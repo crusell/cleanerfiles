@@ -11,13 +11,17 @@ import VFS
     private static let knownHosts =
         "/Users/anna/Library/Application Support/org.crusell.cleanerfiles/known_hosts"
     private static let key = "/Users/anna/.ssh/id_work"
+    static let keyOptions = [
+        "-o", "IdentitiesOnly=yes", "-o", "PubkeyAuthentication=yes",
+        "-o", "PreferredAuthentications=publickey,keyboard-interactive,password",
+    ]
     private static let passwordOptions = [
         "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=keyboard-interactive,password",
         "-o", "PasswordAuthentication=yes", "-o", "KbdInteractiveAuthentication=yes",
     ]
     private static let authentications: [(SSHAuthentication, [String])] = [
         (.agent, []),
-        (.key, ["-o", "IdentityFile=\(key)", "-o", "IdentitiesOnly=yes"]),
+        (.key, ["-o", "IdentityFile=\(key)"] + keyOptions),
         (.password, passwordOptions),
         (.askEachTime, passwordOptions),
     ]
@@ -59,15 +63,15 @@ import VFS
             ] + options + ["--", "files.example.com"])
         #expect(
             try ssh.subsystem("sftp") == [
-                "/usr/bin/ssh", "-S", Self.control, "-F", Self.config, "-o", "ControlMaster=no",
-                "-o", "RemoteCommand=none", "-o", "ProxyCommand=/usr/bin/false", "-s", "--", "files.example.com",
-                "sftp",
+                "/usr/bin/ssh", "-T", "-S", Self.control, "-F", Self.config, "-o", "ControlMaster=no",
+                "-o", "RemoteCommand=none", "-o", "StdinNull=no", "-o", "ProxyCommand=/usr/bin/false",
+                "-s", "--", "files.example.com", "sftp",
             ])
         #expect(
             try ssh.exec("ls -la '/a b'") == [
-                "/usr/bin/ssh", "-S", Self.control, "-F", Self.config, "-o", "ControlMaster=no",
-                "-o", "RemoteCommand=none", "-o", "ProxyCommand=/usr/bin/false", "--", "files.example.com",
-                "ls -la '/a b'",
+                "/usr/bin/ssh", "-T", "-S", Self.control, "-F", Self.config, "-o", "ControlMaster=no",
+                "-o", "RemoteCommand=none", "-o", "StdinNull=no", "-o", "ProxyCommand=/usr/bin/false",
+                "-o", "SessionType=default", "--", "files.example.com", "ls -la '/a b'",
             ])
         #expect(
             ssh.terminal() == [
@@ -203,9 +207,9 @@ import VFS
         let ssh = try Self.invocation(
             .ssh(host: "h", authentication: .key, keyPath: path, agentSocketPath: path))
         #expect(
-            ssh.controlMaster().dropFirst(7) == [
-                "-o", "IdentityAgent=\(value)", "-o", "IdentityFile=\(value)", "-o", "IdentitiesOnly=yes", "--", "h",
-            ])
+            ssh.controlMaster()
+                == Self.master(
+                    ["-o", "IdentityAgent=\(value)", "-o", "IdentityFile=\(value)"] + Self.keyOptions, host: "h"))
     }
 
     @Test(arguments: ["", "-", "-oProxyCommand=touch x", "--", "ls\0", "-\u{301}x"])
@@ -277,12 +281,16 @@ import VFS
         #expect(try Self.environment() == expected)
         expected["SSH_AUTH_SOCK"] = nil
         #expect(try Self.environment(agent: nil) == expected)
+        // To ssh an empty value means no agent.
+        #expect(try Self.environment(agent: "") == expected)
     }
 
     @Test(arguments: ["", "relative", "/a\0b"])
     func environmentPathsMustBeAbsolute(bad: String) {
         #expect(throws: VFSError.nameInvalid(bad)) { try Self.environment(home: bad) }
-        #expect(throws: VFSError.nameInvalid(bad)) { try Self.environment(agent: bad) }
+        if !bad.isEmpty {
+            #expect(throws: VFSError.nameInvalid(bad)) { try Self.environment(agent: bad) }
+        }
         #expect(throws: VFSError.nameInvalid(bad)) { try Self.environment(askpass: bad) }
         #expect(throws: VFSError.nameInvalid(bad)) { try Self.environment(socket: bad) }
     }
@@ -452,6 +460,31 @@ import VFS
                         unforced.options[conflict.option.lowercased()] == [conflict.printedUserValue],
                         "\(conflict.option)")
                 }
+            }
+        }
+
+        @Test func channelsKeepTheirPipesWhateverTheUserConfigSays() throws {
+            try SSHGProbe.run { probe in
+                try probe.writeUserConfig(
+                    "RemoteCommand tmux\nRequestTTY force\nStdinNull yes\nSessionType none\n")
+                let ssh = try Self.prepare(probe, .ssh(host: "h"))
+                for (arguments, type) in [(try ssh.subsystem("sftp"), "subsystem"), (try ssh.exec("true"), "default")] {
+                    let options = try probe.read(arguments).options
+                    #expect(options["requesttty"] == ["false"])
+                    #expect(options["stdinnull"] == ["no"])
+                    #expect(options["sessiontype"] == [type])
+                    #expect(options["remotecommand"] == nil)
+                }
+            }
+        }
+
+        @Test func keyOptionsWinOverTheUserConfig() throws {
+            try SSHGProbe.run { probe in
+                try probe.writeUserConfig("PubkeyAuthentication no\nPreferredAuthentications password\n")
+                let ssh = try Self.prepare(probe, .ssh(host: "h", authentication: .key, keyPath: "\(probe.root)/id"))
+                let options = try probe.read(ssh.controlMaster()).options
+                #expect(options["pubkeyauthentication"] == ["true"])
+                #expect(options["preferredauthentications"] == ["publickey,keyboard-interactive,password"])
             }
         }
 

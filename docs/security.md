@@ -394,7 +394,7 @@ We never implement SSH authentication ourselves; ssh does. Which keys ssh offers
 |---|---|---|
 | Password | `PubkeyAuthentication=no`, `PreferredAuthentications=keyboard-interactive,password`, `PasswordAuthentication=yes`, `KbdInteractiveAuthentication=yes` (the last two override a user's config that turns them off; confirmed with `ssh -G` in `Unit_SSH_Arguments`) | None. |
 | Ask Each Time | Same as Password; nothing is stored. | None. |
-| SSH Key | `IdentityFile=<path>`, `IdentitiesOnly=yes` | That key, plus any `IdentityFile` that the user's config names for the host: `IdentityFile` adds to the list, it does not replace it (spike S1). Only that key when "Use ~/.ssh/config" is off. An agent is used only for the listed keys. |
+| SSH Key | `IdentityFile=<path>`, `IdentitiesOnly=yes`, `PubkeyAuthentication=yes`, `PreferredAuthentications=publickey,keyboard-interactive,password` | That key, plus any `IdentityFile` that the user's config names for the host: `IdentityFile` adds to the list, it does not replace it (spike S1). Only that key when "Use ~/.ssh/config" is off. An agent is used only for the listed keys. |
 | Agent | None | Whatever ssh would offer in Terminal: agent keys, then default identity files, subject to the user's config. |
 
 - "Use ~/.ssh/config for this host" on (the default for hosts imported from that file): the user's config applies beneath our forced options, including `ProxyJump`, `IdentityAgent`, `CertificateFile` and `Match` blocks. Off: the generated configuration file does not include the user's config. Either way ssh runs with `-F <generated file>` ([protocols.md](protocols.md) section 3.2).

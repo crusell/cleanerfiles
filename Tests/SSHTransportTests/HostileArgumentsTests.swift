@@ -40,7 +40,7 @@ extension Unit_SSH_Arguments {
             var rest = arguments.dropFirst()
             while let argument = rest.popFirst() {
                 switch argument {
-                case "-M", "-N", "-s", "-tt":
+                case "-M", "-N", "-T", "-s", "-tt":
                     options.append(argument)
                 case "-S", "-F", "-p", "-l", "-J":
                     let value = rest.popFirst()
@@ -185,7 +185,11 @@ extension Unit_SSH_Arguments {
             }
             let ssh = try Self.invocation(target(path))
             let line = try CommandLine(ssh.controlMaster())
-            #expect(line.settings.map(\.key) == ["IdentityAgent", "IdentityFile", "IdentitiesOnly"])
+            #expect(
+                line.settings.map(\.key) == [
+                    "IdentityAgent", "IdentityFile", "IdentitiesOnly", "PubkeyAuthentication",
+                    "PreferredAuthentications",
+                ])
             #expect(line.values("IdentityAgent").map(Self.readBack) == [[full]])
             #expect(line.values("IdentityFile").map(Self.readBack) == [[full]])
             #expect(line.operands == ["h"])

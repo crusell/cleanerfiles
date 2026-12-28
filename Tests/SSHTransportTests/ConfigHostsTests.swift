@@ -116,6 +116,21 @@ import Testing
         #expect(try Self.aliases(["config": config]) == ["a", "b", "c", "d", "e", "g#h", "j", "l"])
     }
 
+    /// The quoting rules of OpenSSH: a backslash escapes a quote, a backslash and, outside quotes, a space.
+    @Test func quotesAndEscapes() throws {
+        let config = #"""
+            Host 'a' b'c'd 'e"f' "g'h"
+            Host i\"j k\'l m\\n o\p
+            Host 'unbalanced
+            Include 'single quoted' escaped\ space "in \"double\""
+            """#
+        let files = [
+            "config": config, "single quoted": "Host q\n", "escaped space": "Host r\n", #"in "double""#: "Host s\n",
+        ]
+        #expect(
+            try Self.aliases(files) == ["a", "bcd", #"e"f"#, "g'h", #"i"j"#, "k'l", #"m\n"#, #"o\p"#, "q", "r", "s"])
+    }
+
     @Test func bytesThatAreNotUTF8LoseNothingElse() throws {
         let home = try Home()
         defer { home.remove() }

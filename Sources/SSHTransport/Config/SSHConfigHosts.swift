@@ -107,22 +107,29 @@ private struct Discovery {
 
         var arguments: [String] = []
         var current: String.UnicodeScalarView?
-        var quoted = false
-        for scalar in rest {
-            if scalar == "\"" {
-                quoted.toggle()
+        var quote: Unicode.Scalar?
+        while let scalar = rest.popFirst() {
+            if scalar == "\\", let next = rest.first,
+                next == "\"" || next == "'" || next == "\\" || (quote == nil && next == " ")
+            {
                 current = current ?? .init()
-            } else if !quoted && isSpace(scalar) {
+                current?.append(rest.removeFirst())
+            } else if scalar == quote {
+                quote = nil
+            } else if quote == nil && (scalar == "\"" || scalar == "'") {
+                quote = scalar
+                current = current ?? .init()
+            } else if quote == nil && isSpace(scalar) {
                 if let current { arguments.append(String(current)) }
                 current = nil
-            } else if !quoted && current == nil && scalar == "#" {
+            } else if quote == nil && current == nil && scalar == "#" {
                 break
             } else {
                 current = current ?? .init()
                 current?.append(scalar)
             }
         }
-        guard !quoted else { return nil }
+        guard quote == nil else { return nil }
         if let current { arguments.append(String(current)) }
         return (String(keyword).lowercased(), arguments)
     }

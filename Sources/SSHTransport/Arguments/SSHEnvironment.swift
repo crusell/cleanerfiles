@@ -4,10 +4,12 @@ import VFS
 public struct SSHEnvironment: Sendable {
     public let variables: [String: String]
 
+    /// An empty `authSocket` means no agent, as it does to `ssh`.
     public init(
         homeDirectory: String, userName: String, authSocket: String?, askpassPath: String, askpassSocket: String,
         askpassToken: String
     ) throws(VFSError) {
+        let authSocket = authSocket == "" ? nil : authSocket
         for path in [homeDirectory, authSocket, askpassPath, askpassSocket].compactMap({ $0 }) {
             guard path.hasPrefix("/"), !path.utf8.contains(0) else { throw .nameInvalid(path) }
         }

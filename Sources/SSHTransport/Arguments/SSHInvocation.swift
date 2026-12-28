@@ -39,7 +39,12 @@ public struct SSHInvocation: Sendable {
             guard let path = options.privateKeyPath else {
                 throw .nameInvalid(ConnectionField.privateKeyPath.rawValue)
             }
-            authentication = ["-o", "IdentityFile=\(pathValue(path))", "-o", "IdentitiesOnly=yes"]
+            authentication = [
+                "-o", "IdentityFile=\(pathValue(path))", "-o", "IdentitiesOnly=yes",
+                // A user's config may turn public keys off.
+                "-o", "PubkeyAuthentication=yes",
+                "-o", "PreferredAuthentications=publickey,keyboard-interactive,password",
+            ]
         case .password, .askEachTime:
             authentication = [
                 "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=keyboard-interactive,password",
@@ -74,7 +79,7 @@ public struct SSHInvocation: Sendable {
         guard !command.isEmpty, command.utf8.first != UInt8(ascii: "-"), !command.utf8.contains(0) else {
             throw .nameInvalid("command")
         }
-        return channel + ["--", host, command]
+        return channel + ["-o", "SessionType=default", "--", host, command]
     }
 
     public func terminal() -> [String] {
@@ -85,11 +90,13 @@ public struct SSHInvocation: Sendable {
         ] + port + user + ["--", host]
     }
 
-    /// `ProxyCommand=/usr/bin/false` stops a channel from logging in by itself when the master has gone.
+    /// `ProxyCommand=/usr/bin/false` stops a channel from logging in by itself when the master has gone. The other
+    /// options keep a user's config from putting a terminal, `/dev/null` or no session at all between our pipes and
+    /// the server.
     private var channel: [String] {
         [
-            "/usr/bin/ssh", "-S", paths.controlPath, "-F", paths.configFile, "-o", "ControlMaster=no",
-            "-o", "RemoteCommand=none", "-o", "ProxyCommand=/usr/bin/false",
+            "/usr/bin/ssh", "-T", "-S", paths.controlPath, "-F", paths.configFile, "-o", "ControlMaster=no",
+            "-o", "RemoteCommand=none", "-o", "StdinNull=no", "-o", "ProxyCommand=/usr/bin/false",
         ]
     }
 }
