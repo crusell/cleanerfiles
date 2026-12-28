@@ -39,7 +39,7 @@ Terms used throughout:
 
 Rules:
 
-1. `PaneUI` imports AppKit only, as architecture.md section 3 requires. It never imports SwiftUI. SwiftUI content inside a pane arrives through slots: `PaneUI` declares the protocol `PaneChromeProvider` (methods that return an `NSViewController` for the banner, the state view and the bottom panel, given the relevant `AppCore` model), and `AppUI` implements it with `NSHostingController`s.
+1. `PaneUI` imports AppKit only, as architecture.md section 3 requires. It never imports SwiftUI. SwiftUI content inside a pane arrives through slots: `PaneUI` declares the protocol `PaneChromeProvider` (methods that return an `NSViewController` for the banner, the state view and the bottom panel, given the relevant `AppCore` model), and `AppUI` implements it with `NSHostingController`s. The method for the bottom panel comes with the panel (`M2-T20`).
 2. Hosting controllers in slots set `sizingOptions` to `[.intrinsicContentSize]` for banners (height follows content) and to `[]` for the state view and bottom panel (the slot sets the size). This prevents layout feedback between the two frameworks.
 3. Hosting is at most three levels deep (SwiftUI shell, AppKit content area, SwiftUI bottom panel, AppKit terminal). Nothing else nests. Spike S14 measured no cost of the hosting itself (25.6 against 25.7 ms for the same batch in a plain AppKit window).
 4. No view or controller does file or network I/O. Views read `AppCore` models and send `Command` values.
@@ -106,6 +106,7 @@ All UI state lives in `@MainActor @Observable` classes in `AppCore`. Views and c
     func closeTab(at index: Int, in side: PaneSide)
     func moveTabToOtherPane(at index: Int, from side: PaneSide)
     var showsHiddenFiles: Bool                         // kept in the arrangement of every tab's listing
+    var showsTabBar: Bool                              // Show Tab Bar, also with one tab; not stored before M4-T12
     var density: Density                               // .compact, .regular (default), .comfortable (DS 8.4)
     var listTextSize: Int                              // points, default 13; a value outside 10...18 (DS 5) is clamped
     var bottomPanel: BottomPanelState                  // M2-T20: hidden, or .transfers / .terminal, plus height
@@ -120,6 +121,12 @@ All UI state lives in `@MainActor @Observable` classes in `AppCore`. Views and c
     func addTab(_ tab: TabModel)                       // at the end, and selects it
     func selectTab(at index: Int)
     func moveTab(from source: Int, to destination: Int)
+}
+@MainActor @Observable final class PaneFolder {        // one per pane: lists its visible tab, watches and refreshes it
+    private(set) var summary: PaneSummary              // state, counts, selected size, free space, note: for the status bar
+    var isAppActive: Bool
+    func windowBecameKey()
+    func path(typed text: String) async throws -> VFSPath
 }
 @MainActor @Observable final class TabModel {
     private(set) var location: Location                // from VFS
@@ -298,7 +305,7 @@ The designed pane state (DS 9.2, mockup [03-pane-states.html](design/mockups/03-
 | Not connected (restored tab) | `idle` and the tab's connection has no session. |
 | Connecting | `loading` and connection state `connecting`; or an SMB share is being mounted for this pane (section 7). |
 | Loading | `loading` and the connection is `connected` or the location is local. Skeleton rows appear after 150 ms. |
-| Content, with "Loading… N items so far" in the status bar | `partial(count)`. Rows are usable: selection, type-select and commands work. |
+| Content, with "Loading… N items so far" in the status bar | `partial(count)`. The count is of every entry read so far, hidden ones and those that a filter leaves out included, so the number of items after the end can be lower. Rows are usable: selection, type-select and commands work. |
 | Content | `loaded`, visible entry count above 0. |
 | Refreshing | `loaded` with `isRefreshing`. |
 | Empty folder | `loaded`, 0 visible entries and no filter or search, or 0 entries at all. A folder with only hidden files counts as empty. |
@@ -470,7 +477,7 @@ How bindings reach commands: chords with ⌘ or ⌃, and function keys, are inst
 ### 3.4 Focus rules
 
 - Focus regions of a main window, in cycle order: sidebar, first pane, second pane, bottom panel, inspector. Focus Next Region and Focus Previous Region move between visible regions.
-- Active pane: the pane whose file view is first responder, or was the last file view to be first responder while focus is in another region. Commands apply to the active pane. Clicking in a pane, or ⇥ from a file view, makes it active.
+- Active pane: the pane whose file view is first responder, or was the last file view to be first responder while focus is in another region. Commands apply to the active pane. A left click anywhere in a pane, or ⇥ from a file view, makes it active. `PaneViewController` sees the click through a local event monitor before the clicked view does, so it also counts when the view keeps the click to itself (table header, SwiftUI state view) or when the file view has the focus already.
 - ⇥ switches panes only while a file view has focus, including with Full Keyboard Access on. Everywhere else ⇥ moves between controls as usual.
 - Path bar: Go to Folder… replaces the breadcrumb with a text field. Return navigates and returns focus to the file view; Esc cancels and returns focus. Crumbs, tabs and the connection badge are in the key view loop only when Full Keyboard Access is on.
 - Sidebar: arrows move, Return opens in the active pane, ⌘Return in a new tab, ⌥Return in the other pane. After opening, focus moves to the active pane's file view.
@@ -546,7 +553,7 @@ While a drag hovers over the same folder row, crumb, tab or sidebar item for the
 
 - Sidebar (DS 2.2): a SwiftUI `List` in sidebar style over `SidebarModel`, which merges favourites and favourite servers from `ConnectionStore`, mounted volumes from `LocalFS`, and Finder tags. Opening an item sends `Command.go` or `Command.connect`. Favourites are reordered and added by drag.
 - Toolbar (DS 2.1): SwiftUI `.toolbar(id:)` so it is user-customisable. Every item sends a `Command` and takes its enabled state from `WindowModel.state(of:)`. The title and subtitle follow the active pane.
-- Path bar (DS 2.3): `NSPathControl` built from the tab's `Location`; the connection badge is a button with a menu. Its states mirror the pool's connection state.
+- Path bar (DS 2.3): `NSPathControl` built from the tab's `Location`: a crumb for the root and one for each component of the path. The first is the name of the root volume for a local folder and "/" for any other file system, until the server's name is shown (`M3-T20`). Go to Folder has no path completion yet; the connection badge is a button with a menu. Its states mirror the pool's connection state.
 - Search (DS 9.1): in a local pane the toolbar search field starts the name search of local-files.md section 8, which runs in the app (Spotlight, with an enumeration fallback) and needs no engine request; its results replace the listing. Recursive search of remote trees and inside archives is deferred (architecture.md section 4.4): in a remote or archive pane the search field offers only the "This Folder" scope, which filters the current listing like Filter in Pane, and the scope bar says that searching subfolders is not available for servers. Filter in Pane needs no request: it only filters `order` locally.
 
 ## 6. Quick Look
