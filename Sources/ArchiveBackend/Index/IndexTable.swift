@@ -244,18 +244,20 @@ struct IndexTable: Sendable {
 
     // MARK: - Showing
 
-    func entry(_ index: Int) -> Entry {
+    /// `name` is for a link that was followed and for the root. The node's own name is decoded better.
+    func entry(_ index: Int, name: FileName? = nil) -> Entry {
         let node = nodes[index]
-        let name = Data(bytes(node.name))
+        var shown = FileName(raw: Data(bytes(node.name)), display: decoded(bytes(node.name)))
+        if let name, name.raw != shown.raw { shown = name }
         return Entry(
-            name: FileName(raw: name, display: decoded(bytes(node.name))), kind: node.facts.kind, size: node.facts.size,
+            name: shown, kind: node.facts.kind, size: node.facts.size,
             modified: node.facts.modified.map {
                 Timestamp(seconds: $0, nanoseconds: 0, precision: .second, zoneKnown: node.facts.isZoneKnown)
             },
             permissions: node.facts.mode.map {
                 POSIXPermissions(mode: $0, owner: optional(node.owner), group: optional(node.group))
             },
-            symlinkTarget: optional(node.symlink), isHidden: name.first == UInt8(ascii: "."), backendSpecific: [:])
+            symlinkTarget: optional(node.symlink), isHidden: shown.raw.first == UInt8(ascii: "."), backendSpecific: [:])
     }
 
     private func optional(_ part: Text) -> String? {

@@ -45,38 +45,28 @@ private final class Gate: Sendable {
 }
 
 /// Two entries, `first` and `second`, encrypted with AES-256 and the password `password`. Made by `bsdtar`.
-private let aes = [UInt8](
-    Data(
-        base64Encoded: """
-            UEsDBBQACQBjAICenF0AAAAAAAAAAAAAAAAFACsAZmlyc3R1eAsAAQT2AQAABAAAAAABmQcAAQBBRQMAAFVUDQAH0K8ya9CvMmvQrzJr
-            GWZXbzJhrEbiA5aRfnqJ9tTZIyAZBsNMOZXuN+MWB+EAUMh3gHEowQry3ILG/+3cDkcYi6HWUBZQSwcI7/nIjTgAAAAcAAAAUEsDBBQA
-            CQBjAICenF0AAAAAAAAAAAAAAAAGACsAc2Vjb25kdXgLAAEE9gEAAAQAAAAAAZkHAAIAQUUDAABVVA0AB9CvMmvQrzJr0K8ya5s91khh
-            tAKVH+y0HFH4E5NxQ4ecfq2QdSLqiy6NIIi8E0TJJow22oJQSwcIAAAAACgAAAAMAAAAUEsBAhQDFAAJAGMAgJ6cXe/5yI04AAAAHAAA
-            AAUAIwAAAAAAAAAAAKSBAAAAAGZpcnN0dXgLAAEE9gEAAAQAAAAAAZkHAAEAQUUDAABVVAUAAdCvMmtQSwECFAMUAAkAYwCAnpxdAAAA
-            ACgAAAAMAAAABgAjAAAAAAAAAAAApIGWAAAAc2Vjb25kdXgLAAEE9gEAAAQAAAAAAZkHAAIAQUUDAABVVAUAAdCvMmtQSwUGAAAAAAIA
-            AgCtAAAAHQEAAAAA
-            """, options: .ignoreUnknownCharacters)!)
+private let aes = decoded(
+    """
+    UEsDBBQACQBjAICenF0AAAAAAAAAAAAAAAAFACsAZmlyc3R1eAsAAQT2AQAABAAAAAABmQcAAQBBRQMAAFVUDQAH0K8ya9CvMmvQrzJr
+    GWZXbzJhrEbiA5aRfnqJ9tTZIyAZBsNMOZXuN+MWB+EAUMh3gHEowQry3ILG/+3cDkcYi6HWUBZQSwcI7/nIjTgAAAAcAAAAUEsDBBQA
+    CQBjAICenF0AAAAAAAAAAAAAAAAGACsAc2Vjb25kdXgLAAEE9gEAAAQAAAAAAZkHAAIAQUUDAABVVA0AB9CvMmvQrzJr0K8ya5s91khh
+    tAKVH+y0HFH4E5NxQ4ecfq2QdSLqiy6NIIi8E0TJJow22oJQSwcIAAAAACgAAAAMAAAAUEsBAhQDFAAJAGMAgJ6cXe/5yI04AAAAHAAA
+    AAUAIwAAAAAAAAAAAKSBAAAAAGZpcnN0dXgLAAEE9gEAAAQAAAAAAZkHAAEAQUUDAABVVAUAAdCvMmtQSwECFAMUAAkAYwCAnpxdAAAA
+    ACgAAAAMAAAABgAjAAAAAAAAAAAApIGWAAAAc2Vjb25kdXgLAAEE9gEAAAQAAAAAAZkHAAIAQUUDAABVVAUAAdCvMmtQSwUGAAAAAAIA
+    AgCtAAAAHQEAAAAA
+    """)
 private let firstText = "The first entry, encrypted.\n"
 private let secondText = "The second.\n"
 
-/// A wrong password that the check byte of the first entry in a zip lets through, as one of 256 is.
-private func plausiblePassword(for archive: [UInt8], nameLength: Int, crc: UInt32) -> String {
-    let header = archive[(30 + nameLength)...].prefix(12)
-    return (0...).lazy.map { "wrong\($0)" }.first { password in
-        var cipher = ZipCrypto(password)
-        return header.map { cipher.decrypt($0) }.last == UInt8(crc >> 24)
-    }!
-}
-
-private func gzip(_ bytes: [UInt8]) -> [UInt8] {
-    [0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 3] + deflated(bytes) + little(Int(crc32(bytes)), 4) + little(bytes.count, 4)
-}
-
 /// A tar.gz with the file `zeros`, which one part of 1 MiB fills again and again, and the file `after`.
 private func zeros(megabytes: Int) -> [UInt8] {
-    let part = gzip([UInt8](repeating: 0, count: 1 << 20))
+    let part = gzip([UInt8](repeating: 0, count: 1 << 20), isDeflated: true)
     return gzip(ustar("zeros", size: megabytes << 20)) + Array(repeating: part, count: megabytes).joined()
         + gzip(tar(ustar("after", content: [1])))
+}
+
+private func isViolation(_ error: any Error) -> Bool {
+    if case .protocolViolation = error as? VFSError { true } else { false }
 }
 
 private func text(_ string: String) -> Data { Data(string.utf8) }
@@ -185,7 +175,7 @@ private func text(_ string: String) -> Data { Data(string.utf8) }
         await #expect {
             while let part = try await source.read(upTo: count) { delivered += part.count }
         } throws: {
-            if case .protocolViolation = $0 as? VFSError { true } else { false }
+            isViolation($0)
         }
         #expect(delivered <= 3)
     }
@@ -246,23 +236,28 @@ private func text(_ string: String) -> Data { Data(string.utf8) }
         await #expect(throws: VFSError.cancelled) { try await archive.readAll(path("first")) }
     }
 
-    @Test func aWrongPasswordFoundAtTheEndIsAskedForAgain() async throws {
+    /// The first answer is wrong, but the check byte of the entry lets it through, as it does one of 256.
+    private func openWithPlausiblePassword() throws -> (ArchiveFS, Passwords) {
         let content = Array(firstText.utf8)
         let encrypted = zip([ZipEntry("first", content: content, password: "password")])
-        let wrong = plausiblePassword(for: encrypted, nameLength: 5, crc: crc32(content))
-        let passwords = Passwords(wrong, "password")
-        let archive = try open(encrypted, passwords)
+        let header = encrypted[(30 + "first".count)...].prefix(12)
+        let wrong = (0...).lazy.map { "wrong\($0)" }.first { password in
+            var cipher = ZipCrypto(password)
+            return header.map { cipher.decrypt($0) }.last == UInt8(crc32(content) >> 24)
+        }
+        let passwords = Passwords(try #require(wrong), "password")
+        return (try open(encrypted, passwords), passwords)
+    }
+
+    @Test func aWrongPasswordFoundAtTheEndIsAskedForAgain() async throws {
+        let (archive, passwords) = try openWithPlausiblePassword()
         #expect(try await archive.readAll(path("first")) == text(firstText))
         #expect(passwords.count == 2)
     }
 
     /// Then a part has been delivered, so the reading cannot start again.
     @Test func aWrongPasswordFoundAfterADeliveryFails() async throws {
-        let content = Array(firstText.utf8)
-        let encrypted = zip([ZipEntry("first", content: content, password: "password")])
-        let wrong = plausiblePassword(for: encrypted, nameLength: 5, crc: crc32(content))
-        let passwords = Passwords(wrong, "password")
-        let archive = try open(encrypted, passwords)
+        let (archive, passwords) = try openWithPlausiblePassword()
         let source = try await archive.openRead(path("first"), offset: 0)
         await #expect(throws: VFSError.authenticationFailed(reason: "Wrong password for the archive")) {
             while try await source.read(upTo: 10) != nil {}
@@ -333,11 +328,7 @@ private func text(_ string: String) -> Data { Data(string.utf8) }
             0x02, 0x13, 0x00, 0x0C, 0x10, 0x00, 0x08, 0x00, 0x00, 0x05, 0x01, 0x11, 0x05, 0x00, 0x61, 0x00, 0x00, 0x00,
             0x00, 0x00,
         ]
-        let start = little(16, 8) + little(header.count, 8) + little(Int(crc32(header)), 4)
-        let bytes =
-            [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0, 4] + little(Int(crc32(start)), 4) + start
-            + Array(repeating: 0xAA, count: 16) + header
-        let archive = try open(bytes)
+        let archive = try open(encrypted7z(header: header))
         #expect(try await archive.entries(.root).map(\.name.display) == ["a"])
         await #expect(throws: VFSError.unsupported(operation: "encrypted 7z")) {
             try await archive.readAll(path("a"))
@@ -349,9 +340,6 @@ private func text(_ string: String) -> Data { Data(string.utf8) }
     @Test func aDamagedArchiveIsAProtocolViolation() async throws {
         let whole = tar(ustar("a", content: [1]), ustar("b"))
         let archive = try open(Array(whole.prefix(1200)))
-        func isViolation(_ error: any Error) -> Bool {
-            if case .protocolViolation = error as? VFSError { true } else { false }
-        }
         await #expect { try await archive.entries(.root) } throws: { isViolation($0) }
         await #expect { try await archive.readAll(path("a")) } throws: { isViolation($0) }
     }
@@ -364,7 +352,7 @@ private func text(_ string: String) -> Data { Data(string.utf8) }
             await #expect {
                 try await archive.readAll(path("a"))
             } throws: {
-                if case .protocolViolation = $0 as? VFSError { true } else { false }
+                isViolation($0)
             }
         }
     }
@@ -494,7 +482,7 @@ private func text(_ string: String) -> Data { Data(string.utf8) }
         let watch = try #require(archive.watch())
         let build = archive.build(
             with: ArchiveIndexer(cache: IndexCache(directory: folder.appending(path: "cache"))), onBatch: gate.hold)
-        let waiting = Task { try await watch.first { _ -> Never? in nil } }
+        let waiting = Task { try await watch.complete() }
         await gate.waitForBatch()
         waiting.cancel()
         await #expect(throws: VFSError.cancelled) { try await waiting.value }

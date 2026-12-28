@@ -78,11 +78,7 @@ struct Unit_Archive_Index {
             0x17, 0x06, 0x00, 0x01, 0x09, 0x10, 0x00, 0x07, 0x0B, 0x01, 0x00, 0x01, 0x24, 0x06, 0xF1, 0x07, 0x01,
             0x02, 0x13, 0x00, 0x0C, 0x10, 0x00, 0x00,
         ]
-        let start = little(16, 8) + little(header.count, 8) + little(Int(crc32(header)), 4)
-        let archive =
-            [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0, 4] + little(Int(crc32(start)), 4) + start
-            + Array(repeating: 0xAA, count: 16) + header
-        #expect(throws: VFSError.unsupported(operation: "encrypted 7z")) { try index(archive) }
+        #expect(throws: VFSError.unsupported(operation: "encrypted 7z")) { try index(encrypted7z(header: header)) }
     }
 
     /// Such as after a file that took its place, while somebody lists it.
@@ -427,15 +423,4 @@ struct Unit_Archive_Index {
             precondition(String(cString: setlocale(LC_CTYPE, nil)) == "C")
         }
     }
-}
-
-/// One gzip member with the bytes as they are.
-private func gzip(_ bytes: [UInt8]) -> [UInt8] {
-    var blocks: [UInt8] = []
-    for start in stride(from: 0, to: bytes.count, by: 65_535) {
-        let part = bytes[start..<min(start + 65_535, bytes.count)]
-        let isLast = part.endIndex == bytes.count
-        blocks += [isLast ? 1 : 0] + little(part.count, 2) + little(~part.count, 2) + part
-    }
-    return [0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 3] + blocks + little(Int(crc32(bytes)), 4) + little(bytes.count, 4)
 }

@@ -74,12 +74,7 @@ struct EntryReader {
         if let current = self.reader, current.ordinal.map({ $0 < ordinal }) ?? true, password === self.password {
             reader = current
         } else {
-            let input = ArchiveInput(
-                size: key.size,
-                read: { [file, cancellation] offset, buffer in
-                    try cancellation.check()
-                    return try file.read(offset, buffer)
-                }, checkCancellation: cancellation.check)
+            let input = ArchiveInput(size: key.size, checkCancellation: cancellation.check, read: file.read)
             reader = try ArchiveReader(input, password: password)
             self.reader = reader
             self.password = password
@@ -101,7 +96,7 @@ struct EntryReader {
         // One byte more shows whether there is too much, and has libarchive check the content at its end.
         var data = Data(count: rest < UInt64(count) ? Int(rest) + 1 : count)
         let done = try data.withUnsafeMutableBytes { try reader.read(into: $0) }
-        guard UInt64(done) <= rest else { throw reader.failure("An entry is larger than its declared size") }
+        guard UInt64(done) <= rest else { throw reader.damage("An entry is larger than its declared size") }
         offset += UInt64(done)
         data.count = done
         return data

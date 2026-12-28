@@ -49,12 +49,18 @@ struct ZipEntry {
     }
 }
 
-/// One byte of the CRC-32 of zip.
-private func crc(_ value: UInt32, _ byte: UInt8) -> UInt32 {
-    (0..<8).reduce(value ^ UInt32(byte)) { value, _ in value & 1 == 0 ? value >> 1 : value >> 1 ^ 0xEDB8_8320 }
+private let crcTable = (0..<256).map { index in
+    (0..<8).reduce(UInt32(index)) { value, _ in value & 1 == 0 ? value >> 1 : value >> 1 ^ 0xEDB8_8320 }
 }
 
-func crc32(_ bytes: [UInt8]) -> UInt32 { ~bytes.reduce(~0, crc) }
+/// One byte of the CRC-32 of zip.
+private func crc(_ value: UInt32, _ byte: UInt8) -> UInt32 { value >> 8 ^ crcTable[Int(UInt8(value & 0xFF) ^ byte)] }
+
+func crc32(_ bytes: [UInt8]) -> UInt32 {
+    var value = ~UInt32(0)
+    for byte in bytes { value = crc(value, byte) }
+    return ~value
+}
 
 /// The traditional encryption of zip.
 struct ZipCrypto {
@@ -118,6 +124,29 @@ func zip(_ entries: [ZipEntry]) -> [UInt8] {
         little(0x0605_4B50, 4) + little(0, 4) + little(entries.count, 2) + little(entries.count, 2)
         + little(central.count, 4) + little(locals.count, 4) + little(0, 2)
     return locals + central + end
+}
+
+/// One gzip member, with the bytes as they are or deflated.
+func gzip(_ bytes: [UInt8], isDeflated: Bool = false) -> [UInt8] {
+    var blocks: [UInt8] = []
+    for start in stride(from: 0, to: bytes.count, by: 65_535) {
+        let part = bytes[start..<min(start + 65_535, bytes.count)]
+        let isLast = part.endIndex == bytes.count
+        blocks += [isLast ? 1 : 0] + little(part.count, 2) + little(~part.count, 2) + part
+    }
+    return [0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 3] + (isDeflated ? deflated(bytes) : blocks) + little(Int(crc32(bytes)), 4)
+        + little(bytes.count, 4)
+}
+
+/// A 7z whose content is encrypted: 16 bytes and a header.
+func encrypted7z(header: [UInt8]) -> [UInt8] {
+    let start = little(16, 8) + little(header.count, 8) + little(Int(crc32(header)), 4)
+    return [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0, 4] + little(Int(crc32(start)), 4) + start
+        + Array(repeating: 0xAA, count: 16) + header
+}
+
+func decoded(_ base64: String) -> [UInt8] {
+    [UInt8](Data(base64Encoded: base64, options: .ignoreUnknownCharacters)!)
 }
 
 /// One ustar header block and its content, padded to whole blocks. `size` is for content that follows elsewhere.

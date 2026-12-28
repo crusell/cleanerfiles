@@ -102,6 +102,9 @@ final class OpenArchive: Sendable {
             if case .failed(let error) = archive.state.withLock({ $0.phase }) { throw error }
             return try look(archive.index)
         }
+
+        /// Waits for the complete index.
+        func complete() async throws { _ = try await first { _ -> Never? in nil } }
     }
 
     /// The building stops when the last one who waited for it was cancelled.

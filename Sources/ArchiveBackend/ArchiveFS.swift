@@ -88,19 +88,14 @@ public final class ArchiveFS: FileSystem {
 
     public func stat(_ path: VFSPath, followSymlinks: Bool) async throws -> Entry {
         let found = try await open().first { $0.item(at: path, followingLast: followSymlinks) }
-        guard let entry = found?.entry else { throw VFSError.notFound(path) }
-        // The target of a link has another name, and the root has none.
-        let name = path.components.last ?? FileName(raw: Data("/".utf8))
-        return Entry(
-            name: name, kind: entry.kind, size: entry.size, modified: entry.modified, permissions: entry.permissions,
-            symlinkTarget: entry.symlinkTarget, isHidden: name.raw.first == UInt8(ascii: "."),
-            backendSpecific: entry.backendSpecific)
+        guard let found else { throw VFSError.notFound(path) }
+        return found.entry
     }
 
     public func openRead(_ path: VFSPath, offset: UInt64) async throws -> any ByteSource {
         let watch = try await open()
         // Only the complete index knows which entry with this path is the last.
-        _ = try await watch.first { _ -> Never? in nil }
+        try await watch.complete()
         guard let item = watch.archive.index.item(at: path, followingLast: true) else {
             throw VFSError.notFound(path)
         }

@@ -216,11 +216,10 @@ extension Unit_Archive_Index {
 
         /// Little of a tar.bz2 unpacks to 6 GB of one entry: a header, and one part of 128 MiB again and again.
         @Test func cancellingStopsTheUnpacking() throws {
-            func decoded(_ text: String) throws -> [UInt8] { [UInt8](try #require(Data(base64Encoded: text))) }
-            let header = try decoded(
+            let header = decoded(
                 "QlpoOTFBWSZTWalch5AAAB7bgMGCQABHAAAIYgCeEAgAIABUUwmmgNMQaGqemp6nqHoRi4BQCbxDuihRLAMoSoIMlqanKjO+7zreonPxdyRT"
                     + "hQkKlch5AA==")
-            let zeros = try decoded(
+            let zeros = decoded(
                 "QlpoOTFBWSZTWQ4J4t8BX45AAMAAAAggADCATUZCoCWpCoCXMUFZJlNZDgni3wFfjkAAwAAACCAAMIBNRkKgJakKgJcxQVkmU1mB85rjAUTn"
                     + "QADEAAAIIAAwzAUpplRUQmxVFRCeLuSKcKEhS4+oQg==")
             var input = ArchiveInput(header + Array(repeating: zeros, count: 48).joined())

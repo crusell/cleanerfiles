@@ -6,10 +6,25 @@ import VFS
 /// The bytes of an archive.
 struct ArchiveInput {
     let size: UInt64
+    /// Throws when the work is to stop. Called before each reading, and again and again while little input unpacks to
+    /// much.
+    var checkCancellation: () throws -> Void
+    private let content: (_ offset: UInt64, _ buffer: UnsafeMutableRawBufferPointer) throws -> Int
+
+    init(
+        size: UInt64, checkCancellation: @escaping () throws -> Void = {},
+        read: @escaping (_ offset: UInt64, _ buffer: UnsafeMutableRawBufferPointer) throws -> Int
+    ) {
+        self.size = size
+        self.checkCancellation = checkCancellation
+        content = read
+    }
+
     /// Fills the buffer from an offset and returns the number of bytes, 0 at the end.
-    let read: (_ offset: UInt64, _ buffer: UnsafeMutableRawBufferPointer) throws -> Int
-    /// Throws when the work is to stop. Called again and again while little input unpacks to much.
-    var checkCancellation: () throws -> Void = {}
+    func read(_ offset: UInt64, _ buffer: UnsafeMutableRawBufferPointer) throws -> Int {
+        try checkCancellation()
+        return try content(offset, buffer)
+    }
 }
 
 /// An encrypted entry could not be read with the password, or there was none.
@@ -112,24 +127,27 @@ final class ArchiveReader {
         return count
     }
 
-    /// What went wrong in the last call, or `problem` with the entry.
-    func failure(_ problem: String? = nil) -> any Error {
+    /// What went wrong in the last call.
+    func failure() -> any Error {
         if let error = source.error { return error }
-        let message =
-            problem ?? archive_error_string(archive).map { String(cString: $0) } ?? "Unreadable archive"
+        let message = archive_error_string(archive).map { String(cString: $0) } ?? "Unreadable archive"
         func says(_ words: String...) -> Bool { words.contains { message.contains($0) } }
         // The error number is the same for all of these.
         let isSevenZip = archive_format(archive) & ARCHIVE_FORMAT_BASE_MASK == ARCHIVE_FORMAT_7ZIP
         if isSevenZip, says("encrypted") { return VFSError.unsupported(operation: "encrypted 7z") }
-        if problem == nil, archive_errno(archive) == ENOMEM {
+        if archive_errno(archive) == ENOMEM {
             return VFSError.other(domain: "libarchive", code: Int(ENOMEM), message: message)
         }
         if says("nsupported", "not supported") {
             return VFSError.unsupported(operation: "this compression or encryption method")
         }
-        // A wrong password can pass the first check. What it decrypts to then fails in one way or another.
-        if isEncrypted, !says("Truncated") { return WrongPassword() }
-        return VFSError.protocolViolation(detail: message)
+        return says("Truncated") ? VFSError.protocolViolation(detail: message) : damage(message)
+    }
+
+    /// The error for content that is not what it should be. A wrong password can pass the first check, and what it
+    /// decrypts to then fails in one way or another.
+    func damage(_ detail: String) -> any Error {
+        isEncrypted ? WrongPassword() : VFSError.protocolViolation(detail: detail)
     }
 
     /// What libarchive reads from. It keeps the block of the last read, because libarchive uses it until the next one.
