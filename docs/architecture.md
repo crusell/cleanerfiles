@@ -143,11 +143,11 @@ flowchart TD
 | `VFS` | Core types and the `FileSystem` protocol (section 4); `ConnectionSpec` with its options and validation, which the app stores, the engine receives and the backends read ([protocols.md](protocols.md) section 2.1); the trust prompts and credential requests that a backend raises. No I/O. | portable | Foundation |
 | `Diagnostics` | Logging facade (`os.Logger` on macOS, stderr on Linux) and the redacting wrapper type every module uses for values from the network or the user. | portable | Foundation, os (macOS only) |
 | `LocalFS` | `FileSystem` for local volumes. Portable core (list, stat, read, write, rename, remove through POSIX/Foundation) so Linux tests have an on-disk file system; Darwin-only extras behind `#if canImport(Darwin)`: `copyfile` with clone, trash, tags, xattrs, ACLs, FSEvents. | portable core, macOS extras | Foundation, Darwin, CoreServices |
-| `SSHTransport` | Spawns and supervises `/usr/bin/ssh` ControlMasters, opens subsystem/exec channels as child processes, askpass socket server, `ssh_config` discovery. | portable (needs OpenSSH) | Foundation |
+| `SSHTransport` | Spawns and supervises `/usr/bin/ssh` ControlMasters, opens subsystem/exec channels as child processes, askpass socket server, `ssh_config` discovery. Children are started with `posix_spawn`, because Foundation `Process` cannot supervise a ControlMaster on Linux ([protocols.md](protocols.md) section 3.2). | portable (needs OpenSSH) | Foundation, Darwin or Glibc |
 | `SFTPBackend` | SFTP v3 codec with pipelining and OpenSSH extensions; `FileSystem` over an `SSHTransport` channel. | portable | Foundation |
 | `SCPBackend` | Legacy `scp -t/-f` plus shell listing for servers without an SFTP subsystem. Reduced capabilities. | portable | Foundation |
 | `FTPBackend` | FTP/FTPS client: control connection state machine, data connections, listing parsers, TLS session reuse. | portable | SwiftNIO, forked swift-nio-ssl |
-| `HTTPTransport` | Small async wrapper over `URLSession` (request, streamed body up/down, auth challenge hook). Follows the system proxy settings; there is no per-connection proxy for HTTP backends in v1. | portable via FoundationNetworking | Foundation |
+| `HTTPTransport` | Small async wrapper over `URLSession` (request, streamed body up/down, auth challenge hook). Follows the system proxy settings; there is no per-connection proxy for HTTP backends in v1. A slow reader is never held back with `URLSessionTask.suspend()`, which bounds no memory and corrupts data on Linux: macOS blocks the delegate callback, Linux reads in bounded `Range` requests (spike S8). | portable via FoundationNetworking, with the macOS-only features listed in [testing.md](testing.md) section 20 (S8) | Foundation |
 | `S3Backend` | SigV4 signing, bucket/object operations, multipart. | portable | Foundation, CryptoKit/swift-crypto |
 | `WebDAVBackend` | PROPFIND/MKCOL/MOVE/COPY/PUT/DELETE, server quirk profiles. | portable | Foundation (XMLParser) |
 | `ArchiveBackend` | Read-only `FileSystem` over an archive file via bundled libarchive; index cache. | macOS | `CArchive` (static XCFramework) |
@@ -164,7 +164,7 @@ flowchart TD
 | `AppUI` | SwiftUI shell: window scenes, toolbar, sidebar, inspector, transfer panel, sheets, settings, command palette. | macOS | SwiftUI, AppKit (hosting glue only) |
 | `TestSupport` | In-memory `FileSystem`, the `FileSystem` conformance suite, scripted transcript server, fault-injecting `FileSystem` wrapper, fixtures, the shared test tags. | portable | Foundation, Synchronization, Testing, CryptoKit where it exists (`canImport`), `VFS` |
 
-Dependency rules. They follow from the package graph, but a plain `swift build` only warns when a module imports one it does not declare. They are **enforced only by building with `--explicit-target-dependency-import-check error`**, as CI does ([testing.md](testing.md) section 18):
+Dependency rules. They follow from the package graph, but a plain `swift build` only warns when a module imports one it does not declare. They are **enforced only by building with `--explicit-target-dependency-import-check error`**, as CI does ([testing.md](testing.md) section 18). The check works only on macOS, so the `macos` job enforces the rules: on Linux the default build system accepts an undeclared import. It needs a clean full build; a `--target` build, and an incremental build after one, can miss an undeclared import (spike S8):
 
 - `PaneUI`, `AppUI` and `AppCore` never import a backend module. They see `any FileSystem`.
 - `TransferEngine` and `SyncEngine` never import a backend module or XPC. They may import `EngineProtocol`, for the job and sync types; it contains no XPC.
@@ -177,7 +177,7 @@ Third-party dependencies (complete list for v1; adding one needs an ADR):
 | Dependency | Licence | Used by | Form |
 |---|---|---|---|
 | apple/swift-nio | Apache-2.0 | `FTPBackend` | SwiftPM |
-| swift-nio-ssl (our fork, session get/set patch) | Apache-2.0 | `FTPBackend` | SwiftPM, fork planned at `crusell/swift-nio-ssl`, pinned to a revision |
+| swift-nio-ssl (our fork, session get/set patch) | Apache-2.0 | `FTPBackend` | SwiftPM, fork at `crusell/swift-nio-ssl`, pinned to a revision |
 | apple/swift-crypto | Apache-2.0 | `S3Backend` on Linux only | SwiftPM |
 | libarchive 3.8.x with xz, zstd, zlib, bz2 | BSD-2 (zlib: Zlib; bzip2: bzip2-1.0.6; xz, liblzma only: 0BSD; zstd: BSD-3; some libarchive files: BSD-3, CC0, Unicode-3.0 or public domain) | `ArchiveBackend` | static XCFramework in `Vendor/`, built by `scripts/build-libarchive.sh`; licence texts in `Vendor/CArchive-LICENCES.txt` |
 | migueldeicaza/SwiftTerm | MIT | `TerminalUI` | SwiftPM |
@@ -443,7 +443,7 @@ Measured in spike S13 on macOS 27.2.1; details in [ADR 0001](adr/0001-process-mo
 A **connection** is a saved or ad-hoc description (`ConnectionSpec`: protocol, host, port, user, auth method, options). A **session** is a live, authenticated link owned by the engine.
 
 - The engine keeps a pool per `ConnectionID`: one **browse session** used for listings and small operations, plus up to N **transfer sessions** (default 4, per-connection setting 1 to 8) opened on demand and closed after 60 s idle.
-- For SSH, all sessions multiplex over one ControlMaster process, so extra sessions cost no re-authentication. For FTP each session is a separate control connection and re-authenticates with the secret held in engine memory; its TLS session is used for its own data connections only.
+- For SSH, all sessions multiplex over one ControlMaster process, so extra sessions cost no re-authentication. The master carries one idle channel on a pipe of the engine, so that it ends when the engine dies ([protocols.md](protocols.md) section 3.2). For FTP each session is a separate control connection and re-authenticates with the secret held in engine memory; its TLS session is used for its own data connections only.
 - Keep-alive, reconnection and back-off are specified per protocol in [protocols.md](protocols.md). The pool exposes one state per connection to the UI: `connecting`, `connected`, `reconnecting(attempt)`, `disconnected(reason)`.
 - Panes hold a `Location`, not a session. A pane on a disconnected connection shows its last listing dimmed with a reconnect banner.
 

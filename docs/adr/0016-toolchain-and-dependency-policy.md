@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-28. The Linux half of the toolchain (Swift 6.4 on Linux arm64 for the portable modules) is pending spike S8 (Linux portability of the portable modules). Spike S13 confirmed the script-built bundle and spike S9 the static linking of libarchive, both without a Developer ID signature or notarisation, which are open.
+Accepted, 2026-12-28. Spike S8 confirmed the Linux half of the toolchain (Swift 6.4 on Linux arm64 for the portable modules), except the import check, which works on macOS only. Spike S13 confirmed the script-built bundle and spike S9 the static linking of libarchive, both without a Developer ID signature or notarisation, which are open.
 
 ## Context
 
@@ -54,7 +54,7 @@ Facts from research ([research/platform.md](../research/platform.md) section 1, 
 ## Consequences
 
 - New code must satisfy strict concurrency at once. Wrapping callback interfaces (the low-level XPC interface, `URLSession` delegates, FSEvents) needs care and is concentrated in `EngineClient`, `EngineService`, `HTTPTransport` and `LocalFS`.
-- Module boundaries hold only in a build with `--explicit-target-dependency-import-check error`; a plain `swift build` warns and goes on. CI uses the flag.
+- Module boundaries hold only in a build with `--explicit-target-dependency-import-check error`; a plain `swift build` warns and goes on. The flag has no effect on Linux, so the `macos` job of CI enforces the boundaries. It needs a clean full build; a `--target` or incremental build can miss an undeclared import (spike S8).
 - Third-party code that is not ready for Swift 6 mode is isolated behind a module boundary. SwiftPM builds dependencies in their own language mode, so their warnings do not fail our build.
 - The dependency list stays short, at the price of writing the SFTP codec and the FTP, S3 and WebDAV clients ourselves (ADRs 0005 and 0007 to 0009).
 - An ADR is needed even for a small test helper package. This is intended friction.
@@ -74,6 +74,13 @@ Facts from research ([research/platform.md](../research/platform.md) section 1, 
 - **S13, 2026-12-28: the bundle works.** An app and an XPC service assembled by a script from SwiftPM executables launch, directly and through LaunchServices. `Bundle.module` finds a resource bundle in `Contents/Resources/`. `swift build` compiled the module's String Catalog, so no `xcstringstool` step is needed for modules. The Sparkle framework loads. Tested with a development signature; an ad hoc bundle launches, but the peer requirement refuses it (ADR 0001). Developer ID, notarisation and a launch by XCUITest are open.
 - **S9, 2026-12-28: libarchive links statically** into a Swift 6.4 package from an XCFramework that was reproducible on one Mac and Xcode version. `M7-T01` linked it into the real engine; notarisation is open. Details in [ADR 0010](0010-archives-bundled-libarchive.md).
 
+**Spike result (S8, 2026-12-28): the toolchain works on Linux arm64, with one gap.** Swift 6.4.4 in Ubuntu 24.04 containers; no real runner was used. Report: `spikes/S08-linux-portability/RESULT.md`.
+
+- Swift 6.4.4 installs on Ubuntu 24.04 arm64 with swiftly or from the signed tarball ([testing.md](../testing.md) section 19). With swiftly only the toolchain version is pinned: the download of swiftly itself has no version in its address, and its signature was not checked.
+- All portable modules build with zero warnings in Swift 6 language mode. Warnings as errors works, and `swift format` is part of the Linux toolchain.
+- `--explicit-target-dependency-import-check error` accepts an undeclared import on Linux with the default build system. The deprecated `--build-system native` refuses it.
+- swift-nio-ssl 2.39.1 builds there with and without the patch of spike S3, with 60 warnings of its own, and passes its tests with the patch. The fork `crusell/swift-nio-ssl`, branch `session-resumption` ([ADR 0007](0007-ftp-own-client-nio-forked-nio-ssl.md)), was not built on Linux; `M5-T01` checks it.
+
 ## Sources
 
 - Xcode 27 includes Swift 6.4, runs only on Apple silicon; arm64-only standard architectures with a macOS 27.0 deployment target (read 2026-12-27): https://developer.apple.com/documentation/xcode-release-notes/xcode-27-release-notes
@@ -83,4 +90,4 @@ Facts from research ([research/platform.md](../research/platform.md) section 1, 
 - Hosted `xcode-27` image on macOS 27.0.1 and the deployment-target issue: https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md , https://github.com/actions/runner-images/issues/15597
 - Licences of the v1 dependencies: architecture.md section 3 and the ADRs it links.
 - Unverified: the defaults of Xcode 27 app templates for actor isolation and language mode (one blog post and forum snippets only: https://www.donnywals.com/setting-default-actor-isolation-in-xcode-26/ , https://developer.apple.com/forums/thread/818436). This decision sets every relevant build setting explicitly, so it does not depend on the template defaults.
-- Unverified, from general knowledge and not in the research notes: that `swift format` ships inside the Swift 6.4 toolchain on macOS and Linux; the exact SwiftPM spelling of the per-target "treat all warnings as errors" setting (Swift 6.2 or later); the SwiftPM option that fails when `Package.resolved` would change; how Swift 6.4 is installed on `ubuntu-24.04-arm`.
+- Unverified, from general knowledge and not in the research notes: the SwiftPM option that fails when `Package.resolved` would change.
