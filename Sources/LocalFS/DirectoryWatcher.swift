@@ -20,6 +20,9 @@
     public struct DirectoryWatcher: Sendable {
         /// At most one change every 0.25 s, for one consumer. While the consumer is busy, only the strongest one waits.
         public let changes: AsyncStream<DirectoryChange>
+        /// The volume is not local, so the watcher also reports a change every 10 s. The app stops such a watcher while
+        /// it is inactive.
+        public let polls: Bool
 
         /// FSEvents does not see what other computers change on a network volume, so there the watcher also reports a
         /// change every 10 s.
@@ -41,6 +44,7 @@
             continuation.onTermination = { _ in source.stop() }
             try await BlockingQueue().run { try source.start(directory, pollingEvery: interval) }
             self.changes = changes
+            polls = interval != nil
         }
     }
 

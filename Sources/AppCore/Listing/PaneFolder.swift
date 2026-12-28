@@ -1,0 +1,435 @@
+import LocalFS
+import Observation
+import VFS
+
+/// The folder that a pane shows: lists it, keeps it fresh and says what the pane shows (ui.md section 2.2,
+/// local-files.md section 4).
+///
+/// It follows the window from `init` on. No task holds it, and its end stops the watcher and everything else.
+@MainActor @Observable
+public final class PaneFolder {
+    private static let oldListing = Duration.seconds(5)
+    private static let longInactivity = Duration.seconds(30)
+    private static let freeSpaceInterval = Duration.seconds(10)
+
+    public let window: WindowModel
+    public let side: PaneSide
+    public var pane: PaneModel { window.pane(side) }
+    public var tab: TabModel { pane.currentTab }
+    public private(set) var summary = PaneSummary()
+    public private(set) var volumeNames: [VFSPath: String] = [:]
+    /// Set by whoever sees the activation of the app. AppCore does not import AppKit.
+    public var isAppActive = true {
+        didSet {
+            if isAppActive != oldValue { appActivityChanged() }
+        }
+    }
+    /// nil: no watcher.
+    package private(set) var watchedFolder: VFSPath?
+
+    /// One visit of a tab to a folder. Every navigation makes another, also one to the same location.
+    private struct Visit {
+        let tab: TabModel
+        let history: NavigationHistory
+        let location: Location
+        let refresh: FolderRefresh
+    }
+
+    /// Why the pane went to this place of a tab on its own. Every navigation changes the history and ends it.
+    private struct Notice {
+        weak var tab: TabModel?
+        let history: NavigationHistory
+        let note: PaneNote
+    }
+
+    @ObservationIgnored private let services: FolderServices
+    @ObservationIgnored private let now: () -> Duration
+    @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
+
+    @ObservationIgnored private var visit: Visit?
+    @ObservationIgnored private var isVisible = false
+    /// nil while the pane is the active one.
+    @ObservationIgnored private var inactiveSince: Duration?
+    @ObservationIgnored private var notice: Notice?
+    @ObservationIgnored private var watchPolls = false
+
+    @ObservationIgnored private var selectionTrackings = 0
+    @ObservationIgnored private var needsMeasuring = false
+    /// Raised when the numbers of the selection are cleared, so that a result from before that is recognised.
+    @ObservationIgnored private var clearings = 0
+    /// When a folder was last asked for its free space, and the answer. Older ones are removed.
+    @ObservationIgnored private var freeSpace: [Location: (time: Duration, bytes: UInt64?)] = [:]
+
+    @ObservationIgnored private var followingVolumes: Task<Void, Never>?
+    @ObservationIgnored private var followingListing: Task<Void, Never>?
+    @ObservationIgnored private var watching: Task<Void, Never>?
+    @ObservationIgnored private var measuring: Task<Void, Never>?
+    @ObservationIgnored private var askingCapabilities: Task<Void, Never>?
+    @ObservationIgnored private var askingFreeSpace: Task<Void, Never>?
+
+    public init(
+        window: WindowModel, side: PaneSide, services: FolderServices = .system,
+        clock: some Clock<Duration> = ContinuousClock()
+    ) {
+        self.window = window
+        self.side = side
+        self.services = services
+        let start = clock.now
+        now = { start.duration(to: clock.now) }
+        sleep = { try await clock.sleep(for: $0) }
+
+        follow(since: .zero)
+        followingVolumes = Task { [weak self, volumes = services.volumes()] in
+            for await names in volumes {
+                self?.volumesChanged(to: names)
+            }
+        }
+    }
+
+    deinit {
+        followingVolumes?.cancel()
+        followingListing?.cancel()
+        watching?.cancel()
+        measuring?.cancel()
+        askingCapabilities?.cancel()
+        askingFreeSpace?.cancel()
+    }
+
+    public func windowBecameKey() {
+        guard isVisible, let visit, isCurrent(visit), visit.location.fileSystem == .local,
+            let lastEnd = visit.refresh.lastEnd, now() - lastEnd > Self.oldListing
+        else { return }
+        visit.refresh.request()
+    }
+
+    /// The folder that the user typed for the current tab. Does not look whether it exists.
+    public func path(typed text: String) async throws -> VFSPath {
+        let location = tab.location
+        // The text can say less than the bytes of the names do.
+        if text == location.path.typed { return location.path }
+        guard let typed = TypedPath(text) else { throw VFSError.nameInvalid(text) }
+        guard let fileSystem = services.fileSystem(location.fileSystem) else {
+            throw VFSError.unsupported(operation: "makeName")
+        }
+        var path: VFSPath
+        switch typed.start {
+        case .root: path = .root
+        case .folder: path = location.path
+        case .home:
+            guard location.fileSystem == .local else { throw VFSError.nameInvalid("~") }
+            path = services.homeFolder
+        }
+        for _ in 0..<typed.ascents {
+            path = path.parent ?? .root
+        }
+        for name in typed.names {
+            path = try path.appending(await fileSystem.makeName(name))
+        }
+        return path
+    }
+
+    // MARK: - Following the window
+
+    /// Calls `onChange` once, in the same step as the next change of what `read` reads and before it takes effect.
+    private func track(_ read: () -> Void, onChange: @escaping @MainActor (PaneFolder) -> Void) {
+        withObservationTracking(read) { [weak self] in
+            MainActor.assumeIsolated {
+                if let self { onChange(self) }
+            }
+        }
+    }
+
+    /// Brings everything in line with the window, which has changed at `time`.
+    private func follow(since time: Duration) {
+        track {
+            _ = (window.visiblePanes, window.activePane, tab.history)
+        } onChange: { folder in
+            let time = folder.now()
+            Task { [weak folder] in folder?.follow(since: time) }
+        }
+
+        let isActive = window.activePane == side
+        let wasInactiveLong = isActive && inactiveSince.map { time - $0 >= Self.longInactivity } ?? false
+        inactiveSince = isActive ? nil : inactiveSince ?? time
+
+        let wasVisible = isVisible
+        isVisible = window.visiblePanes.contains(side)
+        // An idle listing waits for this object, whatever the history says.
+        let isNewVisit = visit.map { !isCurrent($0) } ?? true || tab.listing.state == .idle
+        if isNewVisit { beginVisit() }
+        if !isVisible {
+            stopWatching()
+        } else if isNewVisit || !wasVisible {
+            show()
+        } else if wasInactiveLong {
+            visit?.refresh.request()
+        }
+    }
+
+    /// Whether the pane still shows this visit. Also right after a navigation that `follow` has not dealt with yet.
+    private func isCurrent(_ visit: Visit) -> Bool {
+        visit.tab === tab && visit.history == tab.history
+    }
+
+    private func beginVisit() {
+        stopWatching()
+        let tab = tab
+        let location = tab.location
+        let listing = tab.listing
+        let visit = Visit(
+            tab: tab, history: tab.history, location: location,
+            refresh: FolderRefresh(listing, now: now, sleep: sleep))
+        self.visit = visit
+
+        let updates = listing.changes
+        let update = ListingUpdate(
+            change: .stateChanged, rows: listing.rows, state: listing.state, isRefreshing: listing.isRefreshing)
+        let note = notice.flatMap { $0.tab === tab && $0.history == tab.history ? $0.note : nil }
+        clearings += 1
+        assign(
+            PaneSummary(
+                // Whether an old denial is one of privacy is not known here, and `show` lists the folder again.
+                state: isLocalDenial(update, at: location) ? .loading : state(of: update),
+                itemCount: update.rows.order.count, freeSpace: freeSpace[location]?.bytes, note: note))
+        trackSelection()
+        measureSelection()
+
+        followingListing?.cancel()
+        followingListing = Task { [weak self, services] in
+            for await update in updates {
+                // The task may have been resumed with this update before it was cancelled.
+                guard !Task.isCancelled else { return }
+                visit.refresh.follow(update)
+                var isPrivacyDenial = false
+                if isLocalDenial(update, at: location) {
+                    isPrivacyDenial = await services.isPrivacyDenial(location.path)
+                    guard !Task.isCancelled else { return }
+                }
+                self?.apply(update, isPrivacyDenial: isPrivacyDenial)
+            }
+        }
+    }
+
+    // MARK: - Showing and watching
+
+    /// The watcher comes first, so that no change falls between it and the listing.
+    private func show() {
+        guard let visit else { return }
+        stopWatching()
+        let location = visit.location
+        watching = Task { [weak self, services] in
+            // Without a watcher the listing says what is wrong with the folder.
+            var watch = location.fileSystem == .local ? try? await services.watch(location.path) : nil
+            guard !Task.isCancelled, let isWatched = self?.start(visit, watch) else { return }
+            if !isWatched { watch = nil }
+            guard let watch else { return }
+            for await change in watch.changes {
+                guard change == .rootChanged else {
+                    visit.refresh.request()
+                    continue
+                }
+                let whereabouts = await watch.locate()
+                let nearest = await services.nearestFolder(to: location, whereabouts)
+                guard !Task.isCancelled else { return }
+                self?.rootChanged(visit, whereabouts, nearest: nearest)
+                return
+            }
+        }
+    }
+
+    /// Lists the folder. False when it is not to be watched.
+    private func start(_ visit: Visit, _ watch: FolderWatch?) -> Bool {
+        guard isCurrent(visit), window.visiblePanes.contains(side) else { return false }
+        let isWatched = watch.map { isAppActive || !$0.polls } ?? false
+        watchedFolder = isWatched ? visit.location.path : nil
+        watchPolls = watch?.polls ?? false
+
+        guard let fileSystem = services.fileSystem(visit.location.fileSystem) else { return isWatched }
+        if visit.tab.listing.state == .idle {
+            visit.tab.listing.list(visit.location.path, on: fileSystem)
+        } else {
+            visit.refresh.request()
+        }
+        if visit.tab.capabilities == nil {
+            askingCapabilities = Task { [weak tab = visit.tab, location = visit.location] in
+                let capabilities = try? await fileSystem.capabilities(at: location.path)
+                if let tab, tab.location == location { tab.capabilities = capabilities }
+            }
+        }
+        return isWatched
+    }
+
+    private func stopWatching() {
+        watching?.cancel()
+        watching = nil
+        watchedFolder = nil
+    }
+
+    private func appActivityChanged() {
+        guard isVisible, let visit, isCurrent(visit), visit.location.fileSystem == .local else { return }
+        if !isAppActive {
+            // A watcher that is still starting is looked at when it has.
+            if watchedFolder != nil, watchPolls { stopWatching() }
+        } else if watchedFolder == nil {
+            show()
+        }
+    }
+
+    // MARK: - A folder that is gone
+
+    private func rootChanged(_ visit: Visit, _ whereabouts: FolderBookmark.Whereabouts, nearest: VFSPath) {
+        guard isCurrent(visit) else { return }
+        let left = visit.location.path
+        if case .moved = whereabouts {
+            leave(for: nearest, nil)
+        } else if nearest == left {
+            show()
+        } else {
+            leave(for: nearest, .folderGone(name: left.components.last?.display ?? ""))
+        }
+    }
+
+    private func volumesChanged(to names: [VFSPath: String]) {
+        // The root volume cannot go, so a list without it is wrong.
+        let vanished = volumeNames.filter { names[$0.key] == nil && $0.key != .root }
+        volumeNames = names
+        let location = tab.location
+        guard location.fileSystem == .local else { return }
+        let volume = vanished.filter { location.path.components.starts(with: $0.key.components) }
+            .max { $0.key.components.count < $1.key.components.count }
+        if let volume {
+            stopWatching()
+            leave(for: services.homeFolder, .volumeGone(name: volume.value))
+        }
+    }
+
+    private func leave(for path: VFSPath, _ reason: PaneNote?) {
+        tab.navigate(to: Location(fileSystem: .local, path: path))
+        notice = reason.map { Notice(tab: tab, history: tab.history, note: $0) }
+    }
+
+    // MARK: - The summary
+
+    private func apply(_ update: ListingUpdate, isPrivacyDenial: Bool) {
+        var summary = summary
+        summary.state = state(of: update, isPrivacyDenial: isPrivacyDenial)
+        summary.itemCount = update.rows.order.count
+        assign(summary)
+        if update.change != .stateChanged { measureSelection() }
+        if update.state == .loaded, !update.isRefreshing { readFreeSpace() }
+    }
+
+    private func assign(_ summary: PaneSummary) {
+        if summary != self.summary { self.summary = summary }
+    }
+
+    private func state(of update: ListingUpdate, isPrivacyDenial: Bool = false) -> PaneState {
+        var condition = PaneCondition(listing: update.state, fileSystem: tab.location.fileSystem)
+        condition.isRefreshing = update.isRefreshing
+        condition.entryCount = update.rows.entries.count
+        condition.visibleCount = update.rows.order.count
+        condition.hasFilter = tab.filter?.isEmpty == false
+        condition.isPrivacyDenial = isPrivacyDenial
+        return condition.paneState
+    }
+
+    private func trackSelection() {
+        selectionTrackings += 1
+        track {
+            _ = tab.selection
+        } onChange: { [selectionTrackings] folder in
+            Task { [weak folder] in
+                // Of an earlier visit, which may have been to the same tab.
+                guard let folder, folder.selectionTrackings == selectionTrackings else { return }
+                folder.trackSelection()
+                folder.measureSelection()
+            }
+        }
+    }
+
+    /// One measurement at a time. While it runs, only the latest request waits.
+    private func measureSelection() {
+        guard let visit, isCurrent(visit) else { return }
+        let names = visit.tab.selection.names
+        guard !names.isEmpty else {
+            clearings += 1
+            needsMeasuring = false
+            var summary = summary
+            summary.selectedCount = 0
+            summary.selectedSize = nil
+            assign(summary)
+            return
+        }
+        guard measuring == nil else {
+            needsMeasuring = true
+            return
+        }
+        needsMeasuring = false
+        measuring = Task { [weak self, rows = visit.tab.listing.rows, clearings] in
+            let (count, size) = await measured(names, in: rows)
+            self?.selectionMeasured(count, size, for: visit, clearings)
+        }
+    }
+
+    private func selectionMeasured(_ count: Int, _ size: UInt64?, for visit: Visit, _ clearings: Int) {
+        measuring = nil
+        if clearings == self.clearings, isCurrent(visit) {
+            var summary = summary
+            summary.selectedCount = count
+            summary.selectedSize = size
+            assign(summary)
+        }
+        if needsMeasuring { measureSelection() }
+    }
+
+    private func readFreeSpace() {
+        guard let visit, isCurrent(visit), let fileSystem = services.fileSystem(visit.location.fileSystem) else {
+            return
+        }
+        let location = visit.location
+        let time = now()
+        freeSpace = freeSpace.filter { $0.key == location || time - $0.value.time < Self.freeSpaceInterval }
+        let known = freeSpace[location]
+        if let known, time - known.time < Self.freeSpaceInterval { return }
+        freeSpace[location] = (time, known?.bytes)
+        askingFreeSpace = Task { [weak self] in
+            let bytes = try? await fileSystem.freeSpace(at: location.path)
+            self?.freeSpaceRead(bytes, at: location)
+        }
+    }
+
+    private func freeSpaceRead(_ bytes: UInt64?, at location: Location) {
+        freeSpace[location]?.bytes = bytes
+        guard tab.location == location else { return }
+        var summary = summary
+        summary.freeSpace = bytes
+        assign(summary)
+    }
+}
+
+@concurrent private func measured(_ names: Set<FileName>, in rows: ListingRows) async -> (Int, UInt64?) {
+    rows.measure(names)
+}
+
+private func isLocalDenial(_ update: ListingUpdate, at location: Location) -> Bool {
+    if case .error(.permissionDenied) = update.state { location.fileSystem == .local } else { false }
+}
+
+extension FolderServices {
+    /// Where to go after the folder at `location` has been moved, renamed or deleted: its new place, or the first
+    /// folder that exists from its own path upwards, as that path is spelled.
+    fileprivate func nearestFolder(
+        to location: Location, _ whereabouts: FolderBookmark.Whereabouts
+    ) async -> VFSPath {
+        if case .moved(let path) = whereabouts { return path }
+        guard let fileSystem = fileSystem(location.fileSystem) else { return .root }
+        var path = location.path
+        while let parent = path.parent {
+            if let entry = try? await fileSystem.stat(path, followSymlinks: true), entry.kind == .directory {
+                return path
+            }
+            path = parent
+        }
+        return .root
+    }
+}
