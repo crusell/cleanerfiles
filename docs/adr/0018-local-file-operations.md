@@ -44,7 +44,7 @@ The full specification is [local-files.md](../local-files.md). This record state
 |---|---|
 | `FileManager.copyItem(at:to:)` | Gives no progress and no cancellation during a file, and does not say whether it cloned. Unusable for a queue with progress bars. |
 | Reading and writing the bytes ourselves (the streaming loop used for remote transfers) for local copies too. | Loses cloning, and we would have to copy extended attributes, ACLs, flags and sparse regions by hand, with every omission a silent data loss. |
-| `clonefile(2)` directly, with our own fallback. | `copyfile` with `COPYFILE_CLONE` already does exactly this and falls back by itself; calling `clonefile` adds a second code path for no gain. |
+| `clonefile(2)` directly, with our own fallback. | Superseded by the amendment for `M2-T07`. `copyfile` with `COPYFILE_CLONE` already does exactly this and falls back by itself; calling `clonefile` adds a second code path for no gain. |
 | `copyfile` with `COPYFILE_RECURSIVE` for whole folders. | Faster for large trees, but conflicts, progress, pause and errors would be per tree instead of per item, and the engine's uniform item model would not apply. Rejected in v1; can be reconsidered for clone-only copies of whole folders. |
 | `NSFileCoordinator` around every operation. | Needed for iCloud Drive and File Provider locations, where it is used; pure overhead for ordinary bulk copies. |
 | Trashing through `NSWorkspace.recycle` or by scripting Finder. | `NSWorkspace` is AppKit, which the engine modules do not import; scripting Finder needs an Automation permission prompt and makes the engine depend on Finder running. Kept as the fallback to evaluate in spike S5 if "Put Back" does not work with `trashItem`. |
@@ -105,12 +105,19 @@ Not tested: plain Desktop, Documents, Downloads, removable and network volumes; 
 - The cost: changes are refused in a folder that was entered through a link, such as a provider's link in the home folder (`~/Dropbox`) or `/Volumes/<startup disk>`. The product owner has yet to decide whether the folder that the user opened is resolved once (roadmap section 9, gap 17).
 - A rename of one hard link onto another of the same file fails with `alreadyExists`, also with `overwrite`.
 
+## Amendment, 2026-12-28 (`M2-T07`)
+
+- Copies use `fclonefileat` and then `fcopyfile` on open descriptors instead of `copyfile` with `COPYFILE_CLONE`. `copyfile` takes only paths and `fcopyfile` never clones, so one call cannot keep the no-follow rule. This replaces the first point of the decision and the rejection of `clonefile` with our own fallback.
+- `LocalFS` returns the copy unlocked and with its creation date; the engine locks it after the rename.
+- An extended attribute that the target refuses fails the copy. On macOS 27.2 `fcopyfile` itself fails for `ENOTSUP`, `EPERM`, `EACCES`, `EINVAL` and `ENOSPC` from an attribute (measured with a simulated failure of `fsetxattr`). The cost: a volume that stores no attributes at all refuses every file that has one. No such volume was available to test.
+- An item is trashed through a `/.vol` URL of its opened parent directory. A Trash folder that cannot be made gives `unsupported`.
+
 ## Sources
 
 All from [research/platform.md](../research/platform.md), checked 2026-12-27 on macOS 27.2.1 (26B131) with Xcode 27.1 (27A9275).
 
 - `copyfile(3)`: local manual page (`man copyfile`) and SDK header `usr/include/copyfile.h`, macOS 27 SDK. Clone flags, exclusivity, absence of progress callbacks after a clone, `COPYFILE_STATE_WAS_CLONED`, `COPYFILE_DATA_SPARSE`.
-- That `copyfile` carries the creation date, and that a clone carries ACLs: not covered by the research note, **unverified**; the design sets the creation date explicitly and tests ACLs.
+- That a clone and a byte copy carry the ACL (not to exFAT): shown by the tests of `M2-T07`. The creation date is kept because `LocalFS` sets it.
 - `FileManager.trashItem(at:resultingItemURL:)`: https://developer.apple.com/documentation/foundation/filemanager/trashitem(at:resultingitemurl:) . "Put Back" in Finder is **unverified** (S5 saw its records written).
 - `NSFileCoordinator`: https://developer.apple.com/documentation/foundation/nsfilecoordinator . Coordinating only ubiquitous and File Provider items is the research note's judgement, not an Apple statement.
 - FSEvents: SDK header `FSEvents.framework/Headers/FSEvents.h`, macOS 27 SDK (`FSEventStreamSetDispatchQueue`; run-loop scheduling deprecated since macOS 13).
