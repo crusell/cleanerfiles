@@ -1,6 +1,7 @@
 import Diagnostics
 import EngineProtocol
 import Foundation
+import TestSupport
 import VFS
 
 /// Values of every message. In the full samples every optional is filled and no collection is empty, at every
@@ -192,9 +193,7 @@ enum Samples {
         bulkRemove: true, copyWithinFileSystem: false, checksums: [.sha256], setModifiedOnWrite: true,
         setModified: false, posixPermissions: true, symlinks: false, trash: true, freeSpace: false,
         maxConcurrentOperations: 4, readOnly: true, limited: false)
-    private static let connection = ConnectionSpec(
-        id: id, name: "Work", protocol: .sftp, host: "example.org", port: 2222, user: "me", initialPath: "/srv",
-        reconnectAutomatically: false, maxTransferSessions: 2, options: ["ssh.authentication": "agent"])
+    private static let connection = ConnectionSpec.populated(id: id, groupID: otherID)
     private static let knownHost = KnownHost(
         hostPattern: "example.org", keyType: "ssh-ed25519", fingerprint: "SHA256:new", trustedAt: date)
     private static let logLine = LogLine(

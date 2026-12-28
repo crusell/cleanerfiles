@@ -1,6 +1,7 @@
 import Diagnostics
 import EngineProtocol
 import Foundation
+import TestSupport
 import Testing
 import VFS
 
