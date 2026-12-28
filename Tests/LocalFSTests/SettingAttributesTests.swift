@@ -116,9 +116,13 @@
                 timespec(tv_sec: 1_200_000_000, tv_nsec: 0), timespec(tv_sec: 0, tv_nsec: Int(UTIME_OMIT)),
             ]
             try #require(utimensat(AT_FDCWD, filePath, &times, 0) == 0)
+            // A virus scanner can read any new file. This one shows whether that happens here.
+            let control = try await attributesFile(.apfs)
+            try #require(utimensat(AT_FDCWD, DiskFileSystem.filePath(control), &times, 0) == 0)
             let before = try snapshot(path)
             try await LocalFS().setAttributes(path, field.changes)
-            #expect(try itemStatus(path).st_atimespec.tv_sec == 1_200_000_000)
+            let isScanned = try itemStatus(control).st_atimespec.tv_sec != 1_200_000_000
+            #expect(try isScanned || itemStatus(path).st_atimespec.tv_sec == 1_200_000_000)
             #expect(try snapshot(path) == field.applied(to: before))
         }
 

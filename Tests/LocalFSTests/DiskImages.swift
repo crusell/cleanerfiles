@@ -123,11 +123,20 @@
             return own != device((path as NSString).deletingLastPathComponent)
         }
 
+        /// On a busy machine hdiutil can report an error although the volume is gone, so what is left decides.
         private static func detach(_ target: String) async throws {
+            let isAttached = {
+                target.hasPrefix("/dev/") ? FileManager.default.fileExists(atPath: target) : isMount(target)
+            }
             do {
                 try await hdiutil(["detach", target])
             } catch {
-                try await hdiutil(["detach", "-force", target])
+                guard isAttached() else { return }
+                do {
+                    try await hdiutil(["detach", "-force", target])
+                } catch {
+                    if isAttached() { throw error }
+                }
             }
         }
 

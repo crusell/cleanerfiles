@@ -53,6 +53,32 @@ struct Unit_VFS_SyntheticFileSystem {
         await #expect(throws: VFSError.notFound(try path("c"))) { try await fs.openRead(path("c"), offset: 0) }
     }
 
+    @Test func listsManyFilesInSeveralBatches() async throws {
+        let names = (0..<1_234).map { fileName("f\($0)") }
+        let fs = SyntheticFileSystem(files: Dictionary(uniqueKeysWithValues: names.map { ($0, 1) }), seed: 1)
+        for name in [names[0], fileName("new")] {
+            let sink = try await fs.openWrite(
+                try VFSPath(components: [name]), options: WriteOptions(mode: .truncate))
+            try await sink.write(Data("ab".utf8))
+            try await sink.finish()
+        }
+        var batches = 0
+        var sizes: [FileName: UInt64?] = [:]
+        var count = 0
+        for try await batch in fs.list(.root) {
+            #expect(batch.count <= 500)
+            batches += 1
+            count += batch.count
+            for entry in batch { sizes[entry.name] = entry.size }
+        }
+        #expect(batches > 1)
+        #expect(count == 1_235)
+        #expect(Set(sizes.keys) == Set(names + [fileName("new")]))
+        #expect(sizes[names[0]] == 2)
+        #expect(sizes[fileName("new")] == 2)
+        #expect(sizes[names[1]] == 1)
+    }
+
     @Test func saysWhatItCanDo() async throws {
         let fs = synthetic()
         let capabilities = try await fs.capabilities(at: .root)

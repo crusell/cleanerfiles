@@ -1,0 +1,43 @@
+# Source: FluentFTP, commit a21d1a3a, FluentFTP.Tests/Unit/ParserTests.cs, WindowsIIS
+# Licence: MIT
+# Copyright (c) 2015 Robin Rodricks and FluentFTP Contributors
+# Taken: 2026-12-28
+# Command: LIST
+03-10-21 11:12       <DIR> System Volume Information
+=> directory	-	2021-03-10 11:12	-	System Volume Information
+12-03-20 13:40       <DIR> FCDATA01
+=> directory	-	2020-12-03 13:40	-	FCDATA01
+03-07-13  10:02AM                  901 File01.xml
+=> file	901	2013-03-07 10:02	-	File01.xml
+03-07-13  10:03AM                  921 File02.xml
+=> file	921	2013-03-07 10:03	-	File02.xml
+03-07-13  10:04AM                  904 File03.xml
+=> file	904	2013-03-07 10:04	-	File03.xml
+03-07-13  10:04AM                  912 File04.xml
+=> file	912	2013-03-07 10:04	-	File04.xml
+03-08-13  11:10AM                  912 File05.xml
+=> file	912	2013-03-08 11:10	-	File05.xml
+03-15-13  02:38PM                  912 File06.xml
+=> file	912	2013-03-15 14:38	-	File06.xml
+03-07-13  10:16AM                  909 File07.xml
+=> file	909	2013-03-07 10:16	-	File07.xml
+03-07-13  10:16AM                  899 File08.xml
+=> file	899	2013-03-07 10:16	-	File08.xml
+03-08-13  10:22AM                  904 File09.xml
+=> file	904	2013-03-08 10:22	-	File09.xml
+03-25-13  07:27AM                  895 File10.xml
+=> file	895	2013-03-25 07:27	-	File10.xml
+03-08-13  10:22AM                 6199 File11.txt
+=> file	6199	2013-03-08 10:22	-	File11.txt
+03-25-13  07:22AM                31444 File12.txt
+=> file	31444	2013-03-25 07:22	-	File12.txt
+03-25-13  07:24AM                24537 File13.txt
+=> file	24537	2013-03-25 07:24	-	File13.txt
+04-27-00  12:09PM       <DIR>          Folder14
+=> directory	-	2000-04-27 12:09	-	Folder14
+04-06-00  03:47PM                  589 File15
+=> file	589	2000-04-06 15:47	-	File15
+2013-09-02  18:48       <DIR>          Folder16
+=> directory	-	2013-09-02 18:48	-	Folder16
+2013-09-02  19:06                9,730 File17
+=> file	9730	2013-09-02 19:06	-	File17

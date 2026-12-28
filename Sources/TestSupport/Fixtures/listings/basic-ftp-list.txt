@@ -1,0 +1,61 @@
+# Source: basic-ftp, commit 19552846, test/parseListSpec.js
+# Licence: MIT
+# Copyright (c) 2019 Patrick Juchli
+# Taken: 2026-12-28
+# Command: LIST
+total 112
+=> dropped
+ drwxr-xr-x+  11 patrick  staff    374 Dec 11 21:24 .
+=> dropped
+ drwxr-xr-x+  38 patrick  staff   1292 Dec 11 14:31 ..
+=> dropped
+    -rw-r--r--+   1 patrick  staff   1057 Dec 11 14:35 LICENSE.txt
+=> file	1057	2016-12-11 14:35	-	LICENSE.txt
+ drwxr-xr-x+   5 patrick  staff    170 Dec 11 17:24 lib
+=> directory	-	2016-12-11 17:24	-	lib
+drwxr-xr-x    2 1001     1001         4096 Feb 25 19:03 .
+=> dropped
+dr-xr-xr-x    3 1001     1001         4096 Feb 25 18:55 ..
+=> dropped
+-rw-------    1 1001     1001          487 Feb 25 19:03 package.json
+=> file	487	2017-02-25 19:03	-	package.json
+ 1234567    4 -rw-r--r--   1 patrick  staff    487 Feb 25 19:03 package.json
+=> skipped
+12-05-96  05:03PM       <DIR>          myDir
+=> directory	-	1996-12-05 17:03	-	myDir
+11-14-97  04:21PM                  953 MYFILE.INI
+=> file	953	1997-11-14 16:21	-	MYFILE.INI
+-rw-r--r-- 1 patrick staff group 487 Feb 25 19:03 package.json
+=> file	487	2017-02-25 19:03	-	package.json
+4 -rw-r--r--   1 patrick  staff   1057 Dec 11 14:35 f.txt
+=> skipped
+-rw-r--r--   1 Domain Users  staff 12345 Feb 12 12:12 f.txt
+=> file	12345	2017-02-12 12:12	-	f.txt
+-rw-r--r--   1 owner g1 g2 g3 g4 g5 g6 g7 g8 12345 Feb 12 12:12 f.txt
+=> file	12345	2017-02-12 12:12	-	f.txt
+crw-rw----   1 root     sys    10, 0 Jan 12  2005 kmem
+=> other	-	2005-01-12	-	kmem
+-rw-r--r--   1 user     group  12345 1月 12日 2005年 f.txt
+=> file	12345	2005-01-12	-	f.txt
+lrwxrwxrwx   1 neeme    neeme     23 Mar  2 18:06 macros -> /home/neeme/macros
+=> symlink	23	2017-03-02 18:06	/home/neeme/macros	macros
+-rw-r--r--   1 user     group  12345 2004-02-12 12:12 f.txt
+=> file	12345	2004-02-12 12:12	-	f.txt
+-rw-r--r--   1 user     group  12345 12 Feb 12:12 f.txt
+=> file	12345	2017-02-12 12:12	-	f.txt
+drwxr-xr-x2  user     group   4096 Feb  8 09:11 dir
+=> directory	-	2017-02-08 09:11	-	dir
+drwxrwx---   2 -1       60      4096 Sep 13  2006 shared
+=> directory	-	2006-09-13	-	shared
+-rw-r--r--	1	user	group	12345	Feb 12	12:12	f.txt
+=> file	12345	2017-02-12 12:12	-	f.txt
+junk -rw-r--r--   1 patrick  staff   1057 Dec 11 14:35 f.txt
+=> skipped
+aaa
+=> skipped
+SAVE01 3390   2004/06/23  1    1  FB     128  6144  PO    INCOMING.RPTBM024.D061704
+=> skipped
+total 0
+=> dropped
+drw-r--rw   1     root     root         0 Apr 21 19:31 Directory1
+=> skipped

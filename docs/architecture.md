@@ -153,7 +153,7 @@ flowchart TD
 | `HTTPTransport` | Small async wrapper over `URLSession` (request, streamed body up/down, auth challenge hook). Follows the system proxy settings; there is no per-connection proxy for HTTP backends in v1. A slow reader is never held back with `URLSessionTask.suspend()`, which bounds no memory and corrupts data on Linux: macOS blocks the delegate callback, Linux reads in bounded `Range` requests (spike S8). | portable via FoundationNetworking, with the macOS-only features listed in [testing.md](testing.md) section 20 (S8) | Foundation |
 | `S3Backend` | SigV4 signing, bucket/object operations, multipart. | portable | Foundation, CryptoKit/swift-crypto |
 | `WebDAVBackend` | PROPFIND/MKCOL/MOVE/COPY/PUT/DELETE, server quirk profiles. | portable | Foundation (XMLParser) |
-| `ArchiveBackend` | Read-only `FileSystem` over an archive file via bundled libarchive; index cache. | macOS | `CArchive` (static XCFramework) |
+| `ArchiveBackend` | Read-only `FileSystem` over an archive file via bundled libarchive; index cache. | macOS | Foundation, CryptoKit, `CArchive` (static XCFramework) |
 | `TransferEngine` | Job queue, scheduling, conflict policy, resume, retries, verification, journal. Knows only `FileSystem`. | portable | `EngineProtocol`, Foundation, SQLite3 (the system module on macOS; a `CSQLite` system-library target on Linux) |
 | `SyncEngine` | Compare two trees, produce a plan, execute it through `TransferEngine`. | portable | `EngineProtocol`, Foundation |
 | `EngineProtocol` | Codable request/reply/event types shared by app and engine, among them `JobSpec` and `SyncSpec`; versioned. Messages only, no XPC. | portable | Foundation |
@@ -398,6 +398,7 @@ public enum VFSError: Error, Equatable, Codable, Sendable {
     case protocolViolation(detail: String)               // server sent something we cannot parse
     case other(domain: String, code: Int, message: String)
     public var isRetryable: Bool { get }
+    public var concernsConnection: Bool { get }  // no connection could be made, or cancelled: says nothing about the item
 }
 ```
 

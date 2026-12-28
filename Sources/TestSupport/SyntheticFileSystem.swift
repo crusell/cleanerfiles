@@ -9,6 +9,8 @@ public struct SyntheticFileSystem: FileSystem {
         public let sha256: Data
     }
 
+    private static let listBatchSize = 500
+
     public let id: FileSystemID
     private let files: [FileName: UInt64]
     private let content: SeededContent
@@ -38,17 +40,28 @@ public struct SyntheticFileSystem: FileSystem {
 
     public func list(_ directory: VFSPath) -> AsyncThrowingStream<[Entry], any Error> {
         AsyncThrowingStream { continuation in
-            Task {
+            let task = Task {
                 guard directory == .root else {
                     let isFile = await size(directory) != nil
                     continuation.finish(
                         throwing: isFile ? VFSError.notADirectory(directory) : VFSError.notFound(directory))
                     return
                 }
-                let sizes = files.merging(await writes.files.mapValues(\.byteCount)) { _, written in written }
-                continuation.yield(sizes.map { Self.entry($0.key, size: $0.value) })
+                let written = await writes.files.mapValues(\.byteCount)
+                // In batches, so that a large directory starts to arrive at once. The stream buffers without a limit:
+                // a slow reader does not slow this down.
+                var batch: [Entry] = []
+                for (name, size) in files.merging(written, uniquingKeysWith: { _, written in written }) {
+                    batch.append(Self.entry(name, size: size))
+                    guard batch.count == Self.listBatchSize else { continue }
+                    continuation.yield(batch)
+                    batch = []
+                    if Task.isCancelled { return }
+                }
+                if !batch.isEmpty { continuation.yield(batch) }
                 continuation.finish()
             }
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 

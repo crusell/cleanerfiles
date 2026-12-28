@@ -221,7 +221,7 @@ private func parse(_ bytes: [UInt8]) throws -> [Reply] {
     return replies
 }
 
-private func violates(_ body: () throws -> some Any) -> Bool {
+func violates(_ body: () throws -> some Any) -> Bool {
     do {
         _ = try body()
         return false

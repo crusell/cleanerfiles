@@ -105,13 +105,13 @@ All UI state lives in `@MainActor @Observable` classes in `AppCore`. Views and c
     func switchPane()
     func closeTab(at index: Int, in side: PaneSide)
     func moveTabToOtherPane(at index: Int, from side: PaneSide)
-    var showsHiddenFiles: Bool                         // M1-T12
+    var showsHiddenFiles: Bool                         // kept in the arrangement of every tab's listing
     var density: Density; var listTextSize: Int        // M1-T13
     var bottomPanel: BottomPanelState                  // M2-T20: hidden, or .transfers / .terminal, plus height
     var sidebarVisible: Bool                           // M1-T16
     var inspectorVisible: Bool                         // M4-T10
-    func perform(_ command: Command)                   // M1-T12
-    func state(of command: Command) -> CommandState    // M1-T12
+    func perform(_ command: Command)
+    func state(of command: Command) -> CommandState
 }
 @MainActor @Observable final class PaneModel {
     private(set) var tabs: [TabModel]                  // never empty
@@ -130,6 +130,7 @@ All UI state lives in `@MainActor @Observable` classes in `AppCore`. Views and c
     let listing: ListingModel
     var selection: Selection
     var scrollAnchor: FileName?                        // name of the top visible row
+    var capabilities: Capabilities?                    // set by whoever lists the folder; nil after a change of location
     func navigate(to location: Location)
     func goBack(); func goForward(); func goToEnclosingFolder()
 }
@@ -144,7 +145,7 @@ struct HistoryEntry { var location: Location; var scrollAnchor: FileName?; var s
     var arrangement: ListingArrangement
     var changes: AsyncStream<ListingUpdate> { get }    // a new stream on every read
     func list(_ directory: VFSPath, on fileSystem: any FileSystem)
-    func refresh(); func stop()
+    func refresh(); func reload(); func stop()             // reload: the user's own request, also lists a lost server again
     func connectionStateChanged(_ state: ConnectionState)
 }
 enum ListingState { case idle, loading, partial(count: Int), loaded, error(VFSError), disconnected(DisconnectReason) }
@@ -235,12 +236,12 @@ Every user action that is not plain text editing is one value of the `Command` e
 ```swift
 enum Command: Hashable, Sendable {
     case newWindow, newTab, newFolder, newFile, open, quickLook, copyToOtherPane, moveToOtherPane
-    case rename, batchRename, duplicate, getInfo, trashOrDelete, switchPane, reload   // ... one case per row of section 3.1
+    case rename, batchRename, duplicate, getInfo, trashOrDelete, switchPane, reload   // ... one case per item of section 3.1
     case setViewMode(ViewMode), sortBy(SortKey), setLayout(PaneLayout)
     case go(Location), connect(ConnectionID), runSyncPreset(SyncPresetID)
     var id: String { get }                 // stable identifier, e.g. "file.copyToOtherPane"; used for bindings
 }
-struct CommandState { var enabled: Bool; var disabledReason: String?; var checked: Bool }
+struct CommandState { var disabledReason: DisabledReason?; var isChecked: Bool; var isEnabled: Bool { get } }
 ```
 
 Dispatch:
@@ -248,7 +249,7 @@ Dispatch:
 1. The source resolves the target window. Menu items and the toolbar read the key main window's `WindowModel` through a SwiftUI focused value; file views and the palette already know their window.
 2. `WindowModel.perform(_:)` handles window-level commands (layout, panels, new tab) and forwards the rest to the active pane's selected tab. Commands that need the other pane (Copy to Other Pane) read it from the window.
 3. The standard Edit actions (`cut:`, `copy:`, `paste:`, `selectAll:`, `delete:`, undo and redo) stay ordinary responder-chain actions so that they keep working in text fields. File views implement them by translating to the matching `Command`. This is the only use of the responder chain for commands.
-4. `WindowModel.state(of:)` is the single source for enabling, check marks and the "why disabled" text. It reads `Capabilities`, the connection state and the selection; it never looks at the backend type (architecture.md section 4.4). Items that do not apply are disabled, not hidden.
+4. `WindowModel.state(of:)` is the single source for enabling, check marks and the "why disabled" text. It reads `Capabilities`, the connection state and the selection; it never looks at the backend type (architecture.md section 4.4). Items that do not apply are disabled, not hidden. `perform` does nothing for a disabled command. A command that no task has wired yet is disabled as `notAvailableYet`. The reason is a case, not a text: the view that shows it takes the text from its String Catalog.
 5. A command that changes files builds a `JobSpec` and submits it through `EngineClient` (section 9). A command never mutates the file system in the app process.
 
 Undo: each main window has one `UndoManager` (20 levels, not persisted). When an undoable job completes, `AppCore` registers one undo action that submits the reverse job. Which operations are undoable (in v1, on the local file system only: move, rename and batch rename, move to Trash, new folder, new file, new symbolic link and attribute changes) and how the reverse job is built are decided in transfers.md section 17. Undo is disabled, not hidden, when the last job is not undoable.
@@ -415,7 +416,9 @@ Keys that depend on focus, not in the table above: in the Transfers table, Space
 
 ### 3.2 Collisions with system shortcuts, and the fixes
 
-The design spec's defaults were checked against the macOS default system shortcuts (Apple's published list of Mac keyboard shortcuts and the defaults in System Settings › Keyboard › Keyboard Shortcuts). Spike S14 compared the table with the system shortcuts, the symbolic hot keys and the Services menu of a Mac on macOS 27.2.1 and confirmed the fixes below. **Open:** it used a US keyboard layout only. The product owner uses a Swedish layout, where keys such as `[`, `]`, `` ` ``, `=` and `/` sit elsewhere or need a modifier; roadmap task `M1-T12` checks every shortcut there. A fresh account was not checked either.
+The design spec's defaults were checked against the macOS default system shortcuts (Apple's published list of Mac keyboard shortcuts and the defaults in System Settings › Keyboard › Keyboard Shortcuts). Spike S14 compared the table with the system shortcuts, the symbolic hot keys and the Services menu of a Mac on macOS 27.2.1 and confirmed the fixes below. It used a US keyboard layout only. A fresh account was not checked.
+
+`M1-T12` checked the menu shortcuts on the Swedish layout (macOS 27.2.1) by giving a test menu every combination of key and modifiers. Each of them can be typed, but three need extra keys, because the character does not have a key of its own: Back `⌘[` is ⌥⌘8, Forward `⌘]` is ⌥⌘9 and Show Terminal ``⌃` `` is ⌃⇧´. ⌥⌘8 is also the accessibility shortcut that turns Zoom on or off, which is off by default. macOS has a hidden shortcut of its own on ⌃⌘S (Show Sidebar); Finder uses the same keys for its sidebar. **Open:** the events were synthetic, so nobody has pressed the keys, and Esc was left out.
 
 | Design-spec default | Collides with | Fix |
 |---|---|---|

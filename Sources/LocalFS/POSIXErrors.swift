@@ -29,13 +29,8 @@ func posixError(_ code: Int32, _ path: VFSPath) -> VFSError {
 
 private func message(_ code: Int32) -> String {
     withUnsafeTemporaryAllocation(of: CChar.self, capacity: 256) { buffer in
-        #if canImport(Glibc)
-            // glibc returns the text, which need not be in the buffer.
-            return String(cString: strerror_r(code, buffer.baseAddress!, buffer.count))
-        #else
-            strerror_r(code, buffer.baseAddress!, buffer.count)
-            return String(cString: buffer.baseAddress!)
-        #endif
+        strerror_r(code, buffer.baseAddress!, buffer.count)
+        return String(cString: buffer.baseAddress!)
     }
 }
 

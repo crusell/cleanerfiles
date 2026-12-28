@@ -29,6 +29,21 @@ public final class WindowModel {
         layout == .single ? [activePane] : [.first, .second]
     }
 
+    /// Held by the listings of all tabs, which are not observable. Setting it changes every tab of the window.
+    public var showsHiddenFiles: Bool {
+        get {
+            access(keyPath: \.showsHiddenFiles)
+            return pane(activePane).currentTab.listing.arrangement.showsHiddenFiles
+        }
+        set {
+            withMutation(keyPath: \.showsHiddenFiles) {
+                for tab in panes.first.tabs + panes.second.tabs {
+                    tab.listing.arrangement.showsHiddenFiles = newValue
+                }
+            }
+        }
+    }
+
     public func switchPane() {
         activePane = activePane.other
     }
