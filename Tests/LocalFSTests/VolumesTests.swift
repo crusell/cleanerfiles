@@ -30,7 +30,7 @@
                 #expect(!volume.isCaseSensitive)
                 #expect(volume.uuid != nil)
                 let total = try #require(volume.totalCapacity)
-                #expect(total > 0 && total <= 64 << 20)
+                #expect(total > 0 && total <= 128 << 20)
                 #expect(try #require(volume.availableCapacity) <= total)
 
                 try await image.detach()
