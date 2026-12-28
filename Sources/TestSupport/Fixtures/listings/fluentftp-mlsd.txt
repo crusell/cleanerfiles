@@ -1,0 +1,111 @@
+# Source: FluentFTP, commit a21d1a3a, FluentFTP.Tests/Unit/ParserTests.cs, MLSD samples
+# Licence: MIT
+# Copyright (c) 2015 Robin Rodricks and FluentFTP Contributors
+# Taken: 2026-12-28
+# Command: MLSD
+Type=file; File1-whitespace trailing	 
+=> file	-	-	-	File1-whitespace trailing	 
+Type=file; 	 File2-whitespace leading
+=> file	-	-	-		 File2-whitespace leading
+modify=20130426135501;perm=;size=14718921;type=file;unique=802U1066013B;UNIX.group=1179;UNIX.mode=00;UNIX.owner=1179; File 3 Word Doc
+=> file	14718921	2013-04-26 13:55:01Z	-	File 3 Word Doc
+type=OS.unix=slink:/anything; Link Apple 1
+=> symlink	-	-	/anything	Link Apple 1
+type=OS.UNIX=symlink; Link Tomato 2
+=> symlink	-	-	-	Link Tomato 2
+type=OS.unix=slink; Link Strawberry 3
+=> symlink	-	-	-	Link Strawberry 3
+Type=file;Size=25730;Modify=19940728095854;Perm=; capmux.tar.z
+=> file	25730	1994-07-28 09:58:54Z	-	capmux.tar.z
+Type=file;Size=1830;Modify=19940916055648;Perm=r; hatch.c
+=> file	1830	1994-09-16 05:56:48Z	-	hatch.c
+Type=file;Size=25624;Modify=19951003165342;Perm=r; MacIP-02.txt
+=> file	25624	1995-10-03 16:53:42Z	-	MacIP-02.txt
+Type=file;Size=2154;Modify=19950501105033;Perm=r; uar.netbsd.patch
+=> file	2154	1995-05-01 10:50:33Z	-	uar.netbsd.patch
+Type=file;Size=54757;Modify=19951105101754;Perm=r; iptnnladev.1.0.sit.hqx
+=> file	54757	1995-11-05 10:17:54Z	-	iptnnladev.1.0.sit.hqx
+Type=file;Size=226546;Modify=19970515023901;Perm=r; melbcs.tif
+=> file	226546	1997-05-15 02:39:01Z	-	melbcs.tif
+Type=file;Size=12927;Modify=19961025135602;Perm=r; tardis.1.6.sit.hqx
+=> file	12927	1996-10-25 13:56:02Z	-	tardis.1.6.sit.hqx
+Type=file;Size=17867;Modify=19961025135602;Perm=r; timelord.1.4.sit.hqx
+=> file	17867	1996-10-25 13:56:02Z	-	timelord.1.4.sit.hqx
+Type=file;Size=224907;Modify=19980615100045;Perm=r; uar.1.2.3.sit.hqx
+=> file	224907	1998-06-15 10:00:45Z	-	uar.1.2.3.sit.hqx
+Type=file;Size=1024990;Modify=19980130010322;Perm=r; cap60.pl198.tar.gz
+=> file	1024990	1998-01-30 01:03:22Z	-	cap60.pl198.tar.gz
+Type=OS.unix=slink:/foobar;Perm=;Unique=keVO1+4G4; foobar
+=> symlink	-	-	/foobar	foobar
+Type=OS.unix=chr-13/29;Perm=;Unique=keVO1+5G4; device
+=> other	-	-	-	device
+Type=OS.unix=blk-11/108;Perm=;Unique=keVO1+6G4; block
+=> other	-	-	-	block
+Type=file;Perm=awr;Unique=keVO1+8G4; writable
+=> file	-	-	-	writable
+Type=file;Perm=r;Unique=keVO1+EG4; two words
+=> file	-	-	-	two words
+Type=file;Perm=r;Unique=keVO1+IH4; leading space
+=> file	-	-	-	leading space
+Type=file;Perm=r;Unique=keVO1+1G4; file1
+=> file	-	-	-	file1
+Type=dir;Perm=cpmel;Unique=keVO1+7G4; incoming
+=> directory	-	-	-	incoming
+Type=file;Perm=r;Unique=keVO1+1G4; file2
+=> file	-	-	-	file2
+Type=file;Perm=r;Unique=keVO1+1G4; file3
+=> file	-	-	-	file3
+Type=file;Perm=r;Unique=keVO1+1G4; file4
+=> file	-	-	-	file4
+Type=file;Perm=awdrf;Unique=keVO1+EH4; bar
+=> file	-	-	-	bar
+Type=file;Perm=awdrf;Unique=keVO1+LH4;
+=> skipped
+Type=file;Perm=rf;Unique=keVO1+1G4; file5
+=> file	-	-	-	file5
+Type=file;Perm=rf;Unique=keVO1+1G4; file6
+=> file	-	-	-	file6
+Type=dir;Perm=cpmdelf;Unique=keVO1+!s2; empty
+=> directory	-	-	-	empty
+Type=file;Size=44242;Modify=19990217230400; character-sets
+=> file	44242	1999-02-17 23:04:00Z	-	character-sets
+Type=file;Size=1947;Modify=19990209215600; operating-system-names
+=> file	1947	1999-02-09 21:56:00Z	-	operating-system-names
+Type=file;Size=30249;Modify=19990218032700; media-types
+=> file	30249	1999-02-18 03:27:00Z	-	media-types
+Type=file;Size=1234;Modify=19980903020400; windows-1251
+=> file	1234	1998-09-03 02:04:00Z	-	windows-1251
+Type=file;Size=4557;Modify=19980922001400; tis-620
+=> file	4557	1998-09-22 00:14:00Z	-	tis-620
+Type=file;Size=801;Modify=19970324130000; ibm775
+=> file	801	1997-03-24 13:00:00Z	-	ibm775
+Type=file;Size=552;Modify=19970320130000; ibm866
+=> file	552	1997-03-20 13:00:00Z	-	ibm866
+Type=file;Size=922;Modify=19960505140000; windows-1258
+=> file	922	1996-05-05 14:00:00Z	-	windows-1258
+Type=file;Size=2391;Modify=19980309130000; default
+=> file	2391	1998-03-09 13:00:00Z	-	default
+Type=file;Size=943;Modify=19980309130000; tags
+=> file	943	1998-03-09 13:00:00Z	-	tags
+Type=file;Size=870;Modify=19971026130000; navajo
+=> file	870	1997-10-26 13:00:00Z	-	navajo
+Type=file;Size=699;Modify=19950911140000; no-bok
+=> file	699	1995-09-11 14:00:00Z	-	no-bok
+Type=file;Size=4096;Modify=19990929011440;Perm=r;Unique=keVO1+Bd8; FILE2
+=> file	4096	1999-09-29 01:14:40Z	-	FILE2
+Type=file;Size=4096;Modify=19990929011440;Perm=r;Unique=keVO1+aG8; file3
+=> file	4096	1999-09-29 01:14:40Z	-	file3
+Type=file;Size=4096;Modify=19990929011440;Perm=r;Unique=keVO1+ag8; FILE3
+=> file	4096	1999-09-29 01:14:40Z	-	FILE3
+Type=file;Size=4096;Modify=19990929011440;Perm=r;Unique=keVO1+bD8; file1
+=> file	4096	1999-09-29 01:14:40Z	-	file1
+Type=file;Size=4096;Modify=19990929011440;Perm=r;Unique=keVO1+bD8; file2
+=> file	4096	1999-09-29 01:14:40Z	-	file2
+Type=file;Size=4096;Modify=19990929011440;Perm=r;Unique=keVO1+Ag8; File3
+=> file	4096	1999-09-29 01:14:40Z	-	File3
+Type=file;Size=4096;Modify=19990929011440;Perm=r;Unique=keVO1+bD8; File1
+=> file	4096	1999-09-29 01:14:40Z	-	File1
+Type=file;Size=4096;Modify=19990929011440;Perm=r;Unique=keVO1+Bd8; File2
+=> file	4096	1999-09-29 01:14:40Z	-	File2
+Type=file;Size=4096;Modify=19990929011440;Perm=r;Unique=keVO1+bd8; FILE1
+=> file	4096	1999-09-29 01:14:40Z	-	FILE1

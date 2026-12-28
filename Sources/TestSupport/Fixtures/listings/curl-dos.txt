@@ -1,0 +1,29 @@
+# Source: curl, commit 67a14cc7, tests/directories.pm, the listings of tests 1113 and 1114
+# Licence: curl
+# Copyright (C) Daniel Stenberg, <daniel@haxx.se>, et al.
+# Taken: 2026-12-28
+# Command: LIST
+04-27-10  05:12AM       <DIR>          .
+=> dropped
+04-23-10  03:12AM       <DIR>          ..
+=> dropped
+01-11-10  10:00AM                   38 chmod1
+=> file	38	2010-01-11 10:00	-	chmod1
+02-01-10  08:00AM                   38 chmod2
+=> file	38	2010-02-01 08:00	-	chmod2
+02-01-10  08:00AM                   38 chmod3
+=> file	38	2010-02-01 08:00	-	chmod3
+05-04-10  04:31AM       <DIR>          chmod4
+=> directory	-	2010-05-04 04:31	-	chmod4
+05-04-10  04:31AM       <DIR>          chmod5
+=> directory	-	2010-05-04 04:31	-	chmod5
+04-27-10  11:01AM                    0 empty_file.dat
+=> file	0	2010-04-27 11:01	-	empty_file.dat
+04-27-10  11:01AM                   35 file.txt
+=> file	35	2010-04-27 11:01	-	file.txt
+01-23-05  02:05AM       <DIR>          .NeXT
+=> directory	-	2005-01-23 02:05	-	.NeXT
+04-27-10  11:01AM                   47 someothertext.txt
+=> file	47	2010-04-27 11:01	-	someothertext.txt
+04-23-10  03:12AM       <DIR>          weirddir.txt
+=> directory	-	2010-04-23 03:12	-	weirddir.txt

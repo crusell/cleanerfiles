@@ -1,0 +1,17 @@
+# Source: written for this project, no server involved
+# Licence: MIT, as this project
+# Names: ISO-8859-1, Windows-1251 and Shift_JIS, on a Unix and a Windows line each
+# Taken: 2026-12-28
+# Command: LIST
+-rw-r--r--   1 ftp      ftp          1024 Jan 12  2016 SmˆrgÂsbord È.txt
+=> file	1024	2016-01-12	-	SmˆrgÂsbord È.txt
+01-12-16  02:30PM                 1024 SmˆrgÂsbord È.txt
+=> file	1024	2016-01-12 14:30	-	SmˆrgÂsbord È.txt
+-rw-r--r--   1 ftp      ftp          1024 Jan 12  2016 œË‚ÂÚ ÏË.txt
+=> file	1024	2016-01-12	-	œË‚ÂÚ ÏË.txt
+01-12-16  02:30PM                 1024 œË‚ÂÚ ÏË.txt
+=> file	1024	2016-01-12 14:30	-	œË‚ÂÚ ÏË.txt
+-rw-r--r--   1 ftp      ftp          1024 Jan 12  2016 É\Å[ÉXï\.txt
+=> file	1024	2016-01-12	-	É\Å[ÉXï\.txt
+01-12-16  02:30PM                 1024 É\Å[ÉXï\.txt
+=> file	1024	2016-01-12 14:30	-	É\Å[ÉXï\.txt

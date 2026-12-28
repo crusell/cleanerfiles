@@ -1,0 +1,27 @@
+# Source: jlaffaye/ftp, commit 10ceda0b, parse_test.go
+# Licence: ISC
+# Copyright (c) 2011-2013, Julien Laffaye <jlaffaye@FreeBSD.org>
+# Taken: 2026-12-28
+# Command: MLSD
+modify=20150813224845;perm=fle;type=cdir;unique=119FBB87U4;UNIX.group=0;UNIX.mode=0755;UNIX.owner=0; .
+=> dropped
+modify=20150813224845;perm=fle;type=pdir;unique=119FBB87U4;UNIX.group=0;UNIX.mode=0755;UNIX.owner=0; ..
+=> dropped
+modify=20150806235817;perm=fle;type=dir;unique=1B20F360U4;UNIX.group=0;UNIX.mode=0755;UNIX.owner=0; movies
+=> directory	-	2015-08-06 23:58:17Z	-	movies
+modify=20150814172949;perm=flcdmpe;type=dir;unique=85A0C168U4;UNIX.group=0;UNIX.mode=0777;UNIX.owner=0; _upload
+=> directory	-	2015-08-14 17:29:49Z	-	_upload
+modify=20150813175250;perm=adfr;size=951;type=file;unique=119FBB87UE;UNIX.group=0;UNIX.mode=0644;UNIX.owner=0; welcome.msg
+=> file	951	2015-08-13 17:52:50Z	-	welcome.msg
+Modify=20150813175250;Perm=adfr;Size=951;Type=file;Unique=119FBB87UE;UNIX.group=0;UNIX.mode=0644;UNIX.owner=0; welcome.msg
+=> file	951	2015-08-13 17:52:50Z	-	welcome.msg
+Type=DiR; Mixed Case
+=> directory	-	-	-	Mixed Case
+TYPE=CDIR; .
+=> dropped
+type=Pdir; ..
+=> dropped
+Type=FiLe;Size=951; Welcome.MSG
+=> file	951	-	-	Welcome.MSG
+modify=20150806235817;invalid;UNIX.owner=0; movies
+=> skipped
