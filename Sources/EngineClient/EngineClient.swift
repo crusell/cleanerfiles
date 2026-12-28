@@ -21,7 +21,7 @@ public enum EngineStatus: Sendable, Equatable {
 
 public enum EngineUpdate: Sendable, Equatable {
     case status(EngineStatus)
-    case event(EngineEvent)  // never the batches of a listing
+    case event(EngineEvent)  // never `listingBatch` or `requestCancelled`, which the client keeps
 }
 
 /// The app's side of the engine. It lives as long as the app does and replaces its session when the engine has gone, so
@@ -57,11 +57,11 @@ public final class EngineClient: Sendable {
     private let time: @Sendable () -> Duration
     private let makeSession: MakeSession
 
-    /// Launches nothing: the first request does. `hello` opens every session.
-    public convenience init(hello: Hello) {
+    /// Launches nothing: the first request does. `hello` opens every session. `handler` answers the engine.
+    public convenience init(hello: Hello, handler: any EngineRequestHandler) {
         self.init(hello: hello, clock: ContinuousClock()) { onEvent, onInterruption in
-            try ClientSession(onEvent: onEvent, onInterruption: onInterruption) {
-                try EngineConnection(onEvent: $0, onInterruption: $1)
+            try ClientSession(handler: handler, onEvent: onEvent, onInterruption: onInterruption) {
+                try EngineConnection(onEvent: $0, onRequest: $1, onInterruption: $2)
             }
         }
     }

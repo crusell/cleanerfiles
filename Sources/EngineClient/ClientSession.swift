@@ -7,34 +7,45 @@ import VFS
 final class ClientSession: Sendable {
     private let table: RequestTable
     private let channel: any EngineChannel
+    private let questions: EngineRequests
     private let interrupt: @Sendable () -> Void
     /// Everything for the channel goes through here in order, so a `cancelRequest` cannot overtake its request, nor the
     /// end of the channel a message.
     private let queue: DispatchQueue
 
-    /// `onEvent` gets every event except the batches of listings. `onInterruption` is called once, and not for a `close`
+    /// `onEvent` gets every event except the batches of listings and `requestCancelled`. `onInterruption` is called once, and not for a `close`
     /// of this object. The running requests fail after it, so that whoever tries again at once gets a new session.
     init(
         queue: DispatchQueue = DispatchQueue(label: "org.crusell.cleanerfiles.EngineClient"),
+        handler: any EngineRequestHandler,
         onEvent: @escaping @Sendable (EngineEvent) -> Void, onInterruption: @escaping @Sendable () -> Void,
         makeChannel: (
-            _ onEvent: @escaping @Sendable (EngineEvent) -> Void, _ onInterruption: @escaping @Sendable () -> Void
+            _ onEvent: @escaping @Sendable (EngineEvent) -> Void, _ onRequest: @escaping OnEngineRequest,
+            _ onInterruption: @escaping @Sendable () -> Void
         ) throws -> any EngineChannel
     ) throws {
         // The closures hold the table and not the session, so that a session that is released reaches its deinit.
         let table = RequestTable()
         self.table = table
+        let questions = EngineRequests(handler: handler)
+        self.questions = questions
         self.queue = queue
         let interrupt: @Sendable () -> Void = {
             guard let requests = table.interrupt() else { return }
+            questions.end()
             onInterruption()
             for request in requests { request.finish(with: .failure(.connectionLost)) }
         }
         self.interrupt = interrupt
         channel = try makeChannel(
             { event in
-                if case .listingBatch(let batch) = event { table.receive(batch) } else { onEvent(event) }
+                switch event {
+                case .listingBatch(let batch): table.receive(batch)
+                case .requestCancelled(let id): questions.cancel(id)
+                default: onEvent(event)
+                }
             },
+            { questions.receive($0, $1, answer: $2) },
             interrupt)
     }
 
@@ -97,6 +108,7 @@ final class ClientSession: Sendable {
             for id in ids { enqueue(.cancelRequest(id)) }
             queue.async { [channel] in channel.cancel() }
         }
+        questions.end()
         for request in requests { request.finish(with: .failure(error)) }
     }
 

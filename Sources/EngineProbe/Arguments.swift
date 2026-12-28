@@ -11,6 +11,7 @@ struct Arguments {
         case cancelList
         case endListing(hold: Double)
         case relaunch(hold: Double)
+        case prompts
         case serve
     }
 
@@ -23,6 +24,7 @@ struct Arguments {
           cancel-list
           end-listing [--hold <seconds>]
           relaunch [--hold <seconds>]    (the caller kills the engine after the hello line)
+          prompts
           serve    (reads ProbeCommand lines, writes ProbeAnswer lines; ends with its input)
 
         """
@@ -78,6 +80,7 @@ struct Arguments {
         case "relaunch":
             guard let hold = hold() else { return nil }
             scenario = .relaunch(hold: hold)
+        case "prompts": scenario = .prompts
         case "serve": scenario = .serve
         default: return nil
         }

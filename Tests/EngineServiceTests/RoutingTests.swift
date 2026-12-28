@@ -1,3 +1,4 @@
+import Diagnostics
 import EngineProtocol
 import Foundation
 import TestSupport
@@ -270,6 +271,56 @@ struct Unit_Engine_Routing {
 
     // Only debug builds have DebugConnection.
     #if DEBUG
+        @Test func disconnectEndsAConnectThatWaitsForAnAnswer() async throws {
+            await sayHello()
+            let spec = DebugConnection.spec(DebugConnection.Setup(prompts: [.credential]))
+            async let connect = ask(.connect(spec, certificatePin: nil))
+            await transport.firstMessage()
+            #expect(await ask(.disconnect(ConnectionID())) == .done, "Another connection")
+            #expect(!transport.log.values.contains(.reply(.failure(.cancelled))))
+            #expect(await ask(.disconnect(spec.id)) == .done)
+            #expect(await connect == .failure(.cancelled))
+            #expect(await ask(.capabilities(root(.connection(spec.id)))) == .failure(.connectionLost))
+        }
+
+        @Test func disconnectEndsEveryConnectOfItsConnection() async throws {
+            await sayHello()
+            let spec = DebugConnection.spec(DebugConnection.Setup(prompts: [.credential]))
+            async let first = ask(.connect(spec, certificatePin: nil))
+            async let second = ask(.connect(spec, certificatePin: nil))
+            try await waitUntil { transport.log.values.count == 3 }  // the reply to `hello` and two questions
+            #expect(await ask(.disconnect(spec.id)) == .done)
+            #expect(await [first, second] == [.failure(.cancelled), .failure(.cancelled)])
+        }
+
+        @Test func disconnectLeavesTheQuestionsOfOtherConnectionsAlone() async throws {
+            let app = AppDouble()
+            let session = EngineSession(engine: engine, transport: app)
+            _ = await ask(.hello(Self.hello), on: session)
+            let kept = DebugConnection.spec(DebugConnection.Setup(prompts: [.credential]))
+            let dropped = DebugConnection.spec(DebugConnection.Setup(prompts: [.credential]))
+            async let keptReply = ask(.connect(kept, certificatePin: nil), on: session)
+            let question = await app.nextQuestion()
+            async let droppedReply = ask(.connect(dropped, certificatePin: nil), on: session)
+            _ = await app.nextQuestion()
+
+            #expect(await ask(.disconnect(dropped.id), on: session) == .done)
+            #expect(await droppedReply == .failure(.cancelled))
+            try app.answer(question.id, CredentialReply.secret(Secret(bytes: DebugConnection.password.utf8)))
+            #expect(await keptReply == .done)
+        }
+
+        /// `disconnect` cancels first and unregisters then, so a file system that comes later must be refused.
+        @Test func aCancelledConnectRegistersNothing() async throws {
+            let spec = DebugConnection.spec(fileCount: 1)
+            let task = Task { [backends = engine.backends, transport] in
+                withUnsafeCurrentTask { $0?.cancel() }
+                try await backends.connect(spec, prompts: PromptBroker(transport: transport))
+            }
+            await #expect(throws: CancellationError.self) { try await task.value }
+            #expect(throws: VFSError.connectionLost) { try engine.backends.fileSystem(.connection(spec.id)) }
+        }
+
         @Test func cancellingADelayedListingStopsTheDebugConnection() async throws {
             await sayHello()
             let spec = DebugConnection.spec(DebugConnection.Setup(fileCount: 20_000, batchDelayMilliseconds: 50))
@@ -368,6 +419,13 @@ private final class TransportDouble: EngineTransport {
     func send(_ message: EngineMessage) {
         log.append(.message(message))
         sink.yield()
+    }
+
+    /// Nobody answers.
+    func ask<Answer: Codable & Sendable>(
+        _ id: RequestID, _ request: EngineRequest, reply: @escaping @Sendable (Result<Answer, any Error>) -> Void
+    ) {
+        send(.request(id: id, request))
     }
 
     /// Waits until the engine has sent a message. Call it once.
