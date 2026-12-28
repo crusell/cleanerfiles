@@ -47,16 +47,6 @@ struct Unit_Security_CheckEntitlements {
     }
 }
 
-struct Unit_Security_BundleScript {
-    @Test(arguments: ["somewhere", "somewhere/", ".app"])
-    func refusesToReplaceAPathThatIsNoApp(path: String) throws {
-        let script = repository.appending(path: "scripts/bundle.sh").path
-        let result = try run(URL(filePath: "/usr/bin/env"), ["BUNDLE_APP=\(path)", script])
-        #expect(result.status == 2)
-        #expect(result.output.contains("BUNDLE_APP"))
-    }
-}
-
 struct Unit_Security_InfoPlists {
     private func plist(_ name: String) throws -> [String: Any] {
         let data = try Data(contentsOf: repository.appending(path: "scripts/\(name)"))

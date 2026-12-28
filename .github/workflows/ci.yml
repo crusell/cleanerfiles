@@ -9,7 +9,7 @@ permissions:
 jobs:
   macos:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       CFM_WARNINGS_AS_ERRORS: 1
       CODESIGN_IDENTITY: "-"
@@ -28,3 +28,11 @@ jobs:
         run: scripts/bundle.sh
       - name: Entitlements
         run: scripts/check-entitlements build/CleanerFiles.app
+      - name: Peer check of the bundles
+        run: CFM_TEST_BUNDLE_SCRIPT=1 swift test --filter 'Unit_Security_BundleScript'
+      - name: Debug bundle
+        run: BUNDLE_CONFIG=debug scripts/bundle.sh
+      - name: Entitlements of the debug bundle
+        run: scripts/check-entitlements build/CleanerFiles.app
+      - name: XPC tests
+        run: CFM_TEST_REQUIRE_BUNDLE=1 swift test --filter 'XPC_'

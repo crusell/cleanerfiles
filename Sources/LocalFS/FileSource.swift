@@ -52,20 +52,25 @@ final class FileSource: ByteSource {
     private let path: VFSPath
     private let queue: BlockingQueue
     private let willBlock: @Sendable (VFSPath) -> Void
+    private let access: HeldAccess?
 
     init(
         descriptor: Int32, offset: UInt64, path: VFSPath, queue: BlockingQueue,
-        willBlock: @escaping @Sendable (VFSPath) -> Void
+        willBlock: @escaping @Sendable (VFSPath) -> Void, access: HeldAccess?
     ) {
         state = Mutex(State(descriptor: descriptor, offset: offset))
         self.path = path
         self.queue = queue
         self.willBlock = willBlock
+        self.access = access
     }
 
     deinit {
         if let descriptor = state.withLock({ $0.takeDescriptor() }) {
-            queue.submit { closeDescriptor(descriptor) }
+            queue.submit { [access] in
+                closeDescriptor(descriptor)
+                access?.release()
+            }
         }
     }
 
@@ -90,7 +95,9 @@ final class FileSource: ByteSource {
 
     func close() async {
         try? await queue.run { [self] in
-            if let descriptor = state.withLock({ $0.takeDescriptor() }) { closeDescriptor(descriptor) }
+            guard let descriptor = state.withLock({ $0.takeDescriptor() }) else { return }
+            closeDescriptor(descriptor)
+            access?.release()
         }
     }
 }

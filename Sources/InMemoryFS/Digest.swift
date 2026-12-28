@@ -31,7 +31,7 @@ package struct Digest: Sendable {
     }
 
     /// The pure-Swift implementation, on every platform, so that macOS tests cover it.
-    init(pure algorithm: ChecksumAlgorithm) {
+    package init(pure algorithm: ChecksumAlgorithm) {
         switch algorithm {
         case .crc32: state = .crc(.max, table: Self.crc32Table)
         case .crc32c: state = .crc(.max, table: Self.crc32cTable)

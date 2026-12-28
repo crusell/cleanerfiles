@@ -492,7 +492,7 @@ Our own client on SwiftNIO. Plain FTP, explicit FTPS (`AUTH TLS` on the normal p
 
 The added surface, as in the patch of spike S3: `NIOSSLClientHandler.configureSessionResumption(offering:onNewSession:)` takes the `NIOSSLClientSession` to offer and reports each session the server issues, and `resumedSession` tells whether the server resumed. Internally these map to BoringSSL's new-session callback and `SSL_set_session`.
 
-A session can only be offered with the `NIOSSLContext` it was received with; any other is a fatal error, because resumption skips certificate verification. The control connection and its data connections therefore share one context, created per server session.
+A session can only be offered with the `NIOSSLContext` it was received with; any other is a fatal error, because resumption skips certificate verification. The control connection and its data connections therefore share one context, created per server session. `TLSSession` in `Sources/FTPBackend/TLS/` keeps to this: it makes the TLS handlers of one control connection and its data connections, offers the newest session of the control connection to each data connection, does not hand the session out, and serves one control connection only.
 
 ### 6.2 Connection and authentication sequence
 
@@ -531,7 +531,7 @@ sequenceDiagram
 
 Details:
 
-- A multi-line reply is read to its last line. `120` at greeting means wait for `220`. `421` at greeting or login is `serverBusy`.
+- A multi-line reply is read to its last line, the first one that starts with the reply's code and a space. Lines may end without a carriage return. A line that breaks a limit of [security.md](security.md) section 4.2, or that is no reply, is `protocolViolation` and ends the session. `120` at greeting means wait for `220`. `421` at greeting or login is `serverBusy`.
 - `ftpsExplicit` requires TLS: if `AUTH TLS` is refused the connection fails with `unsupported(operation: "AUTH TLS")`. There is no silent downgrade to plain FTP. If `PROT P` is refused the connection fails with `unsupported(operation: "PROT P")`.
 - Anonymous login sends user `anonymous` and password `anonymous`. Reply `332` (account required) is `authenticationFailed(reason: "account required")`.
 - `FEAT` is sent once, after login. A server without `FEAT` gets the conservative defaults: `LIST`, no `MLSD`, no `MFMT`, resume attempted with `REST`.

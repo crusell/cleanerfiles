@@ -46,12 +46,19 @@
             allocatedSize: values.totalFileAllocatedSize.flatMap { UInt64(exactly: $0) })
     }
 
-    private func vfsError(_ error: NSError, _ path: VFSPath) -> VFSError {
-        for error in [error] + error.underlyingErrors.map({ $0 as NSError }) where error.domain == NSPOSIXErrorDomain {
-            return posixError(Int32(truncatingIfNeeded: error.code), path)
+    /// The error of a call of Foundation, which `call` names. The two `OSStatus` codes are what writing tags gives for
+    /// an item that may not be written and for one that is not there.
+    func vfsError(_ error: NSError, _ path: VFSPath, _ call: String = "resource values") -> VFSError {
+        for error in [error] + error.underlyingErrors.map({ $0 as NSError }) {
+            switch (error.domain, error.code) {
+            case (NSPOSIXErrorDomain, _): return posixError(Int32(truncatingIfNeeded: error.code), path)
+            case (NSOSStatusErrorDomain, -5000): return .permissionDenied(path)  // afpAccessDenied
+            case (NSOSStatusErrorDomain, -43): return .notFound(path)  // fnfErr
+            default: continue
+            }
         }
         // Not the text of the error, which is localised and has the name of the file in it.
-        return .other(domain: error.domain, code: error.code, message: "resource values")
+        return .other(domain: error.domain, code: error.code, message: call)
     }
 
     /// Whether Finder shows the directory as one file.
@@ -68,12 +75,5 @@
                 CFURLCreateFromFileSystemRepresentation(nil, $0, count, false) as URL?
             }
         }
-    }
-
-    /// The path without symlinks and in the letter case that is stored, or as given when it cannot be resolved.
-    func resolved(_ path: VFSPath) -> VFSPath {
-        guard let resolved = withFilePath(path, { realpath($0, nil) }) else { return path }
-        defer { free(resolved) }
-        return (try? vfsPath(Data(bytes: resolved, count: strlen(resolved)))) ?? path
     }
 #endif

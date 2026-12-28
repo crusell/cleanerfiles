@@ -104,7 +104,7 @@ One SwiftPM package at the repo root (`Package.swift`) holds everything: the lib
 | `cfm-askpass` | The askpass helper that `/usr/bin/ssh` runs. | `Contents/Helpers/cfm-askpass` (`scripts/Askpass-Info.plist` is embedded in the binary as its `__info_plist` section, which gives it a signing identifier) |
 | `EngineProbe` | Test helper for the XPC tier ([testing.md](testing.md) section 12): connects to the bundled engine and prints results. | `Contents/MacOS/EngineProbe`, in debug bundles only; never in a release. It cannot be in `Contents/Helpers/`: from there it does not find the XPC service (spike S13) |
 
-`scripts/bundle.sh` assembles `CleanerFiles.app` from the products of `swift build -c release` (or the debug products with `BUNDLE_CONFIG=debug`). It copies `scripts/Info.plist` and the executables to the places above, embeds `Sparkle.framework` from `.build/artifacts` with `ditto` and adds the `@executable_path/../Frameworks` run path as the siblings do, copies each module's resource bundle into `Contents/Resources/`, where `Bundle.module` looks for it, compiles the asset catalogue with `actool`, embeds `scripts/embedded.provisionprofile` when that file is present (CloudKit and the synchronizable Keychain need a Developer ID provisioning profile; spike S6), and signs every item separately from the inside out with its entitlements file from `scripts/Entitlements/`. It is steered by environment variables, as in the siblings: `BUNDLE_APP` (output path, default `build/CleanerFiles.app`), `CODESIGN_IDENTITY` (default `Apple Development`; `-` for ad hoc), `BUILD_FLAGS`, `SIGN_FLAGS` (`scripts/release.sh` passes `-o runtime --timestamp`) and `BUNDLE_CONFIG`. It writes the absolute path of the bundle to `build/bundle.env` as `CFM_APP_BUNDLE=<path>`. `swift build` itself compiles the String Catalogs of the modules to `.lproj` files; `xcstringstool` is needed only for a catalogue outside a SwiftPM target. The copying of resource bundles and catalogues is added to the script by the first task that brings a resource (roadmap task `M1-T16`). Spike S13 showed that such a bundle launches its XPC service, finds a module's resource bundle and String Catalog strings and loads the Sparkle framework, signed for development. A Developer ID signature and notarisation are still open ([ADR 0016](adr/0016-toolchain-and-dependency-policy.md)).
+`scripts/bundle.sh` assembles `CleanerFiles.app` from the products of `swift build -c release` (or the debug products with `BUNDLE_CONFIG=debug`). It copies `scripts/Info.plist` and the executables to the places above, embeds `Sparkle.framework` from `.build/artifacts` with `ditto` and adds the `@executable_path/../Frameworks` run path as the siblings do, copies each module's resource bundle into `Contents/Resources/`, where `Bundle.module` looks for it, compiles the asset catalogue with `actool`, embeds `scripts/embedded.provisionprofile` when that file is present (CloudKit and the synchronizable Keychain need a Developer ID provisioning profile; spike S6), and signs every item separately from the inside out with its entitlements file from `scripts/Entitlements/`. It is steered by environment variables, as in the siblings: `BUNDLE_APP` (output path, default `build/CleanerFiles.app`), `CODESIGN_IDENTITY` (default `Apple Development`; `-` for ad hoc), `BUILD_FLAGS`, `SIGN_FLAGS` (`scripts/release.sh` passes `-o runtime --timestamp`) and `BUNDLE_CONFIG`. It writes the absolute path of the bundle to `build/bundle.env` as `CFM_APP_BUNDLE=<path>`. It removes the old file before it assembles the new bundle, so after a failure the file never names an unfinished one. `swift build` itself compiles the String Catalogs of the modules to `.lproj` files; `xcstringstool` is needed only for a catalogue outside a SwiftPM target. The copying of resource bundles and catalogues is added to the script by the first task that brings a resource (roadmap task `M1-T16`). Spike S13 showed that such a bundle launches its XPC service, finds a module's resource bundle and String Catalog strings and loads the Sparkle framework, signed for development. A Developer ID signature and notarisation are still open ([ADR 0016](adr/0016-toolchain-and-dependency-policy.md)).
 
 One compile-time flag relaxes a security check: `CFM_ADHOC_PEERS` drops the XPC peer requirement. Only `scripts/bundle.sh` sets it, and only for a debug bundle that is signed ad hoc ([security.md](security.md) section 13.1).
 
@@ -128,6 +128,9 @@ flowchart TD
   EngineService --> EngineProtocol
   EngineService --> TransferEngine
   EngineService --> SyncEngine
+  EngineService --> InMemoryFS
+  InMemoryFS --> VFS
+  TestSupport --> InMemoryFS
   EngineService --> SFTPBackend & SCPBackend & FTPBackend & S3Backend & WebDAVBackend & ArchiveBackend & LocalFS
   EngineClient --> EngineProtocol
   ConnectionStore --> VFS
@@ -162,7 +165,8 @@ flowchart TD
 | `PaneUI` | AppKit file views (list, column, icon), the transfers table, path bar, drag and drop, inline rename. | macOS | AppKit |
 | `TerminalUI` | SwiftTerm view wrapper and pty management. | macOS | AppKit, SwiftTerm |
 | `AppUI` | SwiftUI shell: window scenes, toolbar, sidebar, inspector, transfer panel, sheets, settings, command palette. | macOS | SwiftUI, AppKit (hosting glue only) |
-| `TestSupport` | In-memory `FileSystem`, the `FileSystem` conformance suite, scripted transcript server, fault-injecting `FileSystem` wrapper, fixtures, the shared test tags. | portable | Foundation, Synchronization, Testing, Darwin or Glibc (`canImport`, POSIX sockets of the transcript server), CryptoKit where it exists (`canImport`), `VFS` |
+| `InMemoryFS` | In-memory `FileSystem` for tests and for the debug-only connection of the engine. It is apart from `TestSupport`, so that the engine does not link Testing. | portable | Foundation, CryptoKit where it exists (`canImport`), `VFS` |
+| `TestSupport` | The `FileSystem` conformance suite, scripted transcript server, fault-injecting `FileSystem` wrapper, fixtures, the shared test tags. | portable | Foundation, Synchronization, Testing, Darwin or Glibc (`canImport`, POSIX sockets of the transcript server), CryptoKit where it exists (`canImport`), `InMemoryFS`, `VFS` |
 
 Dependency rules. They follow from the package graph, but a plain `swift build` only warns when a module imports one it does not declare. They are **enforced only by building with `--explicit-target-dependency-import-check error`**, as CI does ([testing.md](testing.md) section 18). The check works only on macOS, so the `macos` job enforces the rules: on Linux the default build system accepts an undeclared import. It needs a clean full build; a `--target` build, and an incremental build after one, can miss an undeclared import (spike S8):
 
@@ -176,7 +180,7 @@ Third-party dependencies (complete list for v1; adding one needs an ADR):
 
 | Dependency | Licence | Used by | Form |
 |---|---|---|---|
-| apple/swift-nio | Apache-2.0 | `FTPBackend` | SwiftPM |
+| apple/swift-nio, with its own dependencies apple/swift-atomics, swift-collections and swift-system | Apache-2.0 | `FTPBackend` | SwiftPM, swift-nio pinned with `exact:` |
 | swift-nio-ssl (our fork, session get/set patch) | Apache-2.0 | `FTPBackend` | SwiftPM, fork at `crusell/swift-nio-ssl`, pinned to a revision |
 | apple/swift-crypto | Apache-2.0 | `S3Backend` on Linux only | SwiftPM |
 | libarchive 3.8.x with xz, zstd, zlib, bz2 | BSD-2 (zlib: Zlib; bzip2: bzip2-1.0.6; xz, liblzma only: 0BSD; zstd: BSD-3; some libarchive files: BSD-3, CC0, Unicode-3.0 or public domain) | `ArchiveBackend` | static XCFramework in `Vendor/`, built by `scripts/build-libarchive.sh`; licence texts in `Vendor/CArchive-LICENCES.txt` |
@@ -429,7 +433,7 @@ Measured in spike S13 on macOS 27.2.1; details in [ADR 0001](adr/0001-process-mo
 
 - The app keeps **one `XPCSession` for its whole life** and makes a new one only after an interruption. An interrupted session is dead: every later send on it fails.
 - **One owner type in each process** creates sessions and cancels each one before releasing it. Releasing an active `XPCSession` without `cancel` ends the process with a trap.
-- The engine exits 2 s after its last session has gone (section 2, rule 5).
+- The engine exits 2 s after its last session has gone (section 2, rule 5). An engine that cannot create its runtime directory or its listener logs the error and exits with status 1, without a crash report.
 - launchd holds the relaunch of a service that ended less than 10 s after it started, until those 10 s have passed. The request waits; it does not fail. So the recovery limit depends on the age of the engine that ended:
 
 | How the engine ended | Age at that moment | Next `hello` answered |

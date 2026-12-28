@@ -23,10 +23,13 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Package, app bundle, logging and file system types | Done |
 | Library for reading archives (libarchive) | Built in; opening archives comes later |
 | Saved connections: storage, import and export (no interface yet) | Done |
-| Messages between the app and its background engine (the engine itself is not built yet) | Done |
+| Messages between the app and its background engine | Done |
+| Background engine: starts, checks who connects, lists local folders (the app does not use it yet) | Done |
 | Window, pane, tab, history, selection, folder listing, sorting and filtering logic (no interface yet) | Done |
 | Transfer queue: job and item model, and the journal that keeps the queue through a crash (nothing is transferred yet) | Done |
-| Reading local folders (no interface yet) | Done |
+| Reading and changing local files: write, new folder, rename, delete, attributes, tags, checksums (no interface yet) | Done |
+| Copying local files and Move to Trash | Next |
+| FTP and FTPS: TLS and reading server replies (no connection yet) | Done |
 | Browsing local folders | Next |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
 
@@ -54,4 +57,4 @@ scripts/bundle.sh && open build/CleanerFiles.app
 
 [MIT](LICENSE) © 2026 Cristoffer Crusell
 
-The app includes libarchive, zlib, bzip2, liblzma and zstd. Their licences are in [Vendor/CArchive-LICENCES.txt](Vendor/CArchive-LICENCES.txt).
+The app includes libarchive, zlib, bzip2, liblzma and zstd. Their licences are in [Vendor/CArchive-LICENCES.txt](Vendor/CArchive-LICENCES.txt). It also includes [SwiftNIO](https://github.com/apple/swift-nio) and [our fork of swift-nio-ssl](https://github.com/crusell/swift-nio-ssl), which contains BoringSSL; their licences are in those repositories.
