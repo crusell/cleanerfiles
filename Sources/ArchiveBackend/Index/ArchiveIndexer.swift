@@ -1,40 +1,18 @@
 import Darwin
 import Diagnostics
 import Foundation
-import Synchronization
 import VFS
 
 /// Makes the index of an archive file, or takes it from the cache.
 struct ArchiveIndexer: Sendable {
     let cache: IndexCache
 
-    /// Fills `index`. `onBatch` is called on another thread each time entries have been added.
-    /// The calls block for a long time, so they get a thread of their own.
+    /// Fills `index` from a file with that key. `onBatch` is called each time entries have been added. Blocks for a
+    /// long time.
     func fill(
-        _ index: ArchiveIndex, from container: VFSPath, onBatch: @escaping @Sendable () -> Void = {}
-    ) async throws {
-        let isCancelled = Atomic(false)
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                DispatchQueue(label: "org.crusell.cleanerfiles.archiveindex").async {
-                    continuation.resume(
-                        with: Result {
-                            try fill(index, from: container, onBatch: onBatch) {
-                                isCancelled.load(ordering: .relaxed)
-                            }
-                        })
-                }
-            }
-        } onCancel: {
-            isCancelled.store(true, ordering: .relaxed)
-        }
-    }
-
-    private func fill(
-        _ index: ArchiveIndex, from container: VFSPath, onBatch: @escaping () -> Void, isCancelled: @escaping () -> Bool
+        _ index: ArchiveIndex, from file: ArchiveFile, _ key: IndexCache.Key, onBatch: @escaping () -> Void,
+        isCancelled: @escaping () -> Bool
     ) throws {
-        let file = try ArchiveFile(container)
-        let key = try file.key()
         if let table = cache.load(key) {
             if isCancelled() { throw VFSError.cancelled }
             index.replace(with: table)

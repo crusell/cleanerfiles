@@ -5,11 +5,11 @@ import VFS
 
 @testable import ArchiveBackend
 
-private let formats = ["zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "tar.zst", "7z"]
+let formats = ["zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "tar.zst", "7z"]
 private let seedTime = Timestamp(seconds: 1_500_000_001, nanoseconds: 0, precision: .second, zoneKnown: true)
 
 /// The seed tree in one format. The large ones are stored compressed with xz.
-private func fixture(_ format: String) throws -> [UInt8] {
+func fixture(_ format: String) throws -> [UInt8] {
     let stored = ["zip", "tar", "tar.gz", "tar.bz2"].contains(format) ? "seed.\(format).xz" : "seed.\(format)"
     let data = try Fixtures.data("archives/\(stored)")
     guard stored != "seed.\(format)" else { return [UInt8](data) }
@@ -78,11 +78,35 @@ struct Unit_Archive_Index {
             0x17, 0x06, 0x00, 0x01, 0x09, 0x10, 0x00, 0x07, 0x0B, 0x01, 0x00, 0x01, 0x24, 0x06, 0xF1, 0x07, 0x01,
             0x02, 0x13, 0x00, 0x0C, 0x10, 0x00, 0x00,
         ]
-        let start = little(16, 8) + little(header.count, 8) + little(Int(crc32(header)), 4)
-        let archive =
-            [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0, 4] + little(Int(crc32(start)), 4) + start
-            + Array(repeating: 0xAA, count: 16) + header
-        #expect(throws: VFSError.unsupported(operation: "encrypted 7z")) { try index(archive) }
+        #expect(throws: VFSError.unsupported(operation: "encrypted 7z")) { try index(encrypted7z(header: header)) }
+    }
+
+    /// Such as after a file that took its place, while somebody lists it.
+    @Test func aReplacedFolderIsListedFromItsStart() throws {
+        let index = ArchiveIndex()
+        var table = IndexTable()
+        try table.insert(path: Array("d/a".utf8), IndexTable.Attributes(facts: IndexTable.Facts(kind: .file)))
+        index.replace(with: table)
+        let first = try #require(index.children(of: path("d"), after: nil, limit: 1)?.first)
+        for name in ["d", "d/b"] {
+            try table.insert(path: Array(name.utf8), IndexTable.Attributes(facts: IndexTable.Facts(kind: .file)))
+        }
+        index.replace(with: table)
+        let rest = index.children(of: try path("d"), after: first.id, limit: 1)
+        #expect(rest?.map(\.entry.name.display) == ["b"])
+    }
+
+    /// Following it would take much memory.
+    @Test func aVeryLongLinkIsNotFollowed() throws {
+        var table = IndexTable()
+        for (name, target) in [("long", 4097), ("short", 4095)] {
+            var link = IndexTable.Attributes(facts: IndexTable.Facts(kind: .symlink))
+            link.symlink = Array((String(repeating: "./", count: target / 2) + "a").utf8)
+            try table.insert(path: Array(name.utf8), link)
+        }
+        try table.insert(path: Array("a".utf8), IndexTable.Attributes(facts: IndexTable.Facts(kind: .file)))
+        #expect(try table.node(at: path("long"), followingLast: true) == nil)
+        #expect(try table.node(at: path("short"), followingLast: true) != nil)
     }
 
     // MARK: - Paths
@@ -398,22 +422,5 @@ struct Unit_Archive_Index {
             }
             precondition(String(cString: setlocale(LC_CTYPE, nil)) == "C")
         }
-    }
-}
-
-/// One gzip member with the bytes as they are.
-private func gzip(_ bytes: [UInt8]) -> [UInt8] {
-    var blocks: [UInt8] = []
-    for start in stride(from: 0, to: bytes.count, by: 65_535) {
-        let part = bytes[start..<min(start + 65_535, bytes.count)]
-        let isLast = part.endIndex == bytes.count
-        blocks += [isLast ? 1 : 0] + little(part.count, 2) + little(~part.count, 2) + part
-    }
-    return [0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 3] + blocks + little(Int(crc32(bytes)), 4) + little(bytes.count, 4)
-}
-
-private func crc32(_ bytes: [UInt8]) -> UInt32 {
-    ~bytes.reduce(~0) { crc, byte in
-        (0..<8).reduce(crc ^ UInt32(byte)) { value, _ in value >> 1 ^ (value & 1) * 0xEDB8_8320 }
     }
 }

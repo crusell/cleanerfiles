@@ -24,9 +24,12 @@ final class ArchiveIndex: Sendable {
     /// A copy, for the cache.
     var snapshot: IndexTable { table.withLock { $0 } }
 
-    func item(at path: VFSPath) -> Item? {
+    /// Links on the way are followed, and the last one too if wanted. The entry has the name in the path.
+    func item(at path: VFSPath, followingLast: Bool = false) -> Item? {
         table.withLock { table in
-            table.node(at: path).map { Self.item($0, in: table) }
+            table.node(at: path, followingLast: followingLast).map {
+                Self.item($0, in: table, name: path.components.last ?? FileName(raw: Data("/".utf8)))
+            }
         }
     }
 
@@ -35,11 +38,15 @@ final class ArchiveIndex: Sendable {
     /// takes its place.
     func children(of folder: VFSPath, after previous: UInt32?, limit: Int) -> [Item]? {
         table.withLock { table in
-            guard let index = table.node(at: folder),
+            guard let index = table.node(at: folder, followingLast: true),
                 table.nodes[index].facts.kind == .directory
             else { return nil }
             var items: [Item] = []
-            var next = previous.map { table.nodes[Int($0)].nextSibling } ?? table.nodes[index].firstChild
+            var next = table.nodes[index].firstChild
+            // Not when another folder took the place of the one that was listed.
+            if let previous, table.nodes[Int(previous)].parent == index {
+                next = table.nodes[Int(previous)].nextSibling
+            }
             while next != 0, items.count < limit {
                 let node = table.nodes[Int(next)]
                 if !node.isReplaced { items.append(Self.item(Int(next), in: table)) }
@@ -49,10 +56,11 @@ final class ArchiveIndex: Sendable {
         }
     }
 
-    private static func item(_ index: Int, in table: IndexTable) -> Item {
+    private static func item(_ index: Int, in table: IndexTable, name: FileName? = nil) -> Item {
         let node = table.nodes[index]
         return Item(
-            id: UInt32(index), entry: table.entry(index), ordinal: node.facts.ordinal, isReadable: node.facts.isReadable
+            id: UInt32(index), entry: table.entry(index, name: name), ordinal: node.facts.ordinal,
+            isReadable: node.facts.isReadable
         )
     }
 
@@ -79,11 +87,11 @@ final class ArchiveIndex: Sendable {
             if ContinuousClock.now - lastBatch > .milliseconds(100) { announce() }
         }
         // A large entry is skipped inside libarchive, which only reads meanwhile.
-        let input = ArchiveInput(size: input.size) { offset, buffer in
+        func check() throws {
             if isCancelled() { throw VFSError.cancelled }
             announceWhenSlow()
-            return try input.read(offset, buffer)
         }
+        let input = ArchiveInput(size: input.size, checkCancellation: check, read: input.read)
         try LibArchive.withUTF8Locale {
             let reader = try ArchiveReader(input)
             var times: ZipTimes?
