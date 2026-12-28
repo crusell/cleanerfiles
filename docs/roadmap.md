@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T13` (one manual check of `M1-T12` open, gap 18), `M3-T03` (its ControlMaster template must change, see the task), `M3-T04`, `M3-T09` and `M3-T12`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T03`, `M2-T05`, `M2-T09` to `M2-T12`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T13` (one manual check of `M1-T12` open, gap 18), `M3-T03` (its ControlMaster template must change, see the task), `M3-T04`, `M3-T05`, `M3-T09` and `M3-T12`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T03`, `M2-T05`, `M2-T09` to `M2-T12`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -1049,10 +1049,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M3-T04.
 - **Read first**: `security.md` sections 5.5, 5.7 and 6.2; `protocols.md` section 3.3; `testing.md` section 5 (row `Unit_SSH_AskpassClassifier`).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_SSH_AskpassClassifier'` passes: every row of `Fixtures/askpass/prompts.tsv` is classified as its expected class, one parameterised test per row.
-  - [ ] Hostile variants are classified as unknown: a keyboard-interactive prompt whose text imitates the password prompt for another host; a password-style prompt that is not the first prompt of an attempt; a prompt for a jump host; text with trailing content after the anchored form; a password prompt while a jump host has the same `user@host` as the target.
-  - [ ] The host-key question is recognised by its text, because it carries no hint, and the short question after a wrong fingerprint is answered with `no`.
-  - [ ] Only the classes marked "Yes" in the table of `security.md` section 5.7 report `mayAnswerFromKeychain`; hint `none` is always a notice.
+  - [x] `swift test --filter 'Unit_SSH_AskpassClassifier'` passes: every row of `Fixtures/askpass/prompts.tsv` is classified as its expected class, one parameterised test per row.
+  - [x] Hostile variants are classified as unknown: a keyboard-interactive prompt whose text imitates the password prompt for another host; a password-style prompt that is not the first prompt of an attempt; a prompt for a jump host; text with trailing content after the anchored form; a password prompt while a jump host has the same `user@host` as the target.
+  - [x] The host-key question is recognised by its text, because it carries no hint, and the short question after a wrong fingerprint is answered with `no`.
+  - [x] Only the classes marked "Yes" in the table of `security.md` section 5.7 report `mayAnswerFromKeychain`; hint `none` is always a notice.
 - **Out of scope**: The UI for prompts (`M3-T11`).
 
 #### M3-T06: `SSHTransport`: ControlMaster supervision and channels
@@ -1071,6 +1071,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_SSH_ErrorMapping'` passes: each row of the table in `protocols.md` section 3.6 maps from recorded standard-error text and exit status to its `VFSError`.
   - [ ] The askpass server answers only a peer in the process group of the `ssh` that this connection attempt started. A test runs the bundled `cfm-askpass` from outside that group with the right token and socket, and it is refused; the askpass of a jump host's `ssh` is answered.
 - **Note from `M3-T04`**: Another program of the same user can read the token from the environment of a waiting `cfm-askpass` and run our signed `cfm-askpass` itself (`security.md` section 4.3). The peer check of `M3-T04` does not stop that; the check of the process group above does. `ssh` must be the leader of a session of its own, because a process can join a group of its own session only.
+- **Notes from `M3-T04` for this task**: Call `AskpassServer.close()` on every way out, also after an error, because an open question keeps the server alive. For a notice (hint `none`) the handler waits until it is cancelled, because an answer or nil ends `cfm-askpass`. `AskpassPeerCheck.none` is only for a build with `CFM_ADHOC_PEERS`.
+- **Notes from `M3-T05`**: Make one `PromptClassifier` per attempt and give it the prompts one at a time, in order. Resolve the target and every jump host with `ssh -G` first; a jump host left out means that no password comes from the Keychain.
 - **Out of scope**: Host-key decisions (`M3-T07`); pooling (`M3-T10`).
 
 #### M3-T07: Host-key trust: known-hosts files, first contact and changed keys
