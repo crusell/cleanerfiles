@@ -2,9 +2,11 @@ import Foundation
 import Synchronization
 import VFS
 
-/// The mounted volumes as one file system. Changing operations come with roadmap task `M2-T06`.
+/// The mounted volumes as one file system. The operations that change it are in extensions, and open what they change
+/// without following a symlink (`OpenItem`).
 public struct LocalFS: FileSystem {
-    private let listing: ListingMethod
+    let listing: ListingMethod
+    let coordination: FileCoordination
     let willBlock: @Sendable (VFSPath) -> Void
     let queue = BlockingQueue()
 
@@ -13,9 +15,14 @@ public struct LocalFS: FileSystem {
     }
 
     /// For tests: `willBlock` is called on the worker thread just before each system call that a privacy prompt can
-    /// block, which are the opening of a directory or a file and each read.
-    init(listing: ListingMethod, willBlock: @escaping @Sendable (VFSPath) -> Void = { _ in }) {
+    /// block, which are the opening of a directory or a file and each read. An operation on a name calls it for the
+    /// parent before that is opened, and for the item once it is open.
+    init(
+        listing: ListingMethod, coordination: FileCoordination = .platform,
+        willBlock: @escaping @Sendable (VFSPath) -> Void = { _ in }
+    ) {
         self.listing = listing
+        self.coordination = coordination
         self.willBlock = willBlock
     }
 
@@ -74,35 +81,18 @@ public struct LocalFS: FileSystem {
 
     public func openRead(_ path: VFSPath, offset: UInt64) async throws -> any ByteSource {
         try await queue.run {
-            willBlock(path)
-            return FileSource(
-                descriptor: try openFile(path), offset: offset, path: path, queue: queue, willBlock: willBlock)
+            try holdingAccess(.read(path)) { path, access in
+                willBlock(path)
+                return FileSource(
+                    descriptor: try openFile(path), offset: offset, path: path, queue: queue, willBlock: willBlock,
+                    access: access)
+            }
         }
-    }
-
-    public func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
-        throw VFSError.unsupported(operation: "openWrite")
-    }
-
-    public func createDirectory(_ path: VFSPath) async throws {
-        throw VFSError.unsupported(operation: "createDirectory")
-    }
-
-    public func remove(_ path: VFSPath) async throws {
-        throw VFSError.unsupported(operation: "remove")
-    }
-
-    public func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
-        throw VFSError.unsupported(operation: "rename")
-    }
-
-    public func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws {
-        throw VFSError.unsupported(operation: "setAttributes")
     }
 }
 
 /// How a directory is enumerated. `bulk` uses `getattrlistbulk` on macOS where the volume supports it, and otherwise
-/// the portable lister.
+/// the portable lister. The changing operations use it too: `portable` opens a parent directory step by step.
 enum ListingMethod: Sendable, CaseIterable {
     case bulk, portable
 
