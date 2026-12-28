@@ -228,6 +228,8 @@ enum ListingPhase: CaseIterable, Sendable {
         [
             (VFSError.timedOut, ListingState.error(.timedOut)),
             (.connectionLost, .disconnected(.failed(.connectionLost))),
+            (.connectionRefused, .disconnected(.failed(.connectionRefused))),
+            (.hostNotFound("a.test"), .disconnected(.failed(.hostNotFound("a.test")))),
         ])
     func failure(in phase: ListingPhase, _ failure: (error: VFSError, state: ListingState)) async throws {
         let (model, log, files, list, names) = try await listing(in: phase)
@@ -580,6 +582,25 @@ enum ListingPhase: CaseIterable, Sendable {
         model.refresh()
         #expect(model.state == .idle)
         #expect(!model.isRefreshing)
+    }
+
+    @Test("A refresh of a disconnected server keeps the rows, and one of a local folder lists again")
+    func refreshWhenDisconnected() async throws {
+        for (id, listCount) in [(FileSystemID.connection(ConnectionID()), 1), (.local, 2)] {
+            let base = InMemoryFileSystem(id: id)
+            try await base.writeFile(.root.appending(name("a")), Data())
+            let files = ListingFileSystem(base)
+            files.release()
+            let model = ListingModel(clock: ManualClock())
+            let log = ChangeLog(model)
+            model.list(.root, on: files)
+            _ = try await log.changes(until: .partial(count: 1))
+            files.fail(VFSError.connectionLost)
+            _ = try await log.changes(until: .disconnected(.failed(.connectionLost)))
+            model.refresh()
+            #expect(files.listCount == listCount)
+            #expect(model.rows.names == (id == .local ? [] : ["a"]))
+        }
     }
 
     // MARK: - Stale results

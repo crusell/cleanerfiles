@@ -97,7 +97,12 @@ public final class ListingModel {
             read()
         case .loading, .partial, .loaded:
             needsRefresh = true
-        case .error, .disconnected:
+        case .error:
+            relist()
+        case .disconnected:
+            // The rows of a lost server stay until it is back, and a refresh, which can come on its own, does not connect
+            // again. A local folder is disconnected only by an end of the engine, and no connection reports its return.
+            if case .connection = source?.fileSystem.id { break }
             relist()
         }
     }
@@ -199,14 +204,22 @@ public final class ListingModel {
     private func streamFailed(_ error: any Error, in generation: Int) {
         guard generation == self.generation else { return }
         switch error {
-        case VFSError.connectionLost:
-            interrupt(as: .disconnected(.failed(.connectionLost)))
+        case let error as VFSError where Self.isConnectionFailure(error):
+            interrupt(as: .disconnected(.failed(error)))
         case let error as VFSError:
             interrupt(as: .error(error))
         default:
             let error = error as NSError
             let message = ServerText.cleaned(error.localizedDescription)
             interrupt(as: .error(.other(domain: error.domain, code: error.code, message: message)))
+        }
+    }
+
+    /// The connection reports these too, and either report can be the first.
+    private static func isConnectionFailure(_ error: VFSError) -> Bool {
+        switch error {
+        case .connectionLost, .hostNotFound, .connectionRefused: true
+        default: false
         }
     }
 

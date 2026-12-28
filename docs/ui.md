@@ -283,7 +283,7 @@ Undo: each main window has one `UndoManager` (20 levels, not persisted). When an
 | `partial(count)` | At least one batch applied, stream still open. | End of stream, failure, connection loss. |
 | `loaded` | Stream finished. A refresh keeps this state and sets `isRefreshing`. | Navigation, failure of a refresh, connection loss. |
 | `error(VFSError)` | The listing failed. | Try Again, navigation. |
-| `disconnected(reason)` | The connection is not usable. `entries` keeps the last listing. | `connectionStateChanged` to `connected`: the pane re-lists. |
+| `disconnected(reason)` | The connection is not usable: the pool says so, or the listing failed with `connectionLost`, `hostNotFound` or `connectionRefused`, whichever comes first. `entries` keeps the last listing. | `connectionStateChanged` to `connected`: the pane re-lists. `list`, which Reconnect, Connect and Reload call. A refresh does nothing for a server; a local folder, which is disconnected only when the engine has ended, is listed again. |
 
 A failure or a connection loss keeps the rows that are shown. Batches that were read but not applied yet (at most about 50 ms of them) are dropped, because the folder is listed again anyway.
 
