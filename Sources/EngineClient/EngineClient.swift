@@ -171,8 +171,6 @@ public final class EngineClient: Sendable {
                 state.helloTimer?.cancel()
                 change(&state, to: .running(reply))
             }
-        case .failure(.connectionLost):
-            break  // `interrupted` follows, and it counts the crash
         case .failure(let error):
             end(number, failingWith: error)
         }

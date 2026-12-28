@@ -117,7 +117,9 @@ struct Unit_Engine_Client {
         await clock.waitForSleeper()
         clock.advance(by: .seconds(1))
         await clock.waitForSleeper()
-        clock.advance(by: .seconds(14))
+        clock.advance(by: .milliseconds(13_999))
+        #expect(clock.sleeperCount == 1, "The limit is 15 s")
+        clock.advance(by: .milliseconds(1))
         await #expect(throws: VFSError.timedOut) { try await request.value }
         #expect(client.status == .idle)
         #expect(first.calls.last == .cancel)
@@ -148,7 +150,7 @@ struct Unit_Engine_Client {
         #expect(client.status == .idle)
     }
 
-    /// The failure of `hello` can arrive before the interruption. It must not hide the crash.
+    /// The failure of `hello` can arrive before the channel reports its end. It must not hide the crash.
     @Test func aHelloThatFailsWithTheSessionIsACrash() async throws {
         _ = client.list(.localRoot)
         let channel = try await engine.next(processID: nil)
