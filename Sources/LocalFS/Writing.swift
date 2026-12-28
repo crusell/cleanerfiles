@@ -189,18 +189,7 @@ final class FileSink: ByteSink {
             try check(fchmod(descriptor, mode_t(permissions & 0o777)), path)
         }
         if let modified = options.modified {
-            // UTIME_OMIT, which leaves the access time alone. As nanoseconds, it and UTIME_NOW are not times.
-            #if canImport(Darwin)
-                let omit = -2
-            #else
-                let omit = (1 << 30) - 2
-            #endif
-            let nanoseconds = min(max(Int(modified.nanoseconds), 0), 999_999_999)
-            let times = [
-                timespec(tv_sec: 0, tv_nsec: omit),
-                timespec(tv_sec: time_t(modified.seconds), tv_nsec: nanoseconds),
-            ]
-            try check(futimens(descriptor, times), path)
+            try check(futimens(descriptor, times(settingModified: modified)), path)
         }
     }
 
@@ -217,9 +206,4 @@ final class FileSink: ByteSink {
 /// At file scope, because inside the class `write` is the method.
 private func systemWrite(_ descriptor: Int32, _ bytes: UnsafeRawPointer, _ count: Int) -> Int {
     write(descriptor, bytes, count)
-}
-
-/// For the result of a call that returns -1 and sets `errno` when it fails.
-private func check(_ result: Int32, _ path: VFSPath) throws {
-    if result == -1 { throw posixError(errno, path) }
 }

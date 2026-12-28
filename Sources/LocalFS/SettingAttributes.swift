@@ -53,7 +53,7 @@ private func checkedStatus(of item: borrowing OpenItem, for changes: AttributeCh
         let changesMore =
             changes.modified != nil || changes.created != nil || changes.permissions != nil || changes.tags != nil
         // A locked item is never unlocked without being asked (`local-files.md` section 16).
-        if status.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE) != 0, changes.locked != false, changesMore {
+        if isLocked(status), changes.locked != false, changesMore {
             throw VFSError.permissionDenied(item.path)
         }
     #endif
@@ -70,7 +70,10 @@ private func apply(_ changes: AttributeChanges, to item: borrowing OpenItem, bef
     #if canImport(Darwin)
         if let tags = changes.tags { try setTags(tags, item) }
     #endif
-    if let modified = changes.modified { try setModified(modified, item) }
+    if let modified = changes.modified {
+        let times = times(settingModified: modified)
+        try item.call { utimensat($0, $1, times, AT_SYMLINK_NOFOLLOW) }
+    }
     #if canImport(Darwin)
         if let created = changes.created {
             try setAttribute(ATTR_CMN_CRTIME, of: item, to: timespecOf(created))
@@ -87,15 +90,14 @@ private func apply(_ changes: AttributeChanges, to item: borrowing OpenItem, bef
     #endif
 }
 
-/// Leaves the access time alone.
-private func setModified(_ modified: Timestamp, _ item: borrowing OpenItem) throws {
+/// The access and modification time for `utimensat` and `futimens`, which leave the access time alone.
+func times(settingModified modified: Timestamp) -> [timespec] {
     #if canImport(Darwin)
         let omit = Int(UTIME_OMIT)
     #else
         let omit = (1 << 30) - 2  // UTIME_OMIT, which Glibc does not export to Swift
     #endif
-    let times = [timespec(tv_sec: 0, tv_nsec: omit), timespecOf(modified)]
-    try item.call { utimensat($0, $1, times, AT_SYMLINK_NOFOLLOW) }
+    return [timespec(tv_sec: 0, tv_nsec: omit), timespecOf(modified)]
 }
 
 /// The nanoseconds are kept in range, because -1 and -2 mean "now" and "leave it" to the system.
@@ -130,7 +132,7 @@ private func timespecOf(_ time: Timestamp) -> timespec {
         let itemPath = item.path
         let flags = try item.withVolume {
             var volume = statfs()
-            guard fstatfs($0, &volume) == 0 else { throw posixError(errno, itemPath) }
+            try check(fstatfs($0, &volume), itemPath)
             return Int32(bitPattern: volume.f_flags)
         }
         // Of the item that the numbers name, because `/.vol` follows a symlink too.
@@ -142,7 +144,7 @@ private func timespecOf(_ time: Timestamp) -> timespec {
             // Where the directory is now, also when it has been moved since it was opened.
             var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
             let result = buffer.withUnsafeMutableBytes { fcntl(item.directory, F_GETPATH, $0.baseAddress!) }
-            guard result != -1 else { throw posixError(errno, item.path) }
+            try check(result, item.path)
             var path = try vfsPath(buffer.prefix { $0 != 0 })
             if let name = item.path.components.last { path = try path.appending(name) }
             guard let url = fileURL(path), leads(path, to: item) else { throw VFSError.notFound(item.path) }

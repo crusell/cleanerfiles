@@ -45,14 +45,14 @@
             try await fileSystem.writeFile(
                 file, Data("inal".utf8), options: WriteOptions(mode: .resume(at: 4), modified: written))
             #expect(try contents(of: directory) == ["file": "original"])
-            #expect(try status(file).st_mtimespec.tv_sec == 981_173_106)
+            #expect(try itemStatus(file).st_mtimespec.tv_sec == 981_173_106)
 
             // setModified and posixPermissions
             let set = Timestamp(seconds: 1_000_000_000, nanoseconds: 0, precision: .second, zoneKnown: true)
             let permissions: UInt16? = capabilities.posixPermissions ? 0o640 : nil
             try await fileSystem.setAttributes(file, AttributeChanges(modified: set, permissions: permissions))
-            #expect(try status(file).st_mtimespec.tv_sec == 1_000_000_000)
-            if let permissions { #expect(try status(file).st_mode & 0o7777 == permissions) }
+            #expect(try itemStatus(file).st_mtimespec.tv_sec == 1_000_000_000)
+            if let permissions { #expect(try itemStatus(file).st_mode & 0o7777 == permissions) }
 
             for algorithm in capabilities.checksums {
                 let expected = Digest.of(Data("original".utf8), algorithm)
@@ -89,7 +89,7 @@
             if format == .apfs {
                 let mask = umask(0)
                 umask(mask)
-                #expect(try status(new).st_mode & 0o777 == 0o777 & ~mask)
+                #expect(try itemStatus(new).st_mode & 0o777 == 0o777 & ~mask)
             }
 
             let file = try directory.appending("file")
@@ -275,7 +275,7 @@
             await #expect(throws: VFSError.permissionDenied(locked)) {
                 try await LocalFS().rename(other, to: locked, overwrite: true)
             }
-            #expect(try status(locked).st_flags & UInt32(UF_IMMUTABLE) != 0)
+            #expect(try itemStatus(locked).st_flags & UInt32(UF_IMMUTABLE) != 0)
             #expect(try contents(of: directory) == ["locked": "x", "other": "y"])
         }
 
@@ -494,7 +494,7 @@
         for name in try FileManager.default.subpathsOfDirectory(atPath: path)
         where !(name as NSString).lastPathComponent.hasPrefix("._") {
             let item = path + "/" + name
-            switch try status(DiskFileSystem.path(item)).st_mode & S_IFMT {
+            switch try itemStatus(DiskFileSystem.path(item)).st_mode & S_IFMT {
             case S_IFDIR: contents[name] = "directory"
             case S_IFLNK:
                 contents[name] = "symlink to " + (try FileManager.default.destinationOfSymbolicLink(atPath: item))
@@ -504,7 +504,8 @@
         return contents
     }
 
-    private func status(_ path: VFSPath) throws -> stat {
+    /// Of the item itself, also when it is a symlink.
+    func itemStatus(_ path: VFSPath) throws -> stat {
         var info = stat()
         try #require(lstat(DiskFileSystem.filePath(path), &info) == 0)
         return info

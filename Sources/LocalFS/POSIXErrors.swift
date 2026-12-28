@@ -70,3 +70,8 @@ func posixCall<Result: FixedWidthInteger>(
     guard result != -1 else { throw posixError(code, path) }
     return result
 }
+
+/// For the result of a call that returns -1 and sets `errno` when it fails.
+func check(_ result: Int32, _ path: VFSPath) throws {
+    if result == -1 { throw posixError(errno, path) }
+}

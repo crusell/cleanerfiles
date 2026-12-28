@@ -116,7 +116,7 @@ private func renameWithoutReplacing(
     return replace(source, target)
 }
 
-private func isLocked(_ status: stat) -> Bool {
+func isLocked(_ status: stat) -> Bool {
     #if canImport(Darwin)
         status.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE) != 0
     #else
@@ -131,8 +131,8 @@ private func isSameItem(_ first: stat, _ second: stat) -> Bool {
 /// The numbers alone do not prove it, because some volumes repeat them, so the paths have to agree too.
 private func isSameDirectory(_ first: borrowing OpenItem, _ second: borrowing OpenItem) throws -> Bool {
     var statuses = (stat(), stat())
-    guard fstat(first.directory, &statuses.0) == 0 else { throw posixError(errno, first.path) }
-    guard fstat(second.directory, &statuses.1) == 0 else { throw posixError(errno, second.path) }
+    try check(fstat(first.directory, &statuses.0), first.path)
+    try check(fstat(second.directory, &statuses.1), second.path)
     let parents = (first.path.parent ?? .root, second.path.parent ?? .root)
     return isSameItem(statuses.0, statuses.1)
         && (parents.0 == parents.1 || resolved(parents.0) == resolved(parents.1))

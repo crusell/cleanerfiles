@@ -37,11 +37,11 @@ extension VolumeFacts {
     init(descriptor: Int32, path: VFSPath) throws {
         #if canImport(Darwin)
             var info = statfs()
-            guard fstatfs(descriptor, &info) == 0 else { throw posixError(errno, path) }
+            try check(fstatfs(descriptor, &info), path)
             self.init(info, caseSensitive: fpathconf(descriptor, _PC_CASE_SENSITIVE) == 1)
         #else
             var info = statvfs()
-            guard fstatvfs(descriptor, &info) == 0 else { throw posixError(errno, path) }
+            try check(fstatvfs(descriptor, &info), path)
             self.init(info)
         #endif
     }

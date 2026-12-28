@@ -21,6 +21,17 @@ struct FileCoordination: Sendable {
             case .move(let source, let target): [source, target]
             }
         }
+
+        /// The same access to the item at another path.
+        func moved(to path: VFSPath) -> Access {
+            switch self {
+            case .read: .read(path)
+            case .write(_, let replacing): .write(path, replacing: replacing)
+            case .writeMetadata: .writeMetadata(path)
+            case .delete: .delete(path)
+            case .move(_, let target): .move(path, to: target)
+            }
+        }
     }
 
     /// Whether a File Provider manages the place of the path.
@@ -155,23 +166,16 @@ final class HeldAccess: Sendable {
                     coordinator.item(at: from, didMoveTo: to)
                 }
             }
-        case .write(let path, let replacing):
-            coordinator.coordinate(
-                writingItemAt: try coordinatedURL(path), options: replacing ? .forReplacing : [], error: &failure
-            ) { url in
-                result = Result { try accessor(.write(vfsPath(url), replacing: replacing)) }
-            }
-        case .writeMetadata(let path):
-            coordinator.coordinate(
-                writingItemAt: try coordinatedURL(path), options: .contentIndependentMetadataOnly, error: &failure
-            ) { url in
-                result = Result { try accessor(.writeMetadata(vfsPath(url))) }
-            }
-        case .delete(let path):
-            coordinator.coordinate(
-                writingItemAt: try coordinatedURL(path), options: .forDeleting, error: &failure
-            ) { url in
-                result = Result { try accessor(.delete(vfsPath(url))) }
+        case .write(let path, _), .writeMetadata(let path), .delete(let path):
+            let options: NSFileCoordinator.WritingOptions =
+                switch access {
+                case .write(_, replacing: true): .forReplacing
+                case .writeMetadata: .contentIndependentMetadataOnly
+                case .delete: .forDeleting
+                default: []
+                }
+            coordinator.coordinate(writingItemAt: try coordinatedURL(path), options: options, error: &failure) { url in
+                result = Result { try accessor(access.moved(to: vfsPath(url))) }
             }
         }
         // Without a result the accessor was not called, and nothing was done.

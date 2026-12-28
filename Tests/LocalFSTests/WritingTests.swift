@@ -101,7 +101,7 @@
             await #expect(throws: VFSError.alreadyExists(fifo)) {
                 try await LocalFS().openWrite(fifo, options: WriteOptions(mode: .create))
             }
-            #expect(try status(fifo).st_mode & S_IFMT == S_IFIFO)
+            #expect(try itemStatus(fifo).st_mode & S_IFMT == S_IFIFO)
         }
 
         /// In the temporary directory, because the path on an image is too long for a socket.
@@ -162,12 +162,12 @@
         func writingResumedAtAWrongOffset(_ format: VolumeFormat, _ offset: UInt64) async throws {
             let (file, _) = try await makeFile(format)
             if format == .apfs { try #require(chmod(DiskFileSystem.filePath(file), 0o4755) == 0) }
-            let before = try status(file)
+            let before = try itemStatus(file)
             let error = VFSError.unsupported(operation: "resume at an offset that is not the current length")
             await #expect(throws: error) {
                 try await LocalFS().openWrite(file, options: WriteOptions(mode: .resume(at: offset)))
             }
-            let after = try status(file)
+            let after = try itemStatus(file)
             #expect(try text(file) == "original")
             #expect(after.st_mode == before.st_mode)
             #expect(after.st_mtimespec.tv_sec == before.st_mtimespec.tv_sec)
@@ -215,13 +215,13 @@
         func writingClearsTheSetIDBitsOnly(_ content: WritingContent, _ mode: mode_t) async throws {
             let (file, _) = try await makeFile(.apfs)
             try #require(chmod(DiskFileSystem.filePath(file), mode) == 0)
-            try #require(try status(file).st_mode & 0o7777 == mode)
+            try #require(try itemStatus(file).st_mode & 0o7777 == mode)
 
             let sink = try await LocalFS().openWrite(file, options: WriteOptions(mode: content.mode))
-            #expect(try status(file).st_mode & 0o7777 == mode & 0o1777)
+            #expect(try itemStatus(file).st_mode & 0o7777 == mode & 0o1777)
             if !content.data.isEmpty { try await sink.write(content.data) }
             try await sink.finish()
-            #expect(try status(file).st_mode & 0o7777 == mode & 0o1777)
+            #expect(try itemStatus(file).st_mode & 0o7777 == mode & 0o1777)
             let kept = content.mode == .truncate ? "" : "original"
             #expect(try text(file) == kept + String(decoding: content.data, as: UTF8.self))
         }
@@ -233,7 +233,7 @@
             for (name, mode) in [("a", WriteOptions.Mode.create), ("b", .truncate)] {
                 let path = try directory.appending(name)
                 try await LocalFS().writeFile(path, Data("x".utf8), options: WriteOptions(mode: mode))
-                #expect(try status(path).st_mode & 0o7777 == 0o666 & ~mask)
+                #expect(try itemStatus(path).st_mode & 0o7777 == 0o666 & ~mask)
             }
         }
 
@@ -243,11 +243,11 @@
             let path = try await Self.directory(.apfs).appending("new")
             let options = WriteOptions(mode: mode, permissions: 0o6754)
             let sink = try await LocalFS().openWrite(path, options: options)
-            #expect(try status(path).st_mode & 0o7777 == 0o600)
+            #expect(try itemStatus(path).st_mode & 0o7777 == 0o600)
             try await sink.write(Data("data".utf8))
-            #expect(try status(path).st_mode & 0o7777 == 0o600)
+            #expect(try itemStatus(path).st_mode & 0o7777 == 0o600)
             try await sink.finish()
-            #expect(try status(path).st_mode & 0o7777 == 0o754)
+            #expect(try itemStatus(path).st_mode & 0o7777 == 0o754)
         }
 
         /// -1 and -2 mean "now" and "leave it" to the system.
@@ -263,7 +263,7 @@
                 seconds: 981_173_106, nanoseconds: nanoseconds, precision: .nanosecond, zoneKnown: true)
             try await LocalFS().writeFile(
                 file, Data("data".utf8), options: WriteOptions(mode: .truncate, modified: modified))
-            let after = try status(file)
+            let after = try itemStatus(file)
             #expect(after.st_mtimespec.tv_sec == 981_173_106)
             #expect(after.st_mtimespec.tv_nsec == stored)
             #expect(after.st_atimespec.tv_sec == accessed.tv_sec)
@@ -278,7 +278,7 @@
                     try await LocalFS().openWrite(file, options: WriteOptions(mode: mode))
                 }
             }
-            #expect(try status(file).st_flags & UInt32(UF_IMMUTABLE) != 0)
+            #expect(try itemStatus(file).st_flags & UInt32(UF_IMMUTABLE) != 0)
             #expect(try text(file) == "original")
         }
 
@@ -293,11 +293,11 @@
             let (file, _) = try await makeFile(.apfs)
             let sink = try await LocalFS().openWrite(file, options: options)
             try await sink.write(Data("data".utf8))
-            let before = try status(file)
+            let before = try itemStatus(file)
             try #require(chflags(DiskFileSystem.filePath(file), UInt32(UF_IMMUTABLE)) == 0)
             await #expect(throws: VFSError.permissionDenied(file)) { try await sink.finish() }
             #expect(try descriptors(of: file).isEmpty)
-            let after = try status(file)
+            let after = try itemStatus(file)
             #expect(after.st_flags & UInt32(UF_IMMUTABLE) != 0)
             #expect(after.st_mode == before.st_mode)
             #expect(after.st_mtimespec.tv_sec == before.st_mtimespec.tv_sec)
@@ -372,7 +372,7 @@
                 await #expect(throws: error) {
                     try await LocalFS().openWrite(link, options: WriteOptions(mode: mode.mode))
                 }
-                #expect(try status(link).st_mode & S_IFMT == S_IFLNK)
+                #expect(try itemStatus(link).st_mode & S_IFMT == S_IFLNK)
             }
             #expect(try text(file) == "original")
             #expect(!exists(try sibling(of: file, "missing")))
@@ -401,7 +401,7 @@
             await #expect(throws: error) { try await sink.finish() }
             await #expect(throws: error) { try await sink.finish() }
             #expect(calls.load(ordering: .relaxed) == 2)
-            #expect(try status(file).st_mode & 0o7777 != 0o640)
+            #expect(try itemStatus(file).st_mode & 0o7777 != 0o640)
             await sink.abort()
             #expect(try descriptors(of: file).isEmpty)
             #expect(try text(file) == "datginal")
@@ -514,12 +514,6 @@
 
         private func text(_ path: VFSPath) throws -> String { String(decoding: try data(path), as: UTF8.self) }
 
-        private func status(_ path: VFSPath) throws -> stat {
-            var info = stat()
-            try #require(lstat(DiskFileSystem.filePath(path), &info) == 0)
-            return info
-        }
-
         private func exists(_ path: VFSPath) -> Bool {
             var info = stat()
             return lstat(DiskFileSystem.filePath(path), &info) == 0
@@ -527,7 +521,7 @@
 
         /// The descriptors of this process that refer to the file.
         private func descriptors(of path: VFSPath) throws -> [Int32] {
-            let file = try status(path)
+            let file = try itemStatus(path)
             return (0..<getdtablesize()).filter { descriptor in
                 var info = stat()
                 return fstat(descriptor, &info) == 0 && info.st_dev == file.st_dev && info.st_ino == file.st_ino

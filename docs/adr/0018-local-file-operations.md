@@ -99,6 +99,12 @@ A read of a protected folder blocks its thread for as long as the prompt is open
 
 Not tested: plain Desktop, Documents, Downloads, removable and network volumes; a copy out of `~/Library/Mail`; real `ssh` reading a key in Documents; Developer ID; macOS 27.0; a fresh account; the System Settings address, which was found in system files but not opened.
 
+## Amendment, 2026-12-28 (`M2-T06`)
+
+- Every changing operation of `LocalFS` refuses a symbolic link anywhere in the path, not only below the destination root of a job. Only links in `/` itself are resolved. `LocalFS` gets an absolute path without a trusted root, so it cannot tell a link that the user opened from one that was swapped in.
+- The cost: changes are refused in a folder that was entered through a link, such as a provider's link in the home folder (`~/Dropbox`) or `/Volumes/<startup disk>`. The product owner has yet to decide whether the folder that the user opened is resolved once (roadmap section 9, gap 17).
+- A rename of one hard link onto another of the same file fails with `alreadyExists`, also with `overwrite`.
+
 ## Sources
 
 All from [research/platform.md](../research/platform.md), checked 2026-12-27 on macOS 27.2.1 (26B131) with Xcode 27.1 (27A9275).

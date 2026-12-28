@@ -13,8 +13,8 @@ extension LocalFS {
             case .sha256: try await digest(of: path, with: SHA256())
             case .sha1: try await digest(of: path, with: Insecure.SHA1())
             case .md5: try await digest(of: path, with: Insecure.MD5())
-            case .crc32: try await digest(of: path, with: CRC(polynomial: 0xEDB8_8320))
-            case .crc32c: try await digest(of: path, with: CRC(polynomial: 0x82F6_3B78))
+            case .crc32: try await digest(of: path, with: CRC.crc32)
+            case .crc32c: try await digest(of: path, with: CRC.crc32c)
             }
         #else
             throw VFSError.unsupported(operation: "checksum")
@@ -49,10 +49,13 @@ extension LocalFS {
 
     /// CRC-32 with a reflected polynomial, one table lookup per byte.
     private struct CRC {
+        static let crc32 = CRC(polynomial: 0xEDB8_8320)
+        static let crc32c = CRC(polynomial: 0x82F6_3B78)
+
         private let table: [UInt32]
         private var value = UInt32.max
 
-        init(polynomial: UInt32) {
+        private init(polynomial: UInt32) {
             table = (0..<256).map { byte in
                 (0..<8).reduce(UInt32(byte)) { crc, _ in crc & 1 == 1 ? polynomial ^ (crc >> 1) : crc >> 1 }
             }

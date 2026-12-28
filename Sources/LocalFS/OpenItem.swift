@@ -49,7 +49,7 @@ struct OpenItem: ~Copyable {
     borrowing func withVolume<T>(_ body: (Int32) throws -> T) throws -> T {
         let item = try status()
         var parent = stat()
-        guard fstat(directory, &parent) == 0 else { throw posixError(errno, path) }
+        try check(fstat(directory, &parent), path)
         guard item.st_dev != parent.st_dev, item.st_mode & S_IFMT == S_IFDIR else { return try body(directory) }
         let descriptor = try call { openat($0, $1, searchOnly) }
         defer { close(descriptor) }

@@ -107,7 +107,7 @@
             try #require(utimensat(AT_FDCWD, filePath, &times, 0) == 0)
             let before = try snapshot(path)
             try await LocalFS().setAttributes(path, field.changes)
-            #expect(try attributesStatus(path).st_atimespec.tv_sec == 1_200_000_000)
+            #expect(try itemStatus(path).st_atimespec.tv_sec == 1_200_000_000)
             #expect(try snapshot(path) == field.applied(to: before))
         }
 
@@ -133,7 +133,7 @@
             try await DiskFileSystem().createSymlink(at: link, target: "file")
             let target = try snapshot(file)
             try await LocalFS().setAttributes(link, AttributeChanges(modified: stamp, permissions: 0o700))
-            let status = try attributesStatus(link)
+            let status = try itemStatus(link)
             #expect(status.st_mode == S_IFLNK | 0o700)
             #expect(status.st_mtimespec.tv_sec == stamp.seconds)
             #expect(try snapshot(file) == target)
@@ -371,7 +371,7 @@
     }
 
     private func snapshot(_ path: VFSPath) throws -> Snapshot {
-        let status = try attributesStatus(path)
+        let status = try itemStatus(path)
         // The URL follows a symlink, and a link has no tags.
         let tags =
             status.st_mode & S_IFMT == S_IFLNK
@@ -380,12 +380,6 @@
         return Snapshot(
             modified: time(status.st_mtimespec), created: time(status.st_birthtimespec), mode: status.st_mode,
             flags: status.st_flags, tags: tags ?? [])
-    }
-
-    private func attributesStatus(_ path: VFSPath) throws -> stat {
-        var info = stat()
-        try #require(lstat(DiskFileSystem.filePath(path), &info) == 0)
-        return info
     }
 
     /// A new file with the name `file` in a directory of its own.
