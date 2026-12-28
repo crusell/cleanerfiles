@@ -3,7 +3,7 @@
 /// The unified log takes at most three host, user and path values per line; further ones show as `<redacted>`.
 public struct Log: Sendable {
     /// One per module of architecture.md section 3. The raw value is the module name.
-    public enum Category: String, Sendable {
+    public enum Category: String, Codable, Sendable {
         case vfs = "VFS"
         case diagnostics = "Diagnostics"
         case localFS = "LocalFS"
@@ -29,7 +29,7 @@ public struct Log: Sendable {
         case testSupport = "TestSupport"
     }
 
-    package enum Level: String, Sendable {
+    public enum Level: String, Codable, Sendable {
         case debug, info, warning, error
     }
 

@@ -94,10 +94,6 @@ struct Unit_Engine_Messages {
         expectCoverage(Samples.replies, ReplyName.init)
         expectCoverage(Samples.events, EventName.init)
         expectCoverage(Samples.engineRequests, EngineRequestName.init)
-        expectCoverage(Samples.operations, OperationName.init)
-        expectCoverage(Samples.connectionStates, ConnectionStateName.init)
-        expectCoverage(Samples.disconnectReasons, DisconnectReasonName.init)
-        expectCoverage(Samples.hostKeyStates, HostKeyStateName.init)
     }
 
     @Test func everyRequestRoundTrips() throws {

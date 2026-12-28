@@ -1,5 +1,6 @@
 import Foundation
-import VFS
+
+// The questions a backend can ask the user, and the answers. The engine sends them to the app.
 
 /// The engine-initiated request `confirmHostKey` (security.md sections 6.2 and 6.3).
 public struct HostKeyRequest: Codable, Sendable, Equatable {
@@ -45,7 +46,7 @@ public struct TrustedHostKey: Codable, Sendable, Equatable {
     }
 }
 
-public enum HostKeyDecision: String, Codable, Sendable, Equatable {
+public enum HostKeyDecision: String, Codable, Sendable {
     case trust, connectOnce, replace, cancel
 }
 
@@ -87,11 +88,11 @@ public struct CertificateSummary: Codable, Sendable, Equatable {
     }
 }
 
-public enum CertificateProblem: String, Codable, Sendable, Equatable {
+public enum CertificateProblem: String, Codable, Sendable {
     case untrustedIssuer, hostNameMismatch, notValidNow, pinChanged
 }
 
-public enum CertificateDecision: String, Codable, Sendable, Equatable {
+public enum CertificateDecision: String, Codable, Sendable {
     case accept, cancel
 }
 
@@ -107,5 +108,27 @@ public struct KnownHost: Codable, Sendable, Equatable {
         self.keyType = keyType
         self.fingerprint = fingerprint
         self.trustedAt = trustedAt
+    }
+}
+
+/// The secrets the engine can ask the app for (protocols.md section 2.2).
+public enum CredentialKind: String, Codable, Sendable {
+    case password
+    case keyPassphrase
+    case oneTimeCode
+    case s3SecretKey
+    case archivePassword
+}
+
+/// The engine-initiated request `needCredential`.
+public struct CredentialRequest: Codable, Sendable, Equatable {
+    public var kind: CredentialKind
+    public var connection: ConnectionID
+    public var prompt: String
+
+    public init(kind: CredentialKind, connection: ConnectionID, prompt: String) {
+        self.kind = kind
+        self.connection = connection
+        self.prompt = prompt
     }
 }

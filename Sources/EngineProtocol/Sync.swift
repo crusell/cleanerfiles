@@ -39,12 +39,10 @@ public struct SyncPlanEntry: Codable, Sendable, Equatable {
 
 public struct SyncPlanPage: Codable, Sendable, Equatable {
     public var entries: [SyncPlanEntry]
-    public var page: Int
     public var hasMore: Bool
 
-    public init(entries: [SyncPlanEntry], page: Int, hasMore: Bool) {
+    public init(entries: [SyncPlanEntry], hasMore: Bool) {
         self.entries = entries
-        self.page = page
         self.hasMore = hasMore
     }
 }

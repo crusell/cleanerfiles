@@ -41,12 +41,12 @@ enum Samples {
     static let replies: [Reply] = [
         .done, .failure(.notFound(path)), .hello(HelloReply(processID: 501)), .list(batchCount: 3), .entry(entry),
         .capabilities(capabilities), .name(brokenName), .jobID(id), .jobs([job]),
-        .jobItems(JobItemPage(items: [jobItem], page: 1, hasMore: true)),
+        .jobItems(JobItemPage(items: [jobItem], hasMore: true)),
         .cachedFile(CachedFile(path: "/cache/file", snapshot: snapshot)),
         .terminalInfo(TerminalInfo(arguments: ["ssh", "example.org"])), .treeSize(treeSize),
         .sshConfigHosts(["work"]), .syncPlan(SyncPlan(id: id, spec: syncSpec)),
         .syncPlanPage(
-            SyncPlanPage(entries: [SyncPlanEntry(index: 0, action: .copyToRight)], page: 0, hasMore: false)),
+            SyncPlanPage(entries: [SyncPlanEntry(index: 0, action: .copyToRight)], hasMore: false)),
         .fullDiskAccess(.notGranted), .knownHosts([knownHost]), .logLines([logLine]),
     ]
 
@@ -119,7 +119,7 @@ enum Samples {
                         id: 7, jobID: id, kind: .directory, action: .delete, source: location, destination: nil,
                         size: 0, bytesDone: 0, state: .pending, lastError: nil, conflict: nil, resultPath: nil,
                         wasServerSide: false, verification: .notRun, warnings: [], previousAttributes: nil)
-                ], page: 0, hasMore: false)),
+                ], hasMore: false)),
         .jobs([]),
     ]
 
@@ -134,11 +134,11 @@ enum Samples {
     static let id = UUID()
     static let counters = JobCounters(
         expansionComplete: true, itemsTotal: 9, itemsDone: 4, itemsFailed: 3, itemsSkipped: 2, bytesTotal: .max,
-        bytesDone: 1, totalsAreEstimates: false, pendingDecisions: 1)
+        bytesDone: 1, pendingDecisions: 1)
     static let jobStateChange = JobStateChange(
         jobID: id, state: .paused, pauseReason: .destinationFull, counters: counters, changedDirectories: [location],
         summary: JobSummary(
-            done: 4, skipped: 3, failed: 2, warned: 1, frequentErrors: [.init(error: .timedOut, count: 2)],
+            warned: 1, frequentErrors: [.init(error: .timedOut, count: 2)],
             warnings: ["attributesDropped"]))
 
     private static let otherID = UUID()
@@ -172,7 +172,7 @@ enum Samples {
     private static let knownHost = KnownHost(
         hostPattern: "example.org", keyType: "ssh-ed25519", fingerprint: "SHA256:new", trustedAt: date)
     private static let logLine = LogLine(
-        date: date, level: .warning, source: "SSHTransport",
+        date: date, level: .warning, category: .sshTransport,
         segments: [
             .literal("text "), .value(.host("example.org")), .value(.user("me")), .value(.path("/srv")),
             .value(.serverText("busy")), .value(.public("22")),
@@ -303,69 +303,6 @@ enum EngineRequestName: String, CaseIterable {
             case .needCredential: .needCredential
             case .confirmHostKey: .confirmHostKey
             case .confirmCertificate: .confirmCertificate
-            }
-    }
-}
-
-enum OperationName: String, CaseIterable {
-    case copy, move, delete, trash, renameBatch, makeDirectory, createFile, createSymlink, setAttributes
-    case syncExecution, fetchToCache, uploadEditedFile
-
-    init(_ operation: JobSpec.Operation) {
-        self =
-            switch operation {
-            case .copy: .copy
-            case .move: .move
-            case .delete: .delete
-            case .trash: .trash
-            case .renameBatch: .renameBatch
-            case .makeDirectory: .makeDirectory
-            case .createFile: .createFile
-            case .createSymlink: .createSymlink
-            case .setAttributes: .setAttributes
-            case .syncExecution: .syncExecution
-            case .fetchToCache: .fetchToCache
-            case .uploadEditedFile: .uploadEditedFile
-            }
-    }
-}
-
-enum ConnectionStateName: String, CaseIterable {
-    case connecting, connected, reconnecting, disconnected
-
-    init(_ state: ConnectionState) {
-        self =
-            switch state {
-            case .connecting: .connecting
-            case .connected: .connected
-            case .reconnecting: .reconnecting
-            case .disconnected: .disconnected
-            }
-    }
-}
-
-enum DisconnectReasonName: String, CaseIterable {
-    case requested, idle, engineRestarted, failed
-
-    init(_ reason: DisconnectReason) {
-        self =
-            switch reason {
-            case .requested: .requested
-            case .idle: .idle
-            case .engineRestarted: .engineRestarted
-            case .failed: .failed
-            }
-    }
-}
-
-enum HostKeyStateName: String, CaseIterable {
-    case unknown, changed
-
-    init(_ state: HostKeyState) {
-        self =
-            switch state {
-            case .unknown: .unknown
-            case .changed: .changed
             }
     }
 }

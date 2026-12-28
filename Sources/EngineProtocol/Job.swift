@@ -24,12 +24,13 @@ public struct JobCounters: Codable, Sendable, Equatable {
     public var itemsSkipped: Int
     public var bytesTotal: UInt64
     public var bytesDone: UInt64
-    public var totalsAreEstimates: Bool
     public var pendingDecisions: Int
+
+    public var totalsAreEstimates: Bool { !expansionComplete }
 
     public init(
         expansionComplete: Bool, itemsTotal: Int, itemsDone: Int, itemsFailed: Int, itemsSkipped: Int,
-        bytesTotal: UInt64, bytesDone: UInt64, totalsAreEstimates: Bool, pendingDecisions: Int
+        bytesTotal: UInt64, bytesDone: UInt64, pendingDecisions: Int
     ) {
         self.expansionComplete = expansionComplete
         self.itemsTotal = itemsTotal
@@ -38,7 +39,6 @@ public struct JobCounters: Codable, Sendable, Equatable {
         self.itemsSkipped = itemsSkipped
         self.bytesTotal = bytesTotal
         self.bytesDone = bytesDone
-        self.totalsAreEstimates = totalsAreEstimates
         self.pendingDecisions = pendingDecisions
     }
 }
@@ -154,12 +154,10 @@ public struct JobItem: Codable, Sendable, Equatable {
 
 public struct JobItemPage: Codable, Sendable, Equatable {
     public var items: [JobItem]
-    public var page: Int
     public var hasMore: Bool
 
-    public init(items: [JobItem], page: Int, hasMore: Bool) {
+    public init(items: [JobItem], hasMore: Bool) {
         self.items = items
-        self.page = page
         self.hasMore = hasMore
     }
 }
@@ -185,6 +183,7 @@ public struct JobStateChange: Codable, Sendable, Equatable {
     }
 }
 
+/// What `JobCounters` does not say about a finished job.
 public struct JobSummary: Codable, Sendable, Equatable {
     public struct ErrorCount: Codable, Sendable, Equatable {
         public var error: VFSError
@@ -196,17 +195,11 @@ public struct JobSummary: Codable, Sendable, Equatable {
         }
     }
 
-    public var done: Int
-    public var skipped: Int
-    public var failed: Int
     public var warned: Int
     public var frequentErrors: [ErrorCount]  // at most five
     public var warnings: [String]  // warning codes
 
-    public init(done: Int, skipped: Int, failed: Int, warned: Int, frequentErrors: [ErrorCount], warnings: [String]) {
-        self.done = done
-        self.skipped = skipped
-        self.failed = failed
+    public init(warned: Int, frequentErrors: [ErrorCount], warnings: [String]) {
         self.warned = warned
         self.frequentErrors = frequentErrors
         self.warnings = warnings

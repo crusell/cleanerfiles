@@ -12,7 +12,7 @@ public struct TreeSize: Codable, Sendable, Equatable {
 }
 
 /// The answer to `probeFullDiskAccess` (local-files.md section 11.2).
-public enum FullDiskAccess: String, Codable, Sendable, Equatable {
+public enum FullDiskAccess: String, Codable, Sendable {
     case granted, notGranted, unknown
 }
 
