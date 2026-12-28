@@ -6,3 +6,4 @@ build/
 *.xcodeproj/xcuserdata/
 Tests/Servers/.generated/
 Tests/Servers/.env.generated
+TemporaryDirectory.*/
