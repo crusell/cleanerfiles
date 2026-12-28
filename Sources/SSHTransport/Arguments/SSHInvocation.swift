@@ -24,7 +24,7 @@ public struct SSHInvocation: Sendable {
             // By bytes, as in `validate()`: to `hasPrefix`, a combining mark after the "/" would hide the "~/", and
             // ssh would then expand it.
             let isInHome = path.utf8.starts(with: "~/".utf8)
-            return SSHValidation.optionValue(path: isInHome ? homeDirectory + path.dropFirst() : path)
+            return SSHQuoting.optionValue(path: isInHome ? homeDirectory + path.dropFirst() : path)
         }
 
         host = spec.host
@@ -64,14 +64,14 @@ public struct SSHInvocation: Sendable {
     }
 
     public func subsystem(_ name: String) throws(VFSError) -> [String] {
-        guard SSHValidation.isWord(name, ofLettersDigitsAnd: "._@-") else { throw .nameInvalid("subsystem") }
+        guard name[...].isWord(allowing: "._@-") else { throw .nameInvalid("subsystem") }
         return channel + ["-s", "--", host, name]
     }
 
     /// `command` is a script for the remote shell. Quoting inside it is the caller's work.
     public func exec(_ command: String) throws(VFSError) -> [String] {
         // Without `--`, ssh also takes options from after the host. `--` stops that; the check is a second barrier.
-        guard !command.isEmpty, !SSHValidation.looksLikeOption(command), !command.utf8.contains(0) else {
+        guard !command.isEmpty, command.utf8.first != UInt8(ascii: "-"), !command.utf8.contains(0) else {
             throw .nameInvalid("command")
         }
         return channel + ["--", host, command]

@@ -11,9 +11,7 @@ public struct SSHRuntimePaths: Sendable, Equatable {
 
     public init(runtimeDirectory: String, connection: ConnectionID) throws(VFSError) {
         // ssh hands the path of the -F file to a jump host's ssh through a shell command, unquoted.
-        guard runtimeDirectory.hasPrefix("/"),
-            SSHValidation.consists(runtimeDirectory, ofLettersDigitsAnd: "/._+-")
-        else {
+        guard runtimeDirectory.hasPrefix("/"), runtimeDirectory[...].isWord(allowing: "/._+-") else {
             throw .nameInvalid(runtimeDirectory)
         }
         let name = connection.uuidString.replacing("-", with: "").lowercased().prefix(15)

@@ -41,16 +41,16 @@
         }
 
         /// Takes a whole argument list that starts with `/usr/bin/ssh`, and adds `-G` itself.
-        /// The option values never come from the `-v` run, because `-v` may change `LogLevel`.
-        func read(_ arguments: [String]) throws -> Result {
+        /// `-v` changes `LogLevel` and nothing else; `withLogLevel` takes the options from a second run without it.
+        func read(_ arguments: [String], withLogLevel: Bool = false) throws -> Result {
             guard arguments.first == "/usr/bin/ssh", let flag = arguments.firstIndex(of: "-F"),
                 flag + 1 < arguments.count, isUnderRoot(arguments[flag + 1])
             else {
                 throw Failure.unsafeArguments(arguments)
             }
             let rest = arguments.dropFirst()
-            let output = try launch(["-G"] + rest).output
-            let log = try launch(["-v", "-G"] + rest).error
+            let (verboseOutput, log) = try launch(["-v", "-G"] + rest)
+            let output = withLogLevel ? try launch(["-G"] + rest).output : verboseOutput
 
             var options: [String: [String]] = [:]
             for line in output.split(separator: "\n") {

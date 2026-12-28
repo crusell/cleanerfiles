@@ -8,7 +8,8 @@ import Foundation
 
 /// Alias discovery for the connection editor (docs/protocols.md section 3.4).
 public enum SSHConfigHosts {
-    /// Host aliases of <homeDirectory>/.ssh/config and the files it includes.
+    /// Host aliases of <homeDirectory>/.ssh/config and the files it includes. Blocks on file reads, so do not call
+    /// it on an actor.
     public static func aliases(homeDirectory: String) -> [String] {
         var discovery = Discovery(homeDirectory: homeDirectory)
         discovery.scan(homeDirectory + "/.ssh/config", depth: 0)
@@ -27,13 +28,8 @@ private struct Discovery {
 
     let homeDirectory: String
     var aliases: [String] = []
-    private var seen: Set<String> = []
     /// The smallest depth at which each file was read. Reading again only from a smaller depth ends include loops.
-    private var readAt: [FileID: Int] = [:]
-
-    init(homeDirectory: String) {
-        self.homeDirectory = homeDirectory
-    }
+    var readAt: [FileID: Int] = [:]
 
     mutating func scan(_ path: String, depth: Int) {
         guard depth <= Self.maximumDepth, let contents = contents(of: path, depth: depth) else { return }
@@ -48,7 +44,7 @@ private struct Discovery {
                 // Scalars, because a wildcard followed by a combining mark is another character.
                 for pattern in arguments
                 where !pattern.isEmpty && !pattern.unicodeScalars.contains(where: "*?!".unicodeScalars.contains) {
-                    if seen.insert(pattern).inserted { aliases.append(pattern) }
+                    if !aliases.contains(pattern) { aliases.append(pattern) }
                 }
             case "match":
                 inMatch = true
@@ -80,13 +76,15 @@ private struct Discovery {
 
     /// The paths that an `Include` argument names, in the sorted order of glob(3).
     private func matches(_ argument: String) -> [String] {
+        // Escaped, so that glob(3) does not read the directory's name as a pattern.
+        let home = SSHQuoting.escaping("\\*?[", in: homeDirectory, with: "\\")
         let pattern: String
         if argument.hasPrefix("~/") {
-            pattern = Self.literal(homeDirectory) + argument.dropFirst()
+            pattern = home + argument.dropFirst()
         } else if argument.hasPrefix("/") {
             pattern = argument
         } else {
-            pattern = Self.literal(homeDirectory) + "/.ssh/" + argument
+            pattern = home + "/.ssh/" + argument
         }
         var found = glob_t()
         defer { globfree(&found) }
@@ -94,15 +92,6 @@ private struct Discovery {
         return (0..<Int(found.gl_pathc)).compactMap { index in
             found.gl_pathv[index].map { String(cString: $0) }
         }
-    }
-
-    /// Escapes a directory name so that glob(3) does not read it as a pattern.
-    private static func literal(_ path: String) -> String {
-        String(
-            path.unicodeScalars.reduce(into: String.UnicodeScalarView()) { result, scalar in
-                if "\\*?[".unicodeScalars.contains(scalar) { result.append("\\") }
-                result.append(scalar)
-            })
     }
 
     /// Splits a line into its lower-cased keyword and its arguments. Nil for a blank line, a comment or an

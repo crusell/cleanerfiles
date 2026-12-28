@@ -1,6 +1,5 @@
 import Foundation
 import SSHTransport
-import Synchronization
 import TestSupport
 import Testing
 
@@ -43,25 +42,20 @@ import Testing
         }
     }
 
-    private final class Outcome: Sendable {
-        let aliases = Mutex<[String]>([])
-    }
-
     /// Runs the discovery off this thread, so that a blocked read or an endless loop fails the test instead of hanging it.
     private static func aliasesWithWatchdog(_ home: Home) -> [String]? {
         let done = DispatchSemaphore(value: 0)
-        let outcome = Outcome()
+        let outcome = Recorder<[String]>()
         let path = home.path
         DispatchQueue.global().async {
-            let found = SSHConfigHosts.aliases(homeDirectory: path)
-            outcome.aliases.withLock { $0 = found }
+            outcome.append(SSHConfigHosts.aliases(homeDirectory: path))
             done.signal()
         }
         guard done.wait(timeout: .now() + 10) == .success else {
             Issue.record("aliases(homeDirectory:) did not return within 10 seconds")
             return nil
         }
-        return outcome.aliases.withLock { $0 }
+        return outcome.values.first
     }
 
     private static func aliases(_ files: [String: String]) throws -> [String] {

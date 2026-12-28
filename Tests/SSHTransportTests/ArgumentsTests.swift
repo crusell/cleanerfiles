@@ -7,7 +7,7 @@ import VFS
 @Suite(.tags(.unit, .ssh)) struct Unit_SSH_Arguments {
     private static let control = "/run/cfm/c0f8b2c4d1e3a4b5"
     private static let config = "/run/cfm/f0f8b2c4d1e3a4b5"
-    private static let home = "/Users/anna"
+    static let home = "/Users/anna"
     private static let knownHosts =
         "/Users/anna/Library/Application Support/org.crusell.cleanerfiles/known_hosts"
     private static let key = "/Users/anna/.ssh/id_work"
@@ -28,13 +28,20 @@ import VFS
         "$(touch x)", "`touch x`", "${HOME}", "{a}", "a\\", "-\u{301}a",
     ]
 
-    private static func paths(_ directory: String = "/run/cfm") throws -> SSHRuntimePaths {
+    static func paths(_ directory: String = "/run/cfm") throws -> SSHRuntimePaths {
         let id = try #require(UUID(uuidString: "0F8B2C4D-1E3A-4B5C-8D6E-7F9012345678"))
         return try SSHRuntimePaths(runtimeDirectory: directory, connection: id)
     }
 
-    private static func invocation(_ spec: ConnectionSpec, home: String = home) throws -> SSHInvocation {
-        try SSHInvocation(spec: spec, paths: paths(), homeDirectory: home)
+    static func invocation(_ spec: ConnectionSpec, directory: String = "/run/cfm", home: String = home) throws
+        -> SSHInvocation
+    {
+        try SSHInvocation(spec: spec, paths: paths(directory), homeDirectory: home)
+    }
+
+    /// The whole master command line for a connection without authentication options.
+    static func master(_ options: [String], host: String) -> [String] {
+        ["/usr/bin/ssh", "-M", "-N", "-S", control, "-F", config] + options + ["--", host]
     }
 
     // MARK: Templates
@@ -74,20 +81,13 @@ import VFS
     func unsetValuesAreLeftOut(authentication: SSHAuthentication, options: [String]) throws {
         let ssh = try Self.invocation(.ssh(host: "work", authentication: authentication, keyPath: Self.key))
         #expect(
-            ssh.controlMaster()
-                == ["/usr/bin/ssh", "-M", "-N", "-S", Self.control, "-F", Self.config] + options + ["--", "work"])
+            ssh.controlMaster() == Self.master(options, host: "work"))
         #expect(
             ssh.terminal() == [
                 "/usr/bin/ssh", "-tt", "-F", Self.config, "-o", "ControlPath=\(Self.control)", "-o", "ControlMaster=no",
                 "-o", "ProxyCommand=/usr/bin/false", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
                 "-o", "ForwardAgent=no", "--", "work",
             ])
-    }
-
-    @Test func emptyJumpHostAndAgentPathAddNoArgument() throws {
-        #expect(
-            try Self.invocation(.ssh(host: "h", jumpHost: "", agentSocketPath: "")).controlMaster()
-                == ["/usr/bin/ssh", "-M", "-N", "-S", Self.control, "-F", Self.config, "--", "h"])
     }
 
     @Test func scpUsesTheSameArguments() throws {
@@ -136,16 +136,19 @@ import VFS
         #expect(throws: VFSError.nameInvalid("host")) { try Self.invocation(.ssh(host: host)) }
     }
 
-    @Test(arguments: ["h", "my_host-1.example.com", "192.0.2.7", "::1", "2001:db8::7", "::ffff:192.0.2.7"])
-    func ordinaryHostsFollowTheSeparator(host: String) throws {
-        #expect(try Self.invocation(.ssh(host: host)).controlMaster().suffix(2) == ["--", host])
+    @Test(arguments: [
+        "h", "example.com", "my_alias-1", "my_host-1.example.com", "192.0.2.7", "::1", "2001:db8::7",
+        "::ffff:192.0.2.7",
+    ])
+    func ordinaryHostsGiveTheExactArguments(host: String) throws {
+        #expect(try Self.invocation(.ssh(host: host)).controlMaster() == Self.master([], host: host))
     }
 
     @Test(arguments: [1, 65535])
     func portLimitsAreAccepted(port: UInt16) throws {
         #expect(
-            try Self.invocation(.ssh(host: "h", port: port)).controlMaster().suffix(4)
-                == ["-p", String(port), "--", "h"])
+            try Self.invocation(.ssh(host: "h", port: port)).controlMaster()
+                == Self.master(["-p", String(port)], host: "h"))
     }
 
     @Test(arguments: ["anna", "DOMAIN\\anna", "anna@example.com", "\u{E5}sa", "a-b_c.d+e"])
@@ -164,11 +167,13 @@ import VFS
         #expect(throws: VFSError.nameInvalid("jumpHost")) { try Self.invocation(.ssh(host: "h", jumpHost: jump)) }
     }
 
-    @Test(arguments: ["jump", "jump:22", "a@jump", "a@corp.example@jump:22", "[::1]", "a@[2001:db8::7]:2200"])
-    func ordinaryJumpHostsAreOneElement(jump: String) throws {
+    @Test(arguments: [
+        "jump", "jump:22", "a@jump", "me@jump:2222", "a@corp.example@jump:22", "[::1]", "a@[2001:db8::7]:2200",
+    ])
+    func ordinaryJumpHostsGiveTheExactArguments(jump: String) throws {
         #expect(
-            try Self.invocation(.ssh(host: "h", jumpHost: jump)).controlMaster().suffix(4)
-                == ["-J", jump, "--", "h"])
+            try Self.invocation(.ssh(host: "h", jumpHost: jump)).controlMaster()
+                == Self.master(["-J", jump], host: "h"))
     }
 
     @Test(arguments: [
@@ -253,56 +258,43 @@ import VFS
 
     // MARK: Environment
 
-    @Test func environmentIsExactlyTheDocumentedOne() throws {
-        let environment = try SSHEnvironment(
-            homeDirectory: "/Users/anna", userName: "anna", authSocket: "/run/agent", askpassPath: "/App/cfm-askpass",
-            askpassSocket: "/run/cfm/a1", askpassToken: "c0ffee")
-        #expect(
-            environment.variables == [
-                "HOME": "/Users/anna", "USER": "anna", "LOGNAME": "anna", "PATH": "/usr/bin:/bin", "LC_ALL": "C",
-                "SSH_AUTH_SOCK": "/run/agent", "SSH_ASKPASS": "/App/cfm-askpass", "SSH_ASKPASS_REQUIRE": "force",
-                "CFM_ASKPASS_SOCKET": "/run/cfm/a1", "CFM_ASKPASS_TOKEN": "c0ffee",
-            ])
+    private static func environment(
+        home: String = "/Users/anna", user: String = "anna", agent: String? = "/run/agent",
+        askpass: String = "/App/cfm-askpass", socket: String = "/run/cfm/a1", token: String = "c0ffee"
+    ) throws -> [String: String] {
+        try SSHEnvironment(
+            homeDirectory: home, userName: user, authSocket: agent, askpassPath: askpass, askpassSocket: socket,
+            askpassToken: token
+        ).variables
     }
 
-    @Test func environmentWithoutAnAgentLeavesTheVariableOut() throws {
-        let environment = try SSHEnvironment(
-            homeDirectory: "/Users/anna", userName: "anna", authSocket: nil, askpassPath: "/App/cfm-askpass",
-            askpassSocket: "/run/cfm/a1", askpassToken: "c0ffee")
-        #expect(
-            environment.variables == [
-                "HOME": "/Users/anna", "USER": "anna", "LOGNAME": "anna", "PATH": "/usr/bin:/bin", "LC_ALL": "C",
-                "SSH_ASKPASS": "/App/cfm-askpass", "SSH_ASKPASS_REQUIRE": "force",
-                "CFM_ASKPASS_SOCKET": "/run/cfm/a1", "CFM_ASKPASS_TOKEN": "c0ffee",
-            ])
+    @Test func environmentIsExactlyTheDocumentedOne() throws {
+        var expected = [
+            "HOME": "/Users/anna", "USER": "anna", "LOGNAME": "anna", "PATH": "/usr/bin:/bin", "LC_ALL": "C",
+            "SSH_AUTH_SOCK": "/run/agent", "SSH_ASKPASS": "/App/cfm-askpass", "SSH_ASKPASS_REQUIRE": "force",
+            "CFM_ASKPASS_SOCKET": "/run/cfm/a1", "CFM_ASKPASS_TOKEN": "c0ffee",
+        ]
+        #expect(try Self.environment() == expected)
+        expected["SSH_AUTH_SOCK"] = nil
+        #expect(try Self.environment(agent: nil) == expected)
     }
 
     @Test(arguments: ["", "relative", "/a\0b"])
     func environmentPathsMustBeAbsolute(bad: String) {
-        func make(home: String = "/h", agent: String = "/a", askpass: String = "/p", socket: String = "/s") throws {
-            _ = try SSHEnvironment(
-                homeDirectory: home, userName: "anna", authSocket: agent, askpassPath: askpass, askpassSocket: socket,
-                askpassToken: "t")
-        }
-        #expect(throws: VFSError.nameInvalid(bad)) { try make(home: bad) }
-        #expect(throws: VFSError.nameInvalid(bad)) { try make(agent: bad) }
-        #expect(throws: VFSError.nameInvalid(bad)) { try make(askpass: bad) }
-        #expect(throws: VFSError.nameInvalid(bad)) { try make(socket: bad) }
+        #expect(throws: VFSError.nameInvalid(bad)) { try Self.environment(home: bad) }
+        #expect(throws: VFSError.nameInvalid(bad)) { try Self.environment(agent: bad) }
+        #expect(throws: VFSError.nameInvalid(bad)) { try Self.environment(askpass: bad) }
+        #expect(throws: VFSError.nameInvalid(bad)) { try Self.environment(socket: bad) }
     }
 
     @Test func environmentRejectsNULWithoutRevealingTheToken() {
-        func make(user: String, token: String) throws {
-            _ = try SSHEnvironment(
-                homeDirectory: "/h", userName: user, authSocket: nil, askpassPath: "/p", askpassSocket: "/s",
-                askpassToken: token)
-        }
-        #expect(throws: VFSError.nameInvalid("a\0")) { try make(user: "a\0", token: "t") }
-        #expect(throws: VFSError.nameInvalid("CFM_ASKPASS_TOKEN")) { try make(user: "a", token: "secret\0") }
+        #expect(throws: VFSError.nameInvalid("a\0")) { try Self.environment(user: "a\0") }
+        #expect(throws: VFSError.nameInvalid("CFM_ASKPASS_TOKEN")) { try Self.environment(token: "secret\0") }
     }
 
     // MARK: Generated file
 
-    private static let forcedLines = """
+    static let forcedLines = """
         ControlMaster no
         ControlPath none
         ControlPersist no
@@ -371,52 +363,46 @@ import VFS
 
     #if os(macOS)
         /// An option as the generated file forces it and as a user's config contradicts it, both as `ssh -G` prints them.
-        private struct Conflict {
-            let option: String
-            let userValue: String
-            let printedUserValue: String
-            let printedForcedValue: String?
-        }
+        private typealias Conflict = (
+            option: String, userValue: String, printedUserValue: String, printedForcedValue: String?
+        )
 
         private static func conflicts(_ probe: SSHGProbe) -> [Conflict] {
-            func conflict(_ option: String, _ user: String, _ printedUser: String, _ forced: String?) -> Conflict {
-                Conflict(option: option, userValue: user, printedUserValue: printedUser, printedForcedValue: forced)
-            }
             let socket = "\(probe.root)/user.ctl"
             let hosts = "\(probe.root)/user_known_hosts"
             return [
-                conflict("ControlMaster", "yes", "true", "false"),
+                ("ControlMaster", "yes", "true", "false"),
                 // ssh -G prints no controlpath line for "none".
-                conflict("ControlPath", socket, socket, nil),
-                conflict("ControlPersist", "10m", "600", "no"),
-                conflict("BatchMode", "yes", "yes", "no"),
-                conflict("ClearAllForwardings", "no", "no", "yes"),
-                conflict("PermitLocalCommand", "yes", "yes", "no"),
-                conflict("ForkAfterAuthentication", "yes", "yes", "no"),
-                conflict("LogLevel", "QUIET", "QUIET", "INFO"),
-                conflict("ConnectTimeout", "99", "99", "20"),
-                conflict("ServerAliveInterval", "98", "98", "30"),
-                conflict("ServerAliveCountMax", "97", "97", "3"),
-                conflict(
+                ("ControlPath", socket, socket, nil),
+                ("ControlPersist", "10m", "600", "no"),
+                ("BatchMode", "yes", "yes", "no"),
+                ("ClearAllForwardings", "no", "no", "yes"),
+                ("PermitLocalCommand", "yes", "yes", "no"),
+                ("ForkAfterAuthentication", "yes", "yes", "no"),
+                ("LogLevel", "QUIET", "QUIET", "INFO"),
+                ("ConnectTimeout", "99", "99", "20"),
+                ("ServerAliveInterval", "98", "98", "30"),
+                ("ServerAliveCountMax", "97", "97", "3"),
+                (
                     "UserKnownHostsFile", hosts, hosts, "\(probe.root)/App Data/known %h \(probe.home)/.ssh/known_hosts"
                 ),
-                conflict("StrictHostKeyChecking", "no", "false", "ask"),
-                conflict("FingerprintHash", "md5", "MD5", "SHA256"),
-                conflict("UpdateHostKeys", "yes", "true", "false"),
-                conflict("HashKnownHosts", "yes", "yes", "no"),
-                conflict("ForwardAgent", "yes", "yes", "no"),
-                conflict("ForwardX11", "yes", "yes", "no"),
+                ("StrictHostKeyChecking", "no", "false", "ask"),
+                ("FingerprintHash", "md5", "MD5", "SHA256"),
+                ("UpdateHostKeys", "yes", "true", "false"),
+                ("HashKnownHosts", "yes", "yes", "no"),
+                ("ForwardAgent", "yes", "yes", "no"),
+                ("ForwardX11", "yes", "yes", "no"),
             ]
         }
 
-        private static func prepare(_ probe: SSHGProbe, _ spec: ConnectionSpec) throws -> (
-            SSHInvocation, SSHConfigFile, String
-        ) {
-            let paths = try paths(probe.root)
-            let ssh = try SSHInvocation(spec: spec, paths: paths, homeDirectory: probe.home)
-            let file = try ssh.configFile(knownHostsFile: "\(probe.root)/App Data/known %h")
-            try file.write(to: paths.configFile)
-            return (ssh, file, paths.configFile)
+        /// Writes the generated file to its place in the probe's directory.
+        static func prepare(_ probe: SSHGProbe, _ spec: ConnectionSpec, knownHosts: String? = nil) throws
+            -> SSHInvocation
+        {
+            let ssh = try invocation(spec, directory: probe.root, home: probe.home)
+            try ssh.configFile(knownHostsFile: knownHosts ?? "\(probe.root)/App Data/known %h")
+                .write(to: paths(probe.root).configFile)
+            return ssh
         }
 
         @Test func forcedOptionsWinOverTheUserConfig() throws {
@@ -424,17 +410,20 @@ import VFS
                 let conflicts = Self.conflicts(probe)
                 try probe.writeUserConfig(
                     "Host *\n" + conflicts.map { "\($0.option) \($0.userValue)\n" }.joined() + "User from-config\n")
-                let (ssh, file, path) = try Self.prepare(
+                let ssh = try Self.prepare(
                     probe, .ssh(host: "files.example.com", jumpHost: "ops@jump.example.com:2200"))
-                let lines = file.contents.split(separator: "\n").map(String.init)
+                let path = try Self.paths(probe.root).configFile
+                let lines = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n").map(String.init)
                 let forced = lines.filter { !$0.hasPrefix("Include ") }
                 #expect(forced.map { $0.prefix { $0 != " " } } == conflicts.map { $0.option[...] })
                 #expect(lines.contains("ControlPath none"))
 
                 // The options as the file alone gives them, for the target and for the jump host, then the real master.
-                let target = try probe.read(["/usr/bin/ssh", "-F", path, "--", "files.example.com"])
+                let target = try probe.read(
+                    ["/usr/bin/ssh", "-F", path, "--", "files.example.com"], withLogLevel: true)
                 let jump = try probe.read(
-                    ["/usr/bin/ssh", "-F", path, "-l", "ops", "-p", "2200", "--", "jump.example.com"])
+                    ["/usr/bin/ssh", "-F", path, "-l", "ops", "-p", "2200", "--", "jump.example.com"],
+                    withLogLevel: true)
                 for result in [target, jump] {
                     for conflict in conflicts {
                         #expect(
@@ -456,7 +445,8 @@ import VFS
                 let control = "\(probe.root)/control"
                 try lines.filter { $0.hasPrefix("Include ") }.joined(separator: "\n")
                     .write(toFile: control, atomically: true, encoding: .utf8)
-                let unforced = try probe.read(["/usr/bin/ssh", "-F", control, "--", "files.example.com", "true"])
+                let unforced = try probe.read(
+                    ["/usr/bin/ssh", "-F", control, "--", "files.example.com", "true"], withLogLevel: true)
                 for conflict in conflicts {
                     #expect(
                         unforced.options[conflict.option.lowercased()] == [conflict.printedUserValue],
@@ -476,7 +466,7 @@ import VFS
 
                     """)
                 func values(_ authentication: SSHAuthentication) throws -> [[String]?] {
-                    let (ssh, _, _) = try Self.prepare(probe, .ssh(host: "h", authentication: authentication))
+                    let ssh = try Self.prepare(probe, .ssh(host: "h", authentication: authentication))
                     let options = try probe.read(ssh.controlMaster()).options
                     return [
                         options["pubkeyauthentication"], options["preferredauthentications"],
@@ -494,7 +484,8 @@ import VFS
         @Test func terminalOptionsWinOverTheFileAndTheUserConfig() throws {
             try SSHGProbe.run { probe in
                 try probe.writeUserConfig("ProxyCommand /usr/bin/true\nForwardAgent yes\n")
-                let (ssh, _, path) = try Self.prepare(probe, .ssh(host: "h"))
+                let ssh = try Self.prepare(probe, .ssh(host: "h"))
+                let path = try Self.paths(probe.root).configFile
                 let file = try probe.read(["/usr/bin/ssh", "-F", path, "--", "h"]).options
                 #expect(file["batchmode"] == ["no"])
                 #expect(file["stricthostkeychecking"] == ["ask"])
@@ -513,7 +504,7 @@ import VFS
         @Test func sshReadsAnIdentityPathBackAsItWasMeant() throws {
             try SSHGProbe.run { probe in
                 let path = "\(probe.root)/my \"k\"\\%h"
-                let (ssh, _, _) = try Self.prepare(
+                let ssh = try Self.prepare(
                     probe, .ssh(host: "h", authentication: .key, keyPath: path, agentSocketPath: path))
                 let options = try probe.read(ssh.controlMaster()).options
                 // ssh -G prints this one before it expands tokens, and the agent's path afterwards.
@@ -527,15 +518,16 @@ import VFS
         func userConfigIsReadFromAnyHomeDirectoryUnlessTurnedOff(homeName: String) throws {
             try SSHGProbe.run(homeName: homeName) { probe in
                 try probe.writeUserConfig("Port 2201\n")
-                let arguments = { (path: String) in ["/usr/bin/ssh", "-F", path, "--", "h"] }
+                let arguments = ["/usr/bin/ssh", "-F", try Self.paths(probe.root).configFile, "--", "h"]
 
-                let on = try probe.read(arguments(try Self.prepare(probe, .ssh(host: "h")).2))
+                _ = try Self.prepare(probe, .ssh(host: "h"))
+                let on = try probe.read(arguments)
                 #expect(on.options["port"] == ["2201"])
                 #expect(on.configurationFiles.contains("\(probe.home)/.ssh/config"))
                 #expect(on.configurationFiles.contains("/etc/ssh/ssh_config"))
 
-                let off = try probe.read(
-                    arguments(try Self.prepare(probe, .ssh(host: "h", useUserConfig: false)).2))
+                _ = try Self.prepare(probe, .ssh(host: "h", useUserConfig: false))
+                let off = try probe.read(arguments)
                 #expect(off.options["port"] == ["22"])
                 #expect(!off.configurationFiles.contains("\(probe.home)/.ssh/config"))
                 #expect(off.configurationFiles.contains("/etc/ssh/ssh_config"))

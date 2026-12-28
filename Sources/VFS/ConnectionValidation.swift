@@ -143,7 +143,7 @@ extension String {
 
 extension Substring {
     /// ASCII letters, digits and the `allowing` scalars; not empty, and not something ssh takes for an option.
-    fileprivate func isWord(allowing others: String) -> Bool {
+    package func isWord(allowing others: String) -> Bool {
         !isEmpty && utf8.first != UInt8(ascii: "-")
             && unicodeScalars.allSatisfy { scalar in
                 switch scalar {

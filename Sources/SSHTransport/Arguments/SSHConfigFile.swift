@@ -15,7 +15,7 @@ public struct SSHConfigFile: Sendable {
     /// The paths must have passed `String.isAbsoluteSSHPath`.
     init(knownHostsFile: String, homeDirectory: String, useUserConfig: Bool) {
         // Never `~`: ssh takes it from the password database, not from HOME.
-        let userKnownHosts = SSHValidation.optionValue(path: "\(homeDirectory)/.ssh/known_hosts")
+        let userKnownHosts = SSHQuoting.optionValue(path: "\(homeDirectory)/.ssh/known_hosts")
         var lines = [
             "ControlMaster no",
             "ControlPath none",
@@ -28,7 +28,7 @@ public struct SSHConfigFile: Sendable {
             "ConnectTimeout 20",
             "ServerAliveInterval 30",
             "ServerAliveCountMax 3",
-            "UserKnownHostsFile \(SSHValidation.optionValue(path: knownHostsFile)) \(userKnownHosts)",
+            "UserKnownHostsFile \(SSHQuoting.optionValue(path: knownHostsFile)) \(userKnownHosts)",
             "StrictHostKeyChecking ask",
             "FingerprintHash sha256",
             "UpdateHostKeys no",
@@ -37,7 +37,7 @@ public struct SSHConfigFile: Sendable {
             "ForwardX11 no",
         ]
         if useUserConfig {
-            lines.append("Include \(SSHValidation.includeValue(path: "\(homeDirectory)/.ssh/config"))")
+            lines.append("Include \(SSHQuoting.includeValue(path: "\(homeDirectory)/.ssh/config"))")
         }
         lines.append("Include /etc/ssh/ssh_config")
         contents = lines.map { "\($0)\n" }.joined()
