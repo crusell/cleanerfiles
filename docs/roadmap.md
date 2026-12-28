@@ -1070,6 +1070,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_SSH_ErrorMapping'` passes: each row of the table in `protocols.md` section 3.6 maps from recorded standard-error text and exit status to its `VFSError`.
   - [ ] The askpass server answers only a peer in the process group of the `ssh` that this connection attempt started. A test runs the bundled `cfm-askpass` from outside that group with the right token and socket, and it is refused; the askpass of a jump host's `ssh` is answered.
 - **Note from `M3-T04`**: Another program of the same user can read the token from the environment of a waiting `cfm-askpass` and run our signed `cfm-askpass` itself (`security.md` section 4.3). The peer check of `M3-T04` does not stop that; the check of the process group above does. `ssh` must be the leader of a session of its own, because a process can join a group of its own session only.
+- **Notes from `M3-T04` for this task**: Call `AskpassServer.close()` on every way out, also after an error, because an open question keeps the server alive. For a notice (hint `none`) the handler waits until it is cancelled, because an answer or nil ends `cfm-askpass`. `AskpassPeerCheck.none` is only for a build with `CFM_ADHOC_PEERS`.
+- **Notes from `M3-T05`**: Make one `PromptClassifier` per attempt and give it the prompts one at a time, in order. Resolve the target and every jump host with `ssh -G` first; a jump host left out means that no password comes from the Keychain.
 - **Out of scope**: Host-key decisions (`M3-T07`); pooling (`M3-T10`).
 
 #### M3-T07: Host-key trust: known-hosts files, first contact and changed keys

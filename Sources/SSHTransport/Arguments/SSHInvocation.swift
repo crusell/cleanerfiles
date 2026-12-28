@@ -68,6 +68,32 @@ public struct SSHInvocation: Sendable {
             + port + user + jumpHost + agent + authentication + ["--", host]
     }
 
+    /// Makes `ssh` print, without a connection, what it would use for the master: input for `SSHResolvedHost`.
+    public func resolve() -> [String] {
+        ["/usr/bin/ssh", "-G", "-F", paths.configFile] + port + user + jumpHost + agent + authentication
+            + ["--", host]
+    }
+
+    /// The same for one of `SSHResolvedHost.jumpHosts`: `[user@]host[:port]` or a URI. It is split here because, as a
+    /// URI, `ssh` would refuse an IPv6 address and read a `+` as a space.
+    public func resolve(jumpHost: String) -> [String] {
+        let command = ["/usr/bin/ssh", "-G", "-F", paths.configFile]
+        if jumpHost.hasPrefix("ssh://") { return command + ["--", jumpHost] }
+        var host = jumpHost[...]
+        var options: [String] = []
+        if let at = host.lastIndex(of: "@") {
+            options += ["-l", String(host[..<at])]
+            host = host[host.index(after: at)...]
+        }
+        let isBracketed = host.first == "["
+        if let colon = host.lastIndex(of: ":"), !isBracketed || host[..<colon].last == "]" {
+            options += ["-p", String(host[host.index(after: colon)...])]
+            host = host[..<colon]
+        }
+        if isBracketed { host = host.dropFirst().dropLast() }
+        return command + options + ["--", String(host)]
+    }
+
     public func subsystem(_ name: String) throws(VFSError) -> [String] {
         guard name[...].isWord(allowing: "._@-") else { throw .nameInvalid("subsystem") }
         return channel + ["-s", "--", host, name]
