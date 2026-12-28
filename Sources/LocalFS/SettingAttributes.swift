@@ -63,12 +63,15 @@ private func checkedStatus(of item: borrowing OpenItem, for changes: AttributeCh
 private func apply(_ changes: AttributeChanges, to item: borrowing OpenItem, before: stat) throws {
     #if canImport(Darwin)
         if changes.locked == false { try setLocked(false, item) }
+        // Tags can be written only while the owner may write, so before a change that ends this and after any other.
+        let tagsFirst = changes.permissions.map { mode_t($0) & S_IWUSR == 0 } ?? false
+        if tagsFirst, let tags = changes.tags { try setTags(tags, item) }
     #endif
     if let permissions = changes.permissions {
         try item.call { fchmodat($0, $1, mode_t(permissions & 0o7777), AT_SYMLINK_NOFOLLOW) }
     }
     #if canImport(Darwin)
-        if let tags = changes.tags { try setTags(tags, item) }
+        if !tagsFirst, let tags = changes.tags { try setTags(tags, item) }
     #endif
     if let modified = changes.modified {
         let times = times(settingModified: modified)
@@ -79,10 +82,11 @@ private func apply(_ changes: AttributeChanges, to item: borrowing OpenItem, bef
             try setAttribute(ATTR_CMN_CRTIME, of: item, to: timespecOf(created))
         } else if changes.modified != nil {
             // APFS moves the creation date back to an earlier modification date.
+            // Nobody asked for this field, so a volume that cannot store it does not make the call fail.
             let now = try item.status().st_birthtimespec
             let old = before.st_birthtimespec
             if (now.tv_sec, now.tv_nsec) != (old.tv_sec, old.tv_nsec) {
-                try setAttribute(ATTR_CMN_CRTIME, of: item, to: old)
+                try? setAttribute(ATTR_CMN_CRTIME, of: item, to: old)
             }
         }
         // Last, because nothing can be changed once the item is locked.

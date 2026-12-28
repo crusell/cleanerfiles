@@ -94,6 +94,17 @@
             if format == .apfs { #expect(after.mode & 0o7777 == 0o600) }
         }
 
+        /// macOS writes tags only to a file that its owner may write.
+        @Test(arguments: [(0o644, 0o444), (0o444, 0o644)] as [(mode_t, UInt16)])
+        func attributesTagsTogetherWithTheWritePermission(_ before: mode_t, _ after: UInt16) async throws {
+            let path = try await attributesFile(.apfs)
+            try #require(chmod(DiskFileSystem.filePath(path), before) == 0)
+            try await LocalFS().setAttributes(path, AttributeChanges(permissions: after, tags: ["cfm"]))
+            let result = try snapshot(path)
+            #expect(result.mode & 0o7777 == after)
+            #expect(result.tags == ["cfm"])
+        }
+
         // MARK: - Only what is asked for
 
         @Test(arguments: AttributeField.allCases)
