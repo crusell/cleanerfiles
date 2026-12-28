@@ -83,7 +83,9 @@
                 copy.task.cancel()
                 copy.goOn()
                 let result = await copy.task.result
-                #expect(start.duration(to: .now) < .seconds(1))
+                // On a hosted runner the volume and the other tests take longer than this (1.2 s measured).
+                let isHosted = ProcessInfo.processInfo.environment["CI"] != nil
+                #expect(start.duration(to: .now) < .seconds(isHosted ? 10 : 1))
                 #expect(throws: VFSError.cancelled) { try result.get() }
                 #expect(copy.progress.values.count == 1)
                 #expect(try await rawNames(in: target) == [])
