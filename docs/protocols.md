@@ -25,7 +25,7 @@ Facts about third-party software come from [research/ssh.md](research/ssh.md), [
 
 ### 2.1 `ConnectionSpec`
 
-Architecture section 6 defines `ConnectionSpec` as "protocol, host, port, user, auth method, options". This section lists the fields the backends read. `ConnectionStore` owns the type; secrets are never part of it (architecture section 8).
+Architecture section 6 defines `ConnectionSpec` as "protocol, host, port, user, auth method, options". This section lists the fields the backends read. `VFS` defines the type, its options and its validation, because the app and the engine both use them: `ConnectionStore` stores it, `connect` carries it to the engine, and the backends read it. Secrets are never part of it (architecture section 8).
 
 Common fields:
 
@@ -36,13 +36,13 @@ Common fields:
 | `protocol` | enum `sftp`, `scp`, `ftp`, `ftpsExplicit`, `ftpsImplicit`, `s3`, `webdav` | none | Selects the backend. `scp` forces legacy SCP mode (section 5). |
 | `host` | String | none | Host name or IP literal. For SSH it may be a `Host` alias from `~/.ssh/config`. Unused for WebDAV and S3, which carry a URL. |
 | `port` | UInt16? | nil | nil means the protocol default: 22, 21, 990 (implicit FTPS), or the port in the URL. For SSH, nil also lets `~/.ssh/config` decide. |
-| `user` | String? | nil | For SSH, nil lets `~/.ssh/config` decide, then the local user name. |
+| `user` | String? | nil | For SSH, nil lets `~/.ssh/config` decide, then the local user name. Which characters are refused is in [security.md](security.md) section 4.5. |
 | `initialPath` | String? | nil | Folder shown after connecting. nil means the server's home or root. |
 | `reconnectAutomatically` | Bool | true | Enables the reconnection sequence of section 2.3. |
 | `maxTransferSessions` | Int, 1 to 8 | 4 | Size of the transfer part of the pool (architecture section 6). |
 | `options` | per-protocol record | see each protocol | The "Options" table of each protocol section below. |
 
-Fields that only the app reads. They are stored with the connection by `ConnectionStore` and are part of `ConnectionSpec`, but no backend uses them and the engine ignores them:
+Fields that only the app reads. They are part of `ConnectionSpec` and are stored with it, but no backend uses them and the engine ignores them:
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -54,11 +54,11 @@ Fields that only the app reads. They are stored with the connection by `Connecti
 
 How the editor fields of the design spec (DS 10.2) map to this type: Name, Protocol, Group, Initial Folder, Local Folder and "Reconnect automatically" are the common fields above; Server and Port are `host` and `port`; User is `user`, which for S3 holds the Access Key ID (section 7.2); the WebDAV URL is `webdav.url` and the S3 Endpoint, Region, Bucket and "Path-style addressing" are the `s3.` options; Authentication, Private Key, "Use ~/.ssh/config for this host", Mode, Encoding and the Anonymous checkbox are options in the per-protocol tables. Password, Passphrase and Secret Key are secrets: they go to the Keychain and are not fields. The SFTP "Host Key" line is a read-only display of the app-owned known-hosts entry for the host (engine request `listKnownHosts`), not a field. Two fields of DS 10.2 do not exist in v1 and are not stored: "Open built-in terminal in the same folder" (the terminal always starts in the pane's current folder) and the FTPS "Encryption" choice (TLS 1.2 is the fixed minimum, section 6.9); [ui.md](ui.md) section 14 lists both as deviations D14 and D15. The options `ssh.agentSocketPath`, `ssh.jumpHost`, `ssh.fallBackToSCP`, `sftp.fsyncAfterUpload`, `ftp.serverTimeZone`, `ftp.listCommand`, `ftp.keepAliveDuringTransfers`, `s3.sendACLHeaders`, `s3.useSessionToken` and `webdav.profile` have no field in DS 10.2; the editor shows them in its collapsed Options section.
 
-Three application-wide settings also affect every connection: `keepAliveInterval` (default 30 s), `reconnectAttempts` (default 6) and `idleDisconnect` (default 30 minutes; "Never" allowed).
+Three application-wide settings also affect every connection: `keepAliveInterval` (default 30 s), `reconnectAttempts` (default 6) and `idleDisconnect` (default 30 minutes; "Never" allowed). The app sends them to the engine in `EngineSettings` (architecture section 5).
 
 ### 2.2 Credentials and trust requests
 
-Backends never read the Keychain. When a backend needs a secret or a trust decision it asks `EngineService`, which sends one of the engine-initiated requests of architecture section 5: `needCredential`, `confirmHostKey` or `confirmCertificate`. The credential kinds this document needs are `password`, `keyPassphrase`, `oneTimeCode` (any keyboard-interactive prompt that is not a password), `s3SecretKey` and `archivePassword`; `EngineProtocol` owns the enum.
+Backends never read the Keychain. When a backend needs a secret or a trust decision it asks `EngineService`, which sends one of the engine-initiated requests of architecture section 5: `needCredential`, `confirmHostKey` or `confirmCertificate`. The credential kinds this document needs are `password`, `keyPassphrase`, `oneTimeCode` (any keyboard-interactive prompt that is not a password), `s3SecretKey`, `s3SessionToken` (asked for together with `s3SecretKey`; the app answers both from one sheet) and `archivePassword`. `VFS` owns the enum and the request types, so that a backend can raise them. `needCredential` names a `FileSystemID`: the connection, or the archive for `archivePassword`.
 
 How long the engine keeps a secret is specified in [security.md](security.md) section 5.5. In short: FTP, WebDAV and S3 secrets stay in engine memory while the connection is connecting, connected or reconnecting, so additional sessions and reconnection need no new request; SSH secrets are dropped as soon as they are written to the askpass socket, so every new SSH authentication asks the app again. A `oneTimeCode` is never reused.
 
@@ -137,7 +137,7 @@ SOCKS5 and HTTP CONNECT are two ways of asking an intermediate proxy host to ope
 
 ### 3.1 Scope
 
-`SSHTransport` gives the SFTP and SCP backends byte channels to a server: the `sftp` subsystem or one exec command. It spawns and supervises `/usr/bin/ssh`; it implements no SSH cryptography. On macOS 27.2.1 the system client is `OpenSSH_10.5p1, LibreSSL 3.3.6` (research/ssh.md section 7). The module is written against this interface so that a library implementation can replace the subprocess one (architecture section 11):
+`SSHTransport` gives the SFTP and SCP backends byte channels to a server: the `sftp` subsystem or one exec command. It spawns and supervises `/usr/bin/ssh`; it implements no SSH cryptography. On macOS 27.2.1 the system client is `OpenSSH_10.5p1, LibreSSL 3.3.6` (research/ssh.md section 7). The module is written against this interface so that a library implementation can replace the subprocess one (architecture section 11). Every value it uses comes from the `ConnectionSpec` of section 2.1 and is validated again before use ([security.md](security.md) section 4.5):
 
 ```swift
 public protocol SSHChannelProvider: Sendable {
@@ -163,17 +163,21 @@ public protocol SSHChannel: Sendable {      // stdin, stdout and stderr of one c
   2. `Include` of `~/.ssh/config`, unless "Use ~/.ssh/config for this host" is off;
   3. `Include` of `/etc/ssh/ssh_config`, because `-F` makes `ssh` skip it.
 
+  The file names the home directory with its absolute path, never `~`, because `ssh` takes `~` from the password database and not from `HOME`. Glob characters in the path of the first `Include` are escaped. The file is written to a temporary name and renamed, so `ssh` never reads a partial one.
+
   `ControlMaster no` and `ControlPath none` keep the jump hop from using a master of the user's; the engine gives its own master and socket on the command line. `LogLevel INFO` is forced because `QUIET` in the user's file removes the error texts of section 3.6, and `ForkAfterAuthentication no` because the master would otherwise leave the engine's supervision.
+- **Validation**: a host, port, user, jump host or path that `ssh` could misread is rejected with `nameInvalid`: a leading `-`, white space or control characters in names, shell characters in a user name, and a path that is not absolute (`~/` is expanded first), contains a control character or contains `${`. The jump host is one hop, its user name is limited to letters, digits and `._+@-`, and `none` is rejected because `-J none` means no jump host. The runtime directory may contain only letters, digits and `/._+-`, because `ssh` passes the `-F` path to the jump host's `ssh` through an unquoted shell command.
+- **Paths as option values**, in the generated file and after `-o` alike: `%` is written as `%%`, and a path with any character other than letters, digits and `/._+@%-` is put in double quotes with every `\` and `"` escaped, because `ssh` treats a backslash as an escape there.
 - **One ControlMaster per `ConnectionID`**, a child of the engine, started as:
 
 ```
 /usr/bin/ssh -M -N -S <ControlPath> -F <generated file>
     [-p <port>] [-l <user>] [-J <jump host>] [-o IdentityAgent=<socket>]
-    [authentication options, section 3.4]  <host>
+    [authentication options, section 3.4]  -- <host>
 ```
 
   The forced options in the file override `~/.ssh/config`. The host-key and agent options among them are those [security.md](security.md) sections 6.1 and 8 require; that document owns their values. `-p` and `-l` are given only when the connection has an explicit value.
-- **Channels**: each session is a mux client, `ssh -S <ControlPath> -F <generated file> -o ControlMaster=no -o RemoteCommand=none -o ProxyCommand=/usr/bin/false -s <host> sftp` for SFTP or the same with `<host> <command>` instead of `-s <host> sftp` for an exec channel, with pipes on standard input, output and error. `RemoteCommand=none` stops a `RemoteCommand` in the user's configuration from conflicting with ours. `ProxyCommand=/usr/bin/false` stops a mux client from logging in by itself when the master has gone or refuses the session, which `ssh` otherwise does (both confirmed by spike S1).
+- **Channels**: each session is a mux client, `ssh -S <ControlPath> -F <generated file> -o ControlMaster=no -o RemoteCommand=none -o ProxyCommand=/usr/bin/false -s -- <host> sftp` for SFTP or the same with `-- <host> <command>` instead of `-s -- <host> sftp` for an exec channel, with pipes on standard input, output and error. `--` stands before the host in every invocation. Without it `ssh` also reads options that follow the host (`ssh h -oPort=99` uses port 99); with it, it does not. A command that begins with `-` is rejected as well. `RemoteCommand=none` stops a `RemoteCommand` in the user's configuration from conflicting with ours. `ProxyCommand=/usr/bin/false` stops a mux client from logging in by itself when the master has gone or refuses the session, which `ssh` otherwise does (both confirmed by spike S1).
 - **Environment of every `ssh` process**: constructed, not inherited, exactly as [security.md](security.md) section 5.6 lists it: `HOME`, `USER`, `LOGNAME`, `PATH=/usr/bin:/bin`, `LC_ALL=C`, `SSH_AUTH_SOCK`, `SSH_ASKPASS=<path to cfm-askpass in the app bundle>`, `SSH_ASKPASS_REQUIRE=force`, `CFM_ASKPASS_SOCKET=<askpass socket path>` and `CFM_ASKPASS_TOKEN=<random token>`. The app reads its own `SSH_AUTH_SOCK` and sends it in the `hello` message that opens the XPC session (architecture section 5), so that the engine does not depend on how it is hosted. No controlling terminal is attached. `SSH_ASKPASS_REQUIRE=force` is documented in `man ssh` as sending every prompt to the helper; it works without `DISPLAY` (spike S1).
 - **Readiness**: `ssh` creates the ControlPath socket only after authentication succeeds (spike S1). The engine polls for the socket every 50 ms and then confirms with `ssh -S <ControlPath> -O check <host>` (exit status 0).
 - **Cancel**: the engine signals the process group of `ssh` and closes the connection's askpass sockets. A signal to `ssh` alone leaves the jump host's `ssh` and its askpass running. An established master ends with exit status 0 on `SIGTERM`.
@@ -202,7 +206,7 @@ sequenceDiagram
   opt ssh needs a secret
     M->>K: exec, prompt "user@host's password:" or "Enter passphrase for key ..."
     K->>E: frame {token, prompt, hint}
-    E->>A: needCredential(kind, connection, prompt)
+    E->>A: needCredential(kind, fileSystem, prompt)
     A-->>E: secret from the Keychain or from a sheet
     E-->>K: {answer: secret}
     K-->>M: prints the secret, exit 0
@@ -210,7 +214,7 @@ sequenceDiagram
   S-->>M: authentication success
   M-->>E: ControlPath socket appears
   E->>M: ssh -S path -O check (exit 0)
-  E->>M: spawn mux client: ssh -S path -s host sftp
+  E->>M: spawn mux client: ssh -S path -s -- host sftp
   M->>S: open channel, request subsystem sftp
   Note over E,S: SFTP packets flow over the mux client's standard input and output
 ```
@@ -239,16 +243,16 @@ Askpass mechanics:
 |---|---|
 | Agent (default) | None. `ssh` uses the agent, the identities and the order from `~/.ssh/config` and its own defaults, then keyboard-interactive, then password. |
 | SSH Key | `-o IdentityFile=<path> -o IdentitiesOnly=yes`. An `IdentityFile` in the user's config is offered as well, because the option adds to the list (spike S1). |
-| Password, Ask Each Time | `-o PubkeyAuthentication=no -o PreferredAuthentications=keyboard-interactive,password -o PasswordAuthentication=yes -o KbdInteractiveAuthentication=yes` (the last two against a user's config that turns them off; not tested) |
+| Password, Ask Each Time | `-o PubkeyAuthentication=no -o PreferredAuthentications=keyboard-interactive,password -o PasswordAuthentication=yes -o KbdInteractiveAuthentication=yes` (the last two override a user's config that turns them off; confirmed with `ssh -G` in `Unit_SSH_Arguments`) |
 
 - **Agent socket**: `ssh` uses `IdentityAgent` from `~/.ssh/config` if present, otherwise `SSH_AUTH_SOCK`. The per-connection "Agent socket" option adds `-o IdentityAgent=<path>`, which overrides both. The 1Password agent listens at `~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock`; Secretive listens inside `~/Library/Containers/com.maxgoedjen.Secretive.SecretAgent` (exact socket file name **unverified**). Both paths are inside another team's container. The engine could connect to the 1Password socket and list its keys (spike S2); signing with it, and Secretive as a whole, are **unverified**. `ssh` reports an unreachable agent only as `Permission denied`, so the engine tries `connect()` on the agent socket before it starts `ssh` and reports "agent unreachable" itself.
 - **`~/.ssh/config`** is honoured because `ssh` reads it: `Host` aliases, `Include`, `Match`, `ProxyJump`, `ProxyCommand`, `IdentityFile`, `CertificateFile`, FIDO keys and certificates all work without code of ours. Whether FIDO keys work on Apple's build without an extra provider library is **unverified** (research/ssh.md section 7).
-- **`listSSHConfigHosts`** (architecture section 5) is answered by the `ssh_config` discovery in `SSHTransport`. It reads `~/.ssh/config` and the files it names with `Include` (relative paths are taken from `~/.ssh`, globs are expanded, nesting is followed to a depth of 16), and returns the `Host` patterns that contain no `*`, `?` or `!`, each once, in file order, with nothing else: no host names, users, ports or key paths. The connection editor needs only the alias, because `ssh` itself resolves everything else when the alias is used as `host`. A missing or unreadable file gives an empty list. `Match` blocks are skipped. The discovery executes nothing (`Match exec` is never run).
+- **`listSSHConfigHosts`** (architecture section 5) is answered by the `ssh_config` discovery in `SSHTransport`. It reads `~/.ssh/config` and the files it names with `Include` (relative paths are taken from `~/.ssh`, globs are expanded, nesting is followed to a depth of 16), and returns the `Host` patterns that contain no `*`, `?` or `!`, each once, in file order, with nothing else: no host names, users, ports or key paths. The connection editor needs only the alias, because `ssh` itself resolves everything else when the alias is used as `host`. A missing or unreadable file gives an empty list. `Match` blocks are skipped, and so is an `Include` inside one. `%` tokens and `${VAR}` in an `Include` path are not expanded, although `ssh` expands them, so aliases in such files are not listed; typing the alias still works. The discovery executes nothing (`Match exec` is never run).
 - **PuTTY PPK keys** are not supported; OpenSSH does not read them.
 
 ### 3.5 Pooling and failure handling
 
-All sessions of a connection share the one ControlMaster, so additional sessions do not authenticate again. The terminal ([ADR 0011](adr/0011-terminal-swiftterm-over-system-ssh.md)) is one more mux client, started by the app with the argument list from `terminalInvocation()`: `/usr/bin/ssh -tt -F <generated file> -o ControlPath=<path> -o ControlMaster=no -o ProxyCommand=/usr/bin/false -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no [-p <port>] [-l <user>] <host>`. `ProxyCommand=/usr/bin/false` makes the terminal fail, instead of authenticating on its own, when the ControlMaster has gone or refuses the session; `BatchMode=yes` and `StrictHostKeyChecking=yes` are a second barrier and do not suffice alone ([security.md](security.md) section 8). The OpenSSH server default `MaxSessions` is 10 (research/ssh.md section 10); a refused channel triggers rule 6 of section 2.3. When the ControlMaster exits, every channel fails with `connectionLost` and the pool runs the reconnection sequence: it starts a new ControlMaster, whose prompts go to the app again. Sleep and wake need no special code: keep-alives fail after wake and the same sequence runs.
+All sessions of a connection share the one ControlMaster, so additional sessions do not authenticate again. The terminal ([ADR 0011](adr/0011-terminal-swiftterm-over-system-ssh.md)) is one more mux client, started by the app with the argument list from `terminalInvocation()`: `/usr/bin/ssh -tt -F <generated file> -o ControlPath=<path> -o ControlMaster=no -o ProxyCommand=/usr/bin/false -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no [-p <port>] [-l <user>] -- <host>`. `ProxyCommand=/usr/bin/false` makes the terminal fail, instead of authenticating on its own, when the ControlMaster has gone or refuses the session; `BatchMode=yes` and `StrictHostKeyChecking=yes` are a second barrier and do not suffice alone ([security.md](security.md) section 8). The OpenSSH server default `MaxSessions` is 10 (research/ssh.md section 10); a refused channel triggers rule 6 of section 2.3. When the ControlMaster exits, every channel fails with `connectionLost` and the pool runs the reconnection sequence: it starts a new ControlMaster, whose prompts go to the app again. Sleep and wake need no special code: keep-alives fail after wake and the same sequence runs.
 
 ### 3.6 Errors
 
@@ -276,10 +280,10 @@ When the master is lost, its mux clients end with 255 and mostly without any tex
 | Name | Type | Default |
 |---|---|---|
 | `ssh.authentication` | enum `agent`, `key`, `password`, `askEachTime` (SCP has no `askEachTime`) | `agent` |
-| `ssh.privateKeyPath` | file path, used when `key` | none |
+| `ssh.privateKeyPath` | file path, required when `key`: connecting without one fails with `nameInvalid("privateKeyPath")` | none |
 | `ssh.useUserConfig` ("Use ~/.ssh/config for this host"; off leaves it out of the generated file, section 3.2) | Bool | true |
 | `ssh.agentSocketPath` | file path | empty (use `IdentityAgent` or `SSH_AUTH_SOCK`) |
-| `ssh.jumpHost` | String, `[user@]host[:port]` | empty |
+| `ssh.jumpHost` | String, `[user@]host[:port]`, one hop; an IPv6 address in square brackets; no `:` in the user name | empty (no `-J`) |
 | `ssh.fallBackToSCP` (SFTP only) | Bool | true |
 
 ### 3.8 Out of scope
@@ -315,7 +319,7 @@ Pipelining: the session keeps at most 64 requests or 8 MiB of payload outstandin
 | `remove` | `REMOVE`. If it fails with `FAILURE` or `PERMISSION_DENIED`, `LSTAT`; if the path is a directory, `RMDIR`. A `FAILURE` from `RMDIR` is `directoryNotEmpty`. |
 | `rename(overwrite: true)` | `posix-rename@openssh.com` when offered. Otherwise `RENAME`; if that fails and the target exists, `REMOVE` the target and `RENAME` again (not atomic). |
 | `rename(overwrite: false)` | `LSTAT` the target (`alreadyExists` if present), then `RENAME`. |
-| `setAttributes` | `SETSTAT` with permissions, modification and access time (both set to the new modification time), or owner and group ids. |
+| `setAttributes` | `SETSTAT` with permissions, modification and access time (both set to the new modification time). Owner and group are `unsupported`: they are read-only in v1 (architecture section 4.3). |
 | `copyWithinFileSystem` | `copy-data` when offered: `OPEN` source, `OPEN` target, `copy-data` from offset 0 to end of file, `CLOSE` both. Otherwise `unsupported`. |
 | `checksum` | `unsupported` (OpenSSH offers no checksum extension). |
 | `freeSpace` | `statvfs@openssh.com`: available blocks times fragment size. |
@@ -412,7 +416,7 @@ Every script, the probe included, prints a line holding a random 128-bit marker 
 | `createDirectory` | `mkdir <path>` |
 | `remove` | `if [ -d <path> ] && [ ! -L <path> ]; then rmdir <path>; else rm -f <path>; fi` |
 | `rename` | `if [ -d <to> ]; then echo "File exists" >&2; exit 17; fi; mv -f <from> <to>`. The guard also stops at a link to a folder, because `mv -f` would move the file into that folder. With `overwrite: false` the guard is `[ -e <to> ] || [ -L <to> ]`. |
-| `setAttributes` | `chmod <octal> <path>`; `touch -t <CCYYMMDDhhmm.SS> <path>`; `chown <uid>:<gid> <path>`. |
+| `setAttributes` | `chmod <octal> <path>`; `touch -t <CCYYMMDDhhmm.SS> <path>`. Owner and group are `unsupported`: they are read-only in v1 (architecture section 4.3). |
 | `freeSpace` | `df -Pk <path>`: fourth column of the second line, times 1,024. |
 | `makeName` | Local: UTF-8 bytes of the NFC form, checked as in section 2.6; a name containing a newline is `nameInvalid` (section 5.4). No command. |
 | `createSymlink` | `if [ -e <path> ] || [ -L <path> ]; then echo "File exists" >&2; exit 17; fi; ln -s <target> <path>`. The target is quoted like a path. |
@@ -623,7 +627,7 @@ Path model (architecture section 4.1): `/` lists buckets; the first path compone
 
 ### 7.2 Connection and authentication
 
-There is no login. A connection is ready after one signed request succeeds: ListBuckets, or ListObjectsV2 with `max-keys=1` on `s3.bucket` when that option is set (keys restricted to one bucket are often denied ListBuckets). Credentials are an access key id (in `ConnectionSpec.user`), a secret key (`needCredential(s3SecretKey)`) and, when `s3.useSessionToken` is on, a session token entered in the same credential sheet and never stored ([security.md](security.md) section 9).
+There is no login. A connection is ready after one signed request succeeds: ListBuckets, or ListObjectsV2 with `max-keys=1` on `s3.bucket` when that option is set (keys restricted to one bucket are often denied ListBuckets). Credentials are an access key id (in `ConnectionSpec.user`), a secret key (`needCredential(s3SecretKey)`) and, when `s3.useSessionToken` is on, a session token (`needCredential(s3SessionToken)`) entered in the same credential sheet and never stored ([security.md](security.md) section 9).
 
 Signing, per request: the canonical request is built from the method, the path with each key segment percent-encoded exactly once, the sorted query, and the signed headers `host`, `x-amz-content-sha256`, `x-amz-date` and, when present, `x-amz-security-token` and `content-md5`. The payload hash is the SHA-256 of the body; bodies are always buffered (section 7.3), so `UNSIGNED-PAYLOAD` and streaming signatures are not used. The signing key is derived from the secret, date, region and the service name `s3`. No `x-amz-checksum-*` headers are sent. `x-amz-acl` is sent on uploads only when `s3.sendACLHeaders` is on.
 
@@ -827,7 +831,7 @@ Reaching one member costs time as well: the last member of a 10 GB tar.zst took 
 
 Path handling: a leading `/` and `.` components are removed; an entry with a `..` component is skipped and logged; missing parent folders are synthesised; when a path occurs twice the later entry wins.
 
-Encrypted zip: when libarchive asks for a passphrase the backend sends `needCredential(archivePassword)`. A wrong password is asked for again up to three times, then `authenticationFailed`. AES zip entries are decrypted with the system's CommonCrypto (spike S9). A wrong password can pass the first check and fail later: about 1 in 256 with ZipCrypto (`ZIP bad CRC`), very rarely with AES (`ZIP bad Authentication code`). On an encrypted entry both texts mean "probably the wrong password", not a damaged archive. The target of an encrypted symbolic link is never used: with ZipCrypto libarchive returns ciphertext for it without an error, and with AES the entry fails. libarchive cannot read encrypted 7z; it gives `unsupported(operation: "encrypted 7z")`, recognised by the message text, because the error number is -1 for every such failure.
+Encrypted zip: when libarchive asks for a passphrase the backend sends `needCredential(archivePassword)`, which names the archive's `FileSystemID`: an archive on the Mac has no connection. A wrong password is asked for again up to three times, then `authenticationFailed`. AES zip entries are decrypted with the system's CommonCrypto (spike S9). A wrong password can pass the first check and fail later: about 1 in 256 with ZipCrypto (`ZIP bad CRC`), very rarely with AES (`ZIP bad Authentication code`). On an encrypted entry both texts mean "probably the wrong password", not a damaged archive. The target of an encrypted symbolic link is never used: with ZipCrypto libarchive returns ciphertext for it without an error, and with AES the entry fails. libarchive cannot read encrypted 7z; it gives `unsupported(operation: "encrypted 7z")`, recognised by the message text, because the error number is -1 for every such failure.
 
 ### 9.3 Operation mapping
 
