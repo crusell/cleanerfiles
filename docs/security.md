@@ -272,7 +272,7 @@ Secrets cross XPC only inside the reply to `needCredential`. In engine code a se
 
 ### 5.6 The askpass channel
 
-The engine creates one **runtime directory** at start: a directory with a random name and mode 0700 inside the per-user temporary directory that `confstr(_CS_DARWIN_USER_TEMP_DIR)` returns. Short file names inside it keep socket paths under the 104-byte limit of a Unix socket address. It holds askpass sockets and control sockets. The engine removes it on exit and removes stale ones from earlier runs at start.
+The engine creates one **runtime directory** at start: a directory with a random name and mode 0700 inside the per-user temporary directory that `confstr(_CS_DARWIN_USER_TEMP_DIR)` returns. Short file names inside it keep socket paths under the 104-byte limit of a Unix socket address. It holds askpass sockets and control sockets. The engine removes it on exit and removes stale ones from earlier runs at start. The name is `cfm-<process id>-<6 random characters>`: short, because a ControlPath may be at most 86 bytes. Stale ones are directories with such a name that belong to this user and whose process is no longer running, such as that of an engine that launchd killed together with its client.
 
 For each SSH connection attempt the engine:
 
@@ -563,8 +563,8 @@ Two Info.plist settings matter although they are not entitlements. The engine se
 `XPCPeerRequirement.isFromSameTeam` refuses an ad hoc signed peer, even when both sides are ad hoc (spike S13). CI has no certificate and signs ad hoc, so with the requirement no XPC test could run there. Therefore (decided 2026-12-28):
 
 - The compile-time flag `CFM_ADHOC_PEERS` drops the peer requirement in `EngineClient` and `EngineService`.
-- Only `scripts/bundle.sh` sets it, and only when `BUNDLE_CONFIG=debug` and the identity is ad hoc (`CODESIGN_IDENTITY=-`). It is never set for a release configuration, whatever the signature. An ad hoc release bundle, as CI and `scripts/release.sh --no-notarize` can produce, therefore starts but cannot talk to its engine.
-- Code compiled with the flag contains the marker text `CFM_ADHOC_PEERS`. `scripts/release.sh` searches the app and engine executables for it and stops if it is there (roadmap task `M9-T08`).
+- Only `scripts/bundle.sh` sets it, and only when `BUNDLE_CONFIG=debug` and the identity is ad hoc (`CODESIGN_IDENTITY=-`). It is never set for a release configuration, whatever the signature. An ad hoc release bundle, as CI and `scripts/release.sh --no-notarize` can produce, therefore starts but cannot talk to its engine. The script first unsets an inherited value. `Package.swift` passes the flag to debug configurations only, and a compile error (`#error`) stops any build that has the flag without `DEBUG`.
+- Code compiled with the flag contains the marker text `CFM_ADHOC_PEERS`. `scripts/release.sh` searches the app and engine executables for it and stops if it is there (roadmap task `M9-T08`). `scripts/bundle.sh` makes the same search in every bundle that must check its peers. If it finds the text it deletes the bundle and stops before signing. `Unit_Security_BundleScript` tests each of these guards, the release and debug bundles from their built executables.
 
 The reason for a compile-time flag is that nothing at run time, such as an environment variable or a preference, can then switch the check off in a shipped app. The risk is limited to a debug bundle on a developer's Mac or a CI runner.
 

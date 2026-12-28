@@ -23,7 +23,8 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Package, app bundle, logging and file system types | Done |
 | Library for reading archives (libarchive) | Built in; opening archives comes later |
 | Saved connections: storage, import and export (no interface yet) | Done |
-| Messages between the app and its background engine (the engine itself is not built yet) | Done |
+| Messages between the app and its background engine | Done |
+| Background engine: starts, checks who connects, lists local folders (the app does not use it yet) | Done |
 | Window, pane, tab, history, selection, folder listing, sorting and filtering logic (no interface yet) | Done |
 | Transfer queue: job and item model, and the journal that keeps the queue through a crash (nothing is transferred yet) | Done |
 | Reading and changing local files: write, new folder, rename, delete, attributes, tags, checksums (no interface yet) | Done |
