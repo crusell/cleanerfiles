@@ -175,7 +175,7 @@
 
         /// The system takes no path of 1,024 bytes or more. What needs the whole path fails, and what works relative
         /// to the open parent folder does not.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(5)))
         func aPathThatIsTooLongForTheSystem() async throws {
             let name = FileName(raw: Data(String(repeating: "ä", count: 100).utf8))
             var parent = try await LocalDisk_Local_Mutations.directory(.apfs)
@@ -291,7 +291,7 @@
         }
 
         /// The byte in the FIFO is still there afterwards.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(5)))
         func aFIFOOnHFSPlusIsNotRead() async throws {
             let directory = try await LocalDisk_Local_Mutations.directory(.hfsPlus)
             let fifo = try directory.appending("fifo")

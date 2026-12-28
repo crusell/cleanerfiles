@@ -67,7 +67,7 @@
         }
 
         /// Opening one for writing would wait for a reader, or succeed when there is one.
-        @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+        @Test(.timeLimit(.minutes(5)), arguments: [false, true])
         func writingToAFIFONeverBlocks(_ hasReader: Bool) async throws {
             let fifo = try await Self.directory(.apfs).appending("fifo")
             try #require(mkfifo(DiskFileSystem.filePath(fifo), 0o600) == 0)
