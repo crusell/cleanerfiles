@@ -5,39 +5,38 @@ import Observation
 public final class PaneModel {
     /// Never empty.
     public private(set) var tabs: [TabModel]
-    /// Always a valid index of `tabs`.
-    public private(set) var selectedTab = 0
+    /// Always one of `tabs`.
+    public private(set) var currentTab: TabModel
 
-    public var currentTab: TabModel { tabs[selectedTab] }
+    public var selectedTab: Int { tabs.firstIndex { $0 === currentTab }! }
 
     public init(tab: TabModel) {
         tabs = [tab]
+        currentTab = tab
     }
 
     /// Appends `tab` and selects it.
     public func addTab(_ tab: TabModel) {
         tabs.append(tab)
-        selectedTab = tabs.count - 1
+        currentTab = tab
     }
 
     public func selectTab(at index: Int) {
-        precondition(tabs.indices.contains(index))
-        selectedTab = index
+        currentTab = tabs[index]
     }
 
     /// `destination` is the index the tab has afterwards. The same tab stays selected.
     public func moveTab(from source: Int, to destination: Int) {
-        let selected = currentTab
         tabs.insert(tabs.remove(at: source), at: destination)
-        selectedTab = tabs.firstIndex { $0 === selected } ?? selectedTab
     }
 
-    /// The same tab stays selected; if it is the removed one, the tab that takes its index, or the last.
-    /// The caller must not remove the only tab.
-    func removeTab(at index: Int) -> TabModel {
-        let selected = currentTab
-        let removed = tabs.remove(at: index)
-        selectedTab = tabs.firstIndex { $0 === selected } ?? min(index, tabs.count - 1)
-        return removed
+    /// `nil`, and nothing changes, for the only tab. The same tab stays selected; if it is the removed one, the tab
+    /// that takes its index, or the last.
+    func removeTab(at index: Int) -> TabModel? {
+        guard tabs.count > 1 else { return nil }
+        if tabs[index] === currentTab {
+            currentTab = tabs[index + 1 < tabs.count ? index + 1 : index - 1]
+        }
+        return tabs.remove(at: index)
     }
 }

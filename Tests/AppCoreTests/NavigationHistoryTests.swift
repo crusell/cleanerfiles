@@ -6,24 +6,12 @@ import VFS
 
 /// An entry with all three fields set, different for every `index`.
 private func entry(_ index: Int) throws -> HistoryEntry {
-    let row = FileName(raw: Data("row\(index)".utf8))
+    let row = name("row\(index)")
     return HistoryEntry(
-        location: Location(fileSystem: .local, path: try VFSPath.root.appending("folder\(index)")),
+        location: try location("folder\(index)"),
         scrollAnchor: row,
         selection: Selection(names: [row], anchor: row, focusRow: row)
     )
-}
-
-private func location(_ components: String..., in fileSystem: FileSystemID = .local) throws -> Location {
-    var path = VFSPath.root
-    for component in components {
-        path = try path.appending(component)
-    }
-    return Location(fileSystem: fileSystem, path: path)
-}
-
-private func name(_ text: String) -> FileName {
-    FileName(raw: Data(text.utf8))
 }
 
 /// Gives the tab a scroll anchor and a selection that name `text`.

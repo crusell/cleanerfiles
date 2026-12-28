@@ -35,18 +35,14 @@ public final class WindowModel {
 
     /// Closing a pane's only tab asks the window to close instead, and keeps the tab.
     public func closeTab(at index: Int, in side: PaneSide) {
-        let pane = pane(side)
-        if pane.tabs.count == 1 {
+        if pane(side).removeTab(at: index) == nil {
             onCloseRequest?()
-        } else {
-            _ = pane.removeTab(at: index)
         }
     }
 
     /// Does nothing for a pane's only tab. The active pane does not change.
     public func moveTabToOtherPane(at index: Int, from side: PaneSide) {
-        let source = pane(side)
-        guard source.tabs.count > 1 else { return }
-        pane(side.other).addTab(source.removeTab(at: index))
+        guard let tab = pane(side).removeTab(at: index) else { return }
+        pane(side.other).addTab(tab)
     }
 }

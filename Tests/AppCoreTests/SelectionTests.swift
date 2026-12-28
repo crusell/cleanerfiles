@@ -1,12 +1,7 @@
 import AppCore
-import Foundation
 import TestSupport
 import Testing
 import VFS
-
-private func name(_ text: String) -> FileName {
-    FileName(raw: Data(text.utf8))
-}
 
 private let a = name("a")
 private let b = name("b")

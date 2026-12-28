@@ -1,11 +1,10 @@
 import AppCore
-import Foundation
 import TestSupport
 import Testing
 import VFS
 
 @MainActor private func makeTab(_ name: String) throws -> TabModel {
-    TabModel(location: Location(fileSystem: .local, path: try VFSPath.root.appending(name)))
+    TabModel(location: try location(name))
 }
 
 /// A window whose first pane has `count` tabs, and whose second pane has one.
@@ -22,13 +21,9 @@ import VFS
     tabs.map { ObjectIdentifier($0) }
 }
 
-@MainActor private final class CloseRequests {
-    var count = 0
-}
-
-@MainActor private func countCloseRequests(of window: WindowModel) -> CloseRequests {
-    let requests = CloseRequests()
-    window.onCloseRequest = { requests.count += 1 }
+@MainActor private func countCloseRequests(of window: WindowModel) -> Recorder<Void> {
+    let requests = Recorder<Void>()
+    window.onCloseRequest = { requests.append(()) }
     return requests
 }
 
@@ -73,8 +68,8 @@ struct Unit_App_WindowModel {
         let window = try makeWindow(firstPaneTabs: 3)
         let pane = window.pane(.first)
         pane.selectTab(at: 1)
-        pane.currentTab.navigate(to: try makeTab("elsewhere").location)
-        pane.currentTab.selection.select(FileName(raw: Data("a".utf8)))
+        pane.currentTab.navigate(to: try location("elsewhere"))
+        pane.currentTab.selection.select(name("a"))
         let tabs = identities(pane.tabs)
         let location = pane.currentTab.location
         let selection = pane.currentTab.selection
@@ -140,7 +135,7 @@ struct Unit_App_WindowModel {
         remaining.remove(at: closed)
         #expect(identities(pane.tabs) == identities(remaining))
         #expect(pane.currentTab === tabs[expected])
-        #expect(requests.count == 0)
+        #expect(requests.values.isEmpty)
     }
 
     @Test("Closing a pane's last tab asks the window to close and keeps the tab")
@@ -151,7 +146,7 @@ struct Unit_App_WindowModel {
 
         window.closeTab(at: 0, in: .second)
 
-        #expect(requests.count == 1)
+        #expect(requests.values.count == 1)
         #expect(identities(window.pane(.second).tabs) == identities([tab]))
         #expect(window.pane(.second).selectedTab == 0)
     }
@@ -185,8 +180,8 @@ struct Unit_App_WindowModel {
         let target = window.pane(.second)
         let tabs = source.tabs
         let moved = tabs[1]
-        moved.navigate(to: try makeTab("elsewhere").location)
-        moved.selection.select(FileName(raw: Data("a".utf8)))
+        moved.navigate(to: try location("elsewhere"))
+        moved.selection.select(name("a"))
         let history = moved.history
         let selection = moved.selection
         let other = target.currentTab
@@ -201,7 +196,7 @@ struct Unit_App_WindowModel {
         #expect(moved.history == history)
         #expect(moved.selection == selection)
         #expect(window.activePane == .first)
-        #expect(requests.count == 0)
+        #expect(requests.values.isEmpty)
     }
 
     @Test("A pane's only tab is not moved to the other pane")
@@ -215,6 +210,6 @@ struct Unit_App_WindowModel {
 
         #expect(identities(window.pane(.first).tabs) == first)
         #expect(identities(window.pane(.second).tabs) == second)
-        #expect(requests.count == 0)
+        #expect(requests.values.isEmpty)
     }
 }

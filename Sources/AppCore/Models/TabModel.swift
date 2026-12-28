@@ -19,8 +19,7 @@ public final class TabModel {
 
     /// Always adds a history entry, also when `location` is the current one.
     public func navigate(to location: Location) {
-        history.push(current)
-        show(HistoryEntry(location: location))
+        navigate(to: HistoryEntry(location: location))
     }
 
     public func goBack() {
@@ -38,8 +37,15 @@ public final class TabModel {
     /// Selects the folder just left. Does nothing at the root of a file system.
     public func goToEnclosingFolder() {
         guard let parent = location.path.parent, let left = location.path.components.last else { return }
-        navigate(to: Location(fileSystem: location.fileSystem, path: parent))
-        selection.select(left)
+        navigate(
+            to: HistoryEntry(
+                location: Location(fileSystem: location.fileSystem, path: parent),
+                selection: Selection(names: [left], anchor: left)))
+    }
+
+    private func navigate(to entry: HistoryEntry) {
+        history.push(current)
+        show(entry)
     }
 
     private var current: HistoryEntry {

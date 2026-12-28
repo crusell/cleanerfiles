@@ -44,32 +44,22 @@ public struct Selection: Equatable, Sendable {
 
     /// An unused or unlisted focus row starts one row beyond the edge of the selection.
     public mutating func moveFocusRow(_ direction: Direction, in order: some RandomAccessCollection<FileName>) {
-        guard !order.isEmpty else { return }
-        guard let start = focusRow.flatMap({ order.firstIndex(of: $0) }) ?? edge(direction, in: order) else {
-            focusRow = direction == .down ? order.first : order.last
+        guard let first = order.first, let last = order.last else { return }
+        let down = direction == .down
+        let isSelected = { [names] in names.contains($0) }
+        let listed = focusRow.flatMap { order.firstIndex(of: $0) }
+        guard let start = listed ?? (down ? order.lastIndex(where: isSelected) : order.firstIndex(where: isSelected))
+        else {
+            focusRow = down ? first : last
             return
         }
-        switch direction {
-        case .down:
-            let next = order.index(after: start)
-            focusRow = order[next < order.endIndex ? next : start]
-        case .up:
-            focusRow = order[start > order.startIndex ? order.index(before: start) : start]
-        }
+        let limit = down ? order.index(before: order.endIndex) : order.startIndex
+        focusRow = order[order.index(start, offsetBy: down ? 1 : -1, limitedBy: limit) ?? limit]
     }
 
     public mutating func toggleFocusRow() {
         if let focusRow {
             toggle(focusRow)
-        }
-    }
-
-    private func edge<Order: RandomAccessCollection<FileName>>(
-        _ direction: Direction, in order: Order
-    ) -> Order.Index? {
-        switch direction {
-        case .down: order.lastIndex { names.contains($0) }
-        case .up: order.firstIndex { names.contains($0) }
         }
     }
 }
