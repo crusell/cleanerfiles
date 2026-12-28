@@ -311,7 +311,7 @@ struct RecordedPrompt: CustomTestStringConvertible, Sendable {
                       HostName jump.example.com
                       User ops
                       ProxyJump [2001:DB8::1]:2200
-                    Match sessiontype none host pinned,jump
+                    Match sessiontype none host pinned,jump.example.com
                       IdentityFile /only/without/session
                     """)
                 func read(_ arguments: [String]) throws -> SSHResolvedHost {
