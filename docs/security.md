@@ -295,7 +295,7 @@ A server can put any text into a keyboard-interactive prompt, so the engine must
 |---|---|---|
 | `<user>@<host>'s password: ` | Password | Yes |
 | `Enter passphrase for key '<path>': ` where `<path>` is a key this connection is configured to use | Key passphrase | Yes |
-| `(<user>@<host>) Password: ` (a keyboard-interactive prompt; OpenSSH prefixes these with user and host in brackets), only as the first prompt of an attempt and only when the connection's authentication is Password | Password | Yes |
+| `(<user>@<host>) Password: ` or, from the server of macOS, the same without the space at the end (a keyboard-interactive prompt; OpenSSH prefixes these with user and host in brackets), only as the first prompt of an attempt and only when the connection's authentication is Password | Password | Yes |
 | Host-key confirmation: starts with `The authenticity of host '`, ends with `(yes/no/[fingerprint])? ` and contains exactly one line `<key type> key fingerprint is: SHA256:<43 characters>`; other lines between them are allowed. It has **no hint**. Without that line the engine answers `no`. | Host-key decision | Never; see section 6 |
 | `Please type 'yes', 'no' or the fingerprint: ` (ssh repeats the question after a fingerprint that does not match) | Host-key decision | Never; the engine always answers `no` |
 | `Enter PIN for <type> key <path>: ` where `<path>` is a key this connection is configured to use (text from the `ssh` program; not observed) | PIN of a security key | No |

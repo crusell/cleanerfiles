@@ -97,7 +97,7 @@ struct RecordedPrompt: CustomTestStringConvertible, Sendable {
         "(alice@host.example) alice@host.example's password: ",
         "(alice@host.example) Enter passphrase for key '/keys/id': ",
         "(alice@host.example) PASSWORD: ",
-        "(alice@host.example) Password:",
+        "(alice@host.example) Password",
         "(alice@host.example) Password: \n",
         "(alice@host.example)  Password: ",
         // Another host or user, for example a jump host.
@@ -139,8 +139,9 @@ struct RecordedPrompt: CustomTestStringConvertible, Sendable {
         #expect(classifier.classify(Self.prompt("ren\u{E9}@host.example's password: ")) == .password)
     }
 
-    @Test func aPasswordFromTheServersOwnQuestionIsOnlyTheFirst() throws {
-        let question = Self.prompt("(alice@host.example) Password: ")
+    @Test(arguments: ["Password: ", "Password:"])
+    func aPasswordFromTheServersOwnQuestionIsOnlyTheFirst(_ words: String) throws {
+        let question = Self.prompt("(alice@host.example) \(words)")
         for earlier in [
             question, Self.prompt("(alice@host.example) Code: "), Self.prompt("bob@jump.example's password: "),
         ] {
@@ -159,10 +160,12 @@ struct RecordedPrompt: CustomTestStringConvertible, Sendable {
         }
     }
 
-    @Test(arguments: [SSHAuthentication.agent, .key, .askEachTime])
-    func theServersOwnQuestionIsAPasswordOnlyWithPasswordAuthentication(_ authentication: SSHAuthentication) throws {
+    @Test(arguments: [SSHAuthentication.agent, .key, .askEachTime], ["Password: ", "Password:"])
+    func theServersOwnQuestionIsAPasswordOnlyWithPasswordAuthentication(
+        _ authentication: SSHAuthentication, _ words: String
+    ) throws {
         var classifier = try Self.classifier(authentication: authentication)
-        #expect(classifier.classify(Self.prompt("(alice@host.example) Password: ")) == .unknown)
+        #expect(classifier.classify(Self.prompt("(alice@host.example) \(words)")) == .unknown)
     }
 
     @Test func anUnexpectedHintMakesEveryFormUnknown() throws {

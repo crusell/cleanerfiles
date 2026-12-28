@@ -89,7 +89,10 @@ public struct PromptClassifier: Sendable {
         if isExactly("\(account)'s password: ") { return .password }
         // `ssh` puts the account in front of every text that a server chooses.
         guard let question = text.between("(\(account)) ", "") else { return .unknown }
-        if question == "Password: ", authentication == .password, !hasAskedForSecret { return .password }
+        // The server of macOS asks without the space.
+        if ["Password: ", "Password:"].contains(question), authentication == .password, !hasAskedForSecret {
+            return .password
+        }
         // A server that asks for a password in its own words is not asking for a code.
         let words = question.lowercased()
         return words.contains("password") || words.contains("passphrase") ? .unknown : .oneTimeCode
