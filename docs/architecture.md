@@ -158,7 +158,7 @@ flowchart TD
 | `EngineClient` | App side: `XPCSession` wrapper with async API; `RemoteFileSystem` proxy that implements `FileSystem`. | macOS | XPC |
 | `ConnectionStore` | Stores connections (`ConnectionSpec` of `VFS`), groups, favourites, sync presets and TLS exceptions; import and export; CloudKit sync. | macOS | CloudKit |
 | `Credentials` | Keychain wrapper (local and synchronizable items). | macOS | Security |
-| `AppCore` | UI-independent state: window, pane, tab, selection, commands, settings, remote-edit sessions, Quick Look cache. `@MainActor`. | macOS | Observation |
+| `AppCore` | UI-independent state: window, pane, tab, selection, commands, settings, remote-edit sessions, Quick Look cache. Its observable model classes are `@MainActor` (section 9). | macOS | Observation |
 | `PaneUI` | AppKit file views (list, column, icon), the transfers table, path bar, drag and drop, inline rename. | macOS | AppKit |
 | `TerminalUI` | SwiftTerm view wrapper and pty management. | macOS | AppKit, SwiftTerm |
 | `AppUI` | SwiftUI shell: window scenes, toolbar, sidebar, inspector, transfer panel, sheets, settings, command palette. | macOS | SwiftUI, AppKit (hosting glue only) |
@@ -516,7 +516,7 @@ The engine's `Info.plist` carries an App Transport Security exception allowing p
 
 ## 9. Concurrency and performance rules
 
-- `AppCore`, `PaneUI`, `AppUI`, `TerminalUI` are `@MainActor`. Nothing on the main actor performs file or network I/O.
+- `PaneUI`, `AppUI`, `TerminalUI` and the observable model classes of `AppCore` are `@MainActor`. Value types and protocols in `AppCore` that carry no UI state of their own are nonisolated and `Sendable`, so that they can be compared, and used for sorting, off the main actor. Nothing on the main actor performs file or network I/O.
 - Each backend session is an `actor`. Each transfer job runs as a child task of the queue actor. Cancellation is Swift task cancellation end to end and must reach the socket or child process within 1 s.
 - Listings are streamed in batches; a 100,000-entry local folder must show its first rows within 100 ms and finish within 2 s on an internal SSD; sorting happens off the main actor.
 - Progress events are coalesced in the engine (10 Hz per job). The app adds them up for the whole queue.
@@ -532,7 +532,7 @@ All modules log through the `Diagnostics` facade, never `os.Logger` or `print` d
 |---|---|
 | Finder mounting (FSKit or File Provider) | `FileSystem` plus `EngineClient` are usable from an extension process; engine already separate. [ADR 0015](adr/0015-finder-mounting-deferred-extensions-scope.md). |
 | Transfers that outlive the app | `EngineService` has no dependency on being an XPC service; it can be hosted by an `SMAppService` agent. |
-| Licensing/trial | `AppCore.Entitlements` protocol with a single always-allowed implementation. |
+| Licensing/trial | `AppCore.Entitlements` protocol (`isAllowed`) with a single implementation, `AlwaysAllowedEntitlements`. |
 | More backends (Google Drive, Azure, SMB browsing) | Implement `FileSystem`, register in `EngineService` backend registry, add an editor form. |
 | libssh fallback | `SSHTransport` exposes a `SSHChannelProvider` protocol; the subprocess provider is one implementation. |
 

@@ -282,7 +282,7 @@ Mockup: [14-appearances-and-states.html](mockups/14-appearances-and-states.html)
 
 ### 8.1 Selection and keyboard focus
 
-Finder model (OQ-2): the selection is the cursor. Arrow keys move the selection; ⇧-arrows extend; ⌘-click toggles; ⇧-click extends; ⌘A selects all; type-to-select jumps by prefix. ⌃↑ / ⌃↓ move a keyboard focus row without changing the selection, and ⌃Space toggles the focused row, so non-contiguous selection works from the keyboard. The focus row is drawn as a 2 pt inner ring in the focus colour, only in the active pane and only after ⌃-arrow has been used.
+Finder model (OQ-2): the selection is the cursor. Arrow keys move the selection; ⇧-arrows extend; ⌘-click toggles; ⇧-click extends; ⌘A selects all; type-to-select jumps by prefix. ⌥↑ / ⌥↓ move a keyboard focus row without changing the selection, and ⌥↩ toggles the focused row, so non-contiguous selection works from the keyboard. The focus row is drawn as a 2 pt inner ring in the focus colour, only in the active pane and only after the focus row has been used.
 
 Rename in place: Return on one selected item edits its name (name without extension pre-selected). With several items selected, Return opens Batch Rename (section 14). Esc cancels.
 
@@ -681,7 +681,7 @@ Menus: **Cleaner**, **File**, **Edit**, **View**, **Go**, **Server**, **Window**
 | View | as Icons (⌘1) · as List (⌘2) · as Columns (⌘3) — Sort By ▸ · Show Hidden Files (⇧⌘.) · Density ▸ · Bigger (⌘+) · Smaller (⌘−) — Show Sidebar (⌃⌘S) · Show Inspector (⌥⌘I) · Show Transfers (⇧⌘J) · Show Terminal (⌃`) · Show Tab Bar (⇧⌘T) — Single Pane (⌃⌘D) · Swap Panes (⌘U) · Equalise Panes — Command Palette… (⇧⌘P) · Customise Toolbar… · Enter Full Screen (fn F) |
 | Go | Back (⌘[) · Forward (⌘]) · Enclosing Folder (⌘↑) · Switch Pane (⇥) · Same Folder in Other Pane (⌥⌘O) — Home (⇧⌘H) · Desktop (⇧⌘D) · Documents (⇧⌘O) · Downloads (⌥⌘L) · Go to Folder… (⇧⌘G) · Recent Folders ▸ — Reload (⌘R) |
 | Server | Connect to Server… (⌘K) · Connections… (⇧⌘K) · Favourite Servers ▸ — Disconnect (⌥⌘K) · Reconnect · Open Terminal Here — Synchronise Folders… (⌃⌘Y) · Sync Presets ▸ — Pause All Transfers · Resume All Transfers · Clear Completed |
-| Window | Minimise (⌘M) · Zoom · Fill / tiling items (system) — Show Previous Tab (⌃⇧⇥) · Show Next Tab (⌃⇥) · Move Tab to Other Pane (⌥⌘M) · Move Tab to New Window — Connections · Bring All to Front · window list |
+| Window | Minimise (⌘M) · Zoom · Fill / tiling items (system) — Show Previous Tab (⌃⇧⇥) · Show Next Tab (⌃⇥) · Move Tab to Other Pane (⇧⌘M) · Move Tab to New Window — Connections · Bring All to Front · window list |
 | Help | Search · Cleaner Help · Keyboard Shortcuts · Welcome to Cleaner · Release Notes |
 
 Function keys follow the dual-pane convention and also work with fn held on keyboards where F-keys are media keys: F2 Rename, F3 Quick Look, F4 Edit, F5 Copy, F6 Move, F7 New Folder, F8 Trash or Delete. Each has a ⌘-based equivalent or a menu item, so F-keys are never the only way.

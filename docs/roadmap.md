@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M3-T03` and `M3-T09`; `M7-T01`; `M2-T01` except its Linux build. Spikes S1, S2, S3, S5, S9, S10, S12, S13 and S14 have results (milestone 0); S4, S8 and S11 are running.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M3-T03` and `M3-T09`; `M7-T01`; `M2-T01` except its Linux build. Spikes S1, S2, S3, S5, S9, S10, S12, S13 and S14 have results (milestone 0); S4, S8 and S11 are running.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -476,16 +476,16 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T05.
 - **Read first**: `ui.md` sections 1.4, 2.1, 2.5 (selection and focus row only) and 3.4; `architecture.md` sections 9 and 11.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_WindowModel'` passes: two panes; active pane switching; layouts side by side, stacked and single (Switch Pane shows the hidden pane in single layout); tabs can be added, closed, reordered and moved to the other pane; closing a pane's last tab asks the window to close.
-  - [ ] `swift test --filter 'Unit_App_NavigationHistory'` passes: `navigate(to:)` pushes location, scroll anchor and selection, clears the forward stack and caps each stack at 100; Back and Forward restore all three; going to the enclosing folder selects the folder just left.
-  - [ ] `swift test --filter 'Unit_App_Selection'` passes: selection is stored as names; anchor and focus row behave as `ui.md` section 2.5 describes for extend, toggle and non-contiguous keyboard selection.
-  - [ ] All model types are `@MainActor`; the test target builds with strict concurrency and no `@unchecked Sendable`.
+  - [x] `swift test --filter 'Unit_App_WindowModel'` passes: two panes; active pane switching; layouts side by side, stacked and single (Switch Pane shows the hidden pane in single layout); tabs can be added, closed, reordered and moved to the other pane; closing a pane's last tab asks the window to close.
+  - [x] `swift test --filter 'Unit_App_NavigationHistory'` passes: `navigate(to:)` pushes location, scroll anchor and selection, clears the forward stack and caps each stack at 100; Back and Forward restore all three; going to the enclosing folder selects the folder just left.
+  - [x] `swift test --filter 'Unit_App_Selection'` passes: selection is stored as names; anchor and focus row behave as `ui.md` section 2.5 describes for extend, toggle and non-contiguous keyboard selection.
+  - [x] The observable model classes are `@MainActor`, and the value types they hold are `Sendable`; the test target builds with strict concurrency and no `@unchecked Sendable`.
 - **Out of scope**: Listing (`M1-T11`); commands (`M1-T12`); persistence (`M1-T18`).
 
 #### M1-T11: `AppCore`: `ListingModel` with sorting, filtering and refresh
 
 - **Goal**: A tab's listing consumes a `FileSystem.list` stream, keeps a sorted display order off the main actor, and publishes exact insert, remove and update changes.
-- **Modules and files**: `Sources/AppCore/Listing/` (`ListingModel`, `ListingState`, `ListingChange`, sort-key computation, natural name order, folders first, hidden-file filtering, text filter, batch coalescing at 50 ms, refresh by name-keyed diff, the designed pane state function of `ui.md` section 2.2); `Tests/AppCoreTests/`.
+- **Modules and files**: `Sources/AppCore/Listing/` (`ListingModel`, `ListingState`, `ListingChange`, sort-key computation, natural name order, folders first, hidden-file filtering, text filter, batch coalescing at 50 ms, refresh by name-keyed diff, the designed pane state function of `ui.md` section 2.2); `Sources/AppCore/Models/` (`TabModel.listing`, `TabModel.filter`, `TabModel.foldersFirst`); `Tests/AppCoreTests/`.
 - **Depends on**: M1-T10.
 - **Read first**: `ui.md` sections 2.2, 2.4 and 2.6; `local-files.md` section 3; `architecture.md` sections 7.1 and 9.
 - **Acceptance criteria**:
@@ -498,7 +498,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M1-T12: `AppCore`: commands, command state and the key binding table
 
 - **Goal**: Every user action is a `Command` value dispatched through `WindowModel.perform`, with one function that decides enabling, check marks and the "why disabled" text, and a binding table for the default preset.
-- **Modules and files**: `Sources/AppCore/Commands/` (`Command` with one case per row of `ui.md` section 3.1 and stable `id`s, `CommandState`, dispatch in `WindowModel`, `KeyBindingTable` with the Cleaner preset, chord parsing); `Tests/AppCoreTests/`.
+- **Modules and files**: `Sources/AppCore/Commands/` (`Command` with one case per row of `ui.md` section 3.1 and stable `id`s, `CommandState`, dispatch in `WindowModel`, `KeyBindingTable` with the Cleaner preset, chord parsing); `Sources/AppCore/Models/` (`WindowModel.showsHiddenFiles`, `perform(_:)`, `state(of:)`); `Tests/AppCoreTests/`.
 - **Depends on**: M1-T11.
 - **Read first**: `ui.md` sections 1.5, 3.1, 3.2 and 3.3 (storage and "how bindings reach commands" only); `architecture.md` section 4.4.
 - **Acceptance criteria**:
@@ -511,7 +511,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M1-T13: `PaneUI`: list view with the 100,000-row data source
 
 - **Goal**: An AppKit list view shows a `ListingModel` with a manual data source that inserts batches without `reloadData`, keeps selection by name and keeps the scroll position.
-- **Modules and files**: `Sources/PaneUI/List/` (`ListViewController` with its own scroll view, `ListingDataSource`, self-drawn cell views per column that are updated in place, icon cache by content type, asynchronous local icons for visible rows, column set of DS 9.1, sort by header click); `scripts/make-large-folder` (from `spikes/S14-table-performance/`); `Perf_App_PaneLoad` with signposts; `Tests/PaneUITests/`.
+- **Modules and files**: `Sources/PaneUI/List/` (`ListViewController` with its own scroll view, `ListingDataSource`, self-drawn cell views per column that are updated in place, icon cache by content type, asynchronous local icons for visible rows, column set of DS 9.1, sort by header click); `Sources/AppCore/Models/` (`WindowModel.density`, `WindowModel.listTextSize`); `scripts/make-large-folder` (from `spikes/S14-table-performance/`); `Perf_App_PaneLoad` with signposts; `Tests/PaneUITests/`.
 - **Depends on**: M1-T11, M0-S14.
 - **Read first**: `ui.md` sections 1.3, 2.3, 2.4, 2.5, 2.6 and 2.7; ADR 0003 (including its "Spike result"); DS 8.1, 8.2, 8.4 and 9.1; mockup `01-main-window.html`.
 - **Acceptance criteria**:
@@ -523,6 +523,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] The time for a window resize with 100,000 rows is recorded; spike S14 measured 115 to 134 ms against the limit of 100 ms. If it stays above, it is listed in section 9.
   - [ ] Every row and header has an `accessibilityIdentifier`.
 - **Out of scope**: Column and icon views (`M4-T08`, `M4-T09`); drag and drop (`M2-T23`); inline rename (`M2-T22`); type-select and key handling (`M1-T15`).
+- **Note**: `Selection.extend` replaces the selection with the run from the anchor, but `NSTableView` may keep other selected rows on Shift-click (not verified); check the table's behaviour and align the two (`ui.md` section 2.5).
 
 #### M1-T14: `PaneUI`: pane chrome (tab strip, path bar, status bar, state views)
 
@@ -552,7 +553,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M1-T16: `AppUI`: application shell with two panes, toolbar and menu bar
 
 - **Goal**: The app launches and shows a main window with a SwiftUI shell around two AppKit panes; menus and toolbar send commands.
-- **Modules and files**: `Sources/AppUI/` (`CleanerApp` entry used by the `CleanerFiles` executable target, `MainWindowView` with `NavigationSplitView`, `ContentAreaRepresentable`, `AppCommands`, the customisable `.toolbar(id:)`, SwiftUI banner and state views that implement `PaneChromeProvider`, the application delegate adaptor); `Sources/PaneUI/` (`ContentSplitViewController`, `PaneAreaViewController`); `Sources/CleanerFiles/main.swift` (calls into `AppUI`); `scripts/bundle.sh` (copies the resource bundles of the modules into `Contents/Resources/` and compiles the asset catalogue, because this is the first task that brings resources); `Sources/AppCore/Launch/` (the two launch arguments that set the left and right pane folders, used by manual checks now and by the smoke tests of `M8-T09`); `Tests/AppCoreTests/`.
+- **Modules and files**: `Sources/AppUI/` (`CleanerApp` entry used by the `CleanerFiles` executable target, `MainWindowView` with `NavigationSplitView`, `ContentAreaRepresentable`, `AppCommands`, the customisable `.toolbar(id:)`, SwiftUI banner and state views that implement `PaneChromeProvider`, the application delegate adaptor); `Sources/PaneUI/` (`ContentSplitViewController`, `PaneAreaViewController`); `Sources/CleanerFiles/main.swift` (calls into `AppUI`); `scripts/bundle.sh` (copies the resource bundles of the modules into `Contents/Resources/` and compiles the asset catalogue, because this is the first task that brings resources); `Sources/AppCore/Launch/` (the two launch arguments that set the left and right pane folders, used by manual checks now and by the smoke tests of `M8-T09`); `Sources/AppCore/Models/` (`WindowModel.sidebarVisible` and the split positions that `M1-T18` stores); `Tests/AppCoreTests/`.
 - **Depends on**: M1-T15, M1-T02.
 - **Read first**: `ui.md` sections 1.1, 1.2, 1.3, 1.5, 5, 9.10 (menu bar paragraph), 10 and 14 (D1); ADR 0003; DS 2, 2.1, 3, 19.1; mockups `01-main-window.html` and `13-command-palette-and-menus.html`.
 - **Acceptance criteria**:
@@ -564,6 +565,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] A string from `AppUI`'s String Catalog appears in the app opened from `build/CleanerFiles.app`, not its key.
   - [ ] Manual check: with View, Show Hidden Files toggled, dot-files appear and disappear without a new listing (the status bar item count changes at once).
 - **Out of scope**: Sidebar content (`M1-T17`); inspector (`M4-T10`); bottom panel (`M2-T20`); settings (`M4-T12`); command palette (`M4-T11`).
+- **Note**: set `WindowModel.onCloseRequest` without a retain cycle; while it is nil, closing a pane's only tab does nothing.
 
 #### M1-T17: Sidebar and Go commands
 
@@ -864,7 +866,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M2-T20: Transfer queue model, transfer panel, toolbar item and quit prompt
 
 - **Goal**: The user sees jobs, progress and failures in a bottom panel and a toolbar popover, can pause, resume, cancel, retry, reorder and clear them, and is asked before quitting with active transfers.
-- **Modules and files**: `Sources/AppCore/Transfers/` (`TransferQueueModel` built only from events and `listJobs`, totals added up from the `jobProgress` of each job, paging of `jobItems`, `removeJobs` for Clear Completed and for one finished job); `Sources/AppUI/Transfers/` (bottom panel that wraps the transfers table, popover, toolbar item with attention dot, Dock progress, the quit confirmation with "Quit When Transfers Finish"); `Sources/PaneUI/` (bottom panel slot in `ContentSplitViewController`; `TransfersTableController`, an `NSTableView` whose visible cells are updated in place); `Tests/AppCoreTests/`.
+- **Modules and files**: `Sources/AppCore/Transfers/` (`TransferQueueModel` built only from events and `listJobs`, totals added up from the `jobProgress` of each job, paging of `jobItems`, `removeJobs` for Clear Completed and for one finished job); `Sources/AppCore/Models/` (`WindowModel.bottomPanel`); `Sources/AppUI/Transfers/` (bottom panel that wraps the transfers table, popover, toolbar item with attention dot, Dock progress, the quit confirmation with "Quit When Transfers Finish"); `Sources/PaneUI/` (bottom panel slot in `ContentSplitViewController`; `TransfersTableController`, an `NSTableView` whose visible cells are updated in place); `Tests/AppCoreTests/`.
 - **Depends on**: M2-T19, M1-T16.
 - **Read first**: `ui.md` sections 1.2 (application delegate adaptor), 3.1 (focus-dependent keys), 2.7, 9 (table of surfaces) and 9.1; ADR 0003 ("Spike result"); `transfers.md` sections 12, 13 and 16; DS 2.5, 12.1 and 12.2; mockup `06-transfers.html`.
 - **Acceptance criteria**:
@@ -1377,7 +1379,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M4-T10: Inspector, folder sizes and attribute changes
 
 - **Goal**: The inspector shows details of the selection, calculates folder sizes on request, and changes permissions, the locked flag and tags through jobs.
-- **Modules and files**: `Sources/AppCore/Inspector/` (`InspectorModel`: none, one or many selected; lazy `stat`; `measureTree` with cancellation and per-session cache; attribute edits as `setAttributes` jobs with revert on failure); `Sources/AppUI/Inspector/` (`InspectorView` in `.inspector`); Get Info and Calculate Size commands; `Tests/AppCoreTests/`.
+- **Modules and files**: `Sources/AppCore/Inspector/` (`InspectorModel`: none, one or many selected; lazy `stat`; `measureTree` with cancellation and per-session cache; attribute edits as `setAttributes` jobs with revert on failure); `Sources/AppCore/Models/` (`WindowModel.inspectorVisible`); `Sources/AppUI/Inspector/` (`InspectorView` in `.inspector`); Get Info and Calculate Size commands; `Tests/AppCoreTests/`.
 - **Depends on**: M2-T22.
 - **Read first**: `ui.md` sections 2.4 (folder sizes), 9.8 and 17 (decision 12); `local-files.md` sections 6, 7 and 16 (decision 11); `architecture.md` sections 4.3 (`AttributeChanges`), 4.4 and 5 (`measureTree`); DS 2.4; mockup `02-views-and-inspector.html`.
 - **Acceptance criteria**:
@@ -1419,6 +1421,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_PaneKeyboard'` passes with the Commander-like preset: Space toggles the row at the focus row and moves the focus row down; Insert does the same; a plain arrow still replaces the selection.
   - [ ] Manual check: select Commander-like, press F3 on a file (Quick Look opens), press Space on three rows (three rows are selected), then Restore Defaults returns Space to Quick Look. The shortcuts of all three presets can be typed on a Swedish keyboard layout.
 - **Out of scope**: A cursor-and-marks selection mode (deferred).
+- **Note**: `Selection.toggleFocusRow` does nothing until the focus row has been used, so without a change the first Space in the Commander-like preset would mark nothing.
 
 #### M4-T14: Search and Filter in Pane
 
