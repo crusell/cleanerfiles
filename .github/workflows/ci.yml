@@ -21,7 +21,7 @@ jobs:
           sudo xcode-select -s "$X"
           xcodebuild -version
       - name: Build
-        run: swift build
+        run: swift build --explicit-target-dependency-import-check error
       - name: Tests
         run: swift test
       - name: Bundle

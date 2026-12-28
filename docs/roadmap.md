@@ -30,7 +30,7 @@ One task is sized for one implementation session: one module slice with its test
 
 Every task must satisfy all of the following in addition to its own acceptance criteria. All commands run from the repository root and are defined in `testing.md` section 18.
 
-- [ ] `CFM_WARNINGS_AS_ERRORS=1 swift build` succeeds with no warning. When the task touches an executable target, `scripts/` or anything `scripts/bundle.sh` packages, `CODESIGN_IDENTITY=- scripts/bundle.sh` also succeeds.
+- [ ] `CFM_WARNINGS_AS_ERRORS=1 swift build --explicit-target-dependency-import-check error` succeeds with no warning. When the task touches an executable target, `scripts/` or anything `scripts/bundle.sh` packages, `CODESIGN_IDENTITY=- scripts/bundle.sh` also succeeds.
 - [ ] `swift format lint --strict --recursive Sources Tests Package.swift` reports nothing.
 - [ ] `swift test` (the plain command, no filter) passes.
 - [ ] Every new top-level suite is named `<Tier>_<Area>_<Subject>` (`testing.md` section 3.2) and carries the matching tags; a suite that needs a server declares it with the `.requires(...)` trait.
@@ -325,7 +325,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 **Exit criteria.**
 
-- [ ] `CFM_WARNINGS_AS_ERRORS=1 swift build` and `CODESIGN_IDENTITY=- scripts/bundle.sh` succeed, and `ci.yml` is green on the main branch.
+- [ ] `CFM_WARNINGS_AS_ERRORS=1 swift build --explicit-target-dependency-import-check error` and `CODESIGN_IDENTITY=- scripts/bundle.sh` succeed, and `ci.yml` is green on the main branch.
 - [ ] `swift test --filter 'Unit_|LocalDisk_'` passes, including `Unit_VFS_InMemoryConformance`.
 - [ ] `swift test --filter 'Unit_App_(WindowLaunch|PaneKeyboard|QuickLookItems)'` passes, and the manual steps for journeys 1, 2 and 8 in `M1-T16` and `M1-T19` pass on the debug bundle.
 - [ ] `CFM_PERF=1 swift test -c release --filter 'Perf_Local_Listing'` reports first rows of a 100,000-entry folder within 100 ms and the complete listing within 2 s.
@@ -337,7 +337,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M0-S8 (decides whether the manifest carries Linux conditions).
 - **Read first**: `architecture.md` sections 1, 1.1 and 3; ADR 0016; `testing.md` sections 3.2 and 18; the sibling files `Package.swift`, `.gitignore` and `LICENSE` of CleanerBar, as models.
 - **Acceptance criteria**:
-  - [ ] `CFM_WARNINGS_AS_ERRORS=1 swift build` succeeds and `swift package describe` lists the 23 library modules of `architecture.md` section 3 with exactly the dependencies of its module graph, and the four executable targets (no third-party dependency is declared yet).
+  - [ ] `CFM_WARNINGS_AS_ERRORS=1 swift build --explicit-target-dependency-import-check error` succeeds and `swift package describe` lists the 23 library modules of `architecture.md` section 3 with exactly the dependencies of its module graph, and the four executable targets (no third-party dependency is declared yet).
   - [ ] `swift test` runs one placeholder test per test target and passes.
   - [ ] `swift format lint --strict --recursive Sources Tests Package.swift` reports nothing.
   - [ ] A temporary file that makes `PaneUI` import `SFTPBackend` fails to build (checked once by hand and described in the pull request), which shows that the package graph enforces the dependency rules.
