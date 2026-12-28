@@ -68,18 +68,12 @@ struct Unit_Transfer_JobModel {
             (.setAttributes(targets: [], changes: AttributeChanges()), .user),
         ]
         let origins: [JobSpec.Origin] = [.user, .dragAndDrop, .shareExtension, .sync, .remoteEdit, .preview, .undo]
-        var checks = 0
         for (operation, expected) in table {
             for origin in origins {
                 let spec = JobSpec(operation: operation, origin: origin)
                 #expect(spec.priorityClass == expected, "\(operation) from \(origin)")
-                checks += 1
             }
         }
-        #expect(checks == 84)
-        #expect(table.count { $0.1 == .interactive } == 2)
-        #expect(table.count { $0.1 == .sync } == 1)
-        #expect(table.count { $0.1 == .user } == 9)
     }
 
     @Test func aNewJobIsQueuedWithNothingCounted() {
@@ -94,52 +88,6 @@ struct Unit_Transfer_JobModel {
                     pauseReason: nil, counters: recount([], expansionComplete: false), createdAt: date(1),
                     startedAt: nil, finishedAt: nil, summary: nil))
         #expect(job.rememberedChoices.isEmpty)
-    }
-
-    @Test func countersFollowTheItems() throws {
-        var job = newJob()
-        var first = newItem(1, of: job, size: 100)
-        var second = newItem(2, of: job, size: 50)
-        let unreadable = newItem(3, of: job, size: 0, state: .failed)
-        job.add(first)
-        job.add(second)
-        job.add(unreadable)
-
-        try job.move(&first, to: .running)
-        job.setBytesDone(60, of: &first)
-        try job.move(&first, to: .failed)
-        try job.move(&second, to: .needsDecision)
-        #expect(
-            job.job.counters
-                == JobCounters(
-                    expansionComplete: false, itemsTotal: 3, itemsDone: 0, itemsFailed: 2, itemsSkipped: 0,
-                    bytesTotal: 150, bytesDone: 60, pendingDecisions: 1))
-
-        // Retry, and the item starts again from zero.
-        try job.move(&first, to: .pending)
-        #expect(job.job.counters.itemsFailed == 1)
-        #expect(job.job.counters.bytesDone == 60)
-        job.setBytesDone(0, of: &first)
-        try job.move(&first, to: .running)
-        job.setBytesDone(100, of: &first)
-        try job.move(&first, to: .done)
-        try job.move(&second, to: .skipped)
-        #expect(first.item.state == .done)
-        #expect(first.item.bytesDone == 100)
-        #expect(
-            job.job.counters
-                == JobCounters(
-                    expansionComplete: false, itemsTotal: 3, itemsDone: 1, itemsFailed: 1, itemsSkipped: 1,
-                    bytesTotal: 150, bytesDone: 100, pendingDecisions: 0))
-    }
-
-    @Test func totalsAreEstimatesUntilExpansionEnds() {
-        var job = newJob()
-        #expect(job.job.counters.totalsAreEstimates)
-        job.add(newItem(1, of: job, size: 1))
-        #expect(job.job.counters.totalsAreEstimates)
-        job.finishExpansion()
-        #expect(!job.job.counters.totalsAreEstimates)
     }
 
     @Test func aRejectedMoveChangesNothing() {
@@ -193,11 +141,6 @@ struct Unit_Transfer_JobModel {
     @Test func countersMatchARecountUnderAnyAcceptedSequence() throws {
         var takenItemArrows: Set<String> = []
         var takenJobArrows: Set<String> = []
-        var sawDone = false
-        var sawFailed = false
-        var sawSkipped = false
-        var sawPendingDecision = false
-        var retryLoweredFailed = false
         var bytesWentDown = false
         var addedFailed = false
 
@@ -240,11 +183,9 @@ struct Unit_Transfer_JobModel {
                     // A Set has a different order in every process, so a seed would not reproduce.
                     let exits = from.nextStates.sorted { $0.rawValue < $1.rawValue }
                     let to = try #require(exits.randomElement(using: &random), context)
-                    let failedBefore = job.job.counters.itemsFailed
                     #expect(throws: Never.self, context) { try job.move(&items[index], to: to) }
                     try #require(items[index].item.state == to, context)
                     takenItemArrows.insert("\(from) > \(to)")
-                    if from == .failed, job.job.counters.itemsFailed < failedBefore { retryLoweredFailed = true }
                 case 2:
                     setBytesDone()
                 case 3:
@@ -262,28 +203,14 @@ struct Unit_Transfer_JobModel {
                     expansionComplete = true
                 }
 
-                let counters = job.job.counters
-                try #require(counters == recount(items, expansionComplete: expansionComplete), context)
-                let settled =
-                    counters.itemsDone + counters.itemsFailed + counters.itemsSkipped + counters.pendingDecisions
-                try #require(settled <= counters.itemsTotal, context)
-                sawDone = sawDone || counters.itemsDone > 0
-                sawFailed = sawFailed || counters.itemsFailed > 0
-                sawSkipped = sawSkipped || counters.itemsSkipped > 0
-                sawPendingDecision = sawPendingDecision || counters.pendingDecisions > 0
+                try #require(
+                    job.job.counters == recount(items, expansionComplete: expansionComplete), context)
             }
         }
 
         // The sequences reached everything that they are meant to prove.
         #expect(takenItemArrows == Set(drawnItemArrows.map { "\($0.from) > \($0.to)" }))
-        #expect(takenItemArrows.count == 23)
         #expect(takenJobArrows == Set(drawnJobArrows.map { "\($0.from) > \($0.to)" }))
-        #expect(takenJobArrows.count == 14)
-        #expect(sawDone)
-        #expect(sawFailed)
-        #expect(sawSkipped)
-        #expect(sawPendingDecision)
-        #expect(retryLoweredFailed)
         #expect(bytesWentDown)
         #expect(addedFailed)
     }

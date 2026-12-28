@@ -7,7 +7,7 @@ public enum JobPriorityClass: String, Codable, Sendable {
     case interactive, user, sync
 }
 
-public enum JobState: String, Codable, Sendable {
+public enum JobState: String, Codable, Sendable, CaseIterable {
     case queued, running, paused, waitingForConnection, completed, completedWithErrors, failed, cancelled
 }
 
@@ -90,7 +90,7 @@ public struct JobItem: Codable, Sendable, Equatable {
         case setAttributes
     }
 
-    public enum State: String, Codable, Sendable {
+    public enum State: String, Codable, Sendable, CaseIterable {
         case pending, running, needsDecision, awaitingChildren, verifying, paused, waitingForConnection, retryWait
         case done, skipped, failed, cancelled
     }
