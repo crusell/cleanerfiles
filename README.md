@@ -29,7 +29,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | File list of a pane: columns, sorting, selection and icons for up to 100,000 files (not in the app window yet) | Done |
 | Transfer queue: job and item model, the journal that keeps the queue through a crash, and the expansion of folders into items (nothing is transferred yet) | Done |
 | Reading and changing local files: write, new folder, rename, delete, attributes, tags, checksums (no interface yet) | Done |
-| Copying local files and Move to Trash | Next |
+| Copying local files and Move to Trash (no interface yet) | Done |
 | FTP and FTPS: TLS, reading server replies and folder listings (no connection yet) | Done |
 | Browsing local folders | Next |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |

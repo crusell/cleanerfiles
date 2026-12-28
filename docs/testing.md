@@ -509,6 +509,7 @@ hdiutil detach -force "$TMPDIR/cfm-apfs.mnt"
 Further cases:
 
 - **Clone verification.** After copying a 32 MiB file within the APFS volume, the volume's free space has changed by less than 1 MiB and the two files share content (`URLResourceKey.mayShareFileContentKey`). After copying to another volume the free space there has fallen by about 32 MiB. Changing the copy leaves the source unchanged.
+- **Trash.** Only items on the images are trashed, behind a check of the device, so that nothing reaches the user's own Trash. The volume without a Trash is a writable image whose `.Trashes` is a regular file.
 - **Read-only volume.** An image attached with `-readonly`: `capabilities.readOnly` is true and every mutation fails with `readOnly`.
 - **Full volume.** An 8 MB image filled to the last megabyte: a copy fails with `insufficientSpace` and the partial file is removed.
 - **Permission denied.** A directory with mode `000`, a directory without the execute bit, a file with the user-immutable flag (`chflags uchg`), and an access-control entry that denies delete. Each gives `permissionDenied`; tests run as a normal user.

@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10` to `M1-T13` (one manual check of `M1-T12` open, gap 18), `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`, `M7-T02`; `M2-T01` to `M2-T03`, `M2-T09` to `M2-T11`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M1-T08` and `M2-T06`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S11 is running, and one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10` to `M1-T13` (one manual check of `M1-T12` open, gap 18), `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`, `M7-T02`; `M2-T01` to `M2-T03`, `M2-T09` to `M2-T11`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M1-T08`, `M2-T06` and `M2-T07`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S11 is running, and one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -102,7 +102,7 @@ Which spike gates what (a gated task lists the spike under "Depends on"):
 | S14 | M1 from `M1-T13` (the pane UI) | `M1-T01` to `M1-T12` are built | Failed against its criteria, changes decided; `M1-T13` may start |
 | S8 | `M1-T01` (Linux handling in the package manifest) and `M3-T01` (the Linux tier) | nothing; it is first | Passed with changes: the Linux tier stays; `M3-T01` may start |
 | S13 | `M1-T02` (the bundle script) and M2 from `M2-T02` (XPC) | `M1-T01` and `M1-T03` to `M1-T15` are built | Passed with changes; `M2-T02` may start |
-| S5 | `M2-T07` (trash), `M9-T01` (Full Disk Access guide) | milestone 1 is built | Open for manual steps. `M2-T07` may start on the working assumption that local changes run in the engine; `M9-T01` waits |
+| S5 | `M2-T07` (trash), `M9-T01` (Full Disk Access guide) | milestone 1 is built | Open for manual steps. `M2-T07` is done on the working assumption that local changes run in the engine; `M9-T01` waits |
 | S1, S2, S4 | M3 from `M3-T03` | milestones 1 and 2 are built | S1 passed with changes; S2 open, needed by `M3-T18` only; S4 passed except for large files without latency |
 | S3 | M5 | milestones 1 to 3 are built | TLS stack confirmed; the fork exists; open for the vsftpd image and the reuse suite |
 | S10, S11 | M6 | milestones 1 to 3 are built | S10 passed on SeaweedFS and Garage; open for AWS, R2 and B2, which does not block the S3 tasks before `M6-T07`. S11 running |
@@ -715,15 +715,15 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 #### M2-T07: `LocalFS`: copy with clone and progress, and Move to Trash
 
-- **Goal**: Local copies use `copyfile` with cloning where the volume supports it and report progress; trashing returns the item's location in the Trash.
-- **Modules and files**: `Sources/LocalFS/` (`copyWithinFileSystem` through `copyfile` with `COPYFILE_CLONE`, the progress callback, pause by blocking in the callback, cancellation, extended attributes and resource forks, the `.cfmpart` rule left to the engine; `trash` through `FileManager.trashItem` returning the resulting path; the trash alternative chosen by S5 if "Put Back" needs it); `Tests/LocalFSTests/`.
+- **Goal**: Local copies use a clone where the volume supports it and report progress; trashing returns the item's location in the Trash.
+- **Modules and files**: `Sources/LocalFS/` (`copyWithinFileSystem` through `fclonefileat`, else `fcopyfile` (ADR 0018, amendment for `M2-T07`), the progress callback, pause by blocking in the callback, cancellation, extended attributes and resource forks, the `.cfmpart` rule left to the engine; `trash` through `FileManager.trashItem` returning the resulting path; the trash alternative chosen by S5 if "Put Back" needs it); `Tests/LocalFSTests/`.
 - **Depends on**: M2-T06, M0-S5.
 - **Read first**: `local-files.md` sections 5.2, 5.3, 5.6 and 16 (decisions 4, 6, 9); ADR 0018 (including its "Spike result"); `architecture.md` section 4.3; `testing.md` section 11 (clone verification).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'LocalDisk_Local_Clone'` passes: copying a 32 MiB file within the APFS image changes free space by less than 1 MiB and the files share content; copying to a second image lowers free space there by about 32 MiB and reports increasing progress; changing the copy leaves the source unchanged; on HFS+ the copy falls back to a byte copy; extended attributes and Finder tags are preserved.
-  - [ ] Cancelling the task during a cross-volume copy returns within 1 s with `cancelled` and leaves no destination file.
-  - [ ] `swift test --filter 'LocalDisk_Local_Trash'` passes: a trashed item is gone from its directory and exists at the returned path; a volume without a Trash yields `unsupported(operation: "trash")`; a locked item yields `permissionDenied`.
-  - [ ] Every capability that `LocalFS` has claimed since `M1-T08` for the operations of this task now holds (`local-files.md` section 12).
+  - [x] `swift test --filter 'LocalDisk_Local_Clone'` passes: copying a 32 MiB file within the APFS image changes free space by less than 1 MiB and the files share content; copying to a second image lowers free space there by about 32 MiB and reports increasing progress; changing the copy leaves the source unchanged; on HFS+ the copy falls back to a byte copy; extended attributes and Finder tags are preserved.
+  - [x] Cancelling the task during a cross-volume copy returns within 1 s with `cancelled` and leaves no destination file.
+  - [x] `swift test --filter 'LocalDisk_Local_Trash'` passes: a trashed item is gone from its directory and exists at the returned path; a volume without a Trash yields `unsupported(operation: "trash")`; a locked item yields `permissionDenied`.
+  - [x] Every capability that `LocalFS` has claimed since `M1-T08` for the operations of this task now holds (`local-files.md` section 12).
 - **Notes from `M2-T06`**: (1) `FileManager.trashItem` takes only a URL: reuse the safe way from an `OpenItem` to a URL in `setTags`, moved out of it; whether a `/.vol` URL can be trashed is not tried. (2) A copy needs an access that reads one item and writes another, and a helper for two items like the one in `rename`. (3) The check for File Provider places costs about 0.1 ms per path and asks the same folder twice for a rename within one directory: ask each folder once, and measure against L-P5.
 - **Out of scope**: The job-level rules (temporary names, conflict handling, undo) that the transfer engine applies (`M2-T13`, `M2-T24`).
 
@@ -733,6 +733,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Modules and files**: `Tests/LocalFSTests/` (`LocalDisk_Local_Conformance`, `LocalDisk_Local_EdgeCases`, the suite-level sparse-image fixture); fixes in `Sources/LocalFS/` that the suite uncovers.
 - **Depends on**: M2-T07.
 - **Read first**: `testing.md` sections 4.2 and 11; `local-files.md` sections 5.8 and 11.4.
+- **Notes from `M2-T07`**: a test that trashes an item in the temporary directory puts it into the user's own Trash. Run C30 on disk images only, behind the device check that the Trash tests use.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'LocalDisk_Local_Conformance'` passes with one subject each for APFS, case-sensitive APFS, HFS+ and exFAT; the subject for HFS+ declares the decomposed-name normalisation for C32.
   - [ ] `swift test --filter 'LocalDisk_Local_EdgeCases'` passes: read-only image (`readOnly` capability, every mutation fails with `readOnly`); full 8 MB image (`insufficientSpace`, partial file removed); mode `000` directory, missing execute bit, `uchg` file and a deny-delete ACL each give `permissionDenied`; a path longer than 1,024 bytes; names with a trailing dot or space; hard links, a FIFO and a sparse file (copy never reads a FIFO); `hdiutil detach -force` during a copy gives `connectionLost` or `other` with the system code, never a crash.
@@ -800,6 +801,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] The same suite covers: move on one file system is one `rename`; a `rename` that throws `unsupported` becomes copy, verify, remove; a sink with `sinkPublishesAtomically` gets no temporary name; delete uses `removeMany` when `bulkRemove` is true and per-path failures are reported per item; `makeDirectory` on an existing name fails with `alreadyExists`; `createFile`, `createSymlink` and `setAttributes` items run and report `unsupported` naming the field when the backend refuses.
   - [ ] Memory ceiling: a 5 GiB copy from `SyntheticFileSystem` to a sink that delays each write by 1 ms keeps peak resident memory within 64 MiB of the baseline (`swift test --filter 'Unit_Transfer_BackPressure'`).
 - **Notes from `M2-T11`**: `Expansion` refuses the single-entry operations and `renameBatch`; they need their own way to make items. A rename that falls back to copy and remove needs its directory expanded, for which `expansionComplete` must be set back. Refuse a copy or move of a folder into itself or its own subfolder before expansion starts (`local-files.md` the row on copying a directory into itself, `nameInvalid`): the lister would find the new copies and never end.
+- **Notes from `M2-T07`**: (1) An item is complete when `copyWithinFileSystem` returns, not when `progress` reaches the size: a clone and an empty file give no call, and the holes of a sparse file are not counted. (2) A copy that is paused inside `progress` cannot notice cancellation, so the engine must release the blocked call when it cancels. (3) The copy of a locked file is not locked; the engine locks it after the rename. An append-only flag is lost, because `AttributeChanges` has no field for it. (4) `copyWithinFileSystem` copies regular files only. A directory's own metadata (`local-files.md` section 5.2) has no `FileSystem` operation yet; decide here how it is copied. (5) `notFound` for the target means that another program replaced the unfinished copy. (6) An access-control entry that denies delete is copied with the file, and the rename from `.cfmpart` then fails with `permissionDenied`; decide here what to do.
 - **Out of scope**: Resume (`M2-T14`); conflicts (`M2-T15`); verification and attributes (`M2-T16`).
 
 #### M2-T14: `TransferEngine`: resume and its validation
