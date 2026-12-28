@@ -9,11 +9,17 @@ let swiftSettings: [SwiftSetting] =
     Context.environment["CFM_WARNINGS_AS_ERRORS"] == "1" ? [.treatAllWarnings(as: .error)] : []
 
 /// A library module and its test target. Every module except `Diagnostics` itself may import `Diagnostics`.
-func module(_ name: String, _ dependencies: [Target.Dependency] = []) -> [Target] {
+func module(
+    _ name: String, _ dependencies: [Target.Dependency] = [], resources: [Resource]? = nil
+) -> [Target] {
     let diagnostics: [Target.Dependency] = name == "Diagnostics" ? [] : ["Diagnostics"]
     return [
-        .target(name: name, dependencies: dependencies + diagnostics, swiftSettings: swiftSettings),
-        .testTarget(name: "\(name)Tests", dependencies: [.byName(name: name)], swiftSettings: swiftSettings),
+        .target(
+            name: name, dependencies: dependencies + diagnostics, resources: resources, swiftSettings: swiftSettings),
+        .testTarget(
+            name: "\(name)Tests",
+            dependencies: name == "TestSupport" ? ["TestSupport"] : [.byName(name: name), "TestSupport"],
+            swiftSettings: swiftSettings),
     ]
 }
 
@@ -53,7 +59,7 @@ var targets: [Target] = [
     module("TransferEngine", ["VFS"] + sqlite),
     module("SyncEngine", ["TransferEngine"]),
     module("EngineProtocol", ["VFS"]),
-    module("TestSupport", ["VFS"]),
+    module("TestSupport", ["VFS"], resources: [.copy("Fixtures")]),
     [executable("cfm-askpass", "SSHTransport", linkerSettings: [askpassInfoPlist])],
 ].flatMap { $0 }
 

@@ -1,0 +1,67 @@
+import Foundation
+import Testing
+
+/// A server of `docs/testing.md` section 6.
+public struct TestServer: Sendable {
+    public let name: String
+    public let key: String
+}
+
+extension TestServer {
+    public static let sshMain = TestServer(name: "sshMain", key: "CFM_TEST_SSH_MAIN")
+}
+
+/// Where the test servers are: each key from the environment, else from `.env.generated`.
+public struct TestEndpoints: Sendable {
+    let environment: [String: String]
+    let envFile: URL
+
+    public init(environment: [String: String], envFile: URL) {
+        self.environment = environment
+        self.envFile = envFile
+    }
+
+    public static let current = TestEndpoints(
+        environment: ProcessInfo.processInfo.environment,
+        envFile: URL(filePath: #filePath)  // <root>/Sources/TestSupport/TestEndpoints.swift
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Tests/Servers/.env.generated"))
+
+    public static var sshMain: String? { current.value(for: TestServer.sshMain.key) }
+
+    /// An empty value counts as none, so the environment can also switch off a server that the file lists.
+    public func value(for key: String) -> String? {
+        if let value = environment[key] { return value.isEmpty ? nil : value }
+        guard let text = try? String(contentsOf: envFile, encoding: .utf8) else { return nil }
+        for line in text.split(whereSeparator: \.isNewline) {
+            let pair = line.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            if pair.count == 2, pair[0] == key { return pair[1].isEmpty ? nil : String(pair[1]) }
+        }
+        return nil
+    }
+}
+
+extension Trait where Self == ConditionTrait {
+    /// Skips the suite or test when `server` has no endpoint; fails it when `CFM_TEST_REQUIRE_SERVERS` is `1`.
+    public static func requires(_ server: TestServer) -> Self {
+        requires(server, endpoints: .current)
+    }
+
+    static func requires(_ server: TestServer, endpoints: TestEndpoints) -> Self {
+        .enabled("server \(server.name) not running") {
+            if endpoints.value(for: server.key) != nil { return true }
+            if endpoints.environment["CFM_TEST_REQUIRE_SERVERS"] == "1" {
+                throw MissingServer(server: server)
+            }
+            return false
+        }
+    }
+}
+
+private struct MissingServer: Error, CustomStringConvertible {
+    let server: TestServer
+
+    var description: String {
+        "server \(server.name) not running: \(server.key) has no value, and CFM_TEST_REQUIRE_SERVERS is 1"
+    }
+}
