@@ -1,0 +1,85 @@
+# Source: Apache Commons Net, commit e1687ec4, src/test/java/org/apache/commons/net/ftp/parser/NTFTPEntryParserTest.java
+# Licence: Apache-2.0
+# Copyright 2001-2026 The Apache Software Foundation
+# Taken: 2026-12-28
+# Command: LIST
+05-26-95  10:57AM               143712 $LDR$
+=> file	143712	1995-05-26 10:57	-	$LDR$
+05-20-97  03:31PM                  681 .bash_history
+=> file	681	1997-05-20 15:31	-	.bash_history
+12-05-96  05:03PM       <DIR>          absoft2
+=> directory	-	1996-12-05 17:03	-	absoft2
+11-14-97  04:21PM                  953 AUDITOR3.INI
+=> file	953	1997-11-14 16:21	-	AUDITOR3.INI
+05-22-97  08:08AM                  828 AUTOEXEC.BAK
+=> file	828	1997-05-22 08:08	-	AUTOEXEC.BAK
+01-22-98  01:52PM                  795 AUTOEXEC.BAT
+=> file	795	1998-01-22 13:52	-	AUTOEXEC.BAT
+05-13-97  01:46PM                  828 AUTOEXEC.DOS
+=> file	828	1997-05-13 13:46	-	AUTOEXEC.DOS
+12-03-96  06:38AM                  403 AUTOTOOL.LOG
+=> file	403	1996-12-03 06:38	-	AUTOTOOL.LOG
+12-03-96  06:38AM       <DIR>          123xyz
+=> directory	-	1996-12-03 06:38	-	123xyz
+01-20-97  03:48PM       <DIR>          bin
+=> directory	-	1997-01-20 15:48	-	bin
+05-26-1995  10:57AM               143712 $LDR$
+=> file	143712	1995-05-26 10:57	-	$LDR$
+12-05-96  17:03         <DIR>          absoft2
+=> directory	-	1996-12-05 17:03	-	absoft2
+05-22-97  08:08                    828 AUTOEXEC.BAK
+=> file	828	1997-05-22 08:08	-	AUTOEXEC.BAK
+01-01-98  05:00       <DIR>          Network
+=> directory	-	1998-01-01 05:00	-	Network
+01-01-98  05:00       <DIR>          StorageCard
+=> directory	-	1998-01-01 05:00	-	StorageCard
+09-13-10  20:08       <DIR>          Recycled
+=> directory	-	2010-09-13 20:08	-	Recycled
+09-06-06  19:00                   69 desktop.ini
+=> file	69	2006-09-06 19:00	-	desktop.ini
+09-13-10  13:08                   23 Control Panel.lnk
+=> file	23	2010-09-13 13:08	-	Control Panel.lnk
+09-13-10  13:08       <DIR>          My Documents
+=> directory	-	2010-09-13 13:08	-	My Documents
+09-13-10  13:08       <DIR>          Program Files
+=> directory	-	2010-09-13 13:08	-	Program Files
+09-13-10  13:08       <DIR>          Temp
+=> directory	-	2010-09-13 13:08	-	Temp
+09-13-10  13:08       <DIR>          Windows
+=> directory	-	2010-09-13 13:08	-	Windows
+-rw-r--r--   1 root     root       111325 Apr 27  2001 zxJDBC-2.0.1b1.tar.gz
+=> file	111325	2001-04-27	-	zxJDBC-2.0.1b1.tar.gz
+-rw-r--r--   1 root     root       190144 Apr 27  2001 zxJDBC-2.0.1b1.zip
+=> file	190144	2001-04-27	-	zxJDBC-2.0.1b1.zip
+-rwxr-xr-x   2 500      500           166 Nov  2  2001 73131-testtes1.afp
+=> file	166	2001-11-02	-	73131-testtes1.afp
+-rw-r--r--   1 500      500           166 Nov  9  2001 73131-testtes1.AFP
+=> file	166	2001-11-09	-	73131-testtes1.AFP
+drwx------ 4 maxm Domain Users 512 Oct 2 10:59 .metadata
+=> directory	-	2016-10-02 10:59	-	.metadata
+20-05-97  03:31PM                  681 .bash_history
+=> file	681	-	-	.bash_history
+     0           DIR   05-19-97   12:56  local
+=> skipped
+     0           DIR   05-12-97   16:52  Maintenance Desktop
+=> skipped
+drwxr-xr-x   2 root     99           4096Feb 23 30:01 zzplayer
+=> skipped
+12-03-96  06:38AM       <DIR>          123 xyz
+=> directory	-	1996-12-03 06:38	-	123 xyz
+12-03-96  06:38AM       <DIR>          123 abc xyz
+=> directory	-	1996-12-03 06:38	-	123 abc xyz
+05-22-97  12:08                  5000000000 10 years and under
+=> file	5000000000	1997-05-22 12:08	-	10 years and under
+12-03-96  06:38       <DIR>           10 years and under
+=> directory	-	1996-12-03 06:38	-	10 years and under
+12-03-96  06:38AM       <DIR>          123456
+=> directory	-	1996-12-03 06:38	-	123456
+05-22-97  12:08AM                  5000000000 AUTOEXEC.BAK
+=> file	5000000000	1997-05-22 00:08	-	AUTOEXEC.BAK
+-rw-rw-r--   1 mqm        mqm          17707 Mar 12  3:33 killmq.sh.log
+=> file	17707	2016-03-12 03:33	-	killmq.sh.log
+05-22-97  12:08AM                  5000000000 10 years and under
+=> file	5000000000	1997-05-22 00:08	-	10 years and under
+12-03-96  06:38PM       <DIR>           10 years and under
+=> directory	-	1996-12-03 18:38	-	10 years and under

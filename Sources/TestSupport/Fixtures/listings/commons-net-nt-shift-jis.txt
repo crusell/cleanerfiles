@@ -1,0 +1,37 @@
+# Source: Apache Commons Net, commit e1687ec4, src/test/java/org/apache/commons/net/ftp/parser/NTFTPEntryParserTest.java, listFilesByteTrace (names in Shift_JIS)
+# Licence: Apache-2.0
+# Copyright 2001-2026 The Apache Software Foundation
+# Taken: 2026-12-28
+# Command: LIST
+09-04-13  05:51PM       <DIR>          aspnet_client
+=> directory	-	2013-09-04 17:51	-	aspnet_client
+07-17-13  02:54PM                    2 A_quick_brown_fox_jumps_over_the_lazy_dog
+=> file	2	2013-07-17 14:54	-	A_quick_brown_fox_jumps_over_the_lazy_dog
+07-17-13  02:17PM                    3 x≦y
+=> file	3	2013-07-17 14:17	-	x≦y
+07-17-13  01:49PM                    4 ゆく河の流れは絶えずして、しかももとの水にあらず.txt
+=> file	4	2013-07-17 13:49	-	ゆく河の流れは絶えずして、しかももとの水にあらず.txt
+07-17-13  02:46PM                    5 キャッシフロー計算書
+=> file	5	2013-07-17 14:46	-	キャッシフロー計算書
+07-17-13  02:46PM                    6 キャッシュフロー計算書
+=> file	6	2013-07-17 14:46	-	キャッシュフロー計算書
+07-17-13  01:49PM                    7 三顧の礼.txt
+=> file	7	2013-07-17 13:49	-	三顧の礼.txt
+07-17-13  01:49PM                    8 太公望.txt
+=> file	8	2013-07-17 13:49	-	太公望.txt
+07-17-13  02:54PM                    9 小野妹子
+=> file	9	2013-07-17 14:54	-	小野妹子
+07-17-13  01:49PM                   10 我田株式会社引水農業.PDF
+=> file	10	2013-07-17 13:49	-	我田株式会社引水農業.PDF
+07-17-13  02:11PM                   11 推敲.txt
+=> file	11	2013-07-17 14:11	-	推敲.txt
+07-17-13  02:43PM                   12 橋桁
+=> file	12	2013-07-17 14:43	-	橋桁
+07-17-13  02:12PM                   13 歯槽膿漏
+=> file	13	2013-07-17 14:12	-	歯槽膿漏
+07-03-13  02:35PM                   14 水魚の交わり.txt
+=> file	14	2013-07-03 14:35	-	水魚の交わり.txt
+07-17-13  02:12PM                   15 糸魚川
+=> file	15	2013-07-17 14:12	-	糸魚川
+07-17-13  01:49PM                   16 覆水盆に返らず.txt
+=> file	16	2013-07-17 13:49	-	覆水盆に返らず.txt

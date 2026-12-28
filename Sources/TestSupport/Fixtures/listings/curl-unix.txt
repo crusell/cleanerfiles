@@ -1,0 +1,41 @@
+# Source: curl, commit 67a14cc7, tests/directories.pm, the listings of tests 574 to 576, 1162 and 1163
+# Licence: curl
+# Copyright (C) Daniel Stenberg, <daniel@haxx.se>, et al.
+# Taken: 2026-12-28
+# Command: LIST
+drwxrwxrwx    4 ftp-default ftp-default   20480 Apr 27  5:12 .
+=> dropped
+drwxrwxrwx    4 ftp-default ftp-default   20480 Apr 23  3:12 ..
+=> dropped
+drwx--x--x   11 ftp-default ftp-default    4096 Nov 01  2008 DOS
+=> directory	-	2008-11-01	-	DOS
+drwx--x--x   11 ftp-default ftp-default    4096 Nov 01  2008 UNIX
+=> directory	-	2008-11-01	-	UNIX
+-rw-r--r--    1 ftp-default ftp-default      47 Apr 27 11:01 someothertext.txt
+=> file	47	2016-04-27 11:01	-	someothertext.txt
+-rw-r--r--    1 ftp-default ftp-default      22 Apr 17 11:01 some%2etxt
+=> file	22	2016-04-17 11:01	-	some%2etxt
+-rw-rw-rw-    1 ftp-default ftp-default      19 Jan 17 11:01 really/special
+=> unsafe
+-r--r--r--    1 ftp-default ftp-default      38 Jan 11 10:00 chmod1
+=> file	38	2017-01-11 10:00	-	chmod1
+-rw-rw-rw-    1 ftp-default ftp-default      38 Feb  1  8:00 chmod2
+=> file	38	2017-02-01 08:00	-	chmod2
+-rwxrwxrwx    1 ftp-default ftp-default      38 Feb  1  8:00 chmod3
+=> file	38	2017-02-01 08:00	-	chmod3
+d--S--S--t    1 ftp-default ftp-default    4096 May  4  4:31 chmod4
+=> directory	-	2016-05-04 04:31	-	chmod4
+d--s--s--T    1 ftp-default ftp-default    4096 May  4  4:31 chmod5
+=> directory	-	2016-05-04 04:31	-	chmod5
+-rw-r--r--    1 ftp-default ftp-default       0 Apr 27 11:01 empty_file.dat
+=> file	0	2016-04-27 11:01	-	empty_file.dat
+-rw-r--r--    1 ftp-default ftp-default      35 Apr 27 11:01 file.txt
+=> file	35	2016-04-27 11:01	-	file.txt
+lrwxrwxrwx    1 ftp-default ftp-default       0 Jan  6  4:42 link -> file.txt
+=> symlink	0	2017-01-06 04:42	file.txt	link
+lrwxrwxrwx    1 ftp-default ftp-default       0 Jan  6  4:45 link_absolute -> /data/ftp/file.txt
+=> symlink	0	2017-01-06 04:45	/data/ftp/file.txt	link_absolute
+drwxrwxrwx    4 ftp-default ftp-default    4096 Jan 23  2:05 .NeXT
+=> directory	-	2017-01-23 02:05	-	.NeXT
+drwxr-xrwx    2 ftp-default ftp-default    4096 Apr 23  3:12 weirddir.txt
+=> directory	-	2016-04-23 03:12	-	weirddir.txt

@@ -1,0 +1,18 @@
+# Source: written for this project, no server involved
+# Licence: MIT, as this project
+# Taken: 2026-12-28
+# Command: LIST
+lrwxrwxrwx   1 ftp      ftp             1 Jan 12  2016 a -> b -> c
+=> symlink	1	2016-01-12	c	a -> b
+lrwxrwxrwx   1 ftp      ftp             6 Jan 12  2016 a -> b -> c
+=> symlink	6	2016-01-12	b -> c	a
+lrwxrwxrwx   1 ftp      ftp             0 Jan 12  2016 a -> b -> c
+=> symlink	0	2016-01-12	b -> c	a
+drwxr-xr-x   2 jan 10 4096 Jan 12 10:15 docs
+=> directory	-	2017-01-12 10:15	-	docs
+drwxr-xr-x   2 10       may         4096 Jan 12  2016 docs
+=> directory	-	2016-01-12	-	docs
+-rw-r--r--   1 ftp      ftp            10 Jan 12  2016 Jan 5 2001 minutes
+=> file	10	2016-01-12	-	Jan 5 2001 minutes
+01-12-16  02:30PM                 1024  report.txt
+=> file	1024	2016-01-12 14:30	-	 report.txt

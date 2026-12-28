@@ -18,7 +18,6 @@ package struct Reply: Equatable, Sendable {
 package struct ReplyParser: NIOSingleStepByteToMessageDecoder {
     package typealias InboundOut = Reply
 
-    private static let longestLine = 8 * 1024
     private static let mostLines = 1000
 
     /// The multi-line reply whose last line has not arrived yet.
@@ -28,7 +27,7 @@ package struct ReplyParser: NIOSingleStepByteToMessageDecoder {
 
     /// The next reply, or nil if `buffer` does not hold all of it yet.
     package mutating func decode(buffer: inout ByteBuffer) throws -> Reply? {
-        while let line = try Self.line(from: &buffer) {
+        while let line = try buffer.readLine() {
             let start = Self.start(of: line)
             guard let code = unfinished?.code, let count = unfinished?.lines.count else {
                 guard let start else { throw VFSError.protocolViolation(detail: "not an FTP reply") }
@@ -55,20 +54,6 @@ package struct ReplyParser: NIOSingleStepByteToMessageDecoder {
         if let reply = try decode(buffer: &buffer) { return reply }
         buffer.moveReaderIndex(to: buffer.writerIndex)
         return nil
-    }
-
-    /// Takes a line without its end, which is a line feed with or without a carriage return.
-    private static func line(from buffer: inout ByteBuffer) throws -> [UInt8]? {
-        let tooLong = VFSError.protocolViolation(detail: "FTP reply line too long")
-        guard let length = buffer.readableBytesView.prefix(longestLine + 2).firstIndex(of: UInt8(ascii: "\n")) else {
-            if buffer.readableBytes >= longestLine + 2 { throw tooLong }
-            return nil
-        }
-        var line = buffer.readBytes(length: length - buffer.readerIndex + 1) ?? []
-        line.removeLast()
-        if line.last == UInt8(ascii: "\r") { line.removeLast() }
-        guard line.count <= longestLine else { throw tooLong }
-        return line
     }
 
     /// Splits `220 text` (the last or only line of a reply) and `220-text`. nil for any other line.
@@ -145,12 +130,4 @@ package struct Features: Equatable, Sendable {
         let facts = (self["MLST"] ?? []).flatMap { $0.lowercased().split(separator: ";") }
         return Set(facts.filter { $0.hasSuffix("*") }.map { String($0.dropLast()) })
     }
-}
-
-private func isDigit(_ byte: UInt8) -> Bool { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte) }
-
-/// Digits only and at most five of them, so that it cannot overflow.
-private func number(_ digits: ArraySlice<UInt8>) -> Int? {
-    guard (1...5).contains(digits.count), digits.allSatisfy(isDigit) else { return nil }
-    return digits.reduce(0) { $0 * 10 + Int($1 - UInt8(ascii: "0")) }
 }

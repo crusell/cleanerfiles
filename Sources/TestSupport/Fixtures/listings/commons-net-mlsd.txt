@@ -1,0 +1,51 @@
+# Source: Apache Commons Net, commit e1687ec4, src/test/java/org/apache/commons/net/ftp/parser/MLSxEntryParserTest.java
+# Licence: Apache-2.0
+# Copyright 2001-2026 The Apache Software Foundation
+# Taken: 2026-12-28
+# Command: MLSD
+Type=cdir;Modify=20141022065101;UNIX.mode=0775;/no/space
+=> skipped
+Type=cdir;Modify=20141022065103;UNIX.mode=0775;
+=> skipped
+/no/leading/space
+=> skipped
+Type=cdir;Modify=20141022065102;UNIX.mode=0775; 
+=> dropped
+Type=dir;Size; missing =size
+=> skipped
+Type=dir missing-semicolon
+=> skipped
+Type= missing value and semicolon
+=> skipped
+ 
+=> unsafe
+Modify=2014; Short stamp
+=> other	-	-	-	Short stamp
+Type=pdir;Modify=20141205180002Z; /trailing chars in Modify
+=> dropped
+Type=dir;Modify=2014102206510x2.999;UNIX.mode=0775; modify has spurious chars
+=> directory	-	-	-	modify has spurious chars
+Type=cdir;Modify=20141022065102;UNIX.mode=0775; /commons/net
+=> dropped
+Type=pdir;Modify=20141205180002;UNIX.mode=0775; /commons
+=> dropped
+Type=file;Size=431;Modify=20130303210732;UNIX.mode=0664; HEADER.html
+=> file	431	2013-03-03 21:07:32Z	-	HEADER.html
+Type=file;Size=1880;Modify=20130611172748;UNIX.mode=0664; README.html
+=> file	1880	2013-06-11 17:27:48Z	-	README.html
+Type=file;Size=2364;Modify=20130611170131;UNIX.mode=0664; RELEASE-NOTES.txt
+=> file	2364	2013-06-11 17:01:31Z	-	RELEASE-NOTES.txt
+Type=dir;Modify=20141022065102;UNIX.mode=0775; binaries
+=> directory	-	2014-10-22 06:51:02Z	-	binaries
+Type=dir;Modify=20141022065102.999;UNIX.mode=0775; source
+=> directory	-	2014-10-22 06:51:02Z	-	source
+ /no/facts
+=> unsafe
+Type=; /empty/fact
+=> unsafe
+Size=; /empty/size
+=> unsafe
+ Type=cdir;Modify=20141022065102;UNIX.mode=0775; /leading/space
+=> unsafe
+  
+=> other	-	-	-	 
