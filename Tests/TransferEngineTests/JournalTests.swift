@@ -152,6 +152,104 @@ struct Unit_Transfer_Journal {
         }
     }
 
+    @Test func aJobIsAddedWithItsItemsInOneTransaction() throws {
+        try withDirectory { directory in
+            let journal = try open(directory)
+            var job = try newJob()
+            let items = try (0..<2).map { _ in try newItem(journal.makeItemID(), of: job) }
+            for item in items { job.add(item) }
+            var writes = 0
+            journal.afterWrite = { writes += 1 }
+
+            // Fails at its last statement: the job of this item does not exist.
+            let stray = try newItem(journal.makeItemID(), of: try newJob())
+            #expect(throws: DatabaseError.self) { try journal.add(job, items: items + [stray]) }
+            #expect(writes == 0)
+            #expect(try journal.jobs().isEmpty)
+            #expect(try journal.items(of: job.job.id).isEmpty)
+
+            try journal.add(job, items: items)
+            #expect(writes == 1)
+            let reloaded = try open(directory)
+            #expect(try reloaded.jobs() == [job])
+            #expect(try reloaded.items(of: job.job.id) == items)
+        }
+    }
+
+    @Test func jobsAreRepositionedInOneTransaction() throws {
+        try withDirectory { directory in
+            let journal = try open(directory)
+            var jobs = try (1...3).map { try newJob(position: $0) }
+            for job in jobs { try journal.add(job) }
+            var expected = jobs
+            for (index, position) in [3, 1, 2].enumerated() {
+                expected[index].setQueuePosition(position)
+                jobs[index].setQueuePosition(position)
+                // Only the position is written.
+                try jobs[index].move(to: .running, at: date(1))
+            }
+            var writes = 0
+            journal.afterWrite = { writes += 1 }
+
+            try journal.reposition(jobs)
+
+            #expect(writes == 1)
+            #expect(try journal.jobs() == [expected[1], expected[2], expected[0]])
+        }
+    }
+
+    @Test func repositioningAJobThatWasNotAddedChangesNothing() throws {
+        try withDirectory { directory in
+            let journal = try open(directory)
+            var job = try newJob(position: 1)
+            try journal.add(job)
+            let before = job
+            job.setQueuePosition(2)
+            let unknown = try newJob(position: 1)
+            var written = false
+            journal.afterWrite = { written = true }
+
+            #expect(throws: JournalError.unknownJob(unknown.job.id)) { try journal.reposition([job, unknown]) }
+
+            #expect(!written)
+            #expect(try journal.jobs() == [before])
+        }
+    }
+
+    @Test func aWriteThatIsStoppedBeforeItStartsChangesNothing() throws {
+        struct Full: Error, Equatable {}
+        try withDirectory { directory in
+            let journal = try open(directory)
+            var job = try newJob()
+            try journal.add(job)
+            let before = job
+            let item = try newItem(journal.makeItemID(), of: job)
+            job.add(item)
+            job.setQueuePosition(5)
+            let other = try newJob(position: 2)
+            var written = false
+            journal.afterWrite = { written = true }
+            journal.beforeWrite = { throw Full() }
+
+            #expect(throws: Full()) { try journal.add(other) }
+            #expect(throws: Full()) { try journal.save(job, items: [item]) }
+            #expect(throws: Full()) { try journal.reposition([job]) }
+
+            #expect(!written)
+            #expect(try journal.jobs() == [before])
+            #expect(try journal.items(of: job.job.id).isEmpty)
+
+            // The journal still works.
+            journal.beforeWrite = {}
+            try journal.add(other)
+            try journal.save(job, items: [item])
+            job.setQueuePosition(6)
+            try journal.reposition([job])
+            #expect(try journal.jobs() == [other, job])
+            #expect(try journal.items(of: job.job.id) == [item])
+        }
+    }
+
     @Test func aJobThatWasNotAddedCannotBeSaved() throws {
         try withDirectory { directory in
             let job = try newJob()

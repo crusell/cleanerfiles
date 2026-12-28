@@ -3,11 +3,12 @@ import TestSupport
 import Testing
 import TransferEngine
 
-// The arrows of the two diagrams of transfers.md sections 2.4 and 2.5, transcribed by hand. A terminal state has no
-// exit except the drawn Retry.
+// The arrows of the two diagrams of transfers.md sections 2.4 and 2.5, and those that the queue added to them,
+// transcribed by hand. A terminal state has no exit except the drawn Retry.
 
 let drawnJobArrows: [(from: JobState, to: JobState)] = [
     (.queued, .running),
+    (.queued, .paused),
     (.queued, .cancelled),
     (.running, .paused),
     (.running, .waitingForConnection),
@@ -18,6 +19,7 @@ let drawnJobArrows: [(from: JobState, to: JobState)] = [
     (.paused, .queued),
     (.paused, .cancelled),
     (.waitingForConnection, .running),
+    (.waitingForConnection, .paused),
     (.waitingForConnection, .cancelled),
     (.completedWithErrors, .queued),
     (.failed, .queued),
@@ -31,6 +33,8 @@ let drawnItemArrows: [(from: JobItem.State, to: JobItem.State)] = [
     (.pending, .cancelled),
     (.needsDecision, .pending),
     (.needsDecision, .skipped),
+    (.needsDecision, .cancelled),
+    (.running, .pending),
     (.running, .verifying),
     (.running, .done),
     (.running, .awaitingChildren),
@@ -42,11 +46,16 @@ let drawnItemArrows: [(from: JobItem.State, to: JobItem.State)] = [
     (.verifying, .done),
     (.verifying, .retryWait),
     (.verifying, .failed),
+    (.verifying, .cancelled),
     (.awaitingChildren, .done),
     (.awaitingChildren, .failed),
+    (.awaitingChildren, .cancelled),
     (.paused, .pending),
+    (.paused, .cancelled),
     (.waitingForConnection, .pending),
+    (.waitingForConnection, .cancelled),
     (.retryWait, .pending),
+    (.retryWait, .cancelled),
     (.failed, .pending),
 ]
 
@@ -66,8 +75,8 @@ struct Unit_Transfer_StateMachine {
                 }
             }
         }
-        #expect(accepted == 14)
-        #expect(rejected == 50)
+        #expect(accepted == 16)
+        #expect(rejected == 48)
     }
 
     @Test func itemTransitionsAreExactlyTheDrawnOnes() {
@@ -84,8 +93,8 @@ struct Unit_Transfer_StateMachine {
                 }
             }
         }
-        #expect(accepted == 24)
-        #expect(rejected == 120)
+        #expect(accepted == 31)
+        #expect(rejected == 113)
     }
 
     @Test func aJobIsTerminalOnceItHasAnOutcome() {

@@ -1,0 +1,37 @@
+import VFS
+
+/// What the pool knows of one file system.
+package struct SessionStatus: Sendable, Equatable {
+    package var isConnected: Bool
+    /// Nil if the file system has no limit of its own, like the local one.
+    package var transferSlots: Int?
+    package var canResumeRead: Bool
+    package var canResumeWrite: Bool
+
+    package init(isConnected: Bool, transferSlots: Int?, canResumeRead: Bool, canResumeWrite: Bool) {
+        self.isConnected = isConnected
+        self.transferSlots = transferSlots
+        self.canResumeRead = canResumeRead
+        self.canResumeWrite = canResumeWrite
+    }
+}
+
+/// A session that one run has to itself until it calls `close`.
+package struct TransferSession: Sendable {
+    package let fileSystem: any FileSystem
+    package let close: @Sendable () async -> Void
+
+    package init(fileSystem: any FileSystem, close: @escaping @Sendable () async -> Void) {
+        self.fileSystem = fileSystem
+        self.close = close
+    }
+}
+
+/// The pool (architecture.md section 6). It calls `TransferQueue.sessionsChanged()` after every change of a status.
+package protocol SessionProvider: Sendable {
+    /// Called often and from any isolation: answers at once from what is known.
+    func status(of fileSystem: FileSystemID) -> SessionStatus
+    /// The session for listings and small operations.
+    func browseSession(_ fileSystem: FileSystemID) async throws -> any FileSystem
+    func openTransferSession(_ fileSystem: FileSystemID) async throws -> TransferSession
+}

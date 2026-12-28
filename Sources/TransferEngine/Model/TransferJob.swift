@@ -83,6 +83,11 @@ package struct TransferJob: Sendable, Equatable {
         job.finishedAt = state.isTerminal ? date : nil
     }
 
+    /// Where the job stands in the queue. `Journal.reposition` records it.
+    package mutating func setQueuePosition(_ position: Int) {
+        job.queuePosition = position
+    }
+
     /// An item that expansion has discovered. It can be `failed` already (transfers.md section 3, step 1).
     package mutating func add(_ item: TransferItem) {
         job.counters.itemsTotal += 1
@@ -100,6 +105,17 @@ package struct TransferJob: Sendable, Equatable {
         count(item.item, by: -1)
         count(changed, by: 1)
         item.item = changed
+    }
+
+    /// Fails an item that has not ended.
+    package mutating func fail(_ item: inout TransferItem, with error: VFSError?) throws(TransitionError) {
+        // Such as `paused`: each state that does not lead to `failed` leads to `pending`.
+        let next = item.item.state.nextStates
+        if !next.contains(.failed), next.contains(.pending) { try update(&item) { $0.state = .pending } }
+        try update(&item) {
+            $0.state = .failed
+            $0.lastError = error
+        }
     }
 
     package mutating func finishExpansion() {
