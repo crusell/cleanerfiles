@@ -23,22 +23,36 @@ public struct Selection: Equatable, Sendable {
         focusRow = nil
     }
 
-    public mutating func toggle(_ name: FileName) {
+    /// Adding a name makes it the anchor. Removing one moves the anchor to the next selected name in display `order`,
+    /// else to the one before it.
+    public mutating func toggle(_ name: FileName, in order: some RandomAccessCollection<FileName>) {
         if names.remove(name) == nil {
             names.insert(name)
+            anchor = name
+        } else {
+            let row = order.firstIndex(of: name) ?? order.endIndex
+            let isSelected = { [names] in names.contains($0) }
+            anchor = order[row...].first(where: isSelected) ?? order[..<row].last(where: isSelected)
         }
-        anchor = name
     }
 
-    /// Selects the run from the anchor to `name` in display `order`. Does nothing when `name` is not
-    /// listed, and selects `name` alone when the anchor is not.
+    /// Replaces the run of selected rows that holds the anchor with the run from the anchor to `name` in display
+    /// `order`, and keeps the other runs, as `NSTableView` does on ⇧-click. Without a selected anchor it starts at the
+    /// last selected row, and with no row selected at the first row; that row becomes the anchor. Names that are not
+    /// listed are dropped. Does nothing when `name` is not listed.
     public mutating func extend(to name: FileName, in order: some RandomAccessCollection<FileName>) {
         guard let target = order.firstIndex(of: name) else { return }
-        guard let anchor, let start = order.firstIndex(of: anchor) else {
-            select(name)
-            return
+        let isSelected = { [names] in names.contains($0) }
+        let listedAnchor = anchor.flatMap { isSelected($0) ? order.firstIndex(of: $0) : nil }
+        let selectedStart = listedAnchor ?? order.lastIndex(where: isSelected)
+        let start = selectedStart ?? order.startIndex
+        var others = Set(order.lazy.filter(isSelected))
+        if selectedStart != nil {
+            others.subtract(order[start...].prefix(while: isSelected))
+            others.subtract(order[..<start].reversed().prefix(while: isSelected))
         }
-        names = Set(order[min(start, target)...max(start, target)])
+        names = others.union(order[min(start, target)...max(start, target)])
+        anchor = order[start]
         focusRow = nil
     }
 
@@ -57,9 +71,9 @@ public struct Selection: Equatable, Sendable {
         focusRow = order[order.index(start, offsetBy: down ? 1 : -1, limitedBy: limit) ?? limit]
     }
 
-    public mutating func toggleFocusRow() {
+    public mutating func toggleFocusRow(in order: some RandomAccessCollection<FileName>) {
         if let focusRow {
-            toggle(focusRow)
+            toggle(focusRow, in: order)
         }
     }
 }

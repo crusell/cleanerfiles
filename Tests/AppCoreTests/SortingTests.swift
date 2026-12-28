@@ -262,6 +262,43 @@ struct Unit_App_Sorting {
         #expect(await sorted(described.map(\.0), how) == expected)
     }
 
+    @Test("The Kind column's text: folder, package, symlink, an extension in any case, and data for the rest")
+    func kindText() {
+        var kinds = KindText()
+        let described: [(Entry, UTType)] = [
+            (entry("folder.txt", .directory), .folder),
+            (entry("d.rtfd", .directory, isPackage: true), .rtfd),
+            (entry("link.png", .symlink), .symbolicLink),
+            (entry("c.PnG"), .png),
+            (entry("noextension"), .data),
+        ]
+        for (entry, type) in described {
+            #expect(kinds.type(for: entry) == type)
+            #expect(kinds.text(for: entry) == type.localizedDescription)
+        }
+        #expect(kinds.text(for: entry("e.zzqq")) == UTType.data.localizedDescription)
+    }
+
+    @Test("Sorting by kind orders the rows by exactly the Kind column's text, then by name")
+    func kindOrderFollowsText() async {
+        let entries =
+            [
+                "a.zip", "b.pdf", "c.html", "d.JPEG", "e.swift", "f.mp3", "g.zzqq", "h", "i.txt", "j.PDF",
+            ].map { entry($0) }
+            + [
+                entry("k", .directory), entry("l.pdf", .symlink),
+                entry("m.app", .directory, isPackage: true),
+            ]
+        var kinds = KindText()
+        let expected = entries.map { (name: $0.name.display, text: kinds.text(for: $0)) }
+            .sorted { first, second in
+                let order = first.text.localizedStandardCompare(second.text)
+                return order == .orderedSame ? first.name < second.name : order == .orderedAscending
+            }
+            .map(\.name)
+        #expect(await sorted(entries, arrangement(.kind, foldersFirst: false)) == expected)
+    }
+
     @Test("Hidden entries and entries outside the filter stay in storage and leave the order")
     func hiddenAndFilter() async {
         let entries = [entry("Résumé.txt"), entry(".resume", isHidden: true), entry("other")]

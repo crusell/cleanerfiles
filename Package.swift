@@ -80,7 +80,7 @@ var targets: [Target] = [
         module("ConnectionStore", ["VFS"]),
         module("Credentials"),
         module("AppCore", ["EngineClient", "LocalFS", "ConnectionStore", "Credentials"]),
-        module("PaneUI", ["AppCore"]),
+        module("PaneUI", ["AppCore"], resources: [.process("Resources")]),
         module("TerminalUI", ["AppCore"]),
         module("AppUI", ["PaneUI", "TerminalUI"]),
         [

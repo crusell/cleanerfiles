@@ -37,13 +37,14 @@ public final class TabModel {
     }
 
     public func goBack() {
-        if let entry = history.goBack(from: current) {
+        // Also a call that changes nothing would tell the observers of `history`.
+        if !history.back.isEmpty, let entry = history.goBack(from: current) {
             show(entry)
         }
     }
 
     public func goForward() {
-        if let entry = history.goForward(from: current) {
+        if !history.forward.isEmpty, let entry = history.goForward(from: current) {
             show(entry)
         }
     }
