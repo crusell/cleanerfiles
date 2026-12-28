@@ -105,11 +105,10 @@ Rules:
 | Connect | 20 s | TCP connect plus protocol greeting (SSH banner, FTP `220`, TLS handshake, first HTTP response headers). |
 | Authentication | 30 s, not counting time during which a prompt is waiting for the user | From greeting to authenticated session. |
 | Reply | 30 s | One control request without its reply: an SFTP request, an FTP command, HTTP response headers, a shell command in SCP mode. Exception: the S3 requests CopyObject, UploadPartCopy and CompleteMultipartUpload may take 120 s, the limit of the engine's stall watchdog ([transfers.md](transfers.md) section 8), and the data-stall limit does not apply while they wait. The server does the work before it answers; one 512 MiB UploadPartCopy range took up to 10.6 s on a loaded Mac (spike S10). This is a precaution: no request was seen to exceed 30 s. The same holds for the WebDAV requests `PUT` (from the last body byte), `MOVE` and `COPY`: the reply to a 5 GiB `PUT` came up to 23 s after the last byte, in one unrecorded run 59 s, and the final `MOVE` of a Nextcloud chunked upload took up to 51 s (spike S11). |
-| Answer to a prompt | 10 min | A question of section 2.2 that the app does not answer. It fails with `authenticationFailed`, not with `timedOut`, so that nothing tries again by itself. |
 | Data stall | 60 s | A transfer or listing during which no byte moved in either direction. |
 | Cancellation | 1 s | Architecture section 9: a cancelled task must reach the socket or child process within 1 s. Child processes get `SIGTERM`, then `SIGKILL` after 500 ms. |
 
-Every other timeout maps to `VFSError.timedOut`.
+Every timeout maps to `VFSError.timedOut`.
 
 ### 2.5 Proxies
 

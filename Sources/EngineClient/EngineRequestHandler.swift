@@ -40,7 +40,10 @@ final class EngineRequests: Sendable {
             // A task that finishes at once waits for this lock before it removes itself.
             let task = Task { [self, handler] in
                 switch request {
-                case .needCredential(let request): answer(.credential(await handler.needCredential(request)))
+                case .needCredential(let request):
+                    let reply = await handler.needCredential(request)
+                    // Nobody waits for the secret of a void question, so it stays here.
+                    answer(.credential(Task.isCancelled ? .cancelled : reply))
                 case .confirmHostKey(let request): answer(.hostKey(await handler.confirmHostKey(request)))
                 case .confirmCertificate(let request): answer(.certificate(await handler.confirmCertificate(request)))
                 }

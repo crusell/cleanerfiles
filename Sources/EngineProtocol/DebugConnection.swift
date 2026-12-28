@@ -14,7 +14,7 @@
             public var batchDelayMilliseconds: Int  // wait before each batch of a listing
             public var isReadOnly: Bool
             public var prompts: [Prompt]  // asked in this order before the connection opens
-            public var promptTimeoutMilliseconds: Int?  // nil for the limit of the engine
+            public var promptTimeoutMilliseconds: Int?  // nil for no limit
 
             public init(
                 fileCount: Int = 0, tree: [Node] = [], batchDelayMilliseconds: Int = 0, isReadOnly: Bool = false,

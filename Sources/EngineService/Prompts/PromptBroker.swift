@@ -13,20 +13,21 @@ private let log = Log(.engineService)
 final class PromptBroker: Sendable {
     private struct Pending {
         let fail: @Sendable (VFSError) -> Void
-        let timer: Task<Void, Never>
+        let timer: Task<Void, Never>?
     }
 
     private let transport: any EngineTransport
     private let clock: any Clock<Duration>
-    private let timeout: Duration
+    private let timeout: Duration?
     private let pending = Mutex<[RequestID: Pending]>([:])
     /// Everything for the app goes through here in order, so that `requestCancelled` cannot overtake its request.
     private let queue = DispatchQueue(label: "org.crusell.cleanerfiles.PromptBroker")
 
-    /// The app never closes a sheet by itself, so the limit only ends a question that the app has lost.
+    /// Without a `timeout` a question waits as long as the user does, because nothing may close a decision by itself
+    /// (ui.md section 8). It still ends with the connection attempt and with the session.
     init(
         transport: any EngineTransport, clock: any Clock<Duration> = ContinuousClock(),
-        timeout: Duration = .seconds(600)
+        timeout: Duration? = nil
     ) {
         self.transport = transport
         self.clock = clock
@@ -61,9 +62,11 @@ final class PromptBroker: Sendable {
         let id = RequestID()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                let timer = Task { [weak self, clock, timeout] in
-                    guard (try? await clock.sleep(for: timeout)) != nil else { return }
-                    self?.void(id, .authenticationFailed(reason: "The question was not answered in time."))
+                let timer = timeout.map { timeout in
+                    Task { [weak self, clock] in
+                        guard (try? await clock.sleep(for: timeout)) != nil else { return }
+                        self?.void(id, .authenticationFailed(reason: "The question was not answered in time."))
+                    }
                 }
                 pending.withLock { pending in
                     pending[id] = Pending(fail: { continuation.resume(throwing: $0) }, timer: timer)
@@ -92,7 +95,7 @@ final class PromptBroker: Sendable {
     /// Whoever takes a request out finishes it, so nothing finishes twice.
     private func take(_ id: RequestID) -> Pending? {
         let request = pending.withLock { $0.removeValue(forKey: id) }
-        request?.timer.cancel()
+        request?.timer?.cancel()
         return request
     }
 

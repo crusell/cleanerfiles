@@ -93,6 +93,15 @@ struct Unit_Engine_EngineRequests {
         #expect(events.values.isEmpty, "The handler is told, and nobody else")
     }
 
+    @Test func theSecretOfAVoidQuestionIsNotSent() async throws {
+        let (session, channel) = try ChannelDouble.connect(handler: HandlerDouble(waits: true))
+        session.close()
+        guard case .credential(.cancelled) = await answer(channel, Self.credential) else {
+            Issue.record("A secret was sent for a question that is void")
+            return
+        }
+    }
+
     @Test func aQuestionAfterTheEndIsVoidAtOnce() async throws {
         let handler = HandlerDouble(waits: true)
         let (session, channel) = try ChannelDouble.connect(handler: handler)

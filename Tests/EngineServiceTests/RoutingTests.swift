@@ -246,6 +246,17 @@ struct Unit_Engine_Routing {
         #expect(await ask(.capabilities(root(.connection(id)))) == .failure(.connectionLost))
     }
 
+    /// `disconnect` cancels first and unregisters then, so a file system that comes later must be refused.
+    @Test func aCancelledConnectRegistersNothing() async throws {
+        let backend = InMemoryFileSystem(id: .connection(ConnectionID()))
+        let task = Task { [backends = engine.backends] in
+            withUnsafeCurrentTask { $0?.cancel() }
+            try backends.registerUnlessCancelled(backend)
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(throws: VFSError.connectionLost) { try engine.backends.fileSystem(backend.id) }
+    }
+
     @Test func aRequestWithoutImplementationIsUnsupported() async throws {
         await sayHello()
         let spec = ConnectionSpec(protocol: .sftp, host: "files.example.com")
@@ -280,6 +291,16 @@ struct Unit_Engine_Routing {
             #expect(await ask(.disconnect(spec.id)) == .done)
             #expect(await connect == .failure(.cancelled))
             #expect(await ask(.capabilities(root(.connection(spec.id)))) == .failure(.connectionLost))
+        }
+
+        @Test func disconnectEndsEveryConnectOfItsConnection() async throws {
+            await sayHello()
+            let spec = DebugConnection.spec(DebugConnection.Setup(prompts: [.credential]))
+            async let first = ask(.connect(spec, certificatePin: nil))
+            async let second = ask(.connect(spec, certificatePin: nil))
+            try await waitUntil { transport.log.values.count == 3 }  // the reply to `hello` and two questions
+            #expect(await ask(.disconnect(spec.id)) == .done)
+            #expect(await [first, second] == [.failure(.cancelled), .failure(.cancelled)])
         }
 
         @Test func cancellingADelayedListingStopsTheDebugConnection() async throws {

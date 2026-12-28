@@ -38,14 +38,14 @@ struct Unit_Engine_PromptBroker {
         try app.answer(hostKey.id, HostKeyDecision.connectOnce)
         #expect(try await first.value == .connectOnce)
         #expect(app.cancelled.isEmpty)
-        #expect(clock.sleeperCount == 0, "The timers are over")
     }
 
     @Test func aQuestionWithoutAnAnswerTimesOut() async throws {
-        let task = Task { [broker] in try await broker.confirmHostKey(Self.hostKey) }
+        let broker = PromptBroker(transport: app, clock: clock, timeout: .seconds(5))
+        let task = Task { try await broker.confirmHostKey(Self.hostKey) }
         let question = await app.nextQuestion()
         await clock.waitForSleeper()
-        clock.advance(by: .milliseconds(599_999))
+        clock.advance(by: .milliseconds(4_999))
         #expect(clock.sleeperCount == 1)
         clock.advance(by: .milliseconds(1))
         await #expect(throws: VFSError.authenticationFailed(reason: "The question was not answered in time.")) {
@@ -57,13 +57,31 @@ struct Unit_Engine_PromptBroker {
         #expect(app.cancelled == [question.id])
     }
 
+    @Test func anAnswerEndsTheTimer() async throws {
+        let broker = PromptBroker(transport: app, clock: clock, timeout: .seconds(5))
+        let task = Task { try await broker.confirmHostKey(Self.hostKey) }
+        await clock.waitForSleeper()
+        try app.answer(await app.nextQuestion().id, HostKeyDecision.trust)
+        #expect(try await task.value == .trust)
+        try await waitUntil { clock.sleeperCount == 0 }
+        #expect(app.cancelled.isEmpty)
+    }
+
+    /// Nothing may close a decision of the user by itself (ui.md section 8).
+    @Test func thereIsNoLimitUnlessOneIsSet() async throws {
+        let task = Task { [broker] in try await broker.confirmHostKey(Self.hostKey) }
+        let question = await app.nextQuestion()
+        #expect(clock.sleeperCount == 0)
+        try app.answer(question.id, HostKeyDecision.trust)
+        #expect(try await task.value == .trust)
+    }
+
     @Test func cancellingTheTaskMakesTheQuestionVoid() async throws {
         let task = Task { [broker] in try await broker.confirmHostKey(Self.hostKey) }
         let question = await app.nextQuestion()
         task.cancel()
         await #expect(throws: VFSError.cancelled) { try await task.value }
         #expect(await app.nextCancelled() == question.id)
-        #expect(clock.sleeperCount == 0)
     }
 
     /// The app must be able to rely on the order.
