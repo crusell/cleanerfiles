@@ -71,7 +71,7 @@ Details: [protocols.md](../protocols.md) section 13.
 
 **S3, 2026-12-28: the decision stands; the roadmap task is still open.** macOS 27.2, arm64, Swift 6.4; servers in containers on loopback. An independent second run from a clean folder again passed 18 of 18. Report: `spikes/S03-ftps-reuse/RESULT.md`.
 
-Stack: swift-nio-ssl 2.39.1 (`9a4d939cb1e6870fcf16a0d447e243b0aaf9aa60`) plus a patch of +96/-1 lines in 5 files, with swift-nio 2.106.1. The fork is `crusell/swift-nio-ssl`, branch `session-resumption`, revision `82162659df687e53d0743f889299cc7a407350c0`. It differs from the patch that was measured in the session cache mode (below) and has unit tests; the FTPS server matrix has not been repeated with it.
+Stack: swift-nio-ssl 2.39.1 (`9a4d939cb1e6870fcf16a0d447e243b0aaf9aa60`) plus a patch of +96/-1 lines in 5 files, with swift-nio 2.106.1. The fork is `crusell/swift-nio-ssl`, branch `session-resumption`, revision `81456e4407b53387452ae7e07fb82eb8c76fa587`. It differs from the patch that was measured in the session cache mode (below), refuses a session received with another `NIOSSLContext`, delivers sessions in their own event loop turn, releases the callback on close, and has unit tests; the FTPS server matrix has not been repeated with it.
 
 List, upload 1 GiB and download 1 GiB over explicit FTPS with `EPSV`, on TLS 1.2 only and TLS 1.3 only:
 
