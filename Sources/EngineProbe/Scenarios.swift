@@ -16,37 +16,49 @@
                 supportDirectory: arguments.support, cacheDirectory: arguments.cache, settings: EngineSettings())
             switch arguments.scenario {
             case .hello:
-                try await session(hello, cancels: 1)
+                try await session(hello, closes: 1)
             case .uncheckedHello:
                 try uncheckedHello(hello)
             case .sessions(let count, let hold):
-                // The first connection is only released, the second is cancelled twice and each other one once.
+                // The first connection is only released, the second is closed twice and each other one once.
                 for index in 0..<count {
-                    try await session(hello, cancels: index == 0 ? 0 : index == 1 ? 2 : 1)
+                    try await session(hello, closes: index == 0 ? 0 : index == 1 ? 2 : 1)
                 }
-                try Reporter.line("closed", ["time": Date().timeIntervalSince1970])
-                try await Task.sleep(for: .seconds(hold))
+                try await stay(hold)
             case .list(let files):
                 let spec = DebugConnection.spec(fileCount: files)
-                let root = Location(fileSystem: .connection(spec.id), path: .root)
                 let first = try VFSPath.root.appending(DebugConnection.fileName(0))
-                try await browse(
-                    hello, connecting: spec, directory: root,
-                    stat: Location(fileSystem: root.fileSystem, path: first))
+                try await browse(hello, connecting: spec, .connection(spec.id), directory: .root, stat: first)
             case .local(let path):
                 let absolute = URL(filePath: path).standardizedFileURL.path(percentEncoded: false)
                 let components = absolute.split(separator: "/").map { FileName(raw: Data($0.utf8)) }
-                let directory = Location(fileSystem: .local, path: try VFSPath(components: components))
-                try await browse(hello, connecting: nil, directory: directory, stat: directory)
+                let directory = try VFSPath(components: components)
+                try await browse(hello, connecting: nil, .local, directory: directory, stat: directory)
+            case .cancelList:
+                try await cancelList(hello)
+            case .endListing(let hold):
+                try await session(hello, closes: 1)
+                try await endListing(hello)
+                try await stay(hold)
+            case .serve:
+                let client = try await connect(hello)
+                defer { client.close() }
+                try await Server(client).run()
             }
         }
 
         /// Opens a connection, says hello and releases the connection when it returns.
-        private static func session(_ hello: Hello, cancels: Int) async throws {
+        private static func session(_ hello: Hello, closes: Int) async throws {
             let start = ContinuousClock.now
-            let connection = try EngineConnection()
-            try report(try await connection.hello(hello), since: start)
-            for _ in 0..<cancels { connection.cancel() }
+            let client = try EngineClient()
+            try report(try await client.hello(hello), since: start)
+            for _ in 0..<closes { client.close() }
+        }
+
+        /// Keeps the process alive without a connection, so that a test can see the engine end by itself.
+        private static func stay(_ seconds: Double) async throws {
+            try Reporter.line("closed", ["time": Date().timeIntervalSince1970])
+            try await Task.sleep(for: .seconds(seconds))
         }
 
         /// Not through `EngineClient`, which has no way to drop its peer requirement. With a session that has none,
@@ -68,48 +80,111 @@
             try Reporter.line("hello", ["processID": Int(reply.processID), "milliseconds": milliseconds])
         }
 
-        /// Asks for the capabilities and one entry, then lists `directory`.
-        private static func browse(
-            _ hello: Hello, connecting spec: ConnectionSpec?, directory: Location, stat target: Location
-        ) async throws {
-            let (events, sink) = AsyncStream.makeStream(of: EngineEvent.self)
-            let connection = try EngineConnection(
-                onEvent: { sink.yield($0) }, onInterruption: { sink.finish() })
-            // Also keeps the connection until the last batch is here, after the last request.
-            defer { connection.cancel() }
-            _ = try await connection.hello(hello)
-
+        /// Says hello and opens the connection `spec`, if there is one.
+        private static func connect(_ hello: Hello, _ spec: ConnectionSpec? = nil) async throws -> EngineClient {
+            let client = try EngineClient()
+            try await client.hello(hello)
             if let spec {
-                let reply = try await connection.send(.connect(spec, certificatePin: nil))
+                let reply = try await client.send(.connect(spec, certificatePin: nil))
                 guard case .done = reply else { throw ProbeFailure(description: "connect: \(reply)") }
             }
+            return client
+        }
 
-            let capabilities = try await connection.send(.capabilities(directory))
-            guard case .capabilities = capabilities else {
-                throw ProbeFailure(description: "capabilities: \(capabilities)")
-            }
-
-            let stat = try await connection.send(.stat(target, followSymlinks: false))
-            guard case .entry(let entry) = stat else { throw ProbeFailure(description: "stat: \(stat)") }
+        /// Asks for the capabilities and one entry, then lists `directory`.
+        private static func browse(
+            _ hello: Hello, connecting spec: ConnectionSpec?, _ id: FileSystemID, directory: VFSPath,
+            stat target: VFSPath
+        ) async throws {
+            let client = try await connect(hello, spec)
+            defer { client.close() }
+            let fileSystem = RemoteFileSystem(id: id, client: client)
+            _ = try await fileSystem.capabilities(at: directory)
+            let entry = try await fileSystem.stat(target, followSymlinks: false)
             try Reporter.line("stat", ["name": entry.name.display])
 
-            let id = RequestID()
-            let list = try await connection.send(.list(directory, cursor: nil), id: id)
-            guard case .list(let batchCount) = list else { throw ProbeFailure(description: "list: \(list)") }
-            // The reply can overtake the last batches.
-            var received = 0
-            if batchCount > 0 {
-                for await case .listingBatch(let batch) in events where batch.requestID == id {
-                    try Reporter.line(
-                        "batch", ["entries": batch.entries.count, "first": batch.entries.first?.name.display ?? ""])
-                    received += 1
-                    if received == batchCount { break }
-                }
-            }
-            guard received == batchCount else {
-                throw ProbeFailure(description: "The engine went away after \(received) of \(batchCount) batches.")
+            var batchCount = 0
+            for try await batch in fileSystem.list(directory) {
+                try Reporter.line("batch", ["entries": batch.count, "first": batch.first?.name.display ?? ""])
+                batchCount += 1
             }
             try Reporter.line("list", ["batchCount": batchCount])
+        }
+
+        /// Cancels the task that reads a listing of 100 batches after two of them, and then reads twice how many batches
+        /// the engine has made.
+        private static func cancelList(_ hello: Hello) async throws {
+            let spec = DebugConnection.spec(.init(fileCount: 100_000, batchDelayMilliseconds: 50))
+            let client = try await connect(hello, spec)
+            defer { client.close() }
+            let fileSystem = RemoteFileSystem(id: .connection(spec.id), client: client)
+            let counter = try VFSPath.root.appending(DebugConnection.batchCounterName)
+
+            let (batches, sink) = AsyncStream.makeStream(of: Void.self)
+            let consumer = Task {
+                defer { sink.finish() }
+                var received = 0
+                do {
+                    for try await _ in fileSystem.list(.root) {
+                        received += 1
+                        sink.yield()
+                    }
+                } catch VFSError.cancelled {
+                }
+                return received
+            }
+            for await _ in batches.prefix(2) {}
+            let start = ContinuousClock.now
+            consumer.cancel()
+            let received = try await consumer.value
+            let milliseconds = (ContinuousClock.now - start) / .milliseconds(1)
+
+            // No wait before the first reading: it travels behind `cancelRequest`, and the engine takes requests in
+            // the order in which they arrive.
+            let first = try await fileSystem.stat(counter, followSymlinks: false).size
+            try await Task.sleep(for: .seconds(1))
+            let later = try await fileSystem.stat(counter, followSymlinks: false).size
+            guard let first, let later else { throw ProbeFailure(description: "The counter has no size.") }
+            try Reporter.line(
+                "cancelled",
+                ["milliseconds": milliseconds, "batchCount": received, "counter": first, "counterLater": later])
+        }
+
+        /// Ends a connection in each way that is possible with a listing under way. The long listings take 10 s.
+        private static func endListing(_ hello: Hello) async throws {
+            let long = DebugConnection.spec(.init(fileCount: 100_000, batchDelayMilliseconds: 100))
+            let short = DebugConnection.spec(.init(fileCount: 3_000, batchDelayMilliseconds: 100))
+
+            let client = try await connect(hello, long)
+            var received = 0
+            do {
+                for try await _ in RemoteFileSystem(id: .connection(long.id), client: client).list(.root) {
+                    received += 1
+                    client.close()
+                }
+                throw ProbeFailure(description: "The listing of a closed client ended without an error.")
+            } catch VFSError.cancelled {
+                try Reporter.line("ended", ["name": "closed", "batchCount": received])
+            }
+
+            // The session's own handler ends this stream, and so it releases the client and the session.
+            received = 0
+            for try await _ in try await listingWithoutClient(hello, short) { received += 1 }
+            try Reporter.line("ended", ["name": "read", "batchCount": received])
+
+            received = 0
+            for try await _ in try await listingWithoutClient(hello, long) {
+                received += 1
+                break
+            }
+            try Reporter.line("ended", ["name": "dropped", "batchCount": received])
+        }
+
+        /// Only the stream holds the client when this returns.
+        private static func listingWithoutClient(
+            _ hello: Hello, _ spec: ConnectionSpec
+        ) async throws -> AsyncThrowingStream<[Entry], any Error> {
+            RemoteFileSystem(id: .connection(spec.id), client: try await connect(hello, spec)).list(.root)
         }
     }
 #endif

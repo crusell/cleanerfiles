@@ -90,7 +90,8 @@ final class EngineSession: Sendable {
         case .syncPlanPage: unsupported("syncPlanPage")
         case .discardSyncPlan: unsupported("discardSyncPlan")
         case .probeFullDiskAccess: unsupported("probeFullDiskAccess")
-        case .makeName: unsupported("makeName")
+        case .makeName(let fileSystem, let text):
+            run(id, reply) { .name(try await backends.fileSystem(fileSystem).makeName(text)) }
         case .listKnownHosts: unsupported("listKnownHosts")
         case .forgetKnownHost: unsupported("forgetKnownHost")
         case .recentLog: unsupported("recentLog")

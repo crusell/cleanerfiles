@@ -21,6 +21,24 @@ struct XPC_Engine_Lifetime {
         #expect(try EngineWatch.runtimeDirectories(of: watch.engine).isEmpty)
     }
 
+    /// XPC ends a session only when its outstanding replies have arrived, and each cancelled listing would take 10 s. So
+    /// the engine ends in time only when every client has cancelled its listing.
+    @Test func aConnectionWithAListingUnderWayEnds() async throws {
+        let hold = 6.0
+        let (run, watch) = try await runAndWatch("end-listing", "--hold", "\(hold)")
+        #expect(run.status == 0, "133 means that releasing or cancelling a session trapped: \(run.lines)")
+        #expect(
+            run.lines("ended") == [
+                .init(kind: "ended", name: "closed", batchCount: 1),
+                .init(kind: "ended", name: "read", batchCount: 3),
+                .init(kind: "ended", name: "dropped", batchCount: 1),
+            ])
+
+        let closed = Date(timeIntervalSince1970: try #require(run.lines("closed").first?.time))
+        let gone = try #require(watch.firstGone, "The engine never ended: a session was not closed")
+        #expect(gone.timeIntervalSince(closed) < hold, "The engine waited for a listing or for the probe to quit")
+    }
+
     /// launchd kills the engine of a process that quits, so this engine cannot remove its runtime directory. The next
     /// one does that when it starts.
     @Test func noEngineIsLeftAfterTheProbe() async throws {

@@ -13,6 +13,9 @@ struct ProbeRun: Sendable {
         var first: String?
         var batchCount: Int?
         var message: String?
+        var milliseconds: Double?
+        var counter: Int?
+        var counterLater: Int?
     }
 
     struct DeadlineExceeded: Error {
@@ -28,8 +31,8 @@ struct ProbeRun: Sendable {
 
     func lines(_ kind: String) -> [Line] { lines.filter { $0.kind == kind } }
 
-    /// Starts the probe, with its support and cache paths in a temporary folder, and waits until it has quit. After
-    /// `deadline` it throws. The probe never outlives the call. `onEngine` gets the process id of the first hello line at once.
+    /// Runs the probe until it has quit. After `deadline` it throws. `onEngine` gets the process id of the first hello
+    /// line at once.
     ///
     /// Works on a thread of its own, because the other tests can keep all threads of the concurrency pool busy.
     static func run(
@@ -42,6 +45,29 @@ struct ProbeRun: Sendable {
     private static func runBlocking(
         _ arguments: [String], _ bundle: URL, _ deadline: ContinuousClock.Instant, onEngine: (pid_t) -> Void
     ) throws -> ProbeRun {
+        var lines: [Line] = []
+        do {
+            let (processID, status) = try ProbeProcess.run(arguments, in: bundle, until: deadline) { data in
+                let line = try JSONDecoder().decode(Line.self, from: data)
+                if let engine = line.processID, !lines.contains(where: { $0.processID != nil }) { onEngine(engine) }
+                lines.append(line)
+            }
+            return ProbeRun(processID: processID, status: status, lines: lines, quit: Date())
+        } catch is ProbeProcess.DeadlineExceeded {
+            throw DeadlineExceeded(lines: lines)
+        }
+    }
+}
+
+enum ProbeProcess {
+    struct DeadlineExceeded: Error {}
+
+    /// Starts the probe, with its support and cache paths in a temporary folder, and gives each line of its output to
+    /// `onLine`. Blocks its thread until the probe has quit. The probe never outlives the call, also when it throws.
+    static func run(
+        _ arguments: [String], in bundle: URL, until deadline: ContinuousClock.Instant, input: Pipe? = nil,
+        onLine: (Data) throws -> Void
+    ) throws -> (processID: pid_t, status: Int32) {
         let folder = FileManager.default.temporaryDirectory.appending(path: "cfm-probe-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -53,6 +79,7 @@ struct ProbeRun: Sendable {
             arguments + [
                 "--support", folder.appending(path: "support").path, "--cache", folder.appending(path: "cache").path,
             ]
+        if let input { process.standardInput = input }
         process.standardOutput = pipe
         try process.run()
         defer {
@@ -63,26 +90,23 @@ struct ProbeRun: Sendable {
         }
 
         let output = pipe.fileHandleForReading
-        var lines: [Line] = []
         var rest = Data()
         while true {
             let milliseconds = (deadline - .now) / .milliseconds(1)
             var descriptor = pollfd(fd: output.fileDescriptor, events: Int16(POLLIN), revents: 0)
-            guard milliseconds > 0 else { throw DeadlineExceeded(lines: lines) }
+            guard milliseconds > 0 else { throw DeadlineExceeded() }
             // No result: the time is up, or a signal interrupted the call.
             guard poll(&descriptor, 1, Int32(milliseconds)) > 0 else { continue }
             let data = output.availableData
             if data.isEmpty { break }
             rest += data
             while let end = rest.firstIndex(of: UInt8(ascii: "\n")) {
-                let line = try JSONDecoder().decode(Line.self, from: rest[..<end])
+                let line = Data(rest[..<end])
                 rest = Data(rest[(end + 1)...])
-                if let engine = line.processID, !lines.contains(where: { $0.processID != nil }) { onEngine(engine) }
-                lines.append(line)
+                try onLine(line)
             }
         }
         process.waitUntilExit()
-        return ProbeRun(
-            processID: process.processIdentifier, status: process.terminationStatus, lines: lines, quit: Date())
+        return (process.processIdentifier, process.terminationStatus)
     }
 }
