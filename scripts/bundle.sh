@@ -15,11 +15,12 @@ SIGN_FLAGS="${SIGN_FLAGS:-}"
 case "$APP" in ?*.app) ;; *) echo "BUNDLE_APP must name an .app, because it is replaced" >&2; exit 2 ;; esac
 case "$CONFIG" in debug | release) ;; *) echo "BUNDLE_CONFIG must be debug or release" >&2; exit 2 ;; esac
 
-# EngineProbe, the client of the XPC tests, is in debug bundles only.
-HELPERS=cfm-askpass
-if [ "$CONFIG" = debug ]; then HELPERS="$HELPERS EngineProbe"; fi
+# EngineProbe, the client of the XPC tests, is in debug bundles only. It is next to the app's executable, because
+# launchd does not find the engine for a process in Contents/Helpers (docs/adr/0001).
+PROBE=
+if [ "$CONFIG" = debug ]; then PROBE=EngineProbe; fi
 
-for product in CleanerFiles CleanerFilesEngine $HELPERS; do
+for product in CleanerFiles CleanerFilesEngine cfm-askpass $PROBE; do
     # shellcheck disable=SC2086
     swift build -c "$CONFIG" --product "$product" $BUILD_FLAGS
 done
@@ -34,7 +35,8 @@ cp scripts/Engine-Info.plist "$ENGINE/Contents/Info.plist"
 cp design/icon/AppIcon.icns "$APP/Contents/Resources/"
 cp "$BIN/CleanerFiles" "$APP/Contents/MacOS/"
 cp "$BIN/CleanerFilesEngine" "$ENGINE/Contents/MacOS/"
-for helper in $HELPERS; do cp "$BIN/$helper" "$APP/Contents/Helpers/"; done
+cp "$BIN/cfm-askpass" "$APP/Contents/Helpers/"
+if [ -n "$PROBE" ]; then cp "$BIN/$PROBE" "$APP/Contents/MacOS/"; fi
 if [ "$CONFIG" = release ]; then
     # Local symbols are only for debugging; the dSYM next to the build keeps them.
     strip -x "$APP/Contents/MacOS/CleanerFiles" "$ENGINE/Contents/MacOS/CleanerFilesEngine" \
@@ -46,7 +48,8 @@ sign() {
     # shellcheck disable=SC2086
     codesign --force --sign "$IDENTITY" $SIGN_FLAGS --entitlements "scripts/Entitlements/$1.entitlements" "$2"
 }
-for helper in $HELPERS; do sign "$helper" "$APP/Contents/Helpers/$helper"; done
+sign cfm-askpass "$APP/Contents/Helpers/cfm-askpass"
+if [ -n "$PROBE" ]; then sign "$PROBE" "$APP/Contents/MacOS/$PROBE"; fi
 sign CleanerFilesEngine "$ENGINE"
 sign CleanerFiles "$APP"
 codesign --verify --strict --deep "$APP"

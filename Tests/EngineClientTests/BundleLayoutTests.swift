@@ -10,7 +10,7 @@ enum DebugBundle {
         let key = "CFM_APP_BUNDLE"
         let path = ProcessInfo.processInfo.environment[key] ?? pathInBundleEnv(key: key)
         guard let bundle = path.map({ URL(filePath: $0) }) else { return nil }
-        let probe = bundle.appending(path: "Contents/Helpers/EngineProbe")
+        let probe = bundle.appending(path: "Contents/MacOS/EngineProbe")
         return FileManager.default.fileExists(atPath: probe.path) ? bundle : nil
     }()
 
@@ -30,7 +30,7 @@ struct XPC_Engine_BundleLayout {
     private static let engine = "Contents/XPCServices/CleanerFilesEngine.xpc"
 
     @Test(arguments: [
-        "\(engine)/Contents/MacOS/CleanerFilesEngine", "Contents/Helpers/cfm-askpass", "Contents/Helpers/EngineProbe",
+        "\(engine)/Contents/MacOS/CleanerFilesEngine", "Contents/Helpers/cfm-askpass", "Contents/MacOS/EngineProbe",
     ])
     func executable(path: String) throws {
         let bundle = try #require(DebugBundle.url)
