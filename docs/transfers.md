@@ -1,0 +1,912 @@
+# CleanerFiles: Transfers, Sync, Remote Editing and Batch Rename
+
+Status: approved design, 2026-12-28. No production code exists yet.
+Audience: an engineer or agent implementing the `TransferEngine` and `SyncEngine` modules and the parts of `AppCore` that drive them.
+
+This document builds on [architecture.md](architecture.md), which is the contract. Module names, the `FileSystem` protocol, `Capabilities`, `VFSError`, the connection pool and the persistence table are defined there and are only referenced here. Section 23 lists what an earlier draft of this document needed from the contract and where the contract now provides it. The local half of every rule (what `LocalFS` does with `copyfile`, the Trash, permissions) is in [local-files.md](local-files.md). The decision record is [ADR 0013](adr/0013-transfer-engine-design.md).
+
+Facts about protocols come from [research/ftp-s3-webdav-archives.md](research/ftp-s3-webdav-archives.md), [research/ssh.md](research/ssh.md) and [research/platform.md](research/platform.md). Anything those notes mark as unverified is marked **[unverified]** here too.
+
+Spikes referenced in this document (defined in [roadmap.md](roadmap.md) milestone 0):
+
+| Spike | Question | Rules that depend on it |
+|---|---|---|
+| S4 | Does our own SFTP codec reach the throughput of `/usr/bin/sftp`? | Chunk size and pipelining assumptions (section 6.1), SFTP performance targets (section 21) |
+| S5 | Does the engine inherit the app's Full Disk Access, is there a working Full Disk Access probe on macOS 27, and does "Put Back" work for items the engine trashes? | Trash and its undo (sections 6.6 and 17), sync deletions (section 18.5) |
+| S13 | Can `XPCSession` carry the event rate we need, and does the queue recover after an engine crash? | Progress events (section 12), crash recovery (sections 14.3 and 16) |
+
+## 1. Terms
+
+- **Engine**: the `CleanerFilesEngine.xpc` process. It hosts `TransferEngine`, `SyncEngine` and every backend.
+- **Job**: one user-visible unit of work in the transfer queue, for example "copy 3 items to /var/www". The app describes it with a `JobSpec`.
+- **Item**: one file, directory or symbolic link that a job acts on. A job expands into items.
+- **Expansion**: turning the sources named in a `JobSpec` into items by listing directory trees.
+- **Source** and **destination**: the two `Location` values of an item. Either may be local or remote.
+- **Partial file**: the incomplete destination data of an interrupted item. For most backends it is a temporary file (section 6.2); for S3 it is the uploaded parts of a multipart upload.
+- **Snapshot**: the size, modification time (with its precision) and, where the backend gives one, the ETag of a file as recorded at one moment. Snapshots are how the engine notices that a file changed.
+- **Slot**: permission from the scheduler to run one item. Slots are limited globally and per connection (section 4).
+- **Journal**: the SQLite database in which the engine records jobs and items so they survive a crash (section 14).
+
+## 2. Job and item model
+
+### 2.1 `JobSpec`
+
+`JobSpec` is defined in `EngineProtocol` and is submitted with the `submit(JobSpec)` request. Sketch (types, not production code):
+
+```swift
+struct JobSpec: Codable, Sendable {
+    var operation: Operation
+    var conflictPolicy: ConflictPolicy      // default .ask (section 9)
+    var verification: VerificationLevel     // default .size (section 10)
+    var preserveModified: Bool              // default true
+    var preservePermissions: Bool           // default false for remote ends; always true local to local (section 11)
+    var origin: Origin                      // .user, .dragAndDrop, .shareExtension, .sync, .remoteEdit, .preview, .undo
+    var showInQueue: Bool                   // false only for Quick Look fetches
+}
+
+enum Operation: Codable, Sendable {
+    case copy(sources: [SourceRef], destinationDirectory: Location)
+    case move(sources: [SourceRef], destinationDirectory: Location)
+    case delete(targets: [Location])                         // permanent
+    case trash(targets: [Location])                          // local only in v1
+    case renameBatch(directory: Location, renames: [RenamePair])
+    case makeDirectory(at: Location)
+    case createFile(at: Location)                            // new empty file
+    case createSymlink(links: [SymlinkSpec])                 // new symbolic links
+    case setAttributes(targets: [Location], changes: AttributeChanges)   // permissions, dates, locked flag, tags
+    case syncExecution(plan: SyncPlanID, overrides: [SyncOverride])
+    case fetchToCache(source: Location, purpose: CachePurpose)   // .preview, .edit, .archive
+    case uploadEditedFile(cachedFile: String, destination: Location,
+                          baseline: Snapshot, ifRemoteChanged: RemoteChangePolicy)  // .ask or .overwrite
+}
+
+struct SourceRef   { var location: Location; var newName: FileName? }   // newName for Duplicate and "copy as"
+struct RenamePair  { var from: FileName; var to: FileName }
+struct SymlinkSpec { var at: Location; var target: String }             // target text is stored as given, never resolved
+struct SyncOverride { var entryIndex: Int; var action: SyncPlanEntry.Action }   // a row the user changed in the preview (section 18.6)
+```
+
+This list is the complete and authoritative set of `JobSpec` operations for v1. [ui.md](ui.md), [local-files.md](local-files.md) and architecture section 7.2 rely on these variants and on no other; a UI command that changes files maps to exactly one of them. `AttributeChanges` is defined in architecture section 4.3. Names typed by the user (new folder, new file, new link, rename) are turned into a `FileName` by the app with `makeName` on the pane's file system before the `JobSpec` is built, so a name the backend cannot represent is rejected with `nameInvalid` before anything is submitted.
+
+The priority class of a job is derived from its operation and origin and is not chosen by the UI: `fetchToCache` and `uploadEditedFile` are **interactive**, `syncExecution` is **sync**, everything else is **user**.
+
+| Variant | Expands into | Notes |
+|---|---|---|
+| `copy` | one item per file, directory and symbolic link under each source | Section 6 |
+| `move` | same file system: one `rename` item per source; otherwise copy items followed by source removal | Section 6.5 |
+| `delete` | one item per entry; directories complete after their children | Section 6.6 |
+| `trash` | one item per target, no expansion | Local only; section 6.6 |
+| `renameBatch` | one `rename` item per pair, plus temporary steps for swaps | Section 20 |
+| `makeDirectory` | one item | Fails with `alreadyExists` if the name is taken; never merges |
+| `createFile` | one item | Creates an empty file with `openWrite` in mode `.create` followed by `finish()`, with no temporary name. Fails with `alreadyExists` if the name is taken; never overwrites. Section 6.7 |
+| `createSymlink` | one item per `SymlinkSpec`, no expansion | Needs `Capabilities.symlinks` at the destination; otherwise the job is refused in pre-flight with `unsupported`. Fails with `alreadyExists` if the name is taken. Section 6.7 |
+| `setAttributes` | one item per target, no expansion | Calls `setAttributes` once per target. "Apply to enclosed items" is not in v1. Section 6.7 |
+| `syncExecution` | the copy and delete items of a confirmed sync plan | Section 18 |
+| `fetchToCache` | one file item whose destination is the cache directory | Sections 15 and 19 |
+| `uploadEditedFile` | one file item with a remote-change check before it | Section 19 |
+
+### 2.2 Job fields
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `JobID` (UUID) | Assigned by the engine on `submit` and returned in the reply. |
+| `spec` | `JobSpec` | As submitted. Never changes. |
+| `priorityClass` | interactive, user, sync | Derived (section 2.1). |
+| `queuePosition` | integer | Order within the priority class. New jobs go last. The user can reorder queued jobs. |
+| `groupID` | UUID, optional | Jobs shown as one group in the UI (a sync run is one group). |
+| `state` | see 2.4 | |
+| `pauseReason` | user, destinationFull, restoredPaused | Set only while `paused`. |
+| `expansionComplete` | Bool | False while directory trees are still being listed. |
+| `itemsTotal`, `itemsDone`, `itemsFailed`, `itemsSkipped` | integers | Counted over items discovered so far. |
+| `bytesTotal`, `bytesDone` | `UInt64` | Sum of file sizes discovered so far; bytes written so far. |
+| `totalsAreEstimates` | Bool | True until `expansionComplete`. The UI must show totals as estimates while it is true. |
+| `pendingDecisions` | integer | Number of items in `needsDecision`. Shown as "Needs decision". |
+| `rememberedChoices` | map from conflict kind to choice | "Apply to all" answers (section 9.3). |
+| `createdAt`, `startedAt`, `finishedAt` | timestamps | |
+
+### 2.3 Item fields
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | 64-bit integer | Unique within the journal; increasing in discovery order. |
+| `jobID` | `JobID` | |
+| `parentItemID` | integer, optional | The directory item that contains this item. Nil for top-level sources. |
+| `kind` | file, directory, symlink | |
+| `action` | copy, moveByRename, removeSource, delete, trash, rename, makeDirectory, createFile, createSymlink, setAttributes | What the item does. A cross-file-system move produces a `copy` item whose `removeSourceAfter` flag is set. |
+| `source`, `destination` | `Location`, optional | `destination` is the final name, never the temporary one. Delete and trash items have no destination. |
+| `tempName` | `FileName`, optional | The temporary name in use (section 6.2). |
+| `sourceSnapshot` | `Snapshot` | Taken when the item is discovered. |
+| `size`, `bytesDone` | `UInt64` | Both are 0 for directories and symbolic links. |
+| `state` | see 2.5 | |
+| `step` | none, replacing, copied, renamedToTemp | Sub-step of a multi-step action, so recovery knows where it stopped (sections 6.3, 6.5, 20). |
+| `attempts` | integer | Attempts made so far (section 8). |
+| `lastError` | `VFSError`, optional | The error of the last failed attempt. |
+| `conflict` | kind and chosen resolution, optional | Section 9. |
+| `resultPath` | `VFSPath`, optional | Where the item ended up when that differs from `destination` (keep-both name, Trash location). Needed for undo. |
+| `wasServerSide` | Bool | True when no bytes travelled through the engine (clone, S3 CopyObject, WebDAV COPY, rename). |
+| `verification` | notRun, passed, downgraded(reason), failed | Section 10. |
+| `warnings` | list of short codes | For example `attributesDropped`, `symlinkSkipped`. Collected into the job summary (section 13). |
+| `previousAttributes` | `AttributeChanges`, optional | For a `setAttributes` item on the local file system: the old values of exactly the fields being changed, read with `stat` before the change. Needed for undo (section 17). |
+
+### 2.4 Job state machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: submit
+    queued --> running: first item gets a slot
+    running --> paused: pause (user) or destination full
+    paused --> queued: resume
+    running --> waitingForConnection: every runnable item needs a connection that is not connected
+    waitingForConnection --> running: connection is connected again
+    queued --> cancelled: cancel
+    running --> cancelled: cancel
+    paused --> cancelled: cancel
+    waitingForConnection --> cancelled: cancel
+    running --> completed: all items done or skipped by choice
+    running --> completedWithErrors: all items terminal, at least one failed
+    running --> failed: all items terminal, none succeeded, at least one failed
+    completedWithErrors --> queued: retry failed items
+    failed --> queued: retry failed items
+    completed --> [*]
+    completedWithErrors --> [*]
+    failed --> [*]
+    cancelled --> [*]
+```
+
+Rules:
+
+- A job is `running` while expansion is in progress even if no item is transferring.
+- A job with items in `needsDecision` stays `running` (or `waitingForConnection`) and cannot reach a terminal state until every decision is made. The UI shows it as "Needs decision".
+- "Skipped by choice" means the user or the conflict policy chose Skip. Such items do not make the job "completed with errors".
+- Terminal jobs stay in the journal until the user clears them (section 14.2).
+
+### 2.5 Item state machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending: discovered by expansion
+    pending --> running: slot granted and parent directory exists
+    pending --> needsDecision: conflict found, policy is ask
+    needsDecision --> pending: decision received
+    needsDecision --> skipped: decision is skip
+    running --> verifying: data written, verification level above none
+    verifying --> done: check passed, rename to final name done
+    running --> done: no verification needed
+    running --> awaitingChildren: directory created (copy) or listed (delete)
+    awaitingChildren --> done: all children terminal, directory finalised
+    awaitingChildren --> failed: a child failed and the directory cannot be finalised
+    running --> paused: job paused
+    paused --> pending: job resumed
+    running --> waitingForConnection: connection lost or reconnecting
+    waitingForConnection --> pending: connection is connected again
+    running --> retryWait: retryable error, attempts left
+    verifying --> retryWait: verification mismatch, first time
+    retryWait --> pending: back-off delay elapsed
+    running --> failed: non-retryable error or attempts exhausted
+    verifying --> failed: verification mismatch, second time
+    pending --> skipped: policy says skip
+    pending --> cancelled: job cancelled
+    running --> cancelled: job cancelled
+    failed --> pending: retry failed items
+    done --> [*]
+    skipped --> [*]
+    failed --> [*]
+    cancelled --> [*]
+```
+
+"Finalised" for a directory means: for a copy, its modification time and permissions are applied after the children are written (writing children changes the directory's modification time); for a delete or a cross-file-system move, the now-empty directory is removed. A directory whose child failed is not removed and is reported as failed with the reason "not empty because N items failed".
+
+## 3. Expansion of directory trees
+
+Recursive operations are not part of `FileSystem` (architecture section 4.3); the engine walks trees itself.
+
+1. For each source the engine calls `stat` (not following symbolic links) and creates a top-level item. A top-level item that cannot be read becomes a `failed` item; the other sources continue.
+2. Each job has one **lister task**. It lists directories breadth-first: all children of the top-level directories first, then their children, and so on. Listing uses the connection's browse session as a "small operation" and yields to interactive listings from panes.
+3. Items are written to the journal in batches of 500 and become eligible to run at once. **Transfers start while listing continues**; the first file starts as soon as the first batch is journalled.
+4. Directories that have been discovered but not yet listed are kept in the journal table `pending_dirs`, so expansion continues after a crash without relisting finished directories.
+5. The lister pauses when the job has more than 10,000 `pending` items and continues when the number falls below 5,000. This bounds memory and journal growth for trees with millions of entries.
+6. `itemsTotal` and `bytesTotal` grow as items are discovered. `totalsAreEstimates` is true until the last directory is listed. While it is true the UI shows "at least N items" and no time-left figure.
+7. Entries are never followed through symbolic links to directories (section 9.6), so expansion cannot loop.
+8. Exclusions apply only to sync jobs (section 18.4). Ordinary copies copy everything, including hidden files and `.DS_Store`.
+9. A directory that cannot be listed becomes a `failed` item with the listing error; its siblings continue.
+
+Order of execution within a job is discovery order, with two constraints: a child item does not start until its parent directory item has created the destination directory, and a directory is finalised only after all of its children are terminal.
+
+`trash`, same-file-system `move` without a merge, and `renameBatch` do not expand: they act on the named entries only.
+
+## 4. Scheduling and concurrency
+
+### 4.1 Limits
+
+| Limit | Default | Range | Scope |
+|---|---|---|---|
+| Running items, all jobs together | 4 | 1 to 8 | Global setting |
+| Extra slot reserved for the interactive class | 1 | fixed | Global; so at most 5 items run |
+| Transfer slots per connection | 4 | 1 to 8 | From the pool (architecture section 6); per-connection setting |
+| Concurrent items reading one archive | `maxConcurrentOperations` of that archive | n/a | From `Capabilities` |
+| Local file system | no own limit | n/a | Only the global limit applies |
+
+An item needs one global slot, plus one transfer slot on each remote connection it touches (two for a remote-to-remote item). The engine asks the pool for transfer slots; how slots map to sessions is the pool's concern ([protocols.md](protocols.md)).
+
+Two items never write the same destination path at the same time: the second waits in `pending` until the first is terminal.
+
+### 4.2 Priorities
+
+Three classes, highest first:
+
+1. **Interactive**: `fetchToCache` and `uploadEditedFile`. The user is waiting for a preview, an editor or a save.
+2. **User**: copy, move, delete, trash, rename, make directory, create file, create symbolic link, set attributes.
+3. **Sync**: `syncExecution`.
+
+The scheduler always picks the runnable item of the highest class; within a class the job with the lowest `queuePosition`; within a job the item with the lowest `id`. The four ordinary global slots are shared by all classes; the fifth is used only by the interactive class. If an interactive item finds no free transfer slot on its connection, the scheduler pauses the most recently started lower-class item on that connection, provided that item can resume (section 7); the paused item returns to `pending` and continues when a slot is free. If no running item can resume, the interactive item waits.
+
+### 4.3 Small-file batching
+
+A **small file** is a file of at most 256 KiB (one chunk). Consecutive small-file items of one job with the same source and destination file systems are grouped into a **batch** of at most 64 items or 16 MiB, whichever comes first. A batch takes one slot, runs its items one after another on one session without returning to the scheduler, and commits its journal updates in one transaction. Each item still has its own state, conflict check and error. Batching exists because for small files the cost is round trips and scheduling, not bytes ([research/ssh.md](research/ssh.md) section 10, item 7).
+
+### 4.4 Speed limit
+
+One global limit in bytes per second, default off. It is a token bucket (capacity one second of tokens) consulted before each chunk write and shared by all running items. Server-side copies and local-to-local copies are exempt.
+
+## 5. Pause, resume, cancel
+
+| Command | Effect on running items | Effect on partial data | Afterwards |
+|---|---|---|---|
+| Pause job | Each stops at the next chunk boundary, within 1 s. The sink is ended with `abort()`, which leaves resumable state where the backend can. | Kept. | Items `paused`, job `paused`. Slots are released. |
+| Resume job | n/a | Validated and continued under the rules of section 7. | Job `queued`, items `pending`. |
+| Cancel job | Stopped within 1 s through task cancellation (architecture section 9). | Deleted: temporary files are removed and S3 multipart uploads are aborted, best effort. | Items that were already `done` stay done; nothing is rolled back. Job `cancelled`. |
+| Pause All, Resume All | The same for every job that is not terminal. | | |
+| Remove a terminal job from the queue | n/a | Partial data of its failed items is deleted, best effort. | Job and items leave the journal. |
+
+Pausing a single item is not offered in v1; the unit of pause is the job. A local-to-local copy that is paused blocks inside the `copyfile` progress callback and continues from the same byte ([local-files.md](local-files.md) section 5.2).
+
+A job in `needsDecision` can be paused and cancelled like any other. Cancelling answers all its open conflicts with "stop".
+
+## 6. Data path
+
+### 6.1 Streaming
+
+Both ends of every transfer are in the engine (architecture section 2, rule 1). Bytes never cross XPC.
+
+For an item that needs bytes moved, the engine opens a `ByteSource` on the source and a `ByteSink` on the destination and copies in a loop: read up to one chunk, write it, repeat. The chunk is 256 KiB by default; a backend may ask for another size (architecture section 9). There is exactly one chunk in flight per item: the next `read` is not issued until `write` has returned, which is the back-pressure. Buffering and pipelining inside a backend (for example 64 outstanding SFTP requests of 32 KiB, [research/ssh.md](research/ssh.md) section 10) are the backend's business and must themselves be bounded. Whether the 256 KiB chunk over our SFTP codec reaches the target throughput is spike S4.
+
+Remote-to-remote items stream through the Mac in the same loop. Server-to-server transfer (FXP) is not used in v1.
+
+**Free-space check.** Before a file of 64 MiB or more starts, and where the destination's `Capabilities.freeSpace` is true, the engine calls `freeSpace`. If less than the file's size is free, the item fails with `insufficientSpace` without writing anything (section 8 then pauses the job). Smaller files are not checked; they fail when the write fails. Local copies that can be clones skip the check ([local-files.md](local-files.md) section 5.3).
+
+### 6.2 Same-file-system copies
+
+When source and destination are on the same file system and its `copyWithinFileSystem` capability is true, the engine calls `copyWithinFileSystem` instead of streaming: an APFS clone or `copyfile` locally, `CopyObject` on S3, `COPY` on WebDAV. The item is marked `wasServerSide`. Where section 6.3 uses a temporary name for the destination, `copyWithinFileSystem` is called with the temporary name as its target and the commit step of 6.3 follows, so a same-file-system copy never appears under its final name half-written either; where `sinkPublishesAtomically` is true the target is the final name. If the call throws `unsupported`, the engine falls back to streaming for that item. The engine passes the `progress` closure of `copyWithinFileSystem` (architecture section 4.3); a backend that copies for a long time inside one call (a local cross-volume `copyfile`, an S3 multipart copy of an object over 5 GB) reports `bytesDone` through it, and the engine turns those reports into the item's `bytesDone` and into `jobProgress` events. A backend whose copy is instantaneous (a clone, a single `CopyObject`, WebDAV `COPY`) may never call it; the item's bytes then count as done when the call returns (section 12). Cancellation and pause reach the call through task cancellation and, for the local case, through the `copyfile` progress callback (section 5).
+
+### 6.3 Temporary name, then rename
+
+A destination file must never look complete while it is not. The rule depends on the destination backend:
+
+| Destination | How an incomplete file is kept apart | Commit |
+|---|---|---|
+| `atomicRename` is true (local, SFTP with `posix-rename`) | Data is written to `.<name>.cfmpart` in the destination directory. | After verification: `rename(temp, final, overwrite: true)`. An existing destination is replaced atomically. |
+| `atomicRename` is false but rename exists (FTP, WebDAV, SFTP without `posix-rename`, SCP limited mode) | Same temporary name. | If the final name is free: rename. If it exists and is to be replaced: rename the existing file to `.<name>.cfmold`, rename the temporary file to the final name, remove `.cfmold`. If the second rename fails, the first is undone. The item's `step` is `replacing` during this sequence so recovery can finish or undo it. |
+| `Capabilities.sinkPublishesAtomically` is true: the backend publishes an object only when the sink finishes (S3) | No temporary name. The parts of the multipart upload are the partial file; a single `PUT` is all-or-nothing. | `finish()` on the sink. |
+| Temporary names are not possible | See "Direct mode" below. | |
+
+Details:
+
+- If `.<name>.cfmpart` would exceed 255 bytes, the temporary name is `.cfm-<16 hex digits of a hash of the name>.cfmpart`.
+- The temporary file is what resume continues (section 7).
+- A leftover temporary file that belongs to no journalled item is never deleted or reused silently; it raises the `partialExists` conflict (section 9.2).
+- Downloads to a local folder use the same rule, so Finder never shows a half-written file under its real name.
+- The engine chooses the row of the table from the destination's capabilities, never from the backend type: `sinkPublishesAtomically` is checked first, then `atomicRename` (architecture section 4.4).
+
+**Direct mode.** Some servers forbid renaming or forbid names that begin with a dot (upload-only FTP drop boxes, for example). When creating the temporary file fails with `permissionDenied` or `nameInvalid`, or the final rename fails with `permissionDenied` or `unsupported`, the item fails with a message that says so and the UI offers "Retry writing directly". Accepting sets the per-connection option "Write directly to the final name" (default off). In direct mode the engine writes to the final name, the journal marks the item as a direct partial, an existing destination is overwritten from the first byte, and on cancel or on a failure that cannot resume the incomplete file is deleted. The engine never switches to direct mode by itself, because direct mode gives up the guarantee of this section.
+
+### 6.4 Destination directories
+
+A directory item creates the destination directory with `createDirectory`. If it already exists as a directory, that is a merge (section 9.4). Parents of the job's destination directory are not created; a missing destination directory fails the job's top-level items with `notFound`.
+
+**Pre-flight check.** There is no per-directory writability hint in the contract (architecture section 4.4), so the app validates a drop or paste from `Capabilities` only. Before a job's first item runs, the engine asks `capabilities(at:)` for the destination directory and refuses the whole job, before any bytes move, when the destination cannot accept the operation: `readOnly` is true (`VFSError.readOnly`); the operation is `trash` and `trash` is false, or `createSymlink` and `symlinks` is false (`VFSError.unsupported`); or the backend cannot create entries at that path at all (the root of an S3 connection, where creating an entry would mean creating a bucket). The engine learns the last case from the backend, not from the backend type: the creating call of the job's first top-level item (`createDirectory`, `openWrite`, `copyWithinFileSystem` or `createSymlink`) is made before any other item starts, and backends throw `unsupported` from these calls before sending or accepting any data when the path cannot hold an entry ([protocols.md](protocols.md) section 7.3). A refused job ends as `failed` with that error on its top-level items; no other item is attempted.
+
+### 6.5 Move
+
+1. Source and destination on the same file system: one `rename(from, to, overwrite: false)` per top-level source after the conflict check. A directory moves as a whole, without expansion, unless it merges into an existing directory; then it is expanded and its children are renamed one by one.
+2. If the backend reports that a rename is impossible between these two paths (a local move across volumes, [local-files.md](local-files.md) section 5.4), or the file systems differ: **copy, verify, delete**. The item is copied as in sections 6.1 to 6.3, verified at level `size` or higher even if the job asked for `none`, its `step` becomes `copied`, and only then is the source removed. Source directories are removed after all their children, and only if every child succeeded.
+3. If removing the source fails, the item is `failed` with the reason "copied, but the original could not be removed"; the destination is kept.
+
+### 6.6 Delete and trash
+
+- `delete` is permanent. The engine expands the tree, removes files and symbolic links with `remove`, and removes each directory after its children. A symbolic link is removed itself; its target is never touched. Where the file system's `Capabilities.bulkRemove` is true (S3 in v1), the engine still expands the tree into items, but removes the files and symbolic links of one job with `removeMany`, in calls of at most 1,000 paths, instead of one `remove` each. A path that `removeMany` returns with an error makes its item `failed` with that `VFSError`; every other path of the call is `done`. If the whole call throws, the retry policy of section 8 applies to all items of the call. Directories are still removed one by one after their children.
+- `trash` exists only where `Capabilities.trash` is true for the target's path, which in v1 means local volumes that have a Trash. It is one `trash` call per target, with no expansion. `trash` returns the item's path in the Trash when the system reports it (architecture section 4.3); the engine stores it in the item's `resultPath`, for undo. When `trash` returns nil the item is still `done`, but it cannot be undone (section 17). Whether Finder's "Put Back" works for items the engine trashed is **[unverified]** and is part of spike S5.
+- The UI confirms every remote delete and every permanent local delete before it submits the job; the engine does not ask again.
+
+### 6.7 Single-entry mutations
+
+New empty files, new symbolic links and attribute changes are jobs like any other (architecture section 4.4), so they are journalled, reported through the same events and retried under section 8. They are small: each item is one backend call, takes a global slot and uses the connection's browse session instead of a transfer session.
+
+- **`createFile`**: `openWrite(path, options)` with mode `.create` and `expectedSize` 0, then `finish()`. No temporary name is used, because an empty file is complete as soon as it exists. An existing name fails with `alreadyExists`; the conflict policy is not consulted.
+- **`createSymlink`**: `createSymlink(at:target:)` once per `SymlinkSpec`. The target text is stored as given. An existing name fails with `alreadyExists`.
+- **`setAttributes`**: `setAttributes(path, changes)` once per target, with only the non-nil fields of `AttributeChanges` applied (architecture section 4.3). A backend that cannot set a field throws `unsupported` naming it, and the item fails with that error; fields the UI offers are limited by `Capabilities` beforehand ([ui.md](ui.md) section 9.8). On the local file system the engine first records the old values in `previousAttributes`. The local meaning of each field (mode bits, locked flag, tags, dates) is in [local-files.md](local-files.md) sections 6 and 7.
+- A single rename is a `renameBatch` with one pair (section 20). A new folder is `makeDirectory`.
+
+## 7. Resume
+
+An interrupted item can continue from the middle only if the backend can read from an offset (when it is the source) and write from an offset (when it is the destination).
+
+### 7.1 Per backend
+
+| Backend | As source: read from offset | As destination: continue writing | Notes |
+|---|---|---|---|
+| Local | Yes | Yes, appends to `.cfmpart` | A local-to-local copy made with `copyfile` restarts from zero after a crash or quit; a pause does not restart it. |
+| SFTP | Yes | Yes, opens without truncation and writes at the offset | |
+| SCP (limited mode) | No | No | The `scp -f`/`-t` protocol has no offset. Always restarts. |
+| FTP, FTPS | Yes if the server advertises `REST STREAM` | Yes with `REST` + `STOR`, or `APPE` where `REST STOR` is refused; the remote size is read with `SIZE` first | Binary type only. Source: RFC 3659, RFC 959. |
+| S3 | Yes (`Range` on `GetObject`) | Yes for multipart uploads: `ListParts`, skip parts already stored. A single `PUT` restarts. | Correctness of multipart resume is an open research risk ([research/ftp-s3-webdav-archives.md](research/ftp-s3-webdav-archives.md) section E, S3 risk R2). |
+| WebDAV | Yes if the server answers `Range` requests with 206 | No. The baseline is to restart the `PUT`. | Server-specific upload resume (Apache `Content-Range`, SabreDAV `PATCH`, Nextcloud chunking) exists but is not relied on in v1. |
+| Archive | Yes for zip members; for compressed tar streams the backend must decompress from the start | n/a (read-only) | |
+
+The engine does not look at the backend type. It reads `Capabilities.resumeRead` of the source and `Capabilities.resumeWrite` of the destination; a backend sets them per connection after probing the server. If either is false the item restarts from zero and the existing partial data is discarded first.
+
+### 7.2 Validation before resuming
+
+A partial file is continued only if all of these hold:
+
+1. The journal has an item for this source and destination with a recorded `sourceSnapshot` and `tempName`.
+2. A new `stat` of the source equals the snapshot: the same size, and the same modification time within the precision of the timestamp (section 9.7). Where both snapshots carry an ETag, the ETags are equal too.
+3. The partial data exists and is not larger than the source.
+4. The resume offset is exactly the size of the partial data; `WriteOptions.mode` is `.resume(at:)` with that size. One exception: if the journal was not shut down cleanly **and** the Mac has restarted since the journal was last written (`EngineService` compares the system boot time with `meta.last_opened_at`), partial files on local volumes are discarded and their items restart from zero, because after a power loss the tail of a local file may not have reached the disk. Data a server has acknowledged is trusted.
+
+Where `stat` cannot show the partial data (S3, whose partial file is the stored parts of a multipart upload), the engine calls `resumableWriteOffset(path)` on the destination (architecture section 4.3). The value it returns takes the place of "the size of the partial data" in checks 3 and 4; nil means there is nothing to continue and the item restarts from zero. The engine calls `resumableWriteOffset` whenever the destination's `sinkPublishesAtomically` and `resumeWrite` are both true, and uses `stat` of the temporary file otherwise.
+
+If check 2 fails the source changed: the partial data is discarded and the item restarts, or, when the policy is `ask`, the Resume sheet of the design spec (section 12.4) is shown with Resume unavailable. If check 1 fails (a `.cfmpart` file with no journal record) the conflict `partialExists` is raised; Resume is then offered only when check 3 holds and the partial file was last modified after the source was.
+
+"Resume interrupted transfers automatically" is on by default. When it is off, every resumable interruption raises `partialExists`.
+
+## 8. Retry policy
+
+| `VFSError` | Class | Engine reaction |
+|---|---|---|
+| `connectionLost`, `timedOut`, `serverBusy` | Retryable (`isRetryable`) | Retry with back-off, below. |
+| `insufficientSpace`, `quotaExceeded` | Not retryable | The item fails and the job is paused with reason `destinationFull`. Resuming the job retries the item. |
+| `authenticationFailed`, `hostKeyRejected`, `certificateRejected`, `hostNotFound`, `connectionRefused` | Connection-level | The item goes to `waitingForConnection`. The pool and the app resolve the connection (for `hostNotFound` and `connectionRefused` through the pool's reconnect back-off, [protocols.md](protocols.md)); no attempt is consumed. |
+| `cancelled` | n/a | The item becomes `cancelled`, or `paused` if the cause was a pause. |
+| Everything else (`notFound`, `permissionDenied`, `alreadyExists`, `nameInvalid`, `readOnly`, `unsupported`, `protocolViolation`, `other`, …) | Not retryable | The item fails at once. |
+
+Numbers:
+
+- **Attempts**: at most 5 per item, counting the first.
+- **Back-off** before attempt *n* (n = 2 to 5): 1 s × 2^(n−2), that is 1 s, 2 s, 4 s and 8 s, each multiplied by a random factor between 0.75 and 1.25. The cap is 30 s (reached only if the number of attempts is raised in a later version).
+- **Counter reset**: when an attempt moved at least 8 MiB of new bytes before failing, `attempts` is set back to 1. A long transfer over an unreliable link therefore keeps going as long as it makes progress.
+- **Stall watchdog**: an item that has moved no byte for 120 s is cancelled by the engine and treated as `timedOut`. Per-protocol timeouts shorter than this are in [protocols.md](protocols.md).
+- **Resume on retry**: a retry continues from the partial data under the rules of section 7; otherwise it restarts from zero.
+
+Interplay with the pool. The pool owns reconnection and its own back-off (architecture section 6). The engine only observes the connection state:
+
+- While a connection is `reconnecting` or `disconnected`, items that need it wait in `waitingForConnection` and release their slots. Waiting does not consume attempts and has no time limit; the UI shows "Waiting for connection".
+- When the state returns to `connected`, the items go back to `pending`. An item that had failed with `connectionLost` has used one attempt and waits its back-off delay first.
+- The engine never opens or re-authenticates connections itself.
+
+## 9. Conflict resolution
+
+### 9.1 Policies
+
+A **conflict** is found when an item is about to start and its destination name is already taken. The job's `conflictPolicy` decides what happens:
+
+| Policy | File onto existing file | UI name |
+|---|---|---|
+| `ask` (default) | The item enters `needsDecision`; the engine emits `conflictRaised`; the app answers with `resolveConflict`. | Ask |
+| `skip` | The item is `skipped`. | Skip |
+| `overwrite` | The destination is replaced (section 6.3). | Replace |
+| `overwriteIfNewer` | Replaced only if the source is newer under section 9.7; otherwise skipped. | Replace if newer |
+| `keepBoth` | The incoming item gets a new name. | Keep both |
+| `resume` | If the existing destination is smaller than the source and the backends can resume, the transfer continues at the end of the existing file; otherwise as `ask`. Chosen per conflict from the Resume sheet; not a job default in the settings. | Resume |
+
+A decision for one conflict is one of: skip, replace, replace if newer, keep both, merge, replace folder, resume, start over, stop. "Stop" cancels the job.
+
+**Keep both** names the incoming item `name 2.ext`, then `name 3.ext`, up to 9,999. The extension is the text after the last dot, except that `.tar.gz`, `.tar.bz2`, `.tar.xz` and `.tar.zst` count as one extension. The chosen name is recorded in `resultPath`.
+
+While items wait for a decision the rest of the job and the rest of the queue continue. Open decisions are stored in the journal and are raised again after an engine restart or an app relaunch.
+
+### 9.2 Conflict kinds
+
+| Kind | When | Choices offered |
+|---|---|---|
+| `fileExists` | File or symbolic link onto an existing file or symbolic link | Skip, Keep Both, Replace, Stop |
+| `directoryExists` | Directory onto an existing directory | Skip, Keep Both, Merge (default), Replace Folder, Stop |
+| `typeMismatch` | File onto a directory, or directory onto a file or symbolic link | Skip, Keep Both, Replace, Stop. Never decided by `overwrite` or `overwriteIfNewer`; under those policies the item is asked about. |
+| `caseCollision` | Section 9.5 | Skip, Keep Both, Stop |
+| `partialExists` | Section 7.2 | Skip, Start Over, Resume (when valid) |
+| `remoteChanged` | Remote editing, section 19 | Overwrite, Discard Mine |
+
+### 9.3 Apply to all
+
+"Apply to all N remaining conflicts" stores the choice in the job's `rememberedChoices` for that conflict kind. It applies to the rest of that job only, never to other jobs and never to another kind: an answer given for files does not decide folders or type mismatches. `stop` is never remembered.
+
+### 9.4 How directories merge
+
+- **Merge** keeps the destination directory and everything in it, and applies the job's policy to each child. A child that exists on both sides is itself a conflict; a child that exists only in the destination is left alone.
+- With policy `ask`, the question is asked once for each top-level directory that already exists. Directories below a merged directory merge without a further question.
+- With `skip`, the whole source subtree is skipped. With `overwrite` and `overwriteIfNewer`, directories merge and the policy applies to the files inside. With `keepBoth`, the whole directory is copied under a new name.
+- **Replace Folder** deletes the existing destination directory first (to the Trash where the destination has one, permanently otherwise) and then copies. It is offered only as an explicit choice in the sheet and is never the result of a policy.
+
+### 9.5 Names that differ only by case
+
+Whether names that differ only by case are the same name comes from `Capabilities.caseSensitive`, which the engine asks for with `capabilities(at:)` for the destination directory (architecture section 4.3). Local volumes differ, so the engine caches the answer per volume; remote backends give one answer per connection.
+
+- **Incoming name matches an existing entry except for case** (copying `Readme.md` where `README.md` exists, case-insensitive destination): this is an ordinary `fileExists` conflict; the sheet shows the existing spelling. On Replace the result carries the incoming spelling; if the file system kept the old spelling the engine follows with a case-only rename.
+- **Two sources in one directory differ only by case and the destination is case-insensitive**: found during expansion by grouping siblings by their case-folded, NFC-normalised name. The first is transferred; each later one raises `caseCollision`. A policy of `overwrite` never resolves this kind, because it would silently lose a file.
+
+### 9.6 Symbolic links
+
+- A symbolic link is copied as a link (same target text, not resolved) when the destination's `Capabilities.symlinks` is true. The engine creates it with `createSymlink(at:target:)` (architecture section 4.3), passing the source's `Entry.symlinkTarget` unchanged.
+- Links are never followed. When the destination has no symbolic links, the link is `skipped` with the warning `symlinkSkipped`, and the job summary says how many links were left out.
+- Expansion never descends through a link to a directory.
+- Deleting or moving a link acts on the link, never on its target.
+- Replacing an existing destination that is a link replaces the link itself. A directory arriving onto a link to a directory is a `typeMismatch`.
+
+### 9.7 What "newer" means
+
+Timestamps carry a precision (`nanosecond`, `second`, `minute` or `day`) and a flag saying whether the time zone is known (architecture section 4.2). The engine compares two modification times A and B like this:
+
+1. **Tolerance** = the coarser of the two precisions (1 ns, 1 s, 60 s or 86,400 s), and never less than 2 s. Two seconds covers FAT volumes, which store times in 2 s steps, and rounding on servers.
+2. If |A − B| ≤ tolerance, the times are **equal**.
+3. If either timestamp has an unknown zone and |A − B| ≤ 14 hours + tolerance, the order is **undetermined**: the difference could be nothing but a time-zone offset.
+4. Otherwise the larger one is **newer**.
+
+`overwriteIfNewer` replaces only when the source is newer. Equal and undetermined both mean "do not replace"; undetermined items are skipped with the reason "date unclear" so the user can see them in the summary. The conflict sheet labels a side "newer" only in case 4.
+
+## 10. Verification
+
+| Level | What is checked | Cost |
+|---|---|---|
+| `none` | Nothing beyond the absence of errors. | None |
+| `size` (default) | After the sink finishes, `stat` of the written file must report exactly the number of bytes read from the source. | One `stat` |
+| `checksum` | `checksum()` is called on both sides with an algorithm both offer in `Capabilities.checksums`, preferring SHA-256, then SHA-1, then MD5, then CRC-32C, then CRC-32 (the `ChecksumAlgorithm` cases of architecture section 4.5). | The server hashes the file; the local side reads it again |
+| `readBack` | The destination is read again and compared chunk by chunk with a second read of the source. | The transfer's bytes a second time |
+
+Rules:
+
+- For destinations that use a temporary name, verification runs on the temporary file, before the rename. For S3 it runs after `finish()`.
+- If no common algorithm exists, or a backend answers `unsupported` for this file, `checksum` is downgraded to `size` for that item. In v1 only FTP servers and the local file system advertise checksums ([protocols.md](protocols.md) capability matrix), so in practice `checksum` verifies FTP transfers and downgrades elsewhere; `readBack` works on every backend. The item records `downgraded(reason)` and the job summary counts such items; the job is not marked as having errors.
+- FTP checksums are used only when the server's `FEAT` reply lists `HASH` or one of the `X*` commands ([research/ftp-s3-webdav-archives.md](research/ftp-s3-webdav-archives.md) A4).
+- **Mismatch**: the written data is deleted (the temporary file, or the S3 object), the item goes to `retryWait` once and is transferred again from zero. A second mismatch makes the item `failed` with the reason "verification failed"; nothing is left under the final name by that attempt.
+- A cross-file-system move never deletes its source without a passed verification of at least `size`.
+- Server-side copies (`wasServerSide`) are verified at `size` at most.
+- "Verify after upload" in Settings sets `checksum` for jobs whose destination is remote; everything else uses `size`.
+
+## 11. Attribute preservation
+
+What survives a copy depends on both ends. "Yes" means it is applied when the corresponding job option is on. The engine decides from `Capabilities.setModifiedOnWrite`, `Capabilities.setModified` and `Capabilities.posixPermissions`, not from the backend type; the table shows the expected outcome per pair.
+
+| Source → destination | Modification time | Permissions (mode bits) | Extended attributes, ACLs, Finder tags, creation date |
+|---|---|---|---|
+| Local → local | Yes, always | Yes, always, with owner and group where allowed | Yes, all, through `copyfile` ([local-files.md](local-files.md) section 5) |
+| Local → SFTP | Yes (1 s) | Optional, default off | No |
+| SFTP → local | Yes | Optional, default off; set-user-ID and set-group-ID bits are never applied | No |
+| Local ↔ SCP limited mode | Yes | Optional, default off | No |
+| Local → FTP/FTPS | Only if the server has `MFMT` (or the non-standard `MDTM` form) | Only if the server accepts `SITE CHMOD` and the option is on | No |
+| FTP/FTPS → local | Yes, at the precision the listing gave | No | No |
+| Local → S3 | No. S3 sets the time of upload. | No | No |
+| S3 → local | Yes (`LastModified`) | No | No |
+| Local → WebDAV | Only if the server accepts a modification time from the client (**[unverified]**: not covered by the research notes) | No | No |
+| WebDAV → local | Yes (`getlastmodified`, 1 s) | No | No |
+| Archive → any | Yes if the destination can set it | Mode bits if the destination has POSIX permissions and the option is on | No |
+| Remote → remote | Yes if the destination can set it | Only if both ends have POSIX permissions and the option is on | No |
+
+Rules:
+
+- `preserveModified` defaults to on. Where the destination's `setModifiedOnWrite` is true, the time is passed in `WriteOptions.modified` and applied when the sink finishes. Where it is false but `setModified` is true, the engine calls `setAttributes` with `AttributeChanges.modified` after the file has its final name. Where both are false the time is not preserved. Directory times are always applied with `setAttributes` when the directory is finalised (section 2.5), so they need `setModified`. For a `copyWithinFileSystem` copy the backend preserves what it can itself.
+- `preservePermissions` defaults to off for any pair with a remote end, so the server's own defaults (umask) decide; it cannot be turned off for local-to-local copies.
+- When a copy leaves the local file system, extended attributes, resource forks, ACLs and Finder tags are dropped. The job records the warning `attributesDropped` once (not per file) if at least one source file had any.
+- Owner and group are never transferred between different file systems.
+- An attribute that cannot be applied after the data was written is a warning on the item, not a failure.
+
+## 12. Progress and throughput reporting
+
+Events are defined in architecture section 5; this section says what they carry.
+
+| Event | When | Content |
+|---|---|---|
+| `jobStateChanged` | Every job state change, and when `expansionComplete` or `pendingDecisions` changes | Job id, state, pause reason, counters; the directories whose contents the job changed since its previous event, so panes showing them can refresh. While a job runs, this list is also sent at most once per second. |
+| `jobProgress` | At most 10 per second per job, only while something changed | Job id; `bytesDone`, `bytesTotal`, `itemsDone`, `itemsTotal`, `totalsAreEstimates`; speed; time left; the running items (at most 5) each with name, `bytesDone`, `size` and state |
+| Aggregate progress | At most 4 per second | Totals over all non-terminal jobs, total speed, time left. Drives the toolbar ring and the Dock icon. |
+| `conflictRaised` | An item enters `needsDecision` | Job id, item id, kind, both entries (source and destination `Entry`), remaining-conflict count |
+| `logLine` | Warnings and errors | Redacted text for the Activity log |
+
+Item rows beneath a job row are not pushed. The app asks for them page by page with `jobItems(JobID, page)` when the user opens the group (section 23.1).
+
+Throughput:
+
+- The engine counts bytes written per job in buckets of 250 ms.
+- **Speed** is the sum of the buckets of the last 5 s divided by 5 s (or by the elapsed time, during the first 5 s).
+- **Time left** is the remaining bytes divided by the average speed of the last 20 s. It is not reported while `totalsAreEstimates` is true, during the first 3 s of a job, or when the speed is zero.
+- Bytes of server-side copies and clones count as done at once and are left out of the speed.
+- An item in `verifying` reports no byte progress; the UI shows "Verifying…".
+
+Whether `XPCSession` sustains these rates with many concurrent jobs is spike S13. If it does not, the per-job rate is lowered; the content does not change.
+
+## 13. Error reporting
+
+- A failed item never stops its job. The job continues with the other items and ends as `completedWithErrors` (or `failed` if nothing succeeded).
+- Every failed item keeps its `lastError` (a `VFSError`) in the journal. User-facing text is built in `AppCore` from the case (architecture section 4.5).
+- The job's terminal `jobStateChanged` event carries a summary: counts of done, skipped, failed and warned items; the five most frequent error cases with counts; the list of warning codes.
+- **Retry failed items** (`completedWithErrors` or `failed` job; the app sends `retryFailed(JobID)`): every `failed` item returns to `pending` with `attempts` 0, directory items that failed because of a child are re-evaluated, and the job returns to `queued`. Partial data is reused under section 7.
+- Errors that concern the whole queue (journal cannot be opened, cache directory not writable) are reported as an engine-level error; the UI shows the banner described in design-spec section 12.2.
+
+## 14. Journal
+
+### 14.1 Storage
+
+`~/Library/Application Support/org.crusell.cleanerfiles/Transfers/journal.sqlite`, opened only by the engine, through the system SQLite library (architecture section 8). Write-ahead logging is on and `synchronous` is `NORMAL`. All writes go through the queue actor. The directory has mode 0700.
+
+### 14.2 Tables
+
+| Table | Columns | Purpose |
+|---|---|---|
+| `meta` | `schema_version`, `engine_build`, `clean_shutdown` (0 or 1), `last_opened_at` | Schema migration and crash detection. `clean_shutdown` is set to 0 on open and to 1 on orderly shutdown. |
+| `jobs` | `id`, `spec` (encoded `JobSpec`), `priority_class`, `queue_position`, `group_id`, `state`, `pause_reason`, `expansion_complete`, `items_total`, `items_done`, `items_failed`, `items_skipped`, `bytes_total`, `bytes_done`, `remembered_choices` (encoded), `summary` (encoded, terminal jobs), `created_at`, `started_at`, `finished_at` | One row per job (section 2.2). |
+| `items` | `id`, `job_id`, `parent_item_id`, `kind`, `action`, `source` and `destination` (encoded `Location`), `temp_name`, `source_snapshot` (encoded), `size`, `bytes_done`, `state`, `step`, `attempts`, `last_error` (encoded `VFSError`), `conflict` (encoded), `result_path`, `was_server_side`, `verification`, `warnings`, `previous_attributes` (encoded), `direct_partial`, `updated_at` | One row per item (section 2.3). Indexed by (`job_id`, `state`) and by `parent_item_id`. |
+| `pending_dirs` | `job_id`, `item_id`, `source` (encoded `Location`), `depth` | Directories discovered but not yet listed (section 3). A row is deleted in the same transaction that inserts the directory's children. |
+
+Writing rules:
+
+- An item's row is written when it is discovered, when it starts, at every change of `step`, and when it reaches a terminal state. `bytes_done` is written at those moments and on pause or failure only; it is not updated during the transfer, because the size of the partial data is the truth on recovery.
+- Small-file batches commit once per batch (section 4.3).
+- Secrets never enter the journal. Locations contain connection ids and paths, not credentials.
+- Terminal jobs stay until the user clears them. The setting "Remove completed transfers" (manually, on quit, after 1 hour; default manually) is applied by the engine. Independently, the item rows of a terminal job are reduced to its failed items after 7 days, and at most 1,000 terminal jobs are kept (oldest removed first).
+
+### 14.3 Recovery after a crash
+
+On start the engine opens the journal. If the file cannot be opened, the schema is newer than the engine, or `PRAGMA quick_check` fails, the engine renames it to `journal-corrupt-<timestamp>.sqlite`, starts with an empty journal and reports a queue-level error; the UI offers Discard Queue and Show Details.
+
+If `clean_shutdown` is 0, the previous engine did not shut down in order. Then:
+
+1. Every item in `running`, `verifying`, `retryWait`, `paused` or `waitingForConnection` is set to `pending` and flagged as interrupted. `awaitingChildren` and `needsDecision` are kept.
+2. Every job that was `running` or `waitingForConnection` is set to `queued`. If "Resume interrupted transfers automatically" is off it is set to `paused` with reason `restoredPaused` instead. Jobs that were `paused` stay paused.
+3. Expansion continues from `pending_dirs`.
+4. When an interrupted item is next scheduled, the engine first finds out what actually happened, because the journal may be one step behind reality:
+
+| Interrupted action | Check | Outcome |
+|---|---|---|
+| Copy, data phase | Section 7.2, including its rule for a restarted Mac | Resume or restart |
+| Copy, `step` = `replacing` | Which of final name, `.cfmold` and `.cfmpart` exist | Finish the sequence of section 6.3, or undo it if the temporary file is gone |
+| Copy for a move, `step` = `copied` | Destination exists with the right size | Remove the source |
+| Rename, same-file-system move | `stat` both names | Source gone and destination present: done. Source present and destination absent: run it. Both present: conflict check as for a new item. |
+| Rename batch, `step` = `renamedToTemp` | `stat` the temporary name | Continue to the final name (section 20.3) |
+| Delete | `stat` the target | `notFound`: done. Otherwise run it. |
+| Trash | `stat` the source | `notFound`: done, with unknown `resultPath` (such an item cannot be undone). Otherwise run it. |
+| Make directory | `stat` the path | Exists as a directory: done. Otherwise run it. |
+| Create file | `stat` the path | Exists as a file of size 0: done. Otherwise run it (an existing non-empty file then fails the item with `alreadyExists`). |
+| Create symbolic link | `stat` the path without following links | Exists as a link with the same target text: done. Otherwise run it. |
+| Set attributes | none | Run it again; applying the same values twice is harmless. `previousAttributes` recorded before the interruption is kept. |
+
+5. Items in `needsDecision` raise `conflictRaised` again once the app is connected.
+6. Remote jobs wait in `waitingForConnection` until the pool has a session; the pool obtains credentials through the app as usual.
+
+The same procedure runs after a clean shutdown; step 1 then finds nothing in `running`. The recovery path is exercised by spike S13.
+
+## 15. Cache directory
+
+The path layout is fixed by architecture section 7.4: `~/Library/Caches/org.crusell.cleanerfiles/Remote/<ConnectionID>/<hash of path>/<filename>`. The engine writes there; the app reads.
+
+- `<hash of path>` is the first 32 hexadecimal digits of the SHA-256 of the raw path bytes. Each such directory holds one file under its real name (so editors and Quick Look show the right name and type) and a small `entry.json` with the remote `Location`, the snapshot of the remote file at download, the purpose and the time of last use.
+- Directories have mode 0700 and files 0600.
+- A cached file is reused without a download when a fresh `stat` of the remote file equals the recorded snapshot.
+- Downloads into the cache use a `.cfmpart` temporary name like any other download, so the app never opens a half-written file.
+- **Size cap**: 2 GiB by default (setting, 256 MiB to 50 GiB). When a fetch would exceed it, the engine evicts entries by least recent use first. Entries that belong to an active edit session, that are being fetched, or that back an archive currently open in a pane are never evicted. A single file larger than the cap is still fetched if the volume has that much free space plus 1 GiB.
+- **Cleanup on request**: the app can ask the engine to delete an entry at any time; [ui.md](ui.md) does so for a preview when the Quick Look panel closes.
+- **Cleanup on app quit** (the app asks the engine before it exits): remaining preview entries are deleted; edit entries are deleted unless they hold changes not yet uploaded (architecture section 8).
+- **Cleanup on engine start**: leftover `.cfmpart` files in the cache and entries unused for 7 days are deleted, except edit entries with changes not yet uploaded.
+- The system may empty a caches directory at any time. An edit entry that has vanished ends its edit session with an error that says the local copy was removed.
+
+## 16. Engine crash and app quit
+
+**App quit.** The engine dies with the app (architecture section 2, rule 5). When the user quits while jobs are not terminal, the app asks and offers: Quit When Transfers Finish, Quit Now, Cancel. Quit Now sends the engine `prepareShutdown` (architecture section 5): the engine pauses every running item within 1 s (sinks are aborted leaving resumable state), flushes the journal, closes its sessions, sets `clean_shutdown` to 1 and replies; the app then exits, and the engine exits with it. The app also sends `prepareShutdown` on an ordinary quit with no active job, so the journal is always closed in order. **Quit When Transfers Finish** keeps the app running with its windows closed until every job is terminal or paused for a reason other than the user's own pause, then quits the same way; a conflict or a credential prompt that appears meanwhile brings the app forward. At the next launch the app sends `hello` and then `listJobs`, and the queue is restored from the journal; jobs resume or appear paused according to the automatic-resume setting. Pending uploads of edited files are asked about separately (section 19).
+
+**Engine crash.** The app sees the XPC session interrupted. It marks every non-terminal job as "Waiting", shows panes of remote connections as disconnected, and, if any job was not terminal, sends a request at once so the engine is relaunched; otherwise the engine is relaunched on the next request (architecture section 2, rule 6). The client replays `hello` to the new engine, which reloads the journal (architecture section 5) and runs the recovery of section 14.3; the app then sends `listJobs` to rebuild its queue view. Connections must be re-established; secrets held in the old engine's memory are gone and are requested from the app again. If the engine crashes 3 times within 60 s the app stops relaunching it automatically and shows a banner with Try Again and Show Details.
+
+**System sleep, logout, power loss.** These need no special handling beyond the above: connections drop, items wait for the connection or are recovered from the journal.
+
+## 17. Undo
+
+Undo covers local operations only: **move**, **rename** (single and batch), **move to Trash**, and the single-entry mutations of section 6.7 and `makeDirectory` (new folder, new file, new symbolic link, attribute change), which architecture section 4.4 requires to be undoable where local. Copy, permanent delete, sync runs and every operation with a remote end are not undoable in v1.
+
+- The undo stack lives in `AppCore` (one `UndoManager` per window, 20 levels). It is not persisted; quitting the app clears it.
+- When an undoable job reaches `completed` or `completedWithErrors`, `AppCore` registers an undo action built from the job's succeeded items and their `resultPath` values.
+- Undo submits an ordinary job with origin `undo`: a move back to the original parent directory, a rename batch with the pairs reversed, or a move from the Trash location back to the original path. The conflict policy is `ask`. Undoing a new folder, new file or new symbolic link submits a `trash` job for the created entry (so nothing the user added to a new folder meanwhile is lost for good). Undoing an attribute change submits one `setAttributes` job per distinct `previousAttributes` value among the succeeded items; the app reads those values with `jobItems`.
+- An item that changed in the meantime simply fails in the undo job (`notFound`, `alreadyExists`) and is listed in an alert.
+- Redo submits the original `JobSpec` again.
+- Undoing a trash uses the Trash location that `trash` returned for each item (`resultPath`, section 6.6). An item whose `trash` call returned nil is left out of the undo action; if no item of the job has a Trash location, no undo action is registered. Undo also depends on the engine being able to move items out of the Trash, which is part of spike S5.
+
+## 18. SyncEngine
+
+`SyncEngine` compares two directory trees, produces a plan, and after the user confirms it executes the plan through `TransferEngine`. It never changes anything during comparison. There is no continuous or scheduled sync in v1.
+
+### 18.1 Modes
+
+| Mode | Copies | Deletes |
+|---|---|---|
+| One-way, left to right or right to left | New and changed items from the source side to the destination side | Nothing |
+| Two-way | Items that exist on one side only, to the other side; for items on both sides, the newer one over the older one | Nothing |
+| Mirror, left to right or right to left | As one-way | Items on the destination side that do not exist on the source side |
+
+Two-way sync keeps no record of earlier runs, so it cannot tell "deleted on the left" from "created on the right". It therefore never deletes, and an item present on one side is always copied to the other.
+
+### 18.2 Plan model
+
+```swift
+struct SyncSpec {            // sent with syncCompare; also what a preset stores
+    var left: Location, right: Location
+    var mode: Mode                           // .oneWay, .twoWay, .mirror
+    var direction: Direction                 // .leftToRight, .rightToLeft; ignored for .twoWay
+    var compareBy: Comparison                // .sizeAndModified (default), .sizeOnly, .checksum
+    var exclude: [String]                    // glob patterns, section 18.4
+    var includeHidden: Bool                  // default true
+    var trashLocalDeletions: Bool            // default true
+    var preserveModified: Bool               // default true
+}
+
+struct SyncPlan {
+    var id: SyncPlanID
+    var spec: SyncSpec
+    var createdAt: Date
+    var reconnectedDuringCompare: Bool
+    var counts: Counts                       // copy, update, delete, conflict, identical, error; bytes to copy
+    // entries are held by the engine and fetched by the app in pages with syncPlanPage(PlanID, page)
+}
+
+struct SyncPlanEntry {
+    var index: Int
+    var relativePath: [FileName]
+    var kind: Kind
+    var left: Entry?, right: Entry?          // snapshots taken during comparison
+    var difference: Difference               // identical, leftOnly, rightOnly, leftNewer, rightNewer,
+                                             // differentUndetermined, typeMismatch, caseCollision, unreadable
+    var action: Action                       // copyToRight, copyToLeft, deleteLeft, deleteRight, skip
+    var reason: String                       // short code the UI turns into text
+    var isConflict: Bool                     // conflicts default to action skip
+}
+```
+
+Saved presets are `SyncSpec` values with a name, stored by `ConnectionStore` (architecture section 8). Running a preset always goes through comparison and preview.
+
+### 18.3 Comparison algorithm
+
+1. Both roots are checked with `stat`. A root that is missing or not a directory is an error shown in the setup step.
+2. The engine walks both trees together, breadth-first. For each pair of directories it lists the left and the right directory concurrently, then matches their entries by name.
+3. **Matching names**: first by identical raw bytes. If either side is case-insensitive, remaining entries are matched by case-folded name. Remaining entries whose names both decode as UTF-8 are matched by NFC-normalised name, because one side may store decomposed characters. If two entries on one side match the same entry on the other, all of them become `caseCollision` conflicts.
+4. A matched pair of directories is queued for the next level. A directory present on one side only is not listed pair-wise; it becomes one entry with a summary of its contents (item count and bytes, from a one-sided listing) and one action that applies to everything in it.
+5. A matched pair of files is classified by `compareBy`:
+   - `sizeAndModified`: different sizes mean different; equal sizes and equal times (section 9.7) mean identical; equal sizes with different times mean different, with the direction given by the newer side.
+   - `sizeOnly`: equal sizes mean identical.
+   - `checksum`: different sizes mean different without hashing; equal sizes are hashed on both sides with a common algorithm. This option is available only when both file systems share an algorithm in `Capabilities.checksums`. Checksums say that files differ, not which is newer; direction still comes from the times.
+6. A file opposite a directory, or a symbolic link opposite anything that is not an identical link, is a `typeMismatch`.
+7. Each entry gets its default action from the mode:
+
+| Difference | One-way (source → destination) | Two-way | Mirror |
+|---|---|---|---|
+| Only on the source side | Copy | Copy to the other side | Copy |
+| Only on the destination side | Skip | Copy to the other side | Delete |
+| Source newer | Copy | Copy newer over older | Copy |
+| Destination newer | Skip, reason "destination is newer" | Copy newer over older | Copy (source wins), reason "destination was newer" |
+| Different, order undetermined | Conflict | Conflict | Copy (source wins) |
+| Type mismatch | Conflict | Conflict | Delete destination item, then copy |
+| Case collision, unreadable | Conflict (skip) | Conflict (skip) | Conflict (skip) |
+
+8. The plan is complete only when both trees are fully walked. The app receives progress (items compared, current path) while comparing and the plan afterwards; a half-built plan is never exposed.
+9. If a connection drops, comparison pauses and continues with the directory pair it was on once the pool reports `connected`. The pool's reconnect attempts decide when it gives up. The plan records that a reconnect happened.
+10. Comparison runs at most 2 directory pairs at a time per connection and holds the plan in engine memory, about 300 bytes per entry. A plan is discarded when the sync window closes (the app sends `discardSyncPlan(PlanID)`), when it has been executed, or when the engine exits.
+
+### 18.4 Exclusions
+
+- `exclude` holds glob patterns (`*`, `?`, `[…]`), matched without regard to case against the name of each entry. A pattern that contains `/` is matched against the path relative to the sync root instead. An excluded directory excludes everything below it.
+- The default list, editable by the user, is `.DS_Store`, `.git`, `node_modules`, `*.tmp` (design-spec section 13.1).
+- Always excluded, not editable: `.*.cfmpart`, `.*.cfmold`, `.cfm-*`, `.Trashes`, `.Spotlight-V100`, `.fseventsd`, `.TemporaryItems`.
+- With `includeHidden` off, entries whose `isHidden` is true are excluded as well.
+- Excluded entries appear in no count and are never deleted by Mirror, even when they exist only on the destination side.
+
+### 18.5 Edge cases
+
+- **Destinations that cannot set modification times** (S3, plain WebDAV, FTP without `MFMT`): after an upload the destination's time is the time of upload, so it is later than the source's. In one-way and mirror modes a pair with equal sizes is therefore identical when the destination's time is equal to or later than the source's. In two-way mode with such a side, equal sizes mean identical; different sizes with times less than 60 s apart are a conflict rather than a guess.
+- **Clock skew**: the engine compares file times with each other and never with the Mac's clock, so a wrong server clock matters only in the case above. The 60 s rule is the guard. The setup step shows a note when one side cannot keep modification times.
+- **Daylight saving time and unknown zones**: where times are in UTC with a known zone, daylight saving has no effect. FAT and exFAT volumes store local time, and FTP `LIST` output has no zone. For a pair with equal sizes where either side is such a file system, a time difference that is a whole multiple of 30 minutes (within the tolerance) of at most 14 hours is treated as identical. With different sizes the undetermined rule of section 9.7 applies.
+- **Imprecise times**: minute or day precision widens the tolerance (section 9.7). The FTP backend can refine a listing time with `MDTM` or `MLST`; `SyncEngine` asks for a refined `stat` only for pairs with equal sizes whose times differ within the coarse tolerance.
+- **Case**: section 18.3 step 3. Copying to a case-insensitive side never overwrites a name that differs only by case without the user choosing an action for that conflict.
+- **Symbolic links**: never followed. Two links are identical when their target texts are equal. A link is copied as a link where the destination supports links and is otherwise skipped with a reason.
+- **Deletions**: on a local side, deleted items go to the Trash when `trashLocalDeletions` is on (the default) and the volume has a Trash; otherwise, and always on remote sides, deletion is permanent. The preview states the number of permanent deletions and the UI confirms them explicitly (design-spec section 13.2). Whether the engine can trash with working "Put Back" is spike S5.
+- **Empty directories** are created and, in Mirror mode, deleted like any other entry.
+
+### 18.6 Execution
+
+The app submits `syncExecution(plan:overrides:)`, where the overrides are the rows whose action or checkbox the user changed. `SyncEngine` turns the plan into one job (one group in the queue) of priority class sync:
+
+1. Order: destination directories first, then file copies, then deletions, with directories deleted after their contents. A `typeMismatch` replacement deletes immediately before its own copy.
+2. **Revalidation**: immediately before acting on an entry, the engine takes a fresh `stat` of both sides and compares it with the snapshots in the plan. If either side changed, the item is `skipped` with the reason "changed since comparison". This makes an old plan safe to run; the UI warning about plans older than 10 minutes is advice only.
+3. Copies overwrite without asking, because the user confirmed the plan; they use the temporary-name rule, verification and retries of this document.
+4. Errors are collected as for any job (section 13).
+
+## 19. Remote editing
+
+An **edit session** is the state for one remote file opened in an external editor. Sessions live in `AppCore` (architecture section 3).
+
+```swift
+struct EditSession {
+    var id: UUID
+    var remote: Location
+    var localFile: URL                // inside the cache directory
+    var baseline: Snapshot            // remote size, modification time, ETag at the last download or upload
+    var lastUploaded: LocalStamp?     // size and modification time of the local copy at the last upload
+    var editorBundleID: String
+    var state: State                  // opening, watching, uploading, conflict, failed, ended
+}
+```
+
+Flow:
+
+1. **Open.** `AppCore` calls `fetchToCache(location)` with purpose `edit`. The engine runs an interactive-class job that downloads the file into the cache (section 15) and returns the local path and the remote snapshot, which becomes the `baseline`.
+2. **Launch.** The app opens the local file in the chosen editor and starts watching.
+3. **Watch.** The app watches the directory that contains the cached file, not only the file, because many editors save by writing a new file and renaming it over the old one. After the last change event it waits 500 ms; if the file's size or modification time then differs from `lastUploaded` (or from the downloaded state when nothing was uploaded yet), it submits an upload. A save that arrives while an upload is running marks the session dirty; one further upload follows when the current one ends. At most one upload per session runs at a time.
+4. **Upload.** The job is `uploadEditedFile(cachedFile, destination, baseline, ifRemoteChanged: .ask)`. The engine takes a fresh `stat` of the remote file and compares it with `baseline` (size, modification time within its precision, ETag where both have one).
+   - Unchanged: the engine uploads with the temporary-name rule and the job's verification level, then takes a new `stat` and returns it. The app stores it as the new `baseline`.
+   - Changed, or the remote file is gone: the item enters `needsDecision` with kind `remoteChanged` and nothing is uploaded. The choices are **Overwrite** (the upload runs with `.overwrite`) and **Discard Mine** (the app fetches the remote file again over the local copy and takes a new baseline). Compare is a UI action on the two files and changes nothing.
+5. **Failure.** A failed upload follows the retry policy. After the attempts are used up the session is `failed`; the local copy is untouched and the app retries when the connection returns or the user chooses Retry Now. After a reconnect the check of step 4 runs again.
+
+The check and the upload are not one atomic step: another client can change the remote file between them. v1 accepts that window for every backend. Conditional writes (WebDAV `If-Match`, [research/ftp-s3-webdav-archives.md](research/ftp-s3-webdav-archives.md) section C) are not part of the `FileSystem` contract.
+
+**End of a session.** A session ends when:
+
+- the user chooses Stop Editing;
+- the editor application quits (this is the only form of "the editor closed the file" that the app can observe reliably; closing one document inside a running editor cannot be detected in general);
+- the user disconnects the connection or quits the app.
+
+In each case, if the local copy has changes that are not uploaded, the app asks Upload, Discard or Cancel first; quitting waits for the uploads the user chose. Then the cache entry is deleted (section 15). Sessions are also written to `Remote/edit-sessions.json` in the cache directory after every state change, so that after a crash of the app the next launch can offer, for each session with changes not uploaded: Upload, Discard, Show Local Copy.
+
+## 20. Batch rename
+
+### 20.1 Rename plan
+
+The plan is computed in `AppCore`; nothing touches the file system until the user confirms. Input: the selected entries of one directory in the pane's current sort order, and an ordered list of rules. Each rule transforms the name produced by the rule before it. The extension is left alone unless a rule targets it.
+
+| Rule | Parameters |
+|---|---|
+| Replace text | Find, replacement, plain or regular expression (ICU syntax, capture groups as `$1`), case-sensitive or not |
+| Add text | Text; before or after the name |
+| Number (counter) | Start value, number of digits (zero padded), position (before, after, or replacing the name), separator. Numbers follow the pane's sort order. |
+| Change case | lower case, upper case, title case; applied to the name, the extension or both |
+| Insert date | Source (modification or creation date), format (default `yyyy-MM-dd`, formatted with a fixed POSIX locale in the Mac's time zone), position |
+| Remove characters | From the start or the end; count |
+
+A "pattern" such as `Holiday-001.jpg` is built from these rules (a Number rule that replaces the name, an Add text rule before it); there is no separate pattern language in v1.
+
+The preview lists every item with its current and new name and marks problems. The Rename button is disabled while any problem exists:
+
+- two items of the batch get the same new name ("Duplicate name"), compared under the directory's case rule;
+- a new name equals an existing entry of the directory that is not itself being renamed away ("Name already exists in folder");
+- the new name is empty, is `.` or `..`, contains `/` or a NUL byte, or is longer than 255 bytes in UTF-8;
+- a regular expression does not compile.
+
+Items whose name does not change are left out of the job.
+
+### 20.2 Execution
+
+The app submits one job: `renameBatch(directory:renames:)`. Each pair becomes a `rename` item executed with `rename(from, to, overwrite: false)`. The engine never overwrites in a batch rename: if a target name is taken at execution time, by a file that appeared after the preview, the item fails with `alreadyExists`.
+
+### 20.3 Swaps and chains: two phases
+
+New names may be names that other items of the batch hold now (`a → b` together with `b → a`, or `1 → 2, 2 → 3`).
+
+1. The engine builds a graph with an edge from each item to the item that currently holds its target name.
+2. Chains (`1 → 2 → 3`, where the last target is free) are executed from the free end backwards: first `2 → 3`, then `1 → 2`. No temporary name is needed.
+3. Each cycle is broken with one temporary name. **Phase one**: one member is renamed to `.cfm-rename-<first 8 hex digits of the job id>-<n>` and its `step` is set to `renamedToTemp`. The rest of the cycle is then a chain and is executed as in 2. **Phase two**: the parked member is renamed from the temporary name to its target.
+4. A rename that changes only the case of a name on a case-insensitive file system is done directly on the local file system ([local-files.md](local-files.md) section 5.5) and through a temporary name on remote ones.
+5. If phase two fails, the engine renames the parked item back to its original name; if that also fails, the item is `failed` and the error names the temporary name so the user can find the file.
+
+A failed item does not stop the batch, except that items of the same chain behind it fail with the reason "blocked by an earlier failure". Items already renamed stay renamed. The sheet offers "Retry N Failed" (section 13).
+
+### 20.4 Undo
+
+A batch rename on the local file system is undone as one step (section 17): the reverse pairs of the succeeded items form a new batch, with the same two-phase handling. Batch renames on remote file systems are not undoable in v1.
+
+## 21. Performance targets
+
+Each target is measured on a current Apple silicon Mac with an internal SSD; remote targets use the container servers of [testing.md](testing.md).
+
+| # | Target | How it is measured |
+|---|---|---|
+| P1 | Time from `submit` to the first byte written is at most 200 ms for a local job, whatever the size of the tree. | 500,000-file tree; timestamp of the first `jobProgress` with bytes |
+| P2 | SFTP: one 5 GB file on a LAN, and the same with 80 ms of added latency, is within 10% of `/usr/bin/sftp`. | Spike S4, then a benchmark test |
+| P3 | SFTP: 20,000 files of 4 KiB are within 20% of `/usr/bin/sftp`. | Spike S4, then a benchmark test |
+| P4 | Local copy across volumes (no clone) is within 10% of `/bin/cp` for one 10 GB file. | Benchmark test |
+| P5 | Local clone copy of 10,000 files of 1 MiB on one APFS volume completes in at most 10 s. | Benchmark test |
+| P6 | The journal sustains at least 5,000 item state changes per second. | Unit benchmark on `TransferEngine` with the in-memory `FileSystem` |
+| P7 | Engine overhead per item (scheduling, journal, events), excluding I/O, is at most 1 ms of CPU. | Same benchmark |
+| P8 | A job of 1,000,000 items keeps engine memory under 300 MB. | Memory high-water mark during the benchmark |
+| P9 | Pause and cancel take effect within 1 s on every backend. | Fault-injection tests with a stalled server (toxiproxy) |
+| P10 | After a killed engine, a queue of 100,000 pending items is scheduling again within 2 s of relaunch. | Spike S13, then an integration test |
+| P11 | Event traffic stays within 10 `jobProgress` per second per job and 4 aggregate events per second, with 20 jobs active, without the app's main thread exceeding 5% CPU for event handling. | Spike S13 |
+| P12 | Sync comparison of two local trees of 100,000 files each completes in at most 10 s by size and modification time. | Benchmark test |
+
+## 22. Out of scope for v1
+
+- Server-to-server transfers without passing through the Mac (FXP, SFTP `copy-data` between two servers).
+- Transfers that continue after the app quits.
+- Continuous, scheduled or background sync; sync that remembers earlier runs (and therefore deletion detection in two-way mode).
+- Delta transfer (rsync-style), compression in transit, and splitting one file over several connections.
+- Bandwidth schedules (the limit is one number).
+- Pausing single items; reordering items inside a job.
+- Undo for copies, permanent deletes, sync runs and anything with a remote end.
+- Writing into archives.
+- Conditional writes and locks for remote editing (`If-Match`, WebDAV `LOCK`); text diff for conflicts.
+- Storing modification times or permissions in S3 object metadata.
+- AppleDouble encoding of extended attributes and resource forks for remote destinations.
+- Privileged (root) operations.
+- Server-specific WebDAV upload resume.
+
+## 23. Needs from the contract
+
+An earlier draft of this document listed nine things it needed that [architecture.md](architecture.md) did not define. The contract now provides all of them; the body of this document uses the real contract. The numbers are kept because other documents refer to them.
+
+| # | Need | Status |
+|---|---|---|
+| G1 | A `FileSystem` operation that creates a symbolic link. | Resolved: `createSymlink(at:target:)`, see architecture.md section 4.3. |
+| G2 | `trash` should return the resulting path. | Resolved: `trash` returns the Trash path, see architecture.md section 4.3. |
+| G3 | `copyWithinFileSystem` needs a way to report progress. | Resolved: the `progress` parameter, see architecture.md section 4.3. |
+| G4 | A capability saying that a sink publishes atomically on `finish()`. | Resolved: `Capabilities.sinkPublishesAtomically`, see architecture.md section 4.4. |
+| G5 | A way to ask a backend how many bytes of an interrupted write can be continued. | Resolved: `resumableWriteOffset`, see architecture.md section 4.3. |
+| G6 | A capability and an operation for bulk delete. | Resolved: `Capabilities.bulkRemove` and `removeMany`, see architecture.md sections 4.3 and 4.4. |
+| G7 | Capabilities per volume for the local file system. | Resolved: `capabilities(at:)` is asked per path, see architecture.md section 4.3. |
+| G8 | Engine protocol messages for the queue and for sync plans. | Resolved: `listJobs`, `jobItems`, `retryFailed`, `reorder`, `prepareShutdown`, `syncPlanPage`, `discardSyncPlan`, see architecture.md section 5. |
+| G9 | A system-library target for SQLite on Linux. | Resolved: `TransferEngine` may import SQLite3, through a `CSQLite` system-library target on Linux, see architecture.md section 3. |
+
+### 23.1 Engine messages this document uses
+
+The names are those of architecture section 5; `EngineProtocol` defines the payloads.
+
+| Message | Kind | Used for | Section |
+|---|---|---|---|
+| `submit(JobSpec)` | request | Every job. The reply carries the `JobID`. | 2 |
+| `pause(JobID)`, `resume(JobID)`, `cancel(JobID)` | request | Pause, resume and cancel. Pause All and Resume All are the same requests sent for every non-terminal job. | 5 |
+| `reorder(JobID, before:)` | request | Moving a queued job within its priority class; changes `queuePosition`. | 2.2 |
+| `resolveConflict` | request | The answer to `conflictRaised`: job id, item id, decision, "apply to all" flag. | 9 |
+| `retryFailed(JobID)` | request | Retry failed items. | 13 |
+| `listJobs` | request | Queue restore at launch and after an engine restart; returns every job in the journal with its counters. | 16 |
+| `jobItems(JobID, page)` | request | Item rows beneath a job row, in pages of 200. | 12 |
+| `fetchToCache(Location)` | request | Quick Look, remote editing, opening a remote archive. The engine runs it as a `fetchToCache` job and replies with the local URL and the remote snapshot. | 15, 19 |
+| `measureTree(Location)` | request | Recursive size and item count for the inspector and Calculate Size. It is not a job and does not appear in the queue: the engine walks the tree with the lister of section 3 on the browse session, never follows symbolic links, sends running totals at most 4 times per second and then the total, and stops when the app cancels the request. Unreadable directories are counted and reported with the total. | 3 |
+| `syncCompare(SyncSpec)` | request | Starts a comparison; progress events, then the `SyncPlan` header. | 18.3 |
+| `syncPlanPage(PlanID, page)` | request | Entries of a plan, in pages of 500. | 18.2 |
+| `discardSyncPlan(PlanID)` | request | Frees a plan the user abandoned. | 18.3 |
+| `prepareShutdown` | request | Orderly quit. | 16 |
+| `jobProgress`, `jobStateChanged`, `conflictRaised`, `logLine` | event | Section 12. | 12 |
+
+The other requests of architecture section 5 are not used by this document and are specified elsewhere, under exactly these names: `connect`, `disconnect`, `list`, `stat`, `capabilities` and `listSSHConfigHosts` in [protocols.md](protocols.md); `makeName(FileSystemID, String)`, which is how the app's `RemoteFileSystem` proxy implements `FileSystem.makeName` for a name the user typed (new folder, new file, rename, batch rename) before the name is put into a `JobSpec`, in [ui.md](ui.md) section 2.5; `openTerminalInfo(ConnectionID)`, `terminalOpened(ConnectionID)` and `terminalClosed(ConnectionID)` in ui.md section 9.7; `probeFullDiskAccess` in [local-files.md](local-files.md) section 11.2; `listKnownHosts` and `forgetKnownHost(entry)` in [security.md](security.md) section 6.3; `recentLog(limit)` in security.md section 11.2.
+
+## 24. Decisions made while writing
+
+Approved by the product owner on 2026-12-28.
+
+These were not settled by the approved decisions; the simplest option was chosen.
+
+1. Priority classes are derived from the operation; the UI cannot set them. The interactive class has one reserved slot and may pre-empt a resumable item on its connection.
+2. A small file is at most 256 KiB; a batch is at most 64 items or 16 MiB.
+3. Expansion back-pressure: the lister stops at 10,000 pending items and continues below 5,000.
+4. Retry numbers: 5 attempts; 1, 2, 4, 8 s with ±25% jitter; counter reset after 8 MiB of progress; 120 s stall watchdog. Waiting for a connection consumes no attempts.
+5. `insufficientSpace` and `quotaExceeded` pause the job instead of failing every remaining item.
+6. Where rename is not atomic, an existing destination is replaced through a `.cfmold` name and not by delete-then-rename.
+7. Direct mode (writing to the final name) is a per-connection option the user must accept; the engine never falls back to it silently.
+8. Resume always continues at the exact size of the partial data; local partial files are discarded only when the Mac restarted after an unclean engine shutdown.
+9. Time comparison: tolerance of at least 2 s; an unknown zone makes differences up to 14 hours undetermined; undetermined counts as "not newer".
+10. Keep-both names are `name 2.ext`, `name 3.ext`, with the listed double extensions kept together.
+11. "Apply to all" is remembered per job and per conflict kind. Type mismatches and case collisions are never resolved by an overwrite policy.
+12. Symbolic links are copied as links where the destination supports them and skipped with a warning where it does not; they are never followed.
+13. Verification mismatch: one automatic retry from zero, then failure; the mismatching data is deleted.
+14. Permissions are preserved by default only between local volumes.
+15. Speed is a 5 s window, time left a 20 s window.
+16. Journal retention: at most 1,000 terminal jobs; item rows reduced to failures after 7 days.
+17. Cache cap 2 GiB, least-recently-used eviction, 7-day cleanup at engine start.
+18. Three engine crashes within 60 s stop automatic relaunch.
+19. The undo stack is in `AppCore`, 20 levels, not persisted. Local new folder, new file and new symbolic link are undone by moving the created entry to the Trash; a local attribute change is undone from the old values the engine recorded.
+20. Sync: names are matched by raw bytes, then case-folded, then NFC-normalised; the `sizeOnly` comparison from the design spec is included; plans are revalidated item by item at execution; the fixed exclusion list of section 18.4.
+21. Edit sessions end when the editor application quits, since closing a single document cannot be observed; sessions are mirrored to `edit-sessions.json` for crash recovery.
+22. Batch rename has no pattern language; patterns are composed from the rule list of the design spec. Cycles use one temporary name each.
+23. New empty files, new symbolic links and attribute changes are `JobSpec` variants (`createFile`, `createSymlink`, `setAttributes`) run on the browse session; a drop that makes several links is one `createSymlink` job.
+24. A job is refused in a pre-flight check, before any bytes move, when the destination's capabilities or the backend rule out the operation.
+25. `removeMany` is called with at most 1,000 paths; `jobItems` pages hold 200 items and `syncPlanPage` pages 500 entries.
+26. Quit When Transfers Finish keeps the app running without windows until every job is terminal or needs the user, then shuts the engine down with `prepareShutdown`.

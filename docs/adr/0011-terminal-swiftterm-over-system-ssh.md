@@ -1,0 +1,76 @@
+# 0011: SwiftTerm terminal over the shared ControlMaster
+
+## Status
+
+Accepted, 2026-12-28, pending spike S1 (the terminal relies on the same ControlMaster and askpass mechanism as the SSH transport).
+
+## Context
+
+The product includes a built-in SSH terminal ([architecture.md](../architecture.md) section 1).
+A local shell is out of scope for v1.
+
+A terminal needs two parts.
+The first is a terminal emulator: a view that interprets the escape sequences programs send and draws the screen.
+The second is a remote shell attached to a pseudo-terminal (pty), the kernel device that makes a program believe it is talking to a real terminal.
+
+The SSH transport already keeps one authenticated ControlMaster process per connection ([ADR 0005](0005-ssh-system-openssh-own-sftp-codec.md)).
+Any further `ssh` process that is given the ControlPath socket opens a channel on that link without authenticating again.
+
+The UI is AppKit panes in a SwiftUI shell, and only the app process draws UI ([architecture.md](../architecture.md) section 2).
+XPC carries control messages and small payloads only, so terminal bytes should not cross it.
+
+## Decision
+
+1. The terminal emulator is SwiftTerm (MIT), added through SwiftPM and wrapped by the `TerminalUI` module.
+2. It runs in the app process, on a pty whose child process is `/usr/bin/ssh -tt -o ControlPath=<path> <host>`.
+3. The engine supplies the argument list through the `openTerminalInfo(ConnectionID)` request. The list repeats the options the ControlMaster was started with that matter to a mux client (`-F none` when the connection ignores `~/.ssh/config`, the port and the user), so the terminal reaches the same master. It also carries `BatchMode=yes`, `StrictHostKeyChecking=yes` and `ForwardAgent=no`, as [security.md](../security.md) section 8 requires, so that the terminal fails instead of authenticating by itself when the ControlMaster has gone.
+4. Because the session rides on the engine's ControlMaster, opening a terminal needs no second authentication and no host-key prompt.
+5. The terminal is available only for SSH connections (SFTP and legacy SCP). For other protocols the command is disabled.
+6. The engine cannot see the app's terminal processes. The app therefore sends `terminalOpened(ConnectionID)` and `terminalClosed(ConnectionID)`, and a connection is exempt from idle disconnect between the two, so the ControlMaster is not closed under a terminal ([protocols.md](../protocols.md) section 2.3).
+7. libghostty is rejected for now and will be reconsidered when the full library has versioned releases.
+
+## Alternatives rejected
+
+- **libghostty (full embeddable terminal)**: Ghostty is MIT-licensed and fast, but only its parser and state core (`libghostty-vt`) has versioned releases. A versioned, stable API for the full terminal with renderer is **unverified**, and the project's wording suggests it does not exist yet. The available SwiftPM package is a third-party prebuilt binary that tracks unversioned builds; we would have to trust it or rebuild it with a Zig toolchain.
+- **`libghostty-vt` plus our own renderer**: writing and maintaining a terminal renderer, selection, scrollback and accessibility is far outside the product's focus.
+- **A terminal session opened by a library SSH implementation in the engine, with bytes sent over XPC**: this needs an SSH library (rejected in ADR 0005) and puts interactive keystrokes and screen output on the XPC channel, against the rule that XPC carries control messages only.
+- **Running the pty in the engine**: the same XPC cost, with no benefit, because the app can reach the ControlPath socket directly.
+- **A separate `ssh` connection for the terminal**: a second authentication, a second host-key check and a second set of prompts for something the ControlMaster gives for free.
+- **Opening Terminal.app or another external terminal**: not a built-in terminal, and it cannot follow the active pane.
+
+## Consequences
+
+Good:
+
+- No second authentication. The terminal opens at once on an established connection.
+- The remote side is real OpenSSH on a real pty, so window resizing, signals, colours and full-screen programs behave as in the user's own terminal.
+- SwiftTerm is pure Swift, an AppKit view, in Swift 6 language mode, with no binary blob. It is used in shipping SSH clients.
+- Terminal bytes never cross XPC.
+- A crash of the terminal view cannot affect transfers, which live in the engine.
+
+Bad:
+
+- The terminal lives and dies with the ControlMaster. When the connection drops or the engine restarts, every terminal session ends and its remote programs receive a hang-up. Reconnection does not restore them.
+- Each terminal uses one of the server's sessions per connection (OpenSSH default `MaxSessions` 10), in competition with transfer sessions.
+- The app process starts `/usr/bin/ssh` itself, so the app, and not only the engine, must be able to reach the ControlPath socket. Both run as the same user without sandbox, so this holds for v1; it would not hold in a sandboxed build.
+- No terminal for FTP, S3 or WebDAV connections, and no local shell in v1.
+- SwiftTerm becomes a dependency to track: it had 111 open issues and pull requests when checked. Its performance comparison with Ghostty is self-reported.
+- The design requires the emulator to implement the accessibility text protocols ([design/design-spec.md](../design/design-spec.md)); SwiftTerm's coverage of them is **unverified** and must be checked when `TerminalUI` is built.
+
+## Spikes
+
+- **S1**: as part of the SSH transport spike, start `/usr/bin/ssh -tt` from the app on a pty through the engine's ControlPath and confirm that it opens without a prompt, resizes correctly and ends cleanly when the ControlMaster exits. If S1 forces the libssh fallback of ADR 0005, there is no ControlPath to share: the terminal would then need its own `ssh` process with its own authentication through `cfm-askpass`, and this ADR would be revised.
+
+Details: [protocols.md](../protocols.md) section 13.
+
+## Sources
+
+All checked 2026-12-27 in [research/ssh.md](../research/ssh.md) (section 11).
+
+- SwiftTerm 1.99.6 (2026-12-08), MIT: https://github.com/migueldeicaza/SwiftTerm
+- SwiftTerm package manifest (tools 6.2, Swift 6 language mode, macOS 11+): https://raw.githubusercontent.com/migueldeicaza/SwiftTerm/main/Package.swift
+- Ghostty 1.4.0 release notes (2026-10-27): https://ghostty.org/docs/install/release-notes
+- Ghostty repository and libghostty packaging notes: https://github.com/ghostty-org/ghostty , https://github.com/ghostty-org/ghostty/blob/main/PACKAGING-LIBGHOSTTY.md
+- `libghostty-vt` (latest tag vt-1.1.0): https://lib.ghostty.org/vt/
+- Third-party libghostty SwiftPM package: https://github.com/Lakr233/libghostty-spm
+- **Unverified**: a versioned, stable API for the full libghostty; SwiftTerm's benchmark figures (self-reported); SwiftTerm's accessibility coverage.

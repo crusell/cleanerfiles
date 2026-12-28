@@ -1,0 +1,366 @@
+# CleanerFiles: Local Files
+
+Status: approved design, 2026-12-28; parts depend on spike S5. No production code exists yet.
+Audience: an engineer or agent implementing the `LocalFS` module and the parts of `AppCore` and `PaneUI` that show local folders.
+
+This document specifies everything about files on volumes mounted on the Mac. It builds on [architecture.md](architecture.md), which is the contract for module names, the `FileSystem` protocol, `Capabilities`, `VFSError` and the process model; those are referenced here and not redefined. The queue that runs local operations (jobs, conflicts, retries, the journal) is specified in [transfers.md](transfers.md). The decision record is [ADR 0018](adr/0018-local-file-operations.md).
+
+Platform facts come from [research/platform.md](research/platform.md), checked on macOS 27.2.1 on 2026-12-27. Anything marked unverified there is marked **[unverified]** here.
+
+Spike referenced (defined in [roadmap.md](roadmap.md) milestone 0):
+
+| Spike | Questions | Sections that depend on it |
+|---|---|---|
+| S5 | (a) Does the engine process inherit the app's Full Disk Access and other privacy grants? (b) Which probe detects Full Disk Access on macOS 27? (c) Does Finder's "Put Back" work for items the engine moves to the Trash? (d) To which process are privacy prompts attributed when the engine touches a protected folder? | 5.6, 11 |
+
+## 1. Who does what
+
+**Local file system** means every volume mounted on the Mac, including external drives and network shares mounted by Finder. All of them are the one file system with id `FileSystemID.local`.
+
+Two processes use `LocalFS` (architecture section 2):
+
+- **The app** uses it read-only: listing, `stat`, file system events, search, Quick Look, bookmarks, the volume list. This keeps browsing fast. The app never changes a file.
+- **The engine** (`CleanerFilesEngine.xpc`) uses it for every change: copy, move, rename, make directory, trash, delete, and changes to permissions, flags and tags. The app submits a job or a request; the engine executes it.
+
+A consequence is that privacy permissions matter for two processes. Section 11 covers that.
+
+## 2. Listing
+
+### 2.1 Enumeration and attributes
+
+A listing has two tiers, so that a large folder appears at once and expensive attributes are read only for rows the user can see.
+
+**Tier 1, bulk attributes**, read for every entry while the directory is enumerated with `getattrlistbulk(2)`, which returns many entries per system call without opening them. The equivalent `URLResourceKey` is given for each, and is what a fallback through `FileManager` requests where `getattrlistbulk` is not supported by a volume:
+
+| Attribute | `URLResourceKey` equivalent | Fills |
+|---|---|---|
+| Name | `nameKey` | `Entry.name` |
+| Object type | `isDirectoryKey`, `isRegularFileKey`, `isSymbolicLinkKey` | `Entry.kind` |
+| Logical size | `fileSizeKey` | `Entry.size` (nil for directories) |
+| Modification time | `contentModificationDateKey` | `Entry.modified`, precision `nanosecond` (or `second` on volumes that store no finer time, such as FAT), zone known |
+| Creation time | `creationDateKey` | `Entry.created` |
+| Mode, owner id, group id | `fileSecurityKey` | `Entry.permissions` |
+| BSD flags (hidden, user-immutable, dataless) | `isHiddenKey`, `isUserImmutableKey` | `Entry.isHidden`; the well-known keys `backendSpecific["isLocked"]` and `backendSpecific["isDataless"]`, value `"1"` (architecture section 4.3) |
+| File id and link count | `fileResourceIdentifierKey`, `linkCountKey` | Change detection when a folder is listed again |
+
+Entries are delivered through `list` in batches: the first batch after at most 200 entries so the first rows appear at once, then batches of 1,000.
+
+**Tier 2, lazy attributes**, read with `URL.resourceValues(forKeys:)` off the main actor, only for rows that are visible or about to be, and cached per entry until the entry changes:
+
+| `URLResourceKey` | Used for |
+|---|---|
+| `isPackageKey` | Showing bundles as files (section 2.3) |
+| `isAliasFileKey` | Finder aliases (section 2.4) |
+| `localizedTypeDescriptionKey`, `contentTypeKey` | Kind column, sorting by kind |
+| `tagNamesKey` | Tags column, tag dots (section 7) |
+| `isUbiquitousItemKey`, `ubiquitousItemDownloadingStatusKey` | iCloud status badge (section 5.8) |
+| `totalFileAllocatedSizeKey` | "Size on disk" in the inspector |
+| `effectiveIconKey` | Row icon; thumbnails in icon view come from `QLThumbnailGenerator` |
+
+For a symbolic link, `Entry.symlinkTarget` is read with `readlink` during tier 1, and one extra `stat` that follows the link decides whether it is shown as a folder, a file or a broken link.
+
+Names are shown as they are stored. The app does not hide extensions by itself and does not use localised folder names; "Show extensions" in Settings is a display option in `PaneUI`.
+
+### 2.2 Hidden files
+
+An entry is hidden when its name begins with a dot or it has the BSD hidden flag (this is what `isHiddenKey` reports). Hidden entries are always listed by `LocalFS` and filtered in `AppCore` according to View › Show Hidden Files (⇧⌘.), so switching the option needs no new listing. Temporary files of running transfers (`.<name>.cfmpart`, [transfers.md](transfers.md) section 6.3) begin with a dot and are hidden by the same rule.
+
+### 2.3 Packages
+
+A **package** is a directory that Finder presents as a single file, such as an application or a `.photoslibrary`. When `isPackageKey` is true the pane shows the entry as a file: it sorts with files, Return opens it with its default application, and it has no disclosure triangle. "Show Package Contents" in the context menu enters it as a folder. `Entry.kind` stays `directory`, and the well-known key `backendSpecific["isPackage"]` is set to `"1"` (architecture section 4.3; `AppCore` and `PaneUI` may read it, the engines never depend on it), because the engine copies, moves and deletes a package as the directory tree it is. In the transfer queue a package is one group row.
+
+### 2.4 Symbolic links and aliases
+
+- A **symbolic link** is listed as kind `symlink` with its target text. The row has the link badge. Return on a link to a folder navigates into it and the path bar keeps the link's path, not the resolved one. A link whose target is missing is shown dimmed with the kind "broken link". Copying, moving and deleting act on the link itself ([transfers.md](transfers.md) section 9.6).
+- A **Finder alias** is a regular file that stores a bookmark to another item (`isAliasFileKey` is true and the entry is not a symbolic link). The row has the alias badge. Return resolves it with `URL(resolvingAliasFileAt:)` and navigates to or opens the target; if the target is on an unmounted volume, resolution may mount it. File operations act on the alias file itself.
+- Hard links need no special treatment; the link count is available to the inspector.
+
+## 3. Sorting
+
+Sorting is done in `AppCore`, off the main actor, and is the same for local and remote panes.
+
+| Sort key | Order |
+|---|---|
+| Name (default) | Natural order, below |
+| Date modified, date created | By time; entries without one sort last |
+| Size | By logical size; directories have no size and sort by name after the files |
+| Kind | By the localised kind text, then by name |
+| Tags | By the first tag's name in natural order; untagged entries last |
+| Permissions, owner | Text order of the displayed value, then by name |
+
+- **Natural order** is what Finder uses: numbers inside names compare by value (`file 9` before `file 10`), and case and diacritics are ignored at first. It is `String.localizedStandardCompare` applied to `FileName.display`. Entries that compare equal are ordered by `FileName.raw` bytes, so the order is total and stable.
+- **Folders first** is a setting, on by default. Packages count as files.
+- Every key can be ascending or descending; the tie-break by name is always ascending.
+- When a listing is refreshed, the selection and scroll position are kept by entry identity (file id on local volumes), not by row number.
+
+## 4. File system events
+
+The app keeps one FSEvents stream for each distinct local directory that is visible in a pane. Background tabs have no stream; they refresh when they become visible.
+
+- The stream is created for the directory's path with `FSEventStreamSetDispatchQueue` (the run-loop variant is deprecated), with the flags for watching the root and for no deferral, and **without** per-file events: the app needs to know only that the watched directory changed. Events for deeper directories are ignored by comparing the event path with the watched path.
+- **Coalescing**: the stream's latency is 0.25 s. On an event the app schedules one refresh. A refresh is an incremental new listing compared with the current one by file id and name, so rows are inserted, removed and updated in place. At most one refresh runs at a time; the next starts no sooner than 0.25 s, or twice the duration of the previous refresh, whichever is longer, after the previous one finished. A folder that changes constantly therefore costs at most half of one core's listing time.
+- Events flagged "must scan subdirectories", "user dropped" or "kernel dropped" cause a full new listing.
+- A "root changed" event means the directory was moved, renamed or deleted. The pane follows a rename when the tab's bookmark still resolves (section 10); otherwise it goes to the nearest existing parent and says so in the status bar.
+
+**Fallback refresh.** FSEvents does not report changes made by other computers on network volumes, and may be absent on some volume formats. The following always apply as well:
+
+1. A pane refreshes after every job that touched its directory (the engine's `jobStateChanged` events carry the changed directories, [transfers.md](transfers.md) section 12).
+2. A pane refreshes when its window becomes key if the last listing is older than 5 s.
+3. For directories on volumes that are not local (`volumeIsLocalKey` is false), a visible pane refreshes every 10 s while the app is active.
+4. View › Reload (⌘R) always performs a full listing.
+
+## 5. Copy, move, trash and delete
+
+All of this runs in the engine. The job model, conflict policies, retry and journal are in [transfers.md](transfers.md); this section specifies what `LocalFS` does for one item.
+
+### 5.1 Common rules
+
+- Paths are handled as file-system representation bytes; nothing assumes names are valid UTF-8.
+- Items in iCloud Drive or another File Provider location (`isUbiquitousItemKey` is true or the path is inside a File Provider domain) are read, written, moved and deleted inside an `NSFileCoordinator` block. Plain local paths are not coordinated, because coordination only adds cost there ([research/platform.md](research/platform.md) section 3.3).
+- POSIX errors map to `VFSError`: `ENOENT` to `notFound`, `EEXIST` to `alreadyExists`, `EACCES` and `EPERM` to `permissionDenied`, `ENOSPC` to `insufficientSpace`, `EDQUOT` to `quotaExceeded`, `EROFS` to `readOnly`, `ENAMETOOLONG` and `EILSEQ` to `nameInvalid`, `ENOTEMPTY` to `directoryNotEmpty`, anything else to `other(domain: "POSIX", …)`.
+- `LocalFS` implements `checksum` for every `ChecksumAlgorithm` (SHA-256, SHA-1, MD5, CRC-32C and CRC-32) by reading the file, so the local side can match whatever algorithm a server offers ([transfers.md](transfers.md) section 10).
+- Privileged operations are out of scope: the engine runs as the user and never asks for an administrator password. What the user may not do fails with `permissionDenied`.
+
+### 5.2 Copy
+
+A local-to-local file copy is one call of `copyfile(3)` from the source to the temporary name `.<name>.cfmpart` in the destination directory, followed by a rename to the final name. It is what `LocalFS.copyWithinFileSystem(_:to:progress:)` does (architecture section 4.3); the engine calls it with the temporary name as the target and performs the rename itself ([transfers.md](transfers.md) sections 6.2 and 6.3). `Capabilities.copyWithinFileSystem` is true for every local path, across volumes too.
+
+1. A leftover temporary file from an earlier attempt of the same journalled item is removed first. This is required because cloning needs the destination not to exist.
+2. `copyfile` is called with the flags for data, extended attributes, ACLs and `stat` information, plus `COPYFILE_CLONE`, `COPYFILE_NOFOLLOW` and `COPYFILE_DATA_SPARSE`. `COPYFILE_CLONE` is best effort and falls back to a normal copy; it implies `COPYFILE_EXCL` and does not follow a source symbolic link ([research/platform.md](research/platform.md) section 3.1). `COPYFILE_RECURSIVE` is not used: the engine walks trees itself so every file gets its own conflict check and progress.
+3. A status callback is installed with `COPYFILE_STATE_STATUS_CB`. During a normal copy it is called with progress; `LocalFS` reads `COPYFILE_STATE_COPIED` and reports the bytes through the `progress` closure of `copyWithinFileSystem`. On task cancellation the callback returns `COPYFILE_QUIT`. On pause the callback blocks until the job is resumed or cancelled, so a paused local copy continues from the same byte.
+4. **A successful clone calls no progress callback** and leaves `COPYFILE_STATE_COPIED` at 0. After `copyfile` returns, `LocalFS` reads `COPYFILE_STATE_WAS_CLONED`; if it is set, `progress` is never called, and the engine reports the item as complete at once and marks it as copied without moving bytes.
+5. The following are applied **after** the rename to the final name, because a file with the user-immutable flag cannot be renamed: BSD flags (including "locked"), and the creation date, which `LocalFS` sets explicitly with `setattrlist` when it differs from the source. Whether `copyfile` already carries the creation date is **[unverified]**; setting it explicitly makes the result independent of that.
+6. Set-user-ID and set-group-ID bits are cleared on every copy. A clone drops them anyway; clearing them always makes cloned and normal copies behave the same.
+7. A local-to-local copy is not resumable across an engine restart; it starts again from zero. Copies between a local volume and a remote server do not use `copyfile`; they stream and resume ([transfers.md](transfers.md) sections 6.1 and 7).
+
+What a local copy preserves: content, modification date, creation date, permissions, owner and group where the user may set them, BSD flags, extended attributes (which include Finder tags, the quarantine attribute and resource forks) and ACLs.
+
+Directories are created by the engine item by item; a directory's own attributes, extended attributes and ACL are copied with a metadata-only `copyfile` call after its children are written.
+
+Duplicate (in the same folder) is a copy whose new name is `name copy.ext`, then `name copy 2.ext`.
+
+### 5.3 Clone usage
+
+A **clone** is an APFS copy that shares the data blocks with the original until one of them is modified. It takes constant time and no extra space.
+
+- A clone is possible only when source and destination are on the same APFS volume. `LocalFS` does not test this up front; it always passes `COPYFILE_CLONE` and lets `copyfile` fall back.
+- Cloning is used for every local copy where it works, including Duplicate. There is no setting to turn it off.
+- Because a clone shares blocks, the free-space check before a copy ([transfers.md](transfers.md) section 6.1) is skipped when the volume supports cloning (`volumeSupportsFileCloningKey`) and both paths are on that volume.
+- The engine reports cloned bytes as done at once and leaves them out of the speed figure.
+
+### 5.4 Move
+
+- **Within one volume**: `renamex_np` with `RENAME_EXCL` when the destination must not be overwritten, and plain `rename(2)` when the conflict decision was Replace. A directory moves as a whole, in constant time. All attributes are kept, since the file is not copied.
+- **Across volumes**: the rename fails with `EXDEV`. `LocalFS` reports this as `VFSError.unsupported(operation: "rename across volumes")`, and the engine then does copy, verify, delete ([transfers.md](transfers.md) section 6.5): each file is copied as in 5.2, verified (size by default), and only then removed from the source. Source directories are removed after their contents, and only if every child was moved.
+- A move of a directory into a place where a directory of that name exists is a merge and is expanded item by item, on one volume too.
+
+### 5.5 Rename
+
+A rename is a move within one directory and follows 5.4. A rename that changes only the case of a name on a case-insensitive volume (`readme.md` to `README.md`) is a plain `rename(2)`, which the file system performs in place. Before reporting `alreadyExists` for a rename, `LocalFS` compares the device and file id of source and target; if they are the same file the rename proceeds.
+
+### 5.6 Move to Trash
+
+- Delete in the UI means Move to Trash for local items, without confirmation (as in Finder). It is a `trash` job.
+- `LocalFS.trash` calls `FileManager.trashItem(at:resultingItemURL:)` once per selected item, in the engine. `trash` returns the resulting URL as a `VFSPath` (architecture section 4.3), or nil when the system gives none; the engine keeps it as the item's `resultPath`, because the system may rename the item in the Trash and undo needs its location.
+- **Put Back**: whether Finder offers "Put Back" for items trashed this way is **[unverified]** ([research/platform.md](research/platform.md) section 3.2) and is question (c) of spike S5. If it does not work, the alternatives are evaluated in the spike. The app's own undo (⌘Z, [transfers.md](transfers.md) section 17) does not depend on Put Back.
+- Volumes without a Trash (some network shares, read-only volumes): `trashItem` fails, the item fails with `unsupported(operation: "trash")`, and when the job ends the app offers "N items can't be moved to the Trash. Delete them immediately?", which submits a permanent delete.
+- A locked item is not trashed: the item fails with `permissionDenied` and the reason "the item is locked". The user unlocks it in the inspector first.
+
+### 5.7 Permanent delete
+
+Delete Immediately (⌥⌘⌫) is a separate command and always asks for confirmation, naming the count. The engine walks the tree and removes files and symbolic links with `unlink` and directories with `rmdir` after their contents. A symbolic link is removed; its target is not. Locked items fail as in 5.6. Nothing is overwritten before deletion; there is no secure erase.
+
+### 5.8 Edge cases
+
+| Case | Behaviour |
+|---|---|
+| Locked file (user-immutable flag) as copy source | Copied; the copy is locked too. The flag is applied after the rename (5.2 step 5). |
+| Locked file as move, rename, trash or delete target | Fails with `permissionDenied`, reason "locked". No automatic unlocking. |
+| System-immutable flag, files protected by System Integrity Protection | Fail with `permissionDenied`. Shown with a lock badge; no action offered. |
+| ACL or mode denies the operation | `permissionDenied`. The message names the item; the inspector shows the permissions. |
+| Denied by privacy protection (TCC) | Also arrives as `EPERM`. Told apart from a permissions problem by the rule in section 11.3. |
+| Resource forks and other extended attributes | Preserved local to local. On volumes without native extended attributes the system stores them in `._name` files, which stay hidden. Dropped when copying to a remote server ([transfers.md](transfers.md) section 11). |
+| Sparse files | Kept sparse on local copies (`COPYFILE_DATA_SPARSE`). Size columns show the logical size; the inspector also shows the size on disk. To a server, holes are sent as zeros. |
+| Bundles and packages | Copied, moved and deleted as directory trees (section 2.3). A failed child leaves an incomplete bundle at the destination; the job reports it as "completed with errors". |
+| iCloud Drive placeholders (dataless files) | Listing never downloads content. A copy, a move to another volume or an upload needs the content: the engine calls `FileManager.startDownloadingUbiquitousItem(at:)`, polls `ubiquitousItemDownloadingStatusKey` once per second, and shows the item as "Downloading from iCloud…". Cancelling stops waiting. A move within iCloud Drive and a trash do not download. The app does not evict downloaded files. |
+| Network volumes mounted by Finder (SMB, NFS, WebDAV mounts) | Treated as local volumes: no clone, no reliable change events (section 4), possibly no Trash (5.6). A server that stops answering can block a system call; the engine's 120 s stall watchdog fails the item, and listings in the app show "Still loading…" after 15 s with a Stop button. |
+| FAT and exFAT volumes | No owners, groups or modes: errors from setting them are ignored and the inspector shows permissions as not applicable. Names are case-insensitive; the characters `\ / : * ? " < > \|` are rejected by the volume and surface as `nameInvalid`. FAT stores times in 2 s steps and in local time, which the comparison rules allow for ([transfers.md](transfers.md) sections 9.7 and 18.5). A file of 4 GiB or more cannot be written to FAT32: the engine checks the size before starting and fails the item with the reason "too large for this volume's format". |
+| Case-insensitive volume, names differing only by case | The second name is a conflict, never a silent overwrite ([transfers.md](transfers.md) section 9.5). |
+| Read-only volumes, disk images | `readOnly`. Commands that write are disabled when the volume reports itself read-only. |
+| Source and destination are the same file (a move onto itself through a link, for example) | Detected by device and file id before starting; the item is `skipped`. |
+| Copying a directory into itself or a descendant | Detected before expansion by comparing resolved paths; the job is refused with `nameInvalid`. |
+| Destination volume disappears during a job | Items fail with `notFound` or `other`; the job ends "completed with errors". Temporary files stay on the volume and are found again by the resume rules if the volume returns. |
+
+## 6. Permissions and ownership
+
+**Display.** The inspector's Permissions section shows owner, group and everyone as pop-ups (Read & Write, Read only, Write only, No access) with the octal mode beside them, the owner and group names (numeric ids when a name cannot be resolved), a Locked checkbox (the user-immutable flag), and, if the item has an ACL, a read-only list of its entries. The optional Permissions column shows the mode as `rwxr-xr-x`.
+
+**Editing in v1.**
+
+| Change | Allowed | How |
+|---|---|---|
+| Mode bits | When the user owns the item | `chmod`, in the engine, through `setAttributes` with `AttributeChanges.permissions` |
+| Locked flag | When the user owns the item | `chflags`, in the engine, through `AttributeChanges.locked` |
+| Modification date | When the user owns the item or may write to it | `utimensat`, in the engine, through `AttributeChanges.modified` |
+| Finder tags | When the user may write the item's extended attributes | Section 7, through `AttributeChanges.tags` |
+| Owner, group | No; shown read-only | Would need privileges in most cases |
+| ACL entries | No; shown read-only | |
+| Apply to enclosed items | No | Deferred |
+
+Changes apply to the selected items only and are submitted to the engine as one `setAttributes` job with the selected items as targets (architecture sections 4.4 and 7.2; [transfers.md](transfers.md) sections 2.1 and 6.7), so they are journalled, reported like every other job and undoable. `AttributeChanges.created`, `owner` and `group` exist in the contract but no v1 UI sets them. On volumes without permissions (`Capabilities.posixPermissions` is false for the path) the section is read-only.
+
+## 7. Finder tags
+
+- Tags are read lazily with `tagNamesKey` (section 2.1) and shown as coloured dots and in the optional Tags column. Tag colours come from the system's label list.
+- Tags are changed with Tags… in the context menu and in the inspector. The change is a `setAttributes` job with `AttributeChanges.tags` holding the complete new tag list; the engine executes it by setting `URLResourceValues.tagNames` and calling `URL.setResourceValues`. The Swift setter for `tagNames` exists from macOS 26.0 ([research/platform.md](research/platform.md) section 3.5), so no `NSURL` bridging is needed on macOS 27.
+- Tags are stored in an extended attribute, so local copies keep them (section 5.2) and copies to servers lose them.
+- The sidebar's Tags section (design-spec section 2) lists the system's tags. Choosing one shows the items with that tag, found by one fixed Spotlight query for that tag over the indexed local volumes. This is the only search outside the scope described in section 8.
+
+## 8. Search
+
+Scope for v1: **search by name in the current folder and everything below it.**
+
+- ⌘F in a local pane starts an `NSMetadataQuery` in the app with the predicate "file-system name contains the text", ignoring case and diacritics, and the search scope set to the pane's current directory.
+- Results replace the listing as a flat list with an extra Path column; they update live while the query gathers. At most 10,000 results are shown, with a note when there are more.
+- **Fallback for folders Spotlight does not index** (external volumes with indexing off, network volumes, folders excluded in System Settings): if the query finishes gathering with no results, the app enumerates the subtree itself and matches names the same way. The enumeration skips package contents, skips hidden entries unless hidden files are shown, and stops after 200,000 entries or 10 s with the note "Search incomplete".
+- The scope switch "This Folder" filters the current listing only and uses neither Spotlight nor enumeration.
+- Folders the app may not read are skipped silently by both methods.
+
+Deferred: search of file contents; the "This Mac" scope; searching by kind, date, size or other attributes; saved searches; search on remote servers (not part of this document). The design spec offers "This Mac" in the scope bar (section 9); that button is not in v1.
+
+## 9. Quick Look for local files
+
+Space or ⌘Y opens the system `QLPreviewPanel`. For local files the preview items carry the files' own URLs; nothing is copied to the cache. The selection of the active pane is the item list, and the panel follows the selection. A placeholder in iCloud Drive is downloaded by Quick Look itself. Packages preview as the system previews them. Items the app cannot read show the panel's standard "no preview" state with the reason.
+
+## 10. Bookmarks
+
+The app is not sandboxed, so security-scoped bookmarks are not needed and bring nothing ([research/platform.md](research/platform.md) section 3.8). Plain bookmarks are still used, because a bookmark keeps pointing at a folder after it is renamed or moved, and can find a volume again after it is mounted at a different path.
+
+- **Favourites** and **restored tabs** store two things: plain bookmark data made with `URL.bookmarkData(options: [])`, and the path as text.
+- Resolving uses `URL(resolvingBookmarkData:options:bookmarkDataIsStale:)`. If the bookmark is stale but resolves, new bookmark data is stored. If it does not resolve, the stored path is tried.
+- Restored tabs resolve at launch with the options that forbid user interface and forbid mounting, so launching the app never mounts a network share or shows a dialog. A tab whose folder cannot be found opens the nearest existing parent, or the home folder.
+- A favourite resolves when it is clicked, with mounting allowed, so a favourite on a network share can mount it. A favourite that cannot be resolved is shown dimmed with "Not found" and an offer to remove it.
+- Bookmark data is specific to one Mac. If favourites are synced between Macs, only the path text may be synced; the bookmark is created again locally.
+
+## 11. Privacy protection
+
+macOS restricts access to some folders even for an app that is not sandboxed. **TCC** (Transparency, Consent and Control) is the system service that keeps these permissions. **Full Disk Access** is the permission in System Settings › Privacy & Security that lifts most of them at once.
+
+### 11.1 Prompts for individual folders
+
+The first time a process reads the Desktop, Documents or Downloads folder, a removable volume or a network volume, the system shows a prompt on its own; an app cannot trigger or repeat it. The app's `Info.plist` therefore contains a usage description for each: `NSDesktopFolderUsageDescription`, `NSDocumentsFolderUsageDescription`, `NSDownloadsFolderUsageDescription`, `NSRemovableVolumesUsageDescription`, `NSNetworkVolumesUsageDescription`. The same strings are put in the engine's `Info.plist`.
+
+**Attribution.** Browsing happens in the app, so the prompt for reading a folder names the app. Changes happen in the engine. The expectation is that the system attributes the engine's access to the app as the responsible process, so the user sees one prompt and one entry in System Settings; this is **[unverified]** and is questions (a) and (d) of spike S5. If the engine turns out to be treated as a separate program, the process model for local changes has to be revisited in the architecture document; this document does not define a workaround.
+
+If the user denies a prompt, the folder returns `EPERM`. The pane shows the "Access needed" state (design-spec section 9.2) with a button that opens Privacy & Security. The app does not ask again by itself.
+
+### 11.2 Full Disk Access: detection and onboarding
+
+Full Disk Access is requested only when it is needed: when the user browses to a location that is denied for a privacy reason (section 11.3), and as an optional step in onboarding (design-spec section 18.2). It is never required.
+
+**Detection.** There is no public API for it. The common probe, reading the TCC database, no longer works on macOS 27: the release notes say apps can no longer access it directly, and access is reported as denied even with Full Disk Access granted ([research/platform.md](research/platform.md) section 3.9). The design is a probe that tries to read a location known to need Full Disk Access:
+
+1. The probe paths, in order: `~/Library/Safari`, `~/Library/Mail`, `~/Library/Messages`, `/Library/Preferences/com.apple.TimeMachine.plist`.
+2. For each path that exists, try to open it and read one directory entry or one byte.
+3. Result: **granted** if any read succeeds; **not granted** if at least one path exists and every attempt fails with `EPERM`; **unknown** if none of the paths exists.
+
+This probe, including the choice of paths, is **[unverified]** on macOS 27 and is question (b) of spike S5; the spike replaces the list if needed. The app runs the probe for itself and asks the engine to run it too with the request `probeFullDiskAccess` (architecture section 5), because the two may differ (question (a)). The probe runs when the guide sheet opens and each time the app becomes active while the sheet or the onboarding step is showing; the result is never cached across launches. When the result is unknown the UI does not claim either state and keeps the guide available.
+
+**Guide sheet.** Shown from the "Access needed" state and from onboarding. It explains in two sentences what Full Disk Access allows, shows the app's icon to look for, and has a button Open System Settings that opens the Full Disk Access pane (through the `x-apple.systempreferences:` URL for that pane; the exact URL on macOS 27 is **[unverified]** and is checked in spike S5; if it fails the sheet opens Privacy & Security and names the row to choose). When the app becomes active again and the probe reports granted, the sheet shows a green check and a Done button. If the app's probe reports granted but the engine's does not, the sheet offers Restart Background Service, which relaunches the engine when no transfer is active. If the probe still reports not granted after the user switched the permission on, the sheet offers Quit and Reopen, since a permission change can require a new process.
+
+### 11.3 Telling privacy denial from ordinary permissions
+
+Both arrive as "permission denied". The app treats a failure as a privacy denial, and shows the Full Disk Access guide instead of a permissions message, when all of these hold: the error is `EPERM`; the item's owner and mode would allow the operation for the current user; and the path is inside a location known to be protected: the folders and volumes of section 11.1, the current user's `~/Library`, or the containers of section 11.4. In every other case, another user's home folder included, it is an ordinary permissions problem.
+
+### 11.4 Other apps' containers
+
+On macOS 27, access to the data containers and group containers of apps from other developers (`~/Library/Containers/*` and `~/Library/Group Containers/*`) is **denied without a prompt**. The user can allow it in Privacy & Security, or by granting Full Disk Access; the system may restrict some commonly targeted app data further ([research/platform.md](research/platform.md) section 1).
+
+- Entering such a folder shows the "Access needed" state with the text that macOS protects other apps' data, and the guide of 11.2. There is no automatic retry.
+- Jobs that touch such folders fail item by item with `permissionDenied`; sync comparison lists them as unreadable; search skips them.
+- The app's own container and group container are not affected.
+
+## 12. Volumes and eject
+
+- The sidebar's Locations section lists mounted volumes from `FileManager.mountedVolumeURLs` with hidden volumes skipped. Per volume the app reads: name, whether it is internal, removable, ejectable, local and read-only, total and available capacity, the format description, the volume UUID, whether it supports cloning and whether names are case-sensitive.
+- The list updates on the workspace notifications for mount, unmount and rename, within 1 s. Capacity is read again when the status bar or inspector shows it, at most every 10 s.
+- `LocalFS` uses the per-volume facts (case sensitivity, cloning, Trash) for its own decisions. `capabilities(at:)` is asked per path (architecture section 4.3), so `LocalFS` answers with the facts of the volume that holds the path: `caseSensitive` from the volume's case-sensitivity flag, `trash` from whether the volume has a Trash, `posixPermissions` and `symlinks` from the volume format (false on FAT and exFAT), `readOnly` from the volume's read-only flag, `freeSpace` true, `copyWithinFileSystem` true (cloning is decided per copy, section 5.3), `atomicRename` true, `sinkPublishesAtomically` false, `bulkRemove` false, `resumeRead` and `resumeWrite` true, `setModifiedOnWrite` and `setModified` true, `checksums` all five algorithms, `limited` false. Callers cache the answer per volume.
+- **Eject** is offered for ejectable and network volumes. Before ejecting, the app (1) checks the queue: if any job that is not finished touches the volume, it asks "Cancel N transfers and eject?"; (2) stops its event streams on the volume and moves panes and tabs that show the volume to the home folder; (3) calls `NSWorkspace.unmountAndEjectDevice(at:)`. If the system reports the volume as in use, an alert says so and offers Try Again. Force eject is not offered.
+- When a volume disappears without an eject, panes on it go to the home folder with a status bar note, and jobs follow section 5.8.
+
+## 13. Performance targets
+
+Measured on a current Apple silicon Mac with an internal SSD unless stated.
+
+| # | Target | How it is measured |
+|---|---|---|
+| L-P1 | A folder of 100,000 entries shows its first rows within 100 ms and is complete within 2 s (architecture section 9). | Benchmark on a generated folder, cold and warm cache |
+| L-P2 | Sorting 100,000 entries by name takes at most 300 ms, off the main actor. | Unit benchmark |
+| L-P3 | A change in a visible folder is on screen within 500 ms. | UI test: create a file from a second process |
+| L-P4 | Cloning one 10 GiB file completes within 100 ms and is reported as a clone. | Benchmark; checks `COPYFILE_STATE_WAS_CLONED` |
+| L-P5 | Cloning 10,000 files of 1 MiB completes within 10 s, journal included. | Same as transfers P5 |
+| L-P6 | A non-clone copy of one 10 GB file to another volume is within 10% of `/bin/cp`. | Same as transfers P4 |
+| L-P7 | Moving a directory of any size within one volume completes within 50 ms. | Benchmark |
+| L-P8 | Moving 1,000 items to the Trash completes within 5 s. | Benchmark |
+| L-P9 | A name search in an indexed folder shows first results within 500 ms. | UI test on a 500,000-file tree |
+| L-P10 | Memory for one listing of 100,000 entries is at most 60 MB, tier-2 attributes of visible rows included. | Memory high-water mark |
+| L-P11 | Lazy attributes for a newly visible screen of rows (60 rows) are loaded within 50 ms. | Benchmark |
+
+## 14. Out of scope for v1
+
+- Operations that need administrator rights (changing owner, writing to system locations, authorisation prompts).
+- Editing ACLs; changing owner or group; applying permissions to enclosed items.
+- Search of file contents, "This Mac" scope, attribute searches, saved searches.
+- Evicting iCloud files; managing File Provider domains.
+- Secure erase; emptying the Trash; browsing the Trash as a special folder.
+- Force eject; mounting disk images or network shares from within the app (Finder aliases and favourites may trigger a system mount).
+- Time Machine and APFS snapshot browsing.
+- Showing localised folder names.
+- Calculating folder sizes automatically in the list. A folder's size is calculated only on request, in the engine, with `measureTree` ([ui.md](ui.md) section 2.4); for local folders it sums logical sizes and counts a hard-linked file once per link.
+- A guarantee that Finder's "Put Back" works (depends on spike S5).
+
+## 15. Needs from the contract
+
+An earlier draft of this document listed six things it needed that [architecture.md](architecture.md) did not define. The contract now provides all of them, and the sections above use it. The related list for transfers is in [transfers.md](transfers.md) section 23.
+
+| # | Need | Status |
+|---|---|---|
+| L1 | An engine request for attribute changes on local items (mode, locked flag, tags). | Resolved: attribute changes are a `JobSpec` variant and `AttributeChanges` is defined, see architecture.md sections 4.3, 4.4 and 7.2. |
+| L2 | Capabilities per volume for the local file system. | Resolved: `capabilities(at:)` is asked per path, see architecture.md section 4.3. |
+| L3 | `trash` returning the resulting location. | Resolved: `trash` returns the Trash path, see architecture.md section 4.3. |
+| L4 | Progress reporting from `copyWithinFileSystem`. | Resolved: the `progress` parameter, see architecture.md section 4.3. |
+| L5 | An engine request "run the Full Disk Access probe". | Resolved: `probeFullDiskAccess`, see architecture.md section 5. |
+| L6 | A place for the "package", "locked" and "dataless" facts. | Resolved: the well-known `backendSpecific` keys `isPackage`, `isLocked` and `isDataless`, see architecture.md section 4.3. |
+
+## 16. Decisions made while writing
+
+Approved by the product owner on 2026-12-28.
+
+1. Listing uses `getattrlistbulk` for the bulk tier and `URLResourceKey` values lazily for visible rows, to meet the 100 ms target.
+2. Names are shown as stored: no localised folder names, no hiding of extensions in `LocalFS`.
+3. FSEvents streams are per directory without per-file events; coalescing at 0.25 s; network volumes are polled every 10 s while the app is active.
+4. Local copies always go through a `.cfmpart` name and a rename, also when cloning, so one rule covers every copy and `COPYFILE_EXCL` is always satisfied.
+5. BSD flags and the creation date are applied after the rename; set-user-ID and set-group-ID bits are always cleared.
+6. Pausing a local copy blocks in the `copyfile` callback; a local copy does not resume after an engine restart.
+7. A cross-volume rename is reported as `VFSError.unsupported`, which the engine takes as the signal for copy, verify, delete.
+8. Locked items are never unlocked automatically; the operation fails with a clear reason.
+9. When the Trash is unavailable the item fails and the app offers a permanent delete afterwards; the engine never deletes permanently in place of a trash.
+10. iCloud placeholders are downloaded with `startDownloadingUbiquitousItem` and polled, so cancelling is possible.
+11. v1 edits mode bits, the locked flag, the modification date and Finder tags, for selected items only, through a `setAttributes` job; owner, group and ACLs are read-only.
+12. Search falls back to enumerating the subtree when Spotlight returns nothing, limited to 200,000 entries or 10 s.
+13. The sidebar Tags section is served by one fixed Spotlight query; it is the single exception to the search scope.
+14. Bookmarks are stored together with the path text; restored tabs never mount volumes at launch.
+15. The Full Disk Access probe has three results (granted, not granted, unknown) and is run in both processes.
+16. Eject is performed by the app after checking the queue; force eject is not offered.
+17. `capabilities(at:)` answers per volume; `LocalFS` has a portable core for Linux tests and Darwin extras; `makeName` does not normalise typed names.
+
+## 17. Portable core, names, new files and new links
+
+This section was added when the contract was revised; it is placed here so that earlier section numbers do not change.
+
+- **Portable core.** `LocalFS` has a portable core and Darwin-only extras (architecture section 3). The core (list, `stat`, read, write, rename, remove, `createDirectory`, `createSymlink`, `makeName`, `setAttributes` for mode bits and modification date) uses POSIX and Foundation calls only, builds on Linux and is what the Linux test jobs use as an on-disk file system ([testing.md](testing.md)). Everything in this document that names `copyfile`, cloning, `getattrlistbulk`, the Trash, tags, extended attributes, ACLs, BSD flags, FSEvents, Spotlight, bookmarks, File Provider coordination or privacy protection is a Darwin extra behind `#if canImport(Darwin)`. On Linux the core lists with `readdir` and `lstat`, `copyWithinFileSystem`, `trash` and `checksum` beyond the portable hashes throw `unsupported`, and `capabilities(at:)` reports `trash` and `copyWithinFileSystem` false.
+- **`makeName`.** A typed name is accepted when it is not empty, is not `.` or `..`, contains no `/` and no NUL, and is at most 255 bytes in UTF-8; otherwise `makeName` throws `nameInvalid`. The bytes are the UTF-8 of the text as typed; `LocalFS` does not normalise them (APFS preserves the form it is given and compares without regard to normalisation). Characters a particular volume format rejects surface as `nameInvalid` from the operation itself (section 5.8, FAT and exFAT).
+- **New folder** is a `makeDirectory` job: `mkdir` with mode 0777 modified by the process umask.
+- **New file** is a `createFile` job: `open` with `O_CREAT | O_EXCL` and mode 0666 modified by the umask, then close. An existing name fails with `alreadyExists`.
+- **New symbolic link** is a `createSymlink` job, executed with `symlink(2)`; `createSymlink` stores the target text unchanged and does not check that the target exists. It is offered where `capabilities(at:)` reports `symlinks` true, which excludes FAT and exFAT volumes. An existing name fails with `alreadyExists`.
+- **Bulk removal.** `LocalFS` reports `bulkRemove` false; `removeMany` and `resumableWriteOffset` throw `unsupported` and the engine does not call them for local paths.

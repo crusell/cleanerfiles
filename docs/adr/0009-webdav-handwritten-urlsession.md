@@ -1,0 +1,87 @@
+# 0009: Hand-written WebDAV client on URLSession
+
+## Status
+
+Accepted, 2026-12-28, pending spike S11 (`PROPFIND` fixtures from six servers and a 5 GB `PUT`).
+
+## Context
+
+The product supports WebDAV, an extension of HTTP (RFC 4918) that adds methods for listing collections (`PROPFIND`), creating them (`MKCOL`), and moving and copying resources (`MOVE`, `COPY`).
+A collection is WebDAV's word for a folder.
+
+The protocol is simple, but servers differ:
+
+- A `PROPFIND` reply is an XML "multistatus" document. Servers differ in namespace prefixes, in whether hrefs are absolute or relative, percent-encoded or not, and with or without a trailing slash.
+- nginx's built-in module has no `PROPFIND` at all without the third-party dav-ext module.
+- Upload resume is not standardised. Nextcloud has its own chunked upload (version 2), SabreDAV has a partial-update `PATCH`, and partial `PUT` is discouraged by RFC 9110.
+- Some servers and proxies reject or buffer request bodies sent with chunked transfer encoding.
+
+Authentication in the field is Basic, Digest and, on Windows servers, NTLM.
+
+The engine already has `HTTPTransport`, a wrapper over `URLSession` ([architecture.md](../architecture.md) section 3).
+`URLSession` accepts custom HTTP methods, streams uploads and downloads, and answers Basic, Digest and NTLM through its authentication-challenge delegate; the list of challenge types comes from Apple's documentation as recalled in the research note, not re-read, and is **unverified**.
+
+No maintained Swift WebDAV library with an acceptable licence was found.
+
+## Decision
+
+1. `WebDAVBackend` is hand-written on `HTTPTransport`.
+2. It uses `PROPFIND` with `Depth: 1` (and `Depth: 0` for a single resource), `MKCOL`, `MOVE`, `COPY`, `PUT`, `DELETE` and `GET` with `Range`.
+3. Basic, Digest and NTLM authentication go through `URLSession` authentication challenges; the secret comes from the app through the engine's credential request.
+4. Server differences are handled by quirk profiles: Apache mod_dav, nginx, Nextcloud and ownCloud (with Nextcloud chunked upload version 2), and SabreDAV, plus a generic profile. The profile is detected automatically and can be set per connection.
+5. `LOCK` is not used in v1.
+
+The request-level detail is in [protocols.md](../protocols.md) section 8.
+
+## Alternatives rejected
+
+- **NextcloudKit (7.8.3)**: active, but licensed GPL-3.0, which the licence policy excludes.
+- **WebDAV-Swift and FileProvider**: unmaintained. WebDAV-Swift's last release was in 2021; FileProvider's was in 2019.
+- **neon (0.37.1)**: a C library believed to be LGPL (licence text **unverified**), which would have to be dynamically linked, and which needs OpenSSL or GnuTLS and an XML library. That is a C build pipeline for something `URLSession` already does.
+- **libcurl**: it can send the methods but offers no help with XML or WebDAV semantics. It would lose the system proxy, Keychain and NTLM integration; NTLM became opt-in in curl 8.20.0.
+- **Using `LOCK` for safe remote editing**: only class 2 servers support it, many clients skip it, and stale locks left by a crash block other users. Lost-update protection, where needed, can use the entity tag (`If-Match`) later.
+
+## Consequences
+
+Good:
+
+- No new dependency and no binary cost.
+- The system proxy, VPN, certificate trust and NTLM come with `URLSession`.
+- Quirk profiles are data plus a few branches, and each is pinned by fixtures captured from the real server.
+- The module is portable; the parser is tested on Linux against the fixtures.
+- Server-side `MOVE` and `COPY` make rename and duplicate cheap.
+
+Bad:
+
+- We own the multistatus parser and every difference in href form and property set.
+- There is no upload resume in v1 on any server. A failed upload restarts from the beginning. Nextcloud chunking is used to get large files through, not to resume them.
+- Modification times cannot be set on most servers, so sync must compare by size or content there.
+- `DELETE` on a collection is recursive by definition. To honour the `FileSystem` contract ("file or empty directory") the backend checks emptiness first, which costs a request per delete.
+- Without `LOCK`, two clients editing the same file can overwrite each other.
+- `URLSession` gives little control over the upload wire form. Whether a streamed body can carry `Content-Length` is **unverified**; if not, uploads must be spooled to a temporary file first.
+- NTLM through FoundationNetworking on Linux is **unverified**, so that path is tested on macOS only.
+- Profile detection relies on headers and URL shapes that servers may change.
+
+## Spikes
+
+- **S11**: capture `PROPFIND` fixtures (depth 0 and 1) from Nextcloud, ownCloud, Apache mod_dav, nginx with dav-ext, SabreDAV and `rclone serve webdav`; upload 5 GB to each with a streamed body; test Nextcloud chunked upload version 2, profile detection, and Digest and NTLM challenges from inside the engine. Pass is one parser producing the same entries from all six and flat memory during uploads. If streamed uploads cannot declare their length, uploads are spooled to a temporary file and sent with a file upload task.
+
+Details: [protocols.md](../protocols.md) section 13.
+
+## Sources
+
+All checked 2026-12-27 in [research/ftp-s3-webdav-archives.md](../research/ftp-s3-webdav-archives.md) (section C).
+
+- WebDAV: https://www.rfc-editor.org/rfc/rfc4918
+- Partial `PUT` discouraged, RFC 9110 section 14.5: https://www.rfc-editor.org/rfc/rfc9110.html#name-partial-put
+- nginx `ngx_http_dav_module` method list: https://nginx.org/en/docs/http/ngx_http_dav_module.html
+- Apache mod_dav: https://httpd.apache.org/docs/2.4/mod/mod_dav.html
+- Nextcloud chunked upload version 2: https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/chunking.html
+- SabreDAV partial update: https://sabre.io/dav/http-patch/
+- `URLProtectionSpace` authentication methods: https://developer.apple.com/documentation/foundation/urlprotectionspace (**unverified**, from prior knowledge)
+- NextcloudKit 7.8.3, GPL-3.0: https://github.com/nextcloud/NextcloudKit
+- WebDAV-Swift: https://github.com/skjiisa/WebDAV-Swift
+- FileProvider: https://github.com/amosavian/FileProvider
+- neon 0.37.1: https://github.com/notroj/neon (licence text **unverified**)
+- curl NTLM opt-in: https://github.com/curl/curl/blob/master/docs/DEPRECATE.md
+- **Unverified**: ownCloud's chunking variants; behaviour of `URLSession` streamed uploads regarding `Content-Length`; rejection of chunked bodies by specific servers; the `X-OC-Mtime` header and the profile detection rules in protocols.md.

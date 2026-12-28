@@ -1,0 +1,904 @@
+# CleanerFiles: Protocols
+
+Status: approved design, 2026-12-28. No production code exists yet.
+Audience: an engineer or agent implementing a backend module who has seen no other project material. Read [architecture.md](architecture.md) sections 3 to 6 first.
+
+This document specifies how each backend talks to its server and how it implements the `FileSystem` protocol. The contract it builds on is [architecture.md](architecture.md): the process model (section 2), module names (section 3), `FileSystem`, `Capabilities` and `VFSError` (section 4), and the connection pool (section 6). Nothing here redefines those. Section 14 lists the choices made while writing, including the points an earlier draft needed from the contract and where the contract now provides them.
+
+Facts about third-party software come from [research/ssh.md](research/ssh.md), [research/ftp-s3-webdav-archives.md](research/ftp-s3-webdav-archives.md) and [research/platform.md](research/platform.md). A statement marked **(unverified)** was not confirmed from a primary source in those notes, or is protocol knowledge written from memory; each one is covered by a spike in section 13 or, where the statement says so, by a named test and risk R20 of [roadmap.md](roadmap.md) section 7. Trust decisions (host keys, certificates, what may be stored or logged) are specified in [security.md](security.md); this document defines only the wire mechanics that carry them.
+
+## 1. Terms
+
+- **Backend**: a module that implements `FileSystem` for one kind of storage.
+- **Connection**: the saved description of a remote (`ConnectionSpec`). **Session**: one live, authenticated link for a connection, owned by the engine. A connection has one **browse session** and up to N **transfer sessions** (architecture section 6).
+- **Control connection** (FTP): the TCP connection that carries commands and replies. **Data connection** (FTP): a second, short-lived TCP connection that carries one listing or one file.
+- **ControlMaster** (OpenSSH): one `ssh` process that holds the authenticated SSH connection and lets other `ssh` processes open channels through a Unix socket, the **ControlPath**, without authenticating again. A process that connects through the ControlPath is a **mux client**.
+- **Askpass**: a helper program that `ssh` runs whenever it needs to ask the user something. Ours is `cfm-askpass`, bundled with the app.
+- **Subsystem** (SSH): a named service that the server starts on a channel; `sftp` is the one we use. **Exec channel**: a channel that runs one shell command.
+- **Pipelining**: sending several requests before the reply to the first has arrived.
+- **SigV4**: AWS Signature Version 4, the request signing scheme of S3.
+- **Multipart upload** (S3): uploading an object as numbered parts that the server assembles when the client completes the upload.
+- **Quirk profile** (WebDAV): a named set of flags that adapts the client to one server family.
+- **Marker object** (S3): a zero-byte object whose key ends in `/`, used to make an empty "folder" visible.
+
+## 2. Rules shared by all protocols
+
+### 2.1 `ConnectionSpec`
+
+Architecture section 6 defines `ConnectionSpec` as "protocol, host, port, user, auth method, options". This section lists the fields the backends read. `ConnectionStore` owns the type; secrets are never part of it (architecture section 8).
+
+Common fields:
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `id` | `ConnectionID` (UUID) | generated | Identity of the connection; key of the pool. |
+| `name` | String | host name | Display name. |
+| `protocol` | enum `sftp`, `scp`, `ftp`, `ftpsExplicit`, `ftpsImplicit`, `s3`, `webdav` | none | Selects the backend. `scp` forces legacy SCP mode (section 5). |
+| `host` | String | none | Host name or IP literal. For SSH it may be a `Host` alias from `~/.ssh/config`. Unused for WebDAV and S3, which carry a URL. |
+| `port` | UInt16? | nil | nil means the protocol default: 22, 21, 990 (implicit FTPS), or the port in the URL. For SSH, nil also lets `~/.ssh/config` decide. |
+| `user` | String? | nil | For SSH, nil lets `~/.ssh/config` decide, then the local user name. |
+| `initialPath` | String? | nil | Folder shown after connecting. nil means the server's home or root. |
+| `reconnectAutomatically` | Bool | true | Enables the reconnection sequence of section 2.3. |
+| `maxTransferSessions` | Int, 1 to 8 | 4 | Size of the transfer part of the pool (architecture section 6). |
+| `options` | per-protocol record | see each protocol | The "Options" table of each protocol section below. |
+
+Fields that only the app reads. They are stored with the connection by `ConnectionStore` and are part of `ConnectionSpec`, but no backend uses them and the engine ignores them:
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `groupID` | UUID? | nil | The user-defined group the connection belongs to in the Connections window (the editor's "Group" field). nil means ungrouped. Groups are `ConnectionStore` records with an id, a name and a sort index. |
+| `sortIndex` | Int | appended last | Position inside its group, changed by dragging. |
+| `isFavourite` | Bool | false | The star in the Connections window; favourite servers appear in the sidebar ([ui.md](ui.md) section 7). |
+| `localFolder` | String? | nil | The editor's "Local Folder" field: a local path, stored in `~` form when it is inside the home folder. When the connection is opened from the Connections window, the sidebar or quick connect, the other pane of that window navigates to this folder; if it is nil or no longer exists, the other pane is left as it is. It is not sent to any server. |
+| `syncWithICloud` | Bool | false | The editor's "Sync with iCloud" switch ([security.md](security.md) section 12.1). It is local state of each Mac and is not itself a field of the synced record. |
+
+How the editor fields of the design spec (DS 10.2) map to this type: Name, Protocol, Group, Initial Folder, Local Folder and "Reconnect automatically" are the common fields above; Server and Port are `host` and `port`; User is `user`, which for S3 holds the Access Key ID (section 7.2); the WebDAV URL is `webdav.url` and the S3 Endpoint, Region, Bucket and "Path-style addressing" are the `s3.` options; Authentication, Private Key, "Use ~/.ssh/config for this host", Mode, Encoding and the Anonymous checkbox are options in the per-protocol tables. Password, Passphrase and Secret Key are secrets: they go to the Keychain and are not fields. The SFTP "Host Key" line is a read-only display of the app-owned known-hosts entry for the host (engine request `listKnownHosts`), not a field. Two fields of DS 10.2 do not exist in v1 and are not stored: "Open built-in terminal in the same folder" (the terminal always starts in the pane's current folder) and the FTPS "Encryption" choice (TLS 1.2 is the fixed minimum, section 6.9); [ui.md](ui.md) section 14 lists both as deviations D14 and D15. The options `ssh.agentSocketPath`, `ssh.jumpHost`, `ssh.fallBackToSCP`, `sftp.fsyncAfterUpload`, `ftp.serverTimeZone`, `ftp.listCommand`, `ftp.keepAliveDuringTransfers`, `s3.sendACLHeaders`, `s3.useSessionToken` and `webdav.profile` have no field in DS 10.2; the editor shows them in its collapsed Options section.
+
+Three application-wide settings also affect every connection: `keepAliveInterval` (default 30 s), `reconnectAttempts` (default 6) and `idleDisconnect` (default 30 minutes; "Never" allowed).
+
+### 2.2 Credentials and trust requests
+
+Backends never read the Keychain. When a backend needs a secret or a trust decision it asks `EngineService`, which sends one of the engine-initiated requests of architecture section 5: `needCredential`, `confirmHostKey` or `confirmCertificate`. The credential kinds this document needs are `password`, `keyPassphrase`, `oneTimeCode` (any keyboard-interactive prompt that is not a password), `s3SecretKey` and `archivePassword`; `EngineProtocol` owns the enum.
+
+How long the engine keeps a secret is specified in [security.md](security.md) section 5.5. In short: FTP, WebDAV and S3 secrets stay in engine memory while the connection is connecting, connected or reconnecting, so additional sessions and reconnection need no new request; SSH secrets are dropped as soon as they are written to the askpass socket, so every new SSH authentication asks the app again. A `oneTimeCode` is never reused.
+
+Quick-connect URLs (see [ui.md](ui.md)) map to `protocol` as follows; every other field takes its default.
+
+| URL scheme | `protocol` |
+|---|---|
+| `sftp://` | `sftp` |
+| `scp://` | `scp` |
+| `ftp://` | `ftp` |
+| `ftpes://`, and `ftps://` without a port or with a port other than 990 | `ftpsExplicit` |
+| `ftps://` with port 990 | `ftpsImplicit` |
+| `s3://<bucket>/<key prefix>` | `s3` with provider `aws` and `s3.bucket` set |
+| `https://`, `http://`, `davs://`, `dav://` | `webdav` |
+
+### 2.3 Pooling, keep-alive, reconnection and back-off
+
+The pool structure is fixed by architecture section 6. This table gives the per-protocol behaviour inside it.
+
+| Protocol | What a session is | Keep-alive | Loss detected by |
+|---|---|---|---|
+| SSH (SFTP, SCP) | One mux client process on the shared ControlMaster. | `ServerAliveInterval` = `keepAliveInterval` (30 s), `ServerAliveCountMax=3`, sent by the ControlMaster. | ControlMaster process exits (after about 90 s of silence), or a channel's standard output reaches end of file. |
+| FTP, FTPS | One control connection. | `NOOP` every `keepAliveInterval` while idle and during transfers (section 6.6); TCP keep-alive on the control socket. | Socket error, end of file, reply `421`, or no reply within the reply timeout. |
+| S3, WebDAV | A logical handle on one shared `URLSession` per connection. There is no persistent link to keep alive. | None. `URLSession` reuses HTTP connections on its own. | A request fails. |
+| Archives | One open libarchive reader on the container file. | None. | Not applicable. |
+
+Rules:
+
+1. **Idle transfer sessions** close after 60 s (architecture section 6).
+2. **Idle connections**: when a connection has had no request, and no running job for `idleDisconnect` (30 minutes), the pool closes every session and reports `disconnected(reason:)` with the reason "idle". The next request for that connection starts a normal connect. The engine cannot see terminal processes, which belong to the app (architecture section 7.5), so the app tells it: a connection is exempt from idle disconnect from `terminalOpened(ConnectionID)` until the matching `terminalClosed(ConnectionID)` (architecture section 5). If the app's XPC session ends, every such exemption ends with it.
+3. **Reconnection**: when a session is lost and `reconnectAutomatically` is true, the pool reports `reconnecting(attempt)` and tries again after 1, 2, 4, 8, 16 and 30 s (each delay varied randomly by plus or minus 20%). After `reconnectAttempts` failures (6, about one minute in total) it reports `disconnected(reason:)` carrying the last `VFSError`. A manual reconnect resets the counter. The connect-time failures `hostNotFound` and `connectionRefused` are retried only by this sequence (architecture section 4.5): they count as a failed attempt and the next delay applies; `TransferEngine` never retries them itself.
+4. **Reconnection authenticates like a first connect.** FTP, WebDAV and S3 log in again with the secret held in engine memory. SSH raises `needCredential` again; the app answers from the Keychain or asks the user, as [security.md](security.md) section 5.5 specifies. A reconnection attempt that needs a host-key or certificate decision is not answered automatically: the attempt stops and the connection becomes `disconnected` with that error, so the decision is made in an explicit connect.
+5. **Errors that stop reconnection at once**: `authenticationFailed`, `hostKeyRejected`, `certificateRejected`, `cancelled`.
+6. **Server-imposed session limits**: when opening an additional transfer session is refused because the server limits sessions (SSH `MaxSessions`, FTP `421` at greeting or login), the pool lowers the transfer session cap for that connection to the number currently open, keeps it there until the connection is closed, and fails the request with `serverBusy` so that `TransferEngine` reschedules it.
+7. **Backends do not retry.** Retrying is `TransferEngine`'s job, driven by `VFSError.isRetryable`. The only exceptions are named in the protocol sections (S3 region redirect and clock skew, FTP `LIST -a` fallback).
+
+### 2.4 Timeouts
+
+| Timeout | Default | Applies to |
+|---|---|---|
+| Connect | 20 s | TCP connect plus protocol greeting (SSH banner, FTP `220`, TLS handshake, first HTTP response headers). |
+| Authentication | 30 s, not counting time during which a prompt is waiting for the user | From greeting to authenticated session. |
+| Reply | 30 s | One control request without its reply: an SFTP request, an FTP command, HTTP response headers, a shell command in SCP mode. |
+| Data stall | 60 s | A transfer or listing during which no byte moved in either direction. |
+| Cancellation | 1 s | Architecture section 9: a cancelled task must reach the socket or child process within 1 s. Child processes get `SIGTERM`, then `SIGKILL` after 500 ms. |
+
+Every timeout maps to `VFSError.timedOut`.
+
+### 2.5 Proxies
+
+SOCKS5 and HTTP CONNECT are two ways of asking an intermediate proxy host to open a TCP connection on the client's behalf.
+
+| Protocol | What v1 supports |
+|---|---|
+| SSH (SFTP, SCP, terminal) | Whatever `~/.ssh/config` configures (`ProxyJump`, `ProxyCommand`), plus a per-connection jump host field that becomes `-J`. No SOCKS5 or HTTP CONNECT field in the connection editor. |
+| FTP, FTPS | None. System proxy settings are ignored. |
+| S3, WebDAV | The system proxy settings, which `HTTPTransport` follows because `URLSession` does by default (architecture section 3). There is no per-connection proxy for HTTP backends in v1: the connection editor has no proxy field for S3 or WebDAV, and `HTTPTransport` sets no proxy configuration of its own. |
+| Archives | Not applicable. |
+
+### 2.6 Names
+
+`FileName.raw` holds the exact bytes the server sent and is what is sent back. `FileName.display` is `raw` decoded with the encoding of the backend (UTF-8 unless a section below says otherwise); undecodable bytes become U+FFFD. A name the user types is converted by the backend that will use it, through `FileSystem.makeName(_:)` (architecture section 4.3): the backend encodes the string, in Unicode normalisation form C, with its encoding and throws `nameInvalid` if a character cannot be encoded, the name is empty, `.` or `..`, or it contains `/` or a NUL byte (section 14, decision 3). `makeName` makes no request to the server. `LocalFS` is the one exception to normalisation: it keeps the typed form ([local-files.md](local-files.md) section 17). `Entry.isHidden` is true when the name starts with `.`.
+
+### 2.7 Timestamps
+
+`Timestamp` carries a value, a precision (`.nanosecond`, `.second`, `.minute`, `.day`) and `zoneKnown` (architecture section 4.2). Each protocol section states what it reports. A backend never guesses a higher precision than the server gave.
+
+### 2.8 Error mapping rules
+
+- Each protocol section has a table from native errors to `VFSError`. Anything not in the table maps to `other(domain:code:message:)` with the domain given in that section.
+- Connection-phase failures: a host name that does not resolve maps to `hostNotFound(<host>)` and a refused TCP connection to `connectionRefused` (architecture section 4.5). Neither is retryable by `TransferEngine`; the pool's reconnect back-off retries them (section 2.3). Connection-phase failures that `VFSError` has no case for (network unreachable, no route to host) map to `other(domain: "network", code: <errno>, message:)` and are not retryable.
+- When a write cannot be resumed as asked (`WriteOptions.mode == .resume(at:)` and the backend cannot continue at exactly that offset), the backend throws `unsupported(operation: "resume")` and leaves the remote state untouched. `TransferEngine` then restarts the item from zero.
+- Server text is attached only as the `message` or `detail` payload and is treated as untrusted (architecture section 4.5).
+
+## 3. SSH transport (`SSHTransport`)
+
+### 3.1 Scope
+
+`SSHTransport` gives the SFTP and SCP backends byte channels to a server: the `sftp` subsystem or one exec command. It spawns and supervises `/usr/bin/ssh`; it implements no SSH cryptography. On macOS 27.2.1 the system client is `OpenSSH_10.5p1, LibreSSL 3.3.6` (research/ssh.md section 7). The module is written against this interface so that a library implementation can replace the subprocess one (architecture section 11):
+
+```swift
+public protocol SSHChannelProvider: Sendable {
+    func connect(_ spec: ConnectionSpec, prompts: any SSHPromptHandler) async throws
+    func openSubsystem(_ name: String) async throws -> any SSHChannel      // "sftp"
+    func openExec(_ command: String) async throws -> any SSHChannel
+    func terminalInvocation() async throws -> [String]                     // argv for TerminalUI
+    func disconnect() async
+}
+public protocol SSHChannel: Sendable {      // stdin, stdout and stderr of one channel
+    func write(_ data: Data) async throws
+    func read(upTo count: Int) async throws -> Data?
+    func readError() async -> Data
+    func close() async -> Int32            // remote exit status, or 255 for a transport failure
+}
+```
+
+### 3.2 Processes, files and environment
+
+- **Runtime directory**: the mode 0700 directory with a random name inside the per-user temporary directory, defined in [security.md](security.md) section 5.6. It holds one ControlPath socket per connection and one askpass socket per connection attempt. File names in it are at most 16 characters. A Unix socket path is limited to 104 bytes on macOS, and `ssh` appends a temporary suffix of about 17 bytes while creating the control socket **(unverified**, from memory; spike S1), so the engine refuses to start SSH connections if a ControlPath would exceed 86 bytes. Before the engine removes a stale runtime directory from an earlier run, it asks every control socket in it to exit (`ssh -S <path> -O exit x`).
+- **One ControlMaster per `ConnectionID`**, a child of the engine, started as:
+
+```
+/usr/bin/ssh -M -N -S <ControlPath>
+    -o ControlPersist=no -o BatchMode=no -o ClearAllForwardings=yes -o PermitLocalCommand=no
+    -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=3
+    -o UserKnownHostsFile=<app-owned file, then ~/.ssh/known_hosts> -o StrictHostKeyChecking=ask
+    -o FingerprintHash=sha256 -o UpdateHostKeys=no -o HashKnownHosts=no -o ForwardAgent=no
+    [-F none] [-p <port>] [-l <user>] [-J <jump host>] [-o IdentityAgent=<socket>]
+    [authentication options, section 3.4]  <host>
+```
+
+  The options on the first five lines are always given on the command line and therefore override `~/.ssh/config`. Lines four and five are the host-key and agent options that [security.md](security.md) sections 6.1 and 8 require; that document owns their values. `-p` and `-l` are given only when the connection has an explicit value. `-F none` is given when "Use ~/.ssh/config for this host" is off.
+- **Channels**: each session is a mux client, `ssh -S <ControlPath> -o ControlMaster=no -o RemoteCommand=none -s <host> sftp` for SFTP or `ssh -S <ControlPath> -o ControlMaster=no -o RemoteCommand=none <host> <command>` for an exec channel, with pipes on standard input, output and error. `RemoteCommand=none` stops a `RemoteCommand` in the user's configuration from conflicting with ours **(unverified**, from memory; spike S1).
+- **Environment of every `ssh` process**: constructed, not inherited, exactly as [security.md](security.md) section 5.6 lists it: `HOME`, `USER`, `LOGNAME`, `PATH=/usr/bin:/bin`, `LC_ALL=C`, `SSH_AUTH_SOCK`, `SSH_ASKPASS=<path to cfm-askpass in the app bundle>`, `SSH_ASKPASS_REQUIRE=force`, `CFM_ASKPASS_SOCKET=<askpass socket path>` and `CFM_ASKPASS_TOKEN=<random token>`. The app reads its own `SSH_AUTH_SOCK` and sends it in the `hello` message that opens the XPC session (architecture section 5), because whether a bundled XPC service inherits the variable is **unverified** (research/platform.md section 9). No controlling terminal is attached. `SSH_ASKPASS_REQUIRE=force` is documented in `man ssh` as sending every prompt to the helper; that it works without `DISPLAY` is **unverified** (spike S1).
+- **Readiness**: `ssh` creates the ControlPath socket only after authentication succeeds **(unverified**, from memory; spike S1). The engine polls for the socket every 50 ms and then confirms with `ssh -S <ControlPath> -O check <host>` (exit status 0).
+
+### 3.3 Connection and authentication sequence
+
+```mermaid
+sequenceDiagram
+  participant E as Engine (SSHTransport)
+  participant M as ssh ControlMaster
+  participant K as cfm-askpass
+  participant A as App
+  participant S as Server
+  E->>M: spawn ssh -M -N -S path host (environment of 3.2)
+  M->>S: TCP connect, key exchange
+  S-->>M: host key
+  alt host key unknown
+    M->>K: exec, prompt "Are you sure you want to continue connecting ..."
+    K->>E: frame {token, prompt, hint} on the askpass socket
+    E->>A: confirmHostKey(fingerprint, unknown)
+    A-->>E: accept or reject
+    E-->>K: {answer: approved fingerprint} or {answer: "no"}
+    K-->>M: prints the answer, exit 0
+  end
+  M->>S: authentication (agent, key file, password, keyboard-interactive)
+  opt ssh needs a secret
+    M->>K: exec, prompt "user@host's password:" or "Enter passphrase for key ..."
+    K->>E: frame {token, prompt, hint}
+    E->>A: needCredential(kind, connection, prompt)
+    A-->>E: secret from the Keychain or from a sheet
+    E-->>K: {answer: secret}
+    K-->>M: prints the secret, exit 0
+  end
+  S-->>M: authentication success
+  M-->>E: ControlPath socket appears
+  E->>M: ssh -S path -O check (exit 0)
+  E->>M: spawn mux client: ssh -S path -s host sftp
+  M->>S: open channel, request subsystem sftp
+  Note over E,S: SFTP packets flow over the mux client's standard input and output
+```
+
+Askpass mechanics:
+
+- `ssh` runs `cfm-askpass "<prompt text>"` and may set `SSH_ASKPASS_PROMPT` to `confirm` (a yes or no question) or `none` (a notice, for example "touch your security key"). `cfm-askpass` connects to `CFM_ASKPASS_SOCKET`, sends one frame and waits for one frame. A frame is a 4-byte big-endian length followed by JSON: request `{"v":1,"token":…,"prompt":…,"hint":…}` (prompt at most 8 KiB), reply `{"action":"answer","text":…}` or `{"action":"refuse"}` (at most 4 KiB). On `answer` it prints the text and a newline to standard output and exits 0; on `refuse`, or if a variable or the socket is missing, it exits 1. For hint `none` it forwards the notice and stays alive until `ssh` terminates it **(unverified**, from memory; spike S1).
+- The engine validates the request (token, peer code signature, connection in its authentication phase) and classifies the prompt by the exact, anchored forms of [security.md](security.md) sections 5.6 and 5.7. This document fixes only what each class turns into:
+
+| Prompt class (security.md section 5.7) | Engine request to the app | Text written back to `ssh` |
+|---|---|---|
+| Password | `needCredential(password)` | the password |
+| Key passphrase | `needCredential(keyPassphrase)` | the passphrase |
+| Host-key confirmation | `confirmHostKey(fingerprint, unknown)`, fingerprint parsed from the prompt | the fingerprint text the user approved, which `ssh` accepts only if it matches the offered key, or `no` ([security.md](security.md) section 6.2) |
+| Notice (hint `none`) | the event `connectionNotice` carrying the text (architecture section 5), which needs no reply; the app shows it as connection status text, for example "Touch your security key" | nothing |
+| Anything else (keyboard-interactive, one-time codes) | `needCredential(oneTimeCode)` with the server's text as prompt | the user's answer |
+
+- A changed host key produces no prompt: with `StrictHostKeyChecking=ask`, `ssh` prints a warning and exits **(unverified**, from memory; spike S1). The engine recognises this on standard error (section 3.6), extracts the offered fingerprint, sends `confirmHostKey(fingerprint, changed)` and fails the attempt with `hostKeyRejected`. What the user may then choose, and how an accepted key is recorded, is specified in [security.md](security.md) section 6.
+- `ssh` asks for a password up to three times in one attempt (its default). Each prompt is a new `needCredential`; a second request in the same attempt tells the app that the first answer was rejected ([security.md](security.md) section 5.5).
+
+### 3.4 Authentication methods, agents and configuration
+
+| Editor choice | Options passed to `ssh` |
+|---|---|
+| Agent (default) | None. `ssh` uses the agent, the identities and the order from `~/.ssh/config` and its own defaults, then keyboard-interactive, then password. |
+| SSH Key | `-o IdentityFile=<path> -o IdentitiesOnly=yes` |
+| Password, Ask Each Time | `-o PubkeyAuthentication=no -o PreferredAuthentications=keyboard-interactive,password` |
+
+- **Agent socket**: `ssh` uses `IdentityAgent` from `~/.ssh/config` if present, otherwise `SSH_AUTH_SOCK`. The per-connection "Agent socket" option adds `-o IdentityAgent=<path>`, which overrides both. The 1Password agent listens at `~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock`; Secretive listens inside `~/Library/Containers/com.maxgoedjen.Secretive.SecretAgent` (exact socket file name **unverified**). Both paths are inside another team's container, which macOS 27 denies by default; whether connecting to a socket there is blocked is **unverified** (spike S2).
+- **`~/.ssh/config`** is honoured because `ssh` reads it: `Host` aliases, `Include`, `Match`, `ProxyJump`, `ProxyCommand`, `IdentityFile`, `CertificateFile`, FIDO keys and certificates all work without code of ours. Whether FIDO keys work on Apple's build without an extra provider library is **unverified** (research/ssh.md section 7).
+- **`listSSHConfigHosts`** (architecture section 5) is answered by the `ssh_config` discovery in `SSHTransport`. It reads `~/.ssh/config` and the files it names with `Include` (relative paths are taken from `~/.ssh`, globs are expanded, nesting is followed to a depth of 16), and returns the `Host` patterns that contain no `*`, `?` or `!`, each once, in file order, with nothing else: no host names, users, ports or key paths. The connection editor needs only the alias, because `ssh` itself resolves everything else when the alias is used as `host`. A missing or unreadable file gives an empty list. `Match` blocks are skipped. The discovery executes nothing (`Match exec` is never run).
+- **PuTTY PPK keys** are not supported; OpenSSH does not read them.
+
+### 3.5 Pooling and failure handling
+
+All sessions of a connection share the one ControlMaster, so additional sessions do not authenticate again. The terminal ([ADR 0011](adr/0011-terminal-swiftterm-over-system-ssh.md)) is one more mux client, started by the app with the argument list from `terminalInvocation()`: `/usr/bin/ssh -tt -o ControlPath=<path> -o ControlMaster=no -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no [-F none] [-p <port>] [-l <user>] <host>`. `BatchMode=yes` and `StrictHostKeyChecking=yes` make the terminal fail, instead of authenticating on its own, when the ControlMaster has gone ([security.md](security.md) section 8). The OpenSSH server default `MaxSessions` is 10 (research/ssh.md section 10); a refused channel triggers rule 6 of section 2.3. When the ControlMaster exits, every channel fails with `connectionLost` and the pool runs the reconnection sequence: it starts a new ControlMaster, whose prompts go to the app again. Sleep and wake need no special code: keep-alives fail after wake and the same sequence runs.
+
+### 3.6 Errors
+
+The ControlMaster and mux clients exit with status 255 on a transport failure; otherwise a mux client's status is the remote command's. The engine classifies the last lines of standard error. The strings are from memory and **unverified**; spike S1 records the real ones.
+
+| Standard error contains | `VFSError` |
+|---|---|
+| `Permission denied (` , `Too many authentication failures` | `authenticationFailed(reason:)` |
+| `Host key verification failed`, `REMOTE HOST IDENTIFICATION HAS CHANGED` | `hostKeyRejected` |
+| `Connection timed out`, `Operation timed out` | `timedOut` |
+| `Connection reset`, `Connection closed by`, `Broken pipe`, `Timeout, server … not responding` | `connectionLost` |
+| `Could not resolve hostname` | `hostNotFound(<host>)` |
+| `Connection refused` | `connectionRefused` |
+| `Network is unreachable`, `No route to host` | `other(domain: "network", …)` |
+| `subsystem request failed` | handled by SFTP (section 4.2): fall back to SCP or fail |
+| `Session open refused by peer` | `serverBusy`, and rule 6 of section 2.3 |
+| askpass refused by the user | `cancelled` |
+| anything else | `other(domain: "ssh", code: 255, message: last line)` |
+
+### 3.7 Options the connection editor exposes (SFTP and SCP)
+
+| Name | Type | Default |
+|---|---|---|
+| `ssh.authentication` | enum `agent`, `key`, `password`, `askEachTime` (SCP has no `askEachTime`) | `agent` |
+| `ssh.privateKeyPath` | file path, used when `key` | none |
+| `ssh.useUserConfig` ("Use ~/.ssh/config for this host"; off passes `-F none`) | Bool | true |
+| `ssh.agentSocketPath` | file path | empty (use `IdentityAgent` or `SSH_AUTH_SOCK`) |
+| `ssh.jumpHost` | String, `[user@]host[:port]` | empty |
+| `ssh.fallBackToSCP` (SFTP only) | Bool | true |
+
+### 3.8 Out of scope
+
+PuTTY PPK keys; SOCKS5 or HTTP CONNECT fields in the editor; port forwarding; agent forwarding controls; choosing ciphers or key exchange algorithms in the editor (use `~/.ssh/config`); a library SSH implementation (documented fallback only, [ADR 0005](adr/0005-ssh-system-openssh-own-sftp-codec.md)).
+
+## 4. SFTP (`SFTPBackend`)
+
+### 4.1 Scope
+
+Our own implementation of SFTP protocol version 3 (the version OpenSSH speaks), with pipelined reads and writes and these OpenSSH extensions when the server offers them: `posix-rename@openssh.com`, `statvfs@openssh.com`, `fsync@openssh.com`, `hardlink@openssh.com`, `limits@openssh.com` and `copy-data`. It runs over one `SSHChannel` opened with `openSubsystem("sftp")`.
+
+### 4.2 Session establishment
+
+1. Open the subsystem channel. If the mux client exits with `subsystem request failed`, the server has no SFTP: when `ssh.fallBackToSCP` is true the engine switches the connection to legacy SCP mode (section 5); otherwise it fails with `unsupported(operation: "sftp subsystem")`.
+2. Send `SSH_FXP_INIT` with version 3. Read `SSH_FXP_VERSION`; record the extension names and versions it lists. A version other than 3 is a `protocolViolation`.
+3. If `limits@openssh.com` is offered, request it and record the maximum read length, write length and open handles.
+4. Send `SSH_FXP_REALPATH "."` to learn the home folder, used when `initialPath` is nil.
+
+Packet framing: a 4-byte big-endian length, a 1-byte type, a 4-byte request id, then the type-specific fields. A packet longer than 256 KiB plus 1 KiB is a `protocolViolation`.
+
+Pipelining: the session keeps at most 64 requests or 8 MiB of payload outstanding, whichever is reached first. The request size for `READ` and `WRITE` is the length from `limits@openssh.com` capped at 256 KiB, or 32 KiB when the extension is absent. A `READ` that returns fewer bytes than requested, but is not at end of file, is followed by a request for the remainder. Replies are matched by request id and may arrive in any order.
+
+### 4.3 Operation mapping
+
+| `FileSystem` operation | Wire operations |
+|---|---|
+| `list` | `OPENDIR`, then `READDIR` repeatedly (two outstanding) until status `EOF`, then `CLOSE`. `.` and `..` are dropped. Each reply becomes one batch; attributes come from the reply, with no extra `STAT` per entry. For a symbolic link, `symlinkTarget` is filled lazily by `stat`. |
+| `stat` | `STAT` when `followSymlinks`, else `LSTAT`; `READLINK` in addition when the entry is a symbolic link. |
+| `openRead(offset:)` | `OPEN` (read), `FSTAT` for the size, pipelined `READ` from `offset`, `CLOSE`. |
+| `openWrite` | `OPEN` with flags `WRITE|CREAT|EXCL` for `.create`, `WRITE|CREAT|TRUNC` for `.truncate`, `WRITE` for `.resume(at:)` (after `FSTAT` confirms the size equals `at`). Pipelined `WRITE` at explicit offsets. `finish`: wait for every acknowledgement, `fsync@openssh.com` if offered and `sftp.fsyncAfterUpload` is on, `FSETSTAT` for `modified` and `permissions`, `CLOSE`. `abort`: `CLOSE`; the partial file stays, so the write can be resumed. |
+| `createDirectory` | `MKDIR`. On status `FAILURE`, `LSTAT` the path: if it exists, `alreadyExists`. |
+| `remove` | `REMOVE`. If it fails with `FAILURE` or `PERMISSION_DENIED`, `LSTAT`; if the path is a directory, `RMDIR`. A `FAILURE` from `RMDIR` is `directoryNotEmpty`. |
+| `rename(overwrite: true)` | `posix-rename@openssh.com` when offered. Otherwise `RENAME`; if that fails and the target exists, `REMOVE` the target and `RENAME` again (not atomic). |
+| `rename(overwrite: false)` | `LSTAT` the target (`alreadyExists` if present), then `RENAME`. |
+| `setAttributes` | `SETSTAT` with permissions, modification and access time (both set to the new modification time), or owner and group ids. |
+| `copyWithinFileSystem` | `copy-data` when offered: `OPEN` source, `OPEN` target, `copy-data` from offset 0 to end of file, `CLOSE` both. Otherwise `unsupported`. |
+| `checksum` | `unsupported` (OpenSSH offers no checksum extension). |
+| `freeSpace` | `statvfs@openssh.com`: available blocks times fragment size. |
+| `trash` | `unsupported`. |
+| `makeName` | Local: UTF-8 bytes of the NFC form, checked as in section 2.6. No wire operation. |
+| `createSymlink` | `LSTAT` the path (`alreadyExists` if present), then `SSH_FXP_SYMLINK`. OpenSSH's server takes the two arguments in the order target path, then link path, the reverse of the protocol draft; the codec sends the OpenSSH order when the server's version string starts with `SSH-2.0-OpenSSH` or the server offers any `@openssh.com` extension, and the draft order otherwise **(unverified**, from memory; no spike covers it: conformance check C42 of [testing.md](testing.md) section 4.2 creates a link and reads it back on every SFTP server container, and [roadmap.md](roadmap.md) risk R20 tracks it). |
+| `removeMany` | `unsupported`; `bulkRemove` is false. The engine pipelines single `remove` calls instead. |
+| `resumableWriteOffset` | `unsupported`. A partial file is an ordinary file whose size `stat` shows; the engine reads it from there. |
+
+`hardlink@openssh.com` is implemented in the codec, but no `FileSystem` operation uses it in v1 (architecture section 4.5).
+
+### 4.4 Capabilities
+
+See the matrix in section 10. `atomicRename`, `copyWithinFileSystem` and `freeSpace` depend on the extensions the server offered. `maxConcurrentOperations` is 8: the session actor accepts eight `FileSystem` operations at a time and multiplexes them by request id.
+
+### 4.5 Errors
+
+| SFTP status | `VFSError` |
+|---|---|
+| `NO_SUCH_FILE` (2) | `notFound` |
+| `PERMISSION_DENIED` (3) | `permissionDenied` |
+| `FAILURE` (4) | By context, as in section 4.3. For a failed `WRITE`: `statvfs` the path if offered; zero available space gives `insufficientSpace`. Otherwise `other(domain: "sftp", code: 4, message:)`. |
+| `BAD_MESSAGE` (5), malformed packet, unknown reply type | `protocolViolation` |
+| `NO_CONNECTION` (6), `CONNECTION_LOST` (7), channel end of file | `connectionLost` |
+| `OP_UNSUPPORTED` (8) | `unsupported` |
+
+OpenSSH's server reports most errno values as plain `FAILURE` **(unverified**, from memory), which is why several rows probe with `LSTAT`.
+
+### 4.6 Names, timestamps, quirks
+
+- Names are bytes; display decoding is UTF-8. The `longname` field of directory replies is ignored. Owner and group are shown as numeric ids.
+- Timestamps are whole seconds since the epoch in UTC: precision `.second`, `zoneKnown` true.
+- SFTP version 3 `RENAME` on OpenSSH refuses to replace an existing target; other servers may replace it. The `LSTAT` in the non-overwriting path makes the behaviour uniform.
+- Servers without `limits@openssh.com` get 32 KiB requests, which every server accepts.
+- The SSH channel window is managed by `ssh`, not by us. Whether it limits pipelining is measured in spike S4.
+- Rekeying during long transfers is handled inside `ssh`; spike S4 includes a `RekeyLimit 1M` run with checksum comparison.
+
+### 4.7 Options the connection editor exposes
+
+The SSH options of section 3.7, plus:
+
+| Name | Type | Default |
+|---|---|---|
+| `sftp.fsyncAfterUpload` | Bool | false |
+
+### 4.8 Out of scope
+
+SFTP versions 4 to 6; non-UTF-8 display encodings; creating hard links; checksums; server-side name resolution of owner ids.
+
+## 5. Legacy SCP (`SCPBackend`)
+
+### 5.1 Scope
+
+Since OpenSSH 9.0, `scp` itself uses the SFTP protocol, so a connection of type SCP to a server with an SFTP subsystem would gain nothing from the old protocol. Legacy SCP mode exists only for servers without an SFTP subsystem (embedded devices, BusyBox systems, Dropbear without `sftp-server`). It is selected when `protocol` is `scp`, or automatically when an `sftp` connection finds no subsystem and `ssh.fallBackToSCP` is true. In this mode `Capabilities.limited` is true and the UI shows the "limited" badge.
+
+File bytes travel with the old `scp` (rcp) protocol over an exec channel; everything else is done with shell commands whose output is parsed.
+
+### 5.2 Session establishment
+
+After the ControlMaster is up (section 3.3) the backend runs one probe command on an exec channel:
+
+```
+sh -c 'LC_ALL=C; export LC_ALL; echo CFM-PROBE-1; command -v scp; ls -lan --time-style=+%s / >/dev/null 2>&1; echo ls=$?; df -Pk / >/dev/null 2>&1; echo df=$?; pwd'
+```
+
+- If the output does not start with the line `CFM-PROBE-1`, the server has no POSIX shell: fail with `unsupported(operation: "POSIX shell")`.
+- If `command -v scp` printed nothing, fail with `unsupported(operation: "scp on server")`.
+- `ls=0` selects listing variant A (GNU `ls`, epoch timestamps); anything else selects variant B. `df=0` enables `freeSpace`. The `pwd` line is the home folder.
+
+Every later command is sent as `sh -c '<script>'`, where the script starts with `LC_ALL=C; export LC_ALL;`. **Quoting rule**: every path is written inside single quotes with each `'` replaced by `'\''`; the whole script is then quoted the same way for `sh -c`. Paths are always absolute, so no argument can begin with `-`; each path argument is nevertheless preceded by `--`, and a path containing a NUL or a newline is rejected with `nameInvalid` before any command is built. Every script, the probe included, prints a line holding a random 128-bit marker before the command's output and another after it, and the parser reads only what lies between the two, so text printed by shell start-up files or forged by file names cannot be taken for output ([security.md](security.md) sections 4.2 and 4.5, which own these rules; the command lines in this section show the commands without the `--` and the marker lines). Each operation is one exec channel; a session runs one at a time.
+
+### 5.3 Operation mapping
+
+| `FileSystem` operation | Commands |
+|---|---|
+| `list` | Variant A: `ls -lan --time-style=+%s <dir>/`. Variant B: `ls -lan <dir>/`. Parsed as in section 5.5; emitted in batches of 1,000. |
+| `stat` | `ls -land <path>`, with `-L` added when `followSymlinks` (and `--time-style=+%s` in variant A). |
+| `openRead` | Exec `scp -f <path>` and speak the source side of the scp protocol (section 5.4). `offset` must be 0. |
+| `openWrite` | Exec `scp -t <path>` (with `-p` when `modified` is set). Requires `expectedSize`; without it, `unsupported(operation: "upload of unknown size")`. `.create` first runs `[ -e <path> ] || [ -L <path> ]` and throws `alreadyExists` if true. `.resume` is `unsupported(operation: "resume")`. `permissions` go into the `C` record. |
+| `createDirectory` | `mkdir <path>` |
+| `remove` | `if [ -d <path> ] && [ ! -L <path> ]; then rmdir <path>; else rm -f <path>; fi` |
+| `rename` | `if [ -d <to> ] && [ ! -L <to> ]; then echo "File exists" >&2; exit 17; fi; mv -f <from> <to>`. With `overwrite: false` the guard is `[ -e <to> ] || [ -L <to> ]`. |
+| `setAttributes` | `chmod <octal> <path>`; `TZ=UTC0 touch -t <CCYYMMDDhhmm.SS> <path>`; `chown <uid>:<gid> <path>`. |
+| `freeSpace` | `df -Pk <path>`: fourth column of the second line, times 1,024. |
+| `makeName` | Local: UTF-8 bytes of the NFC form, checked as in section 2.6; a name containing a newline is `nameInvalid` (section 5.4). No command. |
+| `createSymlink` | `if [ -e <path> ] || [ -L <path> ]; then echo "File exists" >&2; exit 17; fi; ln -s <target> <path>`. The target is quoted like a path. |
+| `copyWithinFileSystem`, `checksum`, `trash`, `removeMany`, `resumableWriteOffset` | `unsupported` |
+
+### 5.4 The scp wire protocol
+
+Written from memory **(unverified)**; spike S12 confirms it against BusyBox and Dropbear. An acknowledgement is one byte: `0x00` for success, `0x01` followed by a text line for an error, `0x02` followed by a text line for a fatal error.
+
+Download (`scp -f`): the client sends `0x00`; the server sends `C<mode> <size> <name>\n` (preceded by `T<mtime> 0 <atime> 0\n` when `-p` is used); the client sends `0x00`; the server sends exactly `<size>` bytes and then `0x00`; the client sends `0x00`.
+
+Upload (`scp -t`): the server sends `0x00`; the client sends `T<mtime> 0 <atime> 0\n` if `-p` and waits for `0x00`; the client sends `C0644 <size> <name>\n` and waits for `0x00`; the client sends `<size>` bytes and `0x00` and waits for `0x00`. A name containing a newline cannot be sent and is `nameInvalid`.
+
+### 5.5 Listing parser
+
+A line has the fields: mode string (ten characters, optionally followed by `+`, `.` or `@`), link count, numeric owner, numeric group, size (or `major, minor` for devices), date, name. The date is one token of epoch seconds in variant A; in variant B it is three tokens, `Mon DD HH:MM` or `Mon DD YYYY`. The name is the rest of the line after one space; for a symbolic link it is split at the first ` -> `. The `total` line, `.` and `..` are dropped. A line that does not parse is skipped and counted; if any were skipped, the backend emits a warning `logLine`. If more than half of the lines of a listing fail to parse, the listing fails with `protocolViolation`.
+
+Known limits: a name containing a newline is not listed; a symbolic link whose name contains ` -> ` is split wrongly. A name that contains any other control character is listed, but every operation on it is refused with `nameInvalid` in this mode ([security.md](security.md) section 4.2). When lines were skipped the pane shows "listing may be incomplete".
+
+### 5.6 Capabilities, errors, timestamps
+
+Capabilities: section 10. Errors are classified from the exit status and the first line of standard error, which is in English because of `LC_ALL=C`:
+
+| Standard error contains | `VFSError` |
+|---|---|
+| `No such file or directory` | `notFound` |
+| `Permission denied`, `Operation not permitted` | `permissionDenied` |
+| `File exists` | `alreadyExists` |
+| `Directory not empty` | `directoryNotEmpty` |
+| `Not a directory` / `Is a directory` | `notADirectory` / `isADirectory` |
+| `No space left on device` | `insufficientSpace` |
+| `Disk quota exceeded`, `Quota exceeded` | `quotaExceeded` |
+| `Read-only file system` | `readOnly` |
+| exit status 127, `not found` | `unsupported(operation: <command name>)` |
+| scp acknowledgement `0x01` or `0x02` | the same table applied to its text |
+| anything else | `other(domain: "scp", code: <exit status>, message: first line)` |
+
+Timestamps: variant A gives precision `.second`, `zoneKnown` true. Variant B gives `.minute` for the `HH:MM` form and `.day` for the year form, `zoneKnown` false, interpreted as UTC; when the year is missing it is the latest year that does not put the date more than one day in the future. After an upload with `-p` the modification time is exact on the server even though the listing shows it coarsely.
+
+### 5.7 Options and out of scope
+
+Options: the SSH options of section 3.7 (without `ssh.fallBackToSCP`). Keep-alive, pooling and reconnection are those of SSH.
+
+Out of scope: resume; servers without a POSIX `sh`; servers without an `scp` binary (no `cat` fallback in v1); recursive `scp -r` (the transfer engine walks trees itself); server-side copy; non-UTF-8 display encodings.
+
+## 6. FTP and FTPS (`FTPBackend`)
+
+### 6.1 Scope
+
+Our own client on SwiftNIO. Plain FTP, explicit FTPS (`AUTH TLS` on the normal port) and implicit FTPS (TLS from the first byte, port 990). TLS comes from our fork of swift-nio-ssl, which adds the ability to read the TLS session of one connection and set it on another, so the data connection resumes the control connection's session. vsftpd (`require_ssl_reuse`, default YES) and ProFTPD mod_tls (unless `NoSessionReuseRequired`) refuse data connections that do not do this. Binary transfers only.
+
+The fork's added surface, as a sketch: a client handler reports each session the server issues (`onNewSession: (NIOSSLSession) -> Void`), and the client configuration accepts `resumeSession: NIOSSLSession?`. Internally these map to BoringSSL's new-session callback and `SSL_set_session`.
+
+### 6.2 Connection and authentication sequence
+
+```mermaid
+sequenceDiagram
+  participant C as FTPBackend session
+  participant S as Server (control port)
+  participant D as Server (data port)
+  C->>S: TCP connect
+  Note over C,S: implicit FTPS: TLS handshake happens here instead of AUTH TLS
+  S-->>C: 220 greeting
+  C->>S: AUTH TLS
+  S-->>C: 234
+  C->>S: TLS handshake (certificate verified, see security.md)
+  Note over C: keep the newest session the server issued (session id or ticket)
+  C->>S: USER name
+  S-->>C: 331
+  C->>S: PASS secret
+  S-->>C: 230
+  C->>S: PBSZ 0
+  S-->>C: 200
+  C->>S: PROT P
+  S-->>C: 200
+  C->>S: FEAT, then OPTS UTF8 ON (if listed), TYPE I, SYST, PWD
+  S-->>C: replies
+  C->>S: EPSV
+  S-->>C: 229 (port)
+  C->>D: TCP connect to the control host, that port
+  C->>S: MLSD path
+  S-->>C: 150
+  C->>D: TLS handshake offering the saved control session
+  D-->>C: session resumed (abbreviated handshake)
+  D-->>C: listing bytes, TLS close, TCP close
+  S-->>C: 226
+```
+
+Details:
+
+- A multi-line reply is read to its last line. `120` at greeting means wait for `220`. `421` at greeting or login is `serverBusy`.
+- `ftpsExplicit` requires TLS: if `AUTH TLS` is refused the connection fails with `unsupported(operation: "AUTH TLS")`. There is no silent downgrade to plain FTP. If `PROT P` is refused the connection fails with `unsupported(operation: "PROT P")`.
+- Anonymous login sends user `anonymous` and password `anonymous`. Reply `332` (account required) is `authenticationFailed(reason: "account required")`.
+- `FEAT` is sent once, after login. A server without `FEAT` gets the conservative defaults: `LIST`, no `MLSD`, no `MFMT`, resume attempted with `REST`.
+- Every data connection of an FTPS session offers the newest session issued on the control connection. If the server does not resume and still accepts the connection, the client performs a full handshake with the same certificate checks. If the server refuses (`425`, `522`, or a TLS alert), the error is `other(domain: "ftp", code: <reply code>, message:)`.
+- Certificate verification and the handling of exceptions are specified in [security.md](security.md). That swift-nio-ssl verifies against the system trust store on Apple platforms is **unverified** (research note A3); spike S3 checks it.
+
+### 6.3 Data connections
+
+- **Passive (default)**: `EPSV` first; the client connects to the control connection's host on the returned port. If `EPSV` is refused, `PASV`; the address in the reply is always ignored and the data connection goes to the control connection's peer address, and a port below 1024 is refused with `protocolViolation` ([security.md](security.md) section 4.2, which owns this rule: it removes PASV redirection and also covers servers behind NAT that announce a private address). Once `EPSV` has failed in a session it is not tried again.
+- **Active** (`ftp.mode = active`): the client listens on an ephemeral port on the local address of the control connection and sends `EPRT`, or `PORT` if `EPRT` is refused. The listener accepts one connection, and only from the control connection's peer address. In FTPS the client is still the TLS client on the accepted connection. No external-address setting exists in v1, so active mode does not work through NAT.
+- One data connection carries one listing or one file. After the data connection closes, the client waits for the `226` reply; if none arrives within the reply timeout the session is dropped and the operation fails with `timedOut`.
+
+### 6.4 Operation mapping
+
+| `FileSystem` operation | Commands |
+|---|---|
+| `list` | `MLSD <path>` when `FEAT` lists `MLSD` or `MLST`. Otherwise `CWD <path>`, then `LIST -a` with no argument; if `LIST -a` gets a `5xx` reply the session uses plain `LIST` from then on. Parsed in batches of 1,000 lines. |
+| `stat` | `MLST <path>` when available. Otherwise list the parent folder and pick the entry; for a file, `SIZE` and `MDTM` refine size and time when `FEAT` lists them. |
+| `openRead(offset:)` | Data connection, `REST <offset>` when offset is above 0, `RETR <path>`. |
+| `openWrite` | `.create`: `MLST` or `SIZE` to check that the path is absent, then `STOR`. `.truncate`: `STOR`. `.resume(at:)`: `SIZE` must equal `at`; then `REST <at>` and `STOR` when `FEAT` lists `REST STREAM`, else `APPE`. `ALLO <expectedSize>` is sent before `STOR` when the size is known; its reply is ignored. `finish`: close the data connection, wait for `226`, then `MFMT` for `modified` and `SITE CHMOD` for `permissions` when available. `abort`: close the data connection and wait up to 10 s for the server's reply; if none comes, drop the session. The partial file stays. |
+| `createDirectory` | `MKD` |
+| `remove` | `DELE`; if it fails with `550`, `RMD`. |
+| `rename` | `overwrite: false`: check that the target is absent, then `RNFR`, `RNTO`. `overwrite: true`: `RNFR`, `RNTO`; if `RNTO` fails and the target exists, `DELE` the target and repeat. |
+| `setAttributes` | `MFMT <YYYYMMDDHHMMSS> <path>` when `FEAT` lists `MFMT`; `SITE CHMOD <octal> <path>`. Owner changes are `unsupported`. |
+| `checksum` | `HASH` (after `OPTS HASH <algorithm>`) when `FEAT` lists it, else `XSHA256`, `XSHA1`, `XMD5` or `XCRC` when listed. |
+| `makeName` | Local: the NFC form encoded with the session's encoding (section 6.7); a character the encoding lacks, or a carriage return or line feed, is `nameInvalid`. No command. |
+| `copyWithinFileSystem`, `freeSpace`, `trash`, `createSymlink`, `removeMany`, `resumableWriteOffset` | `unsupported`. FTP has no standard command for links or bulk deletion, and a partial upload is an ordinary file whose size `SIZE` or `MLST` shows. |
+
+### 6.5 Capabilities and errors
+
+Capabilities: section 10; most values come from `FEAT`. `maxConcurrentOperations` is 1 because a control connection handles one command at a time.
+
+| Reply | `VFSError` |
+|---|---|
+| `421` | `serverBusy` at greeting or login, `connectionLost` later |
+| `425`, `426` | `connectionLost` (but see section 6.2 for TLS session refusal) |
+| `430`, `530` at login, `332`, `532` | `authenticationFailed` |
+| `530` after login | `connectionLost` (the server ended the login session) |
+| `450` | `serverBusy` |
+| `452` | `insufficientSpace` |
+| `500`, `501`, `502`, `504` | `unsupported(operation: <command>)` |
+| `503` | `protocolViolation` |
+| `550`, `553` | Classified by the reply text, case-insensitively: "no such file", "not found" give `notFound`; "permission", "access is denied" give `permissionDenied`; "exists" gives `alreadyExists`; "not empty" gives `directoryNotEmpty`; "is a directory", "not a plain file" give `isADirectory`; "not a directory" gives `notADirectory`. If no text matches, the backend probes with `MLST` or `SIZE` and `CWD`: missing path gives `notFound`, otherwise `permissionDenied`. `553` with no match is `nameInvalid`. |
+| `552` | `quotaExceeded` |
+| unparseable reply | `protocolViolation` |
+| TLS verification failure | `certificateRejected(reason:)` |
+| anything else | `other(domain: "ftp", code: <reply code>, message:)` |
+
+### 6.6 Pooling and keep-alive
+
+Each session is its own control connection and logs in with the secret held in engine memory. `NOOP` is sent on a control connection every `keepAliveInterval` (30 s) while it is idle. During a transfer `NOOP` is also sent every 30 s when `ftp.keepAliveDuringTransfers` is on; some servers answer it only after the transfer, so the reply parser counts outstanding `NOOP` commands, accepts their `200` replies before or after the `226`, and stops sending when two are unanswered. TCP keep-alive is enabled on the control socket in all cases.
+
+### 6.7 Names and timestamps
+
+- **Encoding**: if `FEAT` lists `UTF8`, the client sends `OPTS UTF8 ON` (a failure is ignored) and uses UTF-8. Otherwise it uses `ftp.encoding`. Names are kept as raw bytes and sent back unchanged, so a wrong encoding setting affects display only.
+- **`MLSD` and `MLST`**: the `modify` fact is UTC; precision `.second`, `zoneKnown` true. Facts `type`, `size`, `modify`, `create`, `UNIX.mode`, `UNIX.owner`, `UNIX.group` are read; `cdir` and `pdir` entries are dropped.
+- **`LIST`**: parsed with parsers ported from Apache Commons Net (Apache-2.0): the Unix parser (including numeric owners, a missing group column and the ACL `+` marker), the NT (DOS-style) parser and the timestamp parser. The parser is chosen by the `SYST` reply, with the other tried when the first fails on a line. `LIST` times are server-local with no zone: precision `.minute` for recent files (`Mon DD HH:MM`) and `.day` for older ones (`Mon DD YYYY`), `zoneKnown` false, interpreted with `ftp.serverTimeZone`. The same half-of-lines rule as in section 5.5 decides between skipping lines and `protocolViolation`.
+- **`MDTM`** is UTC by specification; precision `.second`, `zoneKnown` true.
+
+### 6.8 Known server quirks
+
+| Quirk | Handling |
+|---|---|
+| Data connection refused without TLS session reuse (vsftpd, ProFTPD, reported for Pure-FTPd) | Session reuse through the forked swift-nio-ssl. TLS 1.3 tickets are single-use by default, so the session keeps the newest ticket; spike S3 tests TLS 1.2 and 1.3 separately. |
+| `PASV` reply carries a private address behind NAT | The reply address is never used; the data connection goes to the control host (section 6.3). |
+| `LIST` with a path argument fails on names with spaces | `CWD` first, `LIST` without a path. |
+| `LIST -a` treated as a file name | Automatic fallback to `LIST`, or set `ftp.listCommand`. |
+| `MDTM` returns local time on some servers | Not corrected in v1; `MLSD` is preferred when available. |
+| `226` late or missing after a transfer | Reply timeout, then the session is dropped; the transfer engine verifies size on retry. |
+| `NOOP` during a transfer answered late or out of order | Counting parser (section 6.6); the option can be turned off. |
+| `550` used for every kind of failure | Text matching, then a probe (section 6.5). |
+| Server limits connections per user or address | Rule 6 of section 2.3. |
+| Windows servers are case-insensitive | `caseSensitive` is false when `SYST` reports `Windows_NT`. |
+
+### 6.9 Options the connection editor exposes
+
+| Name | Type | Default |
+|---|---|---|
+| `ftp.anonymous` | Bool | false |
+| `ftp.mode` | enum `passive`, `active` | `passive` |
+| `ftp.encoding` (used when the server does not offer UTF8) | enum `utf8`, `windows1252`, `iso8859_1`, `cp437`, `windows1251`, `shiftJIS`, `gbk`, `big5`, `eucKR` | `utf8` |
+| `ftp.serverTimeZone` (for `LIST` times) | time zone identifier | `UTC` |
+| `ftp.listCommand` | enum `automatic`, `listAll` (`LIST -a`), `list` | `automatic` |
+| `ftp.keepAliveDuringTransfers` | Bool | true |
+
+The minimum TLS version is 1.2 for FTPS, as for every backend, and no option lowers it in v1 ([security.md](security.md) sections 4.1 and 15); a server that offers only TLS 1.0 or 1.1 fails with `certificateRejected(reason: "TLS version")`.
+
+### 6.10 Out of scope
+
+ASCII mode; FXP (server-to-server transfers); `CCC` (clearing the control channel) and `PROT C` (unencrypted data connections on FTPS); client certificates; `ACCT`; proxies; an external address for active mode; listing parsers for VMS, MVS, OS/400, OS/2 and NetWare; `MFCT`; `SITE UTIME`; `AVBL`.
+
+## 7. S3 (`S3Backend`)
+
+### 7.1 Scope
+
+A hand-written client on `HTTPTransport` for Amazon S3 and compatible stores. It signs requests with SigV4 and uses these operations: ListBuckets, ListObjectsV2, HeadObject, GetObject, PutObject, CreateMultipartUpload, UploadPart, CompleteMultipartUpload, AbortMultipartUpload, ListParts, ListMultipartUploads, CopyObject, UploadPartCopy, DeleteObject, DeleteObjects and GetBucketLocation.
+
+Path model (architecture section 4.1): `/` lists buckets; the first path component is the bucket; the remaining components joined with `/` are the object key. A folder is a key prefix ending in `/`.
+
+### 7.2 Connection and authentication
+
+There is no login. A connection is ready after one signed request succeeds: ListBuckets, or ListObjectsV2 with `max-keys=1` on `s3.bucket` when that option is set (keys restricted to one bucket are often denied ListBuckets). Credentials are an access key id (in `ConnectionSpec.user`), a secret key (`needCredential(s3SecretKey)`) and, when `s3.useSessionToken` is on, a session token entered in the same credential sheet and never stored ([security.md](security.md) section 9).
+
+Signing, per request: the canonical request is built from the method, the path with each key segment percent-encoded exactly once, the sorted query, and the signed headers `host`, `x-amz-content-sha256`, `x-amz-date` and, when present, `x-amz-security-token` and `content-md5`. The payload hash is the SHA-256 of the body; bodies are always buffered (section 7.3), so `UNSIGNED-PAYLOAD` and streaming signatures are not used. The signing key is derived from the secret, date, region and the service name `s3`. No `x-amz-checksum-*` headers are sent. `x-amz-acl` is sent on uploads only when `s3.sendACLHeaders` is on.
+
+Two automatic corrections, each tried once per request:
+
+- **Region**: a response with `301`, or `400` with code `AuthorizationHeaderMalformed`, that carries `x-amz-bucket-region` makes the backend remember that region for the bucket and sign again. If the header is missing it calls GetBucketLocation.
+- **Clock skew**: on `RequestTimeTooSkewed` the backend computes the offset from the response's `Date` header, keeps it for the connection and signs again. A second failure is `authenticationFailed(reason: "clock skew")`.
+
+Provider presets fill in the defaults; the endpoint templates other than AWS are from memory and **unverified** (spike S10 covers R2, B2 and AWS).
+
+| Preset | Endpoint | Region default | Addressing | ACL headers |
+|---|---|---|---|---|
+| Amazon S3 | `https://s3.<region>.amazonaws.com` (derived, read-only) | `us-east-1` | virtual-hosted | off |
+| Cloudflare R2 | `https://<account id>.r2.cloudflarestorage.com` | `auto` | path-style | off (R2 rejects them) |
+| Backblaze B2 | `https://s3.<region>.backblazeb2.com` | none, required | path-style | off (object ACLs unsupported) |
+| Wasabi | `https://s3.<region>.wasabisys.com` | `us-east-1` | path-style | off |
+| Generic | entered by the user | `us-east-1` | path-style | off |
+
+With virtual-hosted addressing, a bucket whose name contains a dot is addressed path-style, because the wildcard TLS certificate does not cover it.
+
+### 7.3 Operation mapping
+
+| `FileSystem` operation | S3 operations |
+|---|---|
+| `list("/")` | ListBuckets; or a single entry for `s3.bucket` when set. |
+| `list(folder)` | ListObjectsV2 with `prefix=<key>/`, `delimiter=/`, `max-keys=1000`, `encoding-type=url`, following continuation tokens. Each page is one batch. `CommonPrefixes` become directories (no size, no date); `Contents` become files; the entry whose key equals the prefix (the marker object) is dropped. |
+| `stat` | HeadObject. On `404`, ListObjectsV2 with `prefix=<key>/` and `max-keys=1`: any result means a directory. A bucket is checked with ListObjectsV2 `max-keys=1`. |
+| `openRead(offset:)` | GetObject, with `Range: bytes=<offset>-` when offset is above 0. |
+| `openWrite` | `.create`: HeadObject first; `alreadyExists` if present. Up to 16 MiB with a known size: one PutObject. Otherwise multipart: CreateMultipartUpload, UploadPart per buffered part, CompleteMultipartUpload on `finish`. `abort` keeps the multipart upload on the server so it can be resumed. `.resume(at:)`: see section 7.4. |
+| `createDirectory` | PutObject of a zero-byte object `<key>/`. At bucket level: `unsupported(operation: "create bucket")`. |
+| `remove` | HeadObject; if the object exists, DeleteObject. Otherwise treat the path as a folder: ListObjectsV2 `prefix=<key>/`, `max-keys=2`; if anything other than the marker exists, `directoryNotEmpty`; else DeleteObject on the marker. Removing a bucket is `unsupported`. |
+| `rename` | For an object: copy as below, then DeleteObject on the source. `overwrite: false` does HeadObject on the target first. For a folder: `unsupported(operation: "rename folder")`; the transfer engine renames a folder by copying and deleting its objects. |
+| `copyWithinFileSystem` | CopyObject up to 5 GiB. Larger: CreateMultipartUpload, UploadPartCopy in 512 MiB ranges, CompleteMultipartUpload. Works across buckets of the same connection. |
+| `makeName` | Local: UTF-8 bytes of the NFC form, checked as in section 2.6; a key that would exceed 1,024 bytes is rejected later by the server as `nameInvalid`. No request. |
+| `removeMany` | DeleteObjects, at most 1,000 keys per request and one bucket per request; a call whose paths span buckets or exceed 1,000 is split by the backend. Keys the response lists under `Error` are returned as per-path failures mapped by section 7.5; keys of a request that failed as a whole all get that error. A path that names a folder deletes only its marker object. `Capabilities.bulkRemove` is true. |
+| `resumableWriteOffset` | Section 7.4: the number of bytes held by the newest valid multipart upload for the key, or nil. |
+| `setAttributes`, `checksum`, `freeSpace`, `trash`, `createSymlink` | `unsupported` |
+
+`openWrite`, `createDirectory` and `copyWithinFileSystem` whose target path has a single component (an entry directly under `/`) throw `unsupported(operation: "create bucket")` before any request is sent; this is what makes the engine's pre-flight check refuse a drop on the root of an S3 connection ([transfers.md](transfers.md) section 6.4).
+
+Part size is 16 MiB, or `expectedSize / 10,000` rounded up to a whole MiB when that is larger, up to 64 MiB. An object therefore may be at most 625 GiB in v1 (156 GiB when the size is unknown in advance); beyond that `openWrite` throws `unsupported(operation: "object larger than 625 GiB")`. Each session buffers one part in memory at a time.
+
+### 7.4 Multipart resume
+
+`abort` on a sink leaves the upload id and its parts on the server. For `.resume(at: n)` the backend calls ListMultipartUploads with the key as prefix, takes the newest upload for exactly that key, and calls ListParts. If the parts are numbered 1 to k without gaps, all but possibly the last have the same size, and their sizes add up to exactly `n`, the upload continues with part k+1 and the recorded part size. In every other case the backend throws `unsupported(operation: "resume")`; before a restart from zero, the stale upload is aborted with AbortMultipartUpload.
+
+`TransferEngine` learns `n`, the number of bytes the server holds, from `resumableWriteOffset(path)` (architecture section 4.3). The backend answers it with the same steps: ListMultipartUploads for the key, the newest upload, ListParts; if the parts pass the checks above it returns the sum of their sizes, otherwise nil. The engine then opens the sink with `.resume(at: n)`.
+
+### 7.5 Capabilities and errors
+
+Capabilities: section 10. `maxConcurrentOperations` is 4 per session; the shared `URLSession` allows 8 connections per host.
+
+| Response | `VFSError` |
+|---|---|
+| `404`, `NoSuchKey`, `NoSuchBucket` | `notFound` |
+| `403`, `AccessDenied` | `permissionDenied` |
+| `InvalidAccessKeyId`, `SignatureDoesNotMatch`, `ExpiredToken`, `InvalidToken` | `authenticationFailed(reason: <code>)` |
+| `429`, `503`, `SlowDown`, `ServiceUnavailable`, `500`, `InternalError` | `serverBusy` |
+| `RequestTimeout` | `timedOut` |
+| `InvalidBucketName`, `KeyTooLongError` | `nameInvalid` |
+| `405`, `501`, `NotImplemented` | `unsupported(operation:)` |
+| `NoSuchUpload` during resume | `unsupported(operation: "resume")` |
+| code containing `Quota` **(unverified** across providers) | `quotaExceeded` |
+| response body that is not the expected XML | `protocolViolation` |
+| `URLError`: timed out / connection lost, not connected / cannot find host / cannot connect to host / certificate errors / cancelled | `timedOut` / `connectionLost` / `hostNotFound` / `connectionRefused` / `certificateRejected` / `cancelled` |
+| anything else | `other(domain: "s3", code: <HTTP status>, message: <code>)` |
+
+### 7.6 Names, timestamps, quirks
+
+- Keys are UTF-8. Listings are requested with `encoding-type=url`, so keys with control characters survive the XML; the backend percent-decodes them into `FileName.raw`.
+- A key with an empty component (`a//b`), or a component equal to `.` or `..`, cannot be expressed as a `VFSPath`. Such objects are left out of listings and counted in one warning `logLine` per listing.
+- `LastModified` is reported with precision `.second`, `zoneKnown` true. S3 cannot set it, so `setModifiedOnWrite` and `setModified` are both false. `ETag` and storage class go into `Entry.backendSpecific`.
+- DeleteObject succeeds for a missing key, so `remove` of a missing object after the HeadObject check is harmless.
+- Newer AWS SDKs send CRC checksums by default, which broke several compatible stores (research note B); we never send them.
+- Orphaned multipart uploads cost storage. The backend aborts the upload it replaces on a restart; no background sweep exists in v1.
+
+### 7.7 Options the connection editor exposes
+
+| Name | Type | Default |
+|---|---|---|
+| `s3.provider` | enum `aws`, `cloudflareR2`, `backblazeB2`, `wasabi`, `generic` | `aws` |
+| `s3.endpoint` | URL | from preset |
+| `s3.region` | String | from preset |
+| `s3.bucket` | String | empty (list all buckets) |
+| `s3.pathStyle` ("Path-style addressing") | Bool | from preset |
+| `s3.sendACLHeaders` (sends `x-amz-acl: private` on uploads) | Bool | false |
+| `s3.useSessionToken` | Bool | false |
+
+There is no proxy option: S3 follows the system proxy settings (section 2.5).
+
+### 7.8 Out of scope
+
+Reading `~/.aws` profiles; SSO and IAM Identity Center; presigned URLs; bucket creation and deletion; versioning; storage-class changes and restore from archive tiers; ACL and policy editing; server-side encryption settings; object metadata editing (including storing modification times in metadata); checksums; objects larger than 625 GiB.
+
+## 8. WebDAV (`WebDAVBackend`)
+
+### 8.1 Scope
+
+A hand-written client on `HTTPTransport`. Methods: `OPTIONS`, `PROPFIND` (depth 0 and 1), `MKCOL`, `MOVE`, `COPY`, `PUT`, `DELETE` and `GET` with `Range`. Authentication is Basic, Digest or NTLM, answered through `URLSession` authentication challenges. `LOCK` is not used.
+
+### 8.2 Connection and authentication
+
+The connection carries a base URL (`webdav.url`). Connecting means:
+
+1. `OPTIONS <base>`; read the `DAV` and `Server` headers. A server that answers `405` or lacks `PROPFIND` (plain nginx `ngx_http_dav_module` without the dav-ext module) fails with `unsupported(operation: "PROPFIND")`.
+2. `PROPFIND <base>` with `Depth: 0`, asking also for `quota-available-bytes`. A `401` raises an authentication challenge: the transport calls the backend's challenge hook, which sends `needCredential(password)` the first time and afterwards answers each challenge from engine memory, with credential persistence `none` ([security.md](security.md) section 5.5). `webdav.authentication` restricts which challenge types are answered.
+3. Choose the quirk profile (section 8.5).
+
+A server-trust challenge that fails system evaluation becomes `confirmCertificate` ([security.md](security.md)). Redirects are followed only within the same scheme, host and port; any other redirect fails with `other(domain: "webdav", code: <status>, …)`.
+
+### 8.3 Operation mapping
+
+Collection URLs are always sent with a trailing slash. Every path component is percent-encoded from `FileName.raw`. `Destination` headers are absolute URLs.
+
+| `FileSystem` operation | Requests |
+|---|---|
+| `list` | `PROPFIND` with `Depth: 1` and an explicit property list: `resourcetype`, `getcontentlength`, `getlastmodified`, `creationdate`, `getetag`. The 207 response is parsed as a stream with a namespace-aware parser; the response whose href equals the request URL is dropped; entries are emitted in batches of 1,000. |
+| `stat` | `PROPFIND` with `Depth: 0`. |
+| `openRead(offset:)` | `GET`, with `Range: bytes=<offset>-` when offset is above 0. A `200` reply to a ranged request means the server ignored the range: `unsupported(operation: "resume")`. |
+| `openWrite` | `PUT` with a streamed body and `Content-Length` when `expectedSize` is known. `.create` adds `If-None-Match: *` (`412` is `alreadyExists`). `.resume` is `unsupported(operation: "resume")`. Nextcloud profile and a size of 64 MiB or more: chunked upload (section 8.5). `abort` cancels the request. |
+| `createDirectory` | `MKCOL` |
+| `remove` | `PROPFIND` with `Depth: 1` on the path; if it is a collection with members, `directoryNotEmpty`; otherwise `DELETE`. The check exists because `DELETE` on a collection is recursive. |
+| `rename` | `MOVE` with `Overwrite: T` or `F` (`412` with `F` is `alreadyExists`). |
+| `copyWithinFileSystem` | `COPY` with `Overwrite: F`. |
+| `freeSpace` | `PROPFIND` `Depth: 0` for `quota-available-bytes`. |
+| `makeName` | Local: UTF-8 bytes of the NFC form, checked as in section 2.6. No request. |
+| `setAttributes`, `checksum`, `trash`, `createSymlink`, `removeMany`, `resumableWriteOffset` | `unsupported`. `DELETE` on a collection is recursive on the server, but it is not offered as `removeMany`, because the engine must see every item; `bulkRemove` is false. An interrupted `PUT` leaves nothing to continue. |
+
+### 8.4 Capabilities and errors
+
+Capabilities: section 10. `freeSpace` is true only if the connect probe returned `quota-available-bytes`. `maxConcurrentOperations` is 4 per session; 8 connections per host.
+
+| Response | `VFSError` |
+|---|---|
+| `401` after the challenge was answered | `authenticationFailed` |
+| `403` | `permissionDenied` |
+| `404` | `notFound` |
+| `405` on `MKCOL` | `alreadyExists` |
+| `405`, `501` otherwise | `unsupported(operation: <method>)` |
+| `409` | `notFound` (a parent collection is missing) |
+| `412` | `alreadyExists` |
+| `429`, `502`, `503`, `504` | `serverBusy` |
+| `507` | `quotaExceeded` on the Nextcloud profile, `insufficientSpace` otherwise |
+| `207` on `DELETE`, `MOVE`, `COPY` | the mapping of the first failing status inside it |
+| malformed multistatus XML | `protocolViolation` |
+| `URLError` values | as in section 7.5 |
+| anything else, including `413` and `423` | `other(domain: "webdav", code: <status>, message:)` |
+
+### 8.5 Quirk profiles
+
+`webdav.profile` is `automatic` by default. Automatic detection, from memory and **unverified** (spike S11 confirms it with fixtures): a URL path containing `/remote.php/dav` or `/remote.php/webdav` selects Nextcloud/ownCloud, and `GET <origin>/status.php` tells the two apart; otherwise an `X-Sabre-Version` header selects SabreDAV; otherwise a `Server` header starting with `Apache` or `nginx` selects that profile; otherwise generic.
+
+| Profile | Behaviour that differs from generic |
+|---|---|
+| Generic | Whole-file `PUT`; no resume; no modification-time support. |
+| Apache mod_dav | None in requests. Fixture-tested expectations: `MKCOL` on an existing collection returns `405`, a missing parent returns `409`. |
+| nginx (with dav-ext) | Collections must end in a slash in `MKCOL`, `DELETE`, `COPY` and `MOVE` (we always send it). `413` means the body exceeds the server's limit. No quota properties. Without dav-ext there is no `PROPFIND`, so the server cannot be browsed. |
+| Nextcloud | Uploads of 64 MiB or more use chunked upload v2: `MKCOL` of an upload folder `<dav root>/uploads/<user>/<random id>`, numbered chunk `PUT`s of 32 MiB (or `size / 10,000` rounded up when larger), then `MOVE` of `.file` to the target, every request carrying the `Destination` header. The header `X-OC-Mtime` on `PUT` and on the final `MOVE` sets the modification time **(unverified**, from memory). `507` means quota. |
+| ownCloud | As Nextcloud but without chunked upload in v1 (its chunking variants differ). |
+| SabreDAV | None in requests. Its partial-update `PATCH` exists but is not used in v1. |
+
+### 8.6 Names, timestamps, quirks
+
+- An href in a multistatus response may be absolute or relative, and may or may not be percent-encoded or end in a slash. The backend resolves it against the request URL, percent-decodes the last path segment into `FileName.raw` and decodes that as UTF-8 for display.
+- `getlastmodified` is an HTTP date in GMT: precision `.second`, `zoneKnown` true. `creationdate` is ISO 8601.
+- `Depth: infinity` is never sent; many servers refuse it.
+- A streamed request body without a declared length is sent with chunked transfer encoding, which some servers and proxies reject or buffer. Whether setting `Content-Length` on a streamed `URLSession` upload avoids this is **unverified** (spike S11).
+- NTLM is available through `URLSession` on macOS; on Linux, where the portable module is tested, it is **unverified** and tests cover Basic and Digest only.
+
+### 8.7 Options the connection editor exposes
+
+| Name | Type | Default |
+|---|---|---|
+| `webdav.url` | URL, `https` or `http` | none |
+| `webdav.authentication` | enum `automatic` (Basic, Digest or NTLM as the server asks), `basic`, `digest` | `automatic` |
+| `webdav.profile` | enum `automatic`, `generic`, `apache`, `nginx`, `nextcloud`, `owncloud`, `sabredav` | `automatic` |
+
+There is no proxy option: WebDAV follows the system proxy settings (section 2.5).
+
+### 8.8 Out of scope
+
+`LOCK` and `UNLOCK`; `PROPPATCH`; upload resume on every profile (including SabreDAV `PATCH` and resuming Nextcloud chunks); ownCloud chunking and TUS; Kerberos (Negotiate) as a supported method; client certificates; `Depth: infinity`; setting modification times after upload; checksums.
+
+## 9. Archives (`ArchiveBackend`)
+
+### 9.1 Scope
+
+A read-only `FileSystem` over one archive file, using libarchive 3.8.x built as a static XCFramework with zlib, bzip2, xz and zstd ([ADR 0010](adr/0010-archives-bundled-libarchive.md)). Formats: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst and 7z. The module contains no archive writer: architecture.md sections 1 and 3 make archives read-only in v1, there is no "compress" `JobSpec` variant ([transfers.md](transfers.md) section 2.1), and the app has no Compress command ([ui.md](ui.md) section 14, D6). Its `FileSystemID` is `.archive(container:)`.
+
+### 9.2 Opening
+
+The container must be a local file. When the container `Location` is on a remote file system, the engine first downloads it into the remote cache (architecture section 7.4) and opens the cached copy. Opening builds an **index**: one record per entry with path bytes, kind, size, modification time, mode, owner and group, link target and the entry's ordinal position in the archive.
+
+- zip and 7z keep a directory of their contents, so the index is built by reading headers only.
+- tar formats are streams: the index requires decompressing the whole archive once. The index is therefore cached as one file per archive under `~/Library/Caches/org.crusell.cleanerfiles/ArchiveIndex/`, named with the SHA-256 of the container's absolute path, size, modification time and file number. The file is a version number followed by length-prefixed binary records. A cached index is used when its name matches; stale files are removed by the cache size cap.
+- While a streaming index is being built, `list` yields batches as entries are discovered, so the pane fills progressively.
+
+Path handling: a leading `/` and `.` components are removed; an entry with a `..` component is skipped and logged; missing parent folders are synthesised; when a path occurs twice the later entry wins.
+
+Encrypted zip: when libarchive asks for a passphrase the backend sends `needCredential(archivePassword)`. A wrong password is asked for again up to three times, then `authenticationFailed`. That libarchive decrypts AES zip entries with the system's CommonCrypto and needs no extra library, and that it cannot read encrypted 7z, are both from memory and **unverified** (spike S9); an encrypted 7z gives `unsupported(operation: "encrypted 7z")`.
+
+### 9.3 Operation mapping
+
+| `FileSystem` operation | Behaviour |
+|---|---|
+| `list` | From the index, in archive order, in batches of 1,000. |
+| `stat` | From the index. |
+| `openRead(offset:)` | The session keeps one libarchive reader. If the wanted entry's ordinal is at or after the reader's position, the reader skips forward to it; otherwise it reopens the archive and skips from the start. `offset` bytes of the entry are read and discarded. |
+| `openWrite`, `createDirectory`, `remove`, `removeMany`, `rename`, `setAttributes`, `createSymlink` | `readOnly` |
+| `makeName` | `readOnly`: no name is ever created inside an archive. |
+| `copyWithinFileSystem`, `checksum`, `freeSpace`, `trash`, `resumableWriteOffset` | `unsupported` |
+
+Because the reader only moves forward cheaply, extracting many entries from a tar stream is fast only in archive order. `list` yields archive order so that a tree walk requests entries mostly in that order.
+
+### 9.4 Capabilities, errors, names, timestamps
+
+Capabilities: section 10. The pool for an archive is one browse session and one transfer session.
+
+| Condition | `VFSError` |
+|---|---|
+| any mutating operation | `readOnly` |
+| unrecognised or damaged archive (libarchive fatal error) | `protocolViolation(detail: <libarchive message>)` |
+| wrong password three times | `authenticationFailed` |
+| unsupported compression or encryption method; an archive inside an archive opened as a folder | `unsupported(operation:)` |
+| path not in the index | `notFound` |
+| container missing or unreadable | `notFound` / `permissionDenied` |
+| anything else | `other(domain: "libarchive", code: <archive_errno>, message:)` |
+
+Names: entry names are kept as raw bytes. Display decoding is UTF-8 when the zip entry has the UTF-8 flag or the bytes are valid UTF-8; otherwise CP437 for zip and ISO 8859-1 for other formats. Timestamps: zip stores local time with 2-second resolution and no zone (precision `.second`, `zoneKnown` false) unless an extended timestamp field is present; tar and 7z give `.second`, `zoneKnown` true.
+
+### 9.5 Options and out of scope
+
+No connection editor options. Out of scope: creating archives in any format; writing into or modifying archives; nested archives; RAR, ISO, CAB, XAR and other formats libarchive can read; encrypted 7z; choosing the name encoding by hand; parallel extraction.
+
+## 10. Capabilities matrix
+
+"ext" means the value depends on a server extension or `FEAT` line named in the protocol section. The rows are every field of `Capabilities` in architecture section 4.4. Remote backends return the same value from `capabilities(at:)` for every path; the values for local volumes are in [local-files.md](local-files.md) section 12.
+
+| Capability | SFTP | Legacy SCP | FTP/FTPS | S3 | WebDAV | Archive |
+|---|---|---|---|---|---|---|
+| `caseSensitive` | true | true | true (false for `Windows_NT`) | true | true | true |
+| `resumeRead` | true | false | ext (`REST STREAM`) | true | true | true (by skipping) |
+| `resumeWrite` | true | false | true | true (multipart) | false | false |
+| `atomicRename` | ext (`posix-rename`) | false | false | false | false | false |
+| `sinkPublishesAtomically` | false | false | false | true | false | false |
+| `bulkRemove` | false | false | false | true (DeleteObjects) | false | false |
+| `copyWithinFileSystem` | ext (`copy-data`) | false | false | true | true | false |
+| `checksums` | none | none | ext: the algorithms of `HASH` that are `ChecksumAlgorithm` cases, `crc32` for `XCRC`, `md5` for `XMD5`, `sha1` for `XSHA1`, `sha256` for `XSHA256` | none | none | none |
+| `setModifiedOnWrite` | true | true (`scp -p`) | ext (`MFMT`) | false | Nextcloud and ownCloud profiles (`X-OC-Mtime`) | false |
+| `setModified` | true | true (`touch`) | ext (`MFMT`) | false | false | false |
+| `posixPermissions` | true | true | true for Unix-type servers (`SYST` or `UNIX.mode` fact) | false | false | false |
+| `symlinks` | true | true | false (links in Unix listings are shown as `Kind.symlink`, but FTP cannot create one) | false | false | true (read only) |
+| `trash` | false | false | false | false | false | false |
+| `freeSpace` | ext (`statvfs`) | if `df -Pk` works | false | false | if quota property present | false |
+| `maxConcurrentOperations` | 8 | 1 | 1 | 4 | 4 | 1 |
+| `readOnly` | false | false | false | false | false | true |
+| `limited` | false | true | false | false | false | false |
+
+## 11. Build versus bring
+
+"Build" means code we write and maintain; "bring" means a dependency. Sandbox compatibility matters only if a Mac App Store build is ever wanted (it is out of scope for v1). Binary sizes are estimates from the research notes and were **not measured**.
+
+| Protocol | Decision | Maintenance | Sandbox compatibility | Performance | Licence | Binary size | Build complexity |
+|---|---|---|---|---|---|---|---|
+| SSH transport | Bring: system `/usr/bin/ssh` as a subprocess | Apple ships security fixes; we track behaviour changes per macOS release | Poor: a sandboxed process cannot usefully run system `ssh` or read `~/.ssh`. The libssh fallback would be compatible. | Native OpenSSH cryptography; one process per channel | Not linked, ships with macOS | none | none |
+| SFTP | Build: own version 3 codec | Ours; the protocol is frozen and small (about 20 message types) | Good (pure Swift) | Pipelining under our control; target within 10% of `/usr/bin/sftp` (spike S4) | own | well under 1 MB | pure Swift |
+| Legacy SCP | Build: scp records plus shell parsing | Ours; fragile by nature (shell output) | Same as SSH transport | One round trip per file; no pipelining | own | negligible | pure Swift |
+| FTP/FTPS | Build the client; bring SwiftNIO and a fork of swift-nio-ssl | Ours, plus rebasing a small patch on each upstream swift-nio-ssl release | Good | Session-oriented, parallel control connections | Apache-2.0 | 3 to 6 MB (NIO plus BoringSSL) | SwiftPM only; BoringSSL compiles from source |
+| S3 | Build: SigV4 and about 16 operations on `URLSession` | Ours; small, stable surface | Good | `URLSession`; parts buffered in memory | own | smallest | none |
+| WebDAV | Build: on `URLSession` | Ours; quirk profiles grow with fixtures | Good | `URLSession` | own | none | none |
+| Archives | Bring: libarchive 3.8.x with xz, zstd, zlib, bzip2 | Upstream releases; we rebuild and re-pin | Good (static library) | Native C; streaming formats cost a full pass to index | BSD-2-Clause (dependencies BSD, public domain, zlib) | 1 to 2 MB | CI script building a static XCFramework |
+
+## 12. Per-protocol option index for the UI document
+
+Sections 3.7, 4.7, 6.9, 7.7 and 8.7 hold the option tables. Common fields are in section 2.1. Legacy SCP and archives add no options of their own.
+
+## 13. Spikes
+
+Each spike is a throwaway experiment that answers one question before implementation depends on the answer. Identifiers are fixed and shared with [roadmap.md](roadmap.md).
+
+| ID | Question | Method | Pass criteria | If it fails |
+|---|---|---|---|---|
+| S1 | Can the hardened, Developer ID signed XPC engine drive `/usr/bin/ssh` entirely through `cfm-askpass`, and tell every failure apart? | Build the engine skeleton and `cfm-askpass`. Connect to five targets: password; encrypted Ed25519 key; agent selected by `IdentityAgent`; keyboard-interactive one-time code; `ProxyJump` with a FIDO key. Record prompt strings, `SSH_ASKPASS_PROMPT` values, standard error and exit status for wrong password, unknown and changed host key, timeout and network drop. Confirm: no `DISPLAY` needed, socket appears only after authentication, `RemoteCommand=none` behaviour, `~/.ssh/config` with `Include` is read, ControlMaster survives sleep and wake or fails cleanly. | All five connect with no terminal; each failure maps to one row of section 3.6; cancel reaches `ssh` within 1 s. | Adjust the tables of sections 3.3 and 3.6 for string differences. If prompts cannot be driven at all, switch `SSHChannelProvider` to libssh 0.12.x as an LGPL dylib with OpenSSL ([ADR 0005](adr/0005-ssh-system-openssh-own-sftp-codec.md)). |
+| S2 | Can `ssh` started by the engine reach agent sockets inside another team's container on macOS 27 (1Password, Secretive)? | From the real XPC engine on macOS 27.0 and 27.2: log in with the 1Password agent and with Secretive, through `IdentityAgent` and through `ssh.agentSocketPath`. Note any prompt or silent denial. Also check that the app's `SSH_AUTH_SOCK` reaches the engine. | Both agents sign without the user granting extra access, or with one documented grant in Privacy & Security. | Document the required grant in the connection editor and in help; detect the denial (agent offers no keys, socket connect fails) and show that instruction. |
+| S3 | Does the forked swift-nio-ssl resume the control connection's TLS session on data connections, and is a fork needed at all? | Patch swift-nio-ssl to expose session get and set. Against vsftpd (`require_ssl_reuse=YES`), ProFTPD (default) and Pure-FTPd in containers, with TLS 1.2 only and TLS 1.3 only: list, and upload and download 1 GB. Repeat with plain `NWConnection` (resumption and tickets enabled) and with libcurl built against OpenSSL. Check trust evaluation against the system store. | Forked swift-nio-ssl: no `425` or `522` on all three servers in both TLS versions. | If `NWConnection` also passes everywhere, reconsider dropping BoringSSL (new ADR). If the fork fails, fall back to libcurl with OpenSSL for FTPS transfers ([ADR 0007](adr/0007-ftp-own-client-nio-forked-nio-ssl.md)). |
+| S4 | Is our SFTP codec over pipes as fast as `/usr/bin/sftp`, and correct across rekeying? | Minimal codec (init, open, read, write, close, readdir, limits) with 64 outstanding requests. Compare with `/usr/bin/sftp` on a 5 GB file on a LAN, the same with 80 ms added latency, 20,000 small files, and with server `RekeyLimit 1M`. | Within 10% of `/usr/bin/sftp` on the two large-file runs; checksums match on the rekey run. | Tune request size and outstanding window; move pipe I/O off actors. If the pipe or the `ssh` channel window is the limit, open several channels per file, or use the libssh fallback. |
+| S8 | Do the portable modules build and pass unit tests on Linux arm64 with Swift 6.4? | Build every module that architecture section 3 marks portable (`VFS`, `Diagnostics`, the portable core of `LocalFS`, `SSHTransport`, `SFTPBackend`, `SCPBackend`, `FTPBackend`, `HTTPTransport`, `S3Backend`, `WebDAVBackend`, `TransferEngine`, `SyncEngine`, `EngineProtocol`, `TestSupport`) in a Linux container. Exercise on FoundationNetworking: streamed uploads with `Content-Length`, authentication challenges (Basic, Digest, NTLM), the XML parser, SQLite through the `CSQLite` system-library target, and spawning `ssh`. | All build; every feature either works or is recorded as a named macOS-only test. | Mark the failing feature macOS-only behind `#if`, run its tests on the macOS runner, and note the gap in [testing.md](testing.md). |
+| S9 | Can we build, sign and notarise libarchive as a static XCFramework, and is browsing large streaming archives acceptable? | `scripts/build-libarchive.sh` producing arm64 libarchive 3.8.x with xz, zstd, zlib, bzip2; link into the engine; notarise. Index a 10 GB tar.zst and a 100,000-entry zip: measure index time, memory, index file size and single-entry extraction. Run a fixture set: CP437, Shift-JIS and GBK zips, an AES zip, a solid 7z, an encrypted 7z. | Notarisation passes; the tar.zst index builds in under 60 s with under 500 MB resident memory and reloads from cache in under 1 s; the zip lists in under 1 s; the AES zip opens with CommonCrypto only. | Over the memory limit: store the index in SQLite (needs an architecture change to `ArchiveBackend`'s imports). AES unavailable: document encrypted zip as unsupported or add a crypto library by ADR. Build trouble: evaluate a pinned third-party XCFramework. |
+| S10 | Does the hand-written signer work everywhere, and is multipart resume correct? | Validate the signer against AWS's published SigV4 test suite; run every operation of section 7.1 against SeaweedFS, Cloudflare R2, Backblaze B2 and AWS, including keys with spaces, `+` and non-ASCII characters and a session token. Kill a 2 GB upload midway, resume through ListParts, compare size and content. Copy an object over 5 GiB with UploadPartCopy. | All operations pass on all four; the resumed object is identical; preset defaults of section 7.2 are confirmed or corrected. | Fix per-provider quirks in presets. If the signer or XML handling proves a lasting burden, adopt Soto for S3 ([ADR 0008](adr/0008-s3-handwritten-sigv4.md)). |
+| S11 | Does one `PROPFIND` parser handle real servers, and do large uploads work? | Capture `PROPFIND` depth 0 and 1 responses as fixtures from Nextcloud, ownCloud, Apache mod_dav, nginx with dav-ext, SabreDAV and `rclone serve webdav`. `PUT` a 5 GB file to each with a streamed body; record whether `Content-Length` is sent and memory stays flat. Test Nextcloud chunked upload v2, `X-OC-Mtime`, profile detection, and Digest and NTLM challenges from inside the engine. | All six fixture sets parse to the same entries; 5 GB uploads succeed on all six with flat memory. | If streamed bodies cannot carry `Content-Length`, spool the upload to a temporary file in the engine cache and use a file upload task. Adjust profile detection rules. |
+| S12 | Is `ls` output from small systems parseable enough to ship legacy SCP mode in v1? | Containers with BusyBox (ash, BusyBox `ls`) and Dropbear without `sftp-server`, plus a GNU and a BSD userland. Run the probe; list folders containing names with spaces, quotes, non-ASCII bytes, symbolic links and devices; upload and download with `scp -t` and `scp -f`; run every command of section 5.3. | Every entry except names with newlines is listed correctly on all four; transfers are byte-identical; each error maps to the right row of section 5.6. | Narrow the mode (for example require variant A, or add a `cat` fallback when `scp` is missing) or move legacy SCP out of v1 ([ADR 0006](adr/0006-legacy-scp-reduced-mode.md)). |
+
+## 14. Decisions made while writing
+
+Approved by the product owner on 2026-12-28.
+
+These choices were not settled by the approved decisions. Each takes the simplest option.
+
+1. **ControlPath**: in the runtime directory of security.md section 5.6, file names of at most 16 characters; SSH connections are refused if the path would exceed 86 bytes. **Quick-connect URL schemes** map to protocols as in section 2.2 (`ftps://` is explicit unless the port is 990).
+2. **Forced `ssh` options** beyond those security.md requires: `ControlMaster`, `ControlPath`, `BatchMode=no`, `ClearAllForwardings=yes`, `PermitLocalCommand=no`, `ConnectTimeout`, `ServerAliveInterval`, `ServerAliveCountMax`, and `RemoteCommand=none` on channels always override `~/.ssh/config`. The number of password prompts stays at the `ssh` default.
+3. **User-typed names**: the backend encodes them (normalisation form C, backend encoding) in `makeName`. Resolved: see architecture.md section 4.3.
+4. **Connection-phase failures**: host not found and connection refused map to `hostNotFound` and `connectionRefused`. Resolved: see architecture.md section 4.5. Network unreachable and no route to host still map to `other(domain: "network", …)`.
+5. **Failed resume** is always `unsupported(operation: "resume")`, and a resume offset must equal the remote size exactly (SFTP, FTP) or the sum of complete parts (S3).
+6. **S3 resume offset discovery** uses `resumableWriteOffset`. Resolved: see architecture.md section 4.3.
+7. **Bulk delete**: S3 DeleteObjects is offered as `removeMany` behind `Capabilities.bulkRemove`. Resolved: see architecture.md sections 4.3 and 4.4. WebDAV's recursive `DELETE` is not offered as a bulk path.
+8. **`remove` on WebDAV and S3** checks that a folder is empty first, at the cost of an extra request, because the native delete is recursive (WebDAV) or silent (S3).
+9. **S3 folder rename** is `unsupported`; the transfer engine must copy and delete objects itself.
+10. **S3 uploads** buffer each part in memory and sign the payload hash; part size 16 to 64 MiB; objects above 625 GiB are refused.
+11. **S3 connection test** uses the optional `s3.bucket` instead of ListBuckets when set. All non-AWS presets default to path-style addressing. `s3.sendACLHeaders` sends `x-amz-acl: private`.
+12. **WebDAV**: no upload resume on any profile; Nextcloud and ownCloud report `setModifiedOnWrite` true and `setModified` false, because only `WriteOptions.modified` is honoured (`setAttributes` cannot change times); redirects to another origin are refused; ownCloud gets no chunked upload.
+13. **FTP**: `ftpsExplicit` never downgrades to plain FTP; `PROT P` only; `FEAT` once after login; `abort` closes the data connection instead of sending `ABOR`; active mode advertises the local address only; the `PASV` reply address is always ignored and TLS 1.2 is the fixed minimum, both as security.md requires; only the Unix, NT and MLSx parsers are ported; `LIST` times use a per-connection time zone defaulting to UTC.
+14. **Proxies**: none for FTP; no editor field for SSH beyond a jump host; HTTP backends follow the system proxy settings and have no per-connection proxy in v1 (architecture section 3).
+15. **Legacy SCP**: commands run under `sh -c`; uploads need a known size; no `cat` fallback when `scp` is missing; GNU `ls --time-style=+%s` is preferred when the probe finds it; `ssh.fallBackToSCP` defaults to true.
+16. **SFTP**: numeric owner ids only; `fsync` off by default; 64 requests or 8 MiB outstanding; `remove` tries `REMOVE` before `LSTAT`; `SYMLINK` backs `createSymlink`, with the argument order chosen by server family; `hardlink` exists in the codec but is unused.
+17. **Archives**: remote containers are downloaded whole before opening; index cache is a flat binary file, loaded into memory; one transfer session; display encoding chosen automatically (CP437 for zip, ISO 8859-1 otherwise); the module has no archive writer, because archives are read-only in v1.
+18. **Pool behaviour**: a connection with a terminal is exempt from idle disconnect between `terminalOpened` and `terminalClosed`; a reconnection attempt stops, instead of asking, when it needs a host-key or certificate decision; back-off 1, 2, 4, 8, 16, 30 s with 20% variation; a refused extra session lowers the cap for the connection's lifetime; idle disconnect after 30 minutes; one global keep-alive interval of 30 s for SSH and FTP.
+19. **`ChecksumAlgorithm`** is `crc32`, `crc32c`, `md5`, `sha1`, `sha256` (architecture section 4.5); no remote backend offers `crc32c` in v1. **`Timestamp` precision** includes `.nanosecond`, but no remote protocol in v1 reports times finer than a second, so every remote backend reports `.second` or coarser.
+20. **FTP reports `symlinks` false**, because `Capabilities.symlinks` gates `createSymlink` and FTP has no command for it; links in listings are still shown as links. **`listSSHConfigHosts`** returns only literal `Host` patterns (section 3.4).

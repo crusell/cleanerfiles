@@ -1,0 +1,829 @@
+# CleanerFiles: UI construction and behaviour
+
+Status: approved design, 2026-12-28. No production code exists yet.
+Audience: an engineer or agent implementing `AppCore`, `PaneUI`, `AppUI` and `TerminalUI` who has seen no other project material. Read [architecture.md](architecture.md) first.
+
+How to read this with its neighbours:
+
+- [architecture.md](architecture.md) is the contract for the process model, module names, the `FileSystem` protocol and `Capabilities`. This document never redefines them.
+- [design/design-spec.md](design/design-spec.md) (called "the design spec" below, cited as DS n) is the source of truth for how things look: colour, type, spacing, glass, motion and copy. This document links to it and does not repeat visual values. Mockups are in [design/mockups/](design/mockups/).
+- This document is the source of truth for how the UI is built and how it behaves. Where the design spec and architecture.md disagree on behaviour, architecture.md wins; every such case is listed in section 14.
+- Mechanics of transfers, sync and local file operations are in [transfers.md](transfers.md) and [local-files.md](local-files.md); connection options are in [protocols.md](protocols.md); trust and secret policy is in [security.md](security.md). Engine messages are named as in architecture.md section 5; `JobSpec` operations are named as in transfers.md section 2.1, which holds the complete list.
+
+Terms used throughout:
+
+- **Shell**: the SwiftUI part of a window (toolbar, sidebar, inspector, sheets), in module `AppUI`.
+- **Pane**: one file browser with its own tabs. A main window has two panes, called `first` and `second` (left and right when side by side).
+- **File view**: the AppKit view inside a pane that shows entries (list, column or icon mode).
+- **Active pane**: the pane that receives commands (section 3.4).
+- **Slot**: a place in an AppKit view hierarchy that is filled with a view controller supplied from outside the module.
+- **Chord**: one key plus its modifier keys, for example ⇧⌘N.
+- **Engine**, **job**, **connection**, **session**, **location**: as defined in the architecture.md glossary.
+
+## 1. UI architecture
+
+### 1.1 Which framework draws what
+
+| Part | Framework | Module | Hosting |
+|---|---|---|---|
+| App, scenes, menu bar | SwiftUI (`App`, `WindowGroup`, `Window`, `Settings`, `Commands`) | `AppUI` | Root. |
+| Toolbar, sidebar, inspector | SwiftUI (`.toolbar`, `NavigationSplitView`, `.inspector`) | `AppUI` | Native SwiftUI. |
+| Content area (two panes plus bottom panel) | AppKit `NSSplitViewController` (`ContentSplitViewController`) | `PaneUI` | SwiftUI hosts AppKit: one `NSViewControllerRepresentable` (`ContentAreaRepresentable`, in `AppUI`) is the detail view of the split view. |
+| Pane: tab strip, path bar, file view, status bar | AppKit | `PaneUI` | Children of `PaneViewController`. |
+| Pane banner, pane state view (empty, error, offline and so on) | SwiftUI | `AppUI` | AppKit hosts SwiftUI: `NSHostingController` placed in a slot of `PaneViewController`. |
+| Bottom panel (header, Transfers table) | SwiftUI | `AppUI` | AppKit hosts SwiftUI: `NSHostingController` in the bottom slot of `ContentSplitViewController`. |
+| Terminal view | AppKit (SwiftTerm) | `TerminalUI` | SwiftUI hosts AppKit: `NSViewRepresentable` inside the bottom panel's Terminal tab. |
+| Sheets, alerts, popovers, Connections window, sync window, Settings, onboarding | SwiftUI | `AppUI` | Native SwiftUI presentation. |
+| Command palette | AppKit `NSPanel` with `NSGlassEffectView`, SwiftUI content | `AppUI` | AppKit hosts SwiftUI: `NSHostingView` is the glass view's `contentView`. |
+| Quick Look | System `QLPreviewPanel` | controlled from `PaneUI` | Responder chain (section 6). |
+
+Rules:
+
+1. `PaneUI` imports AppKit only, as architecture.md section 3 requires. It never imports SwiftUI. SwiftUI content inside a pane arrives through slots: `PaneUI` declares the protocol `PaneChromeProvider` (methods that return an `NSViewController` for the banner, the state view and the bottom panel, given the relevant `AppCore` model), and `AppUI` implements it with `NSHostingController`s.
+2. Hosting controllers in slots set `sizingOptions` to `[.intrinsicContentSize]` for banners (height follows content) and to `[]` for the state view and bottom panel (the slot sets the size). This prevents layout feedback between the two frameworks.
+3. Hosting is at most three levels deep (SwiftUI shell, AppKit content area, SwiftUI bottom panel, AppKit terminal). Nothing else nests. Spike S14 measures the cost.
+4. No view or controller does file or network I/O. Views read `AppCore` models and send `Command` values.
+
+### 1.2 Scenes and windows
+
+| Scene | SwiftUI declaration | Notes |
+|---|---|---|
+| Main window | `WindowGroup(id: "main", for: WindowID.self)` | `WindowID` is a UUID. Default and minimum sizes are in DS 2. Several main windows may be open. |
+| Connections | `Window("Connections", id: "connections")` | Single instance (section 7). |
+| Folder sync | `WindowGroup(id: "sync", for: SyncSessionID.self)` | One window per sync session (section 9.3). |
+| Settings | `Settings` | DS 18.1. |
+| Onboarding | `Window("Welcome", id: "onboarding")` | Opened on first launch and from Help. |
+| Activity | `Window("Activity", id: "activity")` | Single instance, opened with Window › Activity (section 9.11). |
+| Command palette | Not a scene: a child `NSPanel` of the main window that opened it. | Section 9.10. |
+
+An `NSApplicationDelegate` adaptor handles what SwiftUI scenes cannot: `applicationShouldTerminateAfterLastWindowClosed` returns false; `applicationShouldTerminate` returns `.terminateLater` while the quit confirmation for active transfers or pending remote-edit uploads is open (architecture.md section 2 rule 5); URL-scheme events from the extensions (section 12); and the Dock progress indicator.
+
+### 1.3 View and controller hierarchy
+
+```mermaid
+flowchart TD
+  App["CleanerApp (SwiftUI App)"] --> Cmds["AppCommands (SwiftUI Commands: menu bar)"]
+  App --> MW["MainWindowView (SwiftUI, one per WindowModel)"]
+  MW --> TB["Toolbar (SwiftUI .toolbar)"]
+  MW --> SB["SidebarView (SwiftUI List, sidebar style)"]
+  MW --> INS["InspectorView (SwiftUI .inspector)"]
+  MW --> SH["Sheets and alerts (SwiftUI)"]
+  MW --> CAR["ContentAreaRepresentable (NSViewControllerRepresentable)"]
+  CAR --> CSV["ContentSplitViewController (AppKit, vertical NSSplitViewController)"]
+  CSV --> PAV["PaneAreaViewController (AppKit NSSplitViewController, 2 items)"]
+  CSV --> BP["Bottom panel slot: NSHostingController of BottomPanelView (SwiftUI)"]
+  BP --> TRT["TransfersTable (SwiftUI Table)"]
+  BP --> TERM["TerminalRepresentable -> SwiftTerm view (AppKit, TerminalUI)"]
+  PAV --> P1["PaneViewController first"]
+  PAV --> P2["PaneViewController second"]
+  P1 --> TS["TabStripView (AppKit)"]
+  P1 --> PB["PathBarViewController (AppKit NSPathControl + badge button)"]
+  P1 --> BN["Banner slot: NSHostingController (SwiftUI)"]
+  P1 --> FV["File view container"]
+  P1 --> ST["StatusBarView (AppKit text field)"]
+  FV --> LV["ListViewController (NSTableView)"]
+  FV --> CV["ColumnViewController (one NSTableView per column)"]
+  FV --> IV["IconViewController (NSCollectionView)"]
+  FV --> SV["State view slot: NSHostingController (SwiftUI)"]
+  MW -. "child panel" .-> PAL["PalettePanel (NSPanel + NSGlassEffectView + NSHostingView)"]
+```
+
+Only one of the three file view controllers exists per pane at a time; changing the view mode replaces it and re-applies selection and scroll anchor from the model.
+
+### 1.4 State ownership
+
+All UI state lives in `@MainActor @Observable` classes in `AppCore`. Views and controllers hold no state that must survive their own destruction. Type sketch (not production code):
+
+```swift
+@MainActor @Observable final class WindowModel {       // one per main window
+    let id: WindowID
+    var panes: (first: PaneModel, second: PaneModel)
+    var activePane: PaneSide                           // .first or .second
+    var layout: PaneLayout                             // .sideBySide (default), .stacked, .single
+    var showsHiddenFiles: Bool; var density: Density; var listTextSize: Int
+    var bottomPanel: BottomPanelState                  // hidden, or .transfers / .terminal, plus height
+    var sidebarVisible: Bool; var inspectorVisible: Bool
+    func perform(_ command: Command); func state(of command: Command) -> CommandState
+}
+@MainActor @Observable final class PaneModel {
+    var tabs: [TabModel]; var selectedTab: Int
+}
+@MainActor @Observable final class TabModel {
+    var location: Location                             // from VFS
+    var history: NavigationHistory                     // back and forward stacks, 100 entries each
+    var viewMode: ViewMode                             // .list (default), .columns, .icons
+    var sort: SortDescriptor; var foldersFirst: Bool; var columns: [ColumnSpec]
+    var filter: String?                                // Filter in Pane text
+    let listing: ListingModel
+    var selection: Selection
+}
+struct Selection { var names: Set<FileName>; var anchor: FileName?; var focusRow: FileName? }
+@MainActor final class ListingModel {                  // not @Observable: see below
+    private(set) var state: ListingState
+    private(set) var entries: [Entry]                  // storage, arrival order
+    private(set) var order: [Int32]                    // display order after sort and filter
+    var changes: AsyncStream<ListingChange> { get }
+}
+enum ListingState { case idle, loading, partial(count: Int), loaded, error(VFSError), disconnected(reason: String) }
+enum ListingChange { case reset, inserted(IndexSet), removed(IndexSet), updated(IndexSet), stateChanged }
+```
+
+```mermaid
+classDiagram
+  class WindowModel {
+    id
+    activePane
+    layout
+    bottomPanel
+  }
+  class PaneModel {
+    tabs
+    selectedTab
+  }
+  class TabModel {
+    viewMode
+    sort
+    columns
+    filter
+  }
+  class NavigationHistory {
+    back
+    forward
+  }
+  class Location {
+    fileSystem
+    path
+  }
+  class ListingModel {
+    entries
+    order
+    changes
+  }
+  class ListingState {
+    <<enumeration>>
+    idle
+    loading
+    partial
+    loaded
+    error
+    disconnected
+  }
+  class Selection {
+    names
+    anchor
+    focusRow
+  }
+  WindowModel "1" *-- "2" PaneModel
+  PaneModel "1" *-- "1..*" TabModel
+  TabModel "1" --> "1" Location : current
+  TabModel "1" *-- "1" NavigationHistory
+  NavigationHistory "1" --> "*" Location
+  TabModel "1" *-- "1" ListingModel
+  ListingModel "1" --> "1" ListingState
+  TabModel "1" *-- "1" Selection
+```
+
+App-wide models, also in `AppCore`, one instance each: `TransferQueueModel`, `PromptCoordinator`, `ConnectionListModel`, `RemoteEditRegistry`, `QuickLookCache`, `SettingsModel`, `KeyBindingTable`, `ErrorPresenter`. One `EngineEventRouter` receives every event from `EngineClient` and forwards it to the model that owns that state.
+
+How views observe: SwiftUI views read `@Observable` models directly. AppKit controllers use `withObservationTracking` for low-volume properties (view mode, sort, density). Listing changes do not go through observation, because the data source needs each insert exactly once and in order: the file view controller consumes `ListingModel.changes` in a task it owns and cancels in `viewWillDisappear`.
+
+### 1.5 Command flow
+
+Every user action that is not plain text editing is one value of the `Command` enum in `AppCore`. The menu bar, toolbar, shortcuts, context menus, command palette, VoiceOver custom actions and the URL scheme all produce a `Command`; none of them calls a model method directly.
+
+```swift
+enum Command: Hashable, Sendable {
+    case newWindow, newTab, newFolder, newFile, open, quickLook, copyToOtherPane, moveToOtherPane
+    case rename, batchRename, duplicate, getInfo, trashOrDelete, switchPane, reload   // ... one case per row of section 3.1
+    case setViewMode(ViewMode), sortBy(SortKey), setLayout(PaneLayout)
+    case go(Location), connect(ConnectionID), runSyncPreset(SyncPresetID)
+    var id: String { get }                 // stable identifier, e.g. "file.copyToOtherPane"; used for bindings
+}
+struct CommandState { var enabled: Bool; var disabledReason: String?; var checked: Bool }
+```
+
+Dispatch:
+
+1. The source resolves the target window. Menu items and the toolbar read the key main window's `WindowModel` through a SwiftUI focused value; file views and the palette already know their window.
+2. `WindowModel.perform(_:)` handles window-level commands (layout, panels, new tab) and forwards the rest to the active pane's selected tab. Commands that need the other pane (Copy to Other Pane) read it from the window.
+3. The standard Edit actions (`cut:`, `copy:`, `paste:`, `selectAll:`, `delete:`, undo and redo) stay ordinary responder-chain actions so that they keep working in text fields. File views implement them by translating to the matching `Command`. This is the only use of the responder chain for commands.
+4. `WindowModel.state(of:)` is the single source for enabling, check marks and the "why disabled" text. It reads `Capabilities`, the connection state and the selection; it never looks at the backend type (architecture.md section 4.4). Items that do not apply are disabled, not hidden.
+5. A command that changes files builds a `JobSpec` and submits it through `EngineClient` (section 9). A command never mutates the file system in the app process.
+
+Undo: each main window has one `UndoManager` (20 levels, not persisted). When an undoable job completes, `AppCore` registers one undo action that submits the reverse job. Which operations are undoable (in v1, on the local file system only: move, rename and batch rename, move to Trash, new folder, new file, new symbolic link and attribute changes) and how the reverse job is built are decided in transfers.md section 17. Undo is disabled, not hidden, when the last job is not undoable.
+
+### 1.6 State restoration
+
+- Each main window's `WindowID` is the scene value, so SwiftUI scene restoration (which is AppKit window restoration underneath) reopens windows with their frame and their `WindowID`.
+- `AppCore` writes a Codable `WindowSnapshot` per window to `UserDefaults` under `window.<WindowID>`, 1 s after the last change: layout, active pane, split positions, panel state, sidebar and inspector visibility, and for each tab its `Location`, view mode, sort, columns, the last 20 history entries, the scroll anchor (name of the top visible row) and up to 1,000 selected names.
+- A snapshot is deleted when its window is closed by the user. It is kept on quit.
+- On launch, if the system restored no window and Settings › General "New windows open with" is "last session" (the default), `AppCore` opens one window per stored snapshot.
+- Remote tabs restore in the Not connected state and connect only when the tab is first shown and the connection has "Reconnect automatically" on (DS 9.2). Restoring never raises a prompt sheet by itself (section 8).
+- Not restored: sheets, the palette, Quick Look, filter text, terminal scrollback, in-progress inline rename. The transfer queue is restored by the engine from its journal, not by the UI.
+
+## 2. Pane model
+
+### 2.1 Layout, active pane, tabs, history
+
+- Layouts: side by side (default), stacked (first pane above second), and single (only the active pane is visible; the other keeps its state). View › Pane Layout has the three items; Single Pane has a shortcut (section 3.1). In single layout, Switch Pane shows the hidden pane instead.
+- Divider behaviour, minimum widths and the collapse order at narrow widths are in DS 2 and DS 21. In stacked layout the minimum pane height is 160 pt.
+- Active versus inactive: visual treatment is DS 7. The active pane is defined in section 3.4.
+- Each pane has one or more tabs. A tab owns its location, history, view mode, sort, columns, filter, listing and selection. The tab strip is hidden while a pane has one tab unless View › Show Tab Bar is on. Closing the last tab of a pane closes the window. Tabs can be reordered, moved to the other pane, and dragged out to a new window (DS 6.2).
+- History: `navigate(to:)` cancels any listing in flight, pushes the current location with its scroll anchor and selection onto the back stack and clears the forward stack. Back and Forward restore location, scroll anchor and selection. Going to the enclosing folder selects the folder just left. Each stack is capped at 100 entries.
+
+### 2.2 Listing lifecycle
+
+`ListingState` values and what moves between them:
+
+| State | Meaning | Leaves when |
+|---|---|---|
+| `idle` | No listing requested yet (new or restored tab). | The tab becomes visible: `list` is called. |
+| `loading` | `list` called, no batch received. | First batch (`partial`), end of stream (`loaded`), failure (`error`), connection loss (`disconnected`). |
+| `partial(count)` | At least one batch applied, stream still open. | End of stream, failure, connection loss. |
+| `loaded` | Stream finished. A refresh keeps this state and sets `isRefreshing`. | Navigation, failure of a refresh, connection loss. |
+| `error(VFSError)` | The listing failed. | Try Again, navigation. |
+| `disconnected(reason)` | The connection is not usable. `entries` keeps the last listing. | `connectionStateChanged` to `connected`: the pane re-lists. |
+
+The designed pane state (DS 9.2, mockup [03-pane-states.html](design/mockups/03-pane-states.html)) is a pure function of `ListingState`, the pool's connection state (architecture.md section 6) and the entry count, computed in `AppCore`:
+
+| Designed state | Condition |
+|---|---|
+| Not connected (restored tab) | `idle` and the tab's connection has no session. |
+| Connecting | `loading` and connection state `connecting`. |
+| Loading | `loading` and the connection is `connected` or the location is local. Skeleton rows appear after 150 ms. |
+| Content, with "Loading… N items so far" in the status bar | `partial(count)`. Rows are usable: selection, type-select and commands work. |
+| Content | `loaded`, visible entry count above 0. |
+| Refreshing | `loaded` with `isRefreshing`. |
+| Empty folder | `loaded`, 0 entries, no filter or search. |
+| No results | `loaded`, entries exist but the filter or search matches none. |
+| Access needed | `error(.permissionDenied)` on a local location that LocalFS reports as blocked by macOS privacy protection (detection is in local-files.md). |
+| Error (folder) | Any other `error`. |
+| Reconnecting | `disconnected` and connection state `reconnecting(attempt)`. Also shown for remote panes after an engine crash until the engine is relaunched by the next request (architecture.md section 2 rule 6). |
+| Offline | `disconnected` and connection state `disconnected(reason)` where the reason is a lost connection or unreachable network. |
+| Disconnected | `disconnected` and the reason is a user disconnect or the idle timeout. |
+
+Refresh triggers are those of architecture.md section 7.1: after any job that touched the folder, on Reload, and when a pane becomes active after 30 s as inactive. Local folders also refresh from FSEvents through `LocalFS`. Esc or ⌘. during Loading or Connecting cancels the stream and returns to the previous location.
+
+### 2.3 View modes
+
+| Mode | AppKit class | Notes |
+|---|---|---|
+| List (default) | View-based `NSTableView`, flat, in `NSScrollView` | `usesAutomaticRowHeights` off; one fixed `rowHeight` from density and text size (DS 8.4). No disclosure triangles in v1. `NSOutlineView` is reserved for tree expansion in a later version. |
+| Columns | A horizontal `NSScrollView` holding one single-column `NSTableView` per folder level, plus a preview column | Each column has its own `ListingModel`, so each loads and fails independently (DS 9.1). `NSBrowser` is not used (section 14, D2). |
+| Icons | `NSCollectionView` with `NSCollectionViewFlowLayout` and a fixed `itemSize` | Local items show Quick Look thumbnails generated for visible items only; remote items show type icons (section 6). |
+
+All three share one data source object per listing (`ListingDataSource`), the selection model, drag and drop, the context menu, type-select, inline rename, Quick Look and the pane states.
+
+### 2.4 Columns, sorting, grouping, hidden files, folder sizes
+
+- Columns: the set, order and widths in DS 9.1. They are stored per tab and the last-used set is remembered per location type (local, and each connection protocol) in `UserDefaults` as the default for new tabs. Backend extras come from `Entry.backendSpecific`; a column is offered only when the first batch contains its key.
+- Sorting: keys are Name, Date Modified, Date Created, Size and Kind, ascending or descending. Name order is the Finder-like natural order (numbers by value, case and diacritics ignored first). Ties fall back to name and then to `FileName.raw` bytes, so the order is total and stable. Missing sizes and dates sort after present ones when ascending. Sort keys are computed once per entry, and all sorting runs off the main actor.
+- Grouping: the only grouping in v1 is "folders first" (default on, Settings › General). There is no Group By.
+- Hidden files: a per-window toggle (default off). Hidden entries stay in `entries` and are left out of `order`, so toggling does not re-list.
+- Folder sizes: the Size column shows a dash for folders. A size is calculated only on request (context menu Calculate Size, or the inspector's Calculate link), shown when ready, kept for the session and dropped when the folder is refreshed. The size comes from the engine request `measureTree(Location)` (architecture.md section 5; transfers.md section 23.1), which streams running totals and then the final size and item count; the cell and the inspector show the running total with a spinner until the final value arrives. Calculate Size is enabled for any folder on a connected file system, local or remote, and works on several selected folders by sending one request each, at most 2 at a time per connection. Navigating away, Esc or deselecting cancels the request. A total that includes unreadable folders is shown with "at least".
+
+### 2.5 Selection, type-select, inline rename
+
+- Selection is Finder-style (section 13, question 2; visuals in DS 8.1): the selection is the cursor. The model stores selected names, not row indexes, so selection survives sorting, batches and refresh. The table view owns interaction; the controller copies the table's selection into `Selection.names` in `tableViewSelectionDidChange`, and re-applies names to row indexes after `.reset`.
+- Focus row: a separate keyboard position that moves without changing the selection, for non-contiguous keyboard selection (keys in section 3.1). It is drawn only in the active pane after it has been used.
+- Type-select is implemented by `PaneUI`, not by `NSTableView`'s built-in type select. Typed characters collect in a buffer that resets after 1 s without a key. The first entry in display order whose folded name (case and diacritics removed, computed with the sort keys) starts with the buffer becomes the selection and is scrolled into view. It works in every view mode and during `partial`.
+- Inline rename: Rename on one selected item starts editing in the name cell with the name without its extension selected. Return commits, Esc cancels, and clicking elsewhere commits. Before submitting, `AppCore` rejects an empty name, a name containing `/` or NUL, and a name that already exists in the listing (compared using `Capabilities.caseSensitive`), and then calls `makeName` on the pane's file system (architecture.md section 4.3) to turn the typed text into a `FileName`; if that throws `nameInvalid` the name is rejected too. In each case the field stays in edit mode with an inline message. New Folder, New File and every other place where the user types a name use the same checks and `makeName`. Commit submits a `JobSpec` with the `renameBatch` operation and one pair. The row keeps the old name with a spinner accessory until the job finishes; on success the selection follows the new name; on failure the error is presented (section 11.3). Changing the extension is not confirmed.
+
+### 2.6 Data source strategy for 100,000 entries
+
+A manual data source is used, not `NSTableViewDiffableDataSource`: building and hashing a 100,000-identifier snapshot for every batch costs more than the whole frame budget.
+
+- Storage: `entries` in arrival order; `order` is a permutation of indexes after sort and filter; `indexByName` maps `FileName` to storage index.
+- Row and cell reuse: cells come from `makeView(withIdentifier:owner:)`, one identifier per column. Configuring a cell reads only the `Entry` and caches; it never touches the disk. Icons come from a cache keyed by content type; real local file icons and thumbnails load asynchronously for visible rows and are applied if the row still shows the same name.
+- Appending a batch: (1) off the main actor, compute sort keys for the batch, sort it, and merge it into a copy of `order` (a linear merge of two sorted runs), producing the new `order` and the `IndexSet` of inserted display rows; (2) on the main actor, replace `order` and emit `.inserted(indexSet)`; (3) the controller calls `insertRows(at:withAnimation: [])` inside `beginUpdates`/`endUpdates`. `reloadData` is never called for a batch.
+- Coalescing: the first batch is applied as soon as it arrives. Later batches are merged together and applied at most once every 50 ms.
+- Selection across batches: `NSTableView` shifts its selected row indexes on `insertRows`; the model's names are unaffected.
+- Scroll position across batches: if the scroll view is at the top it stays at the top. Otherwise the controller records the name and on-screen offset of the top visible row before the update and scrolls to restore that offset after it, so rows inserted above the viewport do not move what the user is looking at.
+- Re-sort or filter change: compute the new `order` off the main actor, emit `.reset`, call `reloadData`, re-apply selection by name, and scroll the first selected row (or the previous top row if nothing is selected) back into view.
+- Refresh: the new listing accumulates in a shadow buffer. On completion a name-keyed diff is computed off the main actor and applied as one `removeRows`/`insertRows`/`reloadData(forRowIndexes:columnIndexes:)` group. If more than 5,000 rows change, `.reset` is used instead.
+- Icon view uses the same model with `insertItems(at:)` in `performBatchUpdates`.
+
+### 2.7 Performance targets
+
+From architecture.md section 9: a 100,000-entry local folder shows its first rows within 100 ms and finishes within 2 s on an internal SSD; sorting happens off the main actor; nothing on the main actor performs I/O. UI budgets added here, verified by spike S14: applying one coalesced batch takes at most 8 ms on the main actor; scrolling a 100,000-row list drops no more than 1% of frames; a re-sort of 100,000 entries completes within 300 ms; Select All on 100,000 rows completes within 50 ms.
+
+## 3. Keyboard model
+
+### 3.1 Default shortcuts
+
+This table is the complete default set ("CleanerFiles" preset). It is taken from DS 19.1, DS 8.1, DS 12.2 and DS 16.2, with the collisions in section 3.2 fixed. Where this table and DS 19.1 differ, this table is authoritative.
+
+| Menu | Command | Default |
+|---|---|---|
+| App | Settings… / Hide / Hide Others / Quit | ⌘, / ⌘H / ⌥⌘H / ⌘Q |
+| File | New Window / New Tab / New Folder / New File | ⌘N / ⌘T / ⇧⌘N and F7 / ⌃⌘N |
+| File | Open / Edit in External Editor / Quick Look | ⌘↓ / F4 / Space, ⌘Y and F3 |
+| File | Copy to Other Pane / Move to Other Pane | F5 / F6 |
+| File | Rename / Rename Items… / Duplicate | ↩ and F2 / ⌃⌘R / ⌘D |
+| File | Extract Here / Extract to Other Pane / Open With / Share… | none |
+| File | Get Info / Move to Trash or Delete… | ⌘I / ⌘⌫ and F8 |
+| File | Close Tab / Close Window | ⌘W / ⇧⌘W |
+| Edit | Undo / Redo | ⌘Z / ⇧⌘Z |
+| Edit | Cut / Copy / Paste / Move Item Here | ⌘X / ⌘C / ⌘V / ⌥⌘V |
+| Edit | Copy Path / Copy URL | ⌥⌘C / none |
+| Edit | Select All / Select by Pattern… / Invert Selection / Deselect All | ⌘A / ⌃⌘A / ⇧⌘I / ⌥⌘A |
+| Edit | Move Focus Row Up / Down / Toggle Focus Row | ⌥↑ / ⌥↓ / ⌥↩ |
+| Edit | Find / Filter in Pane | ⌘F / ⌥⌘F |
+| View | as Icons / as List / as Columns | ⌘1 / ⌘2 / ⌘3 |
+| View | Show Hidden Files / Bigger / Smaller | ⇧⌘. / ⌘+ (also ⌘=) / ⌘− |
+| View | Sort By items / Density items / Pane Layout: Side by Side, Stacked | none |
+| View | Show Sidebar / Inspector / Transfers / Terminal / Tab Bar | ⌃⌘S / ⌥⌘I / ⇧⌘J / ⌃` / ⇧⌘T |
+| View | Single Pane / Swap Panes / Equalise Panes | ⌃⌘P / ⌘U / none |
+| View | Command Palette… / Customise Toolbar… / Enter Full Screen | ⇧⌘P / none / fn F (system) |
+| Go | Back / Forward / Enclosing Folder | ⌘[ / ⌘] / ⌘↑ |
+| Go | Switch Pane / Same Folder in Other Pane | ⇥ / ⌥⌘O |
+| Go | Focus Next Region / Focus Previous Region | ⌥⇥ / ⌥⇧⇥ |
+| Go | Home / Desktop / Documents / Downloads | ⇧⌘H / ⇧⌘D / ⇧⌘O / ⌥⌘L |
+| Go | Go to Folder… / Recent Folders / Reload | ⇧⌘G / none / ⌘R |
+| Server | Connect to Server… / Connections… / Disconnect | ⌘K / ⇧⌘K / ⌥⌘K |
+| Server | Reconnect / Open Terminal Here / Favourite Servers / Sync Presets | none |
+| Server | Synchronise Folders… | ⌃⌘Y |
+| Server | Pause All Transfers / Resume All Transfers / Clear Completed | none |
+| Window | Minimise / Zoom and tiling items | ⌘M / system |
+| Window | Show Previous Tab / Show Next Tab | ⌃⇧⇥ / ⌃⇥ |
+| Window | Move Tab to Other Pane / Move Tab to New Window | ⇧⌘M / none |
+| Help | CleanerFiles Help | ⇧⌘? (system) |
+| (context) | Open context menu for the selection | ⌃↩ |
+| (context) | Cancel loading or a long operation | Esc and ⌘. |
+
+Keys that depend on focus, not in the table above: in the Transfers table, Space pauses or resumes, ⌫ cancels or removes, ↩ reveals the destination. In the terminal, ⌘K clears scrollback, ⌘F finds in scrollback and ⌃⇥ cycles sessions. In the palette, ↑ ↓ move, ↩ runs, ⌘↩ runs in the other pane, ⌘1 to ⌘9 pick by position. F-keys need fn held when the keyboard is set to use them as media keys.
+
+### 3.2 Collisions with system shortcuts, and the fixes
+
+The design spec's defaults were checked against the macOS default system shortcuts (Apple's published list of Mac keyboard shortcuts and the defaults in System Settings › Keyboard › Keyboard Shortcuts). The check was done from documentation knowledge, not on a macOS 27 install; it is **unverified on macOS 27** and is re-run as part of spike S14.
+
+| Design-spec default | Collides with | Fix |
+|---|---|---|
+| ⌃↑ / ⌃↓ move the focus row | Mission Control and Application Windows | ⌥↑ / ⌥↓ |
+| ⌃Space toggles the focus row | Select previous input source | ⌥↩ |
+| ⌃⌘D Single Pane | Look up the word under the pointer | ⌃⌘P |
+| ⌥⌘M Move Tab to Other Pane | Minimise all windows of the front app | ⇧⌘M |
+| ⌃F6 / ⌃⇧F6 said to cycle the window's focus regions | System ⌃F6 moves focus to a floating window; it does not cycle regions inside a window | New commands Focus Next Region ⌥⇥ and Focus Previous Region ⌥⇧⇥ |
+
+Contextual reuse that is intended and not a collision: ⌘K (Connect to Server, or clear scrollback when the terminal has focus), ⌘F (search, or find in scrollback), ⌃⇥ (next tab, or next terminal session).
+
+### 3.3 Presets and customisation
+
+Three presets are selectable in Settings › Shortcuts:
+
+- **CleanerFiles** (default): section 3.1.
+- **Finder-like**: the Cleaner preset without the bare function keys F2 to F8.
+- **Commander-like**: the Cleaner preset with these changes.
+
+| Command | Commander-like binding |
+|---|---|
+| Copy / Move / New Folder / Delete | F5 / F6 / F7 / F8 (unchanged from default) |
+| Switch Pane | ⇥ (unchanged) |
+| Toggle Focus Row and Move Down | Space and Insert (the Help/Insert key on extended keyboards) |
+| Quick Look | F3 and ⌘Y (Space is no longer Quick Look) |
+| Open | ↩ as well as ⌘↓ |
+| Rename | F2 only |
+| Enclosing Folder | ⌫ as well as ⌘↑ |
+
+The selection model is the same in every preset (section 13, question 2). In the Commander-like preset Space marks the row at the focus row and moves the focus row down, so repeated Space marks consecutive rows and ⌥↓ skips one. A plain arrow key still replaces the selection, as in Finder. A cursor-and-marks mode is out of scope.
+
+Storage: `UserDefaults` key `shortcuts.preset` holds `cleaner`, `finder` or `commander`; key `shortcuts.overrides` holds a dictionary from `Command.id` to an array of chord strings (for example `"ctrl+cmd+p"`; an empty array means unbound). The effective table is the preset overlaid with the overrides, built by `KeyBindingTable` in `AppCore`. Restore Defaults deletes the overrides. Recording a chord that is already used shows the conflict inline (DS 18.1) and replaces on confirmation. Chords reserved by the system (section 3.2, left column, plus ⌘Tab, ⌘Space, ⌘Q and ⌘H) cannot be recorded.
+
+How bindings reach commands: chords with ⌘ or ⌃, and function keys, are installed as menu key equivalents. Bare keys (⇥, Space, ↩, ⌫, arrows, Insert) and ⌥-arrow chords are looked up in `KeyBindingTable` by the focused file view's `keyDown`. Their menu items show the key for discoverability and are enabled only while a file view is first responder, so they can never fire while a text field has focus.
+
+### 3.4 Focus rules
+
+- Focus regions of a main window, in cycle order: sidebar, first pane, second pane, bottom panel, inspector. Focus Next Region and Focus Previous Region move between visible regions.
+- Active pane: the pane whose file view is first responder, or was the last file view to be first responder while focus is in another region. Commands apply to the active pane. Clicking in a pane, or ⇥ from a file view, makes it active.
+- ⇥ switches panes only while a file view has focus, including with Full Keyboard Access on. Everywhere else ⇥ moves between controls as usual.
+- Path bar: Go to Folder… replaces the breadcrumb with a text field. Return navigates and returns focus to the file view; Esc cancels and returns focus. Crumbs, tabs and the connection badge are in the key view loop only when Full Keyboard Access is on.
+- Sidebar: arrows move, Return opens in the active pane, ⌘Return in a new tab, ⌥Return in the other pane. After opening, focus moves to the active pane's file view.
+- Search and Filter fields: Esc clears, closes and returns focus to the file view. ↓ from the field moves focus to the file view and keeps the filter.
+- Terminal: while focused it receives every key except ⌃` and menu key equivalents that include ⌘. ⇥ goes to the shell.
+- Transfer panel: the table takes focus when the panel is opened by shortcut; pressing the shortcut again hides the panel and returns focus to the active pane.
+- Sheets and the palette return focus to the previous first responder when they close.
+- `autorecalculatesKeyViewLoop` is on for every window.
+
+Full keyboard accessibility: every command is in the menu bar and in the palette, every command can be bound, and drag and drop always has a keyboard equivalent (Copy and Paste, Copy to Other Pane, Move to Other Pane, Move Item Here). Details are in DS 23.2.
+
+## 4. Drag and drop and the pasteboard
+
+Visual feedback (highlight, badges, status bar text) is in DS 8.3. Dragging uses the pasteboard-writer data source methods and `NSView.beginDraggingSession(items:gesture:source:)`, not `mouseDown` overrides.
+
+### 4.1 What a drag carries
+
+One `NSPasteboardItem` (or writer) per dragged entry:
+
+| Dragged entry | Types written |
+|---|---|
+| Any entry | Private type `org.crusell.cleanerfiles.location`: the Codable `Location`, plus the drag's source `WindowID`. |
+| Local file or folder | Also `public.file-url`. |
+| Remote entry or archive member | Also an `NSFilePromiseProvider` whose `fileType` is the content type from the file extension, or `public.folder` for a directory, with the `Location` in `userInfo`. |
+
+Source operation masks: local entries allow copy, move and link; remote entries allow copy only when dragged to another application, so a remote source is never deleted by an external drop. Dropping on the Dock's Trash is not supported.
+
+### 4.2 Dragging remote files out: `NSFilePromiseProvider`
+
+`AppCore` supplies the provider's delegate:
+
+- `filePromiseProvider(_:fileNameForType:)` returns the entry's display name.
+- `filePromiseProvider(_:writePromiseTo:completionHandler:)` submits a copy `JobSpec` whose source is the entry's `Location` and whose destination is the local folder and file name of the URL the system passed. The engine fetches the file; the promise is fulfilled when `jobStateChanged` reports the job finished, and the completion handler is called then, with nil on success or an error on failure or cancellation. A folder promise copies the whole tree.
+- `operationQueue(for:)` returns a dedicated background `OperationQueue`, never the main queue, so the receiving application is not blocked on our main thread.
+
+There is one job per promised top-level item. The jobs appear in the Transfers panel like any other transfer.
+
+### 4.3 Receiving drops, including promises: `NSFilePromiseReceiver`
+
+Every AppKit drop target in `PaneUI` (file views, folder rows, tabs, path bar crumbs, the pane background) registers for the private type, `public.file-url` and `NSFilePromiseReceiver.readableDraggedTypes`. On drop, the first available representation wins, in that order:
+
+1. Private type: the drop is between our own panes or windows. Source `Location`s are used directly; both ends are in the engine and no promise is involved, even for remote sources.
+2. File URLs: local sources from Finder or another app.
+3. Promise receivers: the dragging application will write files.
+
+For case 3, macOS 27 terminates the application if `receivePromisedFiles(atDestination:options:operationQueue:reader:)` is called outside the drag-operation callbacks ([research/platform.md](research/platform.md) section 1, macOS 27 release notes). The call site is therefore fixed: **synchronously inside `performDragOperation(_:)`**, which for a table view means inside `tableView(_:acceptDrop:row:dropOperation:)` and for a collection view inside `collectionView(_:acceptDrop:indexPath:dropOperation:)`, before that method returns. It must not be called from a `Task`, after an `await`, from a spring-loading timer, or from the completion of a confirmation sheet. Anything that needs the user's answer happens after the files have been received.
+
+Promised files are received into a staging folder `~/Library/Caches/org.crusell.cleanerfiles/Drops/<UUID>/`. When every receiver has reported, `AppCore` submits one move `JobSpec` from the staged files to the drop target `Location`. This makes promised drops behave like every other drop: one job, engine conflict handling, and local or remote targets alike. A staging folder whose job never started is deleted at the next launch.
+
+SwiftUI drop targets (sidebar favourites and servers) accept the private type and file URLs only. Promised files cannot be dropped on the sidebar in v1.
+
+### 4.4 From drop to job
+
+Every accepted drop becomes exactly one `JobSpec` submitted to the engine (architecture.md section 7.2); the UI never copies or moves a file itself.
+
+- Operation: move when source and target are on the same file system (same `FileSystemID`, and for local the same volume), otherwise copy. ⌥ forces copy, ⌘ forces move. ⌃⌥ makes symbolic links: it is offered when source and target are on the same file system and the target's `Capabilities.symlinks` is true (in practice local to local, and within one SFTP connection), and submits one `createSymlink` job (transfers.md section 2.1) with one link per dragged item, named like the item and with the item's absolute path as the target text. Where the condition does not hold, ⌃⌥ is ignored and the drop is an ordinary copy or move. For drags from other applications the choice is intersected with the source's operation mask; if nothing remains the drop is refused.
+- Conflict policy: the Transfers setting "when a file exists" (default Ask).
+- Validity: a target is refused when `Capabilities.readOnly` is true for the target path (the app asks `capabilities(at:)` and caches the answer per volume or per connection), when its connection is not `connected`, or when it is one of the dragged items or inside one. No other pre-check is made in the UI, because the contract has no per-directory writability hint (architecture.md section 4.4). A destination that cannot accept the operation is refused by the engine's pre-flight check before any bytes move (transfers.md section 6.4) and appears as a failed job; any later refusal by the server appears as failed items (section 14, D9).
+- Targets: a folder row (into that folder), the pane background or a file row (into the pane's current folder), a tab (into that tab's location), a path bar crumb (into that folder), a sidebar favourite folder (into it) and a sidebar server (into its initial folder, connecting first if needed).
+
+### 4.5 Spring-loading
+
+While a drag hovers over the same folder row, crumb, tab or sidebar item for the spring-loading delay (default 0.6 s, Settings › Panes, can be turned off), the target opens: a tab is selected and stays selected; a folder row, crumb or sidebar item navigates the pane to that folder. When the drag ends, by drop or by cancel, a pane that was navigated by spring-loading returns to the folder it showed when the drag began. The timer never calls promise APIs (section 4.3).
+
+### 4.6 Copy and paste of files
+
+- Copy writes the same representations as a drag, except that remote entries write the private type and their names as plain text, and no promise. Remote files can therefore be pasted between Cleaner panes and windows but not into Finder; dragging is the way out to other apps.
+- Cut writes the same as Copy and records the pasteboard's `changeCount`. Cut rows are dimmed (DS 8.2). Esc, or any other change to the pasteboard, clears the cut.
+- Paste into the active pane's current folder submits a copy `JobSpec`, or a move `JobSpec` if the pasteboard still has the recorded cut `changeCount`. Move Item Here always moves.
+- Paste accepts the private type and file URLs. Other pasteboard content (text, image data) leaves Paste disabled.
+
+## 5. Sidebar, toolbar and path bar
+
+- Sidebar (DS 2.2): a SwiftUI `List` in sidebar style over `SidebarModel`, which merges favourites and favourite servers from `ConnectionStore`, mounted volumes from `LocalFS`, and Finder tags. Opening an item sends `Command.go` or `Command.connect`. Favourites are reordered and added by drag.
+- Toolbar (DS 2.1): SwiftUI `.toolbar(id:)` so it is user-customisable. Every item sends a `Command` and takes its enabled state from `WindowModel.state(of:)`. The title and subtitle follow the active pane.
+- Path bar (DS 2.3): `NSPathControl` built from the tab's `Location`; the connection badge is a button with a menu. Its states mirror the pool's connection state.
+- Search (DS 9.1): in a local pane the toolbar search field starts the name search of local-files.md section 8, which runs in the app (Spotlight, with an enumeration fallback) and needs no engine request; its results replace the listing. Recursive search of remote trees and inside archives is deferred (architecture.md section 4.4): in a remote or archive pane the search field offers only the "This Folder" scope, which filters the current listing like Filter in Pane, and the scope bar says that searching subfolders is not available for servers. Filter in Pane needs no request: it only filters `order` locally.
+
+## 6. Quick Look
+
+Design and states: DS 17, mockup [10-quick-look.html](design/mockups/10-quick-look.html).
+
+- `PaneViewController` implements `acceptsPreviewPanelControl(_:)`, `beginPreviewPanelControl(_:)` and `endPreviewPanelControl(_:)`, so the active pane controls the shared `QLPreviewPanel` through the responder chain. Its data source returns one `QLPreviewItem` per selected entry in display order; with nothing selected, one item for the current folder.
+- Local files: `previewItemURL` is the file's URL. No engine involvement.
+- Remote files and archive members: `QLPreviewItem.previewItemURL` is the only content source ([research/platform.md](research/platform.md) section 3.6; whether non-file URLs work is unverified there and is assumed not to). The item's URL is nil until the file is in the engine cache. `QuickLookCache` in `AppCore` calls `fetchToCache(Location)` with the preview purpose (transfers.md section 2.1; the job has `showInQueue` false); the engine downloads into the cache directory of architecture.md section 7.4 and returns the local URL; the controller then calls `refreshCurrentPreviewItem()`.
+- Size threshold: default 50 MB (Settings › General). An entry larger than the threshold, or of unknown size, is not fetched until the user chooses Download and Preview.
+- Progress: while a fetch runs, the panel shows the placeholder with a determinate bar driven by that job's `jobProgress` events, after a 200 ms delay.
+- Cancellation: a fetch starts 150 ms after the selection settles. Changing the selection, closing the panel or pressing Cancel sends `cancel(JobID)` for the fetch in flight.
+- Cache: a fetched preview is reused while the panel stays open and the entry's size and modification time are unchanged. Preview files are quarantined and are deleted when the panel closes ([security.md](security.md) section 4) and at quit (transfers.md section 15). Fetch jobs never appear in the Transfers panel.
+- Placeholder: the loading, large-file, error and offline states are an AppKit view (`PreviewPlaceholderView`) that `PaneUI` installs over the panel's content view while the current item has no URL. Adding a view to `QLPreviewPanel` is not a documented use and is **unverified**; spike S14 checks it. The fallback is a static placeholder image used as `previewItemURL`, with Return (handled in `previewPanel(_:handle:)`) starting the download.
+- Thumbnails: there are no automatic thumbnails for remote items in v1, in any view mode (section 13, question 5).
+
+## 7. Connection manager and editor
+
+Design: DS 10, mockup [04-connections.html](design/mockups/04-connections.html). Models: `ConnectionListModel` (the saved connections and groups from `ConnectionStore`) and `ConnectionEditorModel` (a draft `ConnectionSpec` for the selected connection).
+
+- List: a SwiftUI `List` with one section per user-defined group, a search field that filters by name, host and user, drag to reorder and regroup, and a star toggle that marks a connection as a favourite (favourites appear in the sidebar's Servers section). Double-click or Return connects in the active pane of the frontmost main window.
+- Editor fields: the field list is not defined here. [protocols.md](protocols.md) contains the common `ConnectionSpec` fields (its section 2.1) and, per protocol, a table of connection options with name, type and default (indexed in its section 12); the editor renders those tables. Mapping from option type to control: text to a text field, integer to a numeric field with the option's range, boolean to a toggle, enumeration to a pop-up, secret to a secure field, file to a path field with a chooser, remote path to a monospaced text field.
+- Layout: a SwiftUI grouped `Form` with sections in this order: Identity (Name, Protocol, Group), Server, Authentication, Folders (Initial Folder, Local Folder), Options (collapsed by default; every option not in an earlier section), iCloud. Which `ConnectionSpec` field or option each field of DS 10.2 edits, and which two fields of DS 10.2 are not built, is in protocols.md section 2.1. Local Folder is a path field with a chooser; when the connection is opened, the other pane of that window navigates to it (`ConnectionSpec.localFolder`). Protocol-specific warnings (DS 10.2) are banners at the top of the form. Changing Protocol swaps the field set and keeps values whose option name exists in both.
+- Validation: on commit of a field (focus leaves or Return), never while typing. An invalid value is not saved; the field shows the message below it and keeps the text. Valid edits save automatically; ⌘Z undoes field edits.
+- Secrets: typed secrets go straight to `Credentials` and are never held in the draft after commit, never shown again and never exported ([security.md](security.md)).
+- Test Connection: sends `connect` with a temporary ad-hoc `ConnectionID` built from the draft, then `stat` of the initial folder (or the root if empty), then `disconnect`. Trust and credential prompts raised by the test attach to the Connections window. The test is cancellable, is cancelled by any edit, and fails after 30 s. The result is shown inline; it never navigates a pane.
+- Duplicate: creates a new connection with a new `ConnectionID`, the name suffixed " copy" and the same non-secret fields. Secrets are not copied; the duplicate asks on first connect.
+- Import and export: Export writes the selected connections, or all, to a JSON file with the extension `.cfmconnections` in the format `ConnectionStore` persists, without secrets. Import reads that format, or hosts from `~/.ssh/config`. The host list comes from the `ssh_config` discovery in `SSHTransport`, which `AppCore` cannot import; the app gets it with the engine request `listSSHConfigHosts` (architecture.md section 5; what it returns is in protocols.md). The Import sheet lists the host aliases with check boxes, and the same list completes the Host field of an SFTP or SCP connection as the user types. Imported connections with a name that already exists get a numeric suffix.
+- iCloud sync: one "Sync with iCloud" toggle per connection in the iCloud section (architecture.md section 8). It is off for a new connection, and there is no application-wide switch (decided by the product owner on 2026-12-28). Favourite folders on local volumes and sync presets between two local folders have no such toggle and never sync (same decision; security.md section 12.1). It is disabled with an explanation when `ConnectionStore` reports an iCloud account state other than `available`. What syncs, the conflict rule and what happens when the account changes are in [security.md](security.md) section 12.1.
+- Quick connect: the Connect to Server sheet has one field. Text that parses as a URL (`scheme://user@host:port/path`, for example `sftp://deploy@example.com:2222/var/www`) becomes an ad-hoc `ConnectionSpec`; the scheme-to-protocol mapping and defaults are in protocols.md. Other text filters saved connections. Return connects in the active pane. A password inside a typed URL is removed from the field and discarded, and the normal credential prompt follows. "Save to Connections" stores the ad-hoc connection after it first connects.
+
+## 8. Trust and credential prompts
+
+Design: DS 11, mockup [05-trust-and-credentials.html](design/mockups/05-trust-and-credentials.html). Policy (what may be trusted, what is stored, defaults, redaction): [security.md](security.md). This section specifies only the UI mechanics.
+
+Prompts are driven by the engine-initiated requests of architecture.md section 5. `PromptCoordinator` in `AppCore` receives them and must reply to each.
+
+| Request | UI | Reply |
+|---|---|---|
+| `needCredential(kind, connection, prompt)` | First a Keychain lookup through `Credentials`. If nothing is stored, or the stored secret was rejected, the credential sheet for that kind: password, key passphrase, one-time code, S3 keys, archive password. | The secret, or cancel. |
+| `confirmHostKey(fingerprint, state)` | The first-use sheet when the state is unknown, the changed-key sheet when the state is changed. | The decision defined in security.md, or cancel. |
+| `confirmCertificate(chain summary)` | The certificate sheet. | The decision defined in security.md, or cancel. |
+
+- "Remember in Keychain" (the label in DS 11.4): shown on password, passphrase and S3-key sheets, never on one-time codes. When ticked, the app stores the secret through `Credentials` only after the connection reports `connected`, so a wrong secret is never saved. Its default (on for saved connections) and the cases where it is hidden (ad-hoc connections, "Ask Each Time") are set in security.md section 5.
+- security.md adds further sheets that use this same queue and attachment rule, for example the warning before sending a password over an unencrypted protocol, and an input guard that keeps the buttons of trust sheets inactive for a short time after they appear. This document does not restate them.
+- Which window: each `connect` records its origin. A foreground origin (the user navigated, pressed Connect, or ran Test Connection) attaches the sheet to that window. A background origin (restored tab, automatic reconnect, queued transfer) never raises a sheet: every pane showing that connection gets the "needs your attention" banner with a Review button, and the Transfers toolbar item gets its attention dot. Review presents the sheet on that window. If the origin window has closed, the request is treated as background.
+- Queueing: one sheet per window at a time. Requests wait in arrival order per window. Requests for the same connection are always shown in the order received. A request identical to one already waiting (same connection and same kind) is not shown twice; both receive the same answer. Conflict sheets (section 9.2) share this queue and wait behind trust and credential prompts.
+- Server-supplied prompt text is displayed as plain quoted text and never interpreted.
+- Cancel: the Cancel button replies cancel; the connection attempt ends and the pane returns to its previous location or shows Disconnected.
+- Cancellation by the engine: when a pending request becomes void (the connection dropped, or the attempt timed out), the engine sends the event `requestCancelled(requestID)` (architecture.md section 5). The coordinator finds the request by its ID, closes its sheet if it is open or removes it from the queue if it is waiting, removes the banner if no other request for that connection remains, and sends no reply, because the request no longer exists. A sheet that closes this way leaves a one-line status text in the pane ("The connection was lost before you answered."), so the user is not left wondering why it disappeared. The next attempt raises a fresh request with fresh data. `connectionStateChanged` alone never closes a prompt; `requestCancelled` is the only signal.
+- Notices: the event `connectionNotice` (for example "Touch your security key") needs no reply and raises no sheet. Its text is shown in the connection banner of every pane on that connection until the connection state next changes.
+- Timeouts: a sheet in front of the user has no app-side timeout, because nothing may auto-dismiss a decision (DS 23.4). A background request that is not reviewed within 2 minutes is answered with cancel; the banner stays, and Review then starts a new foreground connection attempt. On quit, every outstanding request is answered with cancel.
+- The terminal never prompts: it reuses the engine's ControlMaster (architecture.md section 7.5).
+
+## 9. Feature surfaces
+
+Each surface below gives its behaviour contract, the `AppCore` model behind it, and what it sends to the engine. Message and `JobSpec` field names beyond those in architecture.md section 5 are defined in the referenced document.
+
+| Surface | Model | Engine messages and jobs | Mechanics | Design |
+|---|---|---|---|---|
+| Transfer panel, popover, toolbar item | `TransferQueueModel` | `listJobs`, `jobItems(JobID, page)`, `pause`, `resume`, `cancel(JobID)`, `retryFailed(JobID)`, `reorder(JobID, before:)`; events `jobProgress`, `jobStateChanged` | transfers.md | DS 12.1, 12.2 |
+| Conflict and resume sheets | `ConflictModel` | event `conflictRaised`; reply `resolveConflict` | transfers.md | DS 12.3, 12.4 |
+| Folder sync | `SyncSessionModel` | `syncCompare(SyncSpec)`, `syncPlanPage(PlanID, page)`, `discardSyncPlan(PlanID)`; `submit(JobSpec)` with the `syncExecution` operation for the reviewed plan | transfers.md section 18 | DS 13 |
+| Batch rename | `BatchRenameModel` | one `renameBatch` job | transfers.md section 20 | DS 14 |
+| Archive browsing | `TabModel` with an archive `Location` | `list`, `fetchToCache`, copy `JobSpec` | local-files.md | DS 15 |
+| Remote editing | `RemoteEditRegistry`, `RemoteEditSession` | `fetchToCache`, `uploadEditedFile` job | transfers.md section 19 | DS 16.1 |
+| Terminal | `TerminalSessionModel` | `openTerminalInfo(ConnectionID)`, `terminalOpened(ConnectionID)`, `terminalClosed(ConnectionID)` | ADR 0011 | DS 16.2 |
+| Inspector | `InspectorModel` | `stat`, `measureTree(Location)`; a `setAttributes` job for changes | local-files.md sections 6 and 7; transfers.md section 6.7 | DS 2.4 |
+| Settings | `SettingsModel` | none | n/a | DS 18.1 |
+| Updates | `UpdateControlling`, `UpdateInstallGate` | `prepareShutdown`, only when the user chooses to install at once while transfers run | section 9.9; [ADR 0019](adr/0019-auto-update-sparkle.md) | none (section 14, D18) |
+| Onboarding | `OnboardingModel` | `probeFullDiskAccess` | local-files.md section 11.2 | DS 18.2 |
+| Quit | `AppCore` | `prepareShutdown` | transfers.md section 16 | n/a |
+| Command palette | `PaletteModel` | `list` (path mode only) | n/a | DS 19.2 |
+| Menu bar | `AppCommands` over `WindowModel` | n/a | n/a | DS 19.1 |
+| Activity log | `ActivityLogModel` | event `logLine`; request `recentLog(limit)` | section 9.11; security.md section 11.2 | none (section 14, D16) |
+| Export Diagnostics… | `DiagnosticsExportModel` | `recentLog(limit)` | section 9.11; security.md section 11.4 | none (section 14, D16) |
+| Manage Known Hosts… | `KnownHostsModel` | `listKnownHosts`, `forgetKnownHost(entry)` | section 9.11; security.md sections 6.1 and 6.3 | DS 18.1 (Connections tab) |
+
+An earlier draft of this document listed commands that had no engine operation and showed them permanently disabled. The contract now provides the operations (architecture.md sections 4.3, 4.4 and 5), and the `JobSpec` operations in transfers.md section 2.1 are copy, move, delete, trash, rename batch, make directory, create file, create symbolic link, set attributes, sync execution, fetch to cache and upload edited file. Each command below is therefore built and is enabled from `Capabilities` like every other command:
+
+| Command | Operation | Enabled when |
+|---|---|---|
+| New File | Resolved: a `createFile` job (transfers.md section 6.7; architecture.md section 4.4). The flow is that of New Folder: the same name checks (section 2.5), then the job; the new row is selected when the job finishes, and a failure is shown as an alert (section 11.3). | The active pane's connection is connected and `Capabilities.readOnly` is false for the current folder. |
+| Permission changes in the inspector | Resolved: a `setAttributes` job (transfers.md section 6.7; architecture.md section 4.3). Section 9.8. | `Capabilities.posixPermissions` is true and `readOnly` is false. |
+| Link by drag (⌃⌥) | Resolved: a `createSymlink` job (architecture.md section 4.3, `createSymlink`). Section 4.4. | Source and target are on one file system whose `Capabilities.symlinks` is true. |
+| Calculate Size for a folder | Resolved: the request `measureTree(Location)` (architecture.md section 5). Section 2.4. | The folder's connection is connected. |
+| ssh config host list in the connection editor | Resolved: the request `listSSHConfigHosts` (architecture.md section 5). Section 7. | Always. |
+| Recursive search of remote trees | Still deferred (architecture.md section 4.4). Section 5 says what the search field does in a remote pane. | Not in v1. |
+
+### 9.1 Transfer UI
+
+`TransferQueueModel` is app-wide and mirrors the engine's queue: it is filled from the reply to `listJobs` at launch and after an engine restart, kept up to date only from `jobStateChanged` and `jobProgress` events, and never guesses state. Every main window's panel and popover show the same queue. Row actions send `pause`, `resume` or `cancel` for the `JobID`; Retry sends `retryFailed(JobID)`; dragging a waiting job sends `reorder(JobID, before:)`; Clear Completed removes terminal jobs from the queue (transfers.md section 5). The items beneath a job row are fetched with `jobItems(JobID, page)`. Progress views update at the rate the engine sends (10 per second per job, 4 per second for the aggregate; architecture.md section 9). Fetch-to-cache jobs for Quick Look are filtered out. The table is a SwiftUI `Table` with one expandable row per job and its items beneath, loaded when the row is expanded (section 14, D3). The number of simultaneous transfers is a per-connection option with default 4 and range 1 to 8 (architecture.md section 6); Settings › Transfers sets the default for new connections (section 14, D4).
+
+Quitting with active jobs asks first and offers Quit When Transfers Finish, Quit Now and Cancel (architecture.md section 2 rule 5). What each choice does, and the `prepareShutdown` request the app sends before it exits, are in transfers.md section 16.
+
+### 9.2 Conflict dialog
+
+On `conflictRaised`, `ConflictModel` queues the conflict for the window that submitted the job, or the frontmost main window if that one is closed; with no main window open, the toolbar attention dot and a notification are used and the sheet appears when a window opens. The sheet replies with `resolveConflict` carrying the chosen resolution and whether it applies to the job's remaining conflicts. The job keeps running its other items while the sheet waits. If the connection drops, the sheet closes and the engine raises the conflict again after reconnecting. Resolutions offered and their defaults are in DS 12.3; their effects are in transfers.md.
+
+### 9.3 Sync UI
+
+A sync window has three steps, held in `SyncSessionModel`: Setup (build a `SyncSpec` from two `Location`s and the options in DS 13.1), Compare (send `syncCompare`; show progress; Stop cancels), Preview (the returned plan as a tree, its rows fetched with `syncPlanPage(PlanID, page)` as they scroll into view; per-row overrides and exclusions are kept in the model as changes against the engine's plan). Closing the window without running sends `discardSyncPlan(PlanID)`. Run submits the reviewed plan as one `syncExecution` job carrying the overrides, which then appears in the Transfers panel as one group. Sync never runs without the preview. A preview older than 10 minutes, or made before a reconnect, shows the "may have changed" banner. Presets are stored through `ConnectionStore`; running a preset starts at Compare. The preview table is a SwiftUI `Table` (section 14, D3).
+
+### 9.4 Batch rename UI
+
+`BatchRenameModel` holds the ordered rules and the selected entries. New names are computed in `AppCore` as a pure function of the rules and the pane's current sort order; rows visible in the preview are computed first and the rest off the main actor, to meet the 10,000-item target in DS 14. Problems (duplicate, exists in folder, invalid character, too long) are detected against the pane's listing using `Capabilities.caseSensitive` and disable the default button. Apply submits one `renameBatch` job containing every (old name, new name) pair; ordering and name swaps are the engine's concern (transfers.md section 20). Progress, partial failure and Retry are driven by that job's events.
+
+### 9.5 Archive browsing
+
+Opening an archive navigates the tab to `Location(fileSystem: .archive(container: <the archive's Location>), path: /)`. Everything else is ordinary pane behaviour: the archive file system reports `Capabilities.readOnly`, which disables writing commands and refuses drops; copying out is a copy `JobSpec` with archive sources. For an archive on a remote connection larger than 100 MB (the size comes from the entry in the listing), the UI asks before the first `list`. An encrypted archive raises `needCredential` with the archive-password kind. Creating archives is not in v1 (section 14, D6).
+
+### 9.6 Remote editing indicator
+
+`RemoteEditRegistry` holds one `RemoteEditSession` per file being edited: remote `Location`, cached local URL, the remote size and modification time at download, the editor, and a state (downloading, watching, uploading, conflict, failed). The flow is specified in transfers.md section 19 and is only summarised here: `fetchToCache` with the edit purpose; open the cached file in the chosen editor; watch the cached file's folder; after a save, submit a job with the `uploadEditedFile` operation. The engine, not the UI, compares the remote file with the baseline; if it changed, the job asks for a decision and the session shows the conflict banner with Compare, Overwrite and Discard Mine. The indicators in DS 16.1 (row accessory, pane banner, status bar text, Remote Edits group) are all views of this registry. A session ends on Stop Editing, when the editor application quits, on disconnect, or at app quit; if changes are not uploaded the app asks Upload, Discard or Cancel first. There is no 24-hour retention of local copies (section 14, D5).
+
+### 9.7 Terminal panel
+
+`TerminalUI` hosts SwiftTerm. Open Terminal Here is enabled only when the active pane's connection uses an SSH protocol, read from its `ConnectionSpec` (architecture.md section 7.5). Opening a session calls `openTerminalInfo(ConnectionID)` and runs `/usr/bin/ssh -tt -o ControlPath=<path from engine> -o BatchMode=yes -o StrictHostKeyChecking=yes <host>` on a pty, starting in the pane's current folder. `BatchMode` and strict host-key checking mean that if the ControlMaster is gone the command fails instead of authenticating or asking about a host key in the terminal (architecture.md section 7.5). The app sends `terminalOpened(ConnectionID)` when the first session for a connection starts and `terminalClosed(ConnectionID)` when its last session ends, so the engine does not disconnect an idle connection that has a terminal open. Sessions are listed in `TerminalSessionModel`, keyed by `ConnectionID`. When the connection is lost the session ends, the scrollback is kept read-only, and Reconnect starts a new session. There is no local shell. "Follow active pane" needs to know that the remote shell is idle; it is enabled only when the shell reports its prompt through shell-integration escape sequences, and is otherwise disabled with an explanation (section 15).
+
+### 9.8 Inspector
+
+`InspectorModel` derives from the active pane's selection: no selection shows the current folder, one item shows its details, several show a summary. Values already in the `Entry` are shown at once; values that need a round trip use `stat` and fill in when ready. Permission controls are enabled when `Capabilities.posixPermissions` is true, `Capabilities.readOnly` is false and the connection is connected; a change submits a `setAttributes` job (transfers.md section 6.7) whose `AttributeChanges` carries only the changed field, and reverts the control with an inline reason if the job fails. The Modified date is editable when `Capabilities.setModified` is true. The Locked checkbox and the Tags field are shown for local items only and use the same job (`AttributeChanges.locked`, `AttributeChanges.tags`); which local changes are allowed is in local-files.md sections 6 and 7. Owner and group are read-only in v1. With several items selected, one job carries all of them as targets. The folder size line uses `measureTree` (section 2.4).
+
+### 9.9 Settings and onboarding
+
+Settings are `UserDefaults` values behind `SettingsModel`; every change applies immediately. Tabs and contents are in DS 18.1, with the differences in section 14. The Connections tab has two things beyond plain settings: the button Manage Known Hosts…, which opens the sheet of section 9.11, and an iCloud group that shows the account state and the sync state that `ConnectionStore` publishes (security.md section 12.1) as two read-only lines; the switch itself is per connection, in the connection editor (section 7).
+
+The General tab has one group beyond DS 18.1, **Updates** ([ADR 0019](adr/0019-auto-update-sparkle.md)), with two controls: the switch "Check for updates automatically" and the button "Check Now". The switch reads and writes the updater's own setting through the `UpdateControlling` protocol of `AppCore`; it is not a `SettingsModel` key, because Sparkle stores it. Until the user has answered Sparkle's question on the second launch the switch is off, and turning it on counts as the answer. "Check Now" does the same as the menu item of section 9.10 and is disabled while a check is running. The windows that offer, download and install an update are Sparkle's standard ones and are not redesigned. One rule is ours: an update is never installed while transfers are running. When the user chooses to install and `UpdateInstallGate` finds an active job or a remote edit with changes that are not uploaded, the app shows the quit confirmation of section 9.1 with the update wording: Install When Transfers Finish (default), Install Now and Cancel. Install Now sends `prepareShutdown` exactly as Quit Now does (transfers.md section 16).
+
+Onboarding is three skippable steps (DS 18.2). Its Full Disk Access guide opens the Privacy & Security pane of System Settings and re-checks access each time the app becomes active. macOS has no public API to detect Full Disk Access, the probe that used to work fails on macOS 27, and a replacement probe is unverified ([research/platform.md](research/platform.md) section 3.9; spike S5). The green check is therefore shown only when the probe defined in local-files.md section 11.2 succeeds in both processes (the app runs it itself and asks the engine with `probeFullDiskAccess`), and nothing else in the app depends on it. Skipping leads to the Access needed pane state later.
+
+### 9.10 Command palette and menu bar
+
+The palette is a borderless `NSPanel` that can become key, attached as a child window to the main window that opened it. `PaletteModel` ranks three sources: every `Command` with its title, binding and `CommandState` (disabled commands are listed with their reason); saved connections; and favourites, recent folders and open tabs. Typing `/` or `~` switches to path mode, which completes against the active pane's file system by calling `list` on the parent folder 150 ms after the last keystroke and cancelling the previous call. Running a result sends the same `Command` a menu item would, so confirmations still apply.
+
+The menu bar is declared once in `AppCommands` (SwiftUI `Commands`) following DS 19.1 with the shortcuts of section 3.1. Dynamic submenus (Open With, Recent Folders, Favourite Servers, Sync Presets, Sort By) are built from the models. Menu items show no images, which matches the macOS 27 default of hiding menu item images ([research/platform.md](research/platform.md) section 1). Three items are added to the menus of DS 19.1: CleanerFiles › Check for Updates…, placed after About CleanerFiles (section 9.9; it is disabled while a check is running); Window › Activity, placed after Connections; and Help › Export Diagnostics…, placed after Release Notes (section 9.11). None has a default shortcut.
+
+### 9.11 Activity log, diagnostics export and known hosts
+
+These three surfaces are required by [security.md](security.md) (sections 6.1, 6.3, 11.2 and 11.4), which also fixes their content and redaction rules. This section fixes where they are and how they are built.
+
+- **Activity log.** The Activity log is a separate window, not a panel or a tab of the main window (decided by the product owner on 2026-12-28). Window › Activity opens the single-instance Activity window (section 1.2). It shows `ActivityLogModel`, an app-wide model in `AppCore` that holds at most 2,000 lines in memory: the app's own warnings and errors and the engine's `logLine` events, newest last. After launch and after an engine restart the model sends `recentLog(2000)` and merges the warnings and errors of the reply by time, so nothing is missing from before the app was listening. The window is a SwiftUI `Table` with the columns Time, Level, Source (module) and Message, a search field that filters by text, a level filter (Warnings and Errors, or Errors only), and the buttons Clear (empties the model, not the engine's buffer) and Export Diagnostics…. Lines are rendered with the "In-app Activity log" column of security.md section 11.2. Nothing is written to disk.
+- **Export Diagnostics….** Help › Export Diagnostics… (and the button in the Activity window) opens a sheet on the frontmost window, driven by `DiagnosticsExportModel`: the options "Include server names" and "Include crash reports from the last 7 days", both off; a scrolling preview of the complete text that will be written; Cancel and Save… (default), which opens a save panel. The model asks the engine for `recentLog(2000)`, renders every line with the "Diagnostics export" column, and writes one zip archive with exactly the contents listed in security.md section 11.4. If the engine is not running, the export contains the app's lines only and says so in its first line.
+- **Manage Known Hosts….** A button in the Connections tab of Settings opens a sheet with a SwiftUI `Table` of the app-owned known-hosts file: Host, Key Type, Fingerprint (SHA-256, monospaced), Date Trusted. `KnownHostsModel` fills it with `listKnownHosts` each time the sheet opens. Forget (enabled with a selection; ⌫) asks for confirmation, sends `forgetKnownHost(entry)` for each selected row and reloads. The empty state is the "No Known Hosts" text of DS 18.1. The Host Key line of the SFTP connection editor (DS 10.2) shows the entry for that connection's host from the same request, and its Forget button sends the same message.
+
+## 10. Liquid Glass
+
+The rule (DS 3; Apple's guidance quoted in [research/platform.md](research/platform.md) section 2): glass belongs to the navigation and control layer only, that is the toolbar, sidebar, inspector, floating panels, popovers, sheets and menus. It is never used in the content layer. File lists in every view mode, tab strips, path bars, status bars, banners, the transfer table and the terminal are opaque.
+
+| Surface | API | Notes |
+|---|---|---|
+| Sidebar | `NavigationSplitView` sidebar column | Glass is automatic. No custom background. |
+| Inspector | `.inspector(isPresented:)` | Automatic. |
+| Toolbar | `.toolbar`; item groups share a capsule | Automatic. No tinted items. |
+| Sheets, alerts, popovers, menus | SwiftUI and AppKit standard presentation | Automatic. Only a sheet's default button is tinted. |
+| Command palette | `NSGlassEffectView` (`style` `.regular`, `cornerRadius` from DS 6.1) as the panel's content view | The app's only custom glass surface. `NSGlassEffectView` and its properties were read from the macOS 27 SDK. |
+| Content area and everything in it | Opaque system colours (DS 4.1) | `NSBackgroundExtensionView`, `backgroundExtensionEffect()` and `glassEffect` are not used anywhere in `PaneUI`. |
+
+Further rules: no glass on glass; no clear variant; no hard-coded radius where a view must be concentric with its container, use `NSView.cornerConfiguration` (present in the macOS 27 SDK; the type and case names quoted in DS 0 come from a WWDC session and are checked in S14). `UIDesignRequiresCompatibility` is ignored on macOS 27, so there is no opt-out to rely on. The platform notes suggest making per-pane bars split-view accessories to get the scroll edge effect; the design spec chose opaque bars instead, and this document follows the design spec.
+
+Accessibility settings:
+
+- Reduce Transparency: system surfaces become opaque by themselves. The palette reads `NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency`, observes `NSWorkspace.accessibilityDisplayOptionsDidChangeNotification`, and swaps the glass view for an opaque fill with a border (DS 21).
+- Increase Contrast: read from `accessibilityDisplayShouldIncreaseContrast` in AppKit and `colorSchemeContrast` in SwiftUI. The additions in DS 21 (accent rule on the active pane, banner and tab borders, stronger skeleton rows, outlined status marks) are switched on by it.
+- Differentiate Without Colour and Reduce Motion: read from the matching `NSWorkspace` properties and SwiftUI environment values; effects in DS 21 and DS 22.
+- The system glass tint slider needs no code; the palette, sidebar and toolbar are tested at both ends.
+
+Custom-drawn elements (every row of DS 20) and how each is built:
+
+| Element | Approach | Module |
+|---|---|---|
+| Per-pane tab strip | AppKit `NSView` with one button per tab; reordering and tear-off with gesture recognisers; it is a drop target | `PaneUI` |
+| Name-cell trailing accessory | `NSTableCellView` subclass with a small progress view and label | `PaneUI` |
+| Banners | SwiftUI view in the banner slot | `AppUI` |
+| Empty, error and offline state views | SwiftUI `ContentUnavailableView` in the state slot | `AppUI` |
+| Pane active-state chrome | Properties on `PathBarViewController` driven by `WindowModel.activePane` and the window's key state | `PaneUI` |
+| Connection badge | `NSButton` with a menu in the path bar | `PaneUI` |
+| Skeleton loading rows | Plain row views drawn by the list view controller while `loading` | `PaneUI` |
+| Sync preview table with per-row action pop-ups | SwiftUI `Table` with a `Picker` cell | `AppUI` |
+| Batch rename rule stack | SwiftUI list of rule rows | `AppUI` |
+| Conflict sheet comparison cards | SwiftUI | `AppUI` |
+| Host-key sheets | SwiftUI sheet content | `AppUI` |
+| Quick Look placeholder | AppKit view over the panel content (section 6; unverified) | `PaneUI` |
+| Command palette | `NSPanel`, `NSGlassEffectView`, SwiftUI content | `AppUI` |
+| Terminal emulator | SwiftTerm (architecture.md section 3) | `TerminalUI` |
+| Toolbar transfers item with ring | SwiftUI custom toolbar item with a popover | `AppUI` |
+
+## 11. Accessibility, localisation and errors
+
+### 11.1 Accessibility
+
+Requirements are in DS 23; this is how they are met.
+
+- File views use the standard table and collection accessibility of AppKit. Row state words (uploading, being edited, cut, hidden, no access) are added to the row's accessibility value. Row custom actions (DS 23.1) are `accessibilityCustomActions` that send a `Command`.
+- The tab strip exposes the tab-group role with radio-button children. Each pane container is a group labelled with position, folder, location kind, connection state and "active".
+- Announcements use `NSAccessibility.post(element:notification:userInfo:)` with the announcement notification and the priorities in DS 23.1. They are produced by `AppCore` from model changes (folder loaded, pane switched, transfer finished, connection lost or restored, conflict raised), so each is announced once whatever view is on screen. Listing batches are not announced one by one; only the final count is.
+- Sizes and dates are spoken in full words by giving formatters' spoken variants as accessibility labels.
+- Full keyboard operation is section 3. No pointer-only interaction exists.
+- Every icon-only control has an accessibility label equal to its tooltip and its menu title.
+
+### 11.2 Localisation
+
+- All user-visible strings are in String Catalogs (`.xcstrings`), one catalogue per module that has strings (`AppCore`, `PaneUI`, `AppUI`, `TerminalUI`, and each extension), loaded from that module's bundle.
+- The base and only language in v1 is British English (`en-GB`), set as the package's default localisation and the app's development region (architecture.md section 1).
+- Keys are stable symbolic identifiers of the form `area.element.purpose` (for example `pane.state.empty.title`), each with a translator comment.
+- No string concatenation and no sentence assembled from fragments. A sentence with variable parts is one catalogue entry with placeholders, and names, counts and hosts are passed as arguments.
+- Plurals use the catalogue's plural variations ("%lld items"); nothing tests for a count of one in code.
+- Numbers, byte sizes, dates, durations and lists use Foundation format styles in the user's locale. Protocol names (SFTP, SCP, FTP, FTPS, S3, WebDAV) and file names are never localised.
+- Layouts must not depend on English string lengths.
+
+### 11.3 Error presentation
+
+- Every message shown to the user is built by `ErrorPresenter` in `AppCore` from the `VFSError` case plus context (the operation, the item name, the host). It returns a title, one explanation sentence, recovery actions and optional details. Raw server text is never placed in a title, explanation, status bar, banner, notification or accessibility announcement.
+- Raw server text appears only inside a Show Details disclosure, after the redaction specified in [security.md](security.md), and is selectable and copyable.
+- The status bar's technical detail (DS 9.2) is built from the case name and, for `.other`, the numeric `domain` and `code`, never from the server's message.
+- Where an error appears: a failed listing is a pane state; a lost connection is a banner; a failed job is a transfer row (and a row accessory in the pane); a failed field or inspector change is inline under the control; a failed prompt answer is inline in the sheet. An alert is used only when a direct command fails and has no such place (for example New Folder), and for confirmations of destructive actions.
+- `VFSError.cancelled` is never shown as an error.
+
+| `VFSError` case | The message must say | Offered action |
+|---|---|---|
+| `notFound`, `notADirectory`, `isADirectory` | The item no longer exists or is not the expected kind | Go Back, Reload |
+| `alreadyExists` | An item with that name exists | Rename, or the conflict flow |
+| `permissionDenied`, `readOnly` | The account or the location does not allow it | Go Back |
+| `directoryNotEmpty` | The folder still has contents | none |
+| `insufficientSpace`, `quotaExceeded` | The destination is full or over quota | none |
+| `nameInvalid` | Which character or rule the name breaks | Edit the name |
+| `unsupported` | This server or location cannot do the operation | none |
+| `authenticationFailed` | The credentials were not accepted | Try Again (prompts again) |
+| `hostKeyRejected`, `certificateRejected` | The connection was stopped because the server's identity was not trusted | Review (reopens the trust sheet) |
+| `connectionLost`, `timedOut`, `serverBusy` | The connection dropped or the server did not answer; whether a retry is running | Retry Now |
+| `hostNotFound` | The server name could not be found; the name is shown | Edit Connection, Try Again |
+| `connectionRefused` | The server refused the connection on that port; host and port are shown | Edit Connection, Try Again |
+| `protocolViolation`, `other` | Something unexpected came back from the server | Try Again, Show Details |
+
+Copy for each message follows DS 24.
+
+## 12. Finder Sync and Share extensions
+
+The v1 scope is deliberately small (decision record: [ADR 0015](adr/0015-finder-mounting-deferred-extensions-scope.md)).
+
+- **Share extension, "Send to CleanerFiles"**: appears in the system share sheet for file URLs. It has no connection list and no remote browser. It writes the shared files' absolute paths to a handoff file in the app group container (`group.org.crusell.cleanerfiles`), opens `cleanerfiles://send?id=<UUID>`, and finishes. The app reads and deletes the handoff file, brings a main window forward (opening one if needed) and presents the Send sheet (`SendSheetModel`): the items as the source, a list of the sidebar's favourite folders and favourite servers as the destination (a server means its Initial Folder), and the buttons Cancel and Send (default). Send submits one copy `JobSpec`. Items that are not file URLs are not accepted in v1.
+- **Finder Sync extension, "Open in CleanerFiles"**: one Finder toolbar item and one context-menu item with that title. It opens `cleanerfiles://open?path=<percent-encoded path>` for the selected folder, the folder containing the selected file, or the window's folder when nothing is selected. The app handles it as `Command.go` in the active pane of the frontmost main window, or in a new window. There are no badges and no other menu items.
+- Sandbox: both extensions are sandboxed although the host app is not. The rule that every macOS app extension must be sandboxed comes from developer-forum reports, not from an Apple documentation page; it is **unverified** ([research/platform.md](research/platform.md) section 6).
+- Communication: only the `cleanerfiles` URL scheme and the app group container `group.org.crusell.cleanerfiles` (whether macOS wants the team-prefixed form `W6GD3S4634.org.crusell.cleanerfiles` instead is settled by spike S7). The extensions never open an XPC connection to the engine, never read the Keychain or `ConnectionStore`, and contain no module other than a small shared handoff type. Handoff files older than 1 hour are deleted at app launch.
+- Build: the two extensions are the only targets of `Extensions/CleanerFilesExtensions.xcodeproj` besides the UI smoke test bundle; `scripts/bundle.sh` copies the built extensions into `Contents/PlugIns/` and signs them (architecture.md section 3, ADR 0015). Their bundle identifiers are `org.crusell.cleanerfiles.ShareExtension` and `org.crusell.cleanerfiles.FinderSync`.
+- Showing a context item for arbitrary folders means registering `/` and mounted volumes as monitored directories, which is common practice but unverified as Apple-endorsed (same source).
+- Risk: Finder Sync extensions have been reported failing to load on macOS 26.1 to 26.3, and their status on macOS 27 is unverified. The Finder Sync extension therefore ships only if spike S7 passes. It can be cut without touching anything else: the URL scheme handler and the Share extension do not depend on it.
+
+## 13. Decisions on the design open questions
+
+The recommendation in [design/open-questions.md](design/open-questions.md) is adopted for every question unless noted. **The product owner approved all sixteen decisions as written on 2026-12-28** ([roadmap.md](roadmap.md) section 6, Q5); for the icon in number 16 see also Q6 there.
+
+| # | Question | Decision (approved 2026-12-28) |
+|---|---|---|
+| 1 | Accent colour | Follow the system accent colour; system blue is only the asset-catalogue fallback. |
+| 2 | Selection model | Finder-style selection is the only model. F5 to F8 work by default. Shortcut presets CleanerFiles, Finder-like and Commander-like (section 3.3). |
+| 3 | Active pane emphasis | "Standard" by default; "Strong" is a setting and is always on under Increase Contrast. Inactive-pane content is not dimmed. |
+| 4 | Tree expansion in list view | Not in v1. The list is flat; column view covers hierarchy. |
+| 5 | Remote thumbnails | Not fetched automatically in v1. Type icons, and fetch on Quick Look. |
+| 6 | Transfer queue placement | Bottom panel shared with the terminal, plus the toolbar popover and Dock progress. |
+| 7 | Sync presets | Yes, minimal: save from the preview, run through Compare and Preview, no scheduling. |
+| 8 | Archives | Read-only; zip, the tar family and unencrypted 7z open as folders (the format list is in protocols.md section 9.1 and ADR 0010); copying out extracts; encrypted zips prompt for a password; rar and encrypted 7z are not in v1. The recommendation's "File › Compress" is not adopted (section 14, D6). |
+| 9 | Local shell | Not in v1. SSH sessions only. |
+| 10 | Command palette | Ship it (⇧⌘P). |
+| 11 | Path bar and tab strip | Path bar at the top of each pane; tab strip hidden with one tab, with "Always show tab bar" as a setting. |
+| 12 | Base language | British English (`en-GB`) is the base language, as architecture.md section 1 fixes. This is the recommendation's "if not" branch (section 14, D8). |
+| 13 | Default button on the first-time host-key prompt | Decided in [security.md](security.md) section 6 and [ADR 0017](adr/0017-host-key-and-certificate-trust.md), and implemented as stated there: "Trust and Connect" is the default on first contact; on a changed key Return and Esc disconnect; on the certificate sheet Cancel is the default; every trust sheet keeps its buttons inactive for 0.75 s after it appears. |
+| 14 | Full Disk Access | Recommended during onboarding, never required. |
+| 15 | Extensions | Both in v1, Finder Sync subject to spike S7. Scope is section 12, which is narrower than the recommendation (section 14, D7). |
+| 16 | Name and icon | The app is named "CleanerFiles", one word, everywhere: in the menu bar (the application menu is "CleanerFiles", with "About CleanerFiles", "Hide CleanerFiles" and "Quit CleanerFiles"), in the Dock, in in-app copy and outside its own windows (the Finder item "Open in CleanerFiles" and the share-sheet item "Send to CleanerFiles"). There is no separate short name: "Cleaner" alone and the earlier three-word working name are not used in any string. The default shortcut preset is named "CleanerFiles". The app ships with a placeholder icon for now; no icon design task is part of v1. |
+
+The "smaller items" at the end of open-questions.md are adopted as written.
+
+## 14. Deviations from the design spec
+
+Each item states what the design spec says, what is built instead, and why. D1 to D9 follow from architecture.md or from the scope given for this document; D10 to D13 follow from platform facts; D14 to D17 follow from protocols.md and security.md; D18 follows from ADR 0019; D19 follows from the product owner's naming decision of 2026-12-28.
+
+| ID | Design spec | Built instead | Reason |
+|---|---|---|---|
+| D1 | DS 2: window is an `NSSplitViewController` with `NSToolbar`, an `NSOutlineView` sidebar and `NSWindowRestoration` | SwiftUI `NavigationSplitView`, `.inspector`, `.toolbar` and scene restoration; only the content area is AppKit | architecture.md sections 1 and 3: SwiftUI shell, `AppUI` owns toolbar, sidebar and inspector. |
+| D2 | DS 9.1: column view is `NSBrowser` | One `NSTableView` per column in a horizontal scroll view | architecture.md section 1 names the pane classes; it also gives each column the shared data source and independent loading. |
+| D3 | DS 12.2 and 13.2: transfers and sync preview tables are `NSOutlineView` | SwiftUI `Table` with expandable rows | architecture.md section 3 places both in `AppUI`. Fallback in S14. |
+| D4 | DS 12.2 and 18.1: simultaneous transfers per server, default 3, global setting | Per-connection option, default 4, range 1 to 8; the global setting is the default for new connections | architecture.md section 6. |
+| D5 | DS 16.1 and 18.1: edited files live in a private temporary folder and are kept for a retention period (default 24 hours); DS 17: previews are cached for the session | Files live in the engine cache directory. An edit copy is deleted when its session ends, unless it holds changes not yet uploaded. A preview copy is deleted when the Quick Look panel closes. The "keep local copies for" setting is removed | architecture.md sections 7.4 and 8; transfers.md sections 15 and 19; security.md section 4. |
+| D6 | DS 9.1, 19.1, OQ-8: File › Compress creates archives | No Compress command in v1 | architecture.md sections 1 and 3: archives are read-only and `ArchiveBackend` has no writer. |
+| D7 | DS 18.3: Finder items "Open in Cleaner" and "Upload with Cleaner…", no toolbar item; Share extension with a connection list and remote folder browser | Section 12: one Finder item (toolbar and context menu), Share hands off to the app | Extensions must not talk to the engine (ADR 0015); a browser inside the extension would need to. |
+| D8 | OQ-12 recommends American English as the development language | British English base | architecture.md section 1. |
+| D9 | DS 8.3: invalid drop targets include "no permission" and the S3 bucket-list root, refused before the drop | Pre-validation uses `Capabilities.readOnly` and connection state only; other refusals are failed jobs (the engine's pre-flight check refuses the S3 root before any bytes move) | architecture.md section 4.4: the UI decides from capabilities, never from the backend type, and there is no per-directory writability hint in v1. |
+| D10 | DS 19.1 and 8.1 shortcuts | Five shortcuts changed, two commands added (section 3.2) | Collisions with system shortcuts. |
+| D11 | DS 17: a custom preview item view is supplied to the Quick Look panel | A view installed over the panel content, with a static-image fallback | `previewItemURL` is the only content source (platform notes section 3.6). |
+| D12 | DS 9.2: the status bar shows detail such as "Permission denied (SFTP status 3)" | Detail is built from the `VFSError` case and numeric code only | architecture.md section 4.5: no raw server text outside Details. |
+| D13 | DS 16.2: terminal empty state offers "Open Local Shell"; Follow active pane is always available | No local shell; Follow active pane only with shell integration | architecture.md section 1 (out of scope); idle detection is not otherwise possible over ssh. |
+| D14 | DS 10.2: the SFTP editor has a checkbox "Open built-in terminal in the same folder" | No checkbox. Open Terminal Here always starts in the pane's current folder (section 9.7) | protocols.md section 2.1 has no such option; one behaviour needs no setting. |
+| D15 | DS 10.2: the FTPS editor has an Encryption choice "Require TLS 1.2 or later / Allow older" | No choice. TLS 1.2 is the fixed minimum | security.md sections 4.1 and 15; protocols.md section 6.9. |
+| D16 | DS 19.1: the Window and Help menus have no Activity or Export Diagnostics… item, and no Activity window is designed | Window › Activity opens an Activity window; Help › Export Diagnostics… opens the export sheet (section 9.11), both built from standard controls with no new visual design | security.md sections 11.2 and 11.4 require both surfaces. |
+| D17 | DS 18.1: the Connections tab of Settings has no iCloud group, and DS 10.2 lists no "Sync with iCloud" field | An iCloud group with two status lines in the Connections tab (section 9.9), and the "Sync with iCloud" switch in the editor's iCloud section (section 7) | architecture.md section 1 (iCloud sync of connections); security.md section 12.1. |
+| D18 | DS 18.1 and 19.1: the General tab has no update settings and the application menu has no Check for Updates… item | An Updates group in the General tab (section 9.9) and CleanerFiles › Check for Updates… (section 9.10); the update windows are Sparkle's standard ones, with no new visual design | [ADR 0019](adr/0019-auto-update-sparkle.md); the product owner approved automatic updates on 2026-12-28. |
+| D19 | DS and all mockups under `docs/design/mockups/`: the app carries the earlier three-word working name, shortened to "Cleaner" in menus, window titles, the Finder items and the default shortcut preset | The name is "CleanerFiles" in every string (section 13, question 16); the URL scheme is `cleanerfiles` | The product owner fixed the name on 2026-12-28. The mockups and the design spec are not redrawn; read "CleanerFiles" wherever they show the old name. |
+
+## 15. Spikes
+
+Spike IDs are fixed by [roadmap.md](roadmap.md) milestone 0.
+
+### S7: Finder Sync reliability on macOS 27, and the extension sandbox requirement
+
+- **Questions**: (1) Does a Finder Sync extension that monitors `/` and mounted volumes load reliably on macOS 27.2 and show its toolbar and context items for arbitrary folders? (2) Must extensions inside a non-sandboxed Developer ID app be sandboxed, and what happens if they are not? (3) Can a sandboxed extension hand off to the non-sandboxed app through the `cleanerfiles` URL scheme and the app group container without a privacy prompt under the macOS 27 group-container protection, and must the group be written `group.org.crusell.cleanerfiles` or in the team-prefixed form `W6GD3S4634.org.crusell.cleanerfiles`? (4) Does an extension built by `xcodebuild` from `Extensions/CleanerFilesExtensions.xcodeproj`, copied into `Contents/PlugIns/` of the app that `scripts/bundle.sh` assembled and signed by that script, register with `pluginkit` and load?
+- **Method**: build a minimal app with both extensions, signed with Developer ID (no `--deep`), notarised, and installed on a clean macOS 27.2 user account. Enable the extension, then run 20 logins and 20 Finder relaunches and record whether the items appear within 10 s. Repeat the build with the sandbox entitlement removed from the extensions and record what signing, notarisation, `pluginkit` and Finder do. Exercise both handoffs with paths on the boot volume, an external volume and inside Desktop.
+- **Pass criteria**: items appear in 40 of 40 trials; the sandboxed build notarises and loads; both handoffs succeed with no prompt and no denial in the log.
+- **Fallback**: if (1) fails, cut the Finder Sync extension and add a Finder Services item "Open in CleanerFiles" declared by the main app (`NSServices`), which needs no extension. If (3) fails for the app group, pass the percent-encoded paths in the URL itself. If (4) fails, the extensions' project gets a thin host target that embeds the script-built app's contents, or the Services item replaces Finder Sync and the Share extension is cut (ADR 0015). The answer to (2) is recorded in ADR 0015 either way.
+
+### S14: AppKit table performance inside the SwiftUI shell, and system verification
+
+- **Questions**: (1) Does a view-based `NSTableView` hosted through `NSViewControllerRepresentable` in a `NavigationSplitView` with glass toolbar, sidebar and inspector meet the targets of section 2.7 at 100,000 rows? (2) Do the icon view and the SwiftUI transfer `Table` hold up (100,000 items; 5,000 transfer rows updating at 10 per second)? (3) Do the SF Symbol names in DS 6.3 and the API names and metrics the design spec marks as unverified exist in the macOS 27 SDK? (4) Are the shortcuts of section 3.1 free of system collisions on macOS 27? (5) Can a view be installed over `QLPreviewPanel` content?
+- **Method**: a prototype with the real hierarchy of section 1.3, a synthetic stream of 100,000 entries in batches of 1,000 and a real 100,000-file folder on the internal SSD. Measure with signposts and Instruments (Time Profiler, Hitches) on the slowest supported Mac (M1, 8 GB), at 60 Hz and 120 Hz, during batch arrival, scrolling, window resize, sidebar and inspector toggling, re-sort, Select All and type-select; repeat with Reduce Transparency, Increase Contrast and both ends of the glass slider. For (3), a script resolves every symbol name with `NSImage(systemSymbolName:)` and checks `NSViewCornerConfiguration`, `.containerConcentric`, `appearsActive`, toolbar height, default row height and window corner radius against the SDK. For (4), compare against System Settings on a fresh macOS 27 account. For (5), try it.
+- **Pass criteria**: every target in section 2.7 is met in every configuration; no SwiftUI layout pass is triggered by a listing batch; the transfer table stays under 8 ms per update on the main actor; every symbol resolves or has a recorded substitute; no shortcut collides.
+- **Fallback**: for (1), first simplify cells (fewer subviews, drawn text); if hosting itself is the cost, make the main window an AppKit `NSWindowController` with `NSSplitViewController` and `NSToolbar`, keep SwiftUI for the content of the sidebar, inspector and sheets through `NSHostingController`, and amend ADR 0003. For icon view, replace the flow layout with a grid layout that computes frames arithmetically. For the transfer and sync tables, move them to `NSOutlineView` in `PaneUI` behind the same models. For (3) and (4), record substitutes in this document. For (5), use the static placeholder of section 6.
+
+## 16. Out of scope for v1
+
+- Tree expansion (disclosure triangles) in list view; Group By.
+- Automatic thumbnails for remote items.
+- A Commander cursor-and-marks selection mode.
+- A local shell in the terminal; splitting the bottom panel to show transfers and terminal together.
+- Creating or modifying archives; rar and encrypted 7z.
+- Text diff in the conflict sheet and in remote-edit conflicts.
+- Finder mounting, Finder badges, an upload interface inside the Share extension, sharing non-file items.
+- Pasting remote files into Finder; dropping promised files on the sidebar; dragging to the Dock's Trash.
+- Native window tabs (panes have their own tabs); reopening a closed tab.
+- Sync scheduling and background sync.
+- Licensing or trial UI; any language other than British English.
+- A custom update interface, beta channels and a commissioned app icon.
+
+## 17. Decisions made while writing
+
+Approved by the product owner on 2026-12-28.
+
+Nothing in the inputs settled these; the simplest option was chosen.
+
+1. Pane chrome that is SwiftUI (banner, state view, bottom panel) is injected into `PaneUI` through the `PaneChromeProvider` protocol, so `PaneUI` stays AppKit-only. The tab strip, path bar and status bar are AppKit.
+2. Manual table data source with an index permutation; batches applied at most every 50 ms; listing changes delivered through an `AsyncStream`, not observation.
+3. Window state is a Codable snapshot in `UserDefaults` keyed by the scene's `WindowID`; history is capped at 100 entries and 20 are persisted.
+4. Stacked layout is a View › Pane Layout item with no default shortcut; closing a pane's last tab closes the window.
+5. Shortcut fixes and the two focus-region commands of section 3.2; preset contents of section 3.3; bindings stored as preset plus overrides.
+6. Type-select is implemented by `PaneUI` with a 1 s buffer; inline rename is not optimistic and does not confirm extension changes.
+7. Promised drops are staged in the cache and moved by one job; remote entries are not promised on the general pasteboard; the sidebar does not accept promised files; ⌃⌥-drag makes a symbolic link, not an alias, where the file system has symbolic links.
+8. A spring-loaded pane returns to its original folder when the drag ends.
+9. Quick Look fetch starts 150 ms after the selection settles; unknown size counts as above the threshold.
+10. Test Connection uses `connect`, `stat`, `disconnect` with a 30 s limit; Duplicate does not copy secrets; a password in a quick-connect URL is discarded; exports use the `.cfmconnections` extension.
+11. Prompt queue: one sheet per window, arrival order, identical requests share one answer, background requests are cancelled after 2 minutes, and the engine's `requestCancelled` event is the only thing that dismisses a prompt without the user.
+12. Folder sizes are computed only on request with `measureTree`, at most 2 requests at a time per connection, and kept for the session.
+13. String Catalogs use symbolic keys.
+14. The URL scheme is `cleanerfiles`; handoff files live in the app group container `group.org.crusell.cleanerfiles` (form confirmed by S7) and expire after 1 hour.
+15. "Follow active pane" in the terminal requires shell integration.
+16. The Quick Look placeholder check was added to spike S14 instead of creating a new spike.
+17. Commands that once had no engine operation (New File, permission changes, link by drag, Calculate Size, the ssh config host list) are built and enabled from `Capabilities` (section 9). In a remote pane the search field filters the current folder only, because recursive remote search is deferred.
+18. The Activity log is its own window (Window › Activity), Export Diagnostics… is in the Help menu and in that window, and Manage Known Hosts… is a sheet opened from the Connections tab of Settings (section 9.11). The iCloud account and sync states are shown in the Connections tab of Settings.

@@ -1,0 +1,89 @@
+# 0005: System OpenSSH as SSH transport, own SFTP codec
+
+## Status
+
+Accepted, 2026-12-28, pending spikes S1 (subprocess and askpass from the hardened XPC engine), S2 (agent socket reachability) and S4 (SFTP codec throughput).
+
+## Context
+
+CleanerFiles needs SSH for three things: SFTP file access, legacy SCP for servers without SFTP, and a built-in terminal.
+
+Users compare an SSH client with the `ssh` command in their terminal.
+They expect their `~/.ssh/config` to apply (host aliases, `Include`, `Match`, `ProxyJump`, `ProxyCommand`, `IdentityAgent`, `CertificateFile`), their agent to be used (the system agent, 1Password, Secretive), and hardware keys, certificates and current algorithms to work.
+
+The engine is a bundled XPC service distributed with Developer ID and without App Sandbox ([architecture.md](../architecture.md) sections 1 and 2), so it may start system binaries and read `~/.ssh`.
+The licence policy allows MIT, BSD, Apache-2.0, ISC and the curl licence, and LGPL only when dynamically linked.
+
+On macOS 27.2.1 the system client is `OpenSSH_10.5p1, LibreSSL 3.3.6`.
+It offers post-quantum key exchange, chacha20-poly1305 and security-key (FIDO) key types.
+The `SSH_ASKPASS_REQUIRE=force` setting, documented in the local `man ssh`, sends every password, passphrase, keyboard-interactive prompt and host-key confirmation to a helper program.
+
+SFTP version 3, the version OpenSSH speaks, is a frozen draft protocol with about 20 message types.
+Throughput depends mostly on pipelining, which means keeping many read or write requests outstanding; OpenSSH's own client keeps 64 requests of 32 KiB outstanding.
+
+## Decision
+
+1. **Transport**: the engine starts the system `/usr/bin/ssh`. One ControlMaster process per connection holds the authenticated link; its ControlPath socket lives in an app-owned directory with mode 0700 and a short path. Sessions and the terminal are further `ssh` processes that open channels through that socket without authenticating again.
+2. **Prompts**: every `ssh` process runs with `SSH_ASKPASS` pointing to the bundled `cfm-askpass` and `SSH_ASKPASS_REQUIRE=force`. The helper forwards each prompt to the engine over a Unix socket; the engine turns it into a credential or host-key request to the app.
+3. **SFTP**: our own SFTP version 3 codec in Swift speaks over the standard input and output of `ssh -s <host> sftp`. It pipelines reads and writes and uses the OpenSSH extensions `posix-rename`, `statvfs`, `fsync`, `hardlink`, `limits` and `copy-data` where the server offers them.
+4. **Configuration**: `~/.ssh/config` is honoured by default because `ssh` reads it. A per-connection option ignores it by passing `-F none`.
+5. **Host keys**: an app-owned known-hosts file is passed with `UserKnownHostsFile`, and `StrictHostKeyChecking=ask` questions are answered through askpass. The trust policy is in [security.md](../security.md) and [ADR 0017](0017-host-key-and-certificate-trust.md).
+6. **Agents**: whatever `IdentityAgent` or `SSH_AUTH_SOCK` resolves to, with a per-connection override of the agent socket path.
+7. **Fallback**: `SSHTransport` hides the subprocess behind the `SSHChannelProvider` protocol. If spike S1 fails, the documented replacement is libssh 0.12.x built as an LGPL dylib with OpenSSL.
+8. **PuTTY PPK keys** are not supported in v1.
+
+The wire-level detail is in [protocols.md](../protocols.md) sections 3 and 4.
+
+## Alternatives rejected
+
+- **apple/swift-nio-ssh (0.15.5)**: transport only. It has no RSA keys (pull request open since 2025-12-28), no chacha20-poly1305, no Diffie-Hellman groups, no agent client, no key-file parsing, no `ssh_config`, no known-hosts handling and no SFTP. Open issue #250 reports channel data silently dropped during a peer-initiated rekey, which would corrupt long transfers. We would have to write everything users expect.
+- **Citadel (0.12.1)**: depends on a fork of swift-nio-ssh pinned to versions from 2022. An issue states that the fork lacks the fix for a critical advisory; the dependency line is verified, the missing fix is **unverified** beyond that issue. Its SFTP client has no extensions, no pipelined reads and open bugs (100-entry listings, a crash).
+- **libssh2 (1.11.1)**: no release since 2024-10-16, while the development branch lists memory-safety fixes that are in no release. It leaves `ssh_config`, `ProxyJump` and FIDO token handling to us, and caps SFTP packets at 30,000 bytes.
+- **russh (0.67.1)**: complete and modern, but it adds a Rust toolchain, a foreign-function layer that we would write, and a second asynchronous runtime inside the engine.
+- **libssh (0.12.2) as the primary choice**: the most complete library, kept as the fallback. As the first choice it would cost a CI build of two dylibs (libssh and OpenSSL, plus libfido2 for hardware keys), a duty to track its security releases, and behaviour that differs from the user's terminal.
+- **Running `/usr/bin/sftp` in batch mode**: its text output is brittle to parse (file names with newlines, no structured errors) and gives coarse progress and cancellation. Speaking the binary protocol over `ssh -s` avoids this.
+
+## Consequences
+
+Good:
+
+- Every user-facing SSH feature works as it does in the user's terminal, with no code of ours: configuration, jump hosts, agents, certificates, FIDO keys, post-quantum key exchange.
+- Apple ships the security fixes for the cryptography. Our bundle contains no SSH cryptography and no additional binary size.
+- ControlMaster multiplexing gives extra transfer sessions and the terminal without a second authentication.
+- The codec is small, pure Swift, portable to Linux, and testable against a local `sftp-server` without a network.
+- We control pipelining, request size and cancellation exactly.
+
+Bad:
+
+- We depend on Apple's OpenSSH build. Its version, prompt texts and error texts can change with any macOS release; the engine classifies those texts, so each release needs a regression run.
+- Errors arrive as text on standard error and an exit status of 255, which is less precise than a library's error codes.
+- One process per channel, and pipes between `ssh` and the engine; the SSH channel window is outside our control.
+- A sandboxed build (Mac App Store) is ruled out for as long as the subprocess provider is the only one.
+- PuTTY PPK keys must be converted by the user.
+- Agent sockets of 1Password and Secretive live in another team's container, which macOS 27 protects; reachability is unverified.
+
+## Spikes
+
+- **S1**: drive five login types through `cfm-askpass` from the signed, hardened XPC engine and record prompts, errors and exit codes. Failing it switches the provider to libssh.
+- **S2**: reach the 1Password and Secretive agent sockets under macOS 27 container protection. Failing it adds user guidance, not a design change.
+- **S4**: compare codec throughput with `/usr/bin/sftp` (5 GB on a LAN, with 80 ms latency, 20,000 small files, forced rekeying). Pass is within 10% and matching checksums.
+
+Details: [protocols.md](../protocols.md) section 13.
+
+## Sources
+
+All checked 2026-12-27 in [research/ssh.md](../research/ssh.md) and [research/platform.md](../research/platform.md).
+
+- System client: local `ssh -V` on macOS 27.2.1, `OpenSSH_10.5p1, LibreSSL 3.3.6`; local `man ssh` for `SSH_ASKPASS_REQUIRE`.
+- OpenSSH release notes (upstream 10.6, 2026-10-06): https://www.openssh.com/releasenotes.html
+- swift-nio-ssh 0.15.5 (2026-12-16): https://github.com/apple/swift-nio-ssh/releases , https://github.com/apple/swift-nio-ssh/pull/219 , https://github.com/apple/swift-nio-ssh/issues/250 , https://github.com/apple/swift-nio-ssh/issues/189
+- swift-nio-ssh advisory GHSA-998x-vgvp-xwpc: https://github.com/apple/swift-nio-ssh/security/advisories (the CVE number CVE-2026-43798 is **unverified**)
+- Citadel 0.12.1 (2026-04-04): https://github.com/orlandos-nl/Citadel/releases , https://github.com/orlandos-nl/Citadel/issues/141 (fork lacking the fix: **unverified**), https://github.com/orlandos-nl/Citadel/issues/68
+- libssh2 1.11.1 (2024-10-16): https://libssh2.org/ , https://github.com/libssh2/libssh2/blob/master/RELEASE-NOTES , https://github.com/libssh2/libssh2/blob/master/src/sftp.h
+- libssh 0.12.2 (release date **unverified**): https://www.libssh.org/ , https://github.com/libssh/libssh-mirror/blob/master/CHANGELOG , https://github.com/libssh/libssh-mirror/blob/master/doc/sftp_aio.dox
+- Build path for libssh on macOS arm64, mft 1.3 (2026-09-11): https://github.com/mplpl/mft
+- russh 0.67.1 (2026-12-22): https://github.com/Eugeny/russh
+- 1Password agent socket and `IdentityAgent`: https://developer.1password.com/docs/ssh/agent/compatibility/
+- Secretive: https://github.com/maxgoedjen/secretive/blob/main/FAQ.md (socket file name **unverified**)
+- Pipelining history: https://daniel.haxx.se/blog/2010/12/08
+- **Unverified**: FIDO keys on Apple's OpenSSH build without an extra provider; whether macOS 27 container protection blocks agent sockets; whether a bundled XPC service inherits `SSH_AUTH_SOCK`; binary-size estimates.
