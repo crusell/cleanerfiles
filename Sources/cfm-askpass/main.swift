@@ -1,4 +1,4 @@
 import Foundation
+import SSHTransport
 
-// Refuses every prompt until the askpass channel exists (docs/security.md section 5.6).
-exit(1)
+exit(AskpassTool.run())
