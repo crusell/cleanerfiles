@@ -314,7 +314,7 @@ Our own implementation of SFTP protocol version 3 (the version OpenSSH speaks), 
 3. If `limits@openssh.com` is offered, request it and record the maximum read length, write length and open handles.
 4. Send `SSH_FXP_REALPATH "."` to learn the home folder, used when `initialPath` is nil.
 
-Packet framing: a 4-byte big-endian length, a 1-byte type, a 4-byte request id, then the type-specific fields. A packet longer than 256 KiB plus 1 KiB is a `protocolViolation`.
+Packet framing: a 4-byte big-endian length, a 1-byte type, a 4-byte request id, then the type-specific fields. A packet longer than 256 KiB plus 1 KiB is a `protocolViolation`. The length must be at least 1. An unknown packet type, a string or count that does not fit in the packet, an unknown attribute flag, and bytes after the last field are also a `protocolViolation`, after which the stream is not read further. A `STATUS` reply may end after the code or after the message; both are accepted.
 
 Pipelining: the session keeps at most 64 requests or 8 MiB of payload outstanding, whichever is reached first. The request size for `READ` and `WRITE` is the length from `limits@openssh.com` capped at 256 KiB (OpenSSH gives 261,120 bytes, not 262,144; the backend asks the engine for a chunk of the same size, so that no chunk is split), or 32 KiB when the extension is absent. A `READ` that returns fewer bytes than requested, but is not at end of file, is followed by a request for the remainder. Replies are matched by request id and may arrive in any order.
 
