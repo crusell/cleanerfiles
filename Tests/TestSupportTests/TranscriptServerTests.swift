@@ -91,6 +91,23 @@ struct Transcript_FTP_Harness {
         #expect(file == "hello\r\n")
     }
 
+    /// The client connects before it sends LIST, so a refused LIST leaves a connection that nobody accepted.
+    @Test func aRefusedTransferDoesNotDisturbTheNext() async throws {
+        let transcript = try inline(
+            "S: {dataport}\nC: LIST -a\nS: 500 No\nC: EPSV\nS: {dataport}\nC: LIST\nD: hello\nD: close")
+        let listing = try await play(transcript) { control in
+            let refused = try control.connectToAnnouncedPort()
+            try control.send("LIST -a")
+            _ = try control.line()
+            refused.close()
+            try control.send("EPSV")
+            let data = try control.connectToAnnouncedPort()
+            try control.send("LIST")
+            return try data.rest()
+        }
+        #expect(listing == "hello\r\n")
+    }
+
     @Test func dataCloseWithoutDataIsAnEmptyTransfer() async throws {
         let transcript = try inline("S: {dataport}\nC: LIST\nD: close\nS: 226 Done")
         let (listing, last) = try await play(transcript) { control in

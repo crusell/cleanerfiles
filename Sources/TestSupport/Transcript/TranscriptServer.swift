@@ -99,8 +99,11 @@ private struct Replay {
         case .send(let channel, let text):
             let connection = try connection(channel, control: control)
             let filled = Transcript.fill(text, dataPort: dataListener.port)
-            // A passive reply replaces an earlier PORT or EPRT, which the script may have refused.
-            if filled != text { dialPort = nil }
+            // A passive reply replaces an earlier PORT, EPRT or passive reply, whose transfer the script may have refused.
+            if filled != text {
+                dialPort = nil
+                while let unused = try? dataListener.accept(deadline: .now) { unused.close() }
+            }
             var rest = Array("\(filled)\r\n".utf8)[...]
             while !rest.isEmpty {
                 let piece = rest.prefix(step.fragment ?? rest.count)
