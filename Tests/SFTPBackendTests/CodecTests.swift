@@ -158,6 +158,230 @@ import VFS
         #expect(input.startIndex != 0)
         #expect(try decodeOne(SFTPRequest.self, input) == write)
     }
+
+    // MARK: Extensions
+
+    @Test(arguments: extendedRequests)
+    func extendedRequestsRoundTrip(_ request: SFTPExtendedRequest) throws {
+        let decoded = try decodeOne(SFTPRequest.self, request.request(id: 7).encoded())
+        guard case .extended(let id, let name, let body) = decoded else {
+            Issue.record("not an extended request")
+            return
+        }
+        #expect(id == 7)
+        #expect(try SFTPExtendedRequest(name: name, body: body) == request)
+    }
+
+    @Test func theSamplesHaveEveryExtension() {
+        let names = extendedRequests.compactMap {
+            if case .extended(_, let name, _) = $0.request(id: 0) { name } else { nil }
+        }
+        #expect(Set(names) == Set(SFTPExtension.allCases.map { bytes($0.rawValue) }))
+    }
+
+    @Test(arguments: [
+        SFTPLimits(packetLength: 1, readLength: 2, writeLength: 3, openHandles: 4),
+        SFTPLimits(packetLength: .max, readLength: 0, writeLength: .max, openHandles: 0),
+    ])
+    func limitsRoundTrip(_ limits: SFTPLimits) throws {
+        #expect(try SFTPLimits(body: extendedReplyBody(limits.body)) == limits)
+    }
+
+    @Test(arguments: [statistics(Array(1...11)), statistics([.max, 0, .max, 0, .max, 0, .max, 0, .max, 0, .max])])
+    func fileSystemStatisticsRoundTrip(_ statistics: SFTPFileSystemStatistics) throws {
+        #expect(try SFTPFileSystemStatistics(body: extendedReplyBody(statistics.body)) == statistics)
+    }
+
+    @Test func theCapturedExtensionPacketsDecodeToTypedValues() throws {
+        var requests: [UInt32: (name: [UInt8], body: [UInt8])] = [:]
+        for case .extended(let id, let name, let body) in try packets(SFTPRequest.self, "openssh10.0-openssh", .c2s) {
+            requests[id] = (name, body)
+        }
+        let expected: [UInt32: SFTPExtendedRequest] = [
+            1: .limits,
+            12: .fsync(handle: [0, 0, 0, 0]),
+            25: .hardlink(existing: bytes("/data/up/cap/small.txt"), link: bytes("/data/up/cap/hard")),
+            32: .copyData(from: [0, 0, 0, 0], offset: 0, length: 0, to: [0, 0, 0, 1], targetOffset: 0),
+            35: .statvfs(path: bytes("/data/up/cap")),
+            36: .posixRename(from: bytes("/data/up/cap/ten.bin"), to: bytes("/data/up/cap/renamed.bin")),
+        ]
+        for (id, value) in expected {
+            let (name, body) = try #require(requests[id])
+            #expect(try SFTPExtendedRequest(name: name, body: body) == value)
+            #expect(value.request(id: id) == .extended(id: id, name: name, body: body))
+        }
+        // users-groups-by-id@openssh.com, which we do not support.
+        for id: UInt32 in [21, 28] {
+            let (name, body) = try #require(requests[id])
+            #expect(try SFTPExtendedRequest(name: name, body: body) == nil)
+        }
+
+        var replies: [UInt32: [UInt8]] = [:]
+        for case .extendedReply(let id, let body) in try packets(SFTPReply.self, "openssh10.0-openssh", .s2c) {
+            replies[id] = body
+        }
+        let limitsBody = try #require(replies[1])
+        let limits = try SFTPLimits(body: limitsBody)
+        #expect(
+            limits
+                == SFTPLimits(packetLength: 262144, readLength: 261120, writeLength: 261120, openHandles: 1_048_571))
+        #expect(limits.body == limitsBody)
+        let statisticsBody = try #require(replies[35])
+        let statistics = try SFTPFileSystemStatistics(body: statisticsBody)
+        #expect(statistics.blockSize == 4096)
+        #expect(statistics.fragmentSize == 4096)
+        #expect(statistics.maximumNameLength == 255)
+        #expect(statistics.body == statisticsBody)
+    }
+
+    /// A second check of the layouts, against bytes that were written by hand.
+    @Test func theExtensionVectorsDecodeToTypedValues() throws {
+        let expected: [String: SFTPExtendedRequest] = [
+            "ext-posix-rename": .posixRename(from: bytes("/a"), to: bytes("/b")),
+            "ext-hardlink": .hardlink(existing: bytes("/a"), link: bytes("/b")),
+            "ext-statvfs": .statvfs(path: bytes("/")),
+            "ext-fsync": .fsync(handle: [0, 0, 0, 1]),
+            "ext-limits": .limits,
+            "ext-copy-data": .copyData(from: [0, 0, 0, 1], offset: 0, length: 0, to: [0, 0, 0, 1], targetOffset: 0),
+        ]
+        let vectors = try Dictionary(uniqueKeysWithValues: vectors().map { ($0.name, $0) })
+        for (name, value) in expected {
+            let encoded = try #require(vectors[name]).bytes()
+            guard case .extended(let id, let wireName, let body) = try decodeOne(SFTPRequest.self, encoded) else {
+                Issue.record("\(name) is not an extended request")
+                continue
+            }
+            #expect(try SFTPExtendedRequest(name: wireName, body: body) == value, "\(name)")
+            #expect(value.request(id: id).encoded() == encoded, "\(name)")
+        }
+
+        func replyBody(_ name: String) throws -> [UInt8] {
+            let encoded = try #require(vectors[name]).bytes()
+            guard case .extendedReply(_, let body) = try decodeOne(SFTPReply.self, encoded) else {
+                Issue.record("\(name) is not an extended reply")
+                return []
+            }
+            return body
+        }
+        // 1019 handles is the value of this vector, not of the capture.
+        #expect(
+            try SFTPLimits(body: replyBody("ext-reply-limits"))
+                == SFTPLimits(packetLength: 262144, readLength: 261120, writeLength: 261120, openHandles: 1019))
+        // 0 to 10, so this is the order of the fields.
+        #expect(
+            try SFTPFileSystemStatistics(body: replyBody("ext-reply-statvfs")) == statistics(Array(0...10)))
+    }
+
+    /// The captures and the vectors have the same value in some of these fields, so they do not show their order.
+    @Test func theNumbersOfLimitsAndCopyDataHaveTheOrderOfTheWire() throws {
+        func u64(_ value: UInt8) -> [UInt8] { zeros(7) + [value] }
+
+        let limits = SFTPLimits(packetLength: 1, readLength: 2, writeLength: 3, openHandles: 4)
+        let limitsBody = u64(1) + u64(2) + u64(3) + u64(4)
+        #expect(try SFTPLimits(body: limitsBody) == limits)
+        #expect(limits.body == limitsBody)
+
+        let copy = SFTPExtendedRequest.copyData(from: [8], offset: 1, length: 2, to: [9], targetOffset: 3)
+        let copyBody = u32(1) + [8] + u64(1) + u64(2) + u32(1) + [9] + u64(3)
+        #expect(try SFTPExtendedRequest(name: bytes("copy-data"), body: copyBody) == copy)
+        #expect(copy.request(id: 1) == .extended(id: 1, name: bytes("copy-data"), body: copyBody))
+    }
+
+    @Test(arguments: malformedBodies)
+    func aMalformedExtensionBodyIsAProtocolViolation(_ input: MalformedBody) {
+        #expect(throws: input.error) {
+            switch input.kind {
+            case .request(let name): _ = try SFTPExtendedRequest(name: bytes(name.rawValue), body: input.body)
+            case .limits: _ = try SFTPLimits(body: input.body)
+            case .statistics: _ = try SFTPFileSystemStatistics(body: input.body)
+            }
+        }
+    }
+
+    @Test func anUnknownExtensionNameIsNotARequest() throws {
+        #expect(try SFTPExtendedRequest(name: bytes("x@example.org"), body: [1]) == nil)
+        #expect(try SFTPExtendedRequest(name: notUTF8, body: []) == nil)
+        #expect(try SFTPExtendedRequest(name: [], body: []) == nil)
+    }
+
+    // MARK: Negotiation
+
+    @Test(arguments: capturedExtensions)
+    func theCapturedVersionPacketsGiveTheSupportedSet(_ capture: String, _ supported: Set<SFTPExtension>) throws {
+        let first = try packets(SFTPReply.self, capture, .s2c).first
+        guard case .version(let version, let extensions) = first else {
+            Issue.record("the first packet is not VERSION")
+            return
+        }
+        let server = try SFTPServerExtensions(version: version, extensions: extensions)
+        #expect(server.supported == supported)
+        #expect(server.offersOpenSSHExtension)
+    }
+
+    @Test func anExtensionIsSupportedOnlyWithItsNameAndVersion() throws {
+        func server(_ offered: [(String, String)]) throws -> SFTPServerExtensions {
+            try SFTPServerExtensions(
+                version: 3,
+                extensions: offered.map { SFTPExtensionPair(name: bytes($0.0), value: bytes($0.1)) })
+        }
+        let none = try server([])
+        #expect(none.supported.isEmpty)
+        #expect(!none.offersOpenSSHExtension)
+
+        let wrongVersion = try server([("statvfs@openssh.com", "1")])
+        #expect(wrongVersion.supported.isEmpty)
+        #expect(wrongVersion.offersOpenSSHExtension)
+
+        let unknown = try server([("x@openssh.com", "1")])
+        #expect(unknown.supported.isEmpty)
+        #expect(unknown.offersOpenSSHExtension)
+
+        let others = try server([("copy-data", "1"), ("copy-data", "1"), ("a@openssh.com.example.org", "1")])
+        #expect(others.supported == [.copyData])
+        #expect(!others.offersOpenSSHExtension)
+    }
+
+    @Test(arguments: [2, 4] as [UInt32])
+    func aServerWithAnotherProtocolVersionIsRefused(_ version: UInt32) {
+        let error = #expect(throws: VFSError.self) { try SFTPServerExtensions(version: version, extensions: []) }
+        #expect(isProtocolViolation(error))
+    }
+
+    // MARK: Symbolic links
+
+    @Test(arguments: [
+        ("SSH-2.0-OpenSSH_10.0p2 Debian-7", true, true),
+        ("SSH-2.0-OpenSSH_10.0p2 Debian-7", false, true),
+        ("SSH-2.0-SFTPGo_2.7.6", true, true),
+        ("SSH-2.0-SFTPGo_2.7.6", false, false),
+        (nil, true, true),
+        (nil, false, false),
+    ])
+    func theOrderOfSymlinkArgumentsFollowsTheServer(
+        _ serverVersion: String?, _ offersExtension: Bool, _ isOpenSSHOrder: Bool
+    ) throws {
+        let pairs =
+            offersExtension ? [SFTPExtensionPair(name: bytes("x@openssh.com"), value: bytes("1"))] : []
+        let server = try SFTPServerExtensions(version: 3, extensions: pairs)
+        let request = server.symlinkRequest(
+            id: 1, target: bytes("target"), link: bytes("link"), serverVersion: serverVersion)
+        #expect(
+            request
+                == (isOpenSSHOrder
+                    ? .symlink(id: 1, first: bytes("target"), second: bytes("link"))
+                    : .symlink(id: 1, first: bytes("link"), second: bytes("target"))))
+    }
+
+    @Test func theSymlinkRequestIsTheOneThatOpenSSHSends() throws {
+        let captured = try packets(SFTPRequest.self, "openssh10.0-openssh", .c2s).first {
+            if case .symlink(24, _, _) = $0 { true } else { false }
+        }
+        let server = try SFTPServerExtensions(version: 3, extensions: [])
+        let request = server.symlinkRequest(
+            id: 24, target: bytes("small.txt"), link: bytes("/data/up/cap/link"),
+            serverVersion: "SSH-2.0-OpenSSH_10.0p2")
+        #expect(try #require(captured).encoded() == request.encoded())
+    }
 }
 
 // MARK: Samples
@@ -232,6 +456,83 @@ private let replies: [SFTPReply] =
         .extendedReply(id: 5, body: [1, 2, 3]),
         .extendedReply(id: 5, body: []),
     ] + attributeSamples.map { .attributes(id: 6, attributes: $0) }
+
+private let extendedRequests: [SFTPExtendedRequest] = [
+    .posixRename(from: bytes("/from"), to: notUTF8),
+    .posixRename(from: [], to: []),
+    .statvfs(path: notUTF8),
+    .statvfs(path: []),
+    .fsync(handle: [0, 0xff]),
+    .fsync(handle: []),
+    .hardlink(existing: notUTF8, link: bytes("/link")),
+    .hardlink(existing: [], link: []),
+    .limits,
+    .copyData(from: notUTF8, offset: .max, length: .max, to: [1], targetOffset: .max),
+    .copyData(from: [], offset: 0, length: 0, to: [], targetOffset: 0),
+]
+
+/// The statistics with these values in the order of the fields on the wire.
+private func statistics(_ values: [UInt64]) -> SFTPFileSystemStatistics {
+    SFTPFileSystemStatistics(
+        blockSize: values[0], fragmentSize: values[1], blocks: values[2], freeBlocks: values[3],
+        availableBlocks: values[4], files: values[5], freeFiles: values[6], availableFiles: values[7],
+        fileSystemID: values[8], flags: values[9], maximumNameLength: values[10])
+}
+
+/// What the server of each capture offers of what we support.
+private let capturedExtensions: [(String, Set<SFTPExtension>)] = [
+    ("openssh10.0-openssh", Set(SFTPExtension.allCases)),
+    ("sftpgo2.7-openssh", [.statvfs]),
+]
+
+struct MalformedBody: CustomTestStringConvertible, Sendable {
+    enum Kind: Sendable {
+        case request(SFTPExtension)
+        case limits
+        case statistics
+    }
+
+    let testDescription: String
+    let kind: Kind
+    let body: [UInt8]
+    let error: VFSError
+}
+
+private let endsWithinField = VFSError.protocolViolation(detail: "SFTP packet ends within a field")
+private let bytesAfterLastField = VFSError.protocolViolation(detail: "SFTP packet with bytes after its last field")
+
+/// Two empty strings and three numbers.
+private let emptyCopyData = [UInt8](repeating: 0, count: 2 * 4 + 3 * 8)
+
+private let malformedBodies: [MalformedBody] = [
+    .init(testDescription: "limits reply, one byte short", kind: .limits, body: zeros(31), error: endsWithinField),
+    .init(testDescription: "limits reply, one byte long", kind: .limits, body: zeros(33), error: bytesAfterLastField),
+    .init(testDescription: "statvfs reply, one byte short", kind: .statistics, body: zeros(87), error: endsWithinField),
+    .init(
+        testDescription: "statvfs reply, one byte long", kind: .statistics, body: zeros(89),
+        error: bytesAfterLastField),
+    .init(
+        testDescription: "string longer than the body", kind: .request(.posixRename),
+        body: u32(5) + bytes("abcd"), error: endsWithinField),
+    .init(
+        testDescription: "string of 4 GiB", kind: .request(.statvfs), body: u32(.max) + bytes("abcd"),
+        error: endsWithinField),
+    .init(
+        testDescription: "one string of two", kind: .request(.hardlink), body: u32(1) + bytes("a"),
+        error: endsWithinField),
+    .init(
+        testDescription: "bytes after the last field", kind: .request(.fsync), body: u32(1) + bytes("ab"),
+        error: bytesAfterLastField),
+    .init(
+        testDescription: "limits request with a body", kind: .request(.limits), body: [0],
+        error: bytesAfterLastField),
+    .init(
+        testDescription: "copy-data, one byte short", kind: .request(.copyData),
+        body: Array(emptyCopyData.dropLast()), error: endsWithinField),
+    .init(
+        testDescription: "copy-data, one byte long", kind: .request(.copyData), body: emptyCopyData + [0],
+        error: bytesAfterLastField),
+]
 
 private let captures = ["openssh10.0", "sftpgo2.7"].flatMap { server in
     ["openssh", "spike-get", "spike-put"].map { "\(server)-\($0)" }
@@ -313,6 +614,8 @@ private func isProtocolViolation(_ error: VFSError?) -> Bool {
 
 private func bytes(_ text: String) -> [UInt8] { Array(text.utf8) }
 
+private func zeros(_ count: Int) -> [UInt8] { [UInt8](repeating: 0, count: count) }
+
 private func u32(_ value: UInt32) -> [UInt8] {
     [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: value >> $0) }
 }
@@ -321,6 +624,25 @@ private func u32(_ value: UInt32) -> [UInt8] {
 private func raw(_ type: UInt8, _ fields: [UInt8]...) -> Data {
     let body = [type] + fields.joined()
     return Data(u32(UInt32(body.count)) + body)
+}
+
+/// The packets of one direction of a capture.
+private func packets<Packet: SFTPPacket>(_: Packet.Type, _ capture: String, _ direction: Direction) throws -> [Packet] {
+    var decoder = SFTPPacketDecoder<Packet>()
+    decoder.append(try captured(capture, direction))
+    var packets: [Packet] = []
+    while let packet = try decoder.next() { packets.append(packet) }
+    return packets
+}
+
+/// `body` as it arrives: in an encoded reply and through the decoder.
+private func extendedReplyBody(_ body: [UInt8]) throws -> [UInt8] {
+    let reply = try decodeOne(SFTPReply.self, SFTPReply.extendedReply(id: 1, body: body).encoded())
+    guard case .extendedReply(_, let decoded) = reply else {
+        Issue.record("not an extended reply")
+        return []
+    }
+    return decoded
 }
 
 /// The only packet in `bytes`, or nil if it is not complete.
