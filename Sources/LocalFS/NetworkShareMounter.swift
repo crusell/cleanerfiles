@@ -33,22 +33,28 @@
 
             let (status, mountPoints) = try await MountRequest(system).run(
                 shareAddress(connection, share), connection.user)
-            if status == 0, let first = mountPoints.first { return try vfsPath(first.utf8) }
+            // With EEXIST the share is mounted already.
+            if status == 0 || status == EEXIST, let first = mountPoints.first { return try vfsPath(first.utf8) }
             if status == EEXIST, let path = try await mountPoint(of: connection, share) { return path }
             throw mountError(status, share: share)
         }
 
         private func mountPoint(of connection: ConnectionSpec, _ share: String) async throws -> VFSPath? {
             guard !share.isEmpty else { return nil }
-            return try await lookups.run { [system] in
-                system.mountedShares().first { isShare($0.address, connection, share) }?.path
+            // A volume whose server does not answer can block the lookup.
+            let wait = Wait<VFSPath?>()
+            return try await wait.value {
+                lookups.submit { [system] in
+                    let volume = system.mountedShares().first { isShare($0.address, connection, share) }
+                    wait.end(.success(volume?.path))
+                }
             }
         }
     }
 
     /// What the mounter needs from macOS. The calls can block.
     protocol ShareSystem: Sendable {
-        /// The network volumes, with the address that would mount each one again.
+        /// The network volumes that this user has mounted, with the address that would mount each one again.
         func mountedShares() -> [(path: VFSPath, address: URL)]
 
         /// When `status` is 0, `completion` is called once on `queue`, but never after `cancel`, which must be called on
@@ -59,18 +65,50 @@
         ) -> (status: Int32, cancel: @Sendable () -> Void)
     }
 
-    /// One wait for macOS, which ends exactly once.
-    private final class MountRequest: Sendable {
-        typealias Outcome = (status: Int32, mountPoints: [String])
-
+    /// A wait for a call that nothing can stop. It ends exactly once: with the result, or at once when the task is
+    /// cancelled.
+    private final class Wait<Value: Sendable>: Sendable {
         private struct State {
-            var continuation: CheckedContinuation<Outcome, any Error>?
+            var continuation: CheckedContinuation<Value, any Error>?
             var isOver = false
-            var cancel: (@Sendable () -> Void)?
         }
 
-        private let system: any ShareSystem
         private let state = Mutex(State())
+
+        var isOver: Bool { state.withLock { $0.isOver } }
+
+        /// `start` is not called when the task is cancelled already.
+        func value(
+            _ start: () -> Void, onCancel: @escaping @Sendable () -> Void = {}
+        ) async throws -> Value {
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    let isOver = state.withLock { state in
+                        if !state.isOver { state.continuation = continuation }
+                        return state.isOver
+                    }
+                    if isOver { continuation.resume(throwing: VFSError.cancelled) } else { start() }
+                }
+            } onCancel: {
+                end(.failure(VFSError.cancelled))
+                onCancel()
+            }
+        }
+
+        func end(_ result: Result<Value, any Error>) {
+            let continuation = state.withLock { state in
+                state.isOver = true
+                return state.continuation.take()
+            }
+            continuation?.resume(with: result)
+        }
+    }
+
+    /// One call of `ShareSystem.mount`.
+    private final class MountRequest: Sendable {
+        private let system: any ShareSystem
+        private let wait = Wait<(status: Int32, mountPoints: [String])>()
+        private let cancel = Mutex<(@Sendable () -> Void)?>(nil)
         /// Serial, so that a cancel cannot meet a completion that is running.
         private let queue = DispatchQueue(label: "org.crusell.cleanerfiles.localfs.mount")
 
@@ -78,41 +116,25 @@
             self.system = system
         }
 
-        func run(_ address: URL, _ user: String?) async throws -> Outcome {
-            try await withTaskCancellationHandler {
-                try await withCheckedThrowingContinuation { continuation in
-                    let isOver = state.withLock { state in
-                        if !state.isOver { state.continuation = continuation }
-                        return state.isOver
-                    }
-                    if isOver { return continuation.resume(throwing: VFSError.cancelled) }
-                    queue.async { [self] in start(address, user) }
-                }
-            } onCancel: {
-                end(.failure(VFSError.cancelled))
-                queue.async { [self] in state.withLock { $0.cancel.take() }?() }
+        func run(_ address: URL, _ user: String?) async throws -> (status: Int32, mountPoints: [String]) {
+            try await wait.value {
+                queue.async { [self] in start(address, user) }
+            } onCancel: { [self] in
+                queue.async { [self] in cancel.withLock { $0.take() }?() }
             }
         }
 
         private func start(_ address: URL, _ user: String?) {
-            guard !state.withLock({ $0.isOver }) else { return }
+            guard !wait.isOver else { return }
             let (status, cancel) = system.mount(address, user: user, on: queue) { [self] status, mountPoints in
-                state.withLock { $0.cancel = nil }
-                end(.success((status, mountPoints)))
+                self.cancel.withLock { $0 = nil }
+                wait.end(.success((status, mountPoints)))
             }
             if status == 0 {
-                state.withLock { $0.cancel = cancel }
+                self.cancel.withLock { $0 = cancel }
             } else {
-                end(.success((status, [])))
+                wait.end(.success((status, [])))
             }
-        }
-
-        private func end(_ result: Result<Outcome, any Error>) {
-            let continuation = state.withLock { state in
-                state.isOver = true
-                return state.continuation.take()
-            }
-            continuation?.resume(with: result)
         }
     }
 
@@ -130,11 +152,17 @@
         guard let parts = URLComponents(url: address, resolvingAgainstBaseURL: false),
             parts.scheme?.lowercased() == "smb", let host = parts.host
         else { return false }
-        let name = parts.path.split(separator: "/").first ?? ""
+        // A volume can also be a folder of a share. That is not the share.
+        let path = parts.path.split(separator: "/")
         return host.trimmingCharacters(in: ["[", "]"]).lowercased() == connection.host.lowercased()
             && parts.port ?? 445 == Int(connection.port ?? 445)
-            && name.lowercased() == share.lowercased()
-            && (connection.user == nil || parts.user == connection.user)
+            && path.map { $0.lowercased() } == [share.lowercased()]
+            && (connection.user.map(comparableUser) ?? parts.user.map(comparableUser)) == parts.user.map(comparableUser)
+    }
+
+    /// Windows does not tell cases apart. An address separates the domain with ";", people write "\\".
+    private func comparableUser(_ user: String) -> String {
+        user.lowercased().replacing("\\", with: ";")
     }
 
     /// The table of `local-files.md` section 12.1.

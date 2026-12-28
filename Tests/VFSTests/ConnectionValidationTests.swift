@@ -118,6 +118,9 @@ struct Unit_VFS_ConnectionValidation {
         all += vectors(.host, .webdav, accepted: [""], rejected: ["-h"])
         all += vectors(.host, .smb, accepted: ["nas.local", "::1"], rejected: ["", "-h", "nas/share", "u@nas"])
         all += vectors(
+            .user, .smb, accepted: ["John Smith", "DOMAIN\\John Smith", "me@example.com"],
+            rejected: ["", " ", "-a b", " a", "a ", "a\tb", "a\u{2003}b", "a%b"])
+        all += vectors(
             .share, .smb, accepted: ["", "cfmtest", "cfm share", "100% Büro", "C$", "..."],
             rejected: ["a/b", "/", ".", "..", "a\nb", "a\u{0}", "\u{7f}"])
         all += vectors(.host, .ftp, accepted: ["h"], rejected: [""])

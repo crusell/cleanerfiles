@@ -55,6 +55,7 @@
             ("smb://nas/cfmtest", false),
             ("smb://nas.local/cfmtest2", false),
             ("smb://nas.local/", false),
+            ("smb://nas.local/cfmtest/folder", false),
             ("afp://nas.local/cfmtest", false),
         ])
         func aMountedShareIsMatched(_ address: String, _ isMatch: Bool) async throws {
@@ -72,7 +73,15 @@
             system.answer = .completes(0, ["/Volumes/new"])
             #expect(try await mount(smb("::1", port: 4450, share: "cfm share", user: "bo")) == path("bo"))
             #expect(try await mount(smb("::1", port: 4450, share: "cfm share")) == path("anna"))
+            #expect(try await mount(smb("::1", port: 4450, share: "cfm share", user: "Bo")) == path("bo"))
             #expect(try await mount(smb("::1", port: 4450, share: "cfm share", user: "cy")) == path("new"))
+        }
+
+        @Test func theDomainOfAUserIsWrittenInTwoWays() async throws {
+            system.shares = [(try path("mounted"), try #require(URL(string: "smb://DOMAIN;me@nas/cfmtest")))]
+            system.answer = .completes(0, ["/Volumes/new"])
+            #expect(try await mount(smb("nas", user: "domain\\me")) == path("mounted"))
+            #expect(try await mount(smb("nas", user: "me")) == path("new"))
         }
 
         /// The user picks the share in a window of macOS, so nothing can be compared before that.
@@ -88,6 +97,11 @@
             system.onMount = { $0.shares = [(mounted, address)] }
             system.answer = .completes(EEXIST, [])
             #expect(try await mount(smb("nas")) == mounted)
+        }
+
+        @Test func theMountPointOfAnExistingMountIsUsed() async throws {
+            system.answer = .completes(EEXIST, ["/Volumes/picked"])
+            #expect(try await mount(smb("nas", share: "")) == path("picked"))
         }
 
         // MARK: errors
@@ -145,6 +159,22 @@
             task.cancel()
             await #expect(throws: VFSError.cancelled) { try await task.value }
             try await waitUntil { system.cancels.values == [true] }
+        }
+
+        /// The volume of a server that has gone can block for long.
+        @Test func cancellingEndsALookupThatIsBlocked() async throws {
+            let isBlocked = Recorder<Bool>()
+            let release = DispatchSemaphore(value: 0)
+            system.onLookup = {
+                isBlocked.append(true)
+                release.wait()
+            }
+            let task = Task { try await mount(smb("nas")) }
+            try await waitUntil { !isBlocked.values.isEmpty }
+            task.cancel()
+            await #expect(throws: VFSError.cancelled) { try await task.value }
+            release.signal()
+            #expect(system.mounts.values.isEmpty)
         }
 
         @Test func aCancelledTaskMountsNothing() async {
@@ -224,6 +254,7 @@
             var shares: [(path: VFSPath, address: URL)] = []
             var answer = Answer.waits
             var onMount: @Sendable (ShareSystemDouble) -> Void = { _ in }
+            var onLookup: @Sendable () -> Void = {}
             var pending: (queue: DispatchQueue, completion: @Sendable (Int32, [String]) -> Void)?
         }
 
@@ -248,7 +279,15 @@
 
         var queue: DispatchQueue? { state.withLock { $0.pending?.queue } }
 
-        func mountedShares() -> [(path: VFSPath, address: URL)] { shares }
+        var onLookup: @Sendable () -> Void {
+            get { state.withLock { $0.onLookup } }
+            set { state.withLock { $0.onLookup = newValue } }
+        }
+
+        func mountedShares() -> [(path: VFSPath, address: URL)] {
+            onLookup()
+            return shares
+        }
 
         func mount(
             _ address: URL, user: String?, on queue: DispatchQueue,

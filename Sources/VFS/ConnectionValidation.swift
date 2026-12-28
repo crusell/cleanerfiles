@@ -29,7 +29,12 @@ extension ConnectionSpec {
         case .port:
             port != 0
         case .user:
-            user.map { $0.isUser(ssh: `protocol` == .sftp || `protocol` == .scp) } ?? true
+            user.map { user in
+                // Names of Windows accounts can have spaces inside.
+                let user =
+                    `protocol` == .smb && user.first != " " && user.last != " " ? user.filter { $0 != " " } : user
+                return user.isUser(ssh: `protocol` == .sftp || `protocol` == .scp)
+            } ?? true
         case .initialPath:
             initialPath.map(\.isRemotePath) ?? true
         case .maxTransferSessions:

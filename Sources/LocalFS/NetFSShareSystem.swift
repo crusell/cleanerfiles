@@ -1,4 +1,5 @@
 #if canImport(Darwin)
+    import Darwin
     import Dispatch
     import Foundation
     import NetFS
@@ -12,9 +13,9 @@
         func mountedShares() -> [(path: VFSPath, address: URL)] {
             let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil) ?? []
             return urls.compactMap { url in
-                guard
-                    let address = try? url.resourceValues(forKeys: [.volumeURLForRemountingKey]).volumeURLForRemounting,
-                    let path = try? vfsPath(url)
+                // A share that another user has mounted cannot be opened by this one.
+                guard let path = try? vfsPath(url), owner(of: path) == getuid(),
+                    let address = try? url.resourceValues(forKeys: [.volumeURLForRemountingKey]).volumeURLForRemounting
                 else { return nil }
                 return (path, address)
             }
@@ -35,6 +36,11 @@
             let id = RequestID(value: request)
             return (status, { NetFSMountURLCancel(id.value) })
         }
+    }
+
+    private func owner(of mountPoint: VFSPath) -> uid_t? {
+        var volume = statfs()
+        return withFilePath(mountPoint) { statfs($0, &volume) } == 0 ? volume.f_owner : nil
     }
 
     /// An opaque number of NetFS, which is only handed back.
