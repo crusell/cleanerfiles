@@ -175,6 +175,20 @@
             }
         }
 
+        @Test func aCancelBehindACompletionReachesNobody() async throws {
+            system.answer = .waits
+            let task = Task { try await mount(smb("nas")) }
+            try await waitUntil { !system.mounts.values.isEmpty }
+            let queue = try #require(system.queue)
+            queue.suspend()
+            system.complete(0, ["/Volumes/x"])
+            task.cancel()
+            queue.resume()
+            await #expect(throws: VFSError.cancelled) { try await task.value }
+            await withCheckedContinuation { done in queue.async { done.resume() } }
+            #expect(system.cancels.values.isEmpty)
+        }
+
         private func path(_ volume: String) throws -> VFSPath {
             try VFSPath.root.appending("Volumes").appending(volume)
         }
@@ -231,6 +245,8 @@
             get { state.withLock { $0.onMount } }
             set { state.withLock { $0.onMount = newValue } }
         }
+
+        var queue: DispatchQueue? { state.withLock { $0.pending?.queue } }
 
         func mountedShares() -> [(path: VFSPath, address: URL)] { shares }
 
