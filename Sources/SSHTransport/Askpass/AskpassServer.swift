@@ -63,8 +63,15 @@ public final class AskpassServer: Sendable {
         listener = Listener(source: source)
         source.setCancelHandler { Foundation.close(socket.descriptor) }
         source.setEventHandler { [weak self] in
+            guard let self else { return }
             let descriptor = accept(socket.descriptor, nil, nil)
-            if descriptor >= 0 { self?.serve(AskpassSocket(descriptor)) }
+            if descriptor >= 0 {
+                serve(AskpassSocket(descriptor))
+            } else if ![EAGAIN, EINTR, ECONNABORTED].contains(errno) {
+                // Without a free descriptor the connection would stay in the queue and call this again at once.
+                log.warning("Could not accept an askpass connection: \(.public(String(cString: strerror(errno))))")
+                close()
+            }
         }
         source.activate()
     }
@@ -137,7 +144,7 @@ public final class AskpassServer: Sendable {
 
     /// Takes the same time wherever the first difference is.
     private static func isEqual(_ first: Data, _ second: Data) -> Bool {
-        first.count == second.count && zip(first, second).reduce(0) { $0 | $1.0 ^ $1.1 } == 0
+        first.count == second.count && zip(first, second).reduce(0) { $0 | ($1.0 ^ $1.1) } == 0
     }
 
     private static func randomHex(bytes: Int) -> String {

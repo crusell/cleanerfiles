@@ -83,6 +83,20 @@ struct Unit_Security_AskpassSocket {
         }
     }
 
+    @Test func aTokenWithOneWrongDigitIsRefusedWhereverItIs() async throws {
+        try await withServer(answer: "s3cret") { server, prompts async throws in
+            for index in server.token.utf8.indices {
+                var token = Array(server.token.utf8)
+                token[index.utf16Offset(in: server.token)] ^= 1
+                let client = try Client(server)
+                defer { client.close() }
+                client.ask(String(decoding: token, as: UTF8.self))
+                #expect(await client.reply() == nil)
+            }
+            #expect(prompts.values.isEmpty)
+        }
+    }
+
     @Test func aTokenIsForOneAttemptOnly() async throws {
         try await withServer(answer: "x") { first, _ async throws in
             try await withServer(answer: "s3cret") { second, prompts async throws in
