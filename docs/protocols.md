@@ -104,7 +104,7 @@ Rules:
 |---|---|---|
 | Connect | 20 s | TCP connect plus protocol greeting (SSH banner, FTP `220`, TLS handshake, first HTTP response headers). |
 | Authentication | 30 s, not counting time during which a prompt is waiting for the user | From greeting to authenticated session. |
-| Reply | 30 s | One control request without its reply: an SFTP request, an FTP command, HTTP response headers, a shell command in SCP mode. Exception: the S3 requests CopyObject, UploadPartCopy and CompleteMultipartUpload may take 120 s, the limit of the engine's stall watchdog ([transfers.md](transfers.md) section 8), and the data-stall limit does not apply while they wait. The server does the work before it answers; one 512 MiB UploadPartCopy range took up to 10.6 s on a loaded Mac (spike S10). This is a precaution: no request was seen to exceed 30 s. |
+| Reply | 30 s | One control request without its reply: an SFTP request, an FTP command, HTTP response headers, a shell command in SCP mode. Exception: the S3 requests CopyObject, UploadPartCopy and CompleteMultipartUpload may take 120 s, the limit of the engine's stall watchdog ([transfers.md](transfers.md) section 8), and the data-stall limit does not apply while they wait. The server does the work before it answers; one 512 MiB UploadPartCopy range took up to 10.6 s on a loaded Mac (spike S10). This is a precaution: no request was seen to exceed 30 s. The same holds for the WebDAV requests `PUT` (from the last body byte), `MOVE` and `COPY`: the reply to a 5 GiB `PUT` came up to 23 s after the last byte, in one unrecorded run 59 s, and the final `MOVE` of a Nextcloud chunked upload took up to 51 s (spike S11). |
 | Data stall | 60 s | A transfer or listing during which no byte moved in either direction. |
 | Cancellation | 1 s | Architecture section 9: a cancelled task must reach the socket or child process within 1 s. Child processes get `SIGTERM`, then `SIGKILL` after 500 ms. |
 
@@ -759,7 +759,7 @@ A hand-written client on `HTTPTransport`. Methods: `OPTIONS`, `PROPFIND` (depth 
 The connection carries a base URL (`webdav.url`). Connecting means:
 
 1. `OPTIONS <base>`; read the `DAV` and `Server` headers. A server that answers `405` or lacks `PROPFIND` (plain nginx `ngx_http_dav_module` without the dav-ext module) fails with `unsupported(operation: "PROPFIND")`.
-2. `PROPFIND <base>` with `Depth: 0`, asking also for `quota-available-bytes`. A `401` raises an authentication challenge: the transport calls the backend's challenge hook, which sends `needCredential(password)` the first time and afterwards answers each challenge from engine memory, with credential persistence `none` ([security.md](security.md) section 5.5). `webdav.authentication` restricts which challenge types are answered.
+2. `PROPFIND <base>` with `Depth: 0`, asking also for `quota-available-bytes`. A `401` raises an authentication challenge: the transport calls the backend's challenge hook, which sends `needCredential(password)` the first time and afterwards answers each challenge from engine memory, with credential persistence `forSession` on the connection's own ephemeral session ([security.md](security.md) section 5.5). Because of this request the first `PUT` of a session is not challenged. A Negotiate challenge is answered with `rejectProtectionSpace`, so that the server's NTLM offer is tried next. `webdav.authentication` restricts which challenge types are answered.
 3. Choose the quirk profile (section 8.5).
 
 A server-trust challenge that fails system evaluation becomes `confirmCertificate` ([security.md](security.md)). Redirects are followed only within the same scheme, host and port; any other redirect fails with `other(domain: "webdav", code: <status>, …)`.
@@ -773,8 +773,8 @@ Collection URLs are always sent with a trailing slash. Every path component is p
 | `list` | `PROPFIND` with `Depth: 1` and an explicit property list: `resourcetype`, `getcontentlength`, `getlastmodified`, `creationdate`, `getetag`. The 207 response is parsed as a stream with a namespace-aware parser (for truncated documents see section 8.6); the response whose href equals the request URL is dropped; entries are emitted in batches of 1,000. |
 | `stat` | `PROPFIND` with `Depth: 0`. |
 | `openRead(offset:)` | `GET`, with `Range: bytes=<offset>-` when offset is above 0. A `200` reply to a ranged request means the server ignored the range: `unsupported(operation: "resume")`. |
-| `openWrite` | `PUT` with a streamed body and `Content-Length` when `expectedSize` is known. `.create` adds `If-None-Match: *` (`412` is `alreadyExists`). `.resume` is `unsupported(operation: "resume")`. Nextcloud profile and a size of 64 MiB or more: chunked upload (section 8.5). `abort` cancels the request. |
-| `createDirectory` | `MKCOL` |
+| `openWrite` | `PUT` with a streamed body and `Content-Length` when `expectedSize` is known. `.create` adds `If-None-Match: *` (`412` is `alreadyExists`). nginx, rclone and SFTPGo ignore that header and replace the file (spike S11), so on the profiles Generic and nginx a `PROPFIND` with `Depth: 0` comes first; between the two requests another client can still create the file. From 1 MiB, `Expect: 100-continue` is set, so that a `401` or `413` arrives before the body is sent; a server that ignores it costs 5 s. `.resume` is `unsupported(operation: "resume")`. Nextcloud profile and a size of 64 MiB or more: chunked upload (section 8.5). `abort` cancels the request. |
+| `createDirectory` | `MKCOL`. rclone answers `201` for a folder that exists already, so on the profile Generic a `PROPFIND` with `Depth: 0` comes first. |
 | `remove` | `PROPFIND` with `Depth: 1` on the path; if it is a collection with members, `directoryNotEmpty`; otherwise `DELETE`. The check exists because `DELETE` on a collection is recursive. |
 | `rename` | `MOVE` with `Overwrite: T` or `F` (`412` with `F` is `alreadyExists`). |
 | `copyWithinFileSystem` | `COPY` with `Overwrite: F`. |
@@ -793,7 +793,7 @@ Capabilities: section 10. `freeSpace` is true only if the connect probe returned
 | `404` | `notFound` |
 | `405` on `MKCOL` | `alreadyExists` |
 | `405`, `501` otherwise | `unsupported(operation: <method>)` |
-| `409` | `notFound` (a parent collection is missing) |
+| `409` | `notFound` (a parent collection is missing; nginx and Apache can answer `500` instead, and rclone, hacdias and SFTPGo `403` on `MOVE`, which keep their own mapping) |
 | `412` | `alreadyExists` |
 | `429`, `502`, `503`, `504` | `serverBusy` |
 | `507` | `quotaExceeded` on the Nextcloud profile, `insufficientSpace` otherwise |
@@ -804,25 +804,28 @@ Capabilities: section 10. `freeSpace` is true only if the connect probe returned
 
 ### 8.5 Quirk profiles
 
-`webdav.profile` is `automatic` by default. Automatic detection, from memory and **unverified** (spike S11 confirms it with fixtures): a URL path containing `/remote.php/dav` or `/remote.php/webdav` selects Nextcloud/ownCloud, and `GET <origin>/status.php` tells the two apart; otherwise an `X-Sabre-Version` header selects SabreDAV; otherwise a `Server` header starting with `Apache` or `nginx` selects that profile; otherwise generic.
+`webdav.profile` is `automatic` by default. Automatic detection, confirmed with eight servers (spike S11): a URL path containing `/remote.php/dav` or `/remote.php/webdav` selects Nextcloud/ownCloud, and `GET <origin>/status.php` tells the two apart; otherwise an `X-Sabre-Version` header selects SabreDAV; otherwise a `Server` header starting with `Apache` or `nginx` selects that profile; otherwise generic (rclone, hacdias, SFTPGo). SabreDAV sends its own header only on authenticated replies and says `Server: Apache` behind Apache, so detection uses the authenticated `PROPFIND` reply, in this order.
 
 | Profile | Behaviour that differs from generic |
 |---|---|
 | Generic | Whole-file `PUT`; no resume; no modification-time support. |
-| Apache mod_dav | None in requests. Fixture-tested expectations: `MKCOL` on an existing collection returns `405`, a missing parent returns `409`. |
-| nginx (with dav-ext) | Collections must end in a slash in `MKCOL`, `DELETE`, `COPY` and `MOVE` (we always send it). `413` means the body exceeds the server's limit. No quota properties. Without dav-ext there is no `PROPFIND`, so the server cannot be browsed. |
-| Nextcloud | Uploads of 64 MiB or more use chunked upload v2: `MKCOL` of an upload folder `<dav root>/uploads/<user>/<random id>`, numbered chunk `PUT`s of 32 MiB (or `size / 10,000` rounded up when larger), then `MOVE` of `.file` to the target, every request carrying the `Destination` header. The header `X-OC-Mtime` on `PUT` and on the final `MOVE` sets the modification time **(unverified**, from memory). `507` means quota. |
-| ownCloud | As Nextcloud but without chunked upload in v1 (its chunking variants differ). |
-| SabreDAV | None in requests. Its partial-update `PATCH` exists but is not used in v1. |
+| Apache mod_dav | None in requests. Fixture-tested expectations: `MKCOL` on an existing collection returns `405`, a missing parent returns `409`. Bodies above 1 GiB get `413` unless `LimitRequestBody` is raised. |
+| nginx (with dav-ext) | Collections must end in a slash in `MKCOL`, `DELETE`, `COPY` and `MOVE` (we always send it). `413` means the body exceeds the server's limit, 1 MiB by default. No quota properties, creation date or etag. Without dav-ext there is no `PROPFIND`, so the server cannot be browsed. |
+| Nextcloud | Uploads of 64 MiB or more use chunked upload v2: `MKCOL` of an upload folder `<dav root>/uploads/<user>/<random id>`, numbered chunk `PUT`s of 32 MiB (or `size / 10,000` rounded up when larger), then `MOVE` of `.file` to the target, every request carrying the `Destination` header. The header `X-OC-Mtime` on `PUT` and on the final `MOVE` sets the modification time; `X-OC-MTime: accepted` confirms it. `507` means quota. The image's default limit refuses a single `PUT` above 1 GiB; chunks are not affected. |
+| ownCloud | As Nextcloud but without chunked upload in v1 (its chunking variants differ). After a crash during an upload it answers `423` for that file for a while. |
+| SabreDAV | None in requests. A name that is not UTF-8 is listed under the folder's own href, so a second response with that href is dropped. Its partial-update `PATCH` exists but is not used in v1. |
 
 ### 8.6 Names, timestamps, quirks
 
 - An href in a multistatus response may be absolute or relative, and may or may not be percent-encoded or end in a slash. The backend resolves it against the request URL, percent-decodes the last path segment into `FileName.raw` and decodes that as UTF-8 for display.
 - `getlastmodified` is an HTTP date in GMT: precision `.second`, `zoneKnown` true. `creationdate` is ISO 8601.
 - `Depth: infinity` is never sent; many servers refuse it.
-- A streamed request body without a declared length is sent with chunked transfer encoding, which some servers and proxies reject or buffer. Setting `Content-Length` on a streamed `URLSession` upload avoids this on macOS. On Linux `Transfer-Encoding` must also be set to a single blank, or both headers are sent (spike S8). Real WebDAV servers follow in spike S11.
-- `URLSession` decompresses a file that the server sends with `Content-Encoding: gzip` and fails a ranged read of it, as section 7.3 describes for S3. WebDAV has no request parameter that prevents this. Which servers send such files, and what the backend does then, is open (spike S11).
-- On Linux only Basic is answered. FoundationNetworking never calls the challenge hook for Digest or NTLM and delivers the `401`, so both are tested on macOS only (spike S8, [testing.md](testing.md) section 20). NTLM was tried against a stub only.
+- A streamed request body without a declared length is sent with chunked transfer encoding, which some servers and proxies reject or buffer. Setting `Content-Length` on a streamed `URLSession` upload avoids this on macOS: 5 GiB arrived intact on eight servers with the client at no more than 17 MiB (spike S11). On Linux `Transfer-Encoding` must also be set to a single blank, or both headers are sent (spike S8).
+- `URLSession` decompresses a file that the server sends with `Content-Encoding: gzip` and fails a ranged read of it, as section 7.3 describes for S3. WebDAV has no request parameter that prevents this. What the backend does then is open: spike S11 did not test it, `M6-T10` does ([roadmap.md](roadmap.md) section 9, item 14).
+- Parsing rules from the fixtures of spike S11: match elements by namespace and never by prefix (Apache binds `DAV:` to four); read properties only from a `propstat` with a 2xx status; accept percent-encoding in either case; treat a negative quota and the creation date 1970-01-01 as unknown (Nextcloud, ownCloud); expect folders without an etag and servers without a creation date or quota.
+- An absolute href is compared by host, without regard to case; its scheme and port are ignored, because a server behind a proxy that ends TLS can write `http` or an explicit port. This is safe: only the path is used, and requests always go to the base URL. If no response matches the requested collection itself, the listing fails with `protocolViolation` instead of looking like an empty folder.
+- **A `PUT` straight onto an existing file is not safe.** Refused with `413`, it empties the file on Nextcloud and SabreDAV; Nextcloud then still lists the old size. Cancelled, it leaves a partial file on SabreDAV, rclone and SFTPGo (spike S11). The engine writes to a temporary name and renames ([transfers.md](transfers.md) section 6.2), and `MOVE` behaves the same on all eight servers: `412` with `Overwrite: F`, `204` with `T`.
+- On Linux only Basic is answered. FoundationNetworking never calls the challenge hook for Digest or NTLM and delivers the `401`, so both are tested on macOS only (spike S8, [testing.md](testing.md) section 20). On macOS Basic, Digest and NTLM work from inside an XPC service (spike S11; NTLM against `pyspnego` behind Apache, not a Windows server).
 - `XMLParser` on Linux returns `true` from `parse()` for a truncated document. The delegate's `parseErrorOccurred` and `parserError` do report it, so the WebDAV and S3 parsers treat either as failure and never rely on the return value (spike S8).
 
 ### 8.7 Options the connection editor exposes

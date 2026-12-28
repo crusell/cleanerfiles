@@ -265,7 +265,7 @@ What the engine keeps in memory, and for how long:
 |---|---|---|
 | SSH password, key passphrase, one-time code | Only until the bytes are written to the askpass socket. | Immediately afterwards. A reconnect asks the app again. |
 | FTP and FTPS password | While the connection is connecting, connected or reconnecting, because each pooled session logs in separately. | When the connection becomes `disconnected`, when the app disconnects it, or when the engine exits. |
-| WebDAV password | Same as FTP. `URLSession` is configured as ephemeral with no credential storage, no cookie persistence and no disk cache; credentials are supplied per challenge with persistence `none`. | Same as FTP. |
+| WebDAV password | Same as FTP. `URLSession` is configured as ephemeral with no credential storage, no cookie persistence and no disk cache; credentials are supplied per challenge with persistence `forSession`: `URLSession` holds them in memory until the connection's session is invalidated, and no other session gets them (spike S11). With `none` each request is challenged again, which sends a `PUT` body twice or costs a round trip, and a few parallel Digest uploads failed with the right password. | Same as FTP. |
 | S3 secret access key and session token | Same as FTP. | Same as FTP. |
 | Archive password | As long as the file system of the archive, for all its entries. libarchive has a copy while its reader is open, and frees it without overwriting it. | When it proves wrong, when the file system is released, or when the engine exits. |
 

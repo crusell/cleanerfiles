@@ -1,0 +1,6 @@
+PROPFIND /seed/ -> HTTP 207
+Content-Security-Policy: REDACTED
+Content-Type: text/xml; charset=utf-8
+Www-Authenticate: Basic realm="Restricted"
+Date: Mon, 28 Dec 2026 19:34:20 GMT
+Content-Length: 523

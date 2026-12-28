@@ -6,7 +6,7 @@ Read through `Fixtures`. The subdirectories of `docs/testing.md` section 4.5 are
 - `transcripts/`
 - `sftp/` (packet captures)
 - `sigv4/`
-- `webdav/`
+- `webdav/<server>-<version>/`: replies of real servers, captured by spike S11 (December 2026). `<request>.headers` has the status line and the headers, `<request>.xml` the 207 document, `<request>.body` any other body. `depth0` and `depth1` are of one folder with 18 entries, the same on every server; `depth1-odd` has names that some servers change or leave out. Host names are replaced by `dav.example`; cookies and nonces are redacted.
 - `askpass/`
 - `archives/`: all made for this project.
   - `seed.*`: `SeedTree` in each format, with the time 2017-07-14 02:40:01 UTC, modes 644, 755 and 777, and the owner `owner` (501) and group `group` (20) where the format has them. The zip, tar.gz and tar.bz2 are compressed once more with xz, because they are large; the tar is inside `seed.tar.xz`. `seed.7z` is written by our own libarchive: the `bsdtar` of macOS changes accented names.
