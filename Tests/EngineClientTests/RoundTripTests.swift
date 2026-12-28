@@ -2,8 +2,7 @@
     import EngineProtocol
     import Foundation
     import TestSupport
-    import TestSupport
-import Testing
+    import Testing
     import VFS
 
     /// `EngineClient` and `RemoteFileSystem` in the probe against the real engine and its debug connection

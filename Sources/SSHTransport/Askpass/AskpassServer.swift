@@ -31,7 +31,9 @@ public final class AskpassServer: Sendable {
 
     private let peerCheck: AskpassPeerCheck
     private let handler: Handler
-    private let listener: any DispatchSourceRead
+    private let listener: Listener
+    // @unchecked: a source may be used from any thread, but Dispatch on Linux does not declare it.
+    private struct Listener: @unchecked Sendable { let source: any DispatchSourceRead }
     /// The open connections; nil after `close()`.
     private let connections = Mutex<[Int32: AskpassSocket]?>([:])
 
@@ -56,14 +58,15 @@ public final class AskpassServer: Sendable {
             if bound == 0 { unlink(path) }
             throw error
         }
-        listener = DispatchSource.makeReadSource(
+        let source = DispatchSource.makeReadSource(
             fileDescriptor: socket.descriptor, queue: DispatchQueue(label: "askpass"))
-        listener.setCancelHandler { Foundation.close(socket.descriptor) }
-        listener.setEventHandler { [weak self] in
+        listener = Listener(source: source)
+        source.setCancelHandler { Foundation.close(socket.descriptor) }
+        source.setEventHandler { [weak self] in
             let descriptor = accept(socket.descriptor, nil, nil)
             if descriptor >= 0 { self?.serve(AskpassSocket(descriptor)) }
         }
-        listener.activate()
+        source.activate()
     }
 
     deinit { close() }
@@ -73,11 +76,11 @@ public final class AskpassServer: Sendable {
         let open = connections.withLock { connections in
             defer { connections = nil }
             // In the lock, because a descriptor is closed only after it has left the dictionary.
-            connections?.values.forEach { $0.end() }
+            for socket in (connections ?? [:]).values { socket.end() }
             return connections != nil
         }
         guard open else { return }
-        listener.cancel()
+        listener.source.cancel()
         unlink(socketPath)
     }
 
