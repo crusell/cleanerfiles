@@ -22,29 +22,26 @@
                 Secret(bytes: Array("s3cret".utf8))
             }
             defer { server.close() }
-            let environment = ["CFM_ASKPASS_SOCKET": server.socketPath, "CFM_ASKPASS_TOKEN": server.token]
 
             let answered = ToolRun(status: 0, output: Data("s3cret\n".utf8))
-            #expect(try await tool(["password: "], environment, program: bundled) == answered)
+            #expect(try await askpass("password: ", server, program: bundled) == answered)
 
             // The same program with the same identifier, but signed by nobody.
             let copy = URL(filePath: folder.path).appending(path: "cfm-askpass")
             try FileManager.default.copyItem(at: bundled, to: copy)
-            #expect(try await tool(["password: "], environment, program: copy) == answered, "The copy is still signed")
-            let codesign = try Process.run(
-                URL(filePath: "/usr/bin/codesign"),
-                arguments: ["--force", "--sign", "-", "--identifier", "org.crusell.cleanerfiles.askpass", copy.path])
-            codesign.waitUntilExit()
-            try #require(codesign.terminationStatus == 0)
-            #expect(try await tool(["password: "], environment, program: copy) == .refused)
+            #expect(try await askpass("password: ", server, program: copy) == answered, "The copy is still signed")
+            let signing = try await tool(
+                ["--force", "--sign", "-", "--identifier", "org.crusell.cleanerfiles.askpass", copy.path], [:],
+                program: URL(filePath: "/usr/bin/codesign"))
+            try #require(signing.status == 0)
+            #expect(try await askpass("password: ", server, program: copy) == .refused)
 
             // Another team asks for another certificate.
             let other = try AskpassServer(
                 runtimeDirectory: folder.path, peerCheck: AskpassPeerCheck(team: "AAAAAAAAAA")
             ) { _ in Secret(bytes: Array("s3cret".utf8)) }
             defer { other.close() }
-            let otherEnvironment = ["CFM_ASKPASS_SOCKET": other.socketPath, "CFM_ASKPASS_TOKEN": other.token]
-            #expect(try await tool(["password: "], otherEnvironment, program: bundled) == .refused)
+            #expect(try await askpass("password: ", other, program: bundled) == .refused)
         }
 
         /// The other programs of the bundle are signed by the same team.

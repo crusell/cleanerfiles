@@ -21,7 +21,8 @@ public struct AskpassPrompt: Sendable, Equatable {
 /// Takes the questions of the `ssh` processes of one connection attempt (security.md section 5.6). Socket and token
 /// belong to that attempt: when authentication has ended, call `close()`, and nothing is answered any more.
 public final class AskpassServer: Sendable {
-    /// Returns the answer, or nil to refuse. Its task is cancelled when `ssh` no longer waits, or on `close()`.
+    /// Returns the answer, or nil to refuse. Its task is cancelled when `ssh` no longer waits, or on `close()`. For a
+    /// notice, which has no answer, it returns only then.
     public typealias Handler = @Sendable (AskpassPrompt) async -> Secret?
 
     /// For `CFM_ASKPASS_SOCKET`.
@@ -38,13 +39,13 @@ public final class AskpassServer: Sendable {
     private let connections = Mutex<[Int32: AskpassSocket]?>([:])
 
     public init(runtimeDirectory: String, peerCheck: AskpassPeerCheck, handler: @escaping Handler) throws(VFSError) {
-        let path = "\(runtimeDirectory)/a\(Self.randomHex(bytes: 8).prefix(15))"
+        let path = "\(runtimeDirectory)/a\(Self.randomHex(digits: 15))"
         socketPath = path
-        token = Self.randomHex(bytes: 32)
+        token = Self.randomHex(digits: 64)
         self.peerCheck = peerCheck
         self.handler = handler
 
-        guard let socket = AskpassSocket.make() else { throw Self.error() }
+        guard let socket = AskpassSocket.make() else { throw .posix(errno) }
         // Nobody can connect before `listen`, so the mode is right from the first connection on.
         guard let bound = AskpassSocket.withAddress(path, { bind(socket.descriptor, $0, $1) }) else {
             Foundation.close(socket.descriptor)
@@ -53,7 +54,7 @@ public final class AskpassServer: Sendable {
         guard bound == 0, chmod(path, 0o600) == 0, fcntl(socket.descriptor, F_SETFL, O_NONBLOCK) == 0,
             listen(socket.descriptor, 8) == 0
         else {
-            let error = Self.error()
+            let error = VFSError.posix(errno)
             Foundation.close(socket.descriptor)
             if bound == 0 { unlink(path) }
             throw error
@@ -147,14 +148,7 @@ public final class AskpassServer: Sendable {
         first.count == second.count && zip(first, second).reduce(0) { $0 | ($1.0 ^ $1.1) } == 0
     }
 
-    private static func randomHex(bytes: Int) -> String {
-        (0..<bytes).map { _ in
-            let byte = UInt8.random(in: .min ... .max)
-            return String(byte >> 4, radix: 16) + String(byte & 15, radix: 16)
-        }.joined()
-    }
-
-    private static func error() -> VFSError {
-        .other(domain: "POSIX", code: Int(errno), message: String(cString: strerror(errno)))
+    private static func randomHex(digits: Int) -> String {
+        (0..<digits).map { _ in String(Int.random(in: 0..<16), radix: 16) }.joined()
     }
 }

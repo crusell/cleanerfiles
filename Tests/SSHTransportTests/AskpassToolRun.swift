@@ -1,6 +1,8 @@
 import Foundation
 import TestSupport
 
+@testable import SSHTransport
+
 /// A folder with a short path, because the limit for a socket is 104 bytes.
 final class Folder {
     let path: String
@@ -46,4 +48,12 @@ func tool(
         process.waitUntilExit()
         return ToolRun(status: process.terminationStatus, output: data)
     }
+}
+
+func askpassEnvironment(_ server: AskpassServer) -> [String: String] {
+    ["CFM_ASKPASS_SOCKET": server.socketPath, "CFM_ASKPASS_TOKEN": server.token]
+}
+
+func askpass(_ prompt: String, _ server: AskpassServer, program: URL = askpassTool) async throws -> ToolRun {
+    try await tool([prompt], askpassEnvironment(server), program: program)
 }

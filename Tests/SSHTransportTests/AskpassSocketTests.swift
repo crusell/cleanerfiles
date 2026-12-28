@@ -24,7 +24,7 @@ struct Unit_Security_AskpassSocket {
         // Not UTF-8, a newline, and NFD, which must not become NFC. A shell passes the bytes; `Process` cannot.
         let text = Data([0x50, 0xFF, 0xFE, 0x0A, 0x61, 0xCC, 0x88, 0x80, 0x3A, 0x20])
         try await withServer(answer: "x") { server, prompts async throws in
-            var environment = environment(server)
+            var environment = askpassEnvironment(server)
             environment["SSH_ASKPASS_PROMPT"] = hint
             let script = #"exec "$0" "$(printf '\120\377\376\012\141\314\210\200\072\040')""#
             let run = try await tool(["-c", script, askpassTool.path], environment, program: URL(filePath: "/bin/sh"))
@@ -50,9 +50,9 @@ struct Unit_Security_AskpassSocket {
         #expect(try await tool(["password: "], [:]) == .refused)
         #expect(try await tool([], [:]) == .refused)
         try await withServer(answer: "s3cret") { server, prompts async throws in
-            #expect(try await tool([], environment(server)) == .refused)
+            #expect(try await tool([], askpassEnvironment(server)) == .refused)
             for name in ["CFM_ASKPASS_SOCKET", "CFM_ASKPASS_TOKEN"] {
-                var environment = environment(server)
+                var environment = askpassEnvironment(server)
                 environment[name] = nil
                 #expect(try await tool(["password: "], environment) == .refused, "\(name)")
             }
@@ -74,7 +74,7 @@ struct Unit_Security_AskpassSocket {
             let last = server.token.last == "0" ? "1" : "0"
             for token in ["", "0", String(server.token.dropLast()), server.token.dropLast() + last, server.token + "0"]
             {
-                var environment = environment(server)
+                var environment = askpassEnvironment(server)
                 environment["CFM_ASKPASS_TOKEN"] = token
                 #expect(try await tool(["password: "], environment) == .refused, "\(token.count) characters")
             }
@@ -85,13 +85,14 @@ struct Unit_Security_AskpassSocket {
 
     @Test func aTokenWithOneWrongDigitIsRefusedWhereverItIs() async throws {
         try await withServer(answer: "s3cret") { server, prompts async throws in
-            for index in server.token.utf8.indices {
-                var token = Array(server.token.utf8)
-                token[index.utf16Offset(in: server.token)] ^= 1
+            let right = Array(server.token.utf8)
+            for index in right.indices {
+                var token = right
+                token[index] ^= 1
                 let client = try Client(server)
                 defer { client.close() }
                 client.ask(String(decoding: token, as: UTF8.self))
-                #expect(await client.reply() == nil)
+                #expect(try await client.reply() == nil)
             }
             #expect(prompts.values.isEmpty)
         }
@@ -102,7 +103,7 @@ struct Unit_Security_AskpassSocket {
             try await withServer(answer: "s3cret") { second, prompts async throws in
                 #expect(first.token != second.token)
                 #expect(first.socketPath != second.socketPath)
-                var environment = environment(second)
+                var environment = askpassEnvironment(second)
                 environment["CFM_ASKPASS_TOKEN"] = first.token
                 #expect(try await tool(["password: "], environment) == .refused)
 
@@ -113,8 +114,8 @@ struct Unit_Security_AskpassSocket {
         }
     }
 
-    @Test func aProgramThatFailsThePeerCheckIsRefused() async throws {
-        #if os(macOS)
+    #if os(macOS)
+        @Test func aProgramThatFailsThePeerCheckIsRefused() async throws {
             // The built tool has no signature of a team, so a check that works refuses it, whatever team is asked for.
             for check in [
                 AskpassPeerCheck(team: nil), AskpassPeerCheck(team: "W6GD3S4634"), AskpassPeerCheck(team: "\""),
@@ -124,8 +125,8 @@ struct Unit_Security_AskpassSocket {
                     #expect(prompts.values.isEmpty)
                 }
             }
-        #endif
-    }
+        }
+    #endif
 
     @Test(
         arguments: [
@@ -137,7 +138,7 @@ struct Unit_Security_AskpassSocket {
             defer { client.close() }
             client.write(Data(bytes))
             shutdown(client.socket.descriptor, Int32(SHUT_WR))
-            #expect(await client.reply() == nil)
+            #expect(try await client.reply() == nil)
             #expect(prompts.values.isEmpty)
         }
     }
@@ -149,7 +150,7 @@ struct Unit_Security_AskpassSocket {
             let client = try Client(server)
             defer { client.close() }
             _ = Data((server.token + rest).utf8).withUnsafeBytes(client.socket.send)
-            #expect(await client.reply() == (isAnswered ? Data("x".utf8) : nil))
+            #expect(try await client.reply() == (isAnswered ? Data("x".utf8) : nil))
         }
     }
 
@@ -189,17 +190,13 @@ struct Unit_Security_AskpassSocket {
         let folder = try Folder()
         // 17 more bytes for the name, and one for the NUL at the end.
         let room = MemoryLayout.size(ofValue: sockaddr_un().sun_path) - 18 - folder.path.utf8.count
-        for (length, works) in [(room, true), (room + 1, false)] {
+        func server(length: Int) throws -> AskpassServer {
             let directory = folder.path + "/" + String(repeating: "d", count: length - 1)
             try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: false)
-            let server = Result { try AskpassServer(runtimeDirectory: directory, peerCheck: .none) { _ in nil } }
-            if works {
-                let path = try server.get().socketPath
-                #expect(path.utf8.count < 104 || MemoryLayout.size(ofValue: sockaddr_un().sun_path) > 104)
-            } else {
-                #expect(throws: VFSError.self) { try server.get() }
-            }
+            return try AskpassServer(runtimeDirectory: directory, peerCheck: .none) { _ in nil }
         }
+        _ = try server(length: room)
+        #expect(throws: VFSError.self) { try server(length: room + 1) }
     }
 
     @Test func aMissingRuntimeDirectoryIsAnError() {
@@ -220,9 +217,9 @@ struct Unit_Security_AskpassSocket {
         let client = try Client(server)
         defer { client.close() }
         client.ask(server.token)
-        #expect(await client.reply() == Data("s3cret".utf8))
+        #expect(try await client.reply() == Data("s3cret".utf8))
         // The server ends the connection only after it has released the secret.
-        #expect(await client.isAtEnd())
+        #expect(try await client.isAtEnd())
         #expect(erased.values == [Array(repeating: 0, count: 6)])
     }
 
@@ -244,7 +241,7 @@ struct Unit_Security_AskpassSocket {
         if byClosing {
             server.close()
             #expect(!FileManager.default.fileExists(atPath: server.socketPath))
-            #expect(await client.reply() == nil)
+            #expect(try await client.reply() == nil)
         }
         client.close()
         #expect(await iterator.next() == "cancelled")
@@ -264,14 +261,6 @@ struct Unit_Security_AskpassSocket {
         }
         defer { server.close() }
         try await body(server, prompts)
-    }
-
-    private func environment(_ server: AskpassServer) -> [String: String] {
-        ["CFM_ASKPASS_SOCKET": server.socketPath, "CFM_ASKPASS_TOKEN": server.token]
-    }
-
-    private func askpass(_ prompt: String, _ server: AskpassServer) async throws -> ToolRun {
-        try await tool([prompt], environment(server))
     }
 }
 
@@ -295,20 +284,14 @@ private struct Client {
         _ = request.withUnsafeBytes(socket.send)
     }
 
-    func reply() async -> Data? {
-        await withCheckedContinuation { continuation in
-            Thread.detachNewThread { [socket] in
-                continuation.resume(returning: socket.receive(atMost: AskpassWire.longestReply))
-            }
-        }
+    func reply() async throws -> Data? {
+        try await onDedicatedThread { [socket] in socket.receive(atMost: AskpassWire.longestReply) }
     }
 
-    func isAtEnd() async -> Bool {
-        await withCheckedContinuation { continuation in
-            Thread.detachNewThread { [socket] in
-                var byte: UInt8 = 0
-                continuation.resume(returning: recv(socket.descriptor, &byte, 1, 0) == 0)
-            }
+    func isAtEnd() async throws -> Bool {
+        try await onDedicatedThread { [socket] in
+            var byte: UInt8 = 0
+            return recv(socket.descriptor, &byte, 1, 0) == 0
         }
     }
 

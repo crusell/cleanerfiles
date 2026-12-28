@@ -50,7 +50,7 @@ public struct SSHConfigFile: Sendable {
         var template = Array("\(directory)wXXXXXXXXXX".utf8CString)
         // mkstemp creates the file with mode 0600.
         let descriptor = mkstemp(&template)
-        guard descriptor >= 0 else { throw Self.error(errno) }
+        guard descriptor >= 0 else { throw VFSError.posix(errno) }
         let temporary = String(decoding: template.dropLast().map(UInt8.init(bitPattern:)), as: UTF8.self)
         do {
             let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)
@@ -58,16 +58,12 @@ public struct SSHConfigFile: Sendable {
             try handle.write(contentsOf: Data(contents.utf8))
         } catch {
             unlink(temporary)
-            throw Self.error(EIO)
+            throw VFSError.posix(EIO)
         }
         guard rename(temporary, path) == 0 else {
             let code = errno
             unlink(temporary)
-            throw Self.error(code)
+            throw VFSError.posix(code)
         }
-    }
-
-    private static func error(_ code: Int32) -> VFSError {
-        .other(domain: "posix", code: Int(code), message: String(cString: strerror(code)))
     }
 }
