@@ -1,0 +1,512 @@
+import Foundation
+import SSHTransport
+import Testing
+import VFS
+
+@Suite(.tags(.unit, .ssh)) struct Unit_SSH_Arguments {
+    private static let control = "/run/cfm/c0f8b2c4d1e3a4b5"
+    private static let config = "/run/cfm/f0f8b2c4d1e3a4b5"
+    private static let home = "/Users/anna"
+    private static let knownHosts =
+        "/Users/anna/Library/Application Support/org.crusell.cleanerfiles/known_hosts"
+    private static let passwordOptions = [
+        "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=keyboard-interactive,password",
+        "-o", "PasswordAuthentication=yes", "-o", "KbdInteractiveAuthentication=yes",
+    ]
+    private static let authentications: [(SSHAuthentication, [String])] = [
+        (.agent, []),
+        (
+            .key(path: "/Users/anna/.ssh/id_work"),
+            ["-o", "IdentityFile=/Users/anna/.ssh/id_work", "-o", "IdentitiesOnly=yes"]
+        ),
+        (.password, passwordOptions),
+        (.askEachTime, passwordOptions),
+    ]
+    /// Bad as a host, a user and a jump host.
+    private static let hostile = [
+        "", "-", "-oProxyCommand=touch x", "-lroot", "a b", " a", "a\tb", "%h", "a%%b", "a'b", "a\"b", "a\nb", "a\r\nb",
+        "a\n", "a\0b", "a\u{7F}b", "a\u{85}b", "a\u{A0}b", "ProxyCommand=touch", "a;b", "a|b", "a&b", "a<b", "a>b",
+        "$(touch x)", "`touch x`", "${HOME}", "{a}", "a\\", "-\u{301}a",
+    ]
+
+    private static func paths(_ directory: String = "/run/cfm") throws -> SSHRuntimePaths {
+        let id = try #require(UUID(uuidString: "0F8B2C4D-1E3A-4B5C-8D6E-7F9012345678"))
+        return try SSHRuntimePaths(runtimeDirectory: directory, connection: id)
+    }
+
+    private static func invocation(_ target: SSHTarget, home: String = home) throws -> SSHInvocation {
+        try SSHInvocation(target: target, paths: paths(), homeDirectory: home)
+    }
+
+    // MARK: Templates
+
+    @Test(arguments: authentications)
+    func argumentListsEqualTheTemplates(authentication: SSHAuthentication, options: [String]) throws {
+        let ssh = try Self.invocation(
+            SSHTarget(
+                host: "files.example.com", port: 2222, user: "anna", jumpHost: "ops@jump.example.com:2200",
+                authentication: authentication, agentSocketPath: "/Users/anna/agent.sock"))
+        #expect(
+            ssh.controlMaster() == [
+                "/usr/bin/ssh", "-M", "-N", "-S", Self.control, "-F", Self.config, "-p", "2222", "-l", "anna",
+                "-J", "ops@jump.example.com:2200", "-o", "IdentityAgent=/Users/anna/agent.sock",
+            ] + options + ["--", "files.example.com"])
+        #expect(
+            try ssh.subsystem("sftp") == [
+                "/usr/bin/ssh", "-S", Self.control, "-F", Self.config, "-o", "ControlMaster=no",
+                "-o", "RemoteCommand=none", "-o", "ProxyCommand=/usr/bin/false", "-s", "--", "files.example.com",
+                "sftp",
+            ])
+        #expect(
+            try ssh.exec("ls -la '/a b'") == [
+                "/usr/bin/ssh", "-S", Self.control, "-F", Self.config, "-o", "ControlMaster=no",
+                "-o", "RemoteCommand=none", "-o", "ProxyCommand=/usr/bin/false", "--", "files.example.com",
+                "ls -la '/a b'",
+            ])
+        #expect(
+            ssh.terminal() == [
+                "/usr/bin/ssh", "-tt", "-F", Self.config, "-o", "ControlPath=\(Self.control)", "-o", "ControlMaster=no",
+                "-o", "ProxyCommand=/usr/bin/false", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+                "-o", "ForwardAgent=no", "-p", "2222", "-l", "anna", "--", "files.example.com",
+            ])
+    }
+
+    @Test(arguments: authentications)
+    func unsetValuesAreLeftOut(authentication: SSHAuthentication, options: [String]) throws {
+        let ssh = try Self.invocation(SSHTarget(host: "work", authentication: authentication))
+        #expect(
+            ssh.controlMaster()
+                == ["/usr/bin/ssh", "-M", "-N", "-S", Self.control, "-F", Self.config] + options + ["--", "work"])
+        #expect(
+            ssh.terminal() == [
+                "/usr/bin/ssh", "-tt", "-F", Self.config, "-o", "ControlPath=\(Self.control)", "-o", "ControlMaster=no",
+                "-o", "ProxyCommand=/usr/bin/false", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+                "-o", "ForwardAgent=no", "--", "work",
+            ])
+    }
+
+    // MARK: Hostile values
+
+    @Test(arguments: hostile)
+    func hostileNamesAreRejected(value: String) throws {
+        #expect(throws: VFSError.nameInvalid(value)) { try Self.invocation(SSHTarget(host: value)) }
+        #expect(throws: VFSError.nameInvalid(value)) { try Self.invocation(SSHTarget(host: "h", user: value)) }
+        #expect(throws: VFSError.nameInvalid(value)) { try Self.invocation(SSHTarget(host: "h", jumpHost: value)) }
+        let jumpUser = "\(value)@jump"
+        #expect(throws: VFSError.nameInvalid(jumpUser)) {
+            try Self.invocation(SSHTarget(host: "h", jumpHost: jumpUser))
+        }
+    }
+
+    @Test(arguments: ["fe80::1%en0", "::1\0", "[::1]", "1:2", "host:22", "anna@host", "a/b", "ssh://h", "h\u{E4}st"])
+    func otherHostsAreRejected(host: String) {
+        #expect(throws: VFSError.nameInvalid(host)) { try Self.invocation(SSHTarget(host: host)) }
+    }
+
+    @Test(arguments: ["h", "my_host-1.example.com", "192.0.2.7", "::1", "2001:db8::7", "::ffff:192.0.2.7"])
+    func ordinaryHostsFollowTheSeparator(host: String) throws {
+        #expect(try Self.invocation(SSHTarget(host: host)).controlMaster().suffix(2) == ["--", host])
+    }
+
+    @Test(arguments: [-22, -1, 0, 65536, Int.max])
+    func portsOutOfRangeAreRejected(port: Int) {
+        #expect(throws: VFSError.nameInvalid(String(port))) { try Self.invocation(SSHTarget(host: "h", port: port)) }
+    }
+
+    @Test(arguments: [1, 65535])
+    func portLimitsAreAccepted(port: Int) throws {
+        #expect(
+            try Self.invocation(SSHTarget(host: "h", port: port)).controlMaster().suffix(4)
+                == ["-p", String(port), "--", "h"])
+    }
+
+    @Test(arguments: ["anna", "DOMAIN\\anna", "anna@example.com", "\u{E5}sa", "a-b_c.d+e"])
+    func ordinaryUsersAreOneElement(user: String) throws {
+        #expect(
+            try Self.invocation(SSHTarget(host: "h", user: user)).controlMaster().suffix(4) == ["-l", user, "--", "h"])
+    }
+
+    @Test(arguments: [
+        "a,b", "none", "NONE", "jump:", "jump:0", "jump:65536", "jump:-1", "jump:+22", "jump:x", "jump:22:23", "::1",
+        "[::1", "[::1]22", "[::1]:", "[jump]", "[fe80::1%en0]", "@jump", "a@", "DOMAIN\\a@jump", "a=b@jump",
+        "\u{E5}@jump",
+        "a:b@jump", "ssh://jump",
+    ])
+    func otherJumpHostsAreRejected(jump: String) {
+        #expect(throws: VFSError.nameInvalid(jump)) { try Self.invocation(SSHTarget(host: "h", jumpHost: jump)) }
+    }
+
+    @Test(arguments: ["jump", "jump:22", "a@jump", "a@corp.example@jump:22", "[::1]", "a@[2001:db8::7]:2200"])
+    func ordinaryJumpHostsAreOneElement(jump: String) throws {
+        #expect(
+            try Self.invocation(SSHTarget(host: "h", jumpHost: jump)).controlMaster().suffix(4)
+                == ["-J", jump, "--", "h"])
+    }
+
+    @Test(arguments: [
+        "", "-i", "-oProxyCommand=x", "id", "~", "~root/id", "ProxyCommand=x", "%h", "/a\nProxyCommand x", "/a\r\nb",
+        "/a\0b", "/a\u{7F}", "/${HOME}/id", "~/a\nb", "/${\u{301}HOME}",
+    ])
+    func hostilePathsAreRejected(path: String) {
+        #expect(throws: VFSError.nameInvalid(path)) {
+            try Self.invocation(SSHTarget(host: "h", authentication: .key(path: path)))
+        }
+        #expect(throws: VFSError.nameInvalid(path)) { try Self.invocation(SSHTarget(host: "h", agentSocketPath: path)) }
+    }
+
+    @Test(arguments: [
+        ("/k/-id", "/k/-id"), ("~/.ssh/id", "/Users/anna/.ssh/id"), ("/k/%h", "/k/%%h"), ("/k/a b", "\"/k/a b\""),
+        ("/k/a'b", "\"/k/a'b\""), ("/k/a\"b", "\"/k/a\\\"b\""), ("/k/a\\b", "\"/k/a\\\\b\""),
+        ("/k/ProxyCommand=x", "\"/k/ProxyCommand=x\""), ("/k/$HOME #1", "\"/k/$HOME #1\""),
+        // A combining mark must not hide the character before it.
+        ("/k/\"\u{301}\\\u{301}%\u{301}", "\"/k/\\\"\u{301}\\\\\u{301}%%\u{301}\""),
+    ])
+    func ordinaryPathsAreTheValueOfAnOption(path: String, value: String) throws {
+        let ssh = try Self.invocation(
+            SSHTarget(host: "h", authentication: .key(path: path), agentSocketPath: path))
+        #expect(
+            ssh.controlMaster().dropFirst(7) == [
+                "-o", "IdentityAgent=\(value)", "-o", "IdentityFile=\(value)", "-o", "IdentitiesOnly=yes", "--", "h",
+            ])
+    }
+
+    @Test(arguments: ["", "-", "-oProxyCommand=touch x", "--", "ls\0", "-\u{301}x"])
+    func hostileCommandsAreRejected(command: String) throws {
+        let ssh = try Self.invocation(SSHTarget(host: "h"))
+        #expect(throws: VFSError.nameInvalid(command)) { try ssh.exec(command) }
+    }
+
+    @Test(arguments: [
+        "ls -- '-rf'", "ls '/a b'", "ls %h", "ls \"a\"", "ls 'a\nb'", "ProxyCommand=touch x", "$(touch x)", " -x",
+    ])
+    func otherCommandsAreOneElement(command: String) throws {
+        #expect(try Self.invocation(SSHTarget(host: "h")).exec(command).suffix(3) == ["--", "h", command])
+    }
+
+    @Test(arguments: ["", "-s", "a b", "sftp\n", "a%h", "a'b", "ProxyCommand=x", "a/b"])
+    func hostileSubsystemsAreRejected(name: String) throws {
+        let ssh = try Self.invocation(SSHTarget(host: "h"))
+        #expect(throws: VFSError.nameInvalid(name)) { try ssh.subsystem(name) }
+    }
+
+    @Test(arguments: ["", "Users/anna", "~", "-x", "/Users/a\nProxyCommand x", "/Users/a\0", "/${HOME}"])
+    func hostileFilePathsAreRejected(path: String) throws {
+        #expect(throws: VFSError.nameInvalid(path)) { try Self.invocation(SSHTarget(host: "h"), home: path) }
+        let ssh = try Self.invocation(SSHTarget(host: "h"))
+        #expect(throws: VFSError.nameInvalid(path)) { try ssh.configFile(knownHostsFile: path) }
+    }
+
+    // MARK: Runtime paths
+
+    @Test func runtimeFileNamesAreShort() throws {
+        let paths = try Self.paths()
+        #expect(paths.controlPath == Self.control)
+        #expect(paths.configFile == Self.config)
+        for path in [paths.controlPath, paths.configFile] {
+            #expect(try #require(path.split(separator: "/").last).utf8.count <= 16)
+        }
+    }
+
+    @Test func controlPathIsAtMost86Bytes() throws {
+        let longest = "/" + String(repeating: "a", count: 68)
+        #expect(try Self.paths(longest).controlPath.utf8.count == 86)
+        #expect(throws: VFSError.nameInvalid("\(longest)a/c0f8b2c4d1e3a4b5")) { try Self.paths(longest + "a") }
+    }
+
+    @Test(arguments: ["", "run", "-x", "/a b", "/a%h", "/a'b", "/a\nb", "/a;b", "/$HOME", "/\u{E5}"])
+    func hostileRuntimeDirectoriesAreRejected(directory: String) {
+        #expect(throws: VFSError.nameInvalid(directory)) { try Self.paths(directory) }
+    }
+
+    // MARK: Environment
+
+    @Test func environmentIsExactlyTheDocumentedOne() throws {
+        let environment = try SSHEnvironment(
+            homeDirectory: "/Users/anna", userName: "anna", authSocket: "/run/agent", askpassPath: "/App/cfm-askpass",
+            askpassSocket: "/run/cfm/a1", askpassToken: "c0ffee")
+        #expect(
+            environment.variables == [
+                "HOME": "/Users/anna", "USER": "anna", "LOGNAME": "anna", "PATH": "/usr/bin:/bin", "LC_ALL": "C",
+                "SSH_AUTH_SOCK": "/run/agent", "SSH_ASKPASS": "/App/cfm-askpass", "SSH_ASKPASS_REQUIRE": "force",
+                "CFM_ASKPASS_SOCKET": "/run/cfm/a1", "CFM_ASKPASS_TOKEN": "c0ffee",
+            ])
+    }
+
+    @Test func environmentWithoutAnAgentLeavesTheVariableOut() throws {
+        let environment = try SSHEnvironment(
+            homeDirectory: "/Users/anna", userName: "anna", authSocket: nil, askpassPath: "/App/cfm-askpass",
+            askpassSocket: "/run/cfm/a1", askpassToken: "c0ffee")
+        #expect(
+            environment.variables == [
+                "HOME": "/Users/anna", "USER": "anna", "LOGNAME": "anna", "PATH": "/usr/bin:/bin", "LC_ALL": "C",
+                "SSH_ASKPASS": "/App/cfm-askpass", "SSH_ASKPASS_REQUIRE": "force",
+                "CFM_ASKPASS_SOCKET": "/run/cfm/a1", "CFM_ASKPASS_TOKEN": "c0ffee",
+            ])
+    }
+
+    @Test(arguments: ["", "relative", "/a\0b"])
+    func environmentPathsMustBeAbsolute(bad: String) {
+        func make(home: String = "/h", agent: String = "/a", askpass: String = "/p", socket: String = "/s") throws {
+            _ = try SSHEnvironment(
+                homeDirectory: home, userName: "anna", authSocket: agent, askpassPath: askpass, askpassSocket: socket,
+                askpassToken: "t")
+        }
+        #expect(throws: VFSError.nameInvalid(bad)) { try make(home: bad) }
+        #expect(throws: VFSError.nameInvalid(bad)) { try make(agent: bad) }
+        #expect(throws: VFSError.nameInvalid(bad)) { try make(askpass: bad) }
+        #expect(throws: VFSError.nameInvalid(bad)) { try make(socket: bad) }
+    }
+
+    @Test func environmentRejectsNULWithoutRevealingTheToken() {
+        func make(user: String, token: String) throws {
+            _ = try SSHEnvironment(
+                homeDirectory: "/h", userName: user, authSocket: nil, askpassPath: "/p", askpassSocket: "/s",
+                askpassToken: token)
+        }
+        #expect(throws: VFSError.nameInvalid("a\0")) { try make(user: "a\0", token: "t") }
+        #expect(throws: VFSError.nameInvalid("CFM_ASKPASS_TOKEN")) { try make(user: "a", token: "secret\0") }
+    }
+
+    // MARK: Generated file
+
+    private static let forcedLines = """
+        ControlMaster no
+        ControlPath none
+        ControlPersist no
+        BatchMode no
+        ClearAllForwardings yes
+        PermitLocalCommand no
+        ForkAfterAuthentication no
+        LogLevel INFO
+        ConnectTimeout 20
+        ServerAliveInterval 30
+        ServerAliveCountMax 3
+        UserKnownHostsFile "\(knownHosts)" /Users/anna/.ssh/known_hosts
+        StrictHostKeyChecking ask
+        FingerprintHash sha256
+        UpdateHostKeys no
+        HashKnownHosts no
+        ForwardAgent no
+        ForwardX11 no
+
+        """
+
+    @Test func generatedFileHoldsTheForcedOptionsFirst() throws {
+        let file = try Self.invocation(SSHTarget(host: "h")).configFile(knownHostsFile: Self.knownHosts)
+        #expect(
+            file.contents == Self.forcedLines + "Include /Users/anna/.ssh/config\nInclude /etc/ssh/ssh_config\n")
+        #expect(!file.contents.contains("~"))
+    }
+
+    @Test func turningTheUserConfigOffDropsOnlyItsInclude() throws {
+        let ssh = try Self.invocation(SSHTarget(host: "h", useUserConfig: false))
+        let file = try ssh.configFile(knownHostsFile: Self.knownHosts)
+        #expect(file.contents == Self.forcedLines + "Include /etc/ssh/ssh_config\n")
+        #expect(!file.contents.contains("~"))
+    }
+
+    @Test func writtenFileIsPrivateAndReplacesWhatWasThere() throws {
+        let manager = FileManager.default
+        let directory = manager.temporaryDirectory.appending(path: UUID().uuidString).path(percentEncoded: false)
+        try manager.createDirectory(atPath: directory, withIntermediateDirectories: false)
+        defer { try? manager.removeItem(atPath: directory) }
+        let file = try Self.invocation(SSHTarget(host: "h")).configFile(knownHostsFile: Self.knownHosts)
+        let mode = { (path: String) in try manager.attributesOfItem(atPath: path)[.posixPermissions] as? Int }
+
+        try file.write(to: "\(directory)/new")
+        #expect(try mode("\(directory)/new") == 0o600)
+
+        #expect(
+            manager.createFile(
+                atPath: "\(directory)/old", contents: Data("old".utf8), attributes: [.posixPermissions: 0o644]))
+        try file.write(to: "\(directory)/old")
+        #expect(try mode("\(directory)/old") == 0o600)
+        #expect(try String(contentsOfFile: "\(directory)/old", encoding: .utf8) == file.contents)
+
+        // A symbolic link in the way is replaced, not followed.
+        #expect(manager.createFile(atPath: "\(directory)/victim", contents: Data("keep".utf8)))
+        try manager.createSymbolicLink(atPath: "\(directory)/link", withDestinationPath: "\(directory)/victim")
+        try file.write(to: "\(directory)/link")
+        #expect(try String(contentsOfFile: "\(directory)/victim", encoding: .utf8) == "keep")
+        #expect(try mode("\(directory)/link") == 0o600)
+
+        #expect(try manager.contentsOfDirectory(atPath: directory).sorted() == ["link", "new", "old", "victim"])
+        #expect(throws: VFSError.self) { try file.write(to: "\(directory)/missing/file") }
+    }
+
+    // MARK: What the system ssh makes of it
+
+    #if os(macOS)
+        /// An option as the generated file forces it and as a user's config contradicts it, both as `ssh -G` prints them.
+        private struct Conflict {
+            let option: String
+            let userValue: String
+            let printedUserValue: String
+            let printedForcedValue: String?
+        }
+
+        private static func conflicts(_ probe: SSHGProbe) -> [Conflict] {
+            func conflict(_ option: String, _ user: String, _ printedUser: String, _ forced: String?) -> Conflict {
+                Conflict(option: option, userValue: user, printedUserValue: printedUser, printedForcedValue: forced)
+            }
+            let socket = "\(probe.root)/user.ctl"
+            let hosts = "\(probe.root)/user_known_hosts"
+            return [
+                conflict("ControlMaster", "yes", "true", "false"),
+                // ssh -G prints no controlpath line for "none".
+                conflict("ControlPath", socket, socket, nil),
+                conflict("ControlPersist", "10m", "600", "no"),
+                conflict("BatchMode", "yes", "yes", "no"),
+                conflict("ClearAllForwardings", "no", "no", "yes"),
+                conflict("PermitLocalCommand", "yes", "yes", "no"),
+                conflict("ForkAfterAuthentication", "yes", "yes", "no"),
+                conflict("LogLevel", "QUIET", "QUIET", "INFO"),
+                conflict("ConnectTimeout", "99", "99", "20"),
+                conflict("ServerAliveInterval", "98", "98", "30"),
+                conflict("ServerAliveCountMax", "97", "97", "3"),
+                conflict(
+                    "UserKnownHostsFile", hosts, hosts, "\(probe.root)/App Data/known %h \(probe.home)/.ssh/known_hosts"
+                ),
+                conflict("StrictHostKeyChecking", "no", "false", "ask"),
+                conflict("FingerprintHash", "md5", "MD5", "SHA256"),
+                conflict("UpdateHostKeys", "yes", "true", "false"),
+                conflict("HashKnownHosts", "yes", "yes", "no"),
+                conflict("ForwardAgent", "yes", "yes", "no"),
+                conflict("ForwardX11", "yes", "yes", "no"),
+            ]
+        }
+
+        private static func prepare(_ probe: SSHGProbe, _ target: SSHTarget) throws -> (
+            SSHInvocation, SSHConfigFile, String
+        ) {
+            let paths = try paths(probe.root)
+            let ssh = try SSHInvocation(target: target, paths: paths, homeDirectory: probe.home)
+            let file = try ssh.configFile(knownHostsFile: "\(probe.root)/App Data/known %h")
+            try file.write(to: paths.configFile)
+            return (ssh, file, paths.configFile)
+        }
+
+        @Test func forcedOptionsWinOverTheUserConfig() throws {
+            try SSHGProbe.run { probe in
+                let conflicts = Self.conflicts(probe)
+                try probe.writeUserConfig(
+                    "Host *\n" + conflicts.map { "\($0.option) \($0.userValue)\n" }.joined() + "User from-config\n")
+                let (ssh, file, path) = try Self.prepare(
+                    probe, SSHTarget(host: "files.example.com", jumpHost: "ops@jump.example.com:2200"))
+                let lines = file.contents.split(separator: "\n").map(String.init)
+                let forced = lines.filter { !$0.hasPrefix("Include ") }
+                #expect(forced.map { $0.prefix { $0 != " " } } == conflicts.map { $0.option[...] })
+                #expect(lines.contains("ControlPath none"))
+
+                // The options as the file alone gives them, for the target and for the jump host, then the real master.
+                let target = try probe.read(["/usr/bin/ssh", "-F", path, "--", "files.example.com"])
+                let jump = try probe.read(
+                    ["/usr/bin/ssh", "-F", path, "-l", "ops", "-p", "2200", "--", "jump.example.com"])
+                for result in [target, jump] {
+                    for conflict in conflicts {
+                        #expect(
+                            result.options[conflict.option.lowercased()] == conflict.printedForcedValue.map { [$0] },
+                            "\(conflict.option)")
+                    }
+                }
+                #expect(target.options["user"] == ["from-config"])
+                #expect(jump.options["user"] == ["ops"])
+                #expect(jump.options["port"] == ["2200"])
+                let master = try probe.read(ssh.controlMaster())
+                #expect(master.options["proxyjump"] == ["ops@jump.example.com:2200"])
+                // `-M` wins over the file's `ControlMaster no`.
+                #expect(master.options["controlmaster"] == ["true"])
+                #expect(master.options["controlpath"] == [try Self.paths(probe.root).controlPath])
+
+                // Without the forced part every conflicting value applies, so the check above proves something.
+                // The command is there because ssh refuses ForkAfterAuthentication without one.
+                let control = "\(probe.root)/control"
+                try lines.filter { $0.hasPrefix("Include ") }.joined(separator: "\n")
+                    .write(toFile: control, atomically: true, encoding: .utf8)
+                let unforced = try probe.read(["/usr/bin/ssh", "-F", control, "--", "files.example.com", "true"])
+                for conflict in conflicts {
+                    #expect(
+                        unforced.options[conflict.option.lowercased()] == [conflict.printedUserValue],
+                        "\(conflict.option)")
+                }
+            }
+        }
+
+        @Test func passwordOptionsWinOverTheUserConfig() throws {
+            try SSHGProbe.run { probe in
+                try probe.writeUserConfig(
+                    """
+                    PubkeyAuthentication yes
+                    PreferredAuthentications publickey
+                    PasswordAuthentication no
+                    KbdInteractiveAuthentication no
+
+                    """)
+                func values(_ authentication: SSHAuthentication) throws -> [[String]?] {
+                    let (ssh, _, _) = try Self.prepare(probe, SSHTarget(host: "h", authentication: authentication))
+                    let options = try probe.read(ssh.controlMaster()).options
+                    return [
+                        options["pubkeyauthentication"], options["preferredauthentications"],
+                        options["passwordauthentication"], options["kbdinteractiveauthentication"],
+                    ]
+                }
+                let forced = [["false"], ["keyboard-interactive,password"], ["yes"], ["yes"]]
+                #expect(try values(.password) == forced)
+                #expect(try values(.askEachTime) == forced)
+                // The agent choice adds no options, so the user's values apply.
+                #expect(try values(.agent) == [["true"], ["publickey"], ["no"], ["no"]])
+            }
+        }
+
+        @Test func terminalOptionsWinOverTheFileAndTheUserConfig() throws {
+            try SSHGProbe.run { probe in
+                try probe.writeUserConfig("ProxyCommand /usr/bin/true\nForwardAgent yes\n")
+                let (ssh, _, path) = try Self.prepare(probe, SSHTarget(host: "h"))
+                let file = try probe.read(["/usr/bin/ssh", "-F", path, "--", "h"]).options
+                #expect(file["batchmode"] == ["no"])
+                #expect(file["stricthostkeychecking"] == ["ask"])
+                #expect(file["proxycommand"] == ["/usr/bin/true"])
+
+                let terminal = try probe.read(ssh.terminal()).options
+                #expect(terminal["batchmode"] == ["yes"])
+                #expect(terminal["stricthostkeychecking"] == ["true"])
+                #expect(terminal["proxycommand"] == ["/usr/bin/false"])
+                #expect(terminal["forwardagent"] == ["no"])
+                #expect(terminal["controlmaster"] == ["false"])
+                #expect(terminal["controlpath"] == [try Self.paths(probe.root).controlPath])
+            }
+        }
+
+        @Test func sshReadsAnIdentityPathBackAsItWasMeant() throws {
+            try SSHGProbe.run { probe in
+                let path = "\(probe.root)/my \"k\"\\%h"
+                let (ssh, _, _) = try Self.prepare(
+                    probe, SSHTarget(host: "h", authentication: .key(path: path), agentSocketPath: path))
+                let options = try probe.read(ssh.controlMaster()).options
+                // ssh -G prints this one before it expands tokens, and the agent's path afterwards.
+                #expect(options["identityfile"] == [path.replacing("%", with: "%%")])
+                #expect(options["identityagent"] == [path])
+                #expect(options["identitiesonly"] == ["yes"])
+            }
+        }
+
+        @Test(arguments: ["home", "h [1]*?%h\"q\\z", "#a 'b' $HOME", "x*\u{301}%\u{301}\"\u{301}"])
+        func userConfigIsReadFromAnyHomeDirectoryUnlessTurnedOff(homeName: String) throws {
+            try SSHGProbe.run(homeName: homeName) { probe in
+                try probe.writeUserConfig("Port 2201\n")
+                let arguments = { (path: String) in ["/usr/bin/ssh", "-F", path, "--", "h"] }
+
+                let on = try probe.read(arguments(try Self.prepare(probe, SSHTarget(host: "h")).2))
+                #expect(on.options["port"] == ["2201"])
+                #expect(on.configurationFiles.contains("\(probe.home)/.ssh/config"))
+                #expect(on.configurationFiles.contains("/etc/ssh/ssh_config"))
+
+                let off = try probe.read(
+                    arguments(try Self.prepare(probe, SSHTarget(host: "h", useUserConfig: false)).2))
+                #expect(off.options["port"] == ["22"])
+                #expect(!off.configurationFiles.contains("\(probe.home)/.ssh/config"))
+                #expect(off.configurationFiles.contains("/etc/ssh/ssh_config"))
+            }
+        }
+    #endif
+}

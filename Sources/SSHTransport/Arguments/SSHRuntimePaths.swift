@@ -1,0 +1,25 @@
+import Foundation
+import VFS
+
+/// The files of one connection in the engine's runtime directory.
+public struct SSHRuntimePaths: Sendable, Equatable {
+    public let controlPath: String
+    public let configFile: String
+
+    /// `ssh` appends a suffix while it creates the control socket, and a socket path is limited to 104 bytes.
+    private static let longestControlPath = 86
+
+    public init(runtimeDirectory: String, connection: ConnectionID) throws(VFSError) {
+        // ssh hands the path of the -F file to a jump host's ssh through a shell command, unquoted.
+        guard runtimeDirectory.hasPrefix("/"),
+            SSHValidation.consists(runtimeDirectory, ofLettersDigitsAnd: "/._+-")
+        else {
+            throw .nameInvalid(runtimeDirectory)
+        }
+        let name = connection.uuidString.replacing("-", with: "").lowercased().prefix(15)
+        let controlPath = "\(runtimeDirectory)/c\(name)"
+        guard controlPath.utf8.count <= Self.longestControlPath else { throw .nameInvalid(controlPath) }
+        self.controlPath = controlPath
+        self.configFile = "\(runtimeDirectory)/f\(name)"
+    }
+}
