@@ -33,7 +33,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Watching local folders for changes, and the list of mounted volumes with eject (no interface yet) | Done |
 | FTP and FTPS: TLS, reading server replies and folder listings (no connection yet) | Done |
 | SSH: arguments and settings for `ssh`, and the channel for its password questions, which are told apart exactly (no connection yet) | Done |
-| SFTP: reading and writing the protocol's packets (no connection yet) | Done |
+| SFTP: reading and writing the protocol's packets, including the OpenSSH extensions (no connection yet) | Done |
 | Browsing local folders | Next |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
 

@@ -336,7 +336,7 @@ Pipelining: the session keeps at most 64 requests or 8 MiB of payload outstandin
 | `freeSpace` | `statvfs@openssh.com`: available blocks times fragment size. |
 | `trash` | `unsupported`. |
 | `makeName` | Local: UTF-8 bytes of the NFC form, checked as in section 2.6. No wire operation. |
-| `createSymlink` | `LSTAT` the path (`alreadyExists` if present), then `SSH_FXP_SYMLINK`. OpenSSH's server takes the two arguments in the order target path, then link path, the reverse of the protocol draft; the codec sends the OpenSSH order when the server's version string starts with `SSH-2.0-OpenSSH` or the server offers any `@openssh.com` extension, and the draft order otherwise **(unverified**, from memory; no spike covers it: conformance check C42 of [testing.md](testing.md) section 4.2 creates a link and reads it back on every SFTP server container, and [roadmap.md](roadmap.md) risk R20 tracks it). |
+| `createSymlink` | `LSTAT` the path (`alreadyExists` if present), then `SSH_FXP_SYMLINK`. OpenSSH's server takes the two arguments in the order target path, then link path, the reverse of the protocol draft; the codec sends the OpenSSH order when the server's version string starts with `SSH-2.0-OpenSSH` or the server offers any `@openssh.com` extension, and the draft order otherwise (the OpenSSH order agrees with the request captured from OpenSSH 10.0p2 in spike S4; the order of other servers is **unverified**: conformance check C42 of [testing.md](testing.md) section 4.2 creates a link and reads it back on every SFTP server container, and [roadmap.md](roadmap.md) risk R20 tracks it). |
 | `removeMany` | `unsupported`; `bulkRemove` is false. The engine pipelines single `remove` calls instead. |
 | `resumableWriteOffset` | `unsupported`. A partial file is an ordinary file whose size `stat` shows; the engine reads it from there. |
 
@@ -367,7 +367,8 @@ OpenSSH's server reports most errno values as plain `FAILURE` **(unverified**, f
 - Servers without `limits@openssh.com` get 32 KiB requests, which every server accepts.
 - The SSH channel window is managed by `ssh`, not by us. With 80 ms of latency it is probably what limits one channel: spike S4 reached 20 to 22 MB/s, and so did `/usr/bin/sftp`.
 - Rekeying during long transfers is handled inside `ssh`. In spike S4, 12 transfers of 1 GiB with `RekeyLimit 1M` all kept their checksum.
-- SFTPGo 2.7.6 offers neither `limits@openssh.com` nor `hardlink@openssh.com` nor `copy-data` nor `posix-rename@openssh.com`, and refused `SYMLINK` (spike S4).
+- SFTPGo 2.7.6 offers only `statvfs@openssh.com` (version 2) of the extensions that we support: no `limits@openssh.com`, `hardlink@openssh.com`, `copy-data`, `posix-rename@openssh.com` or `fsync@openssh.com`. It refused `SYMLINK` (spike S4).
+- An extension counts as supported only if the server offers it with our name and our version: "2" for `statvfs@openssh.com`, "1" for the others. Any other offer is ignored.
 
 ### 4.7 Options the connection editor exposes
 
