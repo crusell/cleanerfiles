@@ -40,7 +40,8 @@ struct EntryReader {
     /// Up to `count` bytes from an offset, empty at the end of the entry. Throws `WrongPassword` also when a password
     /// is missing.
     mutating func read(
-        _ place: Place, at start: UInt64, upTo count: Int, password: Secret?, isCancelled: @escaping @Sendable () -> Bool
+        _ place: Place, at start: UInt64, upTo count: Int, password: Secret?,
+        isCancelled: @escaping @Sendable () -> Bool
     ) throws -> Data {
         cancellation.isCancelled = isCancelled
         defer { cancellation.isCancelled = { false } }

@@ -28,7 +28,8 @@ struct ZipEntry {
         self.mode = mode
     }
 
-    init(_ name: String, content: [UInt8], declaredSize: Int? = nil, password: String? = nil, isDeflated: Bool = false) {
+    init(_ name: String, content: [UInt8], declaredSize: Int? = nil, password: String? = nil, isDeflated: Bool = false)
+    {
         self.init(name)
         self.content = content
         self.declaredSize = declaredSize

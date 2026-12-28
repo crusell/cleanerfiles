@@ -149,7 +149,8 @@ private func text(_ string: String) -> Data { Data(string.utf8) }
 
     /// There is one reader for both.
     @Test func twoSourcesCanTakeTurns() async throws {
-        let archive = try open(tar(ustar("a", content: Array("abcdef".utf8)), ustar("b", content: Array("123456".utf8))))
+        let archive = try open(
+            tar(ustar("a", content: Array("abcdef".utf8)), ustar("b", content: Array("123456".utf8))))
         let a = try await archive.openRead(path("a"), offset: 0)
         let b = try await archive.openRead(path("b"), offset: 1)
         var parts: [Data?] = []
