@@ -51,14 +51,12 @@ public struct SyntheticFileSystem: FileSystem {
                 // In batches, so that a large directory starts to arrive at once. The stream buffers without a limit:
                 // a slow reader does not slow this down.
                 var batch: [Entry] = []
-                for sizes in [files, written.filter { files[$0.key] == nil }] {
-                    for (name, size) in sizes {
-                        batch.append(Self.entry(name, size: written[name] ?? size))
-                        guard batch.count == Self.listBatchSize else { continue }
-                        continuation.yield(batch)
-                        batch = []
-                        if Task.isCancelled { return }
-                    }
+                for (name, size) in files.merging(written, uniquingKeysWith: { _, written in written }) {
+                    batch.append(Self.entry(name, size: size))
+                    guard batch.count == Self.listBatchSize else { continue }
+                    continuation.yield(batch)
+                    batch = []
+                    if Task.isCancelled { return }
                 }
                 if !batch.isEmpty { continuation.yield(batch) }
                 continuation.finish()

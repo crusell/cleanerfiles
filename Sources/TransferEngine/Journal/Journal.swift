@@ -214,8 +214,9 @@ package final class Journal {
 
     /// How many items of the job have no parent. Expansion makes one for each source, in the order of the sources.
     package func topLevelItemCount(of job: JobID) throws -> Int {
+        // The plus keeps SQLite from using the index on `job_id`, with which it reads every item of the job.
         try select(
-            ["COUNT(*)"], "FROM items WHERE job_id = ? AND parent_item_id IS NULL", [Value(job)]
+            ["COUNT(*)"], "FROM items WHERE +job_id = ? AND parent_item_id IS NULL", [Value(job)]
         ) { try $0.int("COUNT(*)") }.first ?? 0
     }
 

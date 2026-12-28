@@ -235,17 +235,22 @@ struct Unit_Transfer_Expansion {
         }
     }
 
-    @Test func aNewNameIsUsedForTheDestinationOnly() async throws {
+    /// The root of a file system has no name of its own.
+    @Test(arguments: ["a", ""])
+    func aNewNameIsUsedForTheDestinationOnly(source path: String) async throws {
         let source = try await memory([TreeNode("a", .directory(files(1)))])
         let job = newJob(
             .copy(
-                sources: [SourceRef(location: try here("a"), newName: FileName(raw: Data("b".utf8)))],
+                sources: [SourceRef(location: try here(path), newName: FileName(raw: Data("b".utf8)))],
                 destinationDirectory: try here("in")))
+        let below = path.isEmpty ? ["", "/a", "/a/\(name(0))"] : ["", "/\(name(0))"]
+        let sources = try below.map { try here(path + $0) }
+        let destinations = try below.map { try here("in/b" + $0) }
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(journalIn: directory, job: job, fileSystem: provider(source))
             try await consumer.run()
-            #expect(await consumer.all.map(\.item.source) == [try here("a"), try here("a/\(name(0))")])
-            #expect(await consumer.all.map(\.item.destination) == [try here("in/b"), try here("in/b/\(name(0))")])
+            #expect(await consumer.all.map(\.item.source) == sources)
+            #expect(await consumer.all.map(\.item.destination) == destinations)
         }
     }
 
@@ -558,21 +563,6 @@ struct Unit_Transfer_Expansion {
             #expect(items[1].sourceSnapshot == nil)
             #expect(stats.values == [try path(name(0)), try path(name(1))])
             try await consumer.checkComplete()
-        }
-    }
-
-    @Test func theRootWithANewNameExpands() async throws {
-        let source = try await memory(files(2))
-        let job = newJob(
-            .copy(
-                sources: [SourceRef(location: try here(""), newName: FileName(raw: Data("disk".utf8)))],
-                destinationDirectory: try there("in")))
-        try await withJournalDirectory { directory in
-            let consumer = try ExpansionConsumer(journalIn: directory, job: job, fileSystem: provider(source))
-            try await consumer.run()
-            #expect(
-                await consumer.all.map(\.item.destination)
-                    == [try there("in/disk"), try there("in/disk/\(name(0))"), try there("in/disk/\(name(1))")])
         }
     }
 

@@ -39,7 +39,7 @@ actor ExpansionConsumer: ExpansionOwner {
     private var waiters: [CheckedContinuation<Void, Never>] = []
     private var task: Task<Void, any Error>?
 
-    /// Continues the job if the journal in `directory` has it already. `isKnown` false leaves it out of the journal.
+    /// Continues the job if the journal in `directory` has it already, in the mode `idle` only. `isKnown` false leaves it out of the journal.
     init(
         journalIn directory: URL, job: TransferJob, isKnown: Bool = true, mode: Mode = .idle,
         fileSystem: @escaping @Sendable (FileSystemID) async throws -> any FileSystem,
@@ -48,13 +48,7 @@ actor ExpansionConsumer: ExpansionOwner {
         let journal = try Journal(directory: directory, engineBuild: "1")
         if let recorded = try journal.jobs().first(where: { $0.job.id == job.job.id }) {
             self.job = recorded
-            let recordedItems = try journal.items(of: job.job.id)
-            let unlisted = Set(try journal.pendingDirectories(of: job.job.id).map(\.itemID))
-            order.add(recordedItems)
-            for item in recordedItems {
-                items[item.item.id] = item
-                if !unlisted.contains(item.item.id) { order.listed(item.item.id) }
-            }
+            for item in try journal.items(of: job.job.id) { items[item.item.id] = item }
         } else {
             self.job = job
             if isKnown { try journal.add(job) }

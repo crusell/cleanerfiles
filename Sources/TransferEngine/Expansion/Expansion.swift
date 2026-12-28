@@ -73,8 +73,7 @@ package final class Expansion {
 
         var finished = owner.currentJob(jobID)
         finished.finishExpansion()
-        try owner.journal.save(finished)
-        owner.expansionSaved(finished, items: [], listed: nil)
+        try commit(finished, on: owner)
     }
 
     // MARK: Sources
@@ -225,15 +224,12 @@ package final class Expansion {
             $0.state = .failed
             $0.lastError = error
         }
-        try owner.journal.save(job, items: [item], listed: directory.itemID)
-        owner.expansionSaved(job, items: [item], listed: directory.itemID)
+        try commit(job, items: [item], listed: directory.itemID, on: owner)
     }
 
     /// The directory has no children other than those that were saved.
     private func saveListed(_ directory: PendingDirectory, on owner: isolated some ExpansionOwner) throws {
-        let job = owner.currentJob(jobID)
-        try owner.journal.save(job, listed: directory.itemID)
-        owner.expansionSaved(job, items: [], listed: directory.itemID)
+        try commit(owner.currentJob(jobID), listed: directory.itemID, on: owner)
     }
 
     // MARK: Saving
@@ -320,11 +316,18 @@ package final class Expansion {
                         itemID: item.item.id, source: discovery.source, depth: parent.map { $0.depth + 1 } ?? 0))
             }
         }
-        let listed = isLast ? parent?.itemID : nil
-        try owner.journal.save(job, items: items, listed: listed, discovered: directories)
-        nextLevel += directories
-        owner.expansionSaved(job, items: items, listed: listed)
+        try commit(job, items: items, listed: isLast ? parent?.itemID : nil, discovered: directories, on: owner)
         return true
+    }
+
+    /// The journal first, then the owner.
+    private func commit(
+        _ job: TransferJob, items: [TransferItem] = [], listed: JobItemID? = nil,
+        discovered: [PendingDirectory] = [], on owner: isolated some ExpansionOwner
+    ) throws {
+        try owner.journal.save(job, items: items, listed: listed, discovered: discovered)
+        nextLevel += discovered
+        owner.expansionSaved(job, items: items, listed: listed)
     }
 
     /// Back-pressure (transfers.md section 3, step 5). Throws if the task is cancelled.
@@ -354,20 +357,14 @@ package final class Expansion {
             // Without the text of the error, which can come from a server.
             return .other(domain: String(reflecting: type(of: error)), code: 0, message: "")
         }
-        switch error {
-        case .connectionLost, .timedOut, .serverBusy, .authenticationFailed, .hostKeyRejected, .certificateRejected,
-            .hostNotFound, .connectionRefused, .cancelled:
-            throw error
-        case .notFound, .alreadyExists, .permissionDenied, .notADirectory, .isADirectory, .directoryNotEmpty,
-            .insufficientSpace, .quotaExceeded, .nameInvalid, .readOnly, .unsupported, .protocolViolation, .other:
-            return error
-        }
+        if error.isRetryable || error.concernsConnection { throw error }
+        return error
     }
 }
 
 extension JobItem.State {
     /// Nothing will be done with the children of a directory in this state.
-    fileprivate var endsListing: Bool { self == .skipped || self == .cancelled || self == .failed }
+    fileprivate var endsListing: Bool { isTerminal && self != .done }
 }
 
 extension SourceRef {

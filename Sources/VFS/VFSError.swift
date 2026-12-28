@@ -32,6 +32,20 @@ public enum VFSError: Error, Equatable, Codable, Sendable {
         }
     }
 
+    /// Says nothing about the item that was asked for: the connection could not be made, or the call was cancelled.
+    /// Of a connection that was lost, see `isRetryable`.
+    public var concernsConnection: Bool {
+        switch self {
+        case .authenticationFailed, .hostKeyRejected, .certificateRejected, .hostNotFound, .connectionRefused,
+            .cancelled:
+            true
+        case .notFound, .alreadyExists, .permissionDenied, .notADirectory, .isADirectory, .directoryNotEmpty,
+            .insufficientSpace, .quotaExceeded, .nameInvalid, .readOnly, .unsupported, .connectionLost, .timedOut,
+            .serverBusy, .protocolViolation, .other:
+            false
+        }
+    }
+
     /// Text is cleaned here too, because the app does not trust the engine to have done it.
     public init(from decoder: any Decoder) throws {
         self.init(try CodableForm(from: decoder))

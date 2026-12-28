@@ -398,6 +398,7 @@ public enum VFSError: Error, Equatable, Codable, Sendable {
     case protocolViolation(detail: String)               // server sent something we cannot parse
     case other(domain: String, code: Int, message: String)
     public var isRetryable: Bool { get }
+    public var concernsConnection: Bool { get }  // no connection could be made, or cancelled: says nothing about the item
 }
 ```
 

@@ -41,13 +41,10 @@ struct Perf_Transfer_FirstByte {
             let directory = FileManager.default.temporaryDirectory
                 .appendingPathComponent("expansion-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: directory) }
-            let id = JobID()
-            func job() -> TransferJob {
-                TransferJob(id: id, spec: spec, queuePosition: 1, groupID: nil, createdAt: Date())
-            }
+            let job = TransferJob(id: JobID(), spec: spec, queuePosition: 1, groupID: nil, createdAt: Date())
             let (arrivals, arrival) = AsyncStream.makeStream(of: Arrival.self)
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: job(), isKnown: false, fileSystem: { _ in source },
+                journalIn: directory, job: job, isKnown: false, fileSystem: { _ in source },
                 onHandOver: { consumer, handOver in
                     guard !handOver.items.isEmpty else { return }
                     let hasFile = handOver.items.contains { $0.item.kind == .file }
@@ -64,7 +61,7 @@ struct Perf_Transfer_FirstByte {
                 })
 
             let submitted = ContinuousClock.now
-            try await consumer.submit(job())
+            try await consumer.submit(job)
             let task = await consumer.start()
             // A run that ends without a file must not leave the loop below waiting.
             let ended = Task {
