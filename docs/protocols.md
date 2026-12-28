@@ -241,12 +241,12 @@ Askpass mechanics:
 | Key passphrase | `needCredential(keyPassphrase)` | the passphrase |
 | Host-key confirmation | `confirmHostKey(fingerprint, unknown)`, fingerprint parsed from the prompt | the fingerprint text the user approved, which `ssh` accepts only if it matches the offered key, or `no` ([security.md](security.md) section 6.2) |
 | Notice (hint `none`) | the event `connectionNotice` carrying the text (architecture section 5), which needs no reply; the app shows it as connection status text, for example "Touch your security key" | nothing |
-| Anything else (keyboard-interactive, one-time codes) | `needCredential(oneTimeCode)` with the server's text as prompt | the user's answer |
+| Anything else (keyboard-interactive, one-time codes, the PIN of a security key) | `needCredential(oneTimeCode)` with the server's text as prompt | the user's answer |
 
 - A changed host key produces no prompt: with `StrictHostKeyChecking=ask`, `ssh` prints a warning and exits with 255 (spike S1). The engine recognises this on standard error (section 3.6), extracts the offered fingerprint, sends `confirmHostKey(fingerprint, changed)` and fails the attempt with `hostKeyRejected`. What the user may then choose, and how an accepted key is recorded, is specified in [security.md](security.md) section 6.
 - `ssh` asks for a password up to three times in one attempt (its default). Each prompt is a new `needCredential`; a second request in the same attempt tells the app that the first answer was rejected ([security.md](security.md) section 5.5). When the user refuses a password, `ssh` also asks again, so the engine remembers the refusal and stops `ssh`.
 - After a wrong fingerprint `ssh` asks `Please type 'yes', 'no' or the fingerprint: `; the engine always answers `no`.
-- Prompts name the resolved host, never the alias or the port. The engine gets the expected user and host from `ssh -G` with the same arguments ([security.md](security.md) section 5.7).
+- Prompts name the resolved host (or its `HostKeyAlias`), never the alias or the port. The engine gets the expected user, host and key paths from `ssh -G` with the arguments of the master (`SSHInvocation.resolve()`; a `Match` in the user's config can depend on them), and runs it again for every jump host that the output names (`resolve(jumpHost:)`), until none is new ([security.md](security.md) section 5.7).
 
 ### 3.4 Authentication methods, agents and configuration
 
@@ -336,7 +336,7 @@ Pipelining: the session keeps at most 64 requests or 8 MiB of payload outstandin
 | `freeSpace` | `statvfs@openssh.com`: available blocks times fragment size. |
 | `trash` | `unsupported`. |
 | `makeName` | Local: UTF-8 bytes of the NFC form, checked as in section 2.6. No wire operation. |
-| `createSymlink` | `LSTAT` the path (`alreadyExists` if present), then `SSH_FXP_SYMLINK`. OpenSSH's server takes the two arguments in the order target path, then link path, the reverse of the protocol draft; the codec sends the OpenSSH order when the server's version string starts with `SSH-2.0-OpenSSH` or the server offers any `@openssh.com` extension, and the draft order otherwise **(unverified**, from memory; no spike covers it: conformance check C42 of [testing.md](testing.md) section 4.2 creates a link and reads it back on every SFTP server container, and [roadmap.md](roadmap.md) risk R20 tracks it). |
+| `createSymlink` | `LSTAT` the path (`alreadyExists` if present), then `SSH_FXP_SYMLINK`. OpenSSH's server takes the two arguments in the order target path, then link path, the reverse of the protocol draft; the codec sends the OpenSSH order when the server's version string starts with `SSH-2.0-OpenSSH` or the server offers any `@openssh.com` extension, and the draft order otherwise (the OpenSSH order agrees with the request captured from OpenSSH 10.0p2 in spike S4; the order of other servers is **unverified**: conformance check C42 of [testing.md](testing.md) section 4.2 creates a link and reads it back on every SFTP server container, and [roadmap.md](roadmap.md) risk R20 tracks it). |
 | `removeMany` | `unsupported`; `bulkRemove` is false. The engine pipelines single `remove` calls instead. |
 | `resumableWriteOffset` | `unsupported`. A partial file is an ordinary file whose size `stat` shows; the engine reads it from there. |
 
@@ -367,7 +367,8 @@ OpenSSH's server reports most errno values as plain `FAILURE` **(unverified**, f
 - Servers without `limits@openssh.com` get 32 KiB requests, which every server accepts.
 - The SSH channel window is managed by `ssh`, not by us. With 80 ms of latency it is probably what limits one channel: spike S4 reached 20 to 22 MB/s, and so did `/usr/bin/sftp`.
 - Rekeying during long transfers is handled inside `ssh`. In spike S4, 12 transfers of 1 GiB with `RekeyLimit 1M` all kept their checksum.
-- SFTPGo 2.7.6 offers neither `limits@openssh.com` nor `hardlink@openssh.com` nor `copy-data` nor `posix-rename@openssh.com`, and refused `SYMLINK` (spike S4).
+- SFTPGo 2.7.6 offers only `statvfs@openssh.com` (version 2) of the extensions that we support: no `limits@openssh.com`, `hardlink@openssh.com`, `copy-data`, `posix-rename@openssh.com` or `fsync@openssh.com`. It refused `SYMLINK` (spike S4).
+- An extension counts as supported only if the server offers it with our name and our version: "2" for `statvfs@openssh.com`, "1" for the others. Any other offer is ignored.
 
 ### 4.7 Options the connection editor exposes
 

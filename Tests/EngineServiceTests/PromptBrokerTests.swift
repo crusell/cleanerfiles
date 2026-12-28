@@ -96,6 +96,26 @@ struct Unit_Engine_PromptBroker {
         #expect(await app.nextQuestion().id == cancelled)
     }
 
+    #if DEBUG
+        @Test func aRefusalFailsTheDebugConnection() async throws {
+            func connect(_ prompt: DebugConnection.Prompt) -> Task<Void, any Error> {
+                Task { [broker] in
+                    try await BackendRegistry().connect(DebugConnection.spec(.init(prompts: [prompt])), prompts: broker)
+                }
+            }
+            for decision in [HostKeyDecision.cancel, .connectOnce] {
+                let task = connect(.hostKey)
+                try app.answer(await app.nextQuestion().id, decision)
+                await #expect(throws: VFSError.hostKeyRejected) { try await task.value }
+            }
+            let task = connect(.certificate)
+            try app.answer(await app.nextQuestion().id, CertificateDecision.cancel)
+            await #expect(throws: VFSError.certificateRejected(reason: "The certificate was not accepted.")) {
+                try await task.value
+            }
+        }
+    #endif
+
     @Test func anAppThatHasGoneFailsTheQuestion() async throws {
         let task = Task { [broker] in try await broker.confirmHostKey(Self.hostKey) }
         app.fail(await app.nextQuestion().id)

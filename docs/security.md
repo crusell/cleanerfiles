@@ -289,17 +289,19 @@ To cancel, the engine signals the process group of ssh, not only ssh itself, and
 
 ### 5.7 Classifying prompts
 
-A server can put any text into a keyboard-interactive prompt, so the engine must not decide by loose matching. A stored secret may be used only for these exact forms, anchored at both ends, where user, host and key path are the engine's own values for this connection. Spike S1 confirmed the texts on macOS 27.2.1 (`OpenSSH_10.5p1`); the fixture file that fixes them comes with roadmap task `M3-T05`. A prompt shows the **resolved** host name (the `HostName` of an alias, not the alias) and never the port, so the expected user and host are taken from the output of `ssh -G`. If a jump host has the same `user@host` as the target, their prompts are identical, and nothing is answered from the Keychain.
+A server can put any text into a keyboard-interactive prompt, so the engine must not decide by loose matching. A stored secret may be used only for these exact forms, anchored at both ends, where user, host and key path are the engine's own values for this connection. Spike S1 confirmed the texts on macOS 27.2.1 (`OpenSSH_10.5p1`); `Fixtures/askpass/prompts.tsv` holds them, and `PromptClassifier` in `SSHTransport` applies this table. A prompt shows the `HostKeyAlias` if the configuration sets one, otherwise the **resolved** host name (the `HostName` of an alias, not the alias), and never the port, so the expected user and host are taken from the output of `ssh -G`. If a jump host has the same `user@host` as the target, their prompts are identical, and no password is answered from the Keychain. The same holds when that cannot be ruled out: a jump host was not resolved, a `ProxyJump` contains anything but letters, digits and `._+@:/[]-` (`ssh -G` does not expand a `%` token, and prints a shell variable such as `$ADMIN` unchanged, although `ssh` runs the jump through the shell, which replaces it), or a `ProxyCommand` is used, which may run an `ssh` of its own. A key passphrase is not affected, because it goes to `ssh` on this Mac and to no host. A path of more than 100 bytes never matches, because `ssh` cuts it off in the prompt, and neither does one that `ssh -G` prints with a `%` token. A form with a hint other than `none` counts as "anything else".
 
 | Prompt, as produced by OpenSSH | Kind | May be answered from the Keychain |
 |---|---|---|
 | `<user>@<host>'s password: ` | Password | Yes |
 | `Enter passphrase for key '<path>': ` where `<path>` is a key this connection is configured to use | Key passphrase | Yes |
-| `(<user>@<host>) Password: ` (a keyboard-interactive prompt; OpenSSH prefixes these with user and host in brackets), only as the first prompt of an attempt and only when the connection's authentication is Password | Password | Yes |
-| Host-key confirmation: starts with `The authenticity of host '`, ends with `(yes/no/[fingerprint])? ` and contains a key type and a `SHA256:` fingerprint; other lines between them are allowed. It has **no hint**. | Host-key decision | Never; see section 6 |
+| `(<user>@<host>) Password: ` or, from the server of macOS, the same without the space at the end (a keyboard-interactive prompt; OpenSSH prefixes these with user and host in brackets), only as the first prompt of an attempt and only when the connection's authentication is Password | Password | Yes |
+| Host-key confirmation: starts with `The authenticity of host '`, ends with `(yes/no/[fingerprint])? ` and contains exactly one line `<key type> key fingerprint is: SHA256:<43 characters>`; other lines between them are allowed. It has **no hint**. Without that line the engine answers `no`. | Host-key decision | Never; see section 6 |
 | `Please type 'yes', 'no' or the fingerprint: ` (ssh repeats the question after a fingerprint that does not match) | Host-key decision | Never; the engine always answers `no` |
+| `Enter PIN for <type> key <path>: ` where `<path>` is a key this connection is configured to use (text from the `ssh` program; not observed) | PIN of a security key | No |
 | Hint `none` | Notice, for example "touch your security key" | Not applicable; sent to the app as the `connectionNotice` event, which needs no reply, and shown as a banner |
-| Anything else, including prompts for a jump host | Keyboard-interactive or one-time code | No. Shown to the user as quoted plain text; never remembered. |
+| `(<user>@<host>) ` and a text that contains neither "password" nor "passphrase" | One-time code | No. Shown to the user as quoted plain text; never remembered. |
+| Anything else, including prompts for a jump host | Unknown | No. Shown like a one-time code; never remembered. |
 
 ## 6. SSH host-key trust
 
