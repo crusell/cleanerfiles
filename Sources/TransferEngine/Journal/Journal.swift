@@ -212,6 +212,22 @@ package final class Journal {
         }
     }
 
+    /// How many items of the job have no parent. Expansion makes one for each source, in the order of the sources.
+    package func topLevelItemCount(of job: JobID) throws -> Int {
+        try select(
+            ["COUNT(*)"], "FROM items WHERE job_id = ? AND parent_item_id IS NULL", [Value(job)]
+        ) { try $0.int("COUNT(*)") }.first ?? 0
+    }
+
+    /// The names of the children that are already recorded for a directory whose listing was interrupted.
+    package func childNames(of directory: JobItemID) throws -> Set<FileName> {
+        let names = try select(["source"], "FROM items WHERE parent_item_id = ?", [.integer(directory)]) {
+            let source: Location? = try $0.optional("source", $0.decoded)
+            return source?.path.components.last
+        }
+        return Set(names.compactMap(\.self))
+    }
+
     // MARK: Rows
 
     private typealias Value = Database.Value

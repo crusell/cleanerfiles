@@ -1,0 +1,204 @@
+import EngineProtocol
+import Foundation
+import TransferEngine
+import VFS
+
+/// Stands in for the queue actor of M2-T12: it owns the journal, one job and its items, and runs the expansion.
+actor ExpansionConsumer: ExpansionOwner {
+    enum Mode {
+        /// Items stay `pending`; the test changes them.
+        case idle
+        /// Every item that may start is worked off as soon as it arrives.
+        case eager
+        /// The same, but only when the lister waits and when expansion is complete.
+        case whenListerWaits
+    }
+
+    /// One call of `expansionSaved`.
+    struct HandOver {
+        var job: TransferJob
+        var items: [TransferItem]
+        var listed: JobItemID?
+        /// `pending` items after it, before any of them has started.
+        var pending: Int
+    }
+
+    let journal: Journal
+    private(set) var job: TransferJob
+    private(set) var items: [JobItemID: TransferItem] = [:]
+    private(set) var handOvers: [HandOver] = []
+    /// The items that are `done`, in the order in which they ended.
+    private(set) var finished: [TransferItem] = []
+
+    private let expansion: Expansion
+    private let mode: Mode
+    private let onHandOver: @Sendable (isolated ExpansionConsumer, HandOver) -> Void
+    private var order = DirectoryOrder()
+    private var waits = 0
+    private var hasEnded = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var task: Task<Void, any Error>?
+
+    /// Continues the job if the journal in `directory` has it already. `isKnown` false leaves it out of the journal.
+    init(
+        journalIn directory: URL, job: TransferJob, isKnown: Bool = true, mode: Mode = .idle,
+        fileSystem: @escaping @Sendable (FileSystemID) async throws -> any FileSystem,
+        onHandOver: @escaping @Sendable (isolated ExpansionConsumer, HandOver) -> Void = { _, _ in }
+    ) throws {
+        let journal = try Journal(directory: directory, engineBuild: "1")
+        if let recorded = try journal.jobs().first(where: { $0.job.id == job.job.id }) {
+            self.job = recorded
+            let recordedItems = try journal.items(of: job.job.id)
+            let unlisted = Set(try journal.pendingDirectories(of: job.job.id).map(\.itemID))
+            order.add(recordedItems)
+            for item in recordedItems {
+                items[item.item.id] = item
+                if !unlisted.contains(item.item.id) { order.listed(item.item.id) }
+            }
+        } else {
+            self.job = job
+            if isKnown { try journal.add(job) }
+        }
+        self.journal = journal
+        self.mode = mode
+        self.onHandOver = onHandOver
+        expansion = Expansion(
+            job: job.job.id, pendingItems: items.values.count { $0.item.state == .pending }, fileSystem: fileSystem)
+    }
+
+    /// What `submit` does in the queue: it records a job that the consumer was made for with `isKnown` false.
+    func submit(_ job: TransferJob) throws {
+        self.job = job
+        try journal.add(job)
+    }
+
+    // MARK: ExpansionOwner
+
+    func currentJob(_ id: JobID) -> TransferJob { job }
+
+    func currentItem(_ id: JobItemID) -> TransferItem {
+        guard let item = items[id] else { preconditionFailure("The lister asked for an item that it never made") }
+        return item
+    }
+
+    func expansionSaved(_ job: TransferJob, items changed: [TransferItem], listed: JobItemID?) {
+        self.job = job
+        var pending = expansion.pendingItems
+        for item in changed {
+            if let before = items.updateValue(item, forKey: item.item.id) {
+                if before.item.state == .pending { pending -= 1 }
+                if item.item.state.isTerminal, !before.item.state.isTerminal { order.ended(item) }
+            } else {
+                order.add([item])
+            }
+            if item.item.state == .pending { pending += 1 }
+        }
+        if let listed { order.listed(listed) }
+        expansion.pendingItems = pending
+        let handOver = HandOver(job: job, items: changed, listed: listed, pending: pending)
+        handOvers.append(handOver)
+        onHandOver(self, handOver)
+
+        switch mode {
+        case .idle: break
+        case .eager: work(on: changed.map(\.item.id) + [listed].compactMap(\.self))
+        case .whenListerWaits: if job.job.counters.expansionComplete { work(on: items.keys.sorted()) }
+        }
+    }
+
+    // MARK: Running
+
+    func run() async throws {
+        hasEnded = false
+        // Whoever awaits a wait that does not come must not hang.
+        defer {
+            hasEnded = true
+            resumeWaiters()
+        }
+        expansion.onWait = {
+            self.waits += 1
+            if self.mode == .whenListerWaits { self.work(on: self.items.keys.sorted()) }
+            self.resumeWaiters()
+        }
+        defer { expansion.onWait = {} }
+        try await expansion.run(on: self)
+    }
+
+    /// Runs in a task that `cancel` cancels.
+    func start() -> Task<Void, any Error> {
+        let task = Task { try await run() }
+        self.task = task
+        return task
+    }
+
+    func cancel() {
+        task?.cancel()
+    }
+
+    /// Returns when `onWait` has been called `count` times in all, or false if the run ended before that.
+    func listerWaits(_ count: Int) async -> Bool {
+        while waits < count, !hasEnded {
+            await withCheckedContinuation { waiters.append($0) }
+        }
+        return waits >= count
+    }
+
+    private func resumeWaiters() {
+        let resumed = waiters
+        waiters = []
+        for waiter in resumed { waiter.resume() }
+    }
+
+    // MARK: Work on items
+
+    var pendingItems: Int { expansion.pendingItems }
+
+    /// Pretends that items ended or started, without changing them.
+    func setPendingItems(_ count: Int) {
+        expansion.pendingItems = count
+    }
+
+    /// Moves an item through `states`, in the journal too.
+    func move(_ id: JobItemID, through states: [JobItem.State]) throws {
+        var item = currentItem(id)
+        for state in states { try change(&item, to: state) }
+        try journal.save(job, items: [item])
+    }
+
+    private func change(_ item: inout TransferItem, to state: JobItem.State) throws {
+        let before = item.item.state
+        try job.update(&item) { $0.state = state }
+        items[item.item.id] = item
+        if before == .pending { expansion.pendingItems -= 1 }
+        if state == .pending { expansion.pendingItems += 1 }
+        if state.isTerminal, !before.isTerminal { order.ended(item) }
+        if state == .done { finished.append(item) }
+    }
+
+    /// Starts those of `ids` that may start, and finishes the directories whose last child that was.
+    private func work(on ids: [JobItemID]) {
+        do {
+            var changed: Set<JobItemID> = []
+            for id in ids {
+                var item = currentItem(id)
+                if item.item.state == .pending, item.mayStart(under: item.parentItemID.map(currentItem)) {
+                    try change(&item, to: .running)
+                    try change(&item, to: item.isExpanded ? .awaitingChildren : .done)
+                    changed.insert(id)
+                }
+                var next: JobItemID? = item.isExpanded ? id : item.parentItemID
+                while let directory = next, items[directory]?.item.state == .awaitingChildren,
+                    order.mayFinish(directory)
+                {
+                    var item = currentItem(directory)
+                    try change(&item, to: .done)
+                    changed.insert(directory)
+                    next = item.parentItemID
+                }
+            }
+            if !changed.isEmpty { try journal.save(job, items: changed.sorted().map(currentItem)) }
+        } catch {
+            preconditionFailure("The consumer broke its own rules: \(error)")
+        }
+    }
+}

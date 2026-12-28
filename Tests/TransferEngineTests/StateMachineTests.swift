@@ -27,6 +27,7 @@ let drawnItemArrows: [(from: JobItem.State, to: JobItem.State)] = [
     (.pending, .running),
     (.pending, .needsDecision),
     (.pending, .skipped),
+    (.pending, .failed),
     (.pending, .cancelled),
     (.needsDecision, .pending),
     (.needsDecision, .skipped),
@@ -83,13 +84,20 @@ struct Unit_Transfer_StateMachine {
                 }
             }
         }
-        #expect(accepted == 23)
-        #expect(rejected == 121)
+        #expect(accepted == 24)
+        #expect(rejected == 120)
     }
 
     @Test func aJobIsTerminalOnceItHasAnOutcome() {
         let terminal: Set<JobState> = [.completed, .completedWithErrors, .failed, .cancelled]
         for state in JobState.allCases {
+            #expect(state.isTerminal == terminal.contains(state), "\(state)")
+        }
+    }
+
+    @Test func anItemIsTerminalOnceItHasAnOutcome() {
+        let terminal: Set<JobItem.State> = [.done, .skipped, .failed, .cancelled]
+        for state in JobItem.State.allCases {
             #expect(state.isTerminal == terminal.contains(state), "\(state)")
         }
     }
