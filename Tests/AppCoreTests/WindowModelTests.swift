@@ -1,4 +1,5 @@
 import AppCore
+import Observation
 import TestSupport
 import Testing
 import VFS
@@ -25,6 +26,24 @@ import VFS
     let requests = Recorder<Void>()
     window.onCloseRequest = { requests.append(()) }
     return requests
+}
+
+/// Reads the number of tabs at the start and again, at once, at every change.
+@MainActor private final class TabCountWatcher {
+    private let pane: PaneModel
+    private(set) var counts: [Int] = []
+
+    init(_ pane: PaneModel) {
+        self.pane = pane
+    }
+
+    func watch() {
+        withObservationTracking {
+            counts.append(pane.tabs.count)
+        } onChange: {
+            MainActor.assumeIsolated { self.watch() }
+        }
+    }
 }
 
 @MainActor
@@ -170,6 +189,17 @@ struct Unit_App_WindowModel {
 
         #expect(identities(pane.tabs) == identities(order.map { tabs[$0] }))
         #expect(pane.currentTab === tabs[selected])
+    }
+
+    @Test("Observers never see a tab missing while tabs are reordered")
+    func moveTabIsOneChange() throws {
+        let pane = try makeWindow(firstPaneTabs: 2).pane(.first)
+        let watcher = TabCountWatcher(pane)
+        watcher.watch()
+
+        pane.moveTab(from: 1, to: 0)
+
+        #expect(watcher.counts == [2, 2])
     }
 
     @Test("A tab moved to the other pane keeps its state and is selected there")

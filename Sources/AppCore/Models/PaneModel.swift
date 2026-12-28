@@ -27,7 +27,10 @@ public final class PaneModel {
 
     /// `destination` is the index the tab has afterwards. The same tab stays selected.
     public func moveTab(from source: Int, to destination: Int) {
-        tabs.insert(tabs.remove(at: source), at: destination)
+        // One assignment, so that no observer sees `tabs` without the current tab.
+        var reordered = tabs
+        reordered.insert(reordered.remove(at: source), at: destination)
+        tabs = reordered
     }
 
     /// `nil`, and nothing changes, for the only tab. The same tab stays selected; if it is the removed one, the tab
