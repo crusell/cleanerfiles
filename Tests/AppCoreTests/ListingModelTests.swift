@@ -611,7 +611,9 @@ enum ListingPhase: CaseIterable, Sendable {
 
     @Test("A refresh of a disconnected server keeps the rows, and one of a local folder lists again")
     func refreshWhenDisconnected() async throws {
-        for (id, listCount) in [(FileSystemID.connection(ConnectionID()), 1), (.local, 2)] {
+        let server = FileSystemID.connection(ConnectionID())
+        let archive = FileSystemID.archive(container: Location(fileSystem: server, path: try .root.appending("a.zip")))
+        for (id, listCount) in [(server, 1), (archive, 1), (.local, 2)] {
             let base = InMemoryFileSystem(id: id)
             try await base.writeFile(.root.appending(name("a")), Data())
             let files = ListingFileSystem(base)

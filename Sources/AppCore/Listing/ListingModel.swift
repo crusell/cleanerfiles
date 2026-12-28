@@ -102,7 +102,7 @@ public final class ListingModel {
         case .disconnected:
             // The rows of a lost server stay until it is back, and a refresh, which can come on its own, does not connect
             // again. A local folder is disconnected only by an end of the engine, and no connection reports its return.
-            if case .connection = source?.fileSystem.id { break }
+            if source?.fileSystem.id.connectionID != nil { break }
             relist()
         }
     }
