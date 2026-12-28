@@ -52,7 +52,7 @@ public struct PromptClassifier: Sendable {
         let hosts = [target] + jumpHosts.values
         targetIsUnambiguous =
             hosts.allSatisfy { host in
-                !host.usesProxyCommand && host.jumpHosts.allSatisfy { jumpHosts[$0] != nil }
+                !host.hasUnknownProxy && host.jumpHosts.allSatisfy { jumpHosts[$0] != nil }
             }
             && !jumpHosts.values.contains { $0.user == target.user && $0.name == target.name }
     }
@@ -75,7 +75,8 @@ public struct PromptClassifier: Sendable {
         if text.starts(with: "The authenticity of host '".utf8) {
             return HostKeyQuestion(text).map { .hostKey($0) } ?? .refusedHostKey
         }
-        // A key's secret is for `ssh` on this Mac and goes to no host, so it does not matter which `ssh` asks.
+        // A key's secret goes to `ssh` on this Mac and to no host, so these come before the check of the jump hosts. Keys
+        // that only a jump host uses do not count.
         for path in target.keyPaths {
             if isExactly("Enter passphrase for key '\(path)': ") { return .keyPassphrase(path: path) }
             if let type = text.between("Enter PIN for ", " key \(path): "), type[...].isWord(allowing: "-") {
@@ -101,6 +102,8 @@ extension HostKeyQuestion {
         guard let first = lines.first, let last = lines.last,
             last.elementsEqual("Are you sure you want to continue connecting (yes/no/[fingerprint])? ".utf8),
             let host = first.between("The authenticity of host '", "' can't be established.")
+                // This form goes on in the next line: "but keys of different type are already known for this host."
+                ?? first.between("The authenticity of host '", "' can't be established")
         else { return nil }
         let keys = lines.compactMap { line -> (type: String, fingerprint: String)? in
             guard let key = line.between("", "")?.split(separator: " key fingerprint is: ", maxSplits: 1),

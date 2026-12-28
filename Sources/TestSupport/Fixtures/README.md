@@ -17,7 +17,7 @@ Read through `Fixtures`. The subdirectories of `docs/testing.md` section 4.5 are
 
 ## `askpass/`
 
-`prompts.tsv`: one prompt of `ssh` per row, with a tab between the columns. `observed` is `no` for a text that is taken from the `ssh` program and was not seen, because no hardware key was tested. `hint` is `SSH_ASKPASS_PROMPT`; `(unset)` means none. `account` is the user and host that the connection expects. `class` is what the first prompt of an attempt with password authentication counts as. `<SPIKE>` in a prompt stands for a folder that the test fills in.
+`prompts.tsv`: one prompt of `ssh` per row, with a tab between the columns. `observed` is `no` for a text that is taken from the `ssh` program and was not seen: no hardware key was tested, and nothing was found that makes `ssh` say that it knows a key of another type. `hint` is `SSH_ASKPASS_PROMPT`; `(unset)` means none. `account` is the user and host that the connection expects. `class` is what the first prompt of an attempt with password authentication counts as. `<SPIKE>` in a prompt stands for a folder that the test fills in.
 
 ## `listings/`
 

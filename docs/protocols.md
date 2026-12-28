@@ -246,7 +246,7 @@ Askpass mechanics:
 - A changed host key produces no prompt: with `StrictHostKeyChecking=ask`, `ssh` prints a warning and exits with 255 (spike S1). The engine recognises this on standard error (section 3.6), extracts the offered fingerprint, sends `confirmHostKey(fingerprint, changed)` and fails the attempt with `hostKeyRejected`. What the user may then choose, and how an accepted key is recorded, is specified in [security.md](security.md) section 6.
 - `ssh` asks for a password up to three times in one attempt (its default). Each prompt is a new `needCredential`; a second request in the same attempt tells the app that the first answer was rejected ([security.md](security.md) section 5.5). When the user refuses a password, `ssh` also asks again, so the engine remembers the refusal and stops `ssh`.
 - After a wrong fingerprint `ssh` asks `Please type 'yes', 'no' or the fingerprint: `; the engine always answers `no`.
-- Prompts name the resolved host (or its `HostKeyAlias`), never the alias or the port. The engine gets the expected user, host and key paths from `ssh -G` with the same arguments (`SSHInvocation.resolve()`), and runs it again for every jump host that the output names (`resolve(jumpHost:)`), until none is new ([security.md](security.md) section 5.7).
+- Prompts name the resolved host (or its `HostKeyAlias`), never the alias or the port. The engine gets the expected user, host and key paths from `ssh -G` with the arguments of the master (`SSHInvocation.resolve()`; a `Match` in the user's config can depend on them), and runs it again for every jump host that the output names (`resolve(jumpHost:)`), until none is new ([security.md](security.md) section 5.7).
 
 ### 3.4 Authentication methods, agents and configuration
 

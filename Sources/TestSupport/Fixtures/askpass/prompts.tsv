@@ -17,3 +17,4 @@ OpenSSH_10.5p1	yes	confirm	alice@127.0.0.1	unknown	"Allow shared connection to 1
 OpenSSH_10.5p1	yes	(unset)	alice@keyname	unknown	"(alice@keyname) Password:"
 OpenSSH_10.5p1	no	(unset)	alice@127.0.0.1	security-key-pin	"Enter PIN for ED25519-SK key <SPIKE>/state/enc: "
 OpenSSH_10.5p1	no	none	alice@127.0.0.1	notice	"Confirm user presence for key ED25519-SK SHA256:RJYB06tU1mQzDMfBnQwjkrFOEBkiPl0SeRfVDO6knHg"
+OpenSSH_10.5p1	no	(unset)	alice@host.example	host-key	"The authenticity of host 'host.example (192.0.2.1)' can't be established\nbut keys of different type are already known for this host.\nED25519 key fingerprint is: SHA256:RJYB06tU1mQzDMfBnQwjkrFOEBkiPl0SeRfVDO6knHg\nAre you sure you want to continue connecting (yes/no/[fingerprint])? "

@@ -39,12 +39,15 @@ struct RecordedPrompt: CustomTestStringConvertible, Sendable {
         Are you sure you want to continue connecting (yes/no/[fingerprint])?\u{20}
         """
 
-    /// What `ssh -G` prints, cut down to the lines that matter.
+    /// Reads what `ssh -G` prints, cut down to the lines that matter.
+    static func resolved(lines: [String]) throws -> SSHResolvedHost {
+        try #require(SSHResolvedHost(output: lines.joined(separator: "\n"), homeDirectory: "/home/a"))
+    }
+
     static func resolved(
         _ user: String = "alice", _ host: String = "host.example", _ others: String...
     ) throws -> SSHResolvedHost {
-        let lines = ["user \(user)", "hostname \(host)", "identityfile /keys/id"] + others
-        return try #require(SSHResolvedHost(output: lines.joined(separator: "\n"), homeDirectory: "/home/a"))
+        try resolved(lines: ["user \(user)", "hostname \(host)", "identityfile /keys/id"] + others)
     }
 
     static func classifier(authentication: SSHAuthentication = .password) throws -> PromptClassifier {
@@ -193,6 +196,7 @@ struct RecordedPrompt: CustomTestStringConvertible, Sendable {
         (["proxyjump jump"], ["jump": ["user bob", "hostname jump", "proxyjump first"]]),
         (["proxyjump jump"], ["jump": ["user bob", "hostname jump", "proxycommand ssh -W %h:%p first"]]),
         (["proxycommand ssh -W %h:%p jump"], [:]),
+        (["proxyjump %r@%h:2200"], ["%r@%h:2200": ["user %r", "hostname %h"]]),
     ]
 
     /// The prompts of both are the same, or it is not known whether they are.
@@ -200,13 +204,9 @@ struct RecordedPrompt: CustomTestStringConvertible, Sendable {
     func aProxyThatMayAskForTheSameAccountMakesThePasswordUnknown(
         _ target: [String], _ jumpHosts: [String: [String]]
     ) throws {
-        let jumps = try jumpHosts.mapValues { lines in
-            try #require(SSHResolvedHost(output: lines.joined(separator: "\n"), homeDirectory: "/home/a"))
-        }
-        let resolved = try #require(
-            SSHResolvedHost(
-                output: (["user alice", "hostname host.example", "identityfile /keys/id"] + target)
-                    .joined(separator: "\n"), homeDirectory: "/home/a"))
+        let jumps = try jumpHosts.mapValues { try Self.resolved(lines: $0) }
+        let resolved = try Self.resolved(
+            lines: ["user alice", "hostname host.example", "identityfile /keys/id"] + target)
         for text in [
             "alice@host.example's password: ", "(alice@host.example) Password: ", "(alice@host.example) Code: ",
         ] {
@@ -269,6 +269,10 @@ struct RecordedPrompt: CustomTestStringConvertible, Sendable {
         #expect(SSHResolvedHost(output: "hostname a\nport 22", homeDirectory: "/h") == nil)
     }
 
+    @Test func capitalsInAnIPv6AddressAreNotInThePrompts() throws {
+        #expect(try Self.resolved("a", "2001:DB8::1").name == "2001:db8::1")
+    }
+
     @Test func pathsOfKeysAreReadAsSSHNamesThem() throws {
         let host = try Self.resolved(
             "a", "b", "identityfile ~/.ssh/id_rsa", "identityfile /k/100%% me", "identityfile ~/%r",
@@ -287,7 +291,7 @@ struct RecordedPrompt: CustomTestStringConvertible, Sendable {
     ])
     func aJumpHostIsSplitIntoArguments(_ jumpHost: String, _ arguments: [String]) throws {
         let ssh = try Unit_SSH_Arguments.invocation(.ssh(host: "h"))
-        let start = ["/usr/bin/ssh", "-G", "-F", try Unit_SSH_Arguments.paths().configFile]
+        let start = ["/usr/bin/ssh", "-G", "-N", "-F", try Unit_SSH_Arguments.paths().configFile]
         #expect(ssh.resolve(jumpHost: jumpHost) == start + arguments)
     }
 
@@ -306,7 +310,9 @@ struct RecordedPrompt: CustomTestStringConvertible, Sendable {
                     Host jump
                       HostName jump.example.com
                       User ops
-                      ProxyJump [2001:db8::1]:2200
+                      ProxyJump [2001:DB8::1]:2200
+                    Match sessiontype none host pinned,jump
+                      IdentityFile /only/without/session
                     """)
                 func read(_ arguments: [String]) throws -> SSHResolvedHost {
                     try #require(
@@ -323,12 +329,13 @@ struct RecordedPrompt: CustomTestStringConvertible, Sendable {
                 #expect(target.name == "files.example.com")
                 #expect(target.keyPaths == [key])
                 #expect(target.jumpHosts == ["jump", "root@second:2200"])
-                #expect(!target.usesProxyCommand)
+                #expect(!target.hasUnknownProxy)
 
                 let jump = try read(ssh.resolve(jumpHost: "jump"))
                 #expect(jump.user == "ops")
                 #expect(jump.name == "jump.example.com")
-                #expect(jump.jumpHosts == ["[2001:db8::1]:2200"])
+                #expect(jump.jumpHosts == ["[2001:DB8::1]:2200"])
+                #expect(jump.keyPaths.contains("/only/without/session"))
                 #expect(try read(ssh.resolve(jumpHost: jump.jumpHosts[0])).name == "2001:db8::1")
                 let second = try read(ssh.resolve(jumpHost: "root@second:2200"))
                 #expect(second.user == "root")
@@ -336,9 +343,10 @@ struct RecordedPrompt: CustomTestStringConvertible, Sendable {
 
                 let pinned = try read(Unit_SSH_Arguments.prepare(probe, .ssh(host: "pinned", user: "bob")).resolve())
                 #expect(pinned.user == "bob")
+                #expect(pinned.keyPaths.contains("/only/without/session"))
                 #expect(pinned.name == "pinned.name")
                 #expect(pinned.jumpHosts.isEmpty)
-                #expect(pinned.usesProxyCommand)
+                #expect(pinned.hasUnknownProxy)
             }
         }
     #endif

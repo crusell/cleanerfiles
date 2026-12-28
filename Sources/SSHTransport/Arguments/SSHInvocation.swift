@@ -21,10 +21,7 @@ public struct SSHInvocation: Sendable {
         guard homeDirectory.isAbsoluteSSHPath else { throw .nameInvalid("homeDirectory") }
 
         func pathValue(_ path: String) -> String {
-            // By bytes, as in `validate()`: to `hasPrefix`, a combining mark after the "/" would hide the "~/", and
-            // ssh would then expand it.
-            let isInHome = path.utf8.starts(with: "~/".utf8)
-            return SSHQuoting.optionValue(path: isInHome ? homeDirectory + path.dropFirst() : path)
+            SSHQuoting.optionValue(path: path.expandingTilde(to: homeDirectory))
         }
 
         host = spec.host
@@ -70,14 +67,15 @@ public struct SSHInvocation: Sendable {
 
     /// Makes `ssh` print, without a connection, what it would use for the master: input for `SSHResolvedHost`.
     public func resolve() -> [String] {
-        ["/usr/bin/ssh", "-G", "-F", paths.configFile] + port + user + jumpHost + agent + authentication
-            + ["--", host]
+        // The master's own arguments, because a `Match` in the user's config can look at them.
+        ["/usr/bin/ssh", "-G"] + controlMaster().dropFirst()
     }
 
     /// The same for one of `SSHResolvedHost.jumpHosts`: `[user@]host[:port]` or a URI. It is split here because, as a
     /// URI, `ssh` would refuse an IPv6 address and read a `+` as a space.
     public func resolve(jumpHost: String) -> [String] {
-        let command = ["/usr/bin/ssh", "-G", "-F", paths.configFile]
+        // `-N` for the user's config: the real one runs with `-W`, which has no session either.
+        let command = ["/usr/bin/ssh", "-G", "-N", "-F", paths.configFile]
         if jumpHost.hasPrefix("ssh://") { return command + ["--", jumpHost] }
         var host = jumpHost[...]
         var options: [String] = []
@@ -124,5 +122,13 @@ public struct SSHInvocation: Sendable {
             "/usr/bin/ssh", "-T", "-S", paths.controlPath, "-F", paths.configFile, "-o", "ControlMaster=no",
             "-o", "RemoteCommand=none", "-o", "StdinNull=no", "-o", "ProxyCommand=/usr/bin/false",
         ]
+    }
+}
+
+extension String {
+    /// By bytes, as in `validate()`: to `hasPrefix`, a combining mark after the "/" would hide the "~/", and ssh would
+    /// then expand it.
+    func expandingTilde(to homeDirectory: String) -> String {
+        utf8.starts(with: "~/".utf8) ? homeDirectory + dropFirst() : self
     }
 }
