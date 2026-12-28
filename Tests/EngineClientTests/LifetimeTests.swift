@@ -1,4 +1,5 @@
 import Foundation
+import TestSupport
 import Testing
 
 /// The engine stays for 2 s after its last session (docs/architecture.md section 5.1). Each probe has an engine of its

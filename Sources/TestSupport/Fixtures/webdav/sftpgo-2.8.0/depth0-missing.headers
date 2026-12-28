@@ -1,0 +1,5 @@
+PROPFIND /seed/missing -> HTTP 404
+Server: SFTPGo/2.8.0
+Date: Mon, 28 Dec 2026 20:09:20 GMT
+Content-Length: 9
+Content-Type: text/plain; charset=utf-8

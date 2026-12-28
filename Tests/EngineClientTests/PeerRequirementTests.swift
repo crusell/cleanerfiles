@@ -1,4 +1,5 @@
 import Foundation
+import TestSupport
 import Testing
 
 /// The engine and its clients accept only peers of the same team (docs/security.md section 13.1). The bundle is copied,

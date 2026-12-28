@@ -23,13 +23,14 @@
         private let mountPoint: String
 
         /// A sparse image in `directory`, not attached. `size` is passed to `hdiutil -size`.
-        static func create(_ format: VolumeFormat, in directory: String, size: String = "64m") async throws
+        static func create(_ format: VolumeFormat, in directory: String, size: String = "128m") async throws
             -> DiskImage
         {
             let base = "\(directory)/cfm-\(format)-\(UUID().uuidString)"
-            try await hdiutil([
+            // `-ov` for the file that a failed attempt may leave.
+            try await hdiutilWhenFree([
                 "create", "-size", size, "-fs", format.rawValue, "-volname", "CFMT", "-type", "SPARSE",
-                "-nospotlight", base,
+                "-nospotlight", "-ov", base,
             ])
             return DiskImage(file: base + ".sparseimage", mountPoint: base + ".mnt")
         }
@@ -137,9 +138,24 @@
             } catch {
                 guard isAttached() else { return }
                 do {
-                    try await hdiutil(["detach", "-force", target])
+                    try await hdiutilWhenFree(["detach", "-force", target])
                 } catch {
                     if isAttached() { throw error }
+                }
+            }
+        }
+
+        /// Tries again for up to a minute while the disk system is busy with other images, as it is on a CI runner.
+        private static func hdiutilWhenFree(_ arguments: [String]) async throws {
+            let limit = ContinuousClock.now + .seconds(60)
+            while true {
+                do {
+                    try await hdiutil(arguments)
+                    return
+                } catch let error as DiskImageError
+                    where error.description.contains("Resource busy") && ContinuousClock.now < limit
+                {
+                    try await Task.sleep(for: .seconds(1))
                 }
             }
         }
@@ -227,7 +243,7 @@
         private let formats: [VolumeFormat]
         private let size: String
 
-        init(_ formats: [VolumeFormat], size: String = "64m") {
+        init(_ formats: [VolumeFormat], size: String = "128m") {
             self.formats = formats
             self.size = size
         }

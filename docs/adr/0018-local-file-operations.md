@@ -112,6 +112,11 @@ Not tested: plain Desktop, Documents, Downloads, removable and network volumes; 
 - An extended attribute that the target refuses fails the copy. On macOS 27.2 `fcopyfile` itself fails for `ENOTSUP`, `EPERM`, `EACCES`, `EINVAL` and `ENOSPC` from an attribute (measured with a simulated failure of `fsetxattr`). The cost: a volume that stores no attributes at all refuses every file that has one. No such volume was available to test.
 - An item is trashed through a `/.vol` URL of its opened parent directory. A Trash folder that cannot be made gives `unsupported`.
 
+## Amendment, 2026-12-28 (`M1-T09`)
+
+- The volume list uses DiskArbitration for its notifications and `FileManager.unmountVolume(at:options:)` for eject instead of `NSWorkspace`, because the engine also loads `LocalFS` and does not load AppKit.
+- FSEvents does not report the unmount of a watched volume as "root changed" (measured on macOS 27.2 with an ordinary detach of a disk image). The volume list is the only signal for a volume that disappears.
+
 ## Sources
 
 All from [research/platform.md](../research/platform.md), checked 2026-12-27 on macOS 27.2.1 (26B131) with Xcode 27.1 (27A9275).

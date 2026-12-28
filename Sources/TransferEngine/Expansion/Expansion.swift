@@ -34,13 +34,15 @@ package final class Expansion {
         didSet { waitSignal?.yield() }
     }
     /// Called on the owner's actor each time the lister starts to wait, or looks at a new `pendingItems` and goes on
-    /// waiting. For tests.
+    /// waiting.
     package var onWait: () -> Void = {}
 
     private let jobID: JobID
     private let fileSystem: @Sendable (FileSystemID) async throws -> any FileSystem
     /// Only while the lister waits, so that no signal is left over from before.
     private var waitSignal: AsyncStream<Void>.Continuation?
+    /// The lister does nothing until enough items have started.
+    package var isWaitingForRoom: Bool { waitSignal != nil }
     /// Directories to list after those of the level that is being listed.
     private var nextLevel: [PendingDirectory] = []
     /// Nil until the first link of a copy is met in this run.
@@ -115,24 +117,75 @@ package final class Expansion {
         }
     }
 
-    /// Makes an item of each source that has none yet. The first one does not wait for the others.
-    private func addSources(of plan: Plan, on owner: isolated some ExpansionOwner) async throws {
-        var found: [Discovery] = []
-        var isFirst = true
-        for source in plan.sources.dropFirst(try owner.journal.topLevelItemCount(of: jobID)) {
-            found.append(try await discover(source, into: plan.destinationDirectory, on: owner))
-            if isFirst || found.count == Self.batchSize {
-                try await save(found, plan, on: owner)
-                found = []
-                isFirst = false
-            }
-        }
-        if !found.isEmpty { try await save(found, plan, on: owner) }
+    /// The file systems that the expansion of `operation` uses; none if it is not expanded.
+    static func fileSystems(of operation: JobSpec.Operation) -> Set<FileSystemID> {
+        guard let plan = try? Plan(operation) else { return [] }
+        return Set(plan.sources.map(\.location.fileSystem) + [plan.destinationDirectory?.fileSystem].compactMap(\.self))
     }
 
-    private func discover(
-        _ source: Source, into directory: Location?, on owner: isolated some ExpansionOwner
+    /// Makes an item of each source that has none yet. The first one does not wait for the others; those come in
+    /// batches, and the sources of a batch that follow each other on one file system are asked for at the same time.
+    private func addSources(of plan: Plan, on owner: isolated some ExpansionOwner) async throws {
+        var rest = plan.sources.dropFirst(try owner.journal.topLevelItemCount(of: jobID))
+        /// How many sources of a file system are asked for at one time.
+        var windows: [FileSystemID: Int] = [:]
+        var size = 1
+        while !rest.isEmpty {
+            var batch = rest.prefix(size)
+            rest = rest.dropFirst(batch.count)
+            var found: [Discovery] = []
+            while let next = batch.first {
+                let id = next.location.fileSystem
+                let together = batch.prefix { $0.location.fileSystem == id }
+                batch = batch.dropFirst(together.count)
+                var window = windows[id]
+                if window == nil, together.count > 1 {
+                    window = try await Self.window(at: next.location, from: fileSystem)
+                    windows[id] = window
+                }
+                found += try await Self.discover(
+                    together, into: plan.destinationDirectory, window: window ?? 1, from: fileSystem)
+            }
+            try await save(found, plan, on: owner)
+            size = Self.batchSize
+        }
+    }
+
+    /// An FTP session, for one, does a single operation at a time.
+    private static func window(
+        at location: Location, from fileSystem: @Sendable (FileSystemID) async throws -> any FileSystem
+    ) async throws -> Int {
+        let fileSystem = try await fileSystem(location.fileSystem)
+        do {
+            return min(16, max(1, try await fileSystem.capabilities(at: location.path).maxConcurrentOperations))
+        } catch {
+            // The path can be gone or refused: that fails its source when it is asked for, not the job.
+            _ = try outcome(of: error)
+            return 1
+        }
+    }
+
+    /// In the order of `sources`, with at most `window` of them asked for at one time.
+    private static func discover(
+        _ sources: ArraySlice<Source>, into directory: Location?, window: Int,
+        from fileSystem: @escaping @Sendable (FileSystemID) async throws -> any FileSystem
+    ) async throws -> [Discovery] {
+        try await withThrowingTaskGroup(of: (Int, Discovery).self) { group in
+            var found: [(Int, Discovery)] = []
+            for (index, source) in sources.enumerated() {
+                if index >= window, let answered = try await group.next() { found.append(answered) }
+                group.addTask { (index, try await discover(source, into: directory, from: fileSystem)) }
+            }
+            for try await answered in group { found.append(answered) }
+            return found.sorted { $0.0 < $1.0 }.map(\.1)
+        }
+    }
+
+    private static func discover(
+        _ source: Source, into directory: Location?,
+        from fileSystem: @Sendable (FileSystemID) async throws -> any FileSystem
     ) async throws -> Discovery {
+        try Task.checkCancellation()
         var discovery = Discovery(
             source: source.location, action: source.action, removeSourceAfter: source.removeSourceAfter)
         guard let name = source.name else {
@@ -144,7 +197,7 @@ package final class Expansion {
             discovery.destination = try directory?.appending(name)
             discovery.read(try await fileSystem.stat(source.location.path, followSymlinks: false))
         } catch {
-            discovery.error = try Self.outcome(of: error)
+            discovery.error = try outcome(of: error)
         }
         return discovery
     }
@@ -216,14 +269,7 @@ package final class Expansion {
             return
         }
         var job = owner.currentJob(jobID)
-        // Such as `paused`: not every state leads to `failed`, but each of the others leads to `pending`.
-        if item.item.state.nextStates.contains(.pending) {
-            try job.update(&item) { $0.state = .pending }
-        }
-        try job.update(&item) {
-            $0.state = .failed
-            $0.lastError = error
-        }
+        try job.fail(&item, with: error)
         try commit(job, items: [item], listed: directory.itemID, on: owner)
     }
 
@@ -298,11 +344,14 @@ package final class Expansion {
         var directories: [PendingDirectory] = []
         for discovery in found {
             let isSkipped = discovery.isCopiedLink && destinationHasLinks == false
+            // Has nothing to do before its children, and must not count as pending (transfers.md section 3).
+            let isDeletedDirectory = discovery.kind == .directory && discovery.action == .delete
             let item = TransferItem(
                 item: JobItem(
                     id: owner.journal.makeItemID(), jobID: jobID, kind: discovery.kind, action: discovery.action,
                     source: discovery.source, destination: discovery.destination, size: discovery.size, bytesDone: 0,
-                    state: discovery.error != nil ? .failed : isSkipped ? .skipped : .pending,
+                    state: discovery.error != nil
+                        ? .failed : isSkipped ? .skipped : isDeletedDirectory ? .awaitingChildren : .pending,
                     lastError: discovery.error, conflict: nil, resultPath: nil, resultSnapshot: nil,
                     wasServerSide: false, verification: .notRun, warnings: isSkipped ? ["symlinkSkipped"] : [],
                     previousAttributes: nil),
@@ -353,12 +402,21 @@ package final class Expansion {
     private static func outcome(of error: any Error) throws -> VFSError {
         try Task.checkCancellation()
         if error is CancellationError { throw error }
-        guard let error = error as? VFSError else {
-            // Without the text of the error, which can come from a server.
-            return .other(domain: String(reflecting: type(of: error)), code: 0, message: "")
-        }
-        if error.isRetryable || error.concernsConnection { throw error }
-        return error
+        let recorded = VFSError(recording: error)
+        if recorded.isRetryable || recorded.concernsConnection { throw error }
+        return recorded
+    }
+}
+
+extension VFSError {
+    /// The error as an item keeps it: without the text of an unknown one, which can come from a server.
+    init(recording error: any Error) {
+        self =
+            switch error {
+            case let error as VFSError: error
+            case is CancellationError: .cancelled
+            default: .other(domain: String(reflecting: type(of: error)), code: 0, message: "")
+            }
     }
 }
 

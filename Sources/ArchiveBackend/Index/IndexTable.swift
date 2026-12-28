@@ -175,9 +175,35 @@ struct IndexTable: Sendable {
             && !(name.count <= 2 && name.allSatisfy { $0 == UInt8(ascii: ".") })
     }
 
-    func node(at path: VFSPath) -> Int? { node(at: path.components.map { ArraySlice($0.raw) }) }
+    /// Follows links on the way, and the last one too if wanted. nil also when a link leads out of the archive or
+    /// is too long, or when there are too many.
+    func node(at path: VFSPath, followingLast: Bool) -> Int? {
+        let slash = UInt8(ascii: "/")
+        let dot = UInt8(ascii: ".")
+        var names = Array(path.components.reversed().map { ArraySlice($0.raw) })
+        var index: UInt32 = 0
+        var links = 0
+        while let name = names.popLast() {
+            guard nodes[Int(index)].facts.kind == .directory else { return nil }
+            if name == [dot, dot] {
+                guard index != 0 else { return nil }
+                index = nodes[Int(index)].parent
+                continue
+            }
+            guard let next = child(name, of: index) else { return nil }
+            guard nodes[Int(next)].facts.kind == .symlink, followingLast || !names.isEmpty else {
+                index = next
+                continue
+            }
+            links += 1
+            let target = bytes(nodes[Int(next)].symlink)
+            guard links <= 32, target.count <= 4096, let first = target.first, first != slash else { return nil }
+            names += target.split(separator: slash).filter { $0 != [dot] }.reversed()
+        }
+        return Int(index)
+    }
 
-    func node(at names: [ArraySlice<UInt8>]) -> Int? {
+    private func node(at names: [ArraySlice<UInt8>]) -> Int? {
         var index: UInt32 = 0
         for name in names {
             guard nodes[Int(index)].facts.kind == .directory, let next = child(name, of: index) else { return nil }
@@ -218,18 +244,20 @@ struct IndexTable: Sendable {
 
     // MARK: - Showing
 
-    func entry(_ index: Int) -> Entry {
+    /// `name` is for a link that was followed and for the root. The node's own name is decoded better.
+    func entry(_ index: Int, name: FileName? = nil) -> Entry {
         let node = nodes[index]
-        let name = Data(bytes(node.name))
+        var shown = FileName(raw: Data(bytes(node.name)), display: decoded(bytes(node.name)))
+        if let name, name.raw != shown.raw { shown = name }
         return Entry(
-            name: FileName(raw: name, display: decoded(bytes(node.name))), kind: node.facts.kind, size: node.facts.size,
+            name: shown, kind: node.facts.kind, size: node.facts.size,
             modified: node.facts.modified.map {
                 Timestamp(seconds: $0, nanoseconds: 0, precision: .second, zoneKnown: node.facts.isZoneKnown)
             },
             permissions: node.facts.mode.map {
                 POSIXPermissions(mode: $0, owner: optional(node.owner), group: optional(node.group))
             },
-            symlinkTarget: optional(node.symlink), isHidden: name.first == UInt8(ascii: "."), backendSpecific: [:])
+            symlinkTarget: optional(node.symlink), isHidden: shown.raw.first == UInt8(ascii: "."), backendSpecific: [:])
     }
 
     private func optional(_ part: Text) -> String? {
