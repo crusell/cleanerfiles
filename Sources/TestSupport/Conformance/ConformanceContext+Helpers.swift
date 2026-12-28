@@ -8,6 +8,11 @@ func bytes(_ seed: UInt64, _ count: Int) -> Data {
 
 /// Reading and comparing, shared by the checks.
 extension ConformanceContext {
+    /// The listing without what the volume itself adds.
+    func entries(_ directory: VFSPath) async throws -> [Entry] {
+        try await fileSystem.entries(directory).filter { !subject.isCompanion($0) }
+    }
+
     func withSource(
         _ path: VFSPath, offset: UInt64 = 0, _ body: (any ByteSource) async throws -> Void
     ) async throws {

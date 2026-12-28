@@ -76,24 +76,11 @@
             try await fileSystem.copyWithinFileSystem(file, to: copy, progress: nil)
             #expect(try contents(of: directory)["copy"] == "original")
 
-            // Everything below trashes, which on the volume of the home folder would fill the user's own Trash.
-            let home = try DiskFileSystem.path(NSHomeDirectory())
-            try #require(try itemStatus(directory).st_dev != itemStatus(home).st_dev)
-
-            // trash
+            // trash, which must be that of a test image
+            try requireOnTestImage(copy)
             let trashed = try #require(try await fileSystem.trash(copy))
             #expect(try contents(of: directory)["copy"] == nil)
             #expect(try fileContent(of: trashed) == Data("original".utf8))
-
-            // atomicRename: C27 reads the target while it is replaced, because the capability is claimed. C30 asks
-            // for copyWithinFileSystem, checksum, freeSpace and trash as every backend is asked.
-            let subject = ConformanceSubject(
-                name: "LocalFS on \(format)", id: .local, scratch: directory, seed: directory,
-                connect: { LocalFS() })
-            for id in ["C27", "C30"] {
-                let check = try #require(Conformance.checks.first { $0.id == id })
-                #expect(await check.verify(subject) == .passed, "\(id)")
-            }
         }
 
         // MARK: - Errors and effects of each operation
