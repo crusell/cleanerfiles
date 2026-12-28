@@ -100,10 +100,28 @@ struct Unit_Transfer_JobModel {
             try job.move(to: .completed, at: date(1))
         }
         #expect(throws: TransitionError.item(from: .pending, to: .done)) {
-            try job.move(&item, to: .done)
+            try job.update(&item) { $0.state = .done }
         }
         #expect(job == jobBefore)
         #expect(item == itemBefore)
+    }
+
+    @Test func aJobCannotFinishWhileAnItemWaitsForADecision() throws {
+        var job = newJob()
+        var item = newItem(1, of: job, size: 10)
+        job.add(item)
+        try job.move(to: .running, at: date(1))
+        try job.update(&item) { $0.state = .needsDecision }
+        for outcome: JobState in [.completed, .completedWithErrors, .failed] {
+            #expect(throws: TransitionError.undecidedItems) { try job.move(to: outcome, at: date(2)) }
+        }
+        #expect(job.job.state == .running)
+        #expect(job.job.finishedAt == nil)
+
+        var cancelled = job
+        try cancelled.move(to: .cancelled, at: date(3))
+        try job.update(&item) { $0.state = .skipped }
+        try job.move(to: .completed, at: date(3))
     }
 
     @Test func pauseReasonIsSetOnlyWhilePaused() throws {
@@ -160,11 +178,18 @@ struct Unit_Transfer_JobModel {
                 items.append(item)
             }
 
-            func setBytesDone() {
+            func changeBytes(_ context: Comment) {
                 let index = Int.random(in: items.indices, using: &random)
-                let bytes = UInt64.random(in: 0...items[index].item.size, using: &random)
+                // The size changes when the source did and the item starts again.
+                let size = Bool.random(using: &random) ? items[index].item.size : .random(in: 0...1000, using: &random)
+                let bytes = UInt64.random(in: 0...size, using: &random)
                 let before = job.job.counters.bytesDone
-                job.setBytesDone(bytes, of: &items[index])
+                #expect(throws: Never.self, context) {
+                    try job.update(&items[index]) {
+                        $0.size = size
+                        $0.bytesDone = bytes
+                    }
+                }
                 bytesWentDown = bytesWentDown || job.job.counters.bytesDone < before
             }
 
@@ -183,16 +208,18 @@ struct Unit_Transfer_JobModel {
                     // A Set has a different order in every process, so a seed would not reproduce.
                     let exits = from.nextStates.sorted { $0.rawValue < $1.rawValue }
                     let to = try #require(exits.randomElement(using: &random), context)
-                    #expect(throws: Never.self, context) { try job.move(&items[index], to: to) }
+                    #expect(throws: Never.self, context) { try job.update(&items[index]) { $0.state = to } }
                     try #require(items[index].item.state == to, context)
                     takenItemArrows.insert("\(from) > \(to)")
                 case 2:
-                    setBytesDone()
+                    changeBytes(context)
                 case 3:
                     let from = job.job.state
-                    let exits = from.nextStates.sorted { $0.rawValue < $1.rawValue }
+                    let exits = from.nextStates.sorted { $0.rawValue < $1.rawValue }.filter {
+                        !$0.isTerminal || $0 == .cancelled || job.job.counters.pendingDecisions == 0
+                    }
                     guard let to = exits.randomElement(using: &random) else {
-                        setBytesDone()
+                        changeBytes(context)
                         break
                     }
                     #expect(throws: Never.self, context) { try job.move(to: to, at: date(TimeInterval(step))) }

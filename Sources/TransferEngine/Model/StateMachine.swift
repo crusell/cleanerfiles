@@ -6,6 +6,8 @@ import EngineProtocol
 package enum TransitionError: Error, Equatable, Sendable {
     case job(from: JobState, to: JobState)
     case item(from: JobItem.State, to: JobItem.State)
+    /// The job cannot finish while an item waits for a decision. It can be cancelled.
+    case undecidedItems
 }
 
 extension JobState {
@@ -17,14 +19,6 @@ extension JobState {
         case .waitingForConnection: [.running, .cancelled]
         case .completedWithErrors, .failed: [.queued]
         case .completed, .cancelled: []
-        }
-    }
-
-    /// The job has an outcome, although a failed one can still be retried.
-    package var isTerminal: Bool {
-        switch self {
-        case .completed, .completedWithErrors, .failed, .cancelled: true
-        case .queued, .running, .paused, .waitingForConnection: false
         }
     }
 

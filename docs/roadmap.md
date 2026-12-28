@@ -750,6 +750,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_Transfer_Journal'` passes: every state transition is written before the caller is told to act on it (a hook between write and act is used); a journal file cut off at every byte position of its last transaction opens without error and yields a consistent queue; retention keeps at most 1,000 terminal jobs and reduces item rows to failures after 7 days (injected clock).
   - [ ] No column can hold a secret: the schema stores `ConnectionID`s and `Location`s only (a test greps the schema text for the words of `security.md` section 11.1).
   - [ ] `CFM_PERF=1 swift test -c release --filter 'Perf_Transfer_Journal'` reports at least 5,000 item state changes per second (target P6).
+- **Note**: a journalled job needs its own initialiser of `TransferJob`, and recovery (`M2-T18`) rewrites the loaded `Job` and `JobItem` before they are wrapped, not as transitions.
 - **Out of scope**: Recovery procedure after a crash (`M2-T18`).
 
 #### M2-T11: `TransferEngine`: expansion of directory trees
@@ -834,6 +835,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_Transfer_Retry'` passes with an injected clock: a retryable error is retried 5 times with the stated delays; the counter resets after 8 MiB of progress; a non-retryable error is not retried; waiting for a connection consumes no attempt; `insufficientSpace` pauses the job with `pauseReason` `destinationFull`.
   - [ ] `swift test --filter 'Unit_Engine_EventCoalescer'` passes: 1,000 progress updates per second for 3 s yield at most 10 `jobProgress` events in any 1 s window and the last event carries the final byte count; with 50 jobs the limit holds for each job, and there is no event for the aggregate; `jobStateChanged` events are never dropped or reordered.
   - [ ] `swift test --filter 'Unit_Transfer_Summary'` passes: failed, skipped and warned items are grouped as `transfers.md` section 13 describes, and `retryFailed` re-queues only failed items.
+- **Note**: `TransferJob.move` must take the `JobSummary` together with the terminal state and clear it on Retry, as it does with `pauseReason` and `finishedAt`; Retry also sets `attempts` to 0.
 - **Out of scope**: Pool-level reconnection (`M3-T10`).
 
 #### M2-T18: `TransferEngine`: recovery after a crash

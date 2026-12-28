@@ -1,5 +1,6 @@
 import EngineProtocol
 import Foundation
+import VFS
 
 extension JobSpec {
     /// transfers.md section 2.1. The origin does not change the class.
@@ -11,6 +12,35 @@ extension JobSpec {
             .setAttributes:
             .user
         }
+    }
+}
+
+/// An item with the fields that only the engine's journal holds (transfers.md section 2.3).
+package struct TransferItem: Sendable, Equatable {
+    package enum Step: String, Sendable {
+        case none, replacing, copied, renamedToTemp
+    }
+
+    /// Changed only by `TransferJob.update`, which keeps the counters.
+    package fileprivate(set) var item: JobItem
+    package var parentItemID: JobItemID?
+    package var tempName: FileName?
+    package var sourceSnapshot: Snapshot?  // nil if there is no source or it could not be read
+    package var step: Step
+    package var attempts: Int
+    package var removeSourceAfter: Bool
+
+    package init(
+        item: JobItem, parentItemID: JobItemID? = nil, tempName: FileName? = nil, sourceSnapshot: Snapshot? = nil,
+        step: Step = .none, attempts: Int = 0, removeSourceAfter: Bool = false
+    ) {
+        self.item = item
+        self.parentItemID = parentItemID
+        self.tempName = tempName
+        self.sourceSnapshot = sourceSnapshot
+        self.step = step
+        self.attempts = attempts
+        self.removeSourceAfter = removeSourceAfter
     }
 }
 
@@ -37,6 +67,7 @@ package struct TransferJob: Sendable, Equatable {
         to state: JobState, at date: Date, pauseReason: JobPauseReason = .user
     ) throws(TransitionError) {
         try job.state.checkTransition(to: state)
+        if state.isTerminal, state != .cancelled, job.counters.pendingDecisions > 0 { throw .undecidedItems }
         job.state = state
         job.pauseReason = state == .paused ? pauseReason : nil
         if state == .running, job.startedAt == nil { job.startedAt = date }
@@ -46,34 +77,40 @@ package struct TransferJob: Sendable, Equatable {
     /// An item that expansion has discovered. It can be `failed` already (transfers.md section 3, step 1).
     package mutating func add(_ item: TransferItem) {
         job.counters.itemsTotal += 1
-        job.counters.bytesTotal += item.item.size
-        job.counters.bytesDone += item.item.bytesDone
-        count(item.item.state, by: 1)
+        count(item.item, by: 1)
     }
 
-    package mutating func move(_ item: inout TransferItem, to state: JobItem.State) throws(TransitionError) {
-        try item.item.state.checkTransition(to: state)
-        count(item.item.state, by: -1)
-        item.item.state = state
-        count(state, by: 1)
-    }
-
-    package mutating func setBytesDone(_ bytes: UInt64, of item: inout TransferItem) {
-        // Subtract first: the total includes the item's old bytes, so this cannot underflow.
-        job.counters.bytesDone = job.counters.bytesDone - item.item.bytesDone + bytes
-        item.item.bytesDone = bytes
+    /// Makes `change` to an item that was added to this job. A new state must be a drawn transition; if it is not,
+    /// nothing changes.
+    package mutating func update(
+        _ item: inout TransferItem, _ change: (inout JobItem) -> Void
+    ) throws(TransitionError) {
+        var changed = item.item
+        change(&changed)
+        if changed.state != item.item.state { try item.item.state.checkTransition(to: changed.state) }
+        count(item.item, by: -1)
+        count(changed, by: 1)
+        item.item = changed
     }
 
     package mutating func finishExpansion() {
         job.counters.expansionComplete = true
     }
 
-    private mutating func count(_ state: JobItem.State, by change: Int) {
-        switch state {
-        case .done: job.counters.itemsDone += change
-        case .failed: job.counters.itemsFailed += change
-        case .skipped: job.counters.itemsSkipped += change
-        case .needsDecision: job.counters.pendingDecisions += change
+    /// Adds the item's share of the counters, or with -1 takes it away.
+    private mutating func count(_ item: JobItem, by sign: Int) {
+        if sign > 0 {
+            job.counters.bytesTotal += item.size
+            job.counters.bytesDone += item.bytesDone
+        } else {
+            job.counters.bytesTotal -= item.size
+            job.counters.bytesDone -= item.bytesDone
+        }
+        switch item.state {
+        case .done: job.counters.itemsDone += sign
+        case .failed: job.counters.itemsFailed += sign
+        case .skipped: job.counters.itemsSkipped += sign
+        case .needsDecision: job.counters.pendingDecisions += sign
         case .pending, .running, .awaitingChildren, .verifying, .paused, .waitingForConnection, .retryWait,
             .cancelled:
             break
