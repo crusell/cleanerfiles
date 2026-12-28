@@ -1,0 +1,290 @@
+import AppCore
+import AppKit
+import Observation
+import VFS
+
+/// One pane: tab strip, path bar, banner, file view with the state view over it, and status bar (ui.md section 1.3).
+@MainActor
+public final class PaneViewController: NSViewController {
+    /// A folder that is read faster than this shows no loading view (design-spec.md section 9.2).
+    private static let loadingDelay = Duration.milliseconds(150)
+
+    /// What the provider has been asked for. The number of items that are being read is no part of it.
+    private struct Asked: Equatable {
+        let tab: ObjectIdentifier
+        let location: Location
+        let state: PaneState
+    }
+
+    private let folder: PaneFolder
+    private let chrome: any PaneChromeProvider
+    private let sleep: @Sendable (Duration) async throws -> Void
+
+    let tabStrip: TabStripView
+    let pathBar: PathBarViewController
+    let statusBar = StatusBarView()
+    /// Holds the file view, and the state view over it.
+    let container = NSView()
+    private let stack: NSStackView
+
+    /// The only one, and it serves the current tab.
+    package private(set) var fileViewController: ListViewController?
+    private(set) var stateViewController: NSViewController?
+    private var bannerViewController: NSViewController?
+    private var asked: Asked?
+    /// What the state view was made for.
+    private var shown: Asked?
+    private var waitingForLoadingView: Task<Void, Never>?
+
+    /// The clock times the delay of the loading view.
+    public init(folder: PaneFolder, chrome: any PaneChromeProvider, clock: some Clock<Duration> = ContinuousClock()) {
+        self.folder = folder
+        self.chrome = chrome
+        sleep = { try await clock.sleep(for: $0) }
+        tabStrip = TabStripView(window: folder.window, side: folder.side)
+        pathBar = PathBarViewController(window: folder.window, side: folder.side) {
+            try await folder.path(typed: $0)
+        }
+        stack = NSStackView(views: [tabStrip, pathBar.view, container, statusBar])
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
+
+    deinit {
+        waitingForLoadingView?.cancel()
+    }
+
+    /// Go to Folder… (the command itself is M1-T17).
+    public func goToFolder() {
+        loadViewIfNeeded()
+        pathBar.beginGoToFolder()
+    }
+
+    // MARK: - View
+
+    public override func loadView() {
+        let pane = PaneView()
+        pane.onMouseDown = { [weak self] in self?.activate() }
+        pane.onFirstResponder = { [weak self] in self?.firstResponderChanged() }
+
+        // The stack view takes a hidden tab strip out, so that it has no space.
+        stack.orientation = .vertical
+        stack.alignment = .width
+        stack.spacing = 0
+        pane.addSubview(stack)
+        pin(stack, to: pane)
+        // Its alignment alone leaves a view as wide as what is in it. Not the tab strip, which is taken out and put back,
+        // and which has no width of its own.
+        for part in [pathBar.view, container, statusBar] {
+            part.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+
+        pane.setAccessibilityElement(true)
+        pane.setAccessibilityRole(.group)
+        switch folder.side {
+        case .first:
+            pane.setAccessibilityIdentifier("pane.first")
+            pane.setAccessibilityLabel(String(localized: "pane.accessibility.first", bundle: .module))
+        case .second:
+            pane.setAccessibilityIdentifier("pane.second")
+            pane.setAccessibilityLabel(String(localized: "pane.accessibility.second", bundle: .module))
+        }
+        view = pane
+    }
+
+    public override func viewDidLoad() {
+        super.viewDidLoad()
+        addChild(pathBar)
+        pathBar.onEndEditing = { [weak self] in self?.focusFileView() }
+
+        let center = NotificationCenter.default
+        center.addObserver(
+            self, selector: #selector(appActivityChanged), name: NSApplication.didBecomeActiveNotification,
+            object: nil)
+        center.addObserver(
+            self, selector: #selector(appActivityChanged), name: NSApplication.didResignActiveNotification,
+            object: nil)
+        center.addObserver(
+            self, selector: #selector(windowDidBecomeKey), name: NSWindow.didBecomeKeyNotification, object: nil)
+        folder.isAppActive = NSApplication.shared.isActive
+        observe()
+    }
+
+    private func pin(_ view: NSView, to other: NSView, top: CGFloat = 0) {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            view.topAnchor.constraint(equalTo: other.topAnchor, constant: top),
+            view.leadingAnchor.constraint(equalTo: other.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: other.trailingAnchor),
+            view.bottomAnchor.constraint(equalTo: other.bottomAnchor),
+        ])
+    }
+
+    // MARK: - Following the folder
+
+    private func observe() {
+        let (tab, location, summary, rootName) = withObservationTracking {
+            (folder.tab, folder.tab.location, folder.summary, folder.volumeNames[.root])
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                // The folder follows a change of the window in a task of its own, which is queued by now. After it, the
+                // summary is that of the tab.
+                await Task.yield()
+                self?.observe()
+            }
+        }
+        // Only a local folder is on the volume of the Mac.
+        pathBar.rootName = location.fileSystem == .local ? rootName ?? "/" : "/"
+        statusBar.summary = summary
+        showFileView(of: tab)
+        askForChrome(summary, of: tab, at: location)
+    }
+
+    /// Every view mode shows the list until there are others.
+    private func showFileView(of tab: TabModel) {
+        guard fileViewController?.tab !== tab else { return }
+        let hadFocus = isInContainer(view.window?.firstResponder)
+        // The old view goes with its scroll view. No scroll view gets another document view (ui.md section 1.3).
+        remove(fileViewController)
+        let list = ListViewController(tab: tab, window: folder.window)
+        fileViewController = list
+        addChild(list)
+        container.addSubview(list.view)
+        pin(list.view, to: container)
+        if hadFocus { focusFileView() }
+    }
+
+    private func askForChrome(_ summary: PaneSummary, of tab: TabModel, at location: Location) {
+        var comparable = summary.state
+        if case .loadingMore = comparable { comparable = .loadingMore(count: 0) }
+        let now = Asked(tab: ObjectIdentifier(tab), location: location, state: comparable)
+        guard now != asked else { return }
+        let isSameFolder = asked?.tab == now.tab && asked?.location == now.location
+        asked = now
+        waitingForLoadingView?.cancel()
+        showBanner(chrome.banner(for: summary.state, in: folder))
+
+        switch summary.state {
+        // A folder without rows would be left blank for the time of the refresh.
+        case .refreshing where summary.itemCount == 0 && isSameFolder:
+            break
+        case .loading:
+            shown = nil
+            showStateView(nil)
+            waitingForLoadingView = Task { [weak self, sleep] in
+                try? await sleep(Self.loadingDelay)
+                guard !Task.isCancelled, let self else { return }
+                // The skeleton rows belong under the header of the list.
+                showStateView(
+                    chrome.stateView(for: .loading, in: folder),
+                    below: fileViewController?.table.headerView?.frame.height ?? 0)
+            }
+        // The refresh above has ended as it began.
+        case _ where now == shown:
+            break
+        default:
+            showStateView(chrome.stateView(for: summary.state, in: folder))
+            shown = now
+        }
+    }
+
+    private func showBanner(_ banner: NSViewController?) {
+        remove(bannerViewController)
+        bannerViewController = banner
+        guard let banner else { return }
+        addChild(banner)
+        // Between the path bar and the file view.
+        stack.insertArrangedSubview(banner.view, at: stack.arrangedSubviews.firstIndex(of: container) ?? 0)
+        // A long text must not widen the pane.
+        banner.view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        banner.view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    }
+
+    private func showStateView(_ stateView: NSViewController?, below top: CGFloat = 0) {
+        remove(stateViewController)
+        stateViewController = stateView
+        guard let stateView else { return }
+        addChild(stateView)
+        container.addSubview(stateView.view)
+        pin(stateView.view, to: container, top: top)
+    }
+
+    private func remove(_ child: NSViewController?) {
+        child?.view.removeFromSuperview()
+        child?.removeFromParent()
+    }
+
+    // MARK: - Active pane and focus
+
+    private func activate() {
+        folder.window.activePane = folder.side
+    }
+
+    private func isInContainer(_ responder: NSResponder?) -> Bool {
+        (responder as? NSView)?.isDescendant(of: container) == true
+    }
+
+    private func firstResponderChanged() {
+        if isInContainer(view.window?.firstResponder) { activate() }
+    }
+
+    private func focusFileView() {
+        view.window?.makeFirstResponder(fileViewController?.table)
+    }
+
+    // MARK: - Following the app
+
+    @objc private func appActivityChanged(_ notification: Notification) {
+        folder.isAppActive = notification.name == NSApplication.didBecomeActiveNotification
+    }
+
+    @objc private func windowDidBecomeKey(_ notification: Notification) {
+        if let window = view.window, notification.object as? NSWindow === window {
+            folder.windowBecameKey()
+        }
+    }
+}
+
+/// The root view of a pane.
+private final class PaneView: NSView {
+    /// Called before the view that was clicked gets the event.
+    var onMouseDown: (() -> Void)?
+    var onFirstResponder: (() -> Void)?
+    private var followingFirstResponder: NSKeyValueObservation?
+    /// Sees every click. The views in the pane keep theirs to themselves, and the first responder does not change when
+    /// the file view has the focus already.
+    private var clickMonitor: Any?
+
+    isolated deinit {
+        stopMonitoring()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        followingFirstResponder = window?.observe(\.firstResponder) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.onFirstResponder?() }
+        }
+        stopMonitoring()
+        guard window != nil else { return }
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            if let self, isHit(by: event) { onMouseDown?() }
+            return event
+        }
+    }
+
+    private func stopMonitoring() {
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        clickMonitor = nil
+    }
+
+    /// Asks the window, because the pane can be hidden or lie under another view.
+    private func isHit(by event: NSEvent) -> Bool {
+        guard let window, event.window === window, let content = window.contentView else { return false }
+        let point = content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
+        return content.hitTest(point)?.isDescendant(of: self) == true
+    }
+}

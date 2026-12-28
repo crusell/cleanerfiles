@@ -174,6 +174,18 @@ struct Unit_App_Commands {
         #expect(tab.sort == SortDescriptor(key: .name, ascending: false))
     }
 
+    @Test("Show Tab Bar is switched on and off, and has a check mark while it is on")
+    func tabBar() {
+        #expect(!window.showsTabBar)
+        #expect(window.state(of: .showTabBar) == .enabled)
+        window.perform(.showTabBar)
+        #expect(window.showsTabBar)
+        #expect(window.state(of: .showTabBar) == CommandState(isChecked: true))
+        window.perform(.showTabBar)
+        #expect(!window.showsTabBar)
+        #expect(window.state(of: .showTabBar) == .enabled)
+    }
+
     // MARK: - Hidden files
 
     @Test("Show Hidden Files switches every tab of the window, and new tabs follow")
@@ -248,7 +260,7 @@ struct Unit_App_Commands {
         let works: Set<String> = [
             "Open", "Back", "Forward", "Enclosing Folder", "Switch Pane", "Reload", "New Tab", "Close Tab", "as Icons",
             "as List", "as Columns", "Sort By items", "Show Hidden Files", "Recent Folders", "Single Pane",
-            "Pane Layout: Side by Side, Stacked", "Density items",
+            "Pane Layout: Side by Side, Stacked", "Density items", "Tab Bar",
         ]
         for (item, commands) in CommandRow.commands where !works.contains(item) {
             for command in commands {

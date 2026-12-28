@@ -11,6 +11,8 @@ public final class WindowModel {
     public var activePane = PaneSide.first
     public var layout = PaneLayout.sideBySide
     public var density = Density.regular
+    /// The tab strip then also shows for one tab.
+    public var showsTabBar = false
     public static let listTextSizes = 10...18
     /// In points, always within `listTextSizes`.
     public var listTextSize: Int {

@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T13` (one manual check of `M1-T12` open, gap 18), `M3-T01`, `M3-T03` (its ControlMaster template must change, see the task), `M3-T04`, `M3-T05`, `M3-T09`, `M3-T12` and `M3-T13`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T05`, `M2-T09` to `M2-T12`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T14` (one manual check of `M1-T12` open, gap 18), `M3-T01`, `M3-T03` (its ControlMaster template must change, see the task), `M3-T04`, `M3-T05`, `M3-T09`, `M3-T12` and `M3-T13`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T05`, `M2-T09` to `M2-T12`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -537,11 +537,12 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T13, M1-T09.
 - **Read first**: `ui.md` sections 1.3, 2.1, 2.2, 3.4, 5 and 17 (decision 1); `local-files.md` sections 4 and 11.3; DS 2.3, 6.2, 7 and 9.2; mockup `03-pane-states.html`.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_PaneChrome'` passes: the tab strip is hidden with one tab unless "Show Tab Bar" is on; the path bar shows one crumb per path component and navigates on click; Go to Folder replaces the breadcrumb with a text field, Return navigates and Esc cancels; the status bar shows "Loading… N items so far" during `partial`.
-  - [ ] The same suite shows that each designed pane state of `ui.md` section 2.2 that can occur locally (Loading, Content, Refreshing, Empty folder, No results, Access needed, Error) asks the `PaneChromeProvider` for the matching state view.
-  - [ ] `swift test --filter 'LocalDisk_Local_PaneRefresh'` passes: a file created in a visible folder by a second process appears in the `ListingModel` within 500 ms; a background tab has no watcher and refreshes when it becomes visible.
-  - [ ] Only one file view controller exists per pane at a time (asserted in the test). The container adds and removes a controller together with its scroll view and never sets the `documentView` of an existing scroll view.
+  - [x] `swift test --filter 'Unit_App_PaneChrome'` passes: the tab strip is hidden with one tab unless "Show Tab Bar" is on; the path bar shows one crumb per path component and navigates on click; Go to Folder replaces the breadcrumb with a text field, Return navigates and Esc cancels; the status bar shows "Loading… N items so far" during `partial`.
+  - [x] The same suite shows that each designed pane state of `ui.md` section 2.2 that can occur locally (Loading, Content, Refreshing, Empty folder, No results, Access needed, Error) asks the `PaneChromeProvider` for the matching state view.
+  - [x] `swift test --filter 'LocalDisk_Local_PaneRefresh'` passes: a file created in a visible folder by a second process appears in the `ListingModel` within 500 ms; a background tab has no watcher and refreshes when it becomes visible.
+  - [x] Only one file view controller exists per pane at a time (asserted in the test). The container adds and removes a controller together with its scroll view and never sets the `documentView` of an existing scroll view.
 - **Out of scope**: The SwiftUI views that fill the slots (`M1-T16`); the connection badge states (`M3-T20`); search (`M4-T14`).
+- **Left for later tasks**: a right click does not make a pane active (`M2-T22`); Esc and ⌘. while a folder loads (`M1-T15`); the menu item for Go to Folder (`M1-T17`). No task owns path completion in the Go to Folder field.
 
 #### M1-T15: `PaneUI`: keyboard navigation, type-select and focus row
 
@@ -620,6 +621,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_Help'` passes: every topic file loads, has a title and uses only the supported Markdown; search finds a topic by a word in its text; the Keyboard Shortcuts topic contains every row of `KeyBindingTable`, including a changed one.
   - [ ] There are topics for browsing with two panes, tabs, the sidebar, hidden files, Quick Look and keyboard shortcuts, and none for a feature that does not exist yet.
   - [ ] Manual check on `build/CleanerFiles.app`: Help › CleanerFiles Help and Help › Keyboard Shortcuts open the window at the right topic, with networking off.
+- **Notes from `M1-T14`** for the topics: "Click anywhere in a pane to make it the active pane." "Choose View › Show Tab Bar (⇧⌘T) to keep the tab bar visible with one tab." "Go to Folder (⇧⌘G) lets you type a path; Return goes there and Esc cancels." "Local folders update by themselves. Folders on network volumes are checked every 10 seconds while CleanerFiles is active, and once more when you return to the app."
 - **Out of scope**: Onboarding (`M9-T01`); translations (`M9-T03`).
 
 ## Milestone 2: Engine and local operations

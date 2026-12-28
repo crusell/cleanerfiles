@@ -63,12 +63,12 @@
             var groups = [gid_t](repeating: 0, count: Int(NGROUPS_MAX))
             let count = getgroups(NGROUPS_MAX, &groups)
             let location = resolved(path)
-            guard let home = try? vfsPath(FileManager.default.homeDirectoryForCurrentUser.path.utf8) else { return nil }
             self.init(
                 code: code, owner: status.st_uid, group: status.st_gid,
                 mode: statCode == 0 ? UInt16(status.st_mode) : nil,
                 user: geteuid(),
-                groups: Set(groups.prefix(Int(max(0, count))) + [getegid()]), path: location, home: resolved(home),
+                groups: Set(groups.prefix(Int(max(0, count))) + [getegid()]), path: location,
+                home: resolved(LocalFS.homeFolder),
                 isOnExternalVolume: volumeIsExternal(location))
         }
     }
