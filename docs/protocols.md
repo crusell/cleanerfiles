@@ -841,7 +841,7 @@ There is no proxy option: WebDAV follows the system proxy settings (section 2.5)
 
 ### 9.1 Scope
 
-A read-only `FileSystem` over one archive file, using libarchive 3.8.x built as a static XCFramework with zlib, bzip2, xz and zstd ([ADR 0010](adr/0010-archives-bundled-libarchive.md)). Formats: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst and 7z; spike S9 extracted all of them byte-identically. Not readable: zip entries compressed with Deflate64, zstd archives made with `--long=31`, and any encrypted 7z. The module contains no archive writer: architecture.md sections 1 and 3 make archives read-only in v1, there is no "compress" `JobSpec` variant ([transfers.md](transfers.md) section 2.1), and the app has no Compress command ([ui.md](ui.md) section 14, D6). Its `FileSystemID` is `.archive(container:)`.
+A read-only `FileSystem` over one archive file, using libarchive 3.8.x built as a static XCFramework with zlib, bzip2, xz and zstd ([ADR 0010](adr/0010-archives-bundled-libarchive.md)). Formats: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst and 7z; spike S9 extracted all of them byte-identically. Also RAR 4 and RAR 5, in one file or in volumes, and 7z and zip in numbered parts (section 9.2, "Volumes"). Not readable: encrypted RAR, solid RAR 4, zip volumes named `.z01`, zip entries compressed with Deflate64, zstd archives made with `--long=31`, and any encrypted 7z. The module contains no archive writer: architecture.md sections 1 and 3 make archives read-only in v1, there is no "compress" `JobSpec` variant ([transfers.md](transfers.md) section 2.1), and the app has no Compress command ([ui.md](ui.md) section 14, D6). Its `FileSystemID` is `.archive(container:)`.
 
 ### 9.2 Opening
 
@@ -856,6 +856,10 @@ Reaching one member costs time as well: the last member of a 10 GB tar.zst took 
 **Locale**: the thread that calls libarchive has a UTF-8 character locale (`newlocale` with `LC_CTYPE_MASK`, then `uselocale`); in the default C locale non-ASCII names come back as `NULL` or damaged. The process locale stays unchanged.
 
 Path handling: a leading `/` and `.` components are removed; an entry with a `..` component is skipped and logged; missing parent folders are synthesised; when a path occurs twice the later entry wins.
+
+**Volumes**: opening any file of a set opens the whole set, and its container is the first file. The sets are `name.part1.rar`, `name.part2.rar`… (any number of digits); `name.rar`, `name.r00` to `name.r99`, `name.s00`…; and `name.7z.001` or `name.zip.001`, `.002`…. The files are found by listing the container's folder, ignoring case, and passed to libarchive in order. A gap in the numbers, or a missing first file, gives `notFound` with the name of the missing file; a missing last file shows only when reading reaches it. A remote set is downloaded completely. The name of the cached index covers the size and modification time of every file in the set.
+
+Encrypted RAR gives `unsupported(operation: "encrypted RAR")`. It is recognised from the entry's encryption flag, because an encrypted RAR 4 otherwise looks damaged ([ADR 0010](adr/0010-archives-bundled-libarchive.md)).
 
 Encrypted zip: when libarchive asks for a passphrase the backend sends `needCredential(archivePassword)`, which names the archive's `FileSystemID`: an archive on the Mac has no connection. A wrong password is asked for again up to three times, then `authenticationFailed`. AES zip entries are decrypted with the system's CommonCrypto (spike S9). A wrong password can pass the first check and fail later: about 1 in 256 with ZipCrypto (`ZIP bad CRC`), very rarely with AES (`ZIP bad Authentication code`). On an encrypted entry both texts mean "probably the wrong password", not a damaged archive. The target of an encrypted symbolic link is never used: with ZipCrypto libarchive returns ciphertext for it without an error, and with AES the entry fails. libarchive cannot read encrypted 7z; it gives `unsupported(operation: "encrypted 7z")`, recognised by the message text, because the error number is -1 for every such failure.
 
@@ -891,7 +895,7 @@ Names: entry names are kept as raw bytes. On Apple platforms libarchive converts
 
 ### 9.5 Options and out of scope
 
-No connection editor options. Out of scope: creating archives in any format; writing into or modifying archives; nested archives; RAR, ISO, CAB, XAR and other formats libarchive can read; encrypted 7z; choosing the name encoding by hand; parallel extraction.
+No connection editor options. Out of scope: creating archives in any format; writing into or modifying archives; nested archives; ISO, CAB, XAR and other formats libarchive can read; encrypted 7z and encrypted RAR; choosing the name encoding by hand; parallel extraction.
 
 ## 10. Capabilities matrix
 

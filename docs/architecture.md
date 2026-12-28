@@ -16,7 +16,7 @@ Fixed product decisions (made by the product owner):
 | Minimum OS | macOS 27. Apple silicon (arm64) only. |
 | Distribution | Developer ID with notarization and hardened runtime. No Mac App Store build, no App Sandbox for the main app. |
 | UI stack | AppKit file panes (`NSTableView`/`NSOutlineView`/`NSCollectionView`) inside a SwiftUI shell. |
-| Backends in v1 | Local, SFTP, SCP (legacy mode), FTP, FTPS explicit and implicit, S3 and compatibles, WebDAV, SMB (mounted by macOS, no backend of our own; [ADR 0020](adr/0020-smb-system-mount.md)), archives (read-only: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst, unencrypted 7z; creating archives is deferred). |
+| Backends in v1 | Local, SFTP, SCP (legacy mode), FTP, FTPS explicit and implicit, S3 and compatibles, WebDAV, SMB (mounted by macOS, no backend of our own; [ADR 0020](adr/0020-smb-system-mount.md)), archives (read-only: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst, and 7z and RAR without encryption, also in volumes; creating archives is deferred). |
 | Features in v1 | Transfer queue, folder sync, remote editing, batch rename, archive browsing, built-in SSH terminal, Quick Look, Finder Sync and Share extensions, iCloud sync of connections. |
 | Out of scope for v1 | Mounting remotes in Finder (FSKit/File Provider), licensing/trial, Mac App Store, Intel, local shell in the terminal, PuTTY PPK keys. See [roadmap.md](roadmap.md) "Deferred". |
 | Licences | MIT, BSD (including 0BSD), Apache-2.0, ISC, zlib, curl licence, bzip2 licence, Unicode-3.0, CC0, public domain; LGPL only when dynamically linked. No GPL/AGPL in the shipped app (AGPL test servers that are never shipped are fine). |

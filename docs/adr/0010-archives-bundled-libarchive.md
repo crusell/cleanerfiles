@@ -28,7 +28,7 @@ Its README describes it as "heavily stream-oriented", without random access to c
 
 1. Bundle libarchive 3.8.x as a static XCFramework, built by our own script (`scripts/build-libarchive.sh`) with zlib, bzip2, xz and zstd, and pinned by version. The result is committed in `Vendor/` with its licence texts and `CArchive.sha256`. That file records the SHA-256 of every file of the result, of the script and of `scripts/keep-names.patch`, and the minimum macOS version from `scripts/Info.plist`. `scripts/build-libarchive.sh --verify` compares them, so it also fails when one of these inputs changed without a new build. The script removes the objects that can start programs, so a call that needs them, such as `archive_read_support_filter_all`, fails to link.
 2. `ArchiveBackend` is a read-only `FileSystem` over it.
-3. Formats in v1: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst and 7z.
+3. Formats in v1: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst and 7z. Added on 2026-12-28 at the product owner's request: RAR (versions 4 and 5) with its volumes, and 7z and zip files cut into numbered parts.
 4. The module contains no archive writer in v1. (This point used to say that zip creation also uses libarchive; that contradicted [architecture.md](../architecture.md) section 1. libarchive can still do it if creation is added later.)
 5. For streaming formats the backend builds an index of entries on first open and caches it, so that later opens and folder navigation do not decompress again.
 6. The thread that calls libarchive has a UTF-8 character locale, and the build applies a five-line patch that keeps entry names as stored ("Spike result"). An encrypted zip prompts for a password through the engine's credential request.
@@ -63,6 +63,7 @@ Bad:
 - Extracting one entry from a tar stream, or from a solid 7z block, costs decompressing what precedes it. Extraction is fast only in archive order.
 - A remote archive must be downloaded completely before it can be browsed.
 - Archives are read-only. Adding to or changing an archive is not possible in v1.
+- Encrypted RAR, solid archives of RAR version 4 and zip volumes named `.z01` cannot be read either. The alternative, RARLAB's unRAR source, has a licence that is not on our list (it forbids using the source to recreate the RAR compressor).
 - Encrypted 7z, Deflate64 zip entries and zstd archives made with `--long=31` cannot be read; they are reported as unsupported.
 - Memory for the index follows the number of entries: 1,000,000 entries took 424 to 442 MB, close to the 500 MB limit.
 - File names in old zip files are in legacy encodings; the automatic choice can be wrong.
@@ -84,6 +85,13 @@ Details: [protocols.md](../protocols.md) section 13.
 - **Passwords.** A wrong ZipCrypto password passes the first check about once in 256 tries and fails later with `ZIP bad CRC`; AES did so in 2 of 250,000. The target of an encrypted symbolic link is ciphertext (ZipCrypto) or an error (AES) and is never used.
 - **Index.** 10 GB tar.zst, half of it random data: 12 to 27 s and 39 MB. An 11 GB archive of 30 GB of compressible data took 36 to 57 s and 69 MB, close to the limit of 60 s, so the benchmark uses compressible data and its budget is set per gigabyte of uncompressed data. Reload under 0.02 s. The 100,000-entry zip took 0.6 to 1.06 s against a limit of 1 s, on a busy Mac.
 - **One member.** The last member of a 10 GB tar.zst took up to 28 s, of a 2 GB zip 1.1 to 2.1 s; the UI shows progress and offers Cancel.
+
+**RAR and split archives, 2026-12-28.** The committed library already contains both RAR readers, so nothing is rebuilt. A small program linked to it read libarchive's own test files with `archive_read_open_filenames`:
+
+- Read completely: RAR 4 and RAR 5, RAR 5 solid, volumes of both (`.partN.rar`, `.rar` with `.r00` to `.r04`, RAR 5 solid volumes), and a 7z and a zip cut into three parts.
+- With a volume missing, reading fails with "Truncated RAR file data" or "Truncated RAR5 archive…" after the entries before it; a set that starts at `.r00` gives a CRC error, so the first volume has to be found.
+- Encrypted RAR 5 fails with "Reading encrypted data is not currently supported". Encrypted RAR 4 returned a few bytes and then "Invalid PPMd sequence", as if it were damaged: encryption must be recognised from the entry's flag, not from the error.
+- Not tested: solid RAR 4 without encryption (the source reports "RAR solid archive support unavailable"), large archives and speed. `M7-T12` covers them.
 
 Open: notarisation and Developer ID (`M9-T08`), a cold file cache, a build on another Mac or Xcode, and the fixtures in the repository (`M7-T02`). Closed by `M7-T01`: the script with `--verify`, and the link into the engine.
 

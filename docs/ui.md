@@ -807,7 +807,7 @@ The recommendation in [design/open-questions.md](design/open-questions.md) is ad
 | 5 | Remote thumbnails | Not fetched automatically in v1. Type icons, and fetch on Quick Look. |
 | 6 | Transfer queue placement | Bottom panel shared with the terminal, plus the toolbar popover and Dock progress. |
 | 7 | Sync presets | Yes, minimal: save from the preview, run through Compare and Preview, no scheduling. |
-| 8 | Archives | Read-only; zip, the tar family and unencrypted 7z open as folders (the format list is in protocols.md section 9.1 and ADR 0010); copying out extracts; encrypted zips prompt for a password; rar and encrypted 7z are not in v1. The recommendation's "File › Compress" is not adopted (section 14, D6). |
+| 8 | Archives | Read-only; zip, the tar family, and 7z and RAR without encryption open as folders, volumes included (the format list is in protocols.md section 9.1 and ADR 0010); copying out extracts; encrypted zips prompt for a password; encrypted 7z and encrypted RAR are not in v1. The recommendation's "File › Compress" is not adopted (section 14, D6). |
 | 9 | Local shell | Not in v1. SSH sessions only. |
 | 10 | Command palette | Ship it (⇧⌘P). |
 | 11 | Path bar and tab strip | Path bar at the top of each pane; tab strip hidden with one tab, with "Always show tab bar" as a setting. |
@@ -870,7 +870,7 @@ Spike IDs are fixed by [roadmap.md](roadmap.md) milestone 0.
 - Automatic thumbnails for remote items.
 - A Commander cursor-and-marks selection mode.
 - A local shell in the terminal; splitting the bottom panel to show transfers and terminal together.
-- Creating or modifying archives; rar and encrypted 7z.
+- Creating or modifying archives; encrypted 7z and encrypted RAR.
 - Text diff in the conflict sheet and in remote-edit conflicts.
 - Finder mounting, Finder badges, an upload interface inside the Share extension, sharing non-file items.
 - Pasting remote files into Finder; dropping promised files on the sidebar; dragging to the Dock's Trash.

@@ -68,7 +68,7 @@ Finder users expect selection to be the cursor and Space to mean Quick Look. Com
 
 **Recommendation:** zip and tar family open as read-only folders; Return or double-click enters them; copying out extracts; "Extract All…" in the banner. Creating archives via File › Compress. No editing inside archives in v1.
 **Why:** writing into archives means rewriting the file, with failure and partial-state problems, for a rare need. Opening as a folder is the feature the scope asks for.
-**If not (double-click should open Archive Utility):** make "archives open as" default to the system app and keep ⌘↓ for browsing. Also decide: encrypted zips (recommended: supported, password prompt) and other formats such as 7z and rar (recommended: not in v1).
+**If not (double-click should open Archive Utility):** make "archives open as" default to the system app and keep ⌘↓ for browsing. Also decide: encrypted zips (recommended: supported, password prompt) and other formats such as 7z and rar (recommended: not in v1; the product owner has since chosen both for v1).
 
 ## 9. Local shell
 
