@@ -19,7 +19,7 @@ Fixed product decisions (made by the product owner):
 | Backends in v1 | Local, SFTP, SCP (legacy mode), FTP, FTPS explicit and implicit, S3 and compatibles, WebDAV, archives (read-only: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst, unencrypted 7z; creating archives is deferred). |
 | Features in v1 | Transfer queue, folder sync, remote editing, batch rename, archive browsing, built-in SSH terminal, Quick Look, Finder Sync and Share extensions, iCloud sync of connections. |
 | Out of scope for v1 | Mounting remotes in Finder (FSKit/File Provider), licensing/trial, Mac App Store, Intel, local shell in the terminal, PuTTY PPK keys. See [roadmap.md](roadmap.md) "Deferred". |
-| Licences | MIT, BSD, Apache-2.0, ISC, zlib, curl licence, public domain; LGPL only when dynamically linked. No GPL/AGPL in the shipped app (AGPL test servers that are never shipped are fine). |
+| Licences | MIT, BSD (including 0BSD), Apache-2.0, ISC, zlib, curl licence, bzip2 licence, Unicode-3.0, CC0, public domain; LGPL only when dynamically linked. No GPL/AGPL in the shipped app (AGPL test servers that are never shipped are fine). |
 | Language | English (British spelling in UI copy), all strings in String Catalogs. |
 | Toolchain | Xcode 27 (toolchain and SDK), Swift 6.4, Swift 6 language mode with strict concurrency, one SwiftPM package for all modules and executables, Swift Testing. No Xcode project for the app; `scripts/bundle.sh` assembles it ([ADR 0016](adr/0016-toolchain-and-dependency-policy.md)). |
 | Source and licence of the app | Public GitHub repository `crusell/cleanerfiles`, MIT licence. |
@@ -158,7 +158,7 @@ flowchart TD
 | `EngineClient` | App side: `XPCSession` wrapper with async API; `RemoteFileSystem` proxy that implements `FileSystem`. | macOS | XPC |
 | `ConnectionStore` | Stores connections (`ConnectionSpec` of `VFS`), groups, favourites, sync presets and TLS exceptions; import and export; CloudKit sync. | macOS | CloudKit |
 | `Credentials` | Keychain wrapper (local and synchronizable items). | macOS | Security |
-| `AppCore` | UI-independent state: window, pane, tab, selection, commands, settings, remote-edit sessions, Quick Look cache. `@MainActor`. | macOS | Observation |
+| `AppCore` | UI-independent state: window, pane, tab, selection, commands, settings, remote-edit sessions, Quick Look cache. Its observable model classes are `@MainActor` (section 9). | macOS | Observation |
 | `PaneUI` | AppKit file views (list, column, icon), the transfers table, path bar, drag and drop, inline rename. | macOS | AppKit |
 | `TerminalUI` | SwiftTerm view wrapper and pty management. | macOS | AppKit, SwiftTerm |
 | `AppUI` | SwiftUI shell: window scenes, toolbar, sidebar, inspector, transfer panel, sheets, settings, command palette. | macOS | SwiftUI, AppKit (hosting glue only) |
@@ -179,7 +179,7 @@ Third-party dependencies (complete list for v1; adding one needs an ADR):
 | apple/swift-nio | Apache-2.0 | `FTPBackend` | SwiftPM |
 | swift-nio-ssl (our fork, session get/set patch) | Apache-2.0 | `FTPBackend` | SwiftPM, fork planned at `crusell/swift-nio-ssl`, pinned to a revision |
 | apple/swift-crypto | Apache-2.0 | `S3Backend` on Linux only | SwiftPM |
-| libarchive 3.8.x with xz, zstd, zlib, bz2 | BSD-2 (deps BSD/PD/zlib) | `ArchiveBackend` | static XCFramework built by `scripts/build-libarchive.sh` |
+| libarchive 3.8.x with xz, zstd, zlib, bz2 | BSD-2 (zlib: Zlib; bzip2: bzip2-1.0.6; xz, liblzma only: 0BSD; zstd: BSD-3; some libarchive files: BSD-3, CC0, Unicode-3.0 or public domain) | `ArchiveBackend` | static XCFramework in `Vendor/`, built by `scripts/build-libarchive.sh`; licence texts in `Vendor/CArchive-LICENCES.txt` |
 | migueldeicaza/SwiftTerm | MIT | `TerminalUI` | SwiftPM |
 | sparkle-project/Sparkle 2 | MIT (bundled bsdiff: BSD-2; bundled ed25519: zlib) | the `CleanerFiles` executable target only; no library module imports it ([ADR 0019](adr/0019-auto-update-sparkle.md)) | SwiftPM binary package (prebuilt framework with a checksum) in the root `Package.swift`, pinned with `exact:`, declared only when the manifest is evaluated on macOS; `scripts/bundle.sh` embeds the framework |
 | System OpenSSH (`/usr/bin/ssh`) | n/a, ships with macOS | `SSHTransport`, `TerminalUI` | executed, not linked |
@@ -516,7 +516,7 @@ The engine's `Info.plist` carries an App Transport Security exception allowing p
 
 ## 9. Concurrency and performance rules
 
-- `AppCore`, `PaneUI`, `AppUI`, `TerminalUI` are `@MainActor`. Nothing on the main actor performs file or network I/O.
+- `PaneUI`, `AppUI`, `TerminalUI` and the observable model classes of `AppCore` are `@MainActor`. Value types and protocols in `AppCore` that carry no UI state of their own are nonisolated and `Sendable`, so that they can be compared, and used for sorting, off the main actor. Nothing on the main actor performs file or network I/O.
 - Each backend session is an `actor`. Each transfer job runs as a child task of the queue actor. Cancellation is Swift task cancellation end to end and must reach the socket or child process within 1 s.
 - Listings are streamed in batches; a 100,000-entry local folder must show its first rows within 100 ms and finish within 2 s on an internal SSD; sorting happens off the main actor.
 - Progress events are coalesced in the engine (10 Hz per job). The app adds them up for the whole queue.
@@ -532,7 +532,7 @@ All modules log through the `Diagnostics` facade, never `os.Logger` or `print` d
 |---|---|
 | Finder mounting (FSKit or File Provider) | `FileSystem` plus `EngineClient` are usable from an extension process; engine already separate. [ADR 0015](adr/0015-finder-mounting-deferred-extensions-scope.md). |
 | Transfers that outlive the app | `EngineService` has no dependency on being an XPC service; it can be hosted by an `SMAppService` agent. |
-| Licensing/trial | `AppCore.Entitlements` protocol with a single always-allowed implementation. |
+| Licensing/trial | `AppCore.Entitlements` protocol (`isAllowed`) with a single implementation, `AlwaysAllowedEntitlements`. |
 | More backends (Google Drive, Azure, SMB browsing) | Implement `FileSystem`, register in `EngineService` backend registry, add an editor form. |
 | libssh fallback | `SSHTransport` exposes a `SSHChannelProvider` protocol; the subprocess provider is one implementation. |
 

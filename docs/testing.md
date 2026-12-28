@@ -1,6 +1,6 @@
 # CleanerFiles: Test Strategy
 
-Status: approved design, 2026-12-28, amended the same day after spikes S1, S2, S3, S5, S9, S12, S13 and S14. The suites that exist are listed in section 3.2.
+Status: approved design, 2026-12-28, amended the same day after spikes S1, S2, S3, S5, S9, S10, S12, S13 and S14. The suites that exist are listed in section 3.2.
 Audience: an engineer or agent who implements the tests and the test infrastructure and has seen no other project material. Read [architecture.md](architecture.md) sections 2 to 5 first.
 
 This document builds on [architecture.md](architecture.md), which defines the process model, the module list and the `FileSystem` protocol. Where the two disagree, architecture.md wins and this document has a bug. The decisions behind this document are recorded in [ADR 0014](adr/0014-test-infrastructure.md) (test infrastructure) and [ADR 0016](adr/0016-toolchain-and-dependency-policy.md) (toolchain). Facts about third-party tools come from [research/testing.md](research/testing.md). A fact followed by "(unverified)" was not checked against a primary source and must be checked before anyone relies on it.
@@ -67,7 +67,7 @@ The UI smoke tier (section 13) is XCUITest, not Swift Testing, and is outside th
 
 Constraints: a tier word followed by an underscore appears nowhere except at the start of a suite name. Suites may contain nested suites, but the top-level name carries the tier and area. Each module has one test target named `<Module>Tests` in `Tests/<Module>Tests/`; a test target may contain suites of several tiers.
 
-Suites that exist (2026-12-28): `Unit_VFS_Types`, `Unit_VFS_Errors`, `Unit_VFS_ConnectionSpec`, `Unit_VFS_ConnectionValidation`; in `Tests/TestSupportTests/` `Unit_VFS_InMemoryFileSystem`, `Unit_VFS_InMemoryConformance`, `Unit_VFS_ConformanceProof`, `Unit_VFS_ConformanceContext`, `Unit_VFS_SyntheticFileSystem`, `Unit_VFS_SeededContent`, `Unit_VFS_TreeBuilder`, `Unit_VFS_FaultyFileSystem`, `Unit_VFS_TestEndpoints`, `Unit_VFS_ScratchDirectory`, `Unit_VFS_Fixtures` and `Unit_VFS_Digest`; `Unit_Engine_Messages`; `Unit_SSH_Arguments`, `Unit_SSH_ConfigHosts`; `Unit_App_ConnectionStoreLibrary`, `Unit_App_ConnectionStoreContents`, `Unit_App_ConnectionStoreExchange`, `Unit_App_ConnectionStoreFile`, `Unit_App_ConnectionStoreSecrets` and `Unit_App_ConnectionStoreIntegration`; `Unit_Security_Redaction`, `Unit_Security_CheckEntitlements`, `Unit_Security_BundleScript`, `Unit_Security_InfoPlists` (the last three in `Tests/ScriptsTests/`), `XPC_Engine_BundleLayout`, and one placeholder suite `Unit_<Area>_<Module>Placeholder` for each other module, which the module's first real suite replaces.
+Suites that exist (2026-12-28): `Unit_VFS_Types`, `Unit_VFS_Errors`, `Unit_VFS_ConnectionSpec`, `Unit_VFS_ConnectionValidation`; in `Tests/TestSupportTests/` `Unit_VFS_InMemoryFileSystem`, `Unit_VFS_InMemoryConformance`, `Unit_VFS_ConformanceProof`, `Unit_VFS_ConformanceContext`, `Unit_VFS_SyntheticFileSystem`, `Unit_VFS_SeededContent`, `Unit_VFS_TreeBuilder`, `Unit_VFS_FaultyFileSystem`, `Unit_VFS_TestEndpoints`, `Unit_VFS_ScratchDirectory`, `Unit_VFS_Fixtures` and `Unit_VFS_Digest`; `Unit_Engine_Messages`; `Unit_SSH_Arguments`, `Unit_SSH_ConfigHosts`; `Unit_Archive_Link`; `Unit_App_ConnectionStoreLibrary`, `Unit_App_ConnectionStoreContents`, `Unit_App_ConnectionStoreExchange`, `Unit_App_ConnectionStoreFile`, `Unit_App_ConnectionStoreSecrets` and `Unit_App_ConnectionStoreIntegration`; `Unit_App_WindowModel`, `Unit_App_NavigationHistory`, `Unit_App_Selection` and `Unit_App_Entitlements`; `Unit_Security_Redaction`, `Unit_Security_CheckEntitlements`, `Unit_Security_BundleScript`, `Unit_Security_InfoPlists`, `Unit_Security_CommittedLibarchive` (the last four in `Tests/ScriptsTests/`), `XPC_Engine_BundleLayout`, and one placeholder suite `Unit_<Area>_<Module>Placeholder` for each other module, which the module's first real suite replaces.
 
 **Tags** that more than one test target uses are declared once, in `Sources/TestSupport/Tags.swift`. The test target of every module depends on `TestSupport`, so each can use them. A second `extension Tag` with the same name in a test target is a mistake: the two are different tags, so a selection by tag misses one of them.
 
@@ -205,7 +205,7 @@ S: 226 Transfer complete.
 ### 4.5 Fixture builders and fixtures
 
 - `TreeBuilder` creates a directory tree on any `FileSystem` from a compact description (names, sizes, timestamps, content seed) and can generate random trees from a seed for property-style tests.
-- `Fixtures` gives access to the files under `Sources/TestSupport/Fixtures/`: `listings/` (FTP), `transcripts/`, `sftp/` (packet captures), `sigv4/`, `webdav/`, `askpass/`, `archives/`, `shell-ls/` (legacy SCP).
+- `Fixtures` gives access to the files under `Sources/TestSupport/Fixtures/`: `listings/` (FTP), `transcripts/`, `sftp/` (packet captures), `sigv4/`, `s3/` (recorded XML), `webdav/`, `askpass/`, `archives/`, `shell-ls/` (legacy SCP).
 - `TestEndpoints`, the `.requires(...)` trait, the scoping trait, a toxiproxy HTTP client of about 100 lines, and a helper that runs `docker compose` commands (pause, unpause, restart, exec) for the fault tier.
 
 ## 5. Protocol unit tests (L0 and L1)
@@ -216,7 +216,7 @@ S: 226 Transfer complete.
 | `Unit_SFTP_DecoderFuzz` | The decoder never crashes, never reads out of bounds, never allocates more than the codec's maximum packet size and reports malformed input as `protocolViolation`. Each run mutates the captured packets 100,000 times (bit flips, truncation, length-field changes, random insertions) from a fixed seed. The nightly tier runs 10,000,000 mutations from a random seed that is printed, so a failure is reproducible. | `Fixtures/sftp/` |
 | `Unit_FTP_ReplyParser` | Single-line and multi-line replies, replies split across reads, a `226` that arrives before the `150`, `227` and `229` (PASV and EPSV) parsing including IPv6, `FEAT` and `MLST` fact lists, over-long lines rejected. | Inline vectors. |
 | `Unit_FTP_ListParser` | Every line in the corpus parses to the expected `Entry` (name bytes, kind, size, timestamp with its precision, symlink target). One parameterised test per corpus file. | `Fixtures/listings/`, see below. |
-| `Unit_S3_SigV4` | Canonical request, string to sign and signature equal the published values for every vector, plus the header-signing examples from the S3 documentation; chunked payload signing; presigned URLs; a clock offset produces the expected signature. | The AWS Signature Version 4 test suite (unverified: the research notes give no URL; the copy in `awslabs/aws-c-auth` is believed to be Apache-2.0 and must be checked before the files are copied). |
+| `Unit_S3_SigV4` | Canonical request, string to sign and signature equal the published values for every vector, plus the header-signing examples from the S3 documentation; a clock offset produces the expected signature. Only the header form of the vectors is used: v1 has no presigned URLs and no chunked payload signing. | The 38 AWS Signature Version 4 vectors from `awslabs/aws-c-auth`, directory `tests/aws-signing-test-suite/v4`, commit `24bae874`, Apache-2.0. The files stay unmodified, with `LICENSE`, `NOTICE` and a `README.md` that names source and licence beside them. The signatures of the documentation examples were typed from memory in spike S10 and must be compared with the AWS page before they become fixtures. |
 | `Unit_S3_XML` | Parsing of list, error and multipart documents, including an error body delivered with status 200 and continuation tokens. | Fixtures recorded from SeaweedFS and the second S3 server. |
 | `Unit_WebDAV_Multistatus` | `PROPFIND` responses parse to the expected entries: namespace prefixes that differ per server, absolute and relative `href` values, percent-encoding, missing `getcontentlength`, dates in each server's format, Nextcloud `oc:` properties. | One directory per server and version under `Fixtures/webdav/`, recorded from Apache httpd, nginx, `hacdias/webdav`, SFTPGo and Nextcloud by `scripts/test-servers record`. |
 | `Unit_SSH_AskpassClassifier` | Each prompt text that `/usr/bin/ssh` passes to `cfm-askpass` is classified as password, key passphrase, one-time code, host-key confirmation, security-key PIN, security-key touch notice or unknown. Unknown prompts are never answered automatically. | `Fixtures/askpass/prompts.tsv`: OpenSSH version, prompt text, expected class; filled by spike S1. |
@@ -281,10 +281,17 @@ S3:
 
 | Service | Port | Env key | Profile | Configurations exercised |
 |---|---|---|---|---|
-| `seaweedfs` (`weed mini`, upstream image 4.59) | 9001 | `CFM_TEST_S3_MAIN` | core | Primary S3 server: path-style addressing (`http://127.0.0.1:9001/<bucket>/<key>`); virtual-hosted addressing (`http://<bucket>.s3.localhost:9001/<key>`); list pagination; multipart upload with 3 parts of 5 MiB plus a short last part, abort, and resume by listing parts; server-side copy; batch delete. |
-| `garage` (upstream image v2.6.0) | 9002 | `CFM_TEST_S3_SECOND` | nightly | Second implementation, same suites. Garage has no bucket versioning and no access-control-list endpoints; v1 uses neither. |
+| `seaweedfs` (`weed mini`, upstream image 4.59) | 9001 | `CFM_TEST_S3_MAIN` | core | Primary S3 server: path-style addressing (`http://127.0.0.1:9001/<bucket>/<key>`); virtual-hosted addressing (`http://<bucket>.s3.localhost:9001/<key>`); list pagination; multipart upload with 3 parts of 5 MiB plus a short last part, abort, and resume by listing parts; server-side copy; batch delete. Image `chrislusf/seaweedfs:4.59`. Options: `-s3.domainName=s3.localhost` for virtual-hosted addressing, `-s3.allowBackslashInKey` (otherwise `\` in a key becomes `/`) and `-master.telemetry=false` (telemetry is on by default). Session tokens need `-s3.iam.config` with `sts` and `policies`, and `policyNames` on the identity. |
+| `garage` (upstream image v2.6.0) | 9002 | `CFM_TEST_S3_SECOND` | nightly | Second implementation, same suites. Garage has no bucket versioning and no access-control-list endpoints; v1 uses neither. Virtual-hosted addressing: `root_domain = ".s3.localhost"`. |
 
-Virtual-hosted addressing needs `<bucket>.s3.localhost` to resolve to `127.0.0.1`. Whether macOS 27 and Ubuntu 24.04 resolve subdomains of `localhost` without configuration is unverified and is checked in spike S10. If they do not, `scripts/test-servers hosts` prints the two lines to add to `/etc/hosts` and the virtual-hosted suite is skipped until they are present. The server options that enable virtual-hosted addressing (a domain name option in SeaweedFS, `root_domain` in Garage) are also unverified.
+The two servers differ (spike S10), and the suites allow for it:
+
+- Every test uses a new key prefix. No test asserts on SeaweedFS that a folder without a marker disappears after its last object is deleted, because it can stay listed for minutes.
+- SeaweedFS lists `a//b` as `a/b` and refuses key components over 255 bytes. Tests of empty components and long keys use Garage or a transcript.
+- The wrong-region test uses Garage and so runs in the nightly tier, because SeaweedFS accepts any region. The clock-skew and wrong `Content-MD5` tests use SeaweedFS, because Garage accepts both.
+- Names are compared as bytes. Swift `String` equality treats the NFC and NFD forms of a name as equal.
+
+Virtual-hosted addressing needs `<bucket>.s3.localhost` to resolve to `127.0.0.1`. macOS 27.2 does this without configuration, and so does Ubuntu 24.04 when `systemd-resolved` answers; an Ubuntu container that uses Docker's DNS does not (spike S10). A GitHub runner was not tested. `scripts/test-servers hosts` checks the resolution and prints the two lines to add to `/etc/hosts` only when it fails; the virtual-hosted suite is skipped until the names resolve.
 
 WebDAV and HTTPS:
 
@@ -361,7 +368,7 @@ services:
     profiles: [nightly]
 ```
 
-The toxiproxy command-line options and the Garage image name in this sketch are from general knowledge (unverified) and must be checked when the file is written.
+The toxiproxy command-line options in this sketch are from general knowledge (unverified) and must be checked when the file is written.
 
 Rules for the file: every upstream image is pinned by tag and digest; our own images are built by `docker compose build` from a pinned Alpine base; every service has a health check so that `docker compose up --wait` returns only when the stack is usable; no `network_mode: host`, no `extends`, no long-form ports, so that Colima, Docker Desktop, OrbStack and Docker on Linux all accept the file. Apple's `container` tool cannot consume it: it has no compose support and no service-name DNS on custom networks.
 
@@ -377,7 +384,7 @@ Runtime on a developer Mac: Colima (MIT licence) with the standard `docker` comm
 | `reset` | Sends `POST /reset` to toxiproxy and restores the seed tree. |
 | `status` | Lists services, health and endpoints. |
 | `record` | Captures `LIST`, `MLSD`, `FEAT`, `SYST`, `PROPFIND` and S3 XML responses from every running server into `Sources/TestSupport/Fixtures/`, named by server and version. |
-| `hosts` | Prints the `/etc/hosts` lines for virtual-hosted S3. |
+| `hosts` | Checks that the virtual-hosted S3 names resolve; if not, prints the `/etc/hosts` lines they need. |
 
 ## 8. Fault injection
 
@@ -583,7 +590,7 @@ The product owner provides everything these rows need (decided 2026-12-28; [road
 | Full Disk Access | Without the grant, open `~/Library/Mail`: the app explains how to grant access. After granting, the folder lists and a copy out of it (done by the engine) succeeds. Revoke and repeat. |
 | Privacy prompts | First access to Desktop, Documents, Downloads, a removable volume and a network volume: one system prompt each, attributed to the app. A folder that a cloud service manages has a prompt of its own. |
 | iCloud sync | Two Macs on one Apple Account: create, edit and delete a connection on one; it appears on the other within 1 minute, with its password when "Sync with iCloud" is on and without it when off. Edit on both while one is offline: after both are online again, both show the edit made later (the conflict rule of [security.md](security.md) section 12.1). Sign out of iCloud on one Mac: its connections stay and are marked as not synced. |
-| Real providers | Connect, list, upload 100 MiB (multipart), download, server-side copy and delete on AWS S3 and on each of Cloudflare R2 and Backblaze B2 for which the product owner has provided an account (at least one of the two); one hosted WebDAV provider; one shared-hosting FTP server. |
+| Real providers | Connect, list, upload 100 MiB (multipart), download, server-side copy and delete on AWS S3 and on each of Cloudflare R2 and Backblaze B2 for which the product owner has provided an account (at least one of the two), and there also a full and a ranged read of an object stored with `Content-Encoding: gzip`; one hosted WebDAV provider; one shared-hosting FTP server. |
 | Finder Sync and Share extensions | Context menu item appears in Finder; "Open in CleanerFiles" works; "Send to CleanerFiles" in the share sheet opens the app's Send sheet, and Send uploads the file. |
 | Drag and drop, context menus | Between panes, to and from Finder, and file promises from a remote pane to the Desktop. |
 | Visual review | Light and dark appearance, increased contrast, reduced transparency and both ends of the glass slider against the mockups; a Retina display and a 60 Hz or 120 Hz display; VoiceOver reads pane rows and transfer state. |
@@ -661,6 +668,7 @@ CFM_TEST_AWS_BUCKET=<bucket> CFM_TEST_AWS_REGION=<region> swift test --filter 'C
 # --- Release checks (macOS) ----------------------------------------------------
 scripts/lint-strings                                    # String Catalog lint (ui.md section 11.2)
 scripts/check-entitlements <path to built .app>         # every signed item against scripts/Entitlements/allowlist.json
+scripts/build-libarchive.sh --verify                    # committed libarchive against its recorded hashes and build inputs
 scripts/release.sh --no-notarize                        # local rehearsal: every step except notarisation; ad hoc if the Developer ID identity is missing
 scripts/release.sh                                      # product owner's Mac only: sign, notarise, staple, verify; zip, DMG and appcast.xml in build/release/
 ```
@@ -669,11 +677,11 @@ The scripts under `scripts/` have fixed names, used by every document. The direc
 
 | Script | Purpose | Specified in | Created by roadmap task |
 |---|---|---|---|
-| `scripts/bundle.sh` | Assembles and signs `build/CleanerFiles.app` from `swift build` products (architecture.md section 3). Environment: `BUNDLE_APP`, `CODESIGN_IDENTITY`, `BUILD_FLAGS`, `SIGN_FLAGS`, `BUNDLE_CONFIG`. Writes `build/bundle.env`. | architecture.md section 3; ADR 0016 | `M1-T02`, extended by `M3-T04` (askpass), `M7-T01` (libarchive), `M8-T04` (provisioning profile), `M8-T08` (extensions), `M9-T11` (Sparkle) |
+| `scripts/bundle.sh` | Assembles and signs `build/CleanerFiles.app` from `swift build` products (architecture.md section 3). Environment: `BUNDLE_APP`, `CODESIGN_IDENTITY`, `BUILD_FLAGS`, `SIGN_FLAGS`, `BUNDLE_CONFIG`. Writes `build/bundle.env`. | architecture.md section 3; ADR 0016 | `M1-T02`, extended by `M3-T04` (askpass), `M8-T04` (provisioning profile), `M8-T08` (extensions), `M9-T11` (Sparkle) |
 | `scripts/lint` | Runs `swift format lint --strict --recursive Sources Tests Package.swift` and, once it exists, `scripts/lint-strings`. | this section | `M1-T01` |
 | `scripts/test-servers` | Starts, stops and inspects the test servers. | section 7 | `M3-T01` |
 | `scripts/test-fault` | Runs the fault tier with its single permitted rerun. | sections 8.1 and 17 | `M3-T02` |
-| `scripts/build-libarchive.sh` | Builds the static libarchive XCFramework. | architecture.md section 3; ADR 0010 | `M0-S9`, `M7-T01` |
+| `scripts/build-libarchive.sh` | Builds the static libarchive XCFramework into `Vendor/`. `--verify` checks the committed one, without network or build, against its recorded hashes; it also fails when the script, `scripts/keep-names.patch` or the minimum macOS version in `scripts/Info.plist` changed without a new build. | architecture.md section 3; ADR 0010 | `M7-T01` |
 | `scripts/check-entitlements` | Prints the entitlements of every signed item in a built app with `codesign -d --entitlements -` and compares them with the allow-list file `scripts/Entitlements/allowlist.json` (one entry per signed item); any difference is a failure. | security.md sections 13 and 14 | `M1-T02`, extended by `M8-T04` |
 | `scripts/lint-strings` | The String Catalog lint: fails on user-visible string literals outside a catalogue, on keys without a comment, on keys that break the naming rule, and on US spellings in catalogue values. | ui.md section 11.2 | `M9-T03` |
 | `scripts/release.sh` | Runs on the product owner's Mac. Calls `scripts/bundle.sh` with the Developer ID identity, the hardened runtime and a secure timestamp; notarises and staples the app; writes `CleanerFiles-<version>.zip` and `CleanerFiles-<version>.dmg` (with an Applications shortcut) into `build/release/`; notarises and staples the disk image; verifies; writes the signed `appcast.xml` with `generate_appcast`, whose item points at the zip. `--no-notarize` is a rehearsal that works without any key; `SKIP_APPCAST=1` leaves the feed out; `SPARKLE_KEY_FILE=<file>` signs with a key file instead of the login keychain; `--update-test <feed URL>` builds for a local feed and publishes nothing. | security.md section 14; ADR 0019 | `M9-T08`, extended by `M9-T12` |
@@ -721,7 +729,7 @@ A spike is a short experiment that answers one question before the design depend
 
 ### What every other spike leaves behind
 
-A spike is complete only when its listed artefact is checked in. For S1, S2, S9, S12 and S14 the artefacts are still in the spike folders. S3 left only its patch, scripts and Debian-based server set-up there: its test image, suite and fault test are not written. The task named in [roadmap.md](roadmap.md) moves each one.
+A spike is complete only when its listed artefact is checked in. For S1, S2, S9, S12 and S14 the artefacts are still in the spike folders. So are the vectors, the recorded XML of SeaweedFS and Garage, and the server configurations of S10; its AWS recordings and its test suite do not exist. S3 left only its patch, scripts and Debian-based server set-up there: its test image, suite and fault test are not written. The task named in [roadmap.md](roadmap.md) moves each one.
 
 | Spike | Subject | Reusable test or fixture it must leave |
 |---|---|---|
@@ -733,7 +741,7 @@ A spike is complete only when its listed artefact is checked in. For S1, S2, S9,
 | S6 | CloudKit and synchronizable Keychain under Developer ID | A `ConnectionStore` sync test against an in-memory fake of the CloudKit interface; the iCloud item of the manual checklist; a signing checklist. |
 | S7 | Finder Sync reliability | The Finder Sync item of the manual checklist with the observed failure cases; a launch-argument hook the UI smoke tier can use to check that the extension is registered. |
 | S9 | libarchive XCFramework | `scripts/build-libarchive.sh`; fixture archives for every supported format built from the seed tree; the hostile archives of `Unit_Security_ArchiveTraversal`; the `ArchiveBackend` conformance subject. |
-| S10 | S3 signer and multipart resume | The SigV4 vector files with their licence header; recorded XML from SeaweedFS, Garage and AWS; `Integration_S3_Multipart`; the answer on `*.localhost` name resolution. |
+| S10 | S3 signer and multipart resume | The SigV4 vector files with their licence files beside them; recorded XML from SeaweedFS, Garage and AWS; the `seaweedfs` and `garage` configurations; the answer on `*.localhost` name resolution (section 6). `M6-T06` writes `Integration_S3_Multipart`. |
 | S11 | WebDAV fixtures | `Fixtures/webdav/<server>-<version>/` for all five servers; the `httpd`, `nginx-dav` and `hacdias` configurations; the quirk list that `Unit_WebDAV_Multistatus` asserts. |
 | S12 | Legacy SCP `ls` parsing | `Fixtures/shell-ls/` from GNU coreutils (also in other locales), BusyBox, a FreeBSD userland and macOS; the `sshd-nosftp` and `dropbear` images; `Integration_SCP_ShellInjection`. |
 | S14 | AppKit table performance at 100,000 rows | The generator for a 100,000-entry folder; the pane benchmark with signposts and a first baseline value. |

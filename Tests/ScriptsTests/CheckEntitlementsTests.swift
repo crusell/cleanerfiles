@@ -1,22 +1,6 @@
 import Foundation
 import Testing
 
-private let repository = URL(filePath: #filePath)
-    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-
-private func run(_ executable: URL, _ arguments: [String]) throws -> (status: Int32, output: String) {
-    let process = Process()
-    let pipe = Pipe()
-    process.executableURL = executable
-    process.arguments = arguments
-    process.standardOutput = pipe
-    process.standardError = pipe
-    try process.run()
-    let output = try pipe.fileHandleForReading.readToEnd() ?? Data()
-    process.waitUntilExit()
-    return (process.terminationStatus, String(decoding: output, as: UTF8.self))
-}
-
 /// Runs `scripts/check-entitlements` on a minimal bundle that has one ad hoc signed helper.
 struct Unit_Security_CheckEntitlements {
     private func check(helper: String?, entitlements: [String: Any] = [:]) throws -> (status: Int32, output: String) {
