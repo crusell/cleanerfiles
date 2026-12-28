@@ -328,7 +328,7 @@ It is direct, because no fault test uses it: a stalled mount can block system ca
 
 Trust in the test CA differs by platform. On macOS `HTTPTransport` decides through its server-trust hook. FoundationNetworking on Linux has no such hook, and `URLSessionCertificateAuthorityInfoFile`, `SSL_CERT_FILE` and `CURL_CA_BUNDLE` have no effect there, so the test CA must be installed system-wide: copy its certificate to `/usr/local/share/ca-certificates/` with the extension `.crt` and run `update-ca-certificates` as root (spike S8). Without this every HTTPS test on Linux fails with "self-signed certificate".
 
-A container that stores files of 1 GiB needs more than 512 MB of memory; 1,500 MB was enough for `httpd` (spike S8).
+A container that stores files of 1 GiB needs more than 512 MB of memory; 1,500 MB was enough for `httpd` (spike S8). With 512 MB, hacdias, SabreDAV and ownCloud failed during a 5 GiB `PUT`; 1,400 MB was enough (spike S11). `hacdias` accepts only a bcrypt hash as password, and Nextcloud and ownCloud need `files:scan` repeated until folder times are stable.
 
 Other keys in `.env.generated`: `CFM_TEST_TOXIPROXY=http://127.0.0.1:8474`, `CFM_TEST_RUNTIME` (`compose` or `native`), `CFM_TEST_COMPOSE_PROJECT=cfmtest`, `CFM_TEST_USER`, `CFM_TEST_PASSWORD` (random per `up`), `CFM_TEST_TOTP_SECRET`, `CFM_TEST_KEY_DIR` and `CFM_TEST_PKI_DIR` (both under `Tests/Servers/.generated/`), `CFM_TEST_S3_ACCESS_KEY`, `CFM_TEST_S3_SECRET_KEY`.
 
@@ -809,7 +809,7 @@ A spike is complete only when its listed artefact is checked in. For S1, S2, S9 
 | S7 | Finder Sync reliability | The Finder Sync item of the manual checklist with the observed failure cases; a launch-argument hook the UI smoke tier can use to check that the extension is registered. |
 | S9 | libarchive XCFramework | `scripts/build-libarchive.sh`; fixture archives for every supported format built from the seed tree; the hostile archives of `Unit_Security_ArchiveTraversal`; the `ArchiveBackend` conformance subject. |
 | S10 | S3 signer and multipart resume | The SigV4 vector files with their licence files beside them; recorded XML from SeaweedFS, Garage and AWS; the `seaweedfs` and `garage` configurations; the answer on `*.localhost` name resolution (section 6). `M6-T06` writes `Integration_S3_Multipart`. |
-| S11 | WebDAV fixtures | `Fixtures/webdav/<server>-<version>/` for all five servers; the `httpd`, `nginx-dav` and `hacdias` configurations; the quirk list that `Unit_WebDAV_Multistatus` asserts. |
+| S11 | WebDAV fixtures | `Fixtures/webdav/<server>-<version>/` for eight servers; the `httpd`, `nginx-dav` and `hacdias` configurations in `Tests/Servers/config/`; the quirk list that `Unit_WebDAV_Multistatus` asserts. |
 | S12 | Legacy SCP `ls` parsing | `Fixtures/shell-ls/` from GNU coreutils (also in other locales), BusyBox, a FreeBSD userland and macOS; the `sshd-nosftp` and `dropbear` images; `Integration_SCP_ShellInjection`. |
 | S14 | AppKit table performance at 100,000 rows | `scripts/make-large-folder`, `Perf_App_PaneLoad` and `Tests/Perf/baseline.json` (`M1-T13`). |
 

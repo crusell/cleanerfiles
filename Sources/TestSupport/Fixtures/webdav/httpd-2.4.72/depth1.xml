@@ -1,0 +1,270 @@
+<?xml version="1.0" encoding="utf-8"?>
+<D:multistatus xmlns:D="DAV:" xmlns:ns0="DAV:">
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/" xmlns:g0="DAV:">
+<D:href>/seed/</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype><D:collection/></lp1:resourcetype>
+<lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:getetag>"1000-612847c9e5c00"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+<D:propstat>
+<D:prop>
+<g0:getcontentlength/>
+</D:prop>
+<D:status>HTTP/1.1 404 Not Found</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/seed/a%20b.txt</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>11</lp1:getcontentlength>
+<lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:getetag>"b-612847c9e5c00"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/seed/100%25.txt</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>11</lp1:getcontentlength>
+<lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:getetag>"b-612847c9e5c00"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/seed/semi;colon.txt</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>11</lp1:getcontentlength>
+<lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:getetag>"b-612847c9e5c00"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/" xmlns:g0="DAV:">
+<D:href>/seed/dir.with.dot/</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype><D:collection/></lp1:resourcetype>
+<lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:getetag>"1000-612847c9e5c00"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+<D:propstat>
+<D:prop>
+<g0:getcontentlength/>
+</D:prop>
+<D:status>HTTP/1.1 404 Not Found</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/seed/%c3%a5%c3%a4%c3%b6.txt</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>11</lp1:getcontentlength>
+<lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:getetag>"b-612847c9e5c00"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/" xmlns:g0="DAV:">
+<D:href>/seed/sub%20dir/</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype><D:collection/></lp1:resourcetype>
+<lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:getetag>"1000-612847c9e5c00"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+<D:propstat>
+<D:prop>
+<g0:getcontentlength/>
+</D:prop>
+<D:status>HTTP/1.1 404 Not Found</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/" xmlns:g0="DAV:">
+<D:href>/seed/m%c3%a5l/</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype><D:collection/></lp1:resourcetype>
+<lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:getetag>"1000-612847c9e5c00"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+<D:propstat>
+<D:prop>
+<g0:getcontentlength/>
+</D:prop>
+<D:status>HTTP/1.1 404 Not Found</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/seed/huge.bin</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>5368709121</lp1:getcontentlength>
+<lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:getetag>"140000001-612847c9e5c00"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/seed/empty.bin</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>0</lp1:getcontentlength>
+<lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:getetag>"0-612847c9e5c00"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/seed/hash%23tag.txt</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>11</lp1:getcontentlength>
+<lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:getetag>"b-612847c9e5c00"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/seed/plus+sign.txt</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>11</lp1:getcontentlength>
+<lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:getetag>"b-612847c9e5c00"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/seed/.hidden</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>11</lp1:getcontentlength>
+<lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:getetag>"b-612847c9e5c00"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/seed/amp%20&amp;%20%3ctag%3e.txt</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>11</lp1:getcontentlength>
+<lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:getetag>"b-612847c9e5c00"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/seed/quote'single.txt</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>11</lp1:getcontentlength>
+<lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:getetag>"b-612847c9e5c00"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/seed/%e6%97%a5%e6%9c%ac%e8%aa%9e.txt</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>11</lp1:getcontentlength>
+<lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:getetag>"b-612847c9e5c00"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/seed/100%2525.txt</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>11</lp1:getcontentlength>
+<lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:getetag>"b-612847c9e5c00"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/seed/what%3f.txt</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>11</lp1:getcontentlength>
+<lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:getetag>"b-612847c9e5c00"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>/seed/%5bbrackets%5d.txt</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getcontentlength>11</lp1:getcontentlength>
+<lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
+<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:getetag>"b-612847c9e5c00"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+</D:multistatus>

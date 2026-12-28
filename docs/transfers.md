@@ -318,7 +318,7 @@ Details:
 - Downloads to a local folder use the same rule, so Finder never shows a half-written file under its real name.
 - The engine chooses the row of the table from the destination's capabilities, never from the backend type: `sinkPublishesAtomically` is checked first, then `atomicRename` (architecture section 4.4).
 
-**Direct mode.** Some servers forbid renaming or forbid names that begin with a dot (upload-only FTP drop boxes, for example). When creating the temporary file fails with `permissionDenied` or `nameInvalid`, or the final rename fails with `permissionDenied` or `unsupported`, the item fails with a message that says so and the UI offers "Retry writing directly". Accepting sets the per-connection option "Write directly to the final name" (default off). In direct mode the engine writes to the final name, the journal marks the item as a direct partial, an existing destination is overwritten from the first byte, and on cancel or on a failure that cannot resume the incomplete file is deleted. The engine never switches to direct mode by itself, because direct mode gives up the guarantee of this section.
+**Direct mode.** Some servers forbid renaming or forbid names that begin with a dot (upload-only FTP drop boxes, for example). When creating the temporary file fails with `permissionDenied` or `nameInvalid`, or the final rename fails with `permissionDenied` or `unsupported`, the item fails with a message that says so and the UI offers "Retry writing directly". Accepting sets the per-connection option "Write directly to the final name" (default off). In direct mode the engine writes to the final name, the journal marks the item as a direct partial, an existing destination is overwritten from the first byte, and on cancel or on a failure that cannot resume the incomplete file is deleted. The engine never switches to direct mode by itself, because direct mode gives up the guarantee of this section. On some servers the old file is lost before the new one is accepted: a WebDAV `PUT` that is refused as too large can leave it empty (spike S11).
 
 ### 6.4 Destination directories
 
@@ -342,7 +342,7 @@ A directory item creates the destination directory with `createDirectory`. If it
 
 New empty files, new symbolic links and attribute changes are jobs like any other (architecture section 4.4), so they are journalled, reported through the same events and retried under section 8. They are small: each item is one backend call, takes a global slot and uses the connection's browse session instead of a transfer session.
 
-- **`createFile`**: `openWrite(path, options)` with mode `.create` and `expectedSize` 0, then `finish()`. No temporary name is used, because an empty file is complete as soon as it exists. An existing name fails with `alreadyExists`; the conflict policy is not consulted.
+- **`createFile`**: `openWrite(path, options)` with mode `.create` and `expectedSize` 0, then `finish()`. No temporary name is used, because an empty file is complete as soon as it exists. An existing name fails with `alreadyExists`; the conflict policy is not consulted. On servers that ignore the condition the backend looks first ([protocols.md](protocols.md) section 8.3), which leaves a short window.
 - **`createSymlink`**: `createSymlink(at:target:)` once per `SymlinkSpec`. The target text is stored as given. An existing name fails with `alreadyExists`.
 - **`setAttributes`**: `setAttributes(path, changes)` once per target, with only the non-nil fields of `AttributeChanges` applied (architecture section 4.3). A backend that cannot set a field throws `unsupported` naming it, and the item fails with that error; fields the UI offers are limited by `Capabilities` beforehand ([ui.md](ui.md) section 9.8). On the local file system the engine first records the old values in `previousAttributes`. The local meaning of each field (mode bits, locked flag, tags, dates) is in [local-files.md](local-files.md) sections 6 and 7.
 - A single rename is a `renameBatch` with one pair (section 20). A new folder is `makeDirectory`.
@@ -508,7 +508,7 @@ What survives a copy depends on both ends. "Yes" means it is applied when the co
 | FTP/FTPS → local | Yes, at the precision the listing gave | No | No |
 | Local → S3 | No. S3 sets the time of upload. | No | No |
 | S3 → local | Yes (`LastModified`) | No | No |
-| Local → WebDAV | Only if the server accepts a modification time from the client (**[unverified]**: not covered by the research notes) | No | No |
+| Local → WebDAV | Nextcloud and ownCloud: yes, 1 s (`X-OC-Mtime`, spike S11). Others: no | No | No |
 | WebDAV → local | Yes (`getlastmodified`, 1 s) | No | No |
 | Archive → any | Yes if the destination can set it | Mode bits if the destination has POSIX permissions and the option is on | No |
 | Remote → remote | Yes if the destination can set it | Only if both ends have POSIX permissions and the option is on | No |
