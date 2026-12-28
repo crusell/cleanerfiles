@@ -684,7 +684,7 @@ There is no release workflow. Releases are made on the product owner's Mac with 
 | `nightly.yml` / `perf-report` | `xcode-27` | 02:00 UTC daily | `CFM_PERF=1 swift test -c release --filter 'Perf_'` without the strict flag; upload the JSON. |
 | `cloud-weekly.yml` / `aws` | `ubuntu-24.04-arm` | Monday 03:00 UTC, and manually | The L9 command with credentials from repository secrets, limited to the one test bucket the product owner provides, which has a 1-day lifecycle rule. Never runs for pull requests from forks. |
 
-Notes on runners: `xcode-27` is the only hosted image with macOS 27 and Xcode 27; there is no `macos-27` label according to [research/testing.md](research/testing.md). The sibling app CleanerBar's workflow names `macos-27` and then selects the newest Xcode; which label works is settled by the first run of `ci.yml` in roadmap task `M1-T02`, and this note is corrected then. That image is on macOS 27.0.1, so tests built with a deployment target above 27.0 cannot run there; the deployment target is 27.0 (ADR 0016). How Swift 6.4 is installed on `ubuntu-24.04-arm` is settled by spike S8.
+Notes on runners: `xcode-27` is the only hosted image with macOS 27 and Xcode 27; there is no `macos-27` label according to [research/testing.md](research/testing.md). The first run of `ci.yml` (2026-12-28) confirmed that `xcode-27` works. That image is on macOS 27.0.1, so tests built with a deployment target above 27.0 cannot run there; the deployment target is 27.0 (ADR 0016). How Swift 6.4 is installed on `ubuntu-24.04-arm` is settled by spike S8.
 
 ## 20. Test-related spikes
 
