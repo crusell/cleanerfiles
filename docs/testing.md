@@ -584,7 +584,7 @@ Snapshot testing (comparing rendered views with stored images) is not used in v1
 | Remote listing of 100,000 entries through XPC | 1 s on top of the backend's time | chosen here; 0.38 to 0.67 s in spike S13 | `InMemoryFileSystem` behind the engine. |
 | XPC event throughput | 5,000 small events per second without a main-thread stall | ADR 0001; met in spike S13 | XPC tier. |
 | Transfer, journal and sync targets P1 to P12 | as stated there | [transfers.md](transfers.md) section 21 | `Perf_Transfer_*` and `Perf_Sync_*`, one benchmark per target; remote targets use `sshd-main` without toxics, and with a `latency` toxic of 80 ms for P2. |
-| SFTP codec in memory | At least 1 GiB/s encode and decode of data packets | chosen here, fixed by spike S4 | In memory, no server. |
+| SFTP codec in memory | At least 1 GiB/s encode and decode of data packets | chosen here; far exceeded in spike S4 | In memory, no server. |
 
 Tracking: each run writes `.build/perf/<date>-<commit>.json` with the machine model, the OS version and every median. `Tests/Perf/baseline.json` is checked in and holds the accepted values from the reference Mac. The reference Mac is the product owner's development Mac, which the product owner provides for every baseline run (decided 2026-12-28; [roadmap.md](roadmap.md) section 6, Q8); its model is recorded in the file. With `CFM_PERF_STRICT=1`, a run fails when a value misses its target or is more than 20% worse than the baseline. The baseline is updated by hand in the same commit that explains the change. Hosted CI runners have three cores and variable timing, so CI runs the benchmarks without the strict flag and only reports.
 

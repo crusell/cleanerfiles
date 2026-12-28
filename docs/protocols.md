@@ -316,7 +316,7 @@ Our own implementation of SFTP protocol version 3 (the version OpenSSH speaks), 
 
 Packet framing: a 4-byte big-endian length, a 1-byte type, a 4-byte request id, then the type-specific fields. A packet longer than 256 KiB plus 1 KiB is a `protocolViolation`.
 
-Pipelining: the session keeps at most 64 requests or 8 MiB of payload outstanding, whichever is reached first. The request size for `READ` and `WRITE` is the length from `limits@openssh.com` capped at 256 KiB, or 32 KiB when the extension is absent. A `READ` that returns fewer bytes than requested, but is not at end of file, is followed by a request for the remainder. Replies are matched by request id and may arrive in any order.
+Pipelining: the session keeps at most 64 requests or 8 MiB of payload outstanding, whichever is reached first. The request size for `READ` and `WRITE` is the length from `limits@openssh.com` capped at 256 KiB (OpenSSH gives 261,120 bytes, not 262,144; the backend asks the engine for a chunk of the same size, so that no chunk is split), or 32 KiB when the extension is absent. A `READ` that returns fewer bytes than requested, but is not at end of file, is followed by a request for the remainder. Replies are matched by request id and may arrive in any order.
 
 ### 4.3 Operation mapping
 
@@ -365,8 +365,9 @@ OpenSSH's server reports most errno values as plain `FAILURE` **(unverified**, f
 - Timestamps are whole seconds since the epoch in UTC: precision `.second`, `zoneKnown` true.
 - SFTP version 3 `RENAME` on OpenSSH refuses to replace an existing target; other servers may replace it. The `LSTAT` in the non-overwriting path makes the behaviour uniform.
 - Servers without `limits@openssh.com` get 32 KiB requests, which every server accepts.
-- The SSH channel window is managed by `ssh`, not by us. Whether it limits pipelining is measured in spike S4.
-- Rekeying during long transfers is handled inside `ssh`; spike S4 includes a `RekeyLimit 1M` run with checksum comparison.
+- The SSH channel window is managed by `ssh`, not by us. With 80 ms of latency it is probably what limits one channel: spike S4 reached 20 to 22 MB/s, and so did `/usr/bin/sftp`.
+- Rekeying during long transfers is handled inside `ssh`. In spike S4, 12 transfers of 1 GiB with `RekeyLimit 1M` all kept their checksum.
+- SFTPGo 2.7.6 offers neither `limits@openssh.com` nor `hardlink@openssh.com` nor `copy-data` nor `posix-rename@openssh.com`, and refused `SYMLINK` (spike S4).
 
 ### 4.7 Options the connection editor exposes
 

@@ -289,7 +289,7 @@ The user can collect transfers to any number of folders and start them together.
 
 Both ends of every transfer are in the engine (architecture section 2, rule 1). Bytes never cross XPC.
 
-For an item that needs bytes moved, the engine opens a `ByteSource` on the source and a `ByteSink` on the destination and copies in a loop: read up to one chunk, write it, repeat. The chunk is 256 KiB by default; a backend may ask for another size (architecture section 9). There is exactly one chunk in flight per item: the next `read` is not issued until `write` has returned, which is the back-pressure. Buffering and pipelining inside a backend (for example 64 outstanding SFTP requests of 32 KiB, [research/ssh.md](research/ssh.md) section 10) are the backend's business and must themselves be bounded. Whether the 256 KiB chunk over our SFTP codec reaches the target throughput is spike S4.
+For an item that needs bytes moved, the engine opens a `ByteSource` on the source and a `ByteSink` on the destination and copies in a loop: read up to one chunk, write it, repeat. The chunk is 256 KiB by default; a backend may ask for another size (architecture section 9). There is exactly one chunk in flight per item: the next `read` is not issued until `write` has returned, which is the back-pressure. Buffering and pipelining inside a backend (for example 64 outstanding SFTP requests of 32 KiB, [research/ssh.md](research/ssh.md) section 10) are the backend's business and must themselves be bounded. Spike S4 showed that this loop over our SFTP codec keeps up with `/usr/bin/sftp` at 80 ms of latency; without latency the comparison is open. The SFTP backend asks for a chunk equal to its request size ([protocols.md](protocols.md) section 4.2).
 
 Remote-to-remote items stream through the Mac in the same loop. Server-to-server transfer (FXP) is not used in v1.
 
@@ -841,8 +841,8 @@ Each target is measured on a current Apple silicon Mac with an internal SSD; rem
 | # | Target | How it is measured |
 |---|---|---|
 | P1 | Time from `submit` to the first byte written is at most 200 ms for a local job, whatever the size of the tree. | 500,000-file tree; timestamp of the first `jobProgress` with bytes |
-| P2 | SFTP: one 5 GB file on a LAN, and the same with 80 ms of added latency, is within 10% of `/usr/bin/sftp`. | Spike S4, then a benchmark test |
-| P3 | SFTP: 20,000 files of 4 KiB are within 20% of `/usr/bin/sftp`. | Spike S4, then a benchmark test |
+| P2 | SFTP: one 5 GB file on a LAN, and the same with 80 ms of added latency, is within 10% of `/usr/bin/sftp`. | In spike S4 met with latency, open without it; then a benchmark test |
+| P3 | SFTP: 20,000 files of 4 KiB are within 20% of `/usr/bin/sftp`, with the default number of running items. | Met in spike S4 with 4 at a time; one at a time took 1.6 times as long for uploads. Then a benchmark test |
 | P4 | Local copy across volumes (no clone) is within 10% of `/bin/cp` for one 10 GB file. | Benchmark test |
 | P5 | Local clone copy of 10,000 files of 1 MiB on one APFS volume completes in at most 10 s. | Benchmark test |
 | P6 | The journal sustains at least 5,000 item state changes per second. | Unit benchmark on `TransferEngine` with the in-memory `FileSystem` |
