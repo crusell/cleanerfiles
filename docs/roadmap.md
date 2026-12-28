@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M1-T11`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M2-T02` except its first CI run; `M1-T08`, `M2-T01`, `M2-T06`, `M2-T09`, `M2-T10`, `M5-T01`, `M5-T02` and `M5-T03` except their Linux builds. Spikes S1, S2, S3, S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S4 and S11 are running.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10` to `M1-T13` (one manual check of `M1-T12` open, gap 18), `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`, `M7-T02`; `M2-T01` to `M2-T03`, `M2-T09` to `M2-T11`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M1-T08` and `M2-T06`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S11 is running, and one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -103,7 +103,7 @@ Which spike gates what (a gated task lists the spike under "Depends on"):
 | S8 | `M1-T01` (Linux handling in the package manifest) and `M3-T01` (the Linux tier) | nothing; it is first | Passed with changes: the Linux tier stays; `M3-T01` may start |
 | S13 | `M1-T02` (the bundle script) and M2 from `M2-T02` (XPC) | `M1-T01` and `M1-T03` to `M1-T15` are built | Passed with changes; `M2-T02` may start |
 | S5 | `M2-T07` (trash), `M9-T01` (Full Disk Access guide) | milestone 1 is built | Open for manual steps. `M2-T07` may start on the working assumption that local changes run in the engine; `M9-T01` waits |
-| S1, S2, S4 | M3 from `M3-T03` | milestones 1 and 2 are built | S1 passed with changes; S2 open, needed by `M3-T18` only; S4 running |
+| S1, S2, S4 | M3 from `M3-T03` | milestones 1 and 2 are built | S1 passed with changes; S2 open, needed by `M3-T18` only; S4 passed except for large files without latency |
 | S3 | M5 | milestones 1 to 3 are built | TLS stack confirmed; the fork exists; open for the vsftpd image and the reuse suite |
 | S10, S11 | M6 | milestones 1 to 3 are built | S10 passed on SeaweedFS and Garage; open for AWS, R2 and B2, which does not block the S3 tasks before `M6-T07`. S11 running |
 | S9, S12 | M7 (archive tasks and SCP tasks respectively) | milestones 1 to 3 are built | S9 partly done (notarisation open); S12 passed with changes. Neither blocks milestone 7 |
@@ -186,10 +186,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: none.
 - **Read first**: `protocols.md` sections 4.2 and 13 (row S4); `transfers.md` sections 6.1 and 21 (P2, P3); ADR 0005; ADR 0013 (its Spikes section); `testing.md` sections 14 and 20.
 - **Acceptance criteria**:
-  - [ ] `spikes/S04-sftp-throughput/run.sh` prints the throughput of the spike codec and of `/usr/bin/sftp` for: one 5 GB file on a LAN; the same with 80 ms added latency; 20,000 files of 4 KiB; and one run with server `RekeyLimit 1M`.
-  - [ ] The two large-file runs are within 10% of `/usr/bin/sftp` and the rekey run's SHA-256 matches (`PASS` lines), or the tuning that was needed is recorded.
-  - [ ] An in-memory encode and decode of data packets reaches at least 1 GiB/s (`testing.md` section 14).
-  - [ ] ADR 0005 and ADR 0013 have "Spike result" sections with the chosen request size and outstanding window.
+  - [ ] `spikes/S04-sftp-throughput/run.sh` prints the throughput of the spike codec and of `/usr/bin/sftp` for: one 5 GB file on a LAN; the same with 80 ms added latency; 20,000 files of 4 KiB; and one run with server `RekeyLimit 1M`. Partly met: the server was a container on the same Mac, not on a LAN. `M9-T05` repeats the runs against the finished backend.
+  - [ ] (With latency met and the checksums match; without latency open, see ADR 0005.) The two large-file runs are within 10% of `/usr/bin/sftp` and the rekey run's SHA-256 matches (`PASS` lines), or the tuning that was needed is recorded.
+  - [x] An in-memory encode and decode of data packets reaches at least 1 GiB/s (`testing.md` section 14).
+  - [x] ADR 0005 and ADR 0013 have "Spike result" sections with the chosen request size and outstanding window.
 - **Out of scope**: A complete codec. Fallback: tune request size and window, move pipe I/O off actors; if the pipe or channel window is the limit, open several channels per file or take the libssh fallback of ADR 0005.
 
 #### M0-S5: TCC attribution, Full Disk Access and Trash "Put Back" for the engine
@@ -338,7 +338,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] It prints every SF Symbol name of DS 6.3 that fails `NSImage(systemSymbolName:)`, and every API name or metric the design spec marks as unverified that is absent from the SDK, each with a recorded substitute.
   - [ ] `RESULT.md` lists every shortcut of `ui.md` section 3.1 that collides with a system shortcut on a fresh macOS 27 install, and whether a view can be installed over `QLPreviewPanel` content. Not met in full: checked with a US keyboard layout and not on a fresh account; the view can be installed, its look and events were not checked.
   - [x] ADR 0003 has a "Spike result" section; substitutes and shortcut changes are written into `ui.md` sections 3.1, 3.2 and 6.
-- **Still open**: the generator is only `spikes/S14-table-performance/make-large-folder.sh` and the signpost benchmark does not exist; `M1-T13` creates both.
+- **Done since**: `M1-T13` added `scripts/make-large-folder` and the benchmark `Perf_App_PaneLoad`.
 - **Out of scope**: Production UI. Fallbacks: simplify cells; if hosting is the cost, make the main window an AppKit `NSWindowController` with `NSSplitViewController` and amend ADR 0003 (then `M1-T16` is rewritten); grid layout for the icon view; `NSOutlineView` for the transfer and sync tables; the static Quick Look placeholder of `ui.md` section 6.
 
 ## Milestone 1: Foundation and local browsing
@@ -380,7 +380,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] `scripts/check-entitlements build/CleanerFiles.app` passes: `codesign -d --entitlements -` shows no entitlement outside each item's entry in `scripts/Entitlements/allowlist.json`.
   - [x] Manual check: `open build/CleanerFiles.app` starts the (empty) app without a Gatekeeper or launch error in Console.
   - [x] `ci.yml` is green on the main branch (shown by a linked workflow run); the runner label that worked (`xcode-27` or `macos-27`) is written into `testing.md` section 19.
-- **Left for later tasks**: the script copies no resource bundle and compiles no asset catalogue yet, because no module has resources. The first task that brings a resource, `M1-T16`, adds that. It also copies the resource bundles of the packages: `swift-nio_NIOPosix.bundle` and `swift-nio-ssl_NIOSSL.bundle` (at least the second holds a privacy manifest). `M2-T02` moved `EngineProbe` from `Contents/Helpers/` to `Contents/MacOS/`, which spike S13 showed to be necessary.
+- **Left for later tasks**: the script copies no resource bundle and compiles no asset catalogue yet. `M1-T13` added the first resource (`CleanerFiles_PaneUI.bundle`); `M1-T16`, which makes the app launchable, adds the copy. It also copies the resource bundles of the packages: `swift-nio_NIOPosix.bundle` and `swift-nio-ssl_NIOSSL.bundle` (at least the second holds a privacy manifest). `M2-T02` moved `EngineProbe` from `Contents/Helpers/` to `Contents/MacOS/`, which spike S13 showed to be necessary.
 - **Out of scope**: Any logic in executable targets; the XPC connection itself and the `EngineProbe` scenarios (`M2-T02`); Sparkle (`M9-T11`); the provisioning profile (`M8-T04`); the extensions and their Xcode project (`M8-T08`); Developer ID signing, notarisation and `scripts/release.sh` (`M9-T08`); the jobs `lint` and `linux-portable` of `ci.yml` (`M9-T09`).
 
 #### M1-T03: `Diagnostics`: logging facade and redaction types
@@ -457,7 +457,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] A blocking read does not run on an actor or on the shared concurrency pool: with a reader that blocks (as a privacy prompt does), a second listing still completes (`Unit_Local_BlockingReads`).
   - [x] `swift test --filter 'Unit_Local_ErrorMapping'` passes: each POSIX error maps as `local-files.md` section 5.1 lists.
 - **Note**: `LocalFS` cannot write yet, but C31 to C33 prepare their files through the file system under test. Let the conformance subject supply that preparation first.
-- **Still open**: the Linux build of the portable core has not been done; the code was checked for Linux by reading only. Smaller open points are in `local-files.md` sections 11.3 and 12 and `testing.md` section 11.
+- **Still open**: nothing for Linux: all unit tests pass there (Swift 6.4.2 on arm64, as root in a container, where the two permission tests are left out). Smaller open points are in `local-files.md` sections 11.3 and 12 and `testing.md` section 11.
 - **Out of scope**: Mutations (`M2-T06`, `M2-T07`); FSEvents (`M1-T09`); search (`M4-T14`); the performance benchmark (`M1-T19`).
 
 #### M1-T09: `LocalFS`: file system events and the volume list
@@ -504,28 +504,30 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T11.
 - **Read first**: `ui.md` sections 1.5, 3.1, 3.2 and 3.3 (storage and "how bindings reach commands" only); `architecture.md` section 4.4.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_Commands'` passes: every row of `ui.md` section 3.1 has a `Command` with a unique `id`; navigation commands (open, enclosing folder, back, forward, switch pane, reload, new tab, close tab, set view mode, sort by, show hidden files, go) change the models as specified; `state(of:)` disables file-changing commands when `Capabilities.readOnly` is true and gives a reason string; it never inspects the backend type (the test uses two in-memory file systems with different capabilities).
-  - [ ] `swift test --filter 'Unit_App_KeyBindings'` passes: the Cleaner preset matches the table in `ui.md` section 3.1 chord for chord; no chord is bound twice within one focus context; chords reserved by the system cannot be recorded.
-  - [ ] Commands that change files are present and return "not available yet" as their disabled reason until milestone 2 wires them.
-  - [ ] Manual check on a **Swedish keyboard layout** (the product owner's; spike S14 checked a US layout only): every shortcut of `ui.md` section 3.1 can be typed and collides with no system shortcut. A shortcut that fails is changed in `ui.md` sections 3.1 and 3.2 in the same change. Until `M1-T16` makes the app launchable, a small key logger or the menu bar of any test app will do.
+  - [x] `swift test --filter 'Unit_App_Commands'` passes: every row of `ui.md` section 3.1 has a `Command` with a unique `id`; navigation commands (open, enclosing folder, back, forward, switch pane, reload, new tab, close tab, set view mode, sort by, show hidden files, go) change the models as specified; `state(of:)` disables file-changing commands when `Capabilities.readOnly` is true and gives a reason string; it never inspects the backend type (the test uses two in-memory file systems with different capabilities).
+  - [x] `swift test --filter 'Unit_App_KeyBindings'` passes: the Cleaner preset matches the table in `ui.md` section 3.1 chord for chord; no chord is bound twice within one focus context; chords reserved by the system cannot be recorded.
+  - [x] Commands that change files are present and return "not available yet" as their disabled reason until milestone 2 wires them.
+  - [ ] Manual check on a **Swedish keyboard layout** (the product owner's; spike S14 checked a US layout only): every shortcut of `ui.md` section 3.1 can be typed and collides with no system shortcut. A shortcut that fails is changed in `ui.md` sections 3.1 and 3.2 in the same change. Until `M1-T16` makes the app launchable, a small key logger or the menu bar of any test app will do. Partly done with synthetic events; the rest is gap 18 and a criterion of `M1-T16`.
 - **Out of scope**: File-changing commands (`M2-T22`); the Finder-like and Commander-like presets and the recording UI (`M4-T13`); the menu bar (`M1-T16`).
 
 #### M1-T13: `PaneUI`: list view with the 100,000-row data source
 
 - **Goal**: An AppKit list view shows a `ListingModel` with a manual data source that inserts batches without `reloadData`, keeps selection by name and keeps the scroll position.
-- **Modules and files**: `Sources/PaneUI/List/` (`ListViewController` with its own scroll view, `ListingDataSource`, self-drawn cell views per column that are updated in place, icon cache by content type, asynchronous local icons for visible rows, column set of DS 9.1, sort by header click); `Sources/AppCore/Models/` (`WindowModel.density`, `WindowModel.listTextSize`); `scripts/make-large-folder` (from `spikes/S14-table-performance/`); `Perf_App_PaneLoad` with signposts; `Tests/PaneUITests/`.
+- **Modules and files**: `Sources/PaneUI/List/` (`ListViewController` with its own scroll view, `ListingDataSource`, self-drawn cell views per column, icon cache by content type, asynchronous local icons for visible rows, column set of DS 9.1, sort by header click); `Sources/AppCore/Models/` (`WindowModel.density`, `WindowModel.listTextSize`); `scripts/make-large-folder` (from `spikes/S14-table-performance/`); `Perf_App_PaneLoad` with signposts; `Tests/PaneUITests/`.
 - **Depends on**: M1-T11, M0-S14.
 - **Read first**: `ui.md` sections 1.3, 2.3, 2.4, 2.5, 2.6 and 2.7; ADR 0003 (including its "Spike result"); DS 8.1, 8.2, 8.4 and 9.1; mockup `01-main-window.html`.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_ListDataSource'` passes with an off-screen `NSTableView`: after any sequence of `.inserted`, `.refreshed(removed:inserted:updated:)` and `.reset` changes (each applied with the rows of its own `ListingUpdate`) the table's row count and the names in rows equal the model's `order`; `reloadData` is not called for an insert (counted through a subclass); selection set by name survives inserts above it, a re-sort and a refresh; the top visible row keeps its on-screen offset when rows are inserted above the viewport.
-  - [ ] Cell configuration performs no file or network I/O (a test file system that traps on any call after the listing has finished is used while scrolling through every row).
-  - [ ] With a folder from `scripts/make-large-folder`, the pane benchmark with signposts shows no main-thread block longer than 100 ms while 100,000 rows load, and applies batches of 1,000 rows, with the list scrolled away from the top, in at most 33 ms (p95) and never more than 50 ms. (The first target was 8 ms; no variant met it in spike S14, `ui.md` section 2.7.) (Run as `CFM_PERF=1 swift test -c release --filter 'Perf_App_PaneLoad'`, which hosts the pane in an off-screen window and reads the signpost intervals; recorded in `Tests/Perf/baseline.json`).
-  - [ ] `indexByName`, `order` and the sort keys are built off the main actor (asserted in `Unit_App_ListDataSource`).
-  - [ ] File views never offer plain text to the Services menu: `validRequestor(forSendType:returnType:)` returns nil for text types (`Unit_App_ListServices`), so that ⇧⌘M cannot start "Open man Page in Terminal".
-  - [ ] The time for a window resize with 100,000 rows is recorded; spike S14 measured 115 to 134 ms against the limit of 100 ms. If it stays above, it is listed in section 9.
-  - [ ] Every row and header has an `accessibilityIdentifier`.
+  - [x] `swift test --filter 'Unit_App_ListDataSource'` passes with an off-screen `NSTableView`: after any sequence of `.inserted`, `.refreshed(removed:inserted:updated:)` and `.reset` changes (each applied with the rows of its own `ListingUpdate`) the table's row count and the names in rows equal the model's `order`; `reloadData` is not called for an insert (counted through a subclass); selection set by name survives inserts above it, a re-sort and a refresh; the top visible row keeps its on-screen offset when rows are inserted above the viewport.
+  - [x] Cell configuration performs no file or network I/O (a test file system that traps on any call after the listing has finished is used while scrolling through every row).
+  - [x] With a folder from `scripts/make-large-folder`, the pane benchmark with signposts shows no main-thread block longer than 100 ms while 100,000 rows load, and applies batches of 1,000 rows, with the list scrolled away from the top, in at most 33 ms (p95) and never more than 50 ms. (The first target was 8 ms; no variant met it in spike S14, `ui.md` section 2.7.) (Run as `CFM_PERF=1 swift test -c release --filter 'Perf_App_PaneLoad'`, which hosts the pane in an off-screen window and times the intervals of its signposts with `ContinuousClock`, because `OSLogStore` does not return the signposts of its own process; recorded in `Tests/Perf/baseline.json`).
+  - [x] `indexByName`, `order` and the sort keys are built off the main actor (asserted in `Unit_App_ListDataSource`).
+  - [x] File views never offer plain text to the Services menu: `validRequestor(forSendType:returnType:)` returns nil for text types (`Unit_App_ListServices`), so that ⇧⌘M cannot start "Open man Page in Terminal".
+  - [x] The time for a window resize with 100,000 rows is recorded; spike S14 measured 115 to 134 ms against the limit of 100 ms. If it stays above, it is listed in section 9. (Real view: median 4.5 ms, at most 38 ms.)
+  - [x] Every row and header has an `accessibilityIdentifier`.
 - **Out of scope**: Column and icon views (`M4-T08`, `M4-T09`); drag and drop (`M2-T23`); inline rename (`M2-T22`); type-select and key handling (`M1-T15`).
-- **Note**: `Selection.extend` replaces the selection with the run from the anchor, but `NSTableView` may keep other selected rows on Shift-click (not verified); check the table's behaviour and align the two (`ui.md` section 2.5).
+- **Note**: on ⇧-click `NSTableView` replaces only the run that holds the anchor and keeps the other selected rows. `Selection.extend` does the same now. The table keeps its anchor as a row number; the list view overrides that for the mouse, so that ⇧-click and ⇧-drag start at the model's anchor (`ui.md` section 2.5).
+- **Note**: the limits hold on a fairly quiet Mac. Next to other builds, single blocks reached 293 ms, mostly waiting for the window server; run the strict benchmark on an idle Mac.
+- **Left for other tasks**: nothing supplies the data of the Tags column yet; columns are not remembered per location type and there are no columns for backend extras (`ui.md` section 2.4); the only row states of DS 8.2 are hidden files and selection. No task owns the first two (section 9, gap 21).
 
 #### M1-T14: `PaneUI`: pane chrome (tab strip, path bar, status bar, state views)
 
@@ -548,14 +550,14 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Read first**: `ui.md` sections 2.5, 3.1, 3.3 ("How bindings reach commands"), 3.4 and 17 (decision 6); DS 8.1 and 23.2.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_App_TypeSelect'` passes: typed characters select the first entry in display order whose folded name starts with the buffer; the buffer resets after 1 s (injected clock); it works during `partial`.
-  - [ ] `swift test --filter 'Unit_App_PaneKeyboard'` passes with synthetic key events: arrows, ⇧-arrows, ⌘A, ⌥↑ and ⌥↓ (focus row), ⌥↩ (toggle), ⌘↓ (open), ⌘↑ (enclosing folder), ⇥ (switch pane) only while a file view is first responder; bare keys never fire while a text field has focus.
+  - [ ] `swift test --filter 'Unit_App_PaneKeyboard'` passes with synthetic key events: arrows, ⇧-arrows (they extend from `Selection.anchor`, also after a batch was inserted above; the table's own anchor is a row number and is then another row), ⌘A, ⌥↑ and ⌥↓ (focus row), ⌥↩ (toggle), ⌘↓ (open), ⌘↑ (enclosing folder), ⇥ (switch pane) only while a file view is first responder; bare keys never fire while a text field has focus.
   - [ ] Journey 2 (keyboard navigation) is covered here by `Unit_App_PaneKeyboard`; its manual step is run in `M1-T16`, which first makes the app launchable.
 - **Out of scope**: Commander-like bindings (`M4-T13`); context menus (`M2-T22`).
 
 #### M1-T16: `AppUI`: application shell with two panes, toolbar and menu bar
 
 - **Goal**: The app launches and shows a main window with a SwiftUI shell around two AppKit panes; menus and toolbar send commands.
-- **Modules and files**: `Sources/AppUI/` (`CleanerApp` entry used by the `CleanerFiles` executable target, `MainWindowView` with `NavigationSplitView`, `ContentAreaRepresentable`, `AppCommands`, the customisable `.toolbar(id:)`, SwiftUI banner and state views that implement `PaneChromeProvider`, the application delegate adaptor); `Sources/PaneUI/` (`ContentSplitViewController`, `PaneAreaViewController`); `Sources/CleanerFiles/main.swift` (calls into `AppUI`); `scripts/bundle.sh` (copies the resource bundles of the modules into `Contents/Resources/` and compiles the asset catalogue, because this is the first task that brings resources); `Sources/AppCore/Launch/` (the two launch arguments that set the left and right pane folders, used by manual checks now and by the smoke tests of `M8-T09`); `Sources/AppCore/Models/` (`WindowModel.sidebarVisible` and the split positions that `M1-T18` stores); `Tests/AppCoreTests/`.
+- **Modules and files**: `Sources/AppUI/` (`CleanerApp` entry used by the `CleanerFiles` executable target, `MainWindowView` with `NavigationSplitView`, `ContentAreaRepresentable`, `AppCommands`, the customisable `.toolbar(id:)`, SwiftUI banner and state views that implement `PaneChromeProvider`, the application delegate adaptor); `Sources/PaneUI/` (`ContentSplitViewController`, `PaneAreaViewController`); `Sources/CleanerFiles/main.swift` (calls into `AppUI`); `scripts/bundle.sh` (copies the resource bundles of the modules from the build products to where `Bundle.module` finds them, first `CleanerFiles_PaneUI.bundle`: without it the app stops at the first `PaneUI` string; and compiles the asset catalogue); `Sources/AppCore/Launch/` (the two launch arguments that set the left and right pane folders, used by manual checks now and by the smoke tests of `M8-T09`); `Sources/AppCore/Models/` (`WindowModel.sidebarVisible` and the split positions that `M1-T18` stores); `Tests/AppCoreTests/`.
 - **Depends on**: M1-T15, M1-T02.
 - **Read first**: `ui.md` sections 1.1, 1.2, 1.3, 1.5, 5, 9.10 (menu bar paragraph), 10 and 14 (D1); ADR 0003; DS 2, 2.1, 3, 19.1; mockups `01-main-window.html` and `13-command-palette-and-menus.html`.
 - **Acceptance criteria**:
@@ -563,6 +565,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Journey 2: `swift test --filter 'Unit_App_PaneKeyboard'` passes (from `M1-T15`). Manual step, in the window of the step above, with a subfolder added to the left folder: press ↓ twice, expected: the third row is selected; select the subfolder and press ⌘↓, expected: the pane shows the subfolder and the path bar ends with its name; press ⌘↑, expected: the parent is shown with the subfolder selected; press ⇥, expected: the right pane becomes the active pane and arrow keys now move its selection.
   - [ ] Manual check: open each menu of `ui.md` section 3.1; every listed item is present; items whose command is not implemented yet are disabled, not hidden.
   - [ ] `swift test --filter 'Unit_App_MenuBar'` passes: every `Command` row of `ui.md` section 3.1 appears in exactly one menu and its key equivalent equals the `KeyBindingTable` entry.
+  - [ ] Open on a selected local file or package opens it in its default app; with several items selected it opens each file, as Finder does (`M1-T12` left Open enabled without effect for them). Open on a symbolic link to a folder, local or on a server, enters it and keeps the link's path (`local-files.md` section 2); `stat` with `followSymlinks` decides, and `M1-T12` does nothing for a link. A unit test checks both with a fake opener.
+  - [ ] Swedish keyboard layout (gap 18): the keys for Back, Forward and Show Terminal in the real menu bar are recorded in `ui.md` section 3.2.
   - [ ] `TextEditingCommands` and `InspectorCommands` of SwiftUI are not adopted, because they bring shortcuts of their own (`ui.md` section 3.2).
   - [ ] A string from `AppUI`'s String Catalog appears in the app opened from `build/CleanerFiles.app`, not its key.
   - [ ] Manual check: with View, Show Hidden Files toggled, dot-files appear and disappear without a new listing (the status bar item count changes at once).
@@ -638,7 +642,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] `swift test --filter 'Unit_Engine_Messages'` passes: every message type round-trips through the encoder used on the wire; a message with a different `protocolVersion` is rejected with a typed error; unknown enum cases in events decode to a typed "unknown" value instead of throwing, so that a stale engine during development cannot crash the app.
   - [x] The suite contains one test per row of the three message-family tables in `architecture.md` section 5 (a list of names in the test is compared with the cases of the request, event and engine-request enums).
   - [x] No type in the module can carry a `Secret` except the dedicated credential reply (checked by a test that walks the request and event enums with `Mirror`).
-  - [ ] The module builds on Linux (`swift build --target EngineProtocol` in the Linux environment of `M0-S8`, or recorded as not applicable if S8 took the "drop Linux" fallback). (Open: `M0-S8` built only the placeholder of this module on Linux.)
+  - [x] The module builds on Linux (`swift build --target EngineProtocol` in the Linux environment of `M0-S8`, or recorded as not applicable if S8 took the "drop Linux" fallback).
 - **Out of scope**: Transport (`M2-T02`, `M2-T03`); the payloads of sync messages beyond placeholders that `M4-T01` and `M4-T03` fill in.
 
 #### M2-T02: `EngineService` skeleton and the XPC service bundle
@@ -650,7 +654,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Acceptance criteria**:
   - [x] After `BUNDLE_CONFIG=debug scripts/bundle.sh` with a real signing identity, `swift test --filter 'XPC_Engine_PeerRequirement'` passes: a copy of `EngineProbe` re-signed ad hoc by the test is refused; on an ad hoc bundle the test is skipped with that reason.
   - [x] `isFromSameTeam` refuses ad hoc peers, and CI signs ad hoc. `CFM_ADHOC_PEERS` drops the requirement, and only `scripts/bundle.sh` sets it, only for a debug bundle signed ad hoc. `Unit_Security_BundleScript` shows that a release configuration and a debug bundle with a real identity do not contain the marker text, and that an ad hoc debug bundle does.
-  - [ ] `CODESIGN_IDENTITY=- BUNDLE_CONFIG=debug scripts/bundle.sh` followed by `CFM_TEST_REQUIRE_BUNDLE=1 swift test --filter 'XPC_'` passes, locally and in `ci.yml`. (Passed locally; open for the first run of `ci.yml`.)
+  - [x] `CODESIGN_IDENTITY=- BUNDLE_CONFIG=debug scripts/bundle.sh` followed by `CFM_TEST_REQUIRE_BUNDLE=1 swift test --filter 'XPC_'` passes, locally and in `ci.yml`.
   - [x] The engine exits 2 s after its last session has gone and not before: four sessions opened one after another reach the same process, and no engine process is left 5 s after the probe has quit.
   - [x] `swift test --filter 'Unit_Engine_Routing'` passes with an in-process transport double: a request before `hello` is rejected; `list` of 2,500 entries produces three `listingBatch` events in order followed by the reply; cancelling a `list` request stops the batches within 1 s.
   - [x] The engine process does not read its own environment for `SSH_AUTH_SOCK` or directory paths (a unit test constructs the service with only the `hello` values).
@@ -664,9 +668,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M2-T02.
 - **Read first**: `architecture.md` sections 5 and 7.1; `testing.md` sections 4.2 ("Special subjects", `RemoteFileSystem`) and 12.
 - **Acceptance criteria**:
-  - [ ] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes `XPC_Engine_RoundTrip`: `list` and `stat` through `EngineClient` against the real `CleanerFilesEngine.xpc` with the debug in-memory connection; a listing of 100,000 entries arrives as 100 batches of 1,000 in order; the final reply carries the batch count and the proxy waits for that many batches (the reply can overtake the last batch, spike S13); the `RemoteFileSystem` proxy passes its conformance profile (C10 to C22 replaced by the "both calls fail with `unsupported`" check).
-  - [ ] Cancelling the task that consumes a proxied `list` ends the stream within 1 s and the engine stops sending batches (asserted by a counter in the debug connection).
-  - [ ] `swift test --filter 'Unit_Engine_ClientRequestIDs'` passes: replies and events are matched to requests by id when they arrive out of order; a listing whose final reply arrives before its last batches is complete.
+  - [x] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes `XPC_Engine_RoundTrip`: `list` and `stat` through `EngineClient` against the real `CleanerFilesEngine.xpc` with the debug in-memory connection; a listing of 100,000 entries arrives as 100 batches of 1,000 in order; the final reply carries the batch count and the proxy waits for that many batches (the reply can overtake the last batch, spike S13); the `RemoteFileSystem` proxy passes its conformance profile (C10 to C22 replaced by the "both calls fail with `unsupported`" check). (Passed with an ad hoc debug bundle; not run with a team-signed one.)
+  - [x] Cancelling the task that consumes a proxied `list` ends the stream within 1 s and the engine stops sending batches (asserted by a counter in the debug connection).
+  - [x] `swift test --filter 'Unit_Engine_ClientRequestIDs'` passes: replies and events are matched to requests by id when they arrive out of order; a listing whose final reply arrives before its last batches is complete.
 - **Note**: the proxy has no `openRead` or `openWrite`, so the conformance suite must be able to select the checks that need neither.
 - **Note**: XPC ends a session only when its outstanding replies have arrived. To close a connection with a request under way, send `cancelRequest` first: `EngineConnection.cancel()` alone does not fail a waiting `send`, and the engine does not see the session end until then.
 - **Out of scope**: `submit` and job events (`M2-T19`); restart handling (`M2-T05`).
@@ -692,6 +696,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes the listing part of `XPC_Engine_CrashRelaunch`: after `SIGKILL` of the engine the client reports the interruption within 1 s, a `ListingModel` on the debug connection moves to `disconnected`, and the next `list` relaunches the engine and returns entries within 2 s, for an engine that had run for at least 10 s. For an engine killed right after its start the request is held and answered within 15 s, and the pane shows the waiting state meanwhile.
   - [ ] `swift test --filter 'Unit_Engine_RelaunchPolicy'` passes with an injected clock: the third crash within 60 s stops automatic relaunch and surfaces one error; a crash after 60 s resets the count.
   - [ ] `swift test --filter 'Unit_App_EventRouter'` passes: each event type reaches exactly one model; events for an unknown job or connection are dropped without a crash; an `unknown` event is logged as a warning with its name and dropped.
+- **Note**: `EngineClient.init` throws `XPCRichError`, not a `VFSError`, when the service is not found; map it here. A client whose `hello` timed out is closed, so make a new one. `RemoteFileSystem` holds its `EngineClient`, so for panes to survive a relaunch the channel and its `RequestTable` have to become one object per session, which the client replaces.
 - **Out of scope**: Restoring the transfer queue after a crash (`M2-T19`); the reconnect banner view for remote panes (`M3-T20`).
 
 #### M2-T06: `LocalFS`: writing, directories, remove, rename, attributes and links
@@ -704,7 +709,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] `swift test --filter 'LocalDisk_Local_Mutations'` passes on an APFS image: each operation and each error of conformance checks C15 to C29; `rename` across two images throws `unsupported`; set-user-ID and set-group-ID bits are cleared on write; a locked item fails with `permissionDenied` and is not unlocked; tags and the locked flag round-trip through `setAttributes` and `list` (tags through `lazyAttributes` of the listed item; a folder on exFAT cannot be locked, so `setAttributes` refuses it).
   - [x] A write through a symbolic link that was swapped in for a directory component is refused (the no-follow rule; test in the same suite).
   - [x] `swift test --filter 'Unit_Local_Checksum'` passes for SHA-256, SHA-1, MD5 and CRC-32 against known values.
-  - [ ] The portable core passes the write checks of the conformance suite in a temporary directory on Linux, or the gap is recorded as S8 decided. (Passes on macOS with the portable core; the Linux run is open.)
+  - [x] The portable core passes the write checks of the conformance suite in a temporary directory on Linux, or the gap is recorded as S8 decided.
   - [x] Every capability that `LocalFS` has claimed since `M1-T08` for the operations of this task now holds (`local-files.md` section 12).
 - **Out of scope**: `copyWithinFileSystem` and `trash` (`M2-T07`); ACL editing and owner changes (deferred).
 
@@ -743,7 +748,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Acceptance criteria**:
   - [x] `swift test --filter 'Unit_Transfer_StateMachine'` passes: every transition drawn in `transfers.md` sections 2.4 and 2.5 is accepted; every other pair of states is rejected with a typed error (the test enumerates all pairs); terminal states have no exits except the drawn Retry arrows.
   - [x] `swift test --filter 'Unit_Transfer_JobModel'` passes: the priority class is derived from the operation as `transfers.md` section 2.1 states; counters stay consistent under any accepted transition sequence generated from 500 seeds.
-  - [ ] The module imports only Foundation, `VFS`, `Diagnostics`, `EngineProtocol` types it re-uses, and SQLite (checked by `swift package describe`); it builds on Linux. The dependencies are checked; the Linux build is outstanding.
+  - [x] The module imports only Foundation, `VFS`, `Diagnostics`, `EngineProtocol` types it re-uses, and SQLite (checked by `swift package describe`); it builds on Linux.
 - **Out of scope**: Persistence (`M2-T10`); execution.
 
 #### M2-T10: `TransferEngine`: the journal
@@ -766,9 +771,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M2-T10.
 - **Read first**: `transfers.md` sections 3, 9.6 and 24 (decisions 3, 12); `architecture.md` section 4.3 (the paragraph on recursive operations).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_Transfer_Expansion'` passes against `InMemoryFileSystem`: one item per file, directory and symbolic link; links are never followed; the lister stops at 10,000 pending items and continues below 5,000 (injected consumer); `expansionComplete` and `totalsAreEstimates` flip when listing ends; a directory that disappears during expansion fails only its own subtree.
-  - [ ] For a 500,000-file synthetic tree, the first item is available to the scheduler within 200 ms of `submit` (target P1, measured in `Perf_Transfer_FirstByte` with `CFM_PERF=1`).
-  - [ ] Delete jobs order a directory after its children.
+  - [x] `swift test --filter 'Unit_Transfer_Expansion'` passes against `InMemoryFileSystem`: one item per file, directory and symbolic link; links are never followed; the lister stops at 10,000 pending items and continues below 5,000 (injected consumer); `expansionComplete` and `totalsAreEstimates` flip when listing ends; a directory that disappears during expansion fails only its own subtree.
+  - [x] For a 500,000-file synthetic tree, the first item is available to the scheduler within 200 ms of `submit` (target P1, measured in `Perf_Transfer_FirstByte` with `CFM_PERF=1 CFM_PERF_STRICT=1`; without the second variable the suite reports only). 15.8 ms to the first file in a release build.
+  - [x] Delete jobs order a directory after its children. (Shown with a test consumer; `M2-T12` enforces it in the queue.)
 - **Out of scope**: Scheduling (`M2-T12`); conflict detection (`M2-T15`).
 
 #### M2-T12: `TransferEngine`: scheduler, priorities, pause, resume and cancel
@@ -781,6 +786,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_Transfer_Scheduler'` passes with an injected clock and a fake `SessionProvider`: never more than the allowed slots globally or per connection; interactive jobs use the reserved slot and may pre-empt a resumable item on their connection; queue order within a class follows `queuePosition` and `reorder`; small files are batched at most 64 items or 16 MiB.
   - [ ] Pause, resume and cancel are honoured in every job state (one test per state of `transfers.md` section 2.4), and a cancelled running item's task is cancelled within 1 s.
   - [ ] The speed limit holds measured throughput within 10% of the configured value over 5 s of injected time.
+- **Notes from `M2-T11`**: The queue actor implements `ExpansionOwner`, owns the journal, keeps `Expansion.pendingItems` current and uses `mayStart(under:)` and `DirectoryOrder`. It runs `Expansion.run` again after a retryable, connection-level or cancellation error; any other error ends the job's expansion. A directory can arrive as `failed` while it is `running` or `awaitingChildren`: cancel its work and ignore a late result. When a directory is ended, end its known descendants too. The sources of a job are asked for one after the other: 10,000 selected files on a server with a round trip of 20 ms take about 200 s. The app knows their kind and size already; pass these with the sources, or ask for several at once.
 - **Out of scope**: The byte copy itself (`M2-T13`); retries (`M2-T17`).
 
 #### M2-T13: `TransferEngine`: data path for copy, move, delete, trash and single-entry jobs
@@ -793,6 +799,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_Transfer_DataPath'` passes: byte-exact copies for sizes 0, 1, 256 KiB minus 1, 256 KiB, 256 KiB plus 1 and 10 MiB plus 3 between in-memory file systems; with `FaultyFileSystem` failing at every chunk boundary, the final name holds either the complete old file or the complete new file at every failure point; no `.cfmpart` or `.cfmold` name remains after success.
   - [ ] The same suite covers: move on one file system is one `rename`; a `rename` that throws `unsupported` becomes copy, verify, remove; a sink with `sinkPublishesAtomically` gets no temporary name; delete uses `removeMany` when `bulkRemove` is true and per-path failures are reported per item; `makeDirectory` on an existing name fails with `alreadyExists`; `createFile`, `createSymlink` and `setAttributes` items run and report `unsupported` naming the field when the backend refuses.
   - [ ] Memory ceiling: a 5 GiB copy from `SyntheticFileSystem` to a sink that delays each write by 1 ms keeps peak resident memory within 64 MiB of the baseline (`swift test --filter 'Unit_Transfer_BackPressure'`).
+- **Notes from `M2-T11`**: `Expansion` refuses the single-entry operations and `renameBatch`; they need their own way to make items. A rename that falls back to copy and remove needs its directory expanded, for which `expansionComplete` must be set back. Refuse a copy or move of a folder into itself or its own subfolder before expansion starts (`local-files.md` the row on copying a directory into itself, `nameInvalid`): the lister would find the new copies and never end.
 - **Out of scope**: Resume (`M2-T14`); conflicts (`M2-T15`); verification and attributes (`M2-T16`).
 
 #### M2-T14: `TransferEngine`: resume and its validation
@@ -817,6 +824,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] "Apply to all" is remembered per job and per conflict kind; type mismatches and case collisions are never resolved by an overwrite policy; keep-both produces `name 2.ext`, `name 3.ext` and keeps the listed double extensions together.
   - [ ] An unknown time zone makes differences up to 14 hours undetermined, and undetermined counts as "not newer".
   - [ ] A job with a pending decision keeps running its other items (asserted with the scheduler).
+- **Notes from `M2-T11`**: A merging move must expand its directory. The destinations of children are fixed when they are found and must follow a keep-both name of their directory. The lister does not detect `caseCollision`.
 - **Out of scope**: The conflict sheet (`M2-T21`); sync-specific comparison (`M4-T01`).
 
 #### M2-T16: `TransferEngine`: verification and attribute preservation
@@ -841,7 +849,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_Transfer_Retry'` passes with an injected clock: a retryable error is retried 5 times with the stated delays; the counter resets after 8 MiB of progress; a non-retryable error is not retried; waiting for a connection consumes no attempt; `insufficientSpace` pauses the job with `pauseReason` `destinationFull`.
   - [ ] `swift test --filter 'Unit_Engine_EventCoalescer'` passes: 1,000 progress updates per second for 3 s yield at most 10 `jobProgress` events in any 1 s window and the last event carries the final byte count; with 50 jobs the limit holds for each job, and there is no event for the aggregate; `jobStateChanged` events are never dropped or reordered.
   - [ ] `swift test --filter 'Unit_Transfer_Summary'` passes: failed, skipped and warned items are grouped as `transfers.md` section 13 describes, and `retryFailed` re-queues only failed items.
-- **Note**: `TransferJob.move` must take the `JobSummary` together with the terminal state and clear it on Retry, as it does with `pauseReason` and `finishedAt`; Retry also sets `attempts` to 0.
+- **Note**: `TransferJob.move` must take the `JobSummary` together with the terminal state and clear it on Retry, as it does with `pauseReason` and `finishedAt`; Retry also sets `attempts` to 0. Retry of a directory whose listing failed puts it back in `pending_dirs`, sets `expansionComplete` back to false and rebuilds `DirectoryOrder`, which forgets a directory that has ended.
 - **Out of scope**: Pool-level reconnection (`M3-T10`).
 
 #### M2-T18: `TransferEngine`: recovery after a crash
@@ -870,6 +878,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `prepareShutdown` pauses running items within 1 s, flushes the journal and replies; after relaunch those jobs are `paused` with `pauseReason` `restoredPaused` (a test in the `XPC` plan).
   - [ ] `measureTree` streams progress and then a total for a local tree and stops within 1 s when cancelled.
 - **Note**: the reply to `listJobs` sends the full `JobSpec` of each job, with every source. Measure its size and time with many jobs and with a job of many sources before the format is relied on.
+- **Note**: cancelling the task that sends `submit` gives `cancelled`, although the engine may have accepted the job; decide how the app learns of it.
 - **Out of scope**: UI (`M2-T20`); remote connections (`M3-T10`).
 
 #### M2-T20: Transfer queue model, transfer panel, toolbar item and quit prompt
@@ -1504,7 +1513,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M4-T15: Remaining menu commands
 
 - **Goal**: Every command of the default shortcut table that no earlier task implemented works or is disabled with a reason.
-- **Modules and files**: `Sources/AppCore/Commands/` (Select by Pattern, Invert Selection, Deselect All, Copy URL, Open With, Share…, Swap Panes, Equalise Panes, Move Tab to Other Pane, Move Tab to New Window, Show Previous and Next Tab, Focus Next and Previous Region, Pause All and Resume All Transfers, Clear Completed, Bigger and Smaller, Density items, Customise Toolbar); `Sources/AppUI/`, `Sources/PaneUI/` as needed; `Tests/AppCoreTests/`.
+- **Modules and files**: `Sources/AppCore/Commands/` (Select by Pattern, Invert Selection, Deselect All, Copy URL, Open With, Share…, Swap Panes, Equalise Panes, Move Tab to Other Pane, Move Tab to New Window, Show Previous and Next Tab, Focus Next and Previous Region, Pause All and Resume All Transfers, Clear Completed, Bigger and Smaller, Customise Toolbar); `Sources/AppUI/`, `Sources/PaneUI/` as needed; `Tests/AppCoreTests/`.
 - **Depends on**: M4-T13.
 - **Read first**: `ui.md` sections 2.1, 3.1, 3.4 and 9.10; DS 19.1 and 6.2.
 - **Acceptance criteria**:
@@ -1535,7 +1544,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] `swift test --filter 'Unit_FTP_TLSSession'` passes: two in-process NIO TLS connections to a local NIO TLS server, the second offering the first one's session, complete with an abbreviated handshake (TLS 1.2) and with a resumed session (TLS 1.3).
   - [x] The same suite checks the in-process TLS server: its context keeps the default server caching, and the resumptions above work in that mode.
   - [x] No module other than `FTPBackend` imports NIO (`grep -rln 'import NIO' Sources | grep -v '^Sources/FTPBackend/'` prints nothing).
-  - [ ] The package builds on Linux arm64. This is the first Linux build of the fork; S8 built only release 2.39.1 with the S3 patch.
+  - [x] The package builds on Linux arm64. This is the first Linux build of the fork; S8 built only release 2.39.1 with the S3 patch.
 - **Out of scope**: Any FTP logic. If S3 chose another stack, this task is rewritten from the new ADR before it starts.
 
 #### M5-T02: `TestSupport`: scripted transcript server
@@ -1582,10 +1591,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M5-T01.
 - **Read first**: `protocols.md` sections 6.4, 6.7, 6.8 and 14 (decision 13); `testing.md` section 5 (row `Unit_FTP_ListParser` and the corpus table with its licence rules); ADR 0007 (decision 5); `architecture.md` section 4.2.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_FTP_ListParser'` passes with one parameterised test per corpus file; each line parses to the expected name bytes, kind, size, timestamp with precision and `zoneKnown`, and symlink target.
-  - [ ] The corpus contains lines taken from the Apache-2.0, MIT, ISC and curl-licensed sources named in `testing.md` section 5, each file with its header; nothing is copied from GPL sources (`grep -L 'Licence:' Sources/TestSupport/Fixtures/listings/*` prints nothing).
-  - [ ] Listings without a year, exactly six months old, and with a day-precision date carry the documented precision; names in ISO-8859-1, Windows-1251 and Shift_JIS bytes keep their `raw` bytes.
-  - [ ] `swift test --filter 'Unit_Security_ListingTraversal'` passes for FTP `LIST` and `MLSD`.
+  - [x] `swift test --filter 'Unit_FTP_ListParser'` passes with one parameterised test per corpus file; each line parses to the expected name bytes, kind, size, timestamp with precision and `zoneKnown`, and symlink target.
+  - [x] The corpus contains lines taken from the Apache-2.0, MIT, ISC and curl-licensed sources named in `testing.md` section 5, each file with its header; nothing is copied from GPL sources (`grep -L 'Licence:' Sources/TestSupport/Fixtures/listings/*` prints nothing).
+  - [x] Listings without a year, exactly six months old, and with a day-precision date carry the documented precision; names in ISO-8859-1, Windows-1251 and Shift_JIS bytes keep their `raw` bytes.
+  - [x] `swift test --filter 'Unit_Security_ListingTraversal'` passes for FTP `LIST` and `MLSD`.
 - **Out of scope**: Parsers for VMS, MVS, OS/400, OS/2 and NetWare (deferred).
 
 #### M5-T06: FTP data connections: passive and active
@@ -1639,6 +1648,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Resume: `.resume(at:)` requires the remote size to equal the offset, otherwise `unsupported(operation: "resume")`.
   - [ ] A name the legacy encoding cannot represent yields `nameInvalid` from `makeName`.
   - [ ] `swift test --filter 'Integration_FTP_Basics'` passes against `vsftpd-tls12` and `vsftpd-legacy`: list, upload, download, rename, delete, with names in the legacy encodings round-tripping by `raw`.
+- **Notes from `M5-T05`**: `ListingParser` needs a way in for the one line of an `MLST` reply, which can carry a full path, `type=cdir` and a leading space. `MDTM` can use `utc()` in `ListingLine.swift`. The parser gives the entries of each piece of input; the caller makes the batches of 1,000 and must not collect a whole listing, because 1,000,000 names of 8 KiB are several gigabytes.
 - **Out of scope**: Conformance and dialect coverage (`M5-T11`).
 
 #### M5-T10: TLS certificate trust: evaluation, exceptions and the certificate sheet
@@ -1690,6 +1700,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_UnencryptedWarning'` passes: the warning precedes the first password for plain FTP; the acknowledgement is stored with the connection and is not exported; anonymous FTP shows only the indicator; the indicator cannot be dismissed.
   - [ ] `swift test --filter 'Integration_FTP_Pool'` passes: three transfer sessions log in without a new `needCredential`; idle sessions send `NOOP` at the injected keep-alive interval; after `disconnected` the engine holds no password (test hook).
   - [ ] Manual check: the milestone's exit check with `ftpes://127.0.0.1:2127`.
+- **Note from `M5-T05`**: the listing parser takes a `String.Encoding` and a `TimeZone`; map the values of `ftp.encoding` and `ftp.serverTimeZone` to them.
 - **Out of scope**: Client certificates, proxies, ASCII mode, FXP (deferred).
 
 ## Milestone 6: S3 and WebDAV
@@ -1918,11 +1929,11 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M7-T01.
 - **Read first**: `protocols.md` sections 9.2, 9.4 and 14 (decision 17); `security.md` section 4.4; `architecture.md` section 8 (cache row).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_Archive_Index'` passes on the fixture archives of every supported format: the index equals the seed tree; a leading `/` and `.` components are removed; an entry with `..` is skipped and counted; missing parents are synthesised; a duplicated path keeps the later entry; CP437 and UTF-8-flagged zip names decode as specified; zip timestamps without the extended field have `zoneKnown` false.
-  - [ ] A cached index is reused when its name matches and rebuilt when the container's size or modification time changes; a truncated cache file is ignored and rebuilt.
-  - [ ] Indexing a streaming archive yields the first batch before the last entry is read (asserted with a throttled reader).
-  - [ ] `CFM_PERF=1 swift test -c release --filter 'Perf_Archive_Index'` meets the budgets on generated archives. The tar.zst budget is set here per gigabyte of **uncompressed** data and measured with compressible data, because decompression is the limit (spike S9: 1.2 to 1.9 s per gigabyte; 57 s for an 11 GB archive of 30 GB of data); memory under 500 MB; reload under 1 s; 100,000-entry zip under 1 s (0.6 to 1.06 s in the spike, so the margin is thin).
-  - [ ] The thread that calls libarchive has a UTF-8 character locale (a test with non-ASCII names in a process started with `LC_ALL=C`).
+  - [x] `swift test --filter 'Unit_Archive_Index'` passes on the fixture archives of every supported format: the index equals the seed tree; a leading `/` and `.` components are removed; an entry with `..` is skipped and counted; missing parents are synthesised; a duplicated path keeps the later entry; CP437 and UTF-8-flagged zip names decode as specified; zip timestamps without the extended field have `zoneKnown` false.
+  - [x] A cached index is reused when its name matches and rebuilt when the container's size or modification time changes; a truncated cache file is ignored and rebuilt.
+  - [x] Indexing a streaming archive yields the first batch before the last entry is read (asserted with a throttled reader).
+  - [x] `CFM_PERF=1 swift test -c release --filter 'Perf_Archive_Index'` meets the budgets on generated archives. The tar.zst budget is set here per gigabyte of **uncompressed** data and measured with compressible data, because decompression is the limit (spike S9: 1.2 to 1.9 s per gigabyte; 57 s for an 11 GB archive of 30 GB of data); memory under 500 MB; reload under 1 s; 100,000-entry zip under 1 s (0.6 to 1.06 s in the spike, so the margin is thin).
+  - [x] The thread that calls libarchive has a UTF-8 character locale (a test with non-ASCII names in a process started with `LC_ALL=C`).
 - **Out of scope**: Reading entry content (`M7-T03`).
 
 #### M7-T03: `ArchiveBackend`: the `FileSystem` mapping and encrypted zip
@@ -2556,10 +2567,14 @@ This section records places where the documents were silent or contradicted each
 | 8 | `M6-T01` and `M6-T14` planned a per-connection proxy override for S3 and WebDAV, which `architecture.md` section 3 and `protocols.md` section 2.5 rule out for v1. | Resolved in this roadmap: both tasks and section 5 now follow `architecture.md`. |
 | 9 | The documents assumed a thin Xcode project for the app (`App/`), Xcode test plans for the XPC and UI smoke tiers, a release workflow in CI and placeholder identifiers; the sibling apps use none of these. | Resolved on 2026-12-28 by the product owner's decisions: `architecture.md` sections 1.1 and 3, ADR 0016 (decision 4), ADR 0004 (decisions 6, 8, 9), ADR 0019 and `testing.md` sections 12, 13, 18 and 19 were revised; in this roadmap `M1-T01`, `M1-T02`, `M9-T08` and `M9-T12` were rewritten under their old numbers, `M8-T08` and `M8-T09` were added, and every criterion that named a smoke test before milestone 8 now names a unit suite and a manual step. |
 | 10 | A UI smoke tier cannot exist before the only Xcode project does, so milestones 1 to 7 have no automated end-to-end UI check. | Accepted: `testing.md` section 13 and the "Journey n" notation at the top of this file; `M8-T09` automates all ten journeys; risk R22 covers the build setup. |
-| 11 | Resizing a window with 100,000 rows loaded blocks the main thread for 115 to 134 ms (S14), above the limit of 100 ms in `testing.md` section 14. | Open: `M1-T13` measures it with the real view; the limit or the view is changed then. |
+| 11 | Resizing a window with 100,000 rows loaded blocks the main thread for 115 to 134 ms (S14), above the limit of 100 ms in `testing.md` section 14. | Resolved: the real view takes 4.5 ms (median) and at most 38 ms per resize step (`M1-T13`, 50 steps, window outside the screen). The limit stays. A live resize of a visible window has not been measured. |
 | 12 | An ad hoc release bundle cannot talk to its engine, so a rehearsal without a certificate cannot exercise it (`security.md` section 13.1). | Accepted: engine tests use the ad hoc debug bundle, and engine measurements a bundle with a real identity. |
 | 13 | The state diagrams of `transfers.md` sections 2.4 and 2.5 lack transitions that other sections need. Jobs: `queued > paused` and `waitingForConnection > paused` (section 5, Pause All; section 14.3 step 2), `running > queued` and `waitingForConnection > queued` (section 14.3 step 2). Items: `pending > failed` (section 3 step 9, a directory that cannot be listed; section 20, an item blocked by an earlier failure); `needsDecision`, `awaitingChildren`, `verifying`, `paused`, `waitingForConnection` and `retryWait > cancelled` (section 5, Cancel job); `running > pending` and `verifying > pending` (section 14.3 step 1). To be decided: `waitingForConnection > retryWait` and `pending > waitingForConnection` (section 8), `verifying > paused` (section 5), and `running > needsDecision` for `partialExists` and `remoteChanged` (sections 7.2 and 19), unless those checks run while the item is still `pending`. | Open: `M2-T09` accepts only the drawn arrows; `M2-T10` and the scheduler task extend the diagrams, the model and its tests together. |
 | 14 | `URLSession` decompresses files sent with `Content-Encoding: gzip` and fails ranged reads of them (S10). For S3 the fallback reads from 0 and discards the bytes before the offset, which for a large offset can outlast the stall watchdog of 120 s (`transfers.md` section 8). WebDAV has no way to prevent the decoding. | Open: until then S3 follows `protocols.md` section 7.3. `M0-S11` measures WebDAV, `M6-T05` checks the watchdog and `M6-T07` checks AWS. If the fallback is not good enough, downloads need an HTTP client that does not decode, which changes the `HTTPTransport` row in `architecture.md` section 3 and ADRs 0008 and 0009. |
 | 15 | The ControlMaster carries an `sftp` or `cat` channel instead of `-N` (S8). A server without SFTP, or one that refuses `cat`, ends that channel and with it the master. `protocols.md` section 4.2 then starts a second master, which means a second login, and a second one-time code where the server asks for one. A server with `MaxSessions 1` has no session left for the engine. | Open: `M7-T10` measures the servers without SFTP (`sshd-nosftp`, `dropbear`) and decides whether the second login can be avoided. Until then the tasks follow `protocols.md` sections 3.2 and 4.2. |
 | 16 | Name order is the English one in every system language (`M1-T11`): Swedish and Danish letters sort with a and o instead of after z, and typographic punctuation, þ and other scripts come after z by their UTF-8 bytes, unlike in Finder. `localizedStandardCompare` alone is too slow (about 1.1 s for 100,000 names), and mixing it with precomputed keys does not give a consistent order. | Open: the product owner accepts this or asks for keys per language. |
 | 17 | Changes are refused in a folder that was entered through a symbolic link (`M2-T06`, ADR 0018): a provider's link in the home folder such as `~/Dropbox`, or `/Volumes/<startup disk>`. | Open: the product owner decides. Recommended: the folder that the user opens is resolved once, and the strict rule applies below it. |
+| 18 | On a Swedish keyboard, Back, Forward and Show Terminal need extra keys (⌥⌘8, ⌥⌘9 and ⌃⇧´; `ui.md` section 3.2), and ⌥⌘8 also turns the accessibility Zoom on or off once its shortcuts are enabled (`M1-T12`). | Open: checked with synthetic events only. `M1-T16` checks on the real menu bar which keys AppKit shows and accepts there, because it can adapt key equivalents to the layout; the product owner then presses them once and decides whether the defaults change. |
+| 19 | Select All on 100,000 rows takes 65 ms (median) and up to 130 ms, above the budget of 50 ms in `ui.md` section 2.7 (`M1-T13`). Building the set of names alone costs about 30 ms. | Open: the product owner accepts a higher budget, or the selection gets another representation. |
+| 20 | The Kind column shows the type description of the system as it is, in lower case ("folder", "text"), unlike Finder (`M1-T13`). | Open: product owner. |
+| 21 | No task supplies the data of the Tags column, or remembers columns per location type and offers columns for backend extras (`ui.md` section 2.4). | Open: assign them when `M4` is planned in detail. |

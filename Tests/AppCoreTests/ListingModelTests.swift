@@ -189,6 +189,31 @@ enum ListingPhase: CaseIterable, Sendable {
         #expect(model.order == update.rows.order)
     }
 
+    @Test("A file system given batches lists exactly those batches, in that order")
+    func givenBatches() async throws {
+        let batches = [["b"], ["c", "a"]].map { batch in
+            batch.map { Entry(name: name($0), kind: .file, isHidden: false, backendSpecific: [:]) }
+        }
+        let files = ListingFileSystem(try await files(["x"]), batches: batches)
+        files.release(3)
+        var listed: [[Entry]] = []
+        for try await batch in files.list(.root) {
+            listed.append(batch)
+        }
+        #expect(listed == batches)
+    }
+
+    @Test("A file system told to trap stops the process at the next call, and names it")
+    func trapping() async {
+        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
+            let files = ListingFileSystem(InMemoryFileSystem())
+            files.trapFromNowOn()
+            _ = try await files.stat(.root, followSymlinks: true)
+        }
+        let message = String(decoding: result?.standardErrorContent ?? [], as: UTF8.self)
+        #expect(message.contains("stat(_:followSymlinks:) was called after trapFromNowOn()"), "\(message)")
+    }
+
     @Test("An empty folder goes from loading to loaded, and an empty batch is no first batch")
     func emptyFolder() async throws {
         let files = ListingFileSystem(InMemoryFileSystem())
@@ -601,6 +626,19 @@ enum ListingPhase: CaseIterable, Sendable {
             #expect(files.listCount == listCount)
             #expect(model.rows.names == (id == .local ? [] : ["a"]))
         }
+    }
+
+    @Test("Reload lists a disconnected server again")
+    func reloadWhenDisconnected() async throws {
+        let files = ListingFileSystem(InMemoryFileSystem(id: .connection(ConnectionID())))
+        let model = ListingModel(clock: ManualClock())
+        let log = ChangeLog(model)
+        model.list(.root, on: files)
+        files.fail(VFSError.connectionLost)
+        _ = try await log.changes(until: .disconnected(.failed(.connectionLost)))
+        model.reload()
+        #expect(model.state == .loading)
+        #expect(files.listCount == 2)
     }
 
     // MARK: - Stale results

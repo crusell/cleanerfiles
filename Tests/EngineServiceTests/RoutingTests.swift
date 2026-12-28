@@ -255,6 +255,49 @@ struct Unit_Engine_Routing {
         #expect(await ask(.measureTree(root(.local))) == .failure(.unsupported(operation: "measureTree")))
     }
 
+    @Test func makeNameReachesTheBackend() async throws {
+        let backend = InMemoryFileSystem(id: .connection(ConnectionID()))
+        engine.backends.register(backend)
+        await sayHello()
+
+        #expect(await ask(.makeName(backend.id, "Report é.txt")) == .name(FileName(raw: Data("Report é.txt".utf8))))
+        guard case .failure(.nameInvalid) = await ask(.makeName(backend.id, "a/b")) else {
+            Issue.record("A name with a slash was accepted")
+            return
+        }
+        #expect(await ask(.makeName(.connection(ConnectionID()), "name")) == .failure(.connectionLost))
+    }
+
+    // Only debug builds have DebugConnection.
+    #if DEBUG
+        @Test func cancellingADelayedListingStopsTheDebugConnection() async throws {
+            await sayHello()
+            let spec = DebugConnection.spec(DebugConnection.Setup(fileCount: 20_000, batchDelayMilliseconds: 50))
+            #expect(await ask(.connect(spec, certificatePin: nil)) == .done)
+            let location = root(.connection(spec.id))
+            let counter = Location(
+                fileSystem: location.fileSystem, path: try VFSPath.root.appending(DebugConnection.batchCounterName))
+            func batchCount() async throws -> UInt64 {
+                guard case .entry(let entry) = await ask(.stat(counter, followSymlinks: false)) else {
+                    throw VFSError.notFound(counter.path)
+                }
+                return try #require(entry.size)
+            }
+
+            let id = RequestID()
+            async let listing = ask(.list(location, cursor: nil), id: id)
+            await transport.firstMessage()
+            #expect(await ask(.cancelRequest(id)) == .done)
+            let first = try await batchCount()
+            try await Task.sleep(for: .milliseconds(300))  // a listing that went on would add about 6
+            let second = try await batchCount()
+
+            #expect(await listing == .failure(.cancelled))
+            #expect(second - first <= 1)
+            #expect(second < 20)
+        }
+    #endif
+
     @Test func errorsAreMappedToVFSError() async throws {
         struct Unexpected: Error {
             let detail = "secret detail"
@@ -314,6 +357,7 @@ private final class TransportDouble: EngineTransport {
     }
 
     let log = Recorder<Item>()
+    private let (arrivals, sink) = AsyncStream.makeStream(of: Void.self)
 
     var batches: [ListingBatch] {
         log.values.compactMap {
@@ -321,7 +365,13 @@ private final class TransportDouble: EngineTransport {
         }
     }
 
-    func send(_ message: EngineMessage) { log.append(.message(message)) }
+    func send(_ message: EngineMessage) {
+        log.append(.message(message))
+        sink.yield()
+    }
+
+    /// Waits until the engine has sent a message. Call it once.
+    func firstMessage() async { _ = await arrivals.first { true } }
 }
 
 /// A file system whose listing is written by the test.

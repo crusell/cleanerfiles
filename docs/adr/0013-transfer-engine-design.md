@@ -4,7 +4,7 @@
 
 Accepted, 2026-12-28.
 
-Spike S13 passed with changes. Parts are pending: S4 (SFTP codec throughput) and the manual steps of S5 (Finder's "Put Back", Full Disk Access with a grant). The decision stands; the spikes can change numbers and, for S5, the handling of the Trash.
+Spike S13 passed with changes, and S4 passed in part. Pending are large files without latency in S4 and the manual steps of S5 (Finder's "Put Back", Full Disk Access with a grant). The decision stands; S5 can change the handling of the Trash.
 
 ## Context
 
@@ -100,6 +100,7 @@ Costs and risks:
 
 - **S13, 2026-12-28: passed with changes.** 20 and 50 jobs at 10 events per second lost nothing and cost the app at most 2.3% of one core. `send` gives no backpressure, so events are coalesced in the engine before they are sent. An engine killed after at least 10.5 s was back in 58 to 223 ms with a cut-down journal of 100,000 items; one that ends younger can take about 11 s, because launchd holds the relaunch. The recovery limit of 2 s therefore applies to an engine that ran for at least 10 s. The real journal schema still needs its test (`M2-T18`). Details in [ADR 0001](0001-process-model-xpc-engine.md).
 - **S5, 2026-12-28: open for its manual steps.** `FileManager.trashItem` works from the engine, returns the path in the Trash and renames on a collision; undo by that path works, also after a restart, without Full Disk Access. The records that name the original place are written; whether Finder offers "Put Back" was not seen. Details in [ADR 0018](0018-local-file-operations.md).
+- **S4, 2026-12-28: passed except for large files without latency, which are open.** With 80 ms of latency the loop of one chunk at a time over a pipelining codec is within 10% of `/usr/bin/sftp`. The backend asks for a chunk equal to its request size (261,120 bytes with OpenSSH, at most 8 MiB outstanding), because a 256 KiB chunk is split into a large and a 1 KiB write. For small files the round trips decide: 4 items at a time meet the target, one at a time does not. Numbers and limits of the test in [ADR 0005](0005-ssh-system-openssh-own-sftp-codec.md).
 
 ## Sources
 

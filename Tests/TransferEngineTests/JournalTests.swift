@@ -270,6 +270,54 @@ struct Unit_Transfer_Journal {
         }
     }
 
+    @Test func topLevelItemsAreCountedForTheirJobOnly() throws {
+        try withDirectory { directory in
+            let journal = try open(directory)
+            var job = try newJob()
+            let other = try newJob(position: 2)
+            try journal.add(job)
+            try journal.add(other)
+            #expect(try journal.topLevelItemCount(of: job.job.id) == 0)
+
+            let top = try newItem(journal.makeItemID(), of: job)
+            let second = try newItem(journal.makeItemID(), of: job, state: .failed)
+            var child = try newItem(journal.makeItemID(), of: job)
+            child.parentItemID = top.item.id
+            for item in [top, second, child] { job.add(item) }
+            try journal.save(job, items: [top, second, child])
+            try journal.save(other, items: [try newItem(journal.makeItemID(), of: other)])
+
+            #expect(try journal.topLevelItemCount(of: job.job.id) == 2)
+            #expect(try journal.topLevelItemCount(of: other.job.id) == 1)
+        }
+    }
+
+    @Test func theNamesOfTheRecordedChildrenOfADirectoryAreKnown() throws {
+        try withDirectory { directory in
+            let journal = try open(directory)
+            let job = try newJob()
+            let other = try newJob(position: 2)
+            try journal.add(job)
+            try journal.add(other)
+            let top = try newItem(journal.makeItemID(), of: job)
+            #expect(try journal.childNames(of: top.item.id).isEmpty)
+
+            func child(of parent: TransferItem, in job: TransferJob) throws -> TransferItem {
+                var item = try newItem(journal.makeItemID(), of: job)
+                item.parentItemID = parent.item.id
+                return item
+            }
+            let children = [try child(of: top, in: job), try child(of: top, in: job)]
+            let grandchild = try child(of: children[0], in: job)
+            let otherTop = try newItem(journal.makeItemID(), of: other)
+            try journal.save(job, items: [top] + children + [grandchild])
+            try journal.save(other, items: [otherTop, try child(of: otherTop, in: other)])
+
+            let names = children.map { FileName(raw: Data("file \($0.item.id)".utf8)) }
+            #expect(try journal.childNames(of: top.item.id) == Set(names))
+        }
+    }
+
     @Test func itemIDsIncreaseAndAreNotUsedAgain() throws {
         try withDirectory { directory in
             let journal = try open(directory)

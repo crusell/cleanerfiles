@@ -1,0 +1,131 @@
+import Diagnostics
+import EngineProtocol
+import Synchronization
+import VFS
+
+private let log = Log(.engineClient)
+
+/// A request that waits for the engine. Whoever takes it out of the table finishes it, outside the lock, so nothing
+/// finishes twice.
+struct PendingRequest: Sendable {
+    enum Waiter: Sendable {
+        case reply(CheckedContinuation<Reply, any Error>)
+        case listing(AsyncThrowingStream<[Entry], any Error>.Continuation)
+    }
+
+    fileprivate let waiter: Waiter
+    fileprivate var batchesReceived = 0
+    fileprivate var batchCount: Int?  // known when the reply has arrived
+
+    /// Runs the `onTermination` of a listing before it returns.
+    func finish(with result: Result<Reply, VFSError>) {
+        switch (waiter, result) {
+        case (.reply(let continuation), _): continuation.resume(with: result.mapError { $0 })
+        case (.listing(let continuation), .success(.list)): continuation.finish()
+        case (.listing(let continuation), .success): continuation.finish(throwing: VFSError.wrongReply)
+        case (.listing(let continuation), .failure(let error)): continuation.finish(throwing: error)
+        }
+    }
+}
+
+/// The running requests of one `EngineClient` by id. Its `enqueue` closures run under the lock, so that messages are
+/// queued in the order of the changes to the table. They must only queue: a reply can run inside the channel's `send` and
+/// needs the lock.
+final class RequestTable: Sendable {
+    private struct State {
+        var requests: [RequestID: PendingRequest] = [:]
+        var isInterrupted = false
+        var isClosed = false
+
+        mutating func takeIfComplete(_ id: RequestID) -> PendingRequest? {
+            guard let request = requests[id], let batchCount = request.batchCount,
+                request.batchesReceived >= batchCount
+            else { return nil }
+            return requests.removeValue(forKey: id)
+        }
+    }
+
+    private let state = Mutex(State())
+
+    // MARK: What the client does
+
+    /// False, without calling `enqueue`, when the connection is dead or closed.
+    func register(_ id: RequestID, _ waiter: PendingRequest.Waiter, enqueue: () -> Void) -> Bool {
+        state.withLock { state in
+            guard !state.isInterrupted, !state.isClosed else { return false }
+            state.requests[id] = PendingRequest(waiter: waiter)
+            enqueue()
+            return true
+        }
+    }
+
+    /// nil, without calling `enqueue`, when the request is gone or not registered yet.
+    func take(_ id: RequestID, enqueue: () -> Void) -> PendingRequest? {
+        state.withLock { state in
+            guard let request = state.requests.removeValue(forKey: id) else { return nil }
+            enqueue()
+            return request
+        }
+    }
+
+    /// Refuses new requests and takes out the running ones.
+    func close(enqueue: ([RequestID]) -> Void) -> [PendingRequest] {
+        state.withLock { state in
+            state.isClosed = true
+            defer { state.requests = [:] }
+            enqueue(Array(state.requests.keys))
+            return Array(state.requests.values)
+        }
+    }
+
+    // MARK: What the engine does
+
+    func receive(_ batch: ListingBatch) {
+        let id = batch.requestID
+        let complete: PendingRequest? = state.withLock { state in
+            guard case .listing(let continuation)? = state.requests[id]?.waiter else { return nil }
+            continuation.yield(batch.entries)
+            state.requests[id]?.batchesReceived += 1
+            return state.takeIfComplete(id)
+        }
+        complete?.finish(with: .success(.list(batchCount: 0)))
+    }
+
+    func receive(_ result: Result<Reply, any Error>, for id: RequestID) {
+        let complete: PendingRequest? = state.withLock { state in
+            if case .listing? = state.requests[id]?.waiter, case .success(.list(let batchCount)) = result {
+                // The reply can overtake the last batches.
+                state.requests[id]?.batchCount = batchCount
+                return state.takeIfComplete(id)
+            }
+            return state.requests.removeValue(forKey: id)
+        }
+        complete?.finish(with: Self.outcome(result))
+    }
+
+    /// The connection is dead: fails everything, now and later.
+    func interrupt() {
+        let requests = state.withLock { state in
+            state.isInterrupted = true
+            defer { state.requests = [:] }
+            return state.requests
+        }
+        for request in requests.values { request.finish(with: .failure(.connectionLost)) }
+    }
+
+    private static func outcome(_ result: Result<Reply, any Error>) -> Result<Reply, VFSError> {
+        switch result {
+        case .success(.failure(let error)): return .failure(error)
+        case .success(let reply): return .success(reply)
+        case .failure(let error as VFSError): return .failure(error)
+        case .failure(let error):
+            log.warning("A request failed with an error of type \(.public(String(reflecting: type(of: error))))")
+            guard error is DecodingError || error is ProtocolVersionMismatch else { return .failure(.connectionLost) }
+            return .failure(.protocolViolation(detail: "The app cannot read a reply of the engine."))
+        }
+    }
+}
+
+extension VFSError {
+    static let wrongReply = VFSError.protocolViolation(detail: "The engine gave a wrong kind of reply.")
+}

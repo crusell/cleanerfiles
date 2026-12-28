@@ -28,9 +28,19 @@ extension JobState {
 }
 
 extension JobItem.State {
+    /// The item has an outcome. Only Retry leads out of `failed`.
+    package var isTerminal: Bool {
+        switch self {
+        case .done, .skipped, .failed, .cancelled: true
+        case .pending, .running, .needsDecision, .awaitingChildren, .verifying, .paused, .waitingForConnection,
+            .retryWait:
+            false
+        }
+    }
+
     package var nextStates: Set<JobItem.State> {
         switch self {
-        case .pending: [.running, .needsDecision, .skipped, .cancelled]
+        case .pending: [.running, .needsDecision, .skipped, .failed, .cancelled]
         case .running:
             [.verifying, .done, .awaitingChildren, .paused, .waitingForConnection, .retryWait, .failed, .cancelled]
         case .needsDecision: [.pending, .skipped]

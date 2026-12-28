@@ -47,6 +47,7 @@ package struct ListingContents: Sendable {
     @concurrent package func refreshed(
         with listing: [Entry]
     ) async -> (contents: ListingContents, change: ListingChange) {
+        dispatchPrecondition(condition: .notOnQueue(.main))
         if listing == rows.entries { return (self, .stateChanged) }
         let contents = ListingContents(arrangement: arrangement).merge(listing).contents
 

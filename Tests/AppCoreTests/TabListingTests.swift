@@ -45,18 +45,6 @@ extension TabModel {
     }
 }
 
-/// The first update that matches, with the names that it shows.
-@MainActor private func shownNames(
-    _ changes: AsyncStream<ListingUpdate>, where isMet: (ListingUpdate) -> Bool
-) async throws -> [String] {
-    var match: ListingUpdate?
-    for await update in changes where isMet(update) {
-        match = update
-        break
-    }
-    return try #require(match, "The stream has ended").rows.names
-}
-
 /// A tab in /a/b with /a behind it and /c ahead of it, in the middle of listing its folder: one of two files is shown and
 /// the reader waits for the other.
 @MainActor private func tabWithListingInFlight() async throws -> (tab: TabModel, files: ListingFileSystem) {

@@ -1,0 +1,167 @@
+import AppKit
+import UniformTypeIdentifiers
+import VFS
+
+/// The system's icon of a content type, for entries that are not local files.
+@MainActor
+package final class TypeIcons {
+    private var icons: [UTType: NSImage] = [:]
+
+    package init() {}
+
+    package func icon(for type: UTType) -> NSImage {
+        // A type that the system does not know looks like plain data, and the first draw of each icon takes
+        // milliseconds. A package that it does not know looks like a folder, so those keep their own type.
+        let type = type.isDynamic && !type.conforms(to: .directory) ? .data : type
+        if let icon = icons[type] {
+            return icon
+        }
+        let icon = NSWorkspace.shared.icon(for: type)
+        icons[type] = icon
+        return icon
+    }
+}
+
+/// The icons of the local files of one folder, read off the main actor for the rows that ask for them.
+@MainActor
+package final class LocalIcons {
+    package typealias Load = @Sendable (URL) async -> NSImage?
+
+    /// How the list draws an icon.
+    package struct Drawing: Sendable {
+        let size: CGFloat
+        let scale: CGFloat
+        let appearance: NSAppearance.Name
+
+        package init(size: CGFloat, scale: CGFloat, appearance: NSAppearance.Name) {
+            self.size = size
+            self.scale = scale
+            self.appearance = appearance
+        }
+    }
+
+    /// An icon belongs to a name plus its modification time.
+    private struct Key: Hashable {
+        let name: FileName
+        let modified: Timestamp?
+
+        init(_ entry: Entry) {
+            name = entry.name
+            modified = entry.modified
+        }
+    }
+
+    static let limit = 1_000
+
+    /// The read can block, on a network volume for long, so it has a queue of its own and keeps the cooperative pool
+    /// free.
+    private nonisolated static let queue = DispatchQueue(
+        label: "org.crusell.cleanerfiles.local-icons", qos: .userInitiated)
+
+    package nonisolated static let effectiveIcon: Load = { url in
+        await withCheckedContinuation { continuation in
+            queue.async {
+                var icon: AnyObject?
+                try? (url as NSURL).getResourceValue(&icon, forKey: .effectiveIconKey)
+                continuation.resume(returning: icon as? NSImage)
+            }
+        }
+    }
+
+    /// The system decodes an icon when it is first drawn, which took up to 110 ms for an app, and keeps the result. So
+    /// the first draw is made here, off the main thread. The image stays the system's own, because icons differ between
+    /// light and dark.
+    private nonisolated static func decode(_ icon: NSImage, for drawing: Drawing) async {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                let pixels = Int((drawing.size * drawing.scale).rounded(.up))
+                if let context = CGContext(
+                    data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                {
+                    context.scaleBy(x: drawing.scale, y: drawing.scale)
+                    let previous = NSGraphicsContext.current
+                    NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+                    NSAppearance(named: drawing.appearance)?.performAsCurrentDrawingAppearance {
+                        icon.draw(in: NSRect(x: 0, y: 0, width: drawing.size, height: drawing.size))
+                    }
+                    NSGraphicsContext.current = previous
+                }
+                continuation.resume()
+            }
+        }
+    }
+
+    private let loadIcon: Load
+    private var icons: [Key: NSImage] = [:]
+    /// The keys of `icons`, oldest first.
+    private var order: [Key] = []
+    private var requested: [Entry] = []
+    private var request: Task<Void, Never>?
+
+    package init(load: @escaping Load = LocalIcons.effectiveIcon) {
+        loadIcon = load
+    }
+
+    /// Never starts work.
+    package func cached(for entry: Entry) -> NSImage? {
+        icons[Key(entry)]
+    }
+
+    /// Replaces and cancels the previous request, unless that was for the same entries, and skips the cached entries. `onLoad` is called once for each icon
+    /// that arrives.
+    package func load(
+        _ entries: [Entry], in directory: VFSPath, for drawing: Drawing, onLoad: @escaping @MainActor (FileName) -> Void
+    ) {
+        guard entries != requested else { return }
+        requested = entries
+        request?.cancel()
+        let wanted = entries.filter { cached(for: $0) == nil }
+        request = Task { [loadIcon] in
+            for entry in wanted {
+                guard !Task.isCancelled else { return }
+                guard let url = Self.fileURL(entry, in: directory) else { continue }
+                let icon = await loadIcon(url)
+                if let icon {
+                    await Self.decode(icon, for: drawing)
+                }
+                guard !Task.isCancelled else { return }
+                if let icon {
+                    store(icon, for: Key(entry))
+                    onLoad(entry.name)
+                }
+            }
+        }
+    }
+
+    /// For another folder.
+    package func removeAll() {
+        request?.cancel()
+        requested = []
+        icons = [:]
+        order = []
+    }
+
+    private func store(_ icon: NSImage, for key: Key) {
+        if icons.updateValue(icon, forKey: key) == nil {
+            order.append(key)
+        }
+        if order.count > Self.limit {
+            icons[order.removeFirst()] = nil
+        }
+    }
+
+    /// Made by Core Foundation from the bytes, because a name need not be valid UTF-8 and `URL` would replace such
+    /// bytes, and so name another item.
+    private static func fileURL(_ entry: Entry, in directory: VFSPath) -> URL? {
+        var path = Data()
+        for component in directory.components + [entry.name] {
+            path.append(UInt8(ascii: "/"))
+            path.append(component.raw)
+        }
+        return path.withUnsafeBytes { bytes in
+            CFURLCreateFromFileSystemRepresentation(
+                nil, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, entry.kind == .directory) as URL?
+        }
+    }
+}

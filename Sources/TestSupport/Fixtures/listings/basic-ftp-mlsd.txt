@@ -1,0 +1,55 @@
+# Source: basic-ftp, commit 19552846, test/parseListSpec.js
+# Licence: MIT
+# Copyright (c) 2019 Patrick Juchli
+# Taken: 2026-12-28
+# Command: MLSD
+anything=something; filename
+=> other	-	-	-	filename
+ filename
+=> other	-	-	-	filename
+size=11;type=dir;modify=20190218120006; folder
+=> directory	-	2019-02-18 12:00:06Z	-	folder
+type=cdir; .
+=> dropped
+type=pdir; ..
+=> dropped
+type=dir; .
+=> dropped
+type=dir; ..
+=> dropped
+size=11;type=file;modify=20181025120459; file one
+=> file	11	2018-10-25 12:04:59Z	-	file one
+SiZe=11;tYpe=file;MoDIfy=20181025120459;uNIx.MOde=0755; file one
+=> file	11	2018-10-25 12:04:59Z	-	file one
+__proto__=x;__PROTO__=x;constructor=x;type=file;size=10; evil.txt
+=> file	10	-	-	evil.txt
+sizd=4096; filename
+=> other	-	-	-	filename
+UNIX.mode=0755; filename
+=> other	-	-	-	filename
+UNIX.owner=11;UNIX.group=22; filename
+=> other	-	-	-	filename
+UNIX.uid=11;UNIX.gid=22; filename
+=> other	-	-	-	filename
+UNIX.ownername=myself;UNIX.groupname=mygroup;UNIX.owner=11;UNIX.group=22; filename
+=> other	-	-	-	filename
+type=OS.unix=slink:/actual/target; filename
+=> symlink	-	-	/actual/target	filename
+type=OS.unix=slink:; filename
+=> symlink	-	-	-	filename
+type=OS.unix=symlink;unique=1234; filename
+=> symlink	-	-	-	filename
+type=file;unique=1; anotherfile
+=> file	-	-	-	anotherfile
+type=file;unique=1234; /actual/target
+=> unsafe
+type=OS.unix=symlink;unique=1234; file1
+=> symlink	-	-	-	file1
+type=OS.unix=symlink;unique=1234; file2
+=> symlink	-	-	-	file2
+type=file;unique=1234; target
+=> file	-	-	-	target
+type=OS.unix=symlink; filename
+=> symlink	-	-	-	filename
+type=file; target
+=> file	-	-	-	target

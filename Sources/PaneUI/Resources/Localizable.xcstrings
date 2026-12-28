@@ -1,0 +1,97 @@
+{
+  "sourceLanguage" : "en-GB",
+  "strings" : {
+    "pane.column.created" : {
+      "comment" : "Title of the list column that shows when an item was created.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Date Created" } }
+      }
+    },
+    "pane.column.kind" : {
+      "comment" : "Title of the list column that shows the type of an item.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Kind" } }
+      }
+    },
+    "pane.column.modified" : {
+      "comment" : "Title of the list column that shows when an item was last changed.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Date Modified" } }
+      }
+    },
+    "pane.column.name" : {
+      "comment" : "Title of the list column that shows the names of files and folders.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name" } }
+      }
+    },
+    "pane.column.owner" : {
+      "comment" : "Title of the list column that shows the user who owns an item.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Owner" } }
+      }
+    },
+    "pane.column.permissions" : {
+      "comment" : "Title of the list column that shows POSIX permissions such as rwxr-xr-x.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Permissions" } }
+      }
+    },
+    "pane.column.size" : {
+      "comment" : "Title of the list column that shows file sizes.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Size" } }
+      }
+    },
+    "pane.column.tags" : {
+      "comment" : "Title of the list column that shows Finder tags.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Tags" } }
+      }
+    },
+    "pane.date.today" : {
+      "comment" : "A date in a list column: the current day, when the time of day is not known.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Today" } }
+      }
+    },
+    "pane.date.todayAt" : {
+      "comment" : "A date in a list column: the current day. The argument is the time of day, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Today at %@" } }
+      }
+    },
+    "pane.date.yesterday" : {
+      "comment" : "A date in a list column: the previous day, when the time of day is not known.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Yesterday" } }
+      }
+    },
+    "pane.date.yesterdayAt" : {
+      "comment" : "A date in a list column: the previous day. The argument is the time of day, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Yesterday at %@" } }
+      }
+    },
+    "pane.value.missing" : {
+      "comment" : "Shown in a list column when there is no value, for example the size of a folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "—" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}
