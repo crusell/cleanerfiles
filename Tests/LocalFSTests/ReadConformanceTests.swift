@@ -54,6 +54,24 @@ struct LocalDisk_Local_ReadConformance {
         }
     }
 
+    /// The names of such a folder can be read, but nothing can be asked about its items.
+    @Test(arguments: ListingMethod.allCases)
+    func itemsThatCannotBeAskedAboutAreListed(_ method: ListingMethod) async throws {
+        let disk = DiskFileSystem()
+        let directory = try #require(ConformanceTree.current).directory.appending("names-only-\(method)")
+        try await disk.createDirectory(directory)
+        try await disk.createDirectory(directory.appending("folder"))
+        try await disk.writeFile(directory.appending("file"), Data("x".utf8))
+        let path = DiskFileSystem.filePath(directory)
+        try #require(chmod(path, 0o400) == 0)
+        defer { chmod(path, 0o700) }
+
+        let entries = try await LocalFS(listing: method).entries(directory).sorted { $0.name.display < $1.name.display }
+        #expect(entries.map(\.name.display) == ["file", "folder"])
+        #expect(entries.map(\.kind) == [.file, .directory])
+        #expect(entries.allSatisfy { $0.size == nil && $0.modified == nil && $0.permissions == nil })
+    }
+
     @Test func capabilitiesOfAMissingPathThrow() async throws {
         let path = try #require(ConformanceTree.current).directory.appending("missing")
         await #expect(throws: VFSError.notFound(path)) { try await LocalFS().capabilities(at: path) }

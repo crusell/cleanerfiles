@@ -19,7 +19,8 @@
             let count = getattrlistbulk(descriptor, &request, buffer.baseAddress!, buffer.count, 0)
             guard count >= 0 else {
                 let code = errno
-                if code == ENOTSUP || code == EINVAL { return nil }
+                // Without permission to search the directory, its names can still be read.
+                if code == ENOTSUP || code == EINVAL || code == EACCES { return nil }
                 throw posixError(code, directory)
             }
             return try BulkRecords.parse(UnsafeRawBufferPointer(buffer), count: Int(count))[...]
@@ -32,7 +33,9 @@
                     guard let next = try read() else { throw posixError(EINVAL, directory) }
                     records = next
                 }
-                if let item = try record.attributes ?? attributes(of: record.name, in: descriptor, directory) {
+                if let item = try record.attributes
+                    ?? attributes(of: record.name, in: descriptor, directory, orKnown: record.known)
+                {
                     return item
                 }
             }
@@ -55,14 +58,18 @@
         /// Nil when an entry needs more than the record has. For a mount point or a firmlink, such as `/Users`, it has
         /// the attributes of the folder underneath.
         var attributes: ItemAttributes? {
-            guard error == 0, !isMountPoint, let kind, let created, let modified, let owner, let group, let mode,
-                let flags,
-                flags & UInt32(SF_FIRMLINK) == 0, size != nil || kind != .file,
+            guard error == 0, !isMountPoint, kind != nil, created != nil, modified != nil, owner != nil, group != nil,
+                mode != nil, let flags, flags & UInt32(SF_FIRMLINK) == 0, size != nil || kind != .file,
                 hasBundleBit != nil || kind != .directory
             else { return nil }
-            return ItemAttributes(
-                name: name, kind: kind, size: size, modified: modified, created: created,
-                mode: UInt16(truncatingIfNeeded: mode), owner: owner, group: group, flags: flags,
+            return known
+        }
+
+        /// What the record has, complete or not.
+        var known: ItemAttributes {
+            ItemAttributes(
+                name: name, kind: kind ?? .other, size: size, modified: modified, created: created,
+                mode: mode.map { UInt16(truncatingIfNeeded: $0) }, owner: owner, group: group, flags: flags ?? 0,
                 hasBundleBit: hasBundleBit ?? false)
         }
     }
@@ -136,8 +143,7 @@
                 record.isMountPoint = try fields.next(UInt32.self) & UInt32(DIR_MNTSTATUS_MNTPOINT) != 0
             }
             if returned.fileattr != 0 {
-                guard let size = UInt64(exactly: try fields.next(Int64.self)) else { throw malformed }
-                record.size = size
+                record.size = UInt64(exactly: try fields.next(Int64.self))
             }
             return record
         }

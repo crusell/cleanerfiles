@@ -46,7 +46,7 @@ A listing has two tiers, so that a large folder appears at once and expensive at
 Entries are delivered through `list` in batches: the first batch after at most 200 entries so the first rows appear at once, then batches of 1,000.
 
 - For a mount point or a firmlink (such as `/Users`), `getattrlistbulk` describes the folder underneath. These are asked for again with `fstatat`, as are records with an error or a missing attribute.
-- An entry that vanishes during the listing is left out. Any other failure to read an entry ends the listing with its error.
+- An entry that vanishes during the listing is left out. An item that cannot be asked about for another reason (a mount point whose server is gone, or every item of a folder that may be read but not searched) is listed with its name, its kind and whatever else the listing itself returned, so that one item never hides the rest. A symlink whose target cannot be read has none, and a size that is negative is unknown.
 - `stat` without following links uses the volume of the parent directory, so that it agrees with `list`.
 
 **Tier 2, lazy attributes**, read with `URL.resourceValues(forKeys:)` off the main actor, only for rows that are visible or about to be, and cached per entry until the entry changes. `LocalFS.lazyAttributes(of:)` reads them, except the icon; the choice of rows, the cache and `effectiveIconKey` belong to the caller. The two iCloud keys are requested separately: asked together with them, macOS 27.2 leaves out the tags.

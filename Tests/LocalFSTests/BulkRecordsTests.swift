@@ -83,7 +83,10 @@
             sample.mountStatus = 0
             #expect(try parse(sample.bytes).first?.attributes != nil)
             sample.mountStatus = UInt32(DIR_MNTSTATUS_MNTPOINT)
-            #expect(try parse(sample.bytes).first?.attributes == nil)
+            let mountPoint = try #require(try parse(sample.bytes).first)
+            #expect(mountPoint.attributes == nil)
+            #expect(mountPoint.known.kind == .directory)  // shown when the volume does not answer
+            #expect(mountPoint.known.mode != nil)
             sample.mountStatus = 0
             sample.flags = UInt32(SF_FIRMLINK)
             #expect(try parse(sample.bytes).first?.attributes == nil)
@@ -170,10 +173,10 @@
             #expect(throws: VFSError.self) { try parse(bytes) }
         }
 
-        @Test func aNegativeSizeThrows() throws {
+        @Test func aNegativeSizeIsUnknown() throws {
             var sample = Sample(name: "a")
             sample.size = -1
-            #expect(throws: VFSError.self) { try parse(sample.bytes) }
+            #expect(try parse(sample.bytes).first?.known.size == nil)
         }
 
         /// Any result will do, as long as the guard page of `parse` is not touched.

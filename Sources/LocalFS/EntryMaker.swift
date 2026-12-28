@@ -7,15 +7,15 @@ import VFS
     import Glibc
 #endif
 
-/// What the kernel says about one item, however it was asked.
+/// What the kernel says about one item, however it was asked. What it does not say is nil.
 struct ItemAttributes: Sendable {
     var name: Data
     var kind: Entry.Kind
     var size: UInt64?
     var modified, created: (seconds: Int64, nanoseconds: Int32)?
-    var mode: UInt16
-    var owner, group: UInt32
-    var flags: UInt32  // BSD flags, 0 on Linux
+    var mode: UInt16?
+    var owner, group: UInt32?
+    var flags: UInt32 = 0  // BSD flags, 0 on Linux
     var hasBundleBit = false
 }
 
@@ -37,10 +37,11 @@ extension ItemAttributes {
             let created: timespec? = nil
             let flags: UInt32 = 0
         #endif
+        // The numbers are those of the volume, which can be damaged or a server's.
         self.init(
-            name: name, kind: kind, size: UInt64(status.st_size),
-            modified: (Int64(modified.tv_sec), Int32(modified.tv_nsec)),
-            created: created.map { (Int64($0.tv_sec), Int32($0.tv_nsec)) },
+            name: name, kind: kind, size: UInt64(exactly: status.st_size),
+            modified: (Int64(modified.tv_sec), Int32(truncatingIfNeeded: modified.tv_nsec)),
+            created: created.map { (Int64($0.tv_sec), Int32(truncatingIfNeeded: $0.tv_nsec)) },
             mode: UInt16(truncatingIfNeeded: status.st_mode), owner: status.st_uid, group: status.st_gid, flags: flags)
     }
 }
@@ -95,7 +96,7 @@ struct EntryMaker {
             name: name, kind: item.kind, size: item.kind == .file ? item.size : nil,
             modified: item.modified.map(timestamp), created: item.created.map(timestamp),
             permissions: volume.posixPermissions ? permissions(item) : nil,
-            symlinkTarget: item.kind == .symlink ? try directory.map { try target($0.appending(name)) } : nil,
+            symlinkTarget: item.kind == .symlink ? try directory.flatMap { try target($0.appending(name)) } : nil,
             isHidden: isHidden, backendSpecific: backendSpecific)
     }
 
@@ -105,10 +106,11 @@ struct EntryMaker {
             precision: volume.precision, zoneKnown: true)
     }
 
-    private mutating func permissions(_ item: ItemAttributes) -> POSIXPermissions {
-        POSIXPermissions(
-            mode: item.mode & 0o7777, owner: Self.cached(item.owner, in: &owners, or: userName),
-            group: Self.cached(item.group, in: &groups, or: groupName))
+    private mutating func permissions(_ item: ItemAttributes) -> POSIXPermissions? {
+        guard let mode = item.mode, let owner = item.owner, let group = item.group else { return nil }
+        return POSIXPermissions(
+            mode: mode & 0o7777, owner: Self.cached(owner, in: &owners, or: userName),
+            group: Self.cached(group, in: &groups, or: groupName))
     }
 
     private static func cached(_ id: UInt32, in names: inout [UInt32: String], or lookUp: (UInt32) -> String?) -> String
@@ -125,12 +127,20 @@ private func hasExtension(_ name: Data) -> Bool {
     return dot > name.startIndex && dot < name.endIndex - 1
 }
 
-private func target(_ link: VFSPath) throws -> String {
+/// Nil when the target cannot be read, for example because something else has taken the place of the link. Throws
+/// `notFound` when the link has vanished.
+private func target(_ link: VFSPath) throws -> String? {
     var buffer = [UInt8](repeating: 0, count: Int(PATH_MAX))
-    let count = try buffer.withUnsafeMutableBytes { buffer in
-        try posixCall(link) { readlink($0, buffer.baseAddress!.assumingMemoryBound(to: CChar.self), buffer.count) }
+    do {
+        let count = try buffer.withUnsafeMutableBytes { buffer in
+            try posixCall(link) { readlink($0, buffer.baseAddress!.assumingMemoryBound(to: CChar.self), buffer.count) }
+        }
+        return String(decoding: buffer.prefix(count), as: UTF8.self)
+    } catch VFSError.notFound(let path) {
+        throw VFSError.notFound(path)
+    } catch {
+        return nil
     }
-    return String(decoding: buffer.prefix(count), as: UTF8.self)
 }
 
 private func userName(_ id: UInt32) -> String? {

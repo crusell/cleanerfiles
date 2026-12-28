@@ -48,6 +48,29 @@ struct Unit_Local_EntryMaker {
         #expect(try entry(item(kind: kind)).size == nil)
     }
 
+    /// A server or a damaged volume can report anything.
+    @Test func aNegativeSizeIsUnknown() throws {
+        var status = stat()
+        status.st_mode = S_IFREG | 0o644
+        status.st_size = -1
+        #if canImport(Darwin)
+            status.st_mtimespec.tv_nsec = .max
+        #else
+            status.st_mtim.tv_nsec = .max
+        #endif
+        let entry = try entry(ItemAttributes(name: Data("a".utf8), status: status))
+        #expect(entry.kind == .file)
+        #expect(entry.size == nil)
+    }
+
+    /// Something else can take the place of a link after its attributes were read.
+    @Test func aLinkThatIsNoLongerOneHasNoTarget() throws {
+        let entry = try entry(item(Data("dev".utf8), kind: .symlink))
+        #expect(entry.kind == .symlink)
+        #expect(entry.symlinkTarget == nil)
+        #expect(throws: VFSError.self) { try self.entry(item(Data("missing-\(UUID())".utf8), kind: .symlink)) }
+    }
+
     @Test func aLeadingDotHides() throws {
         #expect(try entry(item(Data(".a".utf8))).isHidden)
     }

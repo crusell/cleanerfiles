@@ -7,7 +7,8 @@ import VFS
     import Glibc
 #endif
 
-/// Lists with `readdir` and `fstatat`. An entry that vanishes meanwhile is left out; any other failure ends the listing.
+/// Lists with `readdir` and `fstatat`. An entry that vanishes meanwhile is left out, and one that cannot be asked about
+/// has a name and a kind only.
 func listPortably(
     _ directory: VFSPath, willBlock: (VFSPath) -> Void, isStopped: () -> Bool, deliver: ([Entry]) -> Void
 ) throws {
@@ -32,7 +33,8 @@ func listPortably(
                 .assumingMemoryBound(to: CChar.self)
             let name = Data(bytes: start, count: strlen(start))
             if name == Data(".".utf8) || name == Data("..".utf8) { continue }
-            if let item = try attributes(of: name, in: descriptor, directory) { return item }
+            let known = ItemAttributes(name: name, kind: Entry.Kind(directoryRecord: record.pointee.d_type))
+            if let item = try attributes(of: name, in: descriptor, directory, orKnown: known) { return item }
         }
     }
 }
@@ -63,15 +65,30 @@ func deliverEntries(
     if !batch.isEmpty { deliver(batch) }
 }
 
-/// Asks for one item of an open directory. Nil when it has vanished.
-func attributes(of name: Data, in descriptor: Int32, _ directory: VFSPath) throws -> ItemAttributes? {
+extension Entry.Kind {
+    fileprivate init(directoryRecord type: UInt8) {
+        self =
+            switch Int(type) {
+            case Int(DT_REG): .file
+            case Int(DT_DIR): .directory
+            case Int(DT_LNK): .symlink
+            default: .other
+            }
+    }
+}
+
+/// Asks for one item of an open directory. Nil when it has vanished. When the item cannot be asked about, such as the
+/// mount point of a server that is gone, the answer is `known`, so that the rest of the directory can still be shown.
+func attributes(
+    of name: Data, in descriptor: Int32, _ directory: VFSPath, orKnown known: ItemAttributes
+) throws -> ItemAttributes? {
     var status = stat()
     let code = (name + [0]).withUnsafeBytes {
         fstatat(descriptor, $0.baseAddress!.assumingMemoryBound(to: CChar.self), &status, AT_SYMLINK_NOFOLLOW) == 0
             ? 0 : errno
     }
     if code == ENOENT { return nil }
-    guard code == 0 else { throw posixError(code, try directory.appending(FileName(raw: name))) }
+    guard code == 0 else { return known }
     let item = ItemAttributes(name: name, status: status)
     #if canImport(Darwin)
         if item.kind == .directory {
