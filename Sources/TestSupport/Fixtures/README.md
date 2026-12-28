@@ -8,7 +8,11 @@ Read through `Fixtures`. The subdirectories of `docs/testing.md` section 4.5 are
 - `sigv4/`
 - `webdav/`
 - `askpass/`
-- `archives/`
+- `archives/`: all made for this project.
+  - `seed.*`: `SeedTree` in each format, with the time 2017-07-14 02:40:01 UTC, modes 644, 755 and 777, and the owner `owner` (501) and group `group` (20) where the format has them. The zip, tar.gz and tar.bz2 are compressed once more with xz, because they are large; the tar is inside `seed.tar.xz`. `seed.7z` is written by our own libarchive: the `bsdtar` of macOS changes accented names.
+  - `encrypted-links.zip`: `file` and the link `link`, encrypted with ZipCrypto and the password `password`.
+  - `unreadable-link.zip`: `before`, `link` and `after`, encrypted with AES and the same password. `link` was turned into a link afterwards, so libarchive fails for it.
+  - `text-1MiB.zst`: 1 MiB of made-up words, for the benchmark.
 - `shell-ls/` (legacy SCP)
 
 ## `listings/`

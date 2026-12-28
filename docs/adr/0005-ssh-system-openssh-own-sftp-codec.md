@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-28, amended the same day after spikes S1 and S8 (both passed with changes). S2 (agent sockets) is open, and S4 (SFTP codec throughput) is pending.
+Accepted, 2026-12-28, amended the same day after spikes S1 and S8 (both passed with changes) and S4 (passed except for one large-file case that is still open). S2 (agent sockets) is open.
 
 ## Context
 
@@ -97,6 +97,26 @@ Open: FIDO keys, directly and as a jump hop, and the `none` hint; Developer ID a
 - Prompts, SFTP and exec channels, cancelling and the removal of the control socket work with such a master as with `-N`. On `SIGTERM` it ends with status 255 instead of 0.
 
 Open: servers that refuse SFTP or `cat` on the master's channel, a network that is blackholed when the engine dies, and the real XPC engine.
+
+**S4, 2026-12-28: passed for the codec, rekeying, small files and 80 ms of latency; large files without latency are open.** Our codec over the pipes of an `ssh` child against `/usr/bin/sftp` (`OpenSSH_10.5p1`), server OpenSSH 10.0p2 in a container on the same M1 Mac. The Mac was busy, so nearly all timings were taken under load. A second, independent run checked the results. Report: `spikes/S04-sftp-throughput/RESULT.md`.
+
+| Run | Time compared with `sftp` | Limit |
+|---|---|---|
+| 5 GiB, no added latency | download 0.84, second run 0.90; upload 1.01, second run **1.11** (medians of 3) | 1.10 |
+| 1 GiB with 80 ms | download 1.01, upload 0.95 (medians of 3) | 1.10 |
+| 5 GiB with 80 ms | download 1.00, upload 0.95 (one run) | 1.10 |
+| 20,000 files of 4 KiB, 4 at a time | download 0.58, upload with the engine's steps 0.66 | 1.20 |
+| The same, one at a time | download 0.72, upload with the engine's steps **1.60** | 1.20 |
+
+- Without latency the test cannot decide. Three earlier download sessions under more load gave 1.95, 1.58 and 1.12, and the container's disk limits uploads for both clients. Nothing points to a slow codec: it used 19 to 27% less CPU time than `sftp` for 5 GiB, and without `ssh` in between it was faster. Repeat it on a quiet Mac against a server on a LAN.
+- 12 of 12 transfers of 1 GiB matched by SHA-256 with server `RekeyLimit 1M`. In memory the codec encodes 37 to 56 GiB/s and decodes 15 to 21 GiB/s in packets of the full size.
+- **Chosen**: the request size of `limits@openssh.com` (261,120 bytes with OpenSSH), at most 64 requests or 8 MiB outstanding, which makes 32 requests of that size. Large requests are clearly faster than 32 KiB. The number of outstanding requests was not settled by measurement.
+- Pipe I/O runs on two threads of its own, not on actors. Pipes were faster than a socket pair.
+- One channel per file is enough. Two channels were faster at 80 ms (18.1 s against 24.3 s for 512 MiB); that is an option for later.
+- The `ssh` child was seen at 152 MB while our process stayed at 8 MB, so memory tests measure the engine without its children.
+- The small-file runs used 4 files at a time on one SFTP session; the design gives each running item a session of its own, which was not measured.
+
+Open: a real LAN, small files with latency, packet loss, and the signed engine.
 
 ## Sources
 

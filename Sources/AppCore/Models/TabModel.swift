@@ -25,6 +25,8 @@ public final class TabModel {
     public var selection = Selection()
     /// The name of the top visible row.
     public var scrollAnchor: FileName?
+    /// What the file system allows in this folder. nil until whoever lists the folder has set it.
+    public var capabilities: Capabilities?
 
     public init(location: Location, listing: ListingModel = ListingModel()) {
         self.location = location
@@ -37,13 +39,14 @@ public final class TabModel {
     }
 
     public func goBack() {
-        if let entry = history.goBack(from: current) {
+        // Also a call that changes nothing would tell the observers of `history`.
+        if !history.back.isEmpty, let entry = history.goBack(from: current) {
             show(entry)
         }
     }
 
     public func goForward() {
-        if let entry = history.goForward(from: current) {
+        if !history.forward.isEmpty, let entry = history.goForward(from: current) {
             show(entry)
         }
     }
@@ -55,6 +58,15 @@ public final class TabModel {
             to: HistoryEntry(
                 location: Location(fileSystem: location.fileSystem, path: parent),
                 selection: Selection(names: [left], anchor: left)))
+    }
+
+    /// The folder that Open enters: the only selected item, if it is shown and is a folder.
+    var selectedFolder: Location? {
+        let rows = listing.rows
+        guard selection.names.count == 1, let name = selection.names.first, let index = rows.indexByName[name],
+            rows.order.contains(index), rows.entries[Int(index)].isFolder, let path = try? location.path.appending(name)
+        else { return nil }
+        return Location(fileSystem: location.fileSystem, path: path)
     }
 
     private func navigate(to entry: HistoryEntry) {
@@ -70,6 +82,7 @@ public final class TabModel {
         // Observers are called at each change, so the old folder's rows have to be gone before the location changes.
         listing.stop()
         filter = nil
+        capabilities = nil
         location = entry.location
         scrollAnchor = entry.scrollAnchor
         selection = entry.selection

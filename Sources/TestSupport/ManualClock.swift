@@ -1,13 +1,13 @@
 import Synchronization
 
 /// A clock that moves only when a test says so.
-final class ManualClock: Clock {
-    struct Instant: InstantProtocol {
-        fileprivate(set) var offset: Duration = .zero
+public final class ManualClock: Clock {
+    public struct Instant: InstantProtocol {
+        public fileprivate(set) var offset: Duration = .zero
 
-        func advanced(by duration: Duration) -> Instant { Instant(offset: offset + duration) }
-        func duration(to other: Instant) -> Duration { other.offset - offset }
-        static func < (first: Instant, second: Instant) -> Bool { first.offset < second.offset }
+        public func advanced(by duration: Duration) -> Instant { Instant(offset: offset + duration) }
+        public func duration(to other: Instant) -> Duration { other.offset - offset }
+        public static func < (first: Instant, second: Instant) -> Bool { first.offset < second.offset }
     }
 
     private struct Sleeper {
@@ -24,11 +24,13 @@ final class ManualClock: Clock {
 
     private let state = Mutex(State())
 
-    var now: Instant { state.withLock { $0.now } }
-    var minimumResolution: Duration { .zero }
-    var sleeperCount: Int { state.withLock { $0.sleepers.count } }
+    public init() {}
 
-    func sleep(until deadline: Instant, tolerance: Duration?) async throws {
+    public var now: Instant { state.withLock { $0.now } }
+    public var minimumResolution: Duration { .zero }
+    public var sleeperCount: Int { state.withLock { $0.sleepers.count } }
+
+    public func sleep(until deadline: Instant, tolerance: Duration?) async throws {
         let id = state.withLock { state in
             state.lastID += 1
             return state.lastID
@@ -57,7 +59,7 @@ final class ManualClock: Clock {
     }
 
     /// Wakes every sleeper whose time has come, before it returns.
-    func advance(by duration: Duration) {
+    public func advance(by duration: Duration) {
         let due = state.withLock { state in
             state.now = state.now.advanced(by: duration)
             let due = state.sleepers.filter { $0.value.deadline <= state.now }
@@ -72,7 +74,7 @@ final class ManualClock: Clock {
     }
 
     /// Returns once at least one task sleeps.
-    func waitForSleeper() async {
+    public func waitForSleeper() async {
         await withCheckedContinuation { continuation in
             let isSleeping = state.withLock { state in
                 if state.sleepers.isEmpty {

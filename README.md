@@ -21,14 +21,15 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Design | Done: [architecture](docs/architecture.md), [interface](docs/ui.md), [security](docs/security.md) |
 | Technical trials | Under way, see [milestone 0](docs/roadmap.md#milestone-0-spikes) |
 | Package, app bundle, logging and file system types | Done |
-| Library for reading archives (libarchive) | Built in; opening archives comes later |
+| Reading the contents of an archive: zip, tar, 7z (archives cannot be opened in the app yet) | Done |
 | Saved connections: storage, import and export (no interface yet) | Done |
 | Messages between the app and its background engine | Done |
-| Background engine: starts, checks who connects, lists local folders (the app does not use it yet) | Done |
-| Window, pane, tab, history, selection, folder listing, sorting and filtering logic (no interface yet) | Done |
+| Background engine: starts, checks who connects, lists local folders, and the app-side client for it (no interface uses it yet) | Done |
+| Window, pane, tab, history, selection, folder listing, sorting, filtering, commands and keyboard shortcuts: the logic (no interface yet) | Done |
+| File list of a pane: columns, sorting, selection and icons for up to 100,000 files (not in the app window yet) | Done |
 | Transfer queue: job and item model, the journal that keeps the queue through a crash, and the expansion of folders into items (nothing is transferred yet) | Done |
 | Reading and changing local files: write, new folder, rename, delete, attributes, tags, checksums (no interface yet) | Done |
-| Copying local files and Move to Trash | Next |
+| Copying local files and Move to Trash (no interface yet) | Done |
 | FTP and FTPS: TLS, reading server replies and folder listings (no connection yet) | Done |
 | Browsing local folders | Next |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
@@ -48,6 +49,7 @@ scripts/bundle.sh && open build/CleanerFiles.app
 | Command | Does |
 |---|---|
 | `scripts/bundle.sh` | Builds `build/CleanerFiles.app` |
+| `scripts/make-large-folder <new directory> <count>` | Creates a folder with that many empty files, to try the file list |
 | `swift test` | Runs the tests that need no server |
 | `scripts/lint` | Checks the formatting |
 

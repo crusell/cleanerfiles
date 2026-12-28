@@ -1,0 +1,24 @@
+/// How a menu item, button or palette row shows a command.
+public struct CommandState: Equatable, Sendable {
+    /// The text for the user belongs to whoever shows it.
+    public enum DisabledReason: Hashable, Sendable {
+        case noEarlierFolder, noLaterFolder, topFolder, nothingSelected, readOnly, notAvailableYet
+    }
+
+    /// Why the command is disabled; nil when it is enabled.
+    public var disabledReason: DisabledReason?
+    public var isChecked: Bool
+
+    public var isEnabled: Bool { disabledReason == nil }
+
+    public init(disabledReason: DisabledReason? = nil, isChecked: Bool = false) {
+        self.disabledReason = disabledReason
+        self.isChecked = isChecked
+    }
+
+    public static let enabled = CommandState()
+
+    public static func disabled(_ reason: DisabledReason) -> CommandState {
+        CommandState(disabledReason: reason)
+    }
+}

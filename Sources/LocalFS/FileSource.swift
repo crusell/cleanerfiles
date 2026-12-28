@@ -77,7 +77,8 @@ final class FileSource: ByteSource {
     func read(upTo count: Int) async throws -> Data? {
         try await queue.run { [self] in
             try state.withLock { state in
-                guard let offset = off_t(exactly: state.offset) else { return nil }  // no file is that long
+                // No file is that long, and Linux refuses a read whose end is beyond the largest offset.
+                guard let offset = off_t(exactly: state.offset), offset <= off_t.max - off_t(count) else { return nil }
                 willBlock(path)
                 var data = Data(count: count)
                 let (done, code) = data.withUnsafeMutableBytes { buffer in

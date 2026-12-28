@@ -38,12 +38,12 @@ public enum SeedTree {
     static let loopingLink = Link(name: "link-loop", target: "link-loop")
 
     /// The names of C32. The two forms of "é" have different prefixes, because some file systems treat them as equal.
-    static let specialNames: [FileName] = [
+    package static let specialNames: [FileName] = [
         "with some spaces", "-dash", ".dot", "hash#", "percent%41", "question?", "ampersand&", "plus+",
         "back\\slash", "single'quote", "double\"quote", String(repeating: "n", count: 200), "composed-\u{E9}",
         "decomposed-e\u{301}", "emoji-\u{1F600}",
     ].map(name)
-    static let namesDirectory = "names"
+    package static let namesDirectory = "names"
     /// One file for each special name, each with its own content.
     static let namedFiles = specialNames.enumerated().map { File(name: $1, size: 16, seed: 100 + UInt64($0)) }
 

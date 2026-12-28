@@ -131,6 +131,21 @@ struct Unit_App_WindowModel {
         #expect(tab.history == NavigationHistory())
     }
 
+    @Test("The list starts at Regular density and a text size of 13")
+    func listDefaults() throws {
+        let window = try makeWindow()
+        #expect(window.density == .regular)
+        #expect(window.listTextSize == 13)
+        #expect(Density.allCases == [.compact, .regular, .comfortable])
+    }
+
+    @Test("The list text size is limited to 10 to 18", arguments: [(9, 10), (10, 10), (18, 18), (19, 18)])
+    func listTextSize(asked: Int, expected: Int) throws {
+        let window = try makeWindow()
+        window.listTextSize = asked
+        #expect(window.listTextSize == expected)
+    }
+
     @Test(
         "Closing a tab keeps the selected tab, or selects its neighbour",
         arguments: [

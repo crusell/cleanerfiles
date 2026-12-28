@@ -28,9 +28,9 @@ enum LibArchive {
         return registerReaders(on: reader)
     }
 
-    /// The stored name bytes of every entry of an archive held in memory. nil for a name libarchive could not convert.
-    static func entryNames(of archive: [UInt8]) throws -> [[UInt8]?] {
-        // In the C locale non-ASCII names are lost. The locale belongs to this thread, so nothing here may suspend.
+    /// Runs `body`, which calls libarchive, with a UTF-8 locale: in the C locale non-ASCII names are lost. The locale
+    /// belongs to this thread, so `body` cannot suspend.
+    static func withUTF8Locale<T>(_ body: () throws -> T) throws -> T {
         guard let utf8 = newlocale(LC_CTYPE_MASK, "en_US.UTF-8", nil) else {
             throw VFSError.other(domain: "libarchive", code: Int(errno), message: "No UTF-8 locale")
         }
@@ -39,42 +39,6 @@ enum LibArchive {
             uselocale(previous)
             freelocale(utf8)
         }
-
-        guard let reader = archive_read_new() else {
-            throw VFSError.other(domain: "libarchive", code: Int(ENOMEM), message: "No reader")
-        }
-        defer { archive_read_free(reader) }
-        _ = registerReaders(on: reader)
-
-        return try archive.withUnsafeBytes { bytes in
-            guard archive_read_open_memory(reader, bytes.baseAddress, bytes.count) == ARCHIVE_OK else {
-                throw failure(of: reader)
-            }
-            var names: [[UInt8]?] = []
-            var entry: OpaquePointer?
-            while true {
-                switch archive_read_next_header(reader, &entry) {
-                case ARCHIVE_EOF:
-                    return names
-                case ARCHIVE_OK, ARCHIVE_WARN:
-                    let name = archive_entry_pathname(entry)
-                    names.append(name.map { [UInt8](UnsafeRawBufferPointer(start: $0, count: strlen($0))) })
-                default:
-                    throw failure(of: reader)
-                }
-            }
-        }
-    }
-
-    private static func failure(of reader: OpaquePointer) -> VFSError {
-        .other(
-            domain: "libarchive",
-            code: Int(archive_errno(reader)),
-            message: archive_error_string(reader).map { String(cString: $0) } ?? ""
-        )
+        return try body()
     }
 }
-
-/// Keeps the library in a release engine. Nothing calls it yet, so the linker would strip all of it, and the checks
-/// that it links and loads in the engine would prove nothing. M7-T02 or the first caller in EngineService removes this.
-@used private let keepReaders: @convention(c) () -> Void = { _ = LibArchive.readerStatuses() }
