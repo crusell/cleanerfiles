@@ -1,0 +1,7 @@
+OPTIONS / -> HTTP 401
+Date: Mon, 28 Dec 2026 19:41:03 GMT
+Server: Apache/2.4.72 (Debian)
+X-Powered-By: PHP/8.4.29
+WWW-Authenticate: Basic realm="dav", charset="UTF-8"
+Content-Length: 354
+Content-Type: application/xml; charset=utf-8
