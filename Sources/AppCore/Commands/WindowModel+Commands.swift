@@ -18,6 +18,7 @@ extension WindowModel {
         case .closeTab: closeTab(at: pane(activePane).selectedTab, in: activePane)
         case .setViewMode(let mode): tab.viewMode = mode
         case .sortBy(let key): tab.sort.key = key
+        case .setDensity(let density): self.density = density
         case .setLayout(let layout): self.layout = layout
         case .showHiddenFiles: showsHiddenFiles.toggle()
         default: break
@@ -37,6 +38,8 @@ extension WindowModel {
             return CommandState(isChecked: tab.viewMode == mode)
         case .sortBy(let key):
             return CommandState(isChecked: tab.sort.key == key)
+        case .setDensity(let density):
+            return CommandState(isChecked: self.density == density)
         case .setLayout(let layout):
             return CommandState(isChecked: self.layout == layout)
         case .showHiddenFiles:

@@ -48,7 +48,7 @@ struct Unit_App_Commands {
     func everyRow() throws {
         let items = try CommandRow.documented().flatMap(\.items)
         #expect(Set(items).count == items.count)
-        #expect(Set(items) == Set(CommandRow.commands.keys).union(CommandRow.missing))
+        #expect(Set(items) == Set(CommandRow.commands.keys))
     }
 
     @Test("Every command has an identifier of its own")
@@ -153,6 +153,7 @@ struct Unit_App_Commands {
     func checkMarks() {
         for (command, old) in [
             (Command.setViewMode(.icons), Command.setViewMode(.list)), (.sortBy(.size), .sortBy(.name)),
+            (.setDensity(.compact), .setDensity(.regular)),
             (.setLayout(.single), .setLayout(.sideBySide)),
         ] {
             #expect(window.state(of: command) == .enabled)
@@ -247,7 +248,7 @@ struct Unit_App_Commands {
         let works: Set<String> = [
             "Open", "Back", "Forward", "Enclosing Folder", "Switch Pane", "Reload", "New Tab", "Close Tab", "as Icons",
             "as List", "as Columns", "Sort By items", "Show Hidden Files", "Recent Folders", "Single Pane",
-            "Pane Layout: Side by Side, Stacked",
+            "Pane Layout: Side by Side, Stacked", "Density items",
         ]
         for (item, commands) in CommandRow.commands where !works.contains(item) {
             for command in commands {

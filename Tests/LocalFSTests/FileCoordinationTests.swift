@@ -330,17 +330,44 @@
                 drive, try drive.appending("file"), try drive.appending("missing"), link, try link.appending("file"),
                 try link.appending("missing"), try home.appending("link"),
             ] {
-                #expect(isManagedByFileProvider(path, home: home), "\(path)")
+                #expect(isManagedByFileProvider([path], home: home), "\(path)")
             }
             for path in [home, try home.appending("file"), try home.appending("missing"), .root] {
-                #expect(!isManagedByFileProvider(path, home: home), "\(path)")
+                #expect(!isManagedByFileProvider([path], home: home), "\(path)")
             }
+        }
+
+        /// The two share a folder, so what differs is the item itself: a folder of a provider, or a link into one.
+        @Test(arguments: ["Library", "link"])
+        func aPairInOneDirectoryIsManagedWhenEitherOneIs(_ kind: String) async throws {
+            let home = resolved(try await folder("home", text: "x"))
+            let library = try home.appending("Library")
+            let cloud = try library.appending("CloudStorage")
+            try await disk.createDirectory(library)
+            try await disk.createDirectory(cloud)
+            try await disk.writeFile(cloud.appending("file"), Data("x".utf8))
+            try await disk.createSymlink(at: home.appending("link"), target: "Library/CloudStorage/file")
+            let managed = kind == "link" ? try home.appending("link") : cloud
+            let plain = try #require(managed.parent).appending("missing")
+            let other = try #require(managed.parent).appending("other")
+            #expect(isManagedByFileProvider([managed, plain], home: home))
+            #expect(isManagedByFileProvider([plain, managed], home: home))
+            #expect(!isManagedByFileProvider([plain, other], home: home))
+        }
+
+        @Test func aCopyThatMovedKeepsItsTarget() throws {
+            let source = try DiskFileSystem.path("/source")
+            let target = try DiskFileSystem.path("/target")
+            let moved = try DiskFileSystem.path("/moved")
+            let access = FileCoordination.Access.copy(source, to: target)
+            #expect(access.paths == [source, target])
+            #expect(access.moved(to: moved) == .copy(moved, to: target))
         }
 
         @Test func aTemporaryFileNeedsNoCoordination() async throws {
             let directory = try await folder("folder", text: "original")
             for path in [directory, try directory.appending("file"), try directory.appending("missing"), .root] {
-                #expect(!FileCoordination.system.isNeeded(path))
+                #expect(!FileCoordination.system.isNeeded([path]))
             }
         }
 
@@ -369,7 +396,7 @@
     extension LocalDisk_Local_Coordination {
         /// Each on a directory with a file `file` that holds "original".
         enum Operation: CaseIterable, Sendable {
-            case read, checksum, create, truncate, resume, createDirectory, createSymlink, remove, rename
+            case read, checksum, create, truncate, resume, createDirectory, createSymlink, remove, rename, copy
             case setPermissions, setModified
 
             var reads: Bool { self == .read || self == .checksum }
@@ -387,6 +414,7 @@
                 case .setPermissions: .writeMetadata(file)
                 case .remove: .delete(file)
                 case .rename: .move(file, to: new)
+                case .copy: .copy(file, to: new)
                 }
             }
 
@@ -407,6 +435,7 @@
                 case .createSymlink: try await fileSystem.createSymlink(at: new, target: "target")
                 case .remove: try await fileSystem.remove(file)
                 case .rename: try await fileSystem.rename(file, to: new, overwrite: false)
+                case .copy: try await fileSystem.copyWithinFileSystem(file, to: new, progress: nil)
                 case .setPermissions: try await fileSystem.setAttributes(file, AttributeChanges(permissions: 0o600))
                 case .setModified:
                     let modified = Timestamp(
@@ -426,6 +455,7 @@
                 case .createSymlink: contents["new"] = "symlink to target"
                 case .remove: contents["file"] = nil
                 case .rename: contents["new"] = contents.removeValue(forKey: "file")
+                case .copy: contents["new"] = contents["file"]
                 }
                 return contents
             }
@@ -464,9 +494,9 @@
 
         func fileSystem(willBlock: @escaping @Sendable (VFSPath) -> Void = { _ in }) -> LocalFS {
             let coordination = FileCoordination(
-                isNeeded: { [self] in
-                    asked.append(($0, currentQueueLabel()))
-                    return isNeeded($0)
+                isNeeded: { [self] paths in
+                    for path in paths { asked.append((path, currentQueueLabel())) }
+                    return paths.contains(where: isNeeded)
                 },
                 coordinate: { [self] access, accessor in
                     queues.append(currentQueueLabel())

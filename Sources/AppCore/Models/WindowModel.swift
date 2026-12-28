@@ -10,6 +10,14 @@ public final class WindowModel {
     public let panes: (first: PaneModel, second: PaneModel)
     public var activePane = PaneSide.first
     public var layout = PaneLayout.sideBySide
+    public var density = Density.regular
+    public static let listTextSizes = 10...18
+    /// In points, always within `listTextSizes`.
+    public var listTextSize: Int {
+        get { textSize }
+        set { textSize = min(max(newValue, Self.listTextSizes.lowerBound), Self.listTextSizes.upperBound) }
+    }
+    private var textSize = 13
     /// Asks whoever shows the window to close it, which it may refuse.
     @ObservationIgnored public var onCloseRequest: (() -> Void)?
 

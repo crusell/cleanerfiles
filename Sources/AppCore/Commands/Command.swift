@@ -18,6 +18,7 @@ public enum Command: Hashable, Sendable {
     case swapPanes, equalisePanes, commandPalette, customiseToolbar, enterFullScreen
     case setViewMode(ViewMode)
     case sortBy(SortKey)
+    case setDensity(Density)
     case setLayout(PaneLayout)
 
     case back, forward, enclosingFolder, switchPane, sameFolderInOtherPane, focusNextRegion, focusPreviousRegion
@@ -102,6 +103,9 @@ public enum Command: Hashable, Sendable {
         case .sortBy(.created): "view.sortBy.created"
         case .sortBy(.size): "view.sortBy.size"
         case .sortBy(.kind): "view.sortBy.kind"
+        case .setDensity(.compact): "view.density.compact"
+        case .setDensity(.regular): "view.density.regular"
+        case .setDensity(.comfortable): "view.density.comfortable"
         case .setLayout(.sideBySide): "view.layout.sideBySide"
         case .setLayout(.stacked): "view.layout.stacked"
         case .setLayout(.single): "view.layout.single"

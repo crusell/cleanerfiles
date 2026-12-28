@@ -1,17 +1,17 @@
 import Foundation
 import Synchronization
-import TestSupport
 import VFS
 
 /// An in-memory file system whose listings are pulled: each batch, the end of the stream included, waits for a release by
 /// the test. When the reader asks for batch n, it has taken in batches 1 to n-1. Listings are numbered from 1.
-final class ListingFileSystem: FileSystem {
+public final class ListingFileSystem: FileSystem {
     private enum Answer: Sendable {
         case next, empty, end
     }
 
     private struct State {
         var listCount = 0
+        var isTrapping = false
         var asked: [Int: Int] = [:]
         var releases: [Int: [Result<Answer, any Error>]] = [:]
         var pulls: [Int: CheckedContinuation<Answer, any Error>] = [:]
@@ -25,40 +25,55 @@ final class ListingFileSystem: FileSystem {
         }
     }
 
-    let base: InMemoryFileSystem
+    public let base: InMemoryFileSystem
+    /// Listed instead of the folder of `base`.
+    private let batches: [[Entry]]?
     private let state = Mutex(State())
 
-    init(_ base: InMemoryFileSystem) {
+    /// Lists `batches`, in this order, instead of the folder of `base`.
+    public init(_ base: InMemoryFileSystem, batches: [[Entry]]? = nil) {
         self.base = base
+        self.batches = batches
     }
 
     // MARK: - What a test does
 
-    var listCount: Int { state.withLock { $0.listCount } }
+    public var listCount: Int { state.withLock { $0.listCount } }
 
-    func release(_ count: Int = 1, ofList list: Int = 1) {
+    public func release(_ count: Int = 1, ofList list: Int = 1) {
         for _ in 0..<count {
             answer(list, .success(.next))
         }
     }
 
     /// A batch without entries, ahead of the next one.
-    func releaseEmptyBatch(ofList list: Int = 1) {
+    public func releaseEmptyBatch(ofList list: Int = 1) {
         answer(list, .success(.empty))
     }
 
     /// The next batch is this error instead.
-    func fail(_ error: any Error, list: Int = 1) {
+    public func fail(_ error: any Error, list: Int = 1) {
         answer(list, .failure(error))
     }
 
-    func waitUntilAsked(forBatch batch: Int, ofList list: Int = 1) async {
+    public func waitUntilAsked(forBatch batch: Int, ofList list: Int = 1) async {
         await wait { $0.asked[list, default: 0] >= batch }
     }
 
     /// Returns once the reader of this listing has been cancelled while it waited for a batch.
-    func waitUntilCancelled(list: Int = 1) async {
+    public func waitUntilCancelled(list: Int = 1) async {
         await wait { $0.cancelled.contains(list) }
+    }
+
+    /// From now on every call of the FileSystem protocol stops the process with a message naming the call.
+    public func trapFromNowOn() {
+        state.withLock { $0.isTrapping = true }
+    }
+
+    private func trapIfAsked(_ call: String = #function) {
+        if state.withLock({ $0.isTrapping }) {
+            fatalError("ListingFileSystem.\(call) was called after trapFromNowOn()")
+        }
     }
 
     private func answer(_ list: Int, _ result: Result<Answer, any Error>) {
@@ -101,12 +116,13 @@ final class ListingFileSystem: FileSystem {
 
     // MARK: - Listing
 
-    func list(_ directory: VFSPath) -> AsyncThrowingStream<[Entry], any Error> {
+    public func list(_ directory: VFSPath) -> AsyncThrowingStream<[Entry], any Error> {
+        trapIfAsked()
         let list = update { state in
             state.listCount += 1
             return state.listCount
         }
-        let batches = Batches(directory, on: base)
+        let batches = Batches(directory, on: base, batches: self.batches)
         return AsyncThrowingStream { [self] in
             switch try await waitForRelease(ofList: list) {
             case .next: try await batches.next()
@@ -151,9 +167,10 @@ final class ListingFileSystem: FileSystem {
         private let base: InMemoryFileSystem
         private var remaining: [[Entry]]?
 
-        init(_ directory: VFSPath, on base: InMemoryFileSystem) {
+        init(_ directory: VFSPath, on base: InMemoryFileSystem, batches: [[Entry]]?) {
             self.directory = directory
             self.base = base
+            remaining = batches
         }
 
         /// The wrapped file system has no packages.
@@ -176,33 +193,92 @@ final class ListingFileSystem: FileSystem {
 
     // MARK: - Everything else
 
-    var id: FileSystemID { base.id }
-
-    func capabilities(at path: VFSPath) async throws -> Capabilities { try await base.capabilities(at: path) }
-
-    func stat(_ path: VFSPath, followSymlinks: Bool) async throws -> Entry {
-        try await base.stat(path, followSymlinks: followSymlinks)
+    public var id: FileSystemID {
+        trapIfAsked()
+        return base.id
     }
 
-    func makeName(_ display: String) async throws -> FileName { try await base.makeName(display) }
-
-    func openRead(_ path: VFSPath, offset: UInt64) async throws -> any ByteSource {
-        try await base.openRead(path, offset: offset)
+    public func capabilities(at path: VFSPath) async throws -> Capabilities {
+        trapIfAsked()
+        return try await base.capabilities(at: path)
     }
 
-    func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
-        try await base.openWrite(path, options: options)
+    public func stat(_ path: VFSPath, followSymlinks: Bool) async throws -> Entry {
+        trapIfAsked()
+        return try await base.stat(path, followSymlinks: followSymlinks)
     }
 
-    func createDirectory(_ path: VFSPath) async throws { try await base.createDirectory(path) }
+    public func makeName(_ display: String) async throws -> FileName {
+        trapIfAsked()
+        return try await base.makeName(display)
+    }
 
-    func remove(_ path: VFSPath) async throws { try await base.remove(path) }
+    public func openRead(_ path: VFSPath, offset: UInt64) async throws -> any ByteSource {
+        trapIfAsked()
+        return try await base.openRead(path, offset: offset)
+    }
 
-    func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
+    public func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
+        trapIfAsked()
+        return try await base.openWrite(path, options: options)
+    }
+
+    public func createDirectory(_ path: VFSPath) async throws {
+        trapIfAsked()
+        try await base.createDirectory(path)
+    }
+
+    public func remove(_ path: VFSPath) async throws {
+        trapIfAsked()
+        try await base.remove(path)
+    }
+
+    public func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
+        trapIfAsked()
         try await base.rename(from, to: to, overwrite: overwrite)
     }
 
-    func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws {
+    public func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws {
+        trapIfAsked()
         try await base.setAttributes(path, changes)
+    }
+
+    // The optional operations are unsupported, as in a backend without them. They are written out so that they trap.
+
+    public func copyWithinFileSystem(
+        _ from: VFSPath, to: VFSPath, progress: (@Sendable (_ bytesDone: UInt64) -> Void)?
+    ) async throws {
+        trapIfAsked()
+        throw VFSError.unsupported(operation: "copyWithinFileSystem")
+    }
+
+    public func checksum(_ path: VFSPath, algorithm: ChecksumAlgorithm) async throws -> Data {
+        trapIfAsked()
+        throw VFSError.unsupported(operation: "checksum")
+    }
+
+    public func freeSpace(at path: VFSPath) async throws -> UInt64 {
+        trapIfAsked()
+        throw VFSError.unsupported(operation: "freeSpace")
+    }
+
+    public func trash(_ path: VFSPath) async throws -> VFSPath? {
+        trapIfAsked()
+        throw VFSError.unsupported(operation: "trash")
+    }
+
+    public func removeMany(_ paths: [VFSPath]) async throws -> [VFSPath: VFSError] {
+        trapIfAsked()
+        throw VFSError.unsupported(operation: "removeMany")
+    }
+
+    public func resumableWriteOffset(_ path: VFSPath) async throws -> UInt64? {
+        trapIfAsked()
+        throw VFSError.unsupported(operation: "resumableWriteOffset")
+    }
+
+    public func createSymlink(at path: VFSPath, target: String) async throws {
+        trapIfAsked()
+        throw VFSError.unsupported(operation: "createSymlink")
     }
 }
