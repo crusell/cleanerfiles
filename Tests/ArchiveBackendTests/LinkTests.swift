@@ -45,10 +45,6 @@ private let xz = decoded(
     """)
 private let zstd = decoded("KLUv/QRojQEA4FLDpAAwNjQ0ADA2NjI2ACAwAAB1c3RhcgAwMAAHICA3HPMGf76newp4wKAA1hPOAo3EZNo=")
 
-private func decoded(_ base64: String) -> [UInt8] {
-    [UInt8](Data(base64Encoded: base64, options: .ignoreUnknownCharacters)!)
-}
-
 private struct NameCase: Sendable, CustomTestStringConvertible {
     let testDescription: String
     let archive: [UInt8]

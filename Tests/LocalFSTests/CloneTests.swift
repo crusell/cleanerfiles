@@ -417,7 +417,7 @@
                 let directory = try DiskFileSystem.path(mountPoint).appending("directory")
                 try await disk.createDirectory(directory)
                 let file = try directory.appending("file")
-                try await writeRandom(40 << 20, to: file)
+                try await writeRandom(80 << 20, to: file)
                 await #expect(throws: VFSError.insufficientSpace) {
                     try await LocalFS().copyWithinFileSystem(file, to: directory.appending("copy"), progress: nil)
                 }
