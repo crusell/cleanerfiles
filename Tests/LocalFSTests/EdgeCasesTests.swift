@@ -18,7 +18,9 @@
                 let writable = try DiskFileSystem.path(try await image.attach())
                 let built = try writable.appending("seed")
                 try await disk.createDirectory(built)
-                try await TreeBuilder.build(SeedTree.nodes(symlinks: true), in: built, on: disk)
+                // C34 does not need the folder with 5,000 files.
+                let nodes = SeedTree.nodes(symlinks: true).filter { $0.name.display != "many" }
+                try await TreeBuilder.build(nodes, in: built, on: disk)
                 for path in [try built.appending("size-1"), try built.appending("missing").appending("file")] {
                     await #expect(throws: VFSError.unsupported(operation: "removeMany")) {
                         _ = try await LocalFS().removeMany([path])
@@ -127,10 +129,7 @@
                 case .directoryWithoutAnyPermission, .directoryWithoutExecutePermission:
                     try #require(chmod(DiskFileSystem.filePath(folder), 0o755) == 0)
                 case .lockedFile: try #require(chflags(DiskFileSystem.filePath(file), 0) == 0)
-                case .fileWithDenyDeleteACL:
-                    let empty = try #require(acl_init(0))
-                    defer { acl_free(UnsafeMutableRawPointer(empty)) }
-                    try #require(acl_set_file(DiskFileSystem.filePath(file), ACL_TYPE_EXTENDED, empty) == 0)
+                case .fileWithDenyDeleteACL: try setACL(on: file)
                 }
             }
         }

@@ -15,13 +15,12 @@
     struct LocalDisk_Local_Conformance {
         static let ids = Conformance.checks.map(\.id)
 
+        /// The tree on each of the images.
+        @TaskLocal static var trees: [VolumeFormat: ConformanceTree] = [:]
+
         /// The checks that a volume of the format has nothing to run for, with the reason that each gives.
         static func skips(_ format: VolumeFormat) -> [String: String] {
-            var skips = [
-                "C34": "the file system is writable",
-                "C45": "the sink does not publish atomically, so C18 applies",
-                "C46": "nothing to connect to",
-            ]
+            var skips = LocalDisk_Local_PortableConformance.alwaysSkipped
             if format == .exFAT {
                 skips["C09"] = "no symlinks"
                 skips["C25"] = "no symlinks"
@@ -45,7 +44,7 @@
         }
 
         private static func subject(_ format: VolumeFormat) throws -> ConformanceSubject {
-            var subject = try #require(ConformanceVolumes.current?.trees[format]).subject(.bulk)
+            var subject = try #require(trees[format]).subject(.bulk)
             subject.name = "LocalFS on \(format)"
             // HFS+ stores names decomposed, and exFAT lists them so.
             if format == .hfsPlus || format == .exFAT {
@@ -58,13 +57,6 @@
             }
             return subject
         }
-    }
-
-    /// The tree on each of the images of the suite.
-    private struct ConformanceVolumes: Sendable {
-        let trees: [VolumeFormat: ConformanceTree]
-
-        @TaskLocal static var current: ConformanceVolumes?
     }
 
     /// Builds one tree on each image before the suite, and restores the permissions afterwards. The trees go with the
@@ -91,9 +83,7 @@
                 let seed = try #require(built[.exFAT]).directory.appending("seed")
                 try setAttribute("org.crusell.cleanerfiles.test", Data("x".utf8), on: seed.appending("size-1"))
                 try #require(itemExists(try seed.appending("._size-1")))
-                try await ConformanceVolumes.$current.withValue(ConformanceVolumes(trees: built)) {
-                    try await function()
-                }
+                try await LocalDisk_Local_Conformance.$trees.withValue(built) { try await function() }
             } cleanup: {
                 for tree in built.values where tree.permissions {
                     try tree.restoreModes()
