@@ -25,6 +25,8 @@ public final class TabModel {
     public var selection = Selection()
     /// The name of the top visible row.
     public var scrollAnchor: FileName?
+    /// What the file system allows in this folder. nil until whoever lists the folder has set it.
+    public var capabilities: Capabilities?
 
     public init(location: Location, listing: ListingModel = ListingModel()) {
         self.location = location
@@ -70,6 +72,7 @@ public final class TabModel {
         // Observers are called at each change, so the old folder's rows have to be gone before the location changes.
         listing.stop()
         filter = nil
+        capabilities = nil
         location = entry.location
         scrollAnchor = entry.scrollAnchor
         selection = entry.selection
