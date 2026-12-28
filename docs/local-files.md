@@ -345,8 +345,7 @@ While macOS mounts, the pane shows Connecting and keeps its previous location. C
 | `EAUTH`; -5045, -5046 (password must change), -5999 (account restricted), -5997 (no common sign-in method), -6004 (guest not supported) | `authenticationFailed(reason:)` |
 | `EACCES`, `EPERM` | `permissionDenied` |
 | `ENOENT`; -5998, -6003 (no shares available) | `notFound` |
-| An unknown host name (code to be measured) | `hostNotFound` |
-| `EHOSTUNREACH`, `EHOSTDOWN`, `ENETUNREACH` | `other(domain: "network", …)`, as for the remote protocols |
+| `EHOSTUNREACH`, `EHOSTDOWN`, `ENETUNREACH` | `other(domain: "network", …)`, as for the remote protocols. An unknown host name arrives as `EHOSTUNREACH` too, so there is no `hostNotFound` (measured, macOS 27.2.1). |
 | `ECONNREFUSED` | `connectionRefused` |
 | `ETIMEDOUT` | `timedOut` |
 | -5996 (no common protocol version) | `unsupported(operation:)` |

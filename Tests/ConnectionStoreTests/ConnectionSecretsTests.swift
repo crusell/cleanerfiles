@@ -32,7 +32,7 @@ private func populated(_ protocol: ConnectionProtocol) -> ConnectionSpec {
     switch (`protocol`, spec.options) {
     case (.sftp, _): break
     case (.scp, .sftp(let sftp)): spec.options = .scp(sftp.ssh)
-    default: spec.options = .none
+    default: spec.options = .defaults(for: `protocol`)
     }
     return spec
 }

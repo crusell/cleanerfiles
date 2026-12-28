@@ -47,6 +47,11 @@ struct Unit_VFS_ConnectionSpec {
 
         #expect(spec.options == .sftp(sftp))
         #expect(ConnectionSpec(protocol: .scp, host: "h").options == .scp(ssh))
+        let smb = ConnectionSpec(protocol: .smb, host: "h")
+        #expect(smb.options == .smb(SMBOptions()))
+        #expect(SMBOptions().share == "")
+        #expect(smb.port == nil)
+        #expect(ConnectionProtocol.allCases.filter(\.isMountedBySystem) == [.smb])
         for other in [ConnectionProtocol.ftp, .ftpsExplicit, .ftpsImplicit, .s3, .webdav] {
             #expect(ConnectionSpec(protocol: other, host: "h").options == .none)
         }
@@ -70,7 +75,12 @@ struct Unit_VFS_ConnectionSpec {
         var ssh = SSHOptions()
         ssh.authentication = .password
         scp.options = .scp(ssh)
-        for spec in [ConnectionSpec.populated(), scp, ConnectionSpec(protocol: .webdav, host: "")] {
+        var smb = ConnectionSpec(protocol: .smb, host: "nas")
+        var share = SMBOptions()
+        share.share = "My Files 100%"
+        smb.options = .smb(share)
+        #expect((try Self.object(smb)["options"] as? [String: String]) == ["smb.share": "My Files 100%"])
+        for spec in [ConnectionSpec.populated(), scp, smb, ConnectionSpec(protocol: .webdav, host: "")] {
             #expect(try JSONDecoder().decode(ConnectionSpec.self, from: JSONEncoder().encode(spec)) == spec)
         }
     }

@@ -1,7 +1,10 @@
 import Foundation
 
 public enum ConnectionProtocol: String, Codable, CaseIterable, Sendable {
-    case sftp, scp, ftp, ftpsExplicit, ftpsImplicit, s3, webdav
+    case sftp, scp, ftp, ftpsExplicit, ftpsImplicit, s3, webdav, smb
+
+    /// macOS mounts the share, and there is no backend (ADR 0020).
+    public var isMountedBySystem: Bool { self == .smb }
 }
 
 public enum SSHAuthentication: String, Codable, CaseIterable, Sendable {
@@ -68,10 +71,28 @@ public struct SFTPOptions: Hashable, Codable, Sendable {
     }
 }
 
+/// The option of protocols.md section 2.1, "SMB".
+public struct SMBOptions: Hashable, Codable, Sendable {
+    /// Empty means that the user picks a share in a window of macOS.
+    public var share = ""
+
+    public init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case share = "smb.share"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        share = try container.decodeIfPresent(String.self, forKey: .share) ?? share
+    }
+}
+
 /// The per-protocol option record. `ConnectionSpec` codes it, because its shape depends on the protocol.
 public enum ConnectionOptions: Hashable, Sendable {
     case sftp(SFTPOptions)
     case scp(SSHOptions)
+    case smb(SMBOptions)
     /// FTP, FTPS, S3 and WebDAV, until M5-T13 and M6-T14 add their records.
     case none
 
@@ -79,6 +100,7 @@ public enum ConnectionOptions: Hashable, Sendable {
         switch `protocol` {
         case .sftp: .sftp(SFTPOptions())
         case .scp: .scp(SSHOptions())
+        case .smb: .smb(SMBOptions())
         case .ftp, .ftpsExplicit, .ftpsImplicit, .s3, .webdav: .none
         }
     }
@@ -88,7 +110,7 @@ public enum ConnectionOptions: Hashable, Sendable {
         switch self {
         case .sftp(let options): options.ssh
         case .scp(let options): options
-        case .none: nil
+        case .smb, .none: nil
         }
     }
 }
