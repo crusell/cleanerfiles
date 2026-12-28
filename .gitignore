@@ -8,3 +8,5 @@ Tests/Servers/.generated/
 Tests/Servers/.env.generated
 TemporaryDirectory.*/
 /_Users_*.lock
+/_private_tmp_*.lock
+/.worktrees/

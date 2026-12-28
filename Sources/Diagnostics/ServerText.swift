@@ -1,0 +1,29 @@
+/// Clean-up for text that a server supplied (security.md section 11.2).
+public enum ServerText {
+    /// Control and bidirectional formatting characters escaped, then cut to at most 512 UTF-8 bytes.
+    public static func cleaned(_ text: String) -> String {
+        escaped(text, limit: 512)
+    }
+}
+
+/// Replaces each control, line separator and bidirectional formatting scalar by the visible text `\u{XX}`.
+/// The result has at most `limit` UTF-8 bytes and never ends inside a scalar or an escape.
+func escaped(_ text: String, limit: Int = .max) -> String {
+    var result = String.UnicodeScalarView()
+    var length = 0
+    for scalar in text.unicodeScalars {
+        switch (scalar.properties.generalCategory, scalar.value) {
+        case (.control, _), (_, 0x061C), (_, 0x200E...0x200F), (_, 0x2028...0x202E), (_, 0x2066...0x2069):
+            let hex = String(scalar.value, radix: 16, uppercase: true)
+            let escape = "\\u{\(hex.count < 2 ? "0" : "")\(hex)}"
+            length += escape.utf8.count
+            guard length <= limit else { return String(result) }
+            result.append(contentsOf: escape.unicodeScalars)
+        default:
+            length += UTF8.width(scalar)
+            guard length <= limit else { return String(result) }
+            result.append(scalar)
+        }
+    }
+    return String(result)
+}
