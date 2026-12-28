@@ -27,25 +27,6 @@
             func result(_ original: String) -> String { self == .resume ? original + "data" : "data" }
         }
 
-        // MARK: - Conformance
-
-        @Test(arguments: [VolumeFormat.apfs, .exFAT], LocalDisk_Local_WriteConformance.ids)
-        func writingConformance(_ format: VolumeFormat, _ id: String) async throws {
-            let check = try #require(Conformance.checks.first { $0.id == id })
-            let scratch = try await Self.directory(format)
-            let subject = ConformanceSubject(
-                name: "LocalFS on \(format)", id: .local, scratch: scratch, seed: scratch, connect: { LocalFS() })
-            let outcome = await check.verify(subject)
-            if format == .exFAT, id == "C25" {
-                guard case .skipped = outcome else {
-                    Issue.record("exFAT has no symlinks, but C25 was not skipped: \(outcome)")
-                    return
-                }
-            } else {
-                #expect(outcome == .passed)
-            }
-        }
-
         // MARK: - What can be opened
 
         @Test(arguments: [VolumeFormat.apfs, .exFAT], WritingMode.allCases)

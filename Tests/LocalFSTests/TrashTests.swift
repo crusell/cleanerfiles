@@ -74,11 +74,14 @@
 
         @Test(arguments: formats)
         func theReturnedPathBringsTheItemBack(_ format: VolumeFormat) async throws {
-            let (directory, file) = try await makeFile(format)
+            let directory = try await LocalDisk_Local_Mutations.directory(format)
+            // No other test uses the name: one that trashes an item at the same time could take it once it is free.
+            let file = try directory.appending("brought back")
+            try await disk.writeFile(file, Data("content".utf8))
 
             let trashed = try #require(try await trash(file))
             try await LocalFS().rename(trashed, to: file, overwrite: false)
-            #expect(try contents(of: directory) == ["file": "content"])
+            #expect(try contents(of: directory) == ["brought back": "content"])
             #expect(!itemExists(trashed))
         }
 
@@ -318,7 +321,7 @@
             try await disk.writeFile(requested, Data("requested".utf8))
             try await disk.writeFile(granted, Data("granted".utf8))
             // The granted item is the one that goes.
-            try requireOnAnImage(granted)
+            try requireOnTestImage(granted)
             let accesses = Recorder<FileCoordination.Access>()
             let coordination = FileCoordination(
                 isNeeded: { _ in true },
@@ -359,22 +362,8 @@
 
         /// The only call of `trash` in this suite.
         private func trash(_ path: VFSPath, on fileSystem: LocalFS = LocalFS()) async throws -> VFSPath? {
-            try requireOnAnImage(path)
+            try requireOnTestImage(path)
             return try await fileSystem.trash(path)
-        }
-
-        /// An item of the startup volume would go to the user's own Trash. For an item that does not exist, the folder
-        /// answers.
-        private func requireOnAnImage(_ path: VFSPath) throws {
-            var home = stat()
-            try #require(lstat(NSHomeDirectory(), &home) == 0)
-            var item = stat()
-            if lstat(DiskFileSystem.filePath(path), &item) != 0 {
-                try #require(errno == ENOENT)
-                try #require(lstat(DiskFileSystem.filePath(try #require(path.parent)), &item) == 0)
-            }
-            try #require(item.st_dev != home.st_dev)
-            try #require(DiskFileSystem.filePath(path).contains("/cfm-images-"))
         }
 
         /// Not below `/.vol`, and on the volume that holds `other`.

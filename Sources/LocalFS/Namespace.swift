@@ -23,6 +23,17 @@ extension LocalFS {
         }
     }
 
+    /// There is no bulk removal here, but on a read-only volume this mutation too fails with `readOnly`. The first path
+    /// decides, and a volume that cannot be asked counts as writable.
+    public func removeMany(_ paths: [VFSPath]) async throws -> [VFSPath: VFSError] {
+        if let first = paths.first {
+            let parent = first.parent ?? .root
+            let readOnly = try? await queue.run { try VolumeFacts(path: parent).readOnly }
+            if readOnly == true { throw VFSError.readOnly }
+        }
+        throw VFSError.unsupported(operation: "removeMany")
+    }
+
     /// The target text is stored unchanged, and nothing checks that it leads anywhere.
     public func createSymlink(at path: VFSPath, target: String) async throws {
         try await withItem(.write(path, replacing: false)) { item in
