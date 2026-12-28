@@ -127,7 +127,7 @@
 
         private func connect(_ setup: DebugConnection.Setup) async throws -> any FileSystem {
             let spec = DebugConnection.spec(setup)
-            try await backends.connect(spec)
+            try await backends.connect(spec, prompts: PromptBroker(transport: AppDouble()))
             return try backends.fileSystem(.connection(spec.id))
         }
 

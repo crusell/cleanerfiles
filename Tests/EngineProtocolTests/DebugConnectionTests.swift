@@ -22,7 +22,8 @@
                     .directory(Self.name("folder"), [.symlink(Self.name("link"), target: "../a file")]),
                     .deniedDirectory(FileName(raw: Data([0x66, 0xFF]))),
                 ],
-                batchDelayMilliseconds: 50, isReadOnly: true)
+                batchDelayMilliseconds: 50, isReadOnly: true, prompts: [.credential, .hostKey, .certificate],
+                promptTimeoutMilliseconds: 300)
             let id = ConnectionID()
             let spec = DebugConnection.spec(id: id, setup)
             #expect(spec.id == id)
