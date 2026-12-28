@@ -83,16 +83,21 @@
         let output = try target.call {
             openat($0, $1, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         }
-        defer { close(output) }
-        do {
+        var made = stat()
+        let copied = Result {
             try copyContentAndMetadata(input, output, target.path, &report)
-            var made = stat()
             try check(fstat(output, &made), target.path)
             try finish(target, made, original)
+        }
+        // Read again, because exFAT gives an empty file another number whenever it changes.
+        let isKnown = fstat(output, &made) == 0
+        // A network volume can report only now that it did not store the content.
+        let closed = Result { try check(close(output), target.path) }
+        do {
+            try copied.get()
+            try closed.get()
         } catch {
-            // Read again, because exFAT gives an empty file another number whenever it changes.
-            var made = stat()
-            if fstat(output, &made) == 0 { remove(target, ifStill: made) }
+            if isKnown { remove(target, ifStill: made) }
             throw error
         }
     }
