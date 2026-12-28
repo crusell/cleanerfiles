@@ -18,9 +18,19 @@ func module(_ name: String, _ dependencies: [Target.Dependency] = []) -> [Target
 }
 
 /// An executable that contains an entry point only and calls into one library module.
-func executable(_ name: String, _ dependency: Target.Dependency) -> Target {
-    .executableTarget(name: name, dependencies: [dependency], swiftSettings: swiftSettings)
+func executable(
+    _ name: String, _ dependency: Target.Dependency, linkerSettings: [LinkerSetting] = []
+) -> Target {
+    .executableTarget(
+        name: name, dependencies: [dependency], swiftSettings: swiftSettings, linkerSettings: linkerSettings)
 }
+
+/// A bare executable has no bundle, so its Info.plist, and with it its signing identifier, is embedded in the binary.
+let askpassInfoPlist = LinkerSetting.unsafeFlags(
+    ["-sectcreate", "__TEXT", "__info_plist", "\(Context.packageDirectory)/scripts/Askpass-Info.plist"]
+        .flatMap { ["-Xlinker", $0] },
+    .when(platforms: [.macOS])
+)
 
 // The journal's SQLite: the system module on macOS, a system-library target on Linux.
 #if os(Linux)
@@ -44,7 +54,7 @@ var targets: [Target] = [
     module("SyncEngine", ["TransferEngine"]),
     module("EngineProtocol", ["VFS"]),
     module("TestSupport", ["VFS"]),
-    [executable("cfm-askpass", "SSHTransport")],
+    [executable("cfm-askpass", "SSHTransport", linkerSettings: [askpassInfoPlist])],
 ].flatMap { $0 }
 
 #if os(Linux)
@@ -69,6 +79,8 @@ var targets: [Target] = [
         [
             executable("CleanerFiles", "AppUI"),
             executable("CleanerFilesEngine", "EngineService"),
+            // Runs the scripts and checks the property lists under scripts/.
+            .testTarget(name: "ScriptsTests", swiftSettings: swiftSettings),
         ],
     ].flatMap { $0 }
 #endif

@@ -1,0 +1,49 @@
+#!/usr/bin/python3
+"""Compares the entitlements of every signed executable in a built app with scripts/Entitlements/allowlist.json.
+
+Usage: scripts/check-entitlements <path to built .app>
+
+The allow-list maps the path of each executable inside the app to its exact entitlements. An executable without an
+entry, without a signature or with any difference is a failure.
+"""
+
+import json
+import pathlib
+import plistlib
+import subprocess
+import sys
+
+MACH_O_MAGIC = {b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"}  # 64-bit arm64, universal
+
+
+def is_mach_o(path):
+    with path.open("rb") as file:
+        return file.read(4) in MACH_O_MAGIC
+
+
+if len(sys.argv) != 2:
+    sys.exit("usage: scripts/check-entitlements <path to built .app>")
+app = pathlib.Path(sys.argv[1])
+allowlist = json.loads((pathlib.Path(__file__).parent / "Entitlements/allowlist.json").read_text())
+
+items = sorted(p for p in app.rglob("*") if p.is_file() and not p.is_symlink() and is_mach_o(p))
+if not items:
+    sys.exit(f"{app}: no executables found")
+
+failed = False
+for item in items:
+    name = str(item.relative_to(app))
+    result = subprocess.run(["/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", item], capture_output=True)
+    actual = plistlib.loads(result.stdout) if result.stdout else {}
+    if result.returncode != 0:
+        problem = result.stderr.decode().strip()
+    elif name not in allowlist:
+        problem = f"not in the allow-list; has {actual}"
+    elif actual != allowlist[name]:
+        problem = f"has {actual}, the allow-list says {allowlist[name]}"
+    else:
+        print(f"ok   {name}: {actual}")
+        continue
+    failed = True
+    print(f"FAIL {name}: {problem}")
+sys.exit(failed)

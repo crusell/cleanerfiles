@@ -1,1 +1,4 @@
-// Placeholder for the entry point of the askpass helper that /usr/bin/ssh runs.
+import Foundation
+
+// Refuses every prompt until the askpass channel exists (docs/security.md section 5.6).
+exit(1)
