@@ -162,7 +162,7 @@ flowchart TD
 | `PaneUI` | AppKit file views (list, column, icon), the transfers table, path bar, drag and drop, inline rename. | macOS | AppKit |
 | `TerminalUI` | SwiftTerm view wrapper and pty management. | macOS | AppKit, SwiftTerm |
 | `AppUI` | SwiftUI shell: window scenes, toolbar, sidebar, inspector, transfer panel, sheets, settings, command palette. | macOS | SwiftUI, AppKit (hosting glue only) |
-| `TestSupport` | In-memory `FileSystem`, the `FileSystem` conformance suite, scripted transcript server, fault-injecting `FileSystem` wrapper, fixtures, the shared test tags. | portable | Foundation, Synchronization, Testing, CryptoKit where it exists (`canImport`), `VFS` |
+| `TestSupport` | In-memory `FileSystem`, the `FileSystem` conformance suite, scripted transcript server, fault-injecting `FileSystem` wrapper, fixtures, the shared test tags. | portable | Foundation, Synchronization, Testing, Darwin or Glibc (`canImport`, POSIX sockets of the transcript server), CryptoKit where it exists (`canImport`), `VFS` |
 
 Dependency rules. They follow from the package graph, but a plain `swift build` only warns when a module imports one it does not declare. They are **enforced only by building with `--explicit-target-dependency-import-check error`**, as CI does ([testing.md](testing.md) section 18):
 
