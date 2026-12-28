@@ -8,15 +8,13 @@ import VFS
 
 @Suite(.tags(.unit), .timeLimit(.minutes(1)))
 struct Unit_Engine_RemoteFileSystem {
-    private let channel: ChannelDouble
+    private let engine = EngineDouble()
     private let fileSystem: RemoteFileSystem
     private let path: VFSPath
     private let location: Location
 
     init() throws {
-        let (client, channel) = try ChannelDouble.connect()
-        self.channel = channel
-        fileSystem = RemoteFileSystem(id: .connection(ConnectionID()), client: client)
+        fileSystem = RemoteFileSystem(id: .connection(ConnectionID()), client: engine.client())
         path = try VFSPath.root.appending("folder")
         location = Location(fileSystem: fileSystem.id, path: path)
     }
@@ -26,6 +24,7 @@ struct Unit_Engine_RemoteFileSystem {
     @Test func listIsForwarded() async throws {
         let entries = [Fixture.entry]
         let listing = fileSystem.list(path)
+        let channel = try await engine.next()
         let message = try await channel.nextRequest()
         #expect(message.request == .list(location, cursor: nil))
         channel.send(.listingBatch(ListingBatch(requestID: message.id, entries: entries)))
@@ -66,9 +65,9 @@ struct Unit_Engine_RemoteFileSystem {
             (.capabilities(location), { _ = try await fileSystem.capabilities(at: path) }),
             (.makeName(fileSystem.id, "a"), { _ = try await fileSystem.makeName("a") }),
         ]
-        for (request, call) in calls {
+        for (index, (request, call)) in calls.enumerated() {
             do {
-                try await answering(.done, to: request, call)
+                try await answering(.done, to: request, on: index == 0 ? nil : engine.channels[0], call)
                 Issue.record("\(request) accepted the reply")
             } catch VFSError.protocolViolation {
             }
@@ -79,7 +78,7 @@ struct Unit_Engine_RemoteFileSystem {
 
     @Test func aNameWithAZeroByteIsNotSent() async {
         await #expect(throws: VFSError.nameInvalid("a\0b")) { try await fileSystem.makeName("a\0b") }
-        #expect(channel.calls.isEmpty)
+        #expect(engine.channels.isEmpty)
     }
 
     @Test func openReadAndOpenWriteAreUnsupported() async {
@@ -89,7 +88,7 @@ struct Unit_Engine_RemoteFileSystem {
         await #expect(throws: VFSError.unsupported(operation: "openWrite")) {
             _ = try await fileSystem.openWrite(path, options: WriteOptions(mode: .create))
         }
-        #expect(channel.calls.isEmpty)
+        #expect(engine.channels.isEmpty)
     }
 
     @Test func changesAreUnsupported() async {
@@ -103,16 +102,18 @@ struct Unit_Engine_RemoteFileSystem {
         await #expect(throws: VFSError.unsupported(operation: "setAttributes")) {
             try await fileSystem.setAttributes(path, AttributeChanges())
         }
-        #expect(channel.calls.isEmpty)
+        #expect(engine.channels.isEmpty)
     }
 
     // MARK: Helpers
 
     /// Makes `call`, checks that it sends `request` and gives it `reply`.
     private func answering<Value: Sendable>(
-        _ reply: Reply, to request: Request, _ call: @escaping @Sendable () async throws -> Value
+        _ reply: Reply, to request: Request, on session: ChannelDouble? = nil,
+        _ call: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
         let task = Task { try await call() }
+        let channel = if let session { session } else { try await engine.next() }
         let message = try await channel.nextRequest()
         #expect(message.request == request)
         channel.answer(message.id, reply)

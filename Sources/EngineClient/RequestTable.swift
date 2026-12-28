@@ -10,6 +10,7 @@ private let log = Log(.engineClient)
 struct PendingRequest: Sendable {
     enum Waiter: Sendable {
         case reply(CheckedContinuation<Reply, any Error>)
+        case callback(@Sendable (Result<Reply, VFSError>) -> Void)
         case listing(AsyncThrowingStream<[Entry], any Error>.Continuation)
     }
 
@@ -21,6 +22,7 @@ struct PendingRequest: Sendable {
     func finish(with result: Result<Reply, VFSError>) {
         switch (waiter, result) {
         case (.reply(let continuation), _): continuation.resume(with: result.mapError { $0 })
+        case (.callback(let callback), _): callback(result)
         case (.listing(let continuation), .success(.list)): continuation.finish()
         case (.listing(let continuation), .success): continuation.finish(throwing: VFSError.wrongReply)
         case (.listing(let continuation), .failure(let error)): continuation.finish(throwing: error)
@@ -28,7 +30,7 @@ struct PendingRequest: Sendable {
     }
 }
 
-/// The running requests of one `EngineClient` by id. Its `enqueue` closures run under the lock, so that messages are
+/// The running requests of one `ClientSession` by id. Its `enqueue` closures run under the lock, so that messages are
 /// queued in the order of the changes to the table. They must only queue: a reply can run inside the channel's `send` and
 /// needs the lock.
 final class RequestTable: Sendable {

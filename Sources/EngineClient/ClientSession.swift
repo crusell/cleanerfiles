@@ -1,0 +1,107 @@
+import Dispatch
+import EngineProtocol
+import VFS
+
+/// One session with one engine process: a channel and the requests that run on it. After an interruption it stays dead,
+/// every request fails with `connectionLost`, and `EngineClient` makes a new one.
+final class ClientSession: Sendable {
+    private let table: RequestTable
+    private let channel: any EngineChannel
+    /// Everything for the channel goes through here in order, so a `cancelRequest` cannot overtake its request, nor the
+    /// end of the channel a message.
+    private let queue: DispatchQueue
+
+    /// Both closures are called on the channel's queue. `onEvent` gets every event except the batches of listings.
+    /// `onInterruption` is called after all running requests have failed, and not for a `close` of this object.
+    init(
+        queue: DispatchQueue = DispatchQueue(label: "org.crusell.cleanerfiles.EngineClient"),
+        onEvent: @escaping @Sendable (EngineEvent) -> Void = { _ in },
+        onInterruption: @escaping @Sendable () -> Void = {},
+        makeChannel: (
+            _ onEvent: @escaping @Sendable (EngineEvent) -> Void, _ onInterruption: @escaping @Sendable () -> Void
+        ) throws -> any EngineChannel
+    ) throws {
+        // The closures hold the table and not the session, so that a session that is released reaches its deinit.
+        let table = RequestTable()
+        self.table = table
+        self.queue = queue
+        channel = try makeChannel(
+            { event in
+                if case .listingBatch(let batch) = event { table.receive(batch) } else { onEvent(event) }
+            },
+            {
+                table.interrupt()
+                onInterruption()
+            })
+    }
+
+    deinit {
+        close()
+    }
+
+    /// Must be the first request. Has queued it when it returns, so later requests arrive after it. `completion` is
+    /// called once, from any thread, and not at all when the session is dead already.
+    func hello(_ hello: Hello, completion: @escaping @Sendable (Result<HelloReply, VFSError>) -> Void) {
+        let id = RequestID()
+        let waiter = PendingRequest.Waiter.callback { result in
+            completion(
+                result.flatMap { reply in
+                    if case .hello(let reply) = reply { .success(reply) } else { .failure(.wrongReply) }
+                })
+        }
+        _ = table.register(id, waiter) { enqueue(.hello(hello), id: id) }
+    }
+
+    /// A `.failure` reply is thrown as its `VFSError`. Cancelling the task ends the wait at once and sends
+    /// `cancelRequest`; the engine may have carried out the request already. For `list` use `list(_:)`: the batches would
+    /// be lost here.
+    func send(_ request: Request) async throws -> Reply {
+        let id = RequestID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                guard table.register(id, .reply(continuation), enqueue: { enqueue(request, id: id) }) else {
+                    continuation.resume(throwing: VFSError.connectionLost)
+                    return
+                }
+                // The handler below did nothing if it ran before the request was registered.
+                if Task.isCancelled { cancel(id) }
+            }
+        } onCancel: {
+            cancel(id)
+        }
+    }
+
+    /// Asks at once, not when the stream is first read. The stream keeps the session, and ending it early cancels
+    /// the listing in the engine.
+    func list(_ directory: Location) -> AsyncThrowingStream<[Entry], any Error> {
+        AsyncThrowingStream { continuation in
+            let id = RequestID()
+            continuation.onTermination = { _ in self.cancel(id) }
+            let request = Request.list(directory, cursor: nil)
+            if !table.register(id, .listing(continuation), enqueue: { enqueue(request, id: id) }) {
+                continuation.finish(throwing: VFSError.connectionLost)
+            }
+        }
+    }
+
+    /// Running requests fail with `error`, later ones with `connectionLost`. More than one call is fine.
+    func close(failingWith error: VFSError = .cancelled) {
+        let requests = table.close { ids in
+            // XPC ends a session only when its outstanding replies have arrived, so the engine must stop the requests.
+            for id in ids { enqueue(.cancelRequest(id)) }
+            queue.async { [channel] in channel.cancel() }
+        }
+        for request in requests { request.finish(with: .failure(error)) }
+    }
+
+    /// Does nothing when the request is finished.
+    private func cancel(_ id: RequestID) {
+        table.take(id) { enqueue(.cancelRequest(id)) }?.finish(with: .failure(.cancelled))
+    }
+
+    private func enqueue(_ request: Request, id: RequestID = RequestID()) {
+        queue.async { [channel, table] in
+            channel.send(request, id: id) { table.receive($0, for: id) }
+        }
+    }
+}
