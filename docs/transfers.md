@@ -123,6 +123,7 @@ The priority class of a job is derived from its operation and is not chosen by t
 | `state` | see 2.5 | |
 | `step` | none, replacing, copied, renamedToTemp | Sub-step of a multi-step action, so recovery knows where it stopped (sections 6.3, 6.5, 20). |
 | `attempts` | integer | Attempts made so far (section 8). |
+| `isDirectPartial` | Bool | The partial data is under the final name (direct mode, section 6.3). |
 | `lastError` | `VFSError`, optional | The error of the last failed attempt. |
 | `conflict` | kind and chosen resolution, optional | Section 9. |
 | `resultPath` | `VFSPath`, optional | Where the item ended up when that differs from `destination` (keep-both name, Trash location). Needed for undo. |
@@ -132,7 +133,7 @@ The priority class of a job is derived from its operation and is not chosen by t
 | `previousAttributes` | `AttributeChanges`, optional | For a `setAttributes` item on the local file system: the old values of exactly the fields being changed, read with `stat` before the change. Needed for undo (section 17). |
 | `resultSnapshot` | `Snapshot`, optional | For an `uploadEditedFile` item: the remote file after the upload, which is the app's next baseline (section 19). |
 
-`parentItemID`, `tempName`, `sourceSnapshot`, `step`, `attempts` and the `removeSourceAfter` flag exist only in the engine's journal; `JobItem` in `EngineProtocol` does not carry them.
+`parentItemID`, `tempName`, `sourceSnapshot`, `step`, `attempts`, `isDirectPartial` and the `removeSourceAfter` flag exist only in the engine's journal; `JobItem` in `EngineProtocol` does not carry them.
 
 ### 2.4 Job state machine
 
@@ -556,23 +557,27 @@ Throughput:
 
 ### 14.1 Storage
 
-`~/Library/Application Support/org.crusell.cleanerfiles/Transfers/journal.sqlite`, opened only by the engine, through the system SQLite library (architecture section 8). Write-ahead logging is on and `synchronous` is `NORMAL`. All writes go through the queue actor. The directory has mode 0700.
+`~/Library/Application Support/org.crusell.cleanerfiles/Transfers/journal.sqlite`, opened only by the engine, through the system SQLite library (architecture section 8). Write-ahead logging is on and `synchronous` is `NORMAL`, except for the write that sets `clean_shutdown` to 0: it waits until the disk has it, so a power loss cannot make an unclean end look clean. A lock held by an engine that is just ending is waited for, for up to 5 s. All writes go through the queue actor. The directory has mode 0700.
 
 ### 14.2 Tables
 
 | Table | Columns | Purpose |
 |---|---|---|
 | `meta` | `schema_version`, `engine_build`, `clean_shutdown` (0 or 1), `last_opened_at` | Schema migration and crash detection. `clean_shutdown` is set to 0 on open and to 1 on orderly shutdown. |
-| `jobs` | `id`, `spec` (encoded `JobSpec`), `priority_class`, `queue_position`, `group_id`, `state`, `pause_reason`, `expansion_complete`, `items_total`, `items_done`, `items_failed`, `items_skipped`, `bytes_total`, `bytes_done`, `remembered_choices` (encoded), `summary` (encoded, terminal jobs), `created_at`, `started_at`, `finished_at` | One row per job (section 2.2). |
-| `items` | `id`, `job_id`, `parent_item_id`, `kind`, `action`, `source` and `destination` (encoded `Location`), `temp_name`, `source_snapshot` (encoded), `size`, `bytes_done`, `state`, `step`, `attempts`, `last_error` (encoded `VFSError`), `conflict` (encoded), `result_path`, `was_server_side`, `verification`, `warnings`, `previous_attributes` (encoded), `result_snapshot` (encoded), `direct_partial`, `updated_at` | One row per item (section 2.3). Indexed by (`job_id`, `state`) and by `parent_item_id`. |
+| `jobs` | `id`, `priority_class`, `queue_position`, `group_id`, `state`, `pause_reason`, `expansion_complete`, `items_total`, `items_done`, `items_failed`, `items_skipped`, `bytes_total`, `bytes_done`, `pending_decisions`, `remembered_choices` (encoded), `summary` (encoded, terminal jobs), `created_at`, `started_at`, `finished_at` | One row per job (section 2.2). |
+| `job_specs` | `job_id`, `spec` (encoded `JobSpec`) | The spec of each job. Not in `jobs`, because it can name thousands of files and the row of a job is written again each time an item changes. |
+| `items` | `id`, `job_id`, `parent_item_id`, `kind`, `action`, `source` and `destination` (encoded `Location`), `temp_name`, `source_snapshot` (encoded), `size`, `bytes_done`, `state`, `step`, `attempts`, `remove_source_after`, `last_error` (encoded `VFSError`), `conflict` (encoded), `result_path`, `was_server_side`, `verification`, `warnings`, `previous_attributes` (encoded), `result_snapshot` (encoded), `direct_partial`, `updated_at` | One row per item (section 2.3). Indexed by (`job_id`, `state`) and by `parent_item_id`. |
 | `pending_dirs` | `job_id`, `item_id`, `source` (encoded `Location`), `depth` | Directories discovered but not yet listed (section 3). A row is deleted in the same transaction that inserts the directory's children. |
+
+Encoded values are JSON. Times are seconds since 2001-01-01 UTC. An item id is never used again, even when its row is gone.
 
 Writing rules:
 
+- A change is written before the engine acts on it. The job's row, with its counters, is written in the same transaction as the items that changed. If the write fails, the engine does not act.
 - An item's row is written when it is discovered, when it starts, at every change of `step`, and when it reaches a terminal state. `bytes_done` is written at those moments and on pause or failure only; it is not updated during the transfer, because the size of the partial data is the truth on recovery.
 - Small-file batches commit once per batch (section 4.3).
 - Secrets never enter the journal. Locations contain connection ids and paths, not credentials.
-- Terminal jobs stay until the user clears them. The setting "Remove completed transfers" (manually, on quit, after 1 hour; default manually) is part of `EngineSettings` and is applied by the engine. Independently, the item rows of a terminal job are reduced to its failed items after 7 days, and at most 1,000 terminal jobs are kept (oldest removed first).
+- Terminal jobs stay until the user clears them. The setting "Remove completed transfers" (manually, on quit, after 1 hour; default manually) is part of `EngineSettings` and is applied by the engine. Independently, the item rows of a terminal job are reduced to its failed items after 7 days, and at most 1,000 terminal jobs are kept (oldest removed first). The engine applies these two limits when it starts and each time a job ends. Before it removes a job, it deletes the partial data of the job's failed items, as for `removeJobs` (section 5).
 
 ### 14.3 Recovery after a crash
 

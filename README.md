@@ -25,7 +25,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Saved connections: storage, import and export (no interface yet) | Done |
 | Messages between the app and its background engine (the engine itself is not built yet) | Done |
 | Window, pane, tab, history, selection, folder listing, sorting and filtering logic (no interface yet) | Done |
-| Transfer queue: job and item model (nothing is transferred yet) | Done |
+| Transfer queue: job and item model, and the journal that keeps the queue through a crash (nothing is transferred yet) | Done |
 | Reading local folders (no interface yet) | Done |
 | Browsing local folders | Next |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
