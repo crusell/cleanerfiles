@@ -933,6 +933,29 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Manual check: Edit, Undo shows the action name (for example "Undo Move of 3 Items").
 - **Out of scope**: Undo for batch rename (`M4-T06`) and for anything remote (deferred).
 
+#### M2-T25: Prepared transfers
+
+- **Goal**: The user collects copies and moves to several folders, reviews them and starts them all with Go.
+- **Modules and files**: `Sources/AppCore/Transfers/` (`PreparedTransfersModel`, job building at Go); `Sources/AppCore/Commands/` (Prepare Copy to Other Pane, Prepare Move to Other Pane, Start Prepared Transfers); `Sources/ConnectionStore/` (`transfer-lists.json`); `Sources/AppUI/Transfers/` and `Sources/PaneUI/` (Prepared section, count in the popover); `Tests/AppCoreTests/`, `Tests/ConnectionStoreTests/`; the app's Help.
+- **Depends on**: M2-T20, M2-T22, M3-T09.
+- **Read first**: `transfers.md` sections 2.1, 5.1 and 9.1; `ui.md` sections 3.1 and 9.1; DS 12.2; `architecture.md` section 8.
+- **Acceptance criteria**:
+  - [ ] `swift test --filter 'Unit_App_PreparedTransfers'` passes against a fake engine: preparing submits nothing; entries for three folders and both operations become exactly one `JobSpec` per operation and folder at Go, with the chosen conflict policy; the same entry twice is kept once; an entry with a missing source or a deleted connection stays with its reason while the others start; an entry whose `submit` fails stays; pressing Go twice submits each job once.
+  - [ ] `swift test --filter 'Unit_App_TransferListStore'` passes: prepared entries are back after a restart, and a damaged file is set aside and reported instead of overwritten.
+  - [ ] Manual step on the debug bundle: press ⇧F5 for files to two different folders, expected: nothing is copied and the Prepared section shows two groups; quit and reopen, expected: they are still there; press Go, expected: both jobs complete and the section disappears.
+- **Out of scope**: Saved lists (`M2-T26`); dragging onto the Prepared section.
+
+#### M2-T26: Saved transfer lists
+
+- **Goal**: The user saves the prepared transfers under a name and opens them again later to send the same files.
+- **Modules and files**: `Sources/AppCore/Transfers/`, `Sources/ConnectionStore/` (`transfer-lists.json`), `Sources/AppUI/Transfers/` (Lists menu, Manage Lists sheet), the Server menu; `Tests/AppCoreTests/`; the app's Help.
+- **Depends on**: M2-T25.
+- **Read first**: `transfers.md` section 5.1; DS 12.2.
+- **Acceptance criteria**:
+  - [ ] `swift test --filter 'Unit_App_TransferLists'` passes: a saved list returns its entries and conflict policy after a restart; opening it twice adds each entry once; opening it leaves the list unchanged; saving is refused with a reason while a move is prepared; saving under an existing name asks first; rename and delete work.
+  - [ ] Manual step on the debug bundle: save a list with "Replace", start it, change a source file, open the list again and press Go, expected: the destination has the changed file and no question is asked.
+- **Out of scope**: iCloud sync of lists; starting lists at a set time.
+
 ## Milestone 3: SSH and SFTP
 
 **Goal.** Add the first remote protocol end to end: the test server stack, `SSHTransport` over system OpenSSH with `cfm-askpass`, credential and host-key prompts through `Credentials` and the prompt sheets, the SFTP codec and `SFTPBackend`, the connection pool with keep-alive and reconnection, `ConnectionStore` with the connection manager and editor, quick connect, the fault tier, resume, remote Quick Look, file promises and remote-to-remote transfers. SMB shares are here too, although macOS does the protocol work, because they need the connection editor and quick connect and nothing from later milestones.
@@ -2397,7 +2420,7 @@ Nothing in this section is built by any task. An implementer who finds that a ta
 
 ## 6. Questions for the product owner: decided and still open
 
-The product owner answered these questions on 2026-12-28. Q12 was added after spike S3, Q13 at the product owner's request. All are decided. Q3, Q4 and Q9 were revised later the same day, when the product owner chose to follow the sibling apps CleanerBar and CleanerSnapTool. The question numbers are kept because tasks and other documents cite them.
+The product owner answered these questions on 2026-12-28. Q12 was added after spike S3, Q13 and Q14 at the product owner's request. All are decided. Q3, Q4 and Q9 were revised later the same day, when the product owner chose to follow the sibling apps CleanerBar and CleanerSnapTool. The question numbers are kept because tasks and other documents cite them.
 
 ### 6.1 Decided
 
@@ -2416,6 +2439,7 @@ The product owner answered these questions on 2026-12-28. Q12 was added after sp
 | Q11 | Three product choices made while filling the gaps of section 9. | (a) "Sync with iCloud" is off by default and is a switch on each connection. (b) Favourite folders on local volumes and sync presets between two local folders do not sync. (c) The Activity log is a separate window. | 2026-12-28 | `security.md` section 12.1; `ui.md` sections 7 and 9.11. `M8-T01`, `M8-T02`, `M8-T04`, `M9-T04`. |
 | Q12 | May a second public repository be created for the fork of swift-nio-ssl (Apache-2.0) with our session patch (ADR 0007)? | Yes: `crusell/swift-nio-ssl`. | 2026-12-28 | ADR 0007. `M0-S3`, `M5-T01`. |
 | Q13 | Is SMB in v1? | Yes, as a saved connection type that macOS mounts; no SMB code of our own. | 2026-12-28 | ADR 0020; `local-files.md` section 12.1. New tasks `M3-T26` and `M3-T27`. |
+| Q14 | Can transfers to many folders be prepared, started together and saved for later? | Yes, in v1. | 2026-12-28 | `transfers.md` section 5.1; DS 12.2. New tasks `M2-T25` and `M2-T26`. |
 
 ### 6.2 Still open
 
@@ -2469,6 +2493,7 @@ Every v1 backend and feature of `architecture.md` section 1, and the supporting 
 | Archives (read-only) and archive browsing | `M7-T01`, `M7-T02`, `M7-T03`, `M7-T05` | `M7-T04` (conformance, hostile archives), `M7-T11` (damaged archives) |
 | Dual-pane browsing, tabs, navigation, sidebar, window restoration | `M1-T10` to `M1-T18`, `M4-T08`, `M4-T09` | `M1-T16`, `M1-T19` (unit suites and manual journey steps), `M8-T09` (smoke tests 1, 2 and 8), `M9-T02` |
 | Engine process and XPC protocol | `M2-T01` to `M2-T05` | `M0-S13`, `M2-T02` to `M2-T05` (`XPC_` suites through `EngineProbe`), `M3-T20` (journey 10), `M8-T09` (smoke test 10) |
+| Prepared transfers and saved transfer lists | `M2-T25`, `M2-T26` | The same tasks |
 | Transfer queue | `M2-T09` to `M2-T20`, `M3-T21`, `M3-T25` | `M2-T14`, `M2-T18` (resume, recovery), `M3-T22` (fault), `M9-T05` (targets P1 to P11) |
 | File operations: copy, move, trash, delete, rename, new folder, new file, attributes, undo | `M2-T06`, `M2-T07`, `M2-T22`, `M2-T24`, `M4-T10` | `M2-T08`, `M2-T22`, `M2-T24` |
 | Conflict handling | `M2-T15`, `M2-T21` | `M2-T15` |

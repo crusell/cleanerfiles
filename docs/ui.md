@@ -224,7 +224,7 @@ classDiagram
   TabModel "1" *-- "1" Selection
 ```
 
-App-wide models, also in `AppCore`, one instance each: `TransferQueueModel`, `PromptCoordinator`, `ConnectionListModel`, `RemoteEditRegistry`, `QuickLookCache`, `SettingsModel`, `KeyBindingTable`, `ErrorPresenter`. One `EngineEventRouter` receives every event from `EngineClient` and forwards it to the model that owns that state.
+App-wide models, also in `AppCore`, one instance each: `TransferQueueModel`, `PreparedTransfersModel`, `PromptCoordinator`, `ConnectionListModel`, `RemoteEditRegistry`, `QuickLookCache`, `SettingsModel`, `KeyBindingTable`, `ErrorPresenter`. One `EngineEventRouter` receives every event from `EngineClient` and forwards it to the model that owns that state.
 
 How views observe: SwiftUI views read `@Observable` models directly. AppKit controllers use `withObservationTracking` for low-volume properties (view mode, sort, density). Listing changes do not go through observation, because the data source needs each insert exactly once and in order: the file view controller consumes `ListingModel.changes` in a task it owns and cancels in `viewWillDisappear`.
 
@@ -377,6 +377,7 @@ This table is the complete default set ("CleanerFiles" preset). It is taken from
 | File | New Window / New Tab / New Folder / New File | ⌘N / ⌘T / ⇧⌘N and F7 / ⌃⌘N |
 | File | Open / Edit in External Editor / Quick Look | ⌘↓ / F4 / Space, ⌘Y and F3 |
 | File | Copy to Other Pane / Move to Other Pane | F5 / F6 |
+| File | Prepare Copy to Other Pane / Prepare Move to Other Pane | ⇧F5 / ⇧F6 |
 | File | Rename / Rename Items… / Duplicate | ↩ and F2 / ⌃⌘R / ⌘D |
 | File | Extract Here / Extract to Other Pane / Open With / Share… | none |
 | File | Get Info / Move to Trash or Delete… | ⌘I / ⌘⌫ and F8 |
@@ -401,6 +402,7 @@ This table is the complete default set ("CleanerFiles" preset). It is taken from
 | Server | Connect to Server… / Connections… / Disconnect | ⌘K / ⇧⌘K / ⌥⌘K |
 | Server | Reconnect / Open Terminal Here / Favourite Servers / Sync Presets | none |
 | Server | Synchronise Folders… | ⌃⌘Y |
+| Server | Start Prepared Transfers / Transfer Lists | none |
 | Server | Pause All Transfers / Resume All Transfers / Clear Completed | none |
 | Window | Minimise / Zoom and tiling items | ⌘M / system |
 | Window | Show Previous Tab / Show Next Tab | ⌃⇧⇥ / ⌃⇥ |
@@ -596,6 +598,7 @@ Each surface below gives its behaviour contract, the `AppCore` model behind it, 
 | Surface | Model | Engine messages and jobs | Mechanics | Design |
 |---|---|---|---|---|
 | Transfer panel, popover, toolbar item | `TransferQueueModel` | `listJobs`, `jobItems(JobID, page)`, `pause`, `resume`, `cancel(JobID)`, `retryFailed(JobID)`, `reorder(JobID, before:)`, `removeJobs([JobID])`; events `jobProgress`, `jobStateChanged`, `queueProblem` | transfers.md | DS 12.1, 12.2 |
+| Prepared transfers and saved lists | `PreparedTransfersModel` | `submit(JobSpec)`, one per operation and destination, at Go | transfers.md section 5.1 | DS 12.2 |
 | Conflict and resume sheets | `ConflictModel` | event `conflictRaised`; reply `resolveConflict` | transfers.md | DS 12.3, 12.4 |
 | Folder sync | `SyncSessionModel` | `syncCompare(SyncSpec)`, `cancelRequest(requestID)`, `syncPlanPage(PlanID, page)`, `discardSyncPlan(PlanID)`; event `syncCompareProgress`; `submit(JobSpec)` with the `syncExecution` operation for the reviewed plan | transfers.md section 18 | DS 13 |
 | Batch rename | `BatchRenameModel` | one `renameBatch` job | transfers.md section 20 | DS 14 |

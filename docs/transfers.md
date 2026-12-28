@@ -269,6 +269,17 @@ Pausing a single item is not offered in v1; the unit of pause is the job. A loca
 
 A job in `needsDecision` can be paused and cancelled like any other. Cancelling answers all its open conflicts with "stop".
 
+### 5.1 Prepared transfers and saved lists
+
+The user can collect transfers to any number of folders and start them together. This is a matter of the app alone: the engine does not know prepared transfers, and nothing is copied, reserved or locked before Go.
+
+- **Entry.** An operation (copy or move), one source `Location` and one destination folder `Location`. Adding the same entry again changes nothing. A folder is one entry; what it contains is read when the job runs.
+- **Go.** `AppCore` first asks `stat` for each source. Entries whose source is missing, or whose connection was deleted, stay in the section with the reason. The others are submitted as one `JobSpec` per operation and destination folder, with the chosen conflict policy. An entry leaves the section when the engine has accepted its job; if `submit` fails, it stays. From then on they are ordinary jobs.
+- **Current contents.** An entry refers to a file, it does not contain it. Go transfers the file as it is at that moment.
+- **Saved list.** A name, a conflict policy and entries. Opening a list adds its entries to the Prepared section for review and applies its policy; the list itself stays and can be opened again, so files that are updated often can be sent again with "Replace" or "Replace if newer". Saving under an existing name asks before it replaces that list. A saved list holds copies only: Save as List… is disabled, with a reason, while a move is prepared, because its sources would be gone the next time.
+- **Storage.** The prepared entries and the saved lists are in `Store/transfer-lists.json` (architecture section 8), so they survive quitting. They hold `Location`s and names only, never credentials, and do not sync with iCloud in v1.
+- **Not in v1.** Starting at a set time, starting a list without the Prepared section, and folder comparison (that is folder sync, section 18).
+
 ## 6. Data path
 
 ### 6.1 Streaming
@@ -927,3 +938,4 @@ These were not settled by the approved decisions; the simplest option was chosen
 24. A job is refused in a pre-flight check, before any bytes move, when the destination's capabilities or the backend rule out the operation.
 25. `removeMany` is called with at most 1,000 paths; `jobItems` pages hold 200 items and `syncPlanPage` pages 500 entries.
 26. Quit When Transfers Finish keeps the app running without windows until every job is terminal or needs the user, then shuts the engine down with `prepareShutdown`.
+27. Prepared transfers and saved lists live in the app and become ordinary jobs at Go; the engine and the journal do not know them. Saved lists hold copies only (section 5.1).
