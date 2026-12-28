@@ -72,7 +72,7 @@ Facts from research ([research/platform.md](../research/platform.md) section 1, 
 ## Spike result
 
 - **S13, 2026-12-28: the bundle works.** An app and an XPC service assembled by a script from SwiftPM executables launch, directly and through LaunchServices. `Bundle.module` finds a resource bundle in `Contents/Resources/`. `swift build` compiled the module's String Catalog, so no `xcstringstool` step is needed for modules. The Sparkle framework loads. Tested with a development signature; an ad hoc bundle launches, but the peer requirement refuses it (ADR 0001). Developer ID, notarisation and a launch by XCUITest are open.
-- **S9, 2026-12-28: libarchive links statically** into a Swift 6.4 package from an XCFramework that was reproducible on one Mac and Xcode version. Linking into the real engine and notarisation are open. Details in [ADR 0010](0010-archives-bundled-libarchive.md).
+- **S9, 2026-12-28: libarchive links statically** into a Swift 6.4 package from an XCFramework that was reproducible on one Mac and Xcode version. `M7-T01` linked it into the real engine; notarisation is open. Details in [ADR 0010](0010-archives-bundled-libarchive.md).
 
 ## Sources
 

@@ -20,6 +20,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Design | Done: [architecture](docs/architecture.md), [interface](docs/ui.md), [security](docs/security.md) |
 | Technical trials | Under way, see [milestone 0](docs/roadmap.md#milestone-0-spikes) |
 | Package, app bundle, logging and file system types | Done |
+| Library for reading archives (libarchive) | Built in; opening archives comes later |
 | Saved connections: storage, import and export (no interface yet) | Done |
 | Messages between the app and its background engine (the engine itself is not built yet) | Done |
 | Browsing local folders | Next |
@@ -48,3 +49,5 @@ scripts/bundle.sh && open build/CleanerFiles.app
 ## Licence
 
 [MIT](LICENSE) © 2026 Cristoffer Crusell
+
+The app includes libarchive, zlib, bzip2, liblzma and zstd. Their licences are in [Vendor/CArchive-LICENCES.txt](Vendor/CArchive-LICENCES.txt).

@@ -179,7 +179,7 @@ Third-party dependencies (complete list for v1; adding one needs an ADR):
 | apple/swift-nio | Apache-2.0 | `FTPBackend` | SwiftPM |
 | swift-nio-ssl (our fork, session get/set patch) | Apache-2.0 | `FTPBackend` | SwiftPM, fork planned at `crusell/swift-nio-ssl`, pinned to a revision |
 | apple/swift-crypto | Apache-2.0 | `S3Backend` on Linux only | SwiftPM |
-| libarchive 3.8.x with xz, zstd, zlib, bz2 | BSD-2 (deps BSD/PD/zlib) | `ArchiveBackend` | static XCFramework built by `scripts/build-libarchive.sh` |
+| libarchive 3.8.x with xz, zstd, zlib, bz2 | BSD-2 (zlib: Zlib; bzip2: bzip2-1.0.6; xz, liblzma only: 0BSD; zstd: BSD-3; some libarchive files: BSD-3, CC0, Unicode-3.0 or public domain) | `ArchiveBackend` | static XCFramework in `Vendor/`, built by `scripts/build-libarchive.sh`; licence texts in `Vendor/CArchive-LICENCES.txt` |
 | migueldeicaza/SwiftTerm | MIT | `TerminalUI` | SwiftPM |
 | sparkle-project/Sparkle 2 | MIT (bundled bsdiff: BSD-2; bundled ed25519: zlib) | the `CleanerFiles` executable target only; no library module imports it ([ADR 0019](adr/0019-auto-update-sparkle.md)) | SwiftPM binary package (prebuilt framework with a checksum) in the root `Package.swift`, pinned with `exact:`, declared only when the manifest is evaluated on macOS; `scripts/bundle.sh` embeds the framework |
 | System OpenSSH (`/usr/bin/ssh`) | n/a, ships with macOS | `SSHTransport`, `TerminalUI` | executed, not linked |

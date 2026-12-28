@@ -1,9 +1,9 @@
 #!/bin/bash
 # Builds libarchive with zlib, bzip2, xz (liblzma) and zstd as one static arm64 XCFramework,
 # or checks the committed one (docs/adr/0010-archives-bundled-libarchive.md).
-#   scripts/build-libarchive.sh [work-dir] [output-dir]   defaults: build/libarchive Vendor
+#   scripts/build-libarchive.sh [work-dir] [output-dir]   defaults: build Vendor
 #   scripts/build-libarchive.sh --verify [output-dir]     default: Vendor; no network, no build
-# Env: JOBS (3), DOWNLOADS (source cache, default <work-dir>/downloads).
+# Env: JOBS (3), DOWNLOADS (source cache, default <work-dir>/libarchive-build/downloads).
 set -euo pipefail
 # Fixed tools and locale; keeps the environment from leaking in a Homebrew library.
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C TZ=UTC
@@ -48,7 +48,8 @@ libarchive-3.8.12 https://github.com/libarchive/libarchive/releases/download/v3.
 "
 
 jobs="${JOBS:-3}"
-work="${1:-$root/build/libarchive}"; out="${2:-$root/Vendor}"
+# A folder of its own, because parts of it are deleted below.
+work="${1:-$root/build}/libarchive-build"; out="${2:-$root/Vendor}"
 mkdir -p "$work"
 work="$(cd "$work" && pwd -P)"
 dl="${DOWNLOADS:-$work/downloads}"
@@ -107,7 +108,8 @@ log libarchive
 
 # Without these objects a call that would pull in a filter that runs programs (docs/security.md section 4.6) fails to link.
 ar d "$prefix/lib/libarchive.a" archive_read_support_filter_program.o archive_write_add_filter_program.o filter_fork_posix.o
-if nm "$prefix/lib/libarchive.a" 2>/dev/null | grep -E ' U _(posix_spawnp?|v?fork|exec[lv].*|system|popen)$'; then
+symbols="$(nm "$prefix/lib/libarchive.a" 2>/dev/null)" || die "cannot read the symbols of libarchive.a"
+if grep -E ' U _(posix_spawnp?|v?fork|exec[lv].*|system|popen)$' <<< "$symbols"; then
   die "libarchive can run programs"
 fi
 

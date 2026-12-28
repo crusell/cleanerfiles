@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M3-T03` and `M3-T09`; `M2-T01` except its Linux build. Spikes S1, S2, S3, S5, S9, S10, S12, S13 and S14 have results (milestone 0); S4, S8 and S11 are running.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M3-T03` and `M3-T09`; `M2-T01` except its Linux build; `M7-T01` except its licence decision. Spikes S1, S2, S3, S5, S9, S10, S12, S13 and S14 have results (milestone 0); S4, S8 and S11 are running.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -262,11 +262,11 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: none.
 - **Read first**: `protocols.md` sections 9.1, 9.2 and 13 (row S9); ADR 0010; ADR 0016 (decision 9); `testing.md` sections 15 and 20.
 - **Acceptance criteria**:
-  - [ ] `scripts/build-libarchive.sh` produces the XCFramework from pinned source releases with recorded checksums, and a second run produces a byte-identical library or the differences are explained. Not met as written: the script does this (same Mac, same Xcode) but is still in `spikes/S09-libarchive/`; `M7-T01` moves it.
+  - [x] `scripts/build-libarchive.sh` produces the XCFramework from pinned source releases with recorded checksums, and a second run produces a byte-identical library or the differences are explained. Met by `M7-T01`: the script is in `scripts/`, and repeated builds on one Mac and Xcode were byte-identical.
   - [ ] `spikes/S09-libarchive/run.sh` prints `PASS` or `FAIL` for: notarisation of a test app that links the library; index of a 10 GB tar.zst in under 60 s with under 500 MB resident memory; reload of that index from cache in under 1 s; listing of a 100,000-entry zip in under 1 s; the AES zip opens with CommonCrypto only. Not met: notarisation was not run. The rest passed: 12 to 57 s and at most 69 MB depending on how compressible the data is, reload under 0.02 s, zip listing 0.6 to 1.06 s (thin margin), AES with CommonCrypto.
   - [x] It reports the behaviour for CP437, Shift-JIS and GBK zips, a solid 7z and an encrypted 7z.
   - [x] ADR 0010 and ADR 0016 have "Spike result" sections for S9, including the answer on encrypted 7z.
-- **Still open**: notarisation, Developer ID, linking into the engine, the fixtures in the repository (`M7-T01`, `M7-T02`).
+- **Still open**: notarisation and Developer ID (`M9-T08`), the fixtures in the repository (`M7-T02`).
 - **Out of scope**: `ArchiveBackend`. Fallbacks: over the memory limit, store the index in SQLite (an architecture change to the module's imports); AES unavailable, document encrypted zip as unsupported or propose a crypto library by ADR; build trouble, evaluate a pinned third-party XCFramework.
 
 #### M0-S10: S3 signer and multipart resume
@@ -1831,19 +1831,19 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M0-S9, M1-T01.
 - **Read first**: ADR 0010 (including "Spike result"); ADR 0016 (decision 9); `architecture.md` section 3 (dependencies table); `protocols.md` section 9.1.
 - **Acceptance criteria**:
-  - [ ] `scripts/build-libarchive.sh` runs from a clean checkout, verifies every source checksum, and produces the XCFramework; `scripts/build-libarchive.sh --verify` confirms the committed artefact matches the script's output or its recorded hash.
-  - [ ] `swift test --filter 'Unit_Archive_Link'` passes: `archive_version_string()` reports 3.8.x and the zip, tar, 7z, gzip, bzip2, xz and zstd readers are available.
-  - [ ] `otool -L` on the built engine shows no dynamic libarchive, liblzma or libzstd dependency; the system's `libiconv` is expected.
-  - [ ] The link is into the engine itself, not only a test program, and the bundle still launches (open since spike S9). Notarisation of that bundle is checked by `M9-T08`.
-  - [ ] No program-running filter is linked: `nm` on the engine shows no `posix_spawn` that comes from libarchive.
-  - [ ] With the patch, NFC, NFD and Latin-1 entry names come back byte for byte.
-  - [ ] No GPL or LGPL component is linked (the licence of each source archive is recorded next to its checksum).
+  - [x] `scripts/build-libarchive.sh` runs from a clean checkout, verifies every source checksum, and produces the XCFramework; `scripts/build-libarchive.sh --verify` confirms the committed artefact matches the script's output or its recorded hash. It also fails when the script, the patch or the minimum macOS version changed without a new build; `Unit_Security_CommittedLibarchive` runs it.
+  - [x] `swift test --filter 'Unit_Archive_Link'` passes: `archive_version_string()` reports 3.8.x and the zip, tar, 7z, gzip, bzip2, xz and zstd readers are available.
+  - [x] `otool -L` on the built engine shows no dynamic libarchive, liblzma or libzstd dependency; the system's `libiconv` is expected.
+  - [x] The link is into the engine itself, not only a test program, and the bundle still launches (open since spike S9). Notarisation of that bundle is checked by `M9-T08`. Shown with ad hoc signatures: the app stays running, and launchd starts the engine. A real session follows in `M2-T02`.
+  - [x] No program-running filter is linked: `nm` on the engine shows no `posix_spawn` that comes from libarchive. The library no longer contains the objects that start programs.
+  - [x] With the patch, NFC, NFD and Latin-1 entry names come back byte for byte.
+  - [ ] No GPL or LGPL component is linked (the licence of each source archive is recorded next to its checksum). No such code is linked and the licences are recorded. Open: four permissive licences in the linked code (bzip2-1.0.6, 0BSD, Unicode-3.0 and CC0) are not on the list of allowed licences in ADR 0016 and wait for the product owner.
 - **Out of scope**: Reading archives (`M7-T02`).
 
 #### M7-T02: `ArchiveBackend`: index building and the index cache
 
 - **Goal**: Opening an archive builds an index of its entries, progressively for stream formats, and caches it on disk.
-- **Modules and files**: `Sources/ArchiveBackend/Index/` (index records with path bytes, kind, size, modification time, mode, owner, group, link target and ordinal; header-only indexing for zip and 7z; full-pass indexing for tar formats with progressive batches; path sanitising; synthesised parents; later-entry-wins; the cache file format and its name from the SHA-256 of path, size, modification time and file number; display-name decoding rules); `Tests/ArchiveBackendTests/`.
+- **Modules and files**: `Sources/ArchiveBackend/Index/` (index records with path bytes, kind, size, modification time, mode, owner, group, link target and ordinal; header-only indexing for zip and 7z; full-pass indexing for tar formats with progressive batches; path sanitising; synthesised parents; later-entry-wins; the cache file format and its name from the SHA-256 of path, size, modification time and file number; display-name decoding rules); `Sources/ArchiveBackend/LibArchive.swift` (remove `keepReaders` once real code calls the library); `Sources/TestSupport/Fixtures/archives/` (one fixture per supported format built from the seed tree; moved here from `M0-S9`); `Tests/ArchiveBackendTests/`.
 - **Depends on**: M7-T01.
 - **Read first**: `protocols.md` sections 9.2, 9.4 and 14 (decision 17); `security.md` section 4.4; `architecture.md` section 8 (cache row).
 - **Acceptance criteria**:
@@ -2231,7 +2231,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M9-T10: Release checklist and manual test run
 
 - **Goal**: The manual checklist is run on a release candidate and the result, with known issues, is recorded.
-- **Modules and files**: `docs/release-checklist.md` (the rows of `testing.md` section 16 as a checklist with date, build number, tester and result; third-party licence notices; the statement of what the update check sends, copied from `security.md` section 12; the procedure for a lost or leaked EdDSA key from ADR 0019); `Sources/AppUI/Resources/Acknowledgements` (licence texts of SwiftNIO, the swift-nio-ssl fork, swift-crypto, SwiftTerm, Sparkle with its bundled bsdiff, sais-lite and ed25519 code, libarchive, xz, zstd, zlib, bzip2); the app icon `design/icon/AppIcon.icns`, which `scripts/bundle.sh` copies into `Contents/Resources/` (a placeholder icon: no icon is commissioned for v1, section 6, Q6); `README.md` completed in the siblings' structure (what the app does, Install, Privacy, Size and speed with a link to `docs/perf-results.md`, Left out on purpose, Limits, Build from source, Licence).
+- **Modules and files**: `docs/release-checklist.md` (the rows of `testing.md` section 16 as a checklist with date, build number, tester and result; third-party licence notices; the statement of what the update check sends, copied from `security.md` section 12; the procedure for a lost or leaked EdDSA key from ADR 0019); `Sources/AppUI/Resources/Acknowledgements` (licence texts of SwiftNIO, the swift-nio-ssl fork, swift-crypto, SwiftTerm, Sparkle with its bundled bsdiff, sais-lite and ed25519 code, libarchive, xz, zstd, zlib, bzip2, whose texts are in `Vendor/CArchive-LICENCES.txt`); the app icon `design/icon/AppIcon.icns`, which `scripts/bundle.sh` copies into `Contents/Resources/` (a placeholder icon: no icon is commissioned for v1, section 6, Q6); `README.md` completed in the siblings' structure (what the app does, Install, Privacy, Size and speed with a link to `docs/perf-results.md`, Left out on purpose, Limits, Build from source, Licence).
 - **Depends on**: M9-T01, M9-T03, M9-T04, M9-T07, M9-T08, M9-T11, M9-T12. The product owner provides what the manual rows need (section 6, Q8): the second Mac on the same Apple Account, the AWS test bucket, an R2 account, a B2 account or both, the FIDO key, 1Password and Secretive.
 - **Read first**: `testing.md` sections 16 and 17; `security.md` sections 12 and 14; `architecture.md` sections 1 (Licences row) and 3 (dependencies table); ADR 0016; ADR 0019; `ui.md` section 13 (question 16).
 - **Acceptance criteria**:
