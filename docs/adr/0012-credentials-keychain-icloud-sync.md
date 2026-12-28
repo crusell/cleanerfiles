@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-28, pending spike S6 (CloudKit and synchronizable Keychain under Developer ID) and spike S1 (askpass prompt classification).
+Accepted, 2026-12-28, pending spike S6 (CloudKit and synchronizable Keychain under Developer ID). Spike S1 (askpass prompt classification) passed with changes.
 
 ## Context
 
@@ -95,6 +95,10 @@ Negative, and how each is handled:
 
 Full method and pass criteria: [security.md](../security.md) section 17.
 
+## Spike result
+
+**S1, 2026-12-28: prompts can be classified, so stored secrets may be filled in for SSH.** The texts for passwords, passphrases and keyboard-interactive prompts match the expected forms, and a server that imitates a password prompt is defeated by the `(user@host) ` prefix that `ssh` adds. Changes: the host-key question has no hint and is recognised by its text; prompts show the resolved host name, so the expected text is built from `ssh -G`; nothing is filled in when a jump host has the same `user@host` as the target. The code-signature check on the socket rejected impostors. The hint for notices needs a hardware key and is still open. Details in [ADR 0005](0005-ssh-system-openssh-own-sftp-codec.md) and [security.md](../security.md) section 5.7.
+
 ## Sources
 
 All checked 2026-12-27; taken from [research/platform.md](../research/platform.md) sections 4, 7 and 9 and [research/ssh.md](../research/ssh.md) section 7.
@@ -106,8 +110,8 @@ All checked 2026-12-27; taken from [research/platform.md](../research/platform.m
 - XPC peer requirements (`XPCPeerRequirement`, macOS 26+): read from the macOS 27 SDK, `XPC.swiftmodule`; overview at https://developer.apple.com/documentation/xpc
 - `SSH_ASKPASS_REQUIRE=force` sends every prompt to the helper: local `man ssh` on macOS 27.2.1 (OpenSSH_10.5p1).
 - 1Password agent socket location and `IdentityAgent` precedence: https://developer.1password.com/docs/ssh/agent/compatibility/
-- [UNVERIFIED] Data protection keychain access from a bundled XPC service, and the effect of `JoinExistingSession`: research/platform.md, unverified item 6.
+- [UNVERIFIED] Data protection keychain access from a bundled XPC service, where S1 and S13 showed no effect of `JoinExistingSession` on ssh and agents: research/platform.md, unverified item 6.
 - [UNVERIFIED] `CKSyncEngine` (macOS 14 and later) in a Developer ID build, and its behaviour with a custom zone, serialised state and account changes: not covered by the research notes; stated from general knowledge and fixed by S6.
 - [UNVERIFIED] The 1 MB and 1,024-key limits of `NSUbiquitousKeyValueStore`: stated from general knowledge; they only support a rejected alternative.
 - [UNVERIFIED] Exact CloudKit entitlement keys in a Developer ID profile: research/platform.md, unverified item 7; https://developer.apple.com/forums/thread/44140 is a search snippet.
-- [UNVERIFIED] Exact askpass prompt texts, the `SSH_ASKPASS_PROMPT` values and how macOS enforces `kSecAttrAccessible` classes: not covered by the research notes; stated from general knowledge and fixed by S1 and S6.
+- Askpass prompt texts: measured in S1. [UNVERIFIED] The `SSH_ASKPASS_PROMPT` value `none` for notices, and how macOS enforces `kSecAttrAccessible` classes (S6).

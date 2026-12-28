@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. No production code exists yet.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T04`. Spikes S1, S2, S5, S9, S12, S13 and S14 have results (milestone 0); S3, S4, S8, S10 and S11 are running.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -43,7 +43,7 @@ Every task must satisfy all of the following in addition to its own acceptance c
 
 ### 1.3 Spikes
 
-A spike is throwaway code that answers one question before the design depends on the answer. Spike code lives in `spikes/S<n>-<name>/`. A spike is complete when:
+A spike is throwaway code that answers one question before the design depends on the answer. Spike code lives in `spikes/S<nn>-<name>/` (two digits) and its report in `RESULT.md` in that folder. A spike is complete when:
 
 1. its runner script prints one `PASS` or `FAIL` line for each pass criterion of the owning document;
 2. the named ADR has its "Status" line updated (for example "Accepted, confirmed by spike S1 on 2027-01-10" or "Superseded by ADR 00xx") and a new section "## Spike result" with the measured values, the macOS and tool versions, and the fallback taken, if any;
@@ -96,17 +96,17 @@ Milestones 4, 5 and 7 do not depend on each other and may be built in any order 
 
 Which spike gates what (a gated task lists the spike under "Depends on"):
 
-| Spike | Gates | May run while |
-|---|---|---|
-| S14 | M1 from `M1-T13` (the pane UI) | `M1-T01` to `M1-T12` are built |
-| S8 | `M1-T01` (Linux handling in the package manifest) and `M3-T01` (the Linux tier) | nothing; it is first |
-| S13 | `M1-T02` (the bundle script) and M2 from `M2-T02` (XPC) | `M1-T01` and `M1-T03` to `M1-T15` are built |
-| S5 | `M2-T07` (trash), `M9-T01` (Full Disk Access guide) | milestone 1 is built |
-| S1, S2, S4 | M3 from `M3-T03` | milestones 1 and 2 are built |
-| S3 | M5 | milestones 1 to 3 are built |
-| S10, S11 | M6 | milestones 1 to 3 are built |
-| S9, S12 | M7 (archive tasks and SCP tasks respectively) | milestones 1 to 3 are built |
-| S6, S7 | M8 | milestones 1 to 3 are built |
+| Spike | Gates | May run while | State on 2026-12-28 |
+|---|---|---|---|
+| S14 | M1 from `M1-T13` (the pane UI) | `M1-T01` to `M1-T12` are built | Failed against its criteria, changes decided; `M1-T13` may start |
+| S8 | `M1-T01` (Linux handling in the package manifest) and `M3-T01` (the Linux tier) | nothing; it is first | Running |
+| S13 | `M1-T02` (the bundle script) and M2 from `M2-T02` (XPC) | `M1-T01` and `M1-T03` to `M1-T15` are built | Passed with changes; `M2-T02` may start |
+| S5 | `M2-T07` (trash), `M9-T01` (Full Disk Access guide) | milestone 1 is built | Open for manual steps. `M2-T07` may start on the working assumption that local changes run in the engine; `M9-T01` waits |
+| S1, S2, S4 | M3 from `M3-T03` | milestones 1 and 2 are built | S1 passed with changes; S2 open, needed by `M3-T18` only; S4 running |
+| S3 | M5 | milestones 1 to 3 are built | Running |
+| S10, S11 | M6 | milestones 1 to 3 are built | Running |
+| S9, S12 | M7 (archive tasks and SCP tasks respectively) | milestones 1 to 3 are built | S9 partly done (notarisation open); S12 passed with changes. Neither blocks milestone 7 |
+| S6, S7 | M8 | milestones 1 to 3 are built | Not started |
 
 ## 3. Task template
 
@@ -129,7 +129,7 @@ A task is sized for one working session: about half a day and 300 to 1,200 chang
 
 **Exit criteria.**
 
-- [ ] `ls spikes` shows the fourteen directories `S1-…` to `S14-…`, and each contains an executable `run.sh` (or, for spikes that need hardware or a second Mac, a `RESULTS.md` with the recorded manual steps and outcomes).
+- [ ] `ls spikes` shows the directories `S01-…` to `S14-…` (S2 shares `S01-ssh-askpass`), and each contains an executable `run.sh` (or, for spikes that need hardware or a second Mac, a `RESULT.md` with the recorded manual steps and outcomes).
 - [ ] `grep -L '^## Spike result' docs/adr/*.md` lists no ADR that a spike task names.
 - [ ] `grep -rn 'import ' Sources | grep -i spike` prints nothing: no production target imports spike code.
 
@@ -138,37 +138,39 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M0-S1: ssh subprocess and askpass from the hardened XPC engine
 
 - **Goal**: Show that a hardened, Developer ID signed XPC service can drive `/usr/bin/ssh` entirely through a bundled `cfm-askpass` tool, tell every failure apart, and share its ControlMaster with a terminal started by the app.
-- **Modules and files**: `spikes/S1-ssh-askpass/` (minimal app, XPC service, askpass tool, `run.sh`); `Sources/TestSupport/Fixtures/askpass/prompts.tsv`; `Tests/Servers/images/sshd/` with the `main` and `totp` configurations; a first `Integration_SSH_Auth` suite kept under the spike until `M3-T06` adopts it.
+- **Modules and files**: `spikes/S01-ssh-askpass/` (minimal app, XPC service, askpass tool, `run.sh`); `Sources/TestSupport/Fixtures/askpass/prompts.tsv`; `Tests/Servers/images/sshd/` with the `main` and `totp` configurations; a first `Integration_SSH_Auth` suite kept under the spike until `M3-T06` adopts it.
 - **Depends on**: none. The product owner provides the FIDO key for the manual variant (section 6, Q8).
 - **Read first**: `protocols.md` sections 3.2, 3.3, 3.4, 3.6 and 13 (row S1); `security.md` sections 5.6, 5.7, 6.1 and 17 (S1); ADR 0005; ADR 0011 (its Spikes section); ADR 0017; ADR 0004 and ADR 0012 (their Spikes sections); `testing.md` sections 6 (SSH family table) and 20.
 - **Acceptance criteria**:
-  - [ ] `spikes/S1-ssh-askpass/run.sh` prints `PASS` for each of the five targets (password; encrypted ed25519 key; agent through `IdentityAgent`; keyboard-interactive one-time code; `ProxyJump`) with no terminal attached. The FIDO-key variant is recorded in `RESULTS.md` as a manual step.
-  - [ ] The script prints `PASS` for: unknown host key, changed host key, wrong password, timeout and network drop each produce a distinguishable combination of prompt, standard error and exit status; `ssh -G` shows every forced option winning over a conflicting `~/.ssh/config`; a process that is not `cfm-askpass` is rejected by the socket even with a valid token; cancellation reaches `ssh` within 1 s; `ssh -tt` through the ControlPath opens from the app without a prompt.
-  - [ ] `prompts.tsv` contains every prompt text observed, with OpenSSH version and expected class, and each row falls into exactly one row of `security.md` section 5.7.
-  - [ ] ADR 0005, ADR 0011, ADR 0017, ADR 0004 and ADR 0012 each have a "Spike result" section for S1; the result records whether the ControlPath socket appears only after authentication, the behaviour of `StrictHostKeyChecking=ask` with a changed key, and the `JoinExistingSession` setting that works.
+  - [x] `spikes/S01-ssh-askpass/run.sh` prints `PASS` for each of the five targets (password; encrypted ed25519 key; agent through `IdentityAgent`; keyboard-interactive one-time code; `ProxyJump`) with no terminal attached. The FIDO-key variant is recorded in `RESULT.md` as a manual step. (The FIDO step itself is open, also as a jump hop.)
+  - [x] The script prints `PASS` for: unknown host key, changed host key, wrong password, timeout and network drop each produce a distinguishable combination of prompt, standard error and exit status; `ssh -G` shows every forced option winning over a conflicting `~/.ssh/config`; a process that is not `cfm-askpass` is rejected by the socket even with a valid token; cancellation reaches `ssh` within 1 s; `ssh -tt` through the ControlPath opens from the app without a prompt. (The exit status is always 255, so standard error tells the failures apart. A jump host's `ssh` receives forced options only through a generated `-F` file.)
+  - [ ] `prompts.tsv` contains every prompt text observed, with OpenSSH version and expected class, and each row falls into exactly one row of `security.md` section 5.7. Not met: the file is still `spikes/S01-ssh-askpass/prompts.tsv`; `M3-T05` moves it. The FIDO and `none` prompts were not seen.
+  - [x] ADR 0005, ADR 0011, ADR 0017, ADR 0004 and ADR 0012 each have a "Spike result" section for S1; the result records whether the ControlPath socket appears only after authentication, the behaviour of `StrictHostKeyChecking=ask` with a changed key, and the `JoinExistingSession` setting that works. (Both values work.)
+- **Still open**: Developer ID and notarised build, FIDO keys, sleep and wake, macOS 27.0, a real `~/.ssh/config`. The `sshd` images and the `Integration_SSH_Auth` suite were not left in the repository; `M3-T01` and `M3-T06` create them.
 - **Out of scope**: Production `SSHTransport` code. Fallback if prompts cannot be classified reliably: stored secrets are never auto-answered for SSH. Fallback if the subprocess approach fails as a whole: libssh 0.12.x as an LGPL dynamic library behind `SSHChannelProvider`; ADR 0005 and ADR 0017 are superseded and milestone 3 is re-sliced before it starts.
 
 #### M0-S2: Agent sockets under macOS 27 container protection
 
 - **Goal**: Establish whether `ssh` started by the engine can use the system agent, the 1Password agent and the Secretive agent, and what the user must grant.
-- **Modules and files**: `spikes/S2-agent-sockets/` (`run.sh`, `RESULTS.md`); a script `Tests/Servers/scripts/private-agent.sh` that starts a private `ssh-agent` on a temporary socket with a test key.
+- **Modules and files**: `spikes/S01-ssh-askpass/` (`agents.sh`, `RESULT.md`; shared with S1); a script `Tests/Servers/scripts/private-agent.sh` that starts a private `ssh-agent` on a temporary socket with a test key.
 - **Depends on**: M0-S1 (reuses its engine skeleton). The product owner provides 1Password and Secretive (section 6, Q8).
 - **Read first**: `protocols.md` sections 3.4 and 13 (row S2); `security.md` sections 8 and 17 (S2); ADR 0005; `testing.md` sections 16 and 20.
 - **Acceptance criteria**:
-  - [ ] `spikes/S2-agent-sockets/run.sh` prints `PASS` for a login with a key held only in the private `ssh-agent`, reached (a) through the `SSH_AUTH_SOCK` value passed from the app, (b) through `IdentityAgent` in a config file and (c) through a per-connection socket path.
-  - [ ] `RESULTS.md` records, for 1Password and for Secretive on macOS 27.0 and the current 27.x, with and without Full Disk Access: whether signing worked, any prompt shown, and the error output on denial; and whether the engine process itself inherits `SSH_AUTH_SOCK`.
-  - [ ] The 1Password and Secretive rows of the manual checklist in `testing.md` section 16 contain the exact steps found.
-  - [ ] ADR 0005 has a "Spike result" section for S2 that states whether a grant is needed and how the engine tells "agent unreachable" from "no key accepted".
+  - [x] `spikes/S01-ssh-askpass/agents.sh` prints `PASS` for a login with a key held only in the private `ssh-agent`, reached (a) through the `SSH_AUTH_SOCK` value passed from the app, (b) through `IdentityAgent` in a config file and (c) through a per-connection socket path.
+  - [ ] `RESULT.md` records, for 1Password and for Secretive on macOS 27.0 and the current 27.x, with and without Full Disk Access: whether signing worked, any prompt shown, and the error output on denial; and whether the engine process itself inherits `SSH_AUTH_SOCK`. Not met: the engine inherits the variable and listed the identities of the 1Password agent, but no signature was requested, nobody watched for dialogs, Full Disk Access was not varied, and Secretive was not installed.
+  - [ ] The 1Password and Secretive rows of the manual checklist in `testing.md` section 16 contain the exact steps found. Not met: follows from the criterion above.
+  - [ ] ADR 0005 has a "Spike result" section for S2 that states whether a grant is needed and how the engine tells "agent unreachable" from "no key accepted". Partly met: the section exists and the engine connects to the socket first to tell the two apart; whether a grant is needed is open.
+- **Still open**: the system agent, and `private-agent.sh` in the repository (`M3-T18`).
 - **Out of scope**: UI for the agent option. Fallback: the connection editor and help explain the required grant and the "agent unreachable" error links to it; if no grant works, third-party agents are documented as unsupported except through a symbolic link on the system socket path.
 
 #### M0-S3: FTPS TLS session reuse
 
 - **Goal**: Decide the TLS stack for FTPS by measuring session reuse on data connections with a forked swift-nio-ssl, plain `NWConnection` and libcurl.
-- **Modules and files**: `spikes/S3-ftps-session-reuse/`; the fork of swift-nio-ssl under the project's organisation (a branch with the session get and set patch); `Tests/Servers/images/vsftpd/` with the `tls12`, `tls13` and `noreuse` configurations and their toxiproxy entries; a first `Integration_FTP_SessionReuse` suite kept under the spike until `M5-T08` adopts it.
+- **Modules and files**: `spikes/S03-ftps-reuse/`; the fork of swift-nio-ssl under the project's organisation (a branch with the session get and set patch); `Tests/Servers/images/vsftpd/` with the `tls12`, `tls13` and `noreuse` configurations and their toxiproxy entries; a first `Integration_FTP_SessionReuse` suite kept under the spike until `M5-T08` adopts it.
 - **Depends on**: none.
 - **Read first**: `protocols.md` sections 6.1, 6.2 and 13 (row S3); ADR 0007; `security.md` section 7.1; `testing.md` sections 6 (FTP family table), 8.2 (F12) and 20.
 - **Acceptance criteria**:
-  - [ ] `spikes/S3-ftps-session-reuse/run.sh` prints one `PASS` or `FAIL` line per combination of client (forked swift-nio-ssl, `NWConnection`, libcurl with OpenSSL), server (vsftpd with `require_ssl_reuse=YES`, ProFTPD, Pure-FTPd) and TLS version (1.2 only, 1.3 only) for: list, upload 1 GB, download 1 GB, with no `425` or `522` reply.
+  - [ ] `spikes/S03-ftps-reuse/run.sh` prints one `PASS` or `FAIL` line per combination of client (forked swift-nio-ssl, `NWConnection`, libcurl with OpenSSL), server (vsftpd with `require_ssl_reuse=YES`, ProFTPD, Pure-FTPd) and TLS version (1.2 only, 1.3 only) for: list, upload 1 GB, download 1 GB, with no `425` or `522` reply.
   - [ ] The forked swift-nio-ssl column is `PASS` in every row, or the fallback is recorded.
   - [ ] The script reports whether swift-nio-ssl verifies the server certificate against the system trust store on macOS.
   - [ ] ADR 0007 has a "Spike result" section naming the chosen stack and the fork's revision.
@@ -177,11 +179,11 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M0-S4: SFTP codec throughput against /usr/bin/sftp
 
 - **Goal**: Show that a minimal pipelined SFTP codec over the pipes of an `ssh` child is as fast as `/usr/bin/sftp` and correct across rekeying.
-- **Modules and files**: `spikes/S4-sftp-throughput/`; `Sources/TestSupport/Fixtures/sftp/` (captured packets and hand-written vectors); `Tests/Perf/baseline.json` (first two SFTP values).
+- **Modules and files**: `spikes/S04-sftp-throughput/`; `Sources/TestSupport/Fixtures/sftp/` (captured packets and hand-written vectors); `Tests/Perf/baseline.json` (first two SFTP values).
 - **Depends on**: none.
 - **Read first**: `protocols.md` sections 4.2 and 13 (row S4); `transfers.md` sections 6.1 and 21 (P2, P3); ADR 0005; ADR 0013 (its Spikes section); `testing.md` sections 14 and 20.
 - **Acceptance criteria**:
-  - [ ] `spikes/S4-sftp-throughput/run.sh` prints the throughput of the spike codec and of `/usr/bin/sftp` for: one 5 GB file on a LAN; the same with 80 ms added latency; 20,000 files of 4 KiB; and one run with server `RekeyLimit 1M`.
+  - [ ] `spikes/S04-sftp-throughput/run.sh` prints the throughput of the spike codec and of `/usr/bin/sftp` for: one 5 GB file on a LAN; the same with 80 ms added latency; 20,000 files of 4 KiB; and one run with server `RekeyLimit 1M`.
   - [ ] The two large-file runs are within 10% of `/usr/bin/sftp` and the rekey run's SHA-256 matches (`PASS` lines), or the tuning that was needed is recorded.
   - [ ] An in-memory encode and decode of data packets reaches at least 1 GiB/s (`testing.md` section 14).
   - [ ] ADR 0005 and ADR 0013 have "Spike result" sections with the chosen request size and outstanding window.
@@ -190,51 +192,61 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M0-S5: TCC attribution, Full Disk Access and Trash "Put Back" for the engine
 
 - **Goal**: Learn which process macOS holds responsible when the engine touches protected folders, find a Full Disk Access probe that works on macOS 27, and check whether Finder offers "Put Back" for items the engine trashes.
-- **Modules and files**: `spikes/S5-tcc-fda-trash/` (`run.sh`, `RESULTS.md`); a probe function with a unit test behind a seam, kept under the spike until `M9-T01` adopts it.
+- **Modules and files**: `spikes/S05-tcc/` (`run.sh`, `RESULT.md`); a probe function with a unit test behind a seam, kept under the spike until `M9-T01` adopts it.
 - **Depends on**: none.
 - **Read first**: `local-files.md` sections 5.6, 11.1, 11.2, 11.3 and 11.4; `security.md` sections 10 and 17 (S5); ADR 0001 (its Spikes section); ADR 0018; ADR 0004 and ADR 0013 (their Spikes sections); `testing.md` sections 16 and 20.
 - **Acceptance criteria**:
-  - [ ] `RESULTS.md` records, for list and copy from the engine in Desktop, Documents, Downloads, a removable volume, a network volume and `~/Library/Mail`: the app name each prompt shows, what System Settings lists, and whether a grant to the app covers the engine and its `ssh` children.
-  - [ ] `spikes/S5-tcc-fda-trash/run.sh` prints `PASS` when the probe of `local-files.md` section 11.2 (or its replacement) reports "granted" with the grant and "not granted" without it, with no prompt, from the app and from the engine.
-  - [ ] `RESULTS.md` records whether Finder shows "Put Back" for an item trashed by `FileManager.trashItem` in the engine, and the working `x-apple.systempreferences:` URL for the Full Disk Access pane.
-  - [ ] ADR 0001, ADR 0018, ADR 0004 and ADR 0013 have "Spike result" sections for S5; `local-files.md` section 11.2 lists the probe paths that worked; the Full Disk Access and privacy-prompt rows of `testing.md` section 16 contain the observed prompt texts.
+  - [ ] `RESULT.md` records, for list and copy from the engine in Desktop, Documents, Downloads, a removable volume, a network volume and `~/Library/Mail`: the app name each prompt shows, what System Settings lists, and whether a grant to the app covers the engine and its `ssh` children. Not met: only attribution (to the app, for the engine and its children) and one prompt for a cloud-managed folder were seen.
+  - [ ] `spikes/S05-tcc/run.sh` prints `PASS` when the probe of `local-files.md` section 11.2 (or its replacement) reports "granted" with the grant and "not granted" without it, with no prompt, from the app and from the engine. Half met: "not granted" is right in both processes, without a prompt; "granted" needs the manual steps.
+  - [ ] `RESULT.md` records whether Finder shows "Put Back" for an item trashed by `FileManager.trashItem` in the engine, and the working `x-apple.systempreferences:` URL for the Full Disk Access pane. Not met: the records for "Put Back" are written, the menu was not seen; the URL is a candidate that was not opened.
+  - [ ] ADR 0001, ADR 0018, ADR 0004 and ADR 0013 have "Spike result" sections for S5; `local-files.md` section 11.2 lists the probe paths that worked; the Full Disk Access and privacy-prompt rows of `testing.md` section 16 contain the observed prompt texts. Partly met: the sections and the paths are there, the prompt texts are not.
+- **Manual steps still to do** (this is the only list of them). They need a person at the screen, a spike build that targets macOS 27.0 (change `.v26` in its `Package.swift`), and run in `spikes/S05-tcc/`:
+  1. Open `x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles`. Note whether the Full Disk Access list opens and whether the spike's app is in it, switched off.
+  2. Switch the app on. Note whether the engine is listed separately.
+  3. Run `scripts/run.sh granted app fda - engine fda - engine childprobe ~/Library/Safari`. Expected: granted, granted, `exit=0`.
+  4. Switch the app off and run the same command. Expected: not granted twice, `exit=1`.
+  5. Run `echo x > build/putback.txt; scripts/run.sh putback engine trash "$PWD/build/putback.txt"`. In Finder's Trash choose Put Back. Expected: the file is back in `build/`.
+  6. With Full Disk Access off, run `scripts/run.sh documents engine probe ~/Documents`. Note the name and text of the dialog and choose Allow. Then run `scripts/run.sh documents2 app probe ~/Documents engine probe ~/Documents`. Expected: no second dialog. Repeat with Desktop, Downloads, a removable volume and a network volume; use folders that no cloud service manages.
+  7. With Full Disk Access on, list `~/Library/Mail` and copy a file out of it from the engine; let `ssh` read an `Include` file and a key from Documents.
+  8. Remove the app from the list. Repeat steps 3 and 6 with a Developer ID build, on macOS 27.0 and with a fresh account when those are available.
+- **Working assumption until then**: local changes run in the engine. If step 3 or 6 fails, they move into the app (the fallback below).
 - **Out of scope**: Onboarding UI. Fallbacks: if the engine is a separate TCC client, either onboarding directs the user to a grant that covers it or local mutations move into the app process, which reopens ADR 0001 before `M2-T06` starts; if no probe works, onboarding shows no "granted" check mark; if "Put Back" does not work, the alternatives of ADR 0018 are evaluated and `local-files.md` section 14 keeps "no guarantee".
 
 #### M0-S6: CloudKit and synchronizable Keychain under Developer ID
 
 - **Goal**: Confirm that a Developer ID build with an embedded provisioning profile can use the CloudKit private database and synchronizable data-protection Keychain items from the app only.
-- **Modules and files**: `spikes/S6-cloudkit-keychain/` (`run.sh`, `RESULTS.md`, signing checklist; the test app is assembled and signed by a script that embeds the provisioning profile as `Contents/embedded.provisionprofile`, the way `scripts/bundle.sh` will); a `ConnectionStore` sync test against an in-memory fake of the CloudKit interface, kept under the spike until `M8-T01` adopts it.
+- **Modules and files**: `spikes/S06-cloudkit-keychain/` (`run.sh`, `RESULT.md`, signing checklist; the test app is assembled and signed by a script that embeds the provisioning profile as `Contents/embedded.provisionprofile`, the way `scripts/bundle.sh` will); a `ConnectionStore` sync test against an in-memory fake of the CloudKit interface, kept under the spike until `M8-T01` adopts it.
 - **Depends on**: none. It uses the real identifiers of `architecture.md` section 1.1 (team `W6GD3S4634`, bundle identifier `org.crusell.cleanerfiles`, container `iCloud.org.crusell.cleanerfiles`), and the product owner creates the Developer ID provisioning profile. It also needs two Macs on one Apple Account; the product owner provides the second Mac (section 6, Q8).
 - **Read first**: `security.md` sections 5.1, 5.2, 12.1, 13 and 17 (S6); ADR 0012; ADR 0004; `testing.md` sections 16 and 20.
 - **Acceptance criteria**:
-  - [ ] `spikes/S6-cloudkit-keychain/run.sh` on a clean Mac after a Gatekeeper first launch prints `PASS` for: save and fetch a private-database record; receive its change notification; add, read, update and delete a local and a synchronizable generic password with the attributes of `security.md` section 5.2; every Keychain query from the XPC service fails or finds nothing; no Keychain prompt appears.
-  - [ ] `run.sh` prints `PASS` for `CKSyncEngine` with the custom zone `Connections` of the private database: a record sent from one Mac arrives on the other within 1 minute after its push notification, and a relaunch resumes from the serialised engine state without a full fetch. `RESULTS.md` records what the account-change event delivers after signing out of iCloud.
-  - [ ] `RESULTS.md` records that the synchronizable item appeared on the second Mac, the accessibility classes observed, the exact entitlement keys in the provisioning profile, and the `codesign` commands with which the script-assembled bundle and its embedded profile were accepted by notarisation and by the system at launch.
+  - [ ] `spikes/S06-cloudkit-keychain/run.sh` on a clean Mac after a Gatekeeper first launch prints `PASS` for: save and fetch a private-database record; receive its change notification; add, read, update and delete a local and a synchronizable generic password with the attributes of `security.md` section 5.2; every Keychain query from the XPC service fails or finds nothing; no Keychain prompt appears.
+  - [ ] `run.sh` prints `PASS` for `CKSyncEngine` with the custom zone `Connections` of the private database: a record sent from one Mac arrives on the other within 1 minute after its push notification, and a relaunch resumes from the serialised engine state without a full fetch. `RESULT.md` records what the account-change event delivers after signing out of iCloud.
+  - [ ] `RESULT.md` records that the synchronizable item appeared on the second Mac, the accessibility classes observed, the exact entitlement keys in the provisioning profile, and the `codesign` commands with which the script-assembled bundle and its embedded profile were accepted by notarisation and by the system at launch.
   - [ ] ADR 0012 and ADR 0004 have "Spike result" sections; `security.md` section 13 lists the verified entitlement keys.
 - **Out of scope**: The production sync code. Fallbacks: if only `CKSyncEngine` fails, `M8-T01` uses the operation-based implementation of `security.md` section 12.1; if the data protection keychain is unusable, secrets become local login-keychain items and "Sync with iCloud" syncs metadata only; if CloudKit is unusable, connection sync leaves v1 and connections move by export and import; ADR 0012 is revised either way and milestone 8 is re-sliced.
 
 #### M0-S7: Finder Sync reliability and the extension sandbox requirement
 
 - **Goal**: Decide whether the Finder Sync extension ships, whether extensions must be sandboxed, and how extensions hand off to the app.
-- **Modules and files**: `spikes/S7-finder-sync/` (minimal script-assembled app; both extensions built by `xcodebuild` from a small Xcode project, copied into `Contents/PlugIns/` and signed by the script; `RESULTS.md`); a launch-argument hook design note for the UI smoke tier.
+- **Modules and files**: `spikes/S07-finder-sync/` (minimal script-assembled app; both extensions built by `xcodebuild` from a small Xcode project, copied into `Contents/PlugIns/` and signed by the script; `RESULT.md`); a launch-argument hook design note for the UI smoke tier.
 - **Depends on**: none. It uses team `W6GD3S4634` and the identifiers of `architecture.md` section 1.1.
 - **Read first**: `ui.md` sections 12 and 15 (S7); ADR 0015; `security.md` section 13; `testing.md` sections 16 and 20.
 - **Acceptance criteria**:
-  - [ ] `RESULTS.md` records 20 logins and 20 Finder relaunches on a clean macOS 27.2 account with the outcome of each trial (toolbar and context items visible within 10 s). Pass is 40 of 40.
-  - [ ] `RESULTS.md` records what signing, notarisation, `pluginkit` and Finder do when the sandbox entitlement is removed from the extensions.
-  - [ ] `RESULTS.md` records both handoffs (URL scheme plus app-group file) for paths on the boot volume, an external volume and inside Desktop, with any prompt or log denial, for the app group written `group.org.crusell.cleanerfiles` and written `W6GD3S4634.org.crusell.cleanerfiles`, and states which form works.
-  - [ ] `RESULTS.md` records whether the extensions, built by `xcodebuild` and copied into the script-assembled and script-signed app, appear in `pluginkit -m` and load, with Developer ID signing and notarisation.
+  - [ ] `RESULT.md` records 20 logins and 20 Finder relaunches on a clean macOS 27.2 account with the outcome of each trial (toolbar and context items visible within 10 s). Pass is 40 of 40.
+  - [ ] `RESULT.md` records what signing, notarisation, `pluginkit` and Finder do when the sandbox entitlement is removed from the extensions.
+  - [ ] `RESULT.md` records both handoffs (URL scheme plus app-group file) for paths on the boot volume, an external volume and inside Desktop, with any prompt or log denial, for the app group written `group.org.crusell.cleanerfiles` and written `W6GD3S4634.org.crusell.cleanerfiles`, and states which form works.
+  - [ ] `RESULT.md` records whether the extensions, built by `xcodebuild` and copied into the script-assembled and script-signed app, appear in `pluginkit -m` and load, with Developer ID signing and notarisation.
   - [ ] ADR 0015 has a "Spike result" section stating: ship or cut the Finder Sync extension; sandbox required or not; app group or URL-only handoff; the app group identifier form; and whether extensions copied in by the bundle script load. `architecture.md` section 1.1, `ui.md` section 12 and `security.md` section 13 are corrected if the team-prefixed form is the one that works. The Finder Sync row of `testing.md` section 16 lists the observed failure cases.
 - **Out of scope**: The real extensions. Fallbacks: if loading is unreliable, cut the extension and declare a Finder Services item through `NSServices` in the main app (`M8-T07` is then rewritten); if the app group fails, pass percent-encoded paths in the URL; if script-embedded extensions do not load, take the fallback of ADR 0015 (a thin host target in the extensions' project) and rewrite `M8-T08` first.
 
 #### M0-S8: Linux portability of the portable modules
 
 - **Goal**: Confirm that `URLSession` streaming from FoundationNetworking and supervising OpenSSH with Foundation `Process` work on Linux arm64 with Swift 6.4, and record how Swift 6.4 is installed on `ubuntu-24.04-arm`.
-- **Modules and files**: `spikes/S8-linux-portability/` (skeleton package with `VFS`, a minimal `HTTPTransport` and a minimal `SSHTransport`; `run.sh`).
+- **Modules and files**: `spikes/S08-linux-portability/` (skeleton package with `VFS`, a minimal `HTTPTransport` and a minimal `SSHTransport`; `run.sh`).
 - **Depends on**: none.
 - **Read first**: `testing.md` sections 19 and 20 (S8); `protocols.md` sections 2.5 and 13 (row S8); ADR 0014; ADR 0016; `architecture.md` section 3 (dependency rules).
 - **Acceptance criteria**:
-  - [ ] `spikes/S8-linux-portability/run.sh` builds the skeleton with zero warnings in Swift 6 language mode on macOS and on Linux arm64, and builds the forked swift-nio-ssl on Linux.
+  - [ ] `spikes/S08-linux-portability/run.sh` builds the skeleton with zero warnings in Swift 6 language mode on macOS and on Linux arm64, and builds the forked swift-nio-ssl on Linux.
   - [ ] It prints `PASS` or `FAIL` for each pass criterion of `testing.md` section 20 (S8): 1 GiB streamed upload and download with peak memory within 64 MiB of baseline and at least 50 MiB/s on loopback; body read at most 1 MiB ahead; cancellation within 1 s; Basic and Digest challenges answered; ControlMaster, SFTP subsystem over pipes and askpass round trip with the Ubuntu 24.04 OpenSSH client; no child left after the parent exits.
   - [ ] It prints the result for NTLM challenges and the XML parser on Linux (no proxy configuration is exercised, `testing.md` section 20); each failing feature is recorded as a named macOS-only test.
   - [ ] ADR 0014 and ADR 0016 have "Spike result" sections; `testing.md` section 19 states how Swift 6.4 is installed on the runner.
@@ -243,21 +255,22 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M0-S9: libarchive XCFramework build, notarisation and large archives
 
 - **Goal**: Build libarchive 3.8.x with xz, zstd, zlib and bzip2 as a static arm64 XCFramework, notarise an app that links it, and measure indexing of large archives.
-- **Modules and files**: `spikes/S9-libarchive/`; `scripts/build-libarchive.sh` (kept as the production script); `Sources/TestSupport/Fixtures/archives/` (one fixture per supported format built from the seed tree, plus the hostile archives of `Unit_Security_ArchiveTraversal`).
+- **Modules and files**: `spikes/S09-libarchive/`; `scripts/build-libarchive.sh` (kept as the production script); `Sources/TestSupport/Fixtures/archives/` (one fixture per supported format built from the seed tree, plus the hostile archives of `Unit_Security_ArchiveTraversal`).
 - **Depends on**: none.
 - **Read first**: `protocols.md` sections 9.1, 9.2 and 13 (row S9); ADR 0010; ADR 0016 (decision 9); `testing.md` sections 15 and 20.
 - **Acceptance criteria**:
-  - [ ] `scripts/build-libarchive.sh` produces the XCFramework from pinned source releases with recorded checksums, and a second run produces a byte-identical library or the differences are explained.
-  - [ ] `spikes/S9-libarchive/run.sh` prints `PASS` or `FAIL` for: notarisation of a test app that links the library; index of a 10 GB tar.zst in under 60 s with under 500 MB resident memory; reload of that index from cache in under 1 s; listing of a 100,000-entry zip in under 1 s; the AES zip opens with CommonCrypto only.
-  - [ ] It reports the behaviour for CP437, Shift-JIS and GBK zips, a solid 7z and an encrypted 7z.
-  - [ ] ADR 0010 and ADR 0016 have "Spike result" sections for S9, including the answer on encrypted 7z.
+  - [ ] `scripts/build-libarchive.sh` produces the XCFramework from pinned source releases with recorded checksums, and a second run produces a byte-identical library or the differences are explained. Not met as written: the script does this (same Mac, same Xcode) but is still in `spikes/S09-libarchive/`; `M7-T01` moves it.
+  - [ ] `spikes/S09-libarchive/run.sh` prints `PASS` or `FAIL` for: notarisation of a test app that links the library; index of a 10 GB tar.zst in under 60 s with under 500 MB resident memory; reload of that index from cache in under 1 s; listing of a 100,000-entry zip in under 1 s; the AES zip opens with CommonCrypto only. Not met: notarisation was not run. The rest passed: 12 to 57 s and at most 69 MB depending on how compressible the data is, reload under 0.02 s, zip listing 0.6 to 1.06 s (thin margin), AES with CommonCrypto.
+  - [x] It reports the behaviour for CP437, Shift-JIS and GBK zips, a solid 7z and an encrypted 7z.
+  - [x] ADR 0010 and ADR 0016 have "Spike result" sections for S9, including the answer on encrypted 7z.
+- **Still open**: notarisation, Developer ID, linking into the engine, the fixtures in the repository (`M7-T01`, `M7-T02`).
 - **Out of scope**: `ArchiveBackend`. Fallbacks: over the memory limit, store the index in SQLite (an architecture change to the module's imports); AES unavailable, document encrypted zip as unsupported or propose a crypto library by ADR; build trouble, evaluate a pinned third-party XCFramework.
 
 #### M0-S10: S3 signer and multipart resume
 
 - **Goal**: Validate a hand-written SigV4 signer and multipart resume through ListParts against SeaweedFS, Cloudflare R2, Backblaze B2 and AWS.
 - **Modules and files**: `spikes/S10-s3-signer/`; `Sources/TestSupport/Fixtures/sigv4/` (vector files with their licence header); `Sources/TestSupport/Fixtures/s3/` (recorded XML); `Tests/Servers/config/seaweedfs/`.
-- **Depends on**: none. The R2, B2 and AWS runs need test credentials supplied through the environment. The product owner provides the AWS test bucket and an R2 account, a B2 account or both (section 6, Q8); a provider for which no account was provided is recorded in `RESULTS.md` as not run.
+- **Depends on**: none. The R2, B2 and AWS runs need test credentials supplied through the environment. The product owner provides the AWS test bucket and an R2 account, a B2 account or both (section 6, Q8); a provider for which no account was provided is recorded in `RESULT.md` as not run.
 - **Read first**: `protocols.md` sections 7.1, 7.2, 7.3, 7.4 and 13 (row S10); ADR 0008; `testing.md` sections 5 (row `Unit_S3_SigV4`), 6 (S3 table) and 20.
 - **Acceptance criteria**:
   - [ ] `spikes/S10-s3-signer/run.sh` prints `PASS` for every vector of the AWS SigV4 test suite, after the licence of the vector files has been checked and recorded in their header.
@@ -283,13 +296,14 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M0-S12: Legacy SCP `ls` parsing against BusyBox and Dropbear
 
 - **Goal**: Decide whether shell listing output from small systems is parseable enough to ship legacy SCP mode in v1.
-- **Modules and files**: `spikes/S12-scp-ls/`; `Sources/TestSupport/Fixtures/shell-ls/` (GNU coreutils, BusyBox and macOS output in several locales); `Tests/Servers/images/dropbear/` and the `nosftp` configuration of `images/sshd/`; a first `Integration_SCP_ShellInjection` suite kept under the spike until `M7-T10` adopts it.
+- **Modules and files**: `spikes/S12-scp-listing/`; `Sources/TestSupport/Fixtures/shell-ls/` (GNU coreutils, BusyBox and macOS output in several locales); `Tests/Servers/images/dropbear/` and the `nosftp` configuration of `images/sshd/`; a first `Integration_SCP_ShellInjection` suite kept under the spike until `M7-T10` adopts it.
 - **Depends on**: none.
 - **Read first**: `protocols.md` sections 5.2, 5.3, 5.4, 5.5, 5.6 and 13 (row S12); ADR 0006; `testing.md` sections 6 (rows `sshd-nosftp`, `dropbear`), 15 and 20.
 - **Acceptance criteria**:
-  - [ ] `spikes/S12-scp-ls/run.sh` prints `PASS` or `FAIL` per userland (BusyBox with Dropbear, GNU, BSD, macOS) for: every entry except names with newlines is listed correctly, including names with spaces, quotes, non-ASCII bytes, symbolic links and devices; uploads and downloads with `scp -t` and `scp -f` are byte-identical; each command of `protocols.md` section 5.3 runs; each error maps to its row in section 5.6.
-  - [ ] After the injection names of `testing.md` section 15 are listed, uploaded, downloaded and deleted, no file named `pwned` exists on the server.
-  - [ ] ADR 0006 has a "Spike result" section stating whether legacy SCP stays in v1 and in which shape.
+  - [ ] `spikes/S12-scp-listing/run.sh` prints `PASS` or `FAIL` per userland (BusyBox with Dropbear, GNU, BSD, macOS) for: every entry except names with newlines is listed correctly, including names with spaces, quotes, non-ASCII bytes, symbolic links and devices; uploads and downloads with `scp -t` and `scp -f` are byte-identical; each command of `protocols.md` section 5.3 runs; each error maps to its row in section 5.6. Not met in full: macOS was tested without ssh and without the permission and disk-full errors, no real BSD was used (a FreeBSD userland on Linux was), and quota errors were not tested. Everything that was run passes with the corrected commands, names with newlines included.
+  - [x] After the injection names of `testing.md` section 15 are listed, uploaded, downloaded and deleted, no file named `pwned` exists on the server.
+  - [x] ADR 0006 has a "Spike result" section stating whether legacy SCP stays in v1 and in which shape.
+- **Still open**: the fixtures, images and first test suite are in the spike folder only; `M7-T08` and `M7-T10` bring them in.
 - **Out of scope**: `SCPBackend`. Fallback: narrow the mode (for example require the GNU variant, or add a `cat` fallback) or move legacy SCP out of v1, in which case tasks `M7-T08` to `M7-T11` move to section 5, "Deferred".
 
 #### M0-S13: XPCSession bidirectional requests, event throughput, crash recovery, and the script-assembled bundle
@@ -299,10 +313,11 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: none.
 - **Read first**: `architecture.md` sections 2, 3 and 5; ADR 0001; ADR 0016 (decision 4); `testing.md` sections 12, 13, 14 and 20 (S13); the sibling script `scripts/bundle.sh` of CleanerBar, as a model; `transfers.md` section 21 (P10, P11).
 - **Acceptance criteria**:
-  - [ ] `spikes/S13-xpc-session/run.sh` prints `PASS` or `FAIL` for each pass criterion of `testing.md` section 20 (S13): no deadlock, loss or reordering with 1,000 engine-initiated requests interleaved with 1,000 app requests; a 100,000-entry listing in batches of 1,000 within 1 s; no lost event, memory growth under 10 MiB and at most 5% main-thread time with 20 and with 50 jobs at 10 events per second for 60 s; a burst of 5,000 events per second for 10 s without a main-thread stall above 100 ms; interruption reported within 1 s and a reply within 2 s after relaunch in 20 `SIGKILL` cycles; a client not signed by the team is refused.
-  - [ ] It records what happens to the service after 10 minutes of app idleness.
-  - [ ] `run.sh` prints `PASS` or `FAIL` for the bundle checks of `testing.md` section 20 (S13): the service launches from the script-assembled bundle when signed ad hoc, with a development identity, and with Developer ID plus the hardened runtime; a helper executable in `Contents/Helpers/` opens an `XPCSession` to the service by name; a string from a String Catalog compiled by the script is shown in its localised form; the embedded `Sparkle.framework` loads; an XCUITest bundle without a host app launches this bundle by bundle identifier after `lsregister -f`.
-  - [ ] ADR 0001, ADR 0013 and ADR 0016 have "Spike result" sections; the fallback taken for any failed bundle check is written into `architecture.md` section 3 and `testing.md` sections 12 and 13 in the same change.
+  - [x] `spikes/S13-xpc-session/run.sh` prints `PASS` or `FAIL` for each pass criterion of `testing.md` section 20 (S13): no deadlock, loss or reordering with 1,000 engine-initiated requests interleaved with 1,000 app requests; a 100,000-entry listing in batches of 1,000 within 1 s; no lost event, memory growth under 10 MiB and at most 5% main-thread time with 20 and with 50 jobs at 10 events per second for 60 s; a burst of 5,000 events per second for 10 s without a main-thread stall above 100 ms; interruption reported within 1 s and a reply within 2 s after relaunch in 20 `SIGKILL` cycles; a client not signed by the team is refused. (The 2 s hold for an engine that ran for at least 10 s; a younger one takes up to about 11 s. The criterion was changed accordingly, `architecture.md` section 5.1.)
+  - [x] It records what happens to the service after 10 minutes of app idleness.
+  - [ ] `run.sh` prints `PASS` or `FAIL` for the bundle checks of `testing.md` section 20 (S13): the service launches from the script-assembled bundle when signed ad hoc, with a development identity, and with Developer ID plus the hardened runtime; a helper executable in `Contents/Helpers/` opens an `XPCSession` to the service by name; a string from a String Catalog compiled by the script is shown in its localised form; the embedded `Sparkle.framework` loads; an XCUITest bundle without a host app launches this bundle by bundle identifier after `lsregister -f`. Not met: Developer ID and the XCUITest launch were not tested, and the helper cannot open a session from `Contents/Helpers/` (it can from `Contents/MacOS/`, where `EngineProbe` now goes). The other checks pass.
+  - [x] ADR 0001, ADR 0013 and ADR 0016 have "Spike result" sections; the fallback taken for any failed bundle check is written into `architecture.md` section 3 and `testing.md` sections 12 and 13 in the same change.
+- **Still open**: Developer ID and notarised launch (`M9-T08`), launch by XCUITest (`M8-T09`), behaviour under memory pressure.
 - **Out of scope**: `EngineProtocol`. Fallbacks, in order: a second reverse session through an anonymous `XPCEndpoint`; a lower per-job event rate; `NSXPCConnection` carrying the same messages as encoded `Data`. In each case the public interface of `EngineClient` stays as in `architecture.md` section 5. Bundle fallbacks: the probe becomes the debug-only mode `CleanerFiles --engine-probe`; the smoke tests launch by path; if a SwiftPM executable cannot be an XPC service at all, the engine gets a minimal Xcode target, ADR 0016 is amended and `M1-T02` is rewritten before it starts.
 
 #### M0-S14: AppKit table performance in the SwiftUI shell, shortcuts, symbols and metrics
@@ -312,11 +327,12 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: none.
 - **Read first**: `ui.md` sections 1.3, 2.6, 2.7, 3.1, 3.2, 6 and 15 (S14); ADR 0003; DS 6.3; `testing.md` sections 14 and 20.
 - **Acceptance criteria**:
-  - [ ] `spikes/S14-table-performance/run.sh` prints `PASS` or `FAIL` for each target of `ui.md` section 2.7 (batch applied in at most 8 ms on the main actor; at most 1% dropped frames while scrolling 100,000 rows; re-sort within 300 ms; Select All within 50 ms; no main-thread block above 100 ms), measured on the slowest supported Mac available, with Reduce Transparency and Increase Contrast on and off.
-  - [ ] It prints the result for the icon view with 100,000 items and for a SwiftUI `Table` of 5,000 transfer rows updating at 10 per second (under 8 ms per update).
-  - [ ] It prints every SF Symbol name of DS 6.3 that fails `NSImage(systemSymbolName:)`, and every API name or metric the design spec marks as unverified that is absent from the SDK, each with a recorded substitute.
-  - [ ] `RESULTS.md` lists every shortcut of `ui.md` section 3.1 that collides with a system shortcut on a fresh macOS 27 install, and whether a view can be installed over `QLPreviewPanel` content.
-  - [ ] ADR 0003 has a "Spike result" section; substitutes and shortcut changes are written into `ui.md` sections 3.1, 3.2 and 6.
+  - [ ] `spikes/S14-table-performance/run.sh` prints `PASS` or `FAIL` for each target of `ui.md` section 2.7 (batch applied in at most 8 ms on the main actor; at most 1% dropped frames while scrolling 100,000 rows; re-sort within 300 ms; Select All within 50 ms; no main-thread block above 100 ms), measured on the slowest supported Mac available, with Reduce Transparency and Increase Contrast on and off. Not met: no variant applied a batch within 8 ms, resizing blocks for 115 to 134 ms, and the accessibility settings, 60 and 120 Hz and a Retina display were not tested. The batch budget is relaxed to p95 33 ms and maximum 50 ms (`ui.md` section 2.7).
+  - [x] It prints the result for the icon view with 100,000 items and for a SwiftUI `Table` of 5,000 transfer rows updating at 10 per second (under 8 ms per update). (The `Table` failed with 17 to 22 ms; an `NSTableView` updated in place takes 5.9 to 7.4 ms and replaces it.)
+  - [x] It prints every SF Symbol name of DS 6.3 that fails `NSImage(systemSymbolName:)`, and every API name or metric the design spec marks as unverified that is absent from the SDK, each with a recorded substitute.
+  - [ ] `RESULT.md` lists every shortcut of `ui.md` section 3.1 that collides with a system shortcut on a fresh macOS 27 install, and whether a view can be installed over `QLPreviewPanel` content. Not met in full: checked with a US keyboard layout and not on a fresh account; the view can be installed, its look and events were not checked.
+  - [x] ADR 0003 has a "Spike result" section; substitutes and shortcut changes are written into `ui.md` sections 3.1, 3.2 and 6.
+- **Still open**: the generator is only `spikes/S14-table-performance/make-large-folder.sh` and the signpost benchmark does not exist; `M1-T13` creates both.
 - **Out of scope**: Production UI. Fallbacks: simplify cells; if hosting is the cost, make the main window an AppKit `NSWindowController` with `NSSplitViewController` and amend ADR 0003 (then `M1-T16` is rewritten); grid layout for the icon view; `NSOutlineView` for the transfer and sync tables; the static Quick Look placeholder of `ui.md` section 6.
 
 ## Milestone 1: Foundation and local browsing
@@ -337,12 +353,12 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M0-S8 (decides whether the manifest carries Linux conditions).
 - **Read first**: `architecture.md` sections 1, 1.1 and 3; ADR 0016; `testing.md` sections 3.2 and 18; the sibling files `Package.swift`, `.gitignore` and `LICENSE` of CleanerBar, as models.
 - **Acceptance criteria**:
-  - [ ] `CFM_WARNINGS_AS_ERRORS=1 swift build --explicit-target-dependency-import-check error` succeeds and `swift package describe` lists the 23 library modules of `architecture.md` section 3 with exactly the dependencies of its module graph, and the four executable targets (no third-party dependency is declared yet).
-  - [ ] `swift test` runs one placeholder test per test target and passes.
-  - [ ] `swift format lint --strict --recursive Sources Tests Package.swift` reports nothing.
-  - [ ] A temporary file that makes `PaneUI` import `SFTPBackend` fails to build (checked once by hand and described in the pull request), which shows that the package graph enforces the dependency rules.
-  - [ ] `grep -n 'CFM_TEST_FAULT=1 swift test' CLAUDE.md` finds the commands, `scripts/lint` exits 0, and `git status` works in the repository root and does not list `primer.md`, `.build` or `build`.
-  - [ ] `head -1 LICENSE` prints `MIT License`, and `git ls-files` lists no `.xcodeproj`.
+  - [x] `CFM_WARNINGS_AS_ERRORS=1 swift build --explicit-target-dependency-import-check error` succeeds and `swift package describe` lists the 23 library modules of `architecture.md` section 3 with exactly the dependencies of its module graph, and the four executable targets (no third-party dependency is declared yet).
+  - [x] `swift test` runs one placeholder test per test target and passes.
+  - [x] `swift format lint --strict --recursive Sources Tests Package.swift` reports nothing.
+  - [x] A temporary file that makes `PaneUI` import `SFTPBackend` fails to build (checked once by hand and described in the pull request), which shows that the package graph enforces the dependency rules. (It fails only with `--explicit-target-dependency-import-check error`, which CI uses; a plain `swift build` does not enforce the rules.)
+  - [x] `grep -n 'CFM_TEST_FAULT=1 swift test' CLAUDE.md` finds the commands, `scripts/lint` exits 0, and `git status` works in the repository root and does not list `primer.md`, `.build` or `build`.
+  - [x] `head -1 LICENSE` prints `MIT License`, and `git ls-files` lists no `.xcodeproj`.
 - **Out of scope**: Any real type; third-party dependencies (each is added by the task that first needs it); the bundle script, the `Info.plist` files and `ci.yml` (`M1-T02`); the extensions' Xcode project (`M8-T08`).
 
 #### M1-T02: Bundle script, Info.plist files, entitlements and the first CI workflow
@@ -352,12 +368,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T01, M0-S13 (its `bundle.sh` and its "Spike result" in ADR 0016 fix the layout and any fallback).
 - **Read first**: `architecture.md` sections 1.1, 2, 3 and 8; ADR 0004; ADR 0016 (decisions 2, 4, 7, 8, with "Spike result"); ADR 0001 ("Spike result"); `security.md` section 13; `testing.md` sections 12, 18 and 19; the sibling files `scripts/bundle.sh`, `scripts/Info.plist` and `.github/workflows/ci.yml` of CleanerBar, as models.
 - **Acceptance criteria**:
-  - [ ] `scripts/bundle.sh` succeeds with the default identity on a Mac that has an Apple Development certificate, and `CODESIGN_IDENTITY=- scripts/bundle.sh` succeeds without one; `lipo -archs` on each executable in the bundle prints `arm64` only.
-  - [ ] `find build/CleanerFiles.app -name 'CleanerFilesEngine.xpc' -o -name 'cfm-askpass' -o -name 'EngineProbe'` lists the engine under `Contents/XPCServices/` and the askpass tool under `Contents/Helpers/`; `EngineProbe` is listed only after `BUNDLE_CONFIG=debug scripts/bundle.sh`.
-  - [ ] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_Engine_BundleLayout'` passes: the suite finds the bundle through `build/bundle.env`, checks the three paths above and the bundle identifiers `org.crusell.cleanerfiles` and `org.crusell.cleanerfiles.Engine` in the two `Info.plist` files; without a bundle it is reported as skipped, and with `CFM_TEST_REQUIRE_BUNDLE=1` it fails instead.
-  - [ ] `scripts/check-entitlements build/CleanerFiles.app` passes: `codesign -d --entitlements -` shows no entitlement outside each item's entry in `scripts/Entitlements/allowlist.json`.
-  - [ ] Manual check: `open build/CleanerFiles.app` starts the (empty) app without a Gatekeeper or launch error in Console.
-  - [ ] `ci.yml` is green on the main branch (shown by a linked workflow run); the runner label that worked (`xcode-27` or `macos-27`) is written into `testing.md` section 19.
+  - [x] `scripts/bundle.sh` succeeds with the default identity on a Mac that has an Apple Development certificate, and `CODESIGN_IDENTITY=- scripts/bundle.sh` succeeds without one; `lipo -archs` on each executable in the bundle prints `arm64` only.
+  - [x] `find build/CleanerFiles.app -name 'CleanerFilesEngine.xpc' -o -name 'cfm-askpass' -o -name 'EngineProbe'` lists the engine under `Contents/XPCServices/` and the askpass tool under `Contents/Helpers/`; `EngineProbe` is listed only after `BUNDLE_CONFIG=debug scripts/bundle.sh`.
+  - [x] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_Engine_BundleLayout'` passes: the suite finds the bundle through `build/bundle.env`, checks the three paths above and the bundle identifiers `org.crusell.cleanerfiles` and `org.crusell.cleanerfiles.Engine` in the two `Info.plist` files; without a bundle it is reported as skipped, and with `CFM_TEST_REQUIRE_BUNDLE=1` it fails instead.
+  - [x] `scripts/check-entitlements build/CleanerFiles.app` passes: `codesign -d --entitlements -` shows no entitlement outside each item's entry in `scripts/Entitlements/allowlist.json`.
+  - [x] Manual check: `open build/CleanerFiles.app` starts the (empty) app without a Gatekeeper or launch error in Console.
+  - [x] `ci.yml` is green on the main branch (shown by a linked workflow run); the runner label that worked (`xcode-27` or `macos-27`) is written into `testing.md` section 19.
+- **Left for later tasks**: the script copies no resource bundle and compiles no asset catalogue yet, because no module has resources. The first task that brings a resource, `M1-T16`, adds that. `EngineProbe` is still in `Contents/Helpers/`; `M2-T02` moves it to `Contents/MacOS/`, which spike S13 showed to be necessary.
 - **Out of scope**: Any logic in executable targets; the XPC connection itself and the `EngineProbe` scenarios (`M2-T02`); Sparkle (`M9-T11`); the provisioning profile (`M8-T04`); the extensions and their Xcode project (`M8-T08`); Developer ID signing, notarisation and `scripts/release.sh` (`M9-T08`); the jobs `lint` and `linux-portable` of `ci.yml` (`M9-T09`).
 
 #### M1-T03: `Diagnostics`: logging facade and redaction types
@@ -367,9 +384,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T01.
 - **Read first**: `architecture.md` section 10; `security.md` sections 11.1 and 11.2 and 19 (decision 18: the types live in `Diagnostics`).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_Security_Redaction'` passes and shows: `Secret` prints `<redacted>` through `description`, `debugDescription`, string interpolation and `Mirror`; `Secret` does not conform to `Codable`; its buffer is overwritten on release (checked through a test hook).
-  - [ ] The same suite shows that the logging call accepts only literals and `LogValue`s (a compile-time property, demonstrated by a commented negative example), that each class maps to the privacy option of the table in `security.md` section 11.2 through an injected sink, and that server text is escaped and cut to 512 bytes.
-  - [ ] `grep -rn 'os.Logger\|print(' Sources --include='*.swift' | grep -v '^Sources/Diagnostics/'` prints nothing.
+  - [x] `swift test --filter 'Unit_Security_Redaction'` passes and shows: `Secret` prints `<redacted>` through `description`, `debugDescription`, string interpolation and `Mirror`; `Secret` does not conform to `Codable`; its buffer is overwritten on release (checked through a test hook).
+  - [x] The same suite shows that the logging call accepts only literals and `LogValue`s (a compile-time property, demonstrated by a commented negative example), that each class maps to the privacy option of the table in `security.md` section 11.2 through an injected sink, and that server text is escaped and cut to 512 bytes.
+  - [x] `grep -rn 'os.Logger\|print(' Sources --include='*.swift' | grep -v '^Sources/Diagnostics/'` prints nothing.
 - **Out of scope**: The Activity log and `logLine` forwarding (`M9-T04`); diagnostics export.
 
 #### M1-T04: `VFS`: core types and the `FileSystem` protocol
@@ -379,9 +396,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T03.
 - **Read first**: `architecture.md` sections 4.1, 4.2, 4.3, 4.4 and 4.5; ADR 0002; `protocols.md` sections 2.6, 2.7 and 2.8.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_VFS_Types'` passes: every public type round-trips through `JSONEncoder` and `PropertyListEncoder`; `VFSPath` rejects or normalises `.`, `..`, empty components, `/` and NUL inside a component; `FileName.display` replaces undecodable bytes with U+FFFD while `raw` is unchanged; names compare by `raw`.
-  - [ ] `swift test --filter 'Unit_VFS_Errors'` passes: `isRetryable` is true exactly for `connectionLost`, `timedOut` and `serverBusy`; every case round-trips through Codable; server text carried by an error is cleaned through `Diagnostics`.
-  - [ ] The public declarations match the code blocks of `architecture.md` section 4 signature for signature (reviewed with `swift package dump-symbol-graph` or by reading; differences are listed in the pull request and fixed in one of the two places).
+  - [x] `swift test --filter 'Unit_VFS_Types'` passes: every public type round-trips through `JSONEncoder` and `PropertyListEncoder`; `VFSPath` rejects (it never normalises, also when decoding) `.`, `..`, empty components, `/` and NUL inside a component; `FileName.display` replaces undecodable bytes with U+FFFD while `raw` is unchanged; names compare by `raw`.
+  - [x] `swift test --filter 'Unit_VFS_Errors'` passes: `isRetryable` is true exactly for `connectionLost`, `timedOut` and `serverBusy`; every case round-trips through Codable; server text carried by an error is cleaned through `Diagnostics`.
+  - [x] The public declarations match the code blocks of `architecture.md` section 4 signature for signature (reviewed with `swift package dump-symbol-graph` or by reading; differences are listed in the pull request and fixed in one of the two places).
 - **Out of scope**: Any I/O; any `FileSystem` implementation.
 
 #### M1-T05: `TestSupport`: in-memory and synthetic file systems, tree builder
@@ -423,13 +440,15 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M1-T08: `LocalFS`: listing, stat, capabilities and reading
 
 - **Goal**: `LocalFS` lists and reads local folders fast and correctly, with per-volume capabilities, on macOS and (portable core) on Linux.
-- **Modules and files**: `Sources/LocalFS/` (portable core for `list`, `stat`, `openRead`, `makeName`, `capabilities(at:)`; Darwin code behind `#if canImport(Darwin)` for `getattrlistbulk`, lazy `URLResourceKey` attributes, packages, the `isPackage`, `isLocked` and `isDataless` keys, privacy-denial detection); `Tests/LocalFSTests/`.
+- **Modules and files**: `Sources/LocalFS/` (portable core for `list`, `stat`, `openRead`, `makeName`, `capabilities(at:)`; Darwin code behind `#if canImport(Darwin)` for `getattrlistbulk`, lazy `URLResourceKey` attributes, packages, the `isPackage`, `isLocked` and `isDataless` keys, privacy-denial detection); the usage description strings of `local-files.md` section 11.1 in `scripts/Info.plist` and `scripts/Engine-Info.plist`; `Tests/LocalFSTests/`.
 - **Depends on**: M1-T06.
-- **Read first**: `local-files.md` sections 1, 2.1, 2.2, 2.3, 2.4, 11.3 and 16; `architecture.md` sections 4.3 and 9; ADR 0018; `testing.md` section 11.
+- **Read first**: `local-files.md` sections 1, 2.1, 2.2, 2.3, 2.4, 11.1, 11.3 and 16; `architecture.md` sections 4.3 and 9; ADR 0018; `testing.md` section 11.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'LocalDisk_Local_Listing'` passes on sparse disk images (APFS, case-sensitive APFS, HFS+, exFAT): entries, kinds, sizes, timestamps, hidden flag, symlink targets, packages; `capabilities(at:)` differs per volume as `testing.md` section 11 describes; names that are not valid UTF-8, a 255-byte name and NFC and NFD variants round-trip by `raw`.
   - [ ] The read-only checks of the conformance suite (C01 to C14, C31 to C33, C35, C38 to C40) pass for a `LocalFS` subject in a temporary directory (`swift test --filter 'LocalDisk_Local_ReadConformance'`).
   - [ ] Listing a directory with mode `000` fails with `permissionDenied`; symlink loops, dangling links and a FIFO never hang the listing.
+  - [ ] `swift test --filter 'Unit_Security_InfoPlists'` passes and checks that both `Info.plist` files contain every usage description key of `local-files.md` section 11.1, `NSFileProviderDomainUsageDescription` included.
+  - [ ] A blocking read does not run on an actor or on the shared concurrency pool: with a reader that blocks (as a privacy prompt does), a second listing still completes (`Unit_Local_BlockingReads`).
   - [ ] `swift test --filter 'Unit_Local_ErrorMapping'` passes: each POSIX error maps as `local-files.md` section 5.1 lists.
 - **Out of scope**: Mutations (`M2-T06`, `M2-T07`); FSEvents (`M1-T09`); search (`M4-T14`); the performance benchmark (`M1-T19`).
 
@@ -480,18 +499,22 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_Commands'` passes: every row of `ui.md` section 3.1 has a `Command` with a unique `id`; navigation commands (open, enclosing folder, back, forward, switch pane, reload, new tab, close tab, set view mode, sort by, show hidden files, go) change the models as specified; `state(of:)` disables file-changing commands when `Capabilities.readOnly` is true and gives a reason string; it never inspects the backend type (the test uses two in-memory file systems with different capabilities).
   - [ ] `swift test --filter 'Unit_App_KeyBindings'` passes: the Cleaner preset matches the table in `ui.md` section 3.1 chord for chord; no chord is bound twice within one focus context; chords reserved by the system cannot be recorded.
   - [ ] Commands that change files are present and return "not available yet" as their disabled reason until milestone 2 wires them.
+  - [ ] Manual check on a **Swedish keyboard layout** (the product owner's; spike S14 checked a US layout only): every shortcut of `ui.md` section 3.1 can be typed and collides with no system shortcut. A shortcut that fails is changed in `ui.md` sections 3.1 and 3.2 in the same change. Until `M1-T16` makes the app launchable, a small key logger or the menu bar of any test app will do.
 - **Out of scope**: File-changing commands (`M2-T22`); the Finder-like and Commander-like presets and the recording UI (`M4-T13`); the menu bar (`M1-T16`).
 
 #### M1-T13: `PaneUI`: list view with the 100,000-row data source
 
 - **Goal**: An AppKit list view shows a `ListingModel` with a manual data source that inserts batches without `reloadData`, keeps selection by name and keeps the scroll position.
-- **Modules and files**: `Sources/PaneUI/List/` (`ListViewController`, `ListingDataSource`, cell views per column, icon cache by content type, asynchronous local icons for visible rows, column set of DS 9.1, sort by header click); `Tests/PaneUITests/`.
+- **Modules and files**: `Sources/PaneUI/List/` (`ListViewController` with its own scroll view, `ListingDataSource`, self-drawn cell views per column that are updated in place, icon cache by content type, asynchronous local icons for visible rows, column set of DS 9.1, sort by header click); `scripts/make-large-folder` (from `spikes/S14-table-performance/`); `Perf_App_PaneLoad` with signposts; `Tests/PaneUITests/`.
 - **Depends on**: M1-T11, M0-S14.
 - **Read first**: `ui.md` sections 1.3, 2.3, 2.4, 2.5, 2.6 and 2.7; ADR 0003 (including its "Spike result"); DS 8.1, 8.2, 8.4 and 9.1; mockup `01-main-window.html`.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_App_ListDataSource'` passes with an off-screen `NSTableView`: after any sequence of `.inserted`, `.removed`, `.updated` and `.reset` changes the table's row count and the names in rows equal the model's `order`; `reloadData` is not called for an insert (counted through a subclass); selection set by name survives inserts above it, a re-sort and a refresh; the top visible row keeps its on-screen offset when rows are inserted above the viewport.
   - [ ] Cell configuration performs no file or network I/O (a test file system that traps on any call after the listing has finished is used while scrolling through every row).
-  - [ ] With the `scripts/make-large-folder` generator from `M0-S14`, the pane benchmark with signposts shows no main-thread block longer than 100 ms while 100,000 rows load, and a batch application of at most 8 ms (run as `CFM_PERF=1 swift test -c release --filter 'Perf_App_PaneLoad'`, which hosts the pane in an off-screen window and reads the signpost intervals; recorded in `Tests/Perf/baseline.json`).
+  - [ ] With a folder from `scripts/make-large-folder`, the pane benchmark with signposts shows no main-thread block longer than 100 ms while 100,000 rows load, and applies batches of 1,000 rows, with the list scrolled away from the top, in at most 33 ms (p95) and never more than 50 ms. (The first target was 8 ms; no variant met it in spike S14, `ui.md` section 2.7.) (Run as `CFM_PERF=1 swift test -c release --filter 'Perf_App_PaneLoad'`, which hosts the pane in an off-screen window and reads the signpost intervals; recorded in `Tests/Perf/baseline.json`).
+  - [ ] `indexByName`, `order` and the sort keys are built off the main actor (asserted in `Unit_App_ListDataSource`).
+  - [ ] File views never offer plain text to the Services menu: `validRequestor(forSendType:returnType:)` returns nil for text types (`Unit_App_ListServices`), so that ⇧⌘M cannot start "Open man Page in Terminal".
+  - [ ] The time for a window resize with 100,000 rows is recorded; spike S14 measured 115 to 134 ms against the limit of 100 ms. If it stays above, it is listed in section 9.
   - [ ] Every row and header has an `accessibilityIdentifier`.
 - **Out of scope**: Column and icon views (`M4-T08`, `M4-T09`); drag and drop (`M2-T23`); inline rename (`M2-T22`); type-select and key handling (`M1-T15`).
 
@@ -505,7 +528,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_PaneChrome'` passes: the tab strip is hidden with one tab unless "Show Tab Bar" is on; the path bar shows one crumb per path component and navigates on click; Go to Folder replaces the breadcrumb with a text field, Return navigates and Esc cancels; the status bar shows "Loading… N items so far" during `partial`.
   - [ ] The same suite shows that each designed pane state of `ui.md` section 2.2 that can occur locally (Loading, Content, Refreshing, Empty folder, No results, Access needed, Error) asks the `PaneChromeProvider` for the matching state view.
   - [ ] `swift test --filter 'LocalDisk_Local_PaneRefresh'` passes: a file created in a visible folder by a second process appears in the `ListingModel` within 500 ms; a background tab has no watcher and refreshes when it becomes visible.
-  - [ ] Only one file view controller exists per pane at a time (asserted in the test).
+  - [ ] Only one file view controller exists per pane at a time (asserted in the test). The container adds and removes a controller together with its scroll view and never sets the `documentView` of an existing scroll view.
 - **Out of scope**: The SwiftUI views that fill the slots (`M1-T16`); the connection badge states (`M3-T20`); search (`M4-T14`).
 
 #### M1-T15: `PaneUI`: keyboard navigation, type-select and focus row
@@ -523,7 +546,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M1-T16: `AppUI`: application shell with two panes, toolbar and menu bar
 
 - **Goal**: The app launches and shows a main window with a SwiftUI shell around two AppKit panes; menus and toolbar send commands.
-- **Modules and files**: `Sources/AppUI/` (`CleanerApp` entry used by the `CleanerFiles` executable target, `MainWindowView` with `NavigationSplitView`, `ContentAreaRepresentable`, `AppCommands`, the customisable `.toolbar(id:)`, SwiftUI banner and state views that implement `PaneChromeProvider`, the application delegate adaptor); `Sources/PaneUI/` (`ContentSplitViewController`, `PaneAreaViewController`); `Sources/CleanerFiles/main.swift` (calls into `AppUI`); `Sources/AppCore/Launch/` (the two launch arguments that set the left and right pane folders, used by manual checks now and by the smoke tests of `M8-T09`); `Tests/AppCoreTests/`.
+- **Modules and files**: `Sources/AppUI/` (`CleanerApp` entry used by the `CleanerFiles` executable target, `MainWindowView` with `NavigationSplitView`, `ContentAreaRepresentable`, `AppCommands`, the customisable `.toolbar(id:)`, SwiftUI banner and state views that implement `PaneChromeProvider`, the application delegate adaptor); `Sources/PaneUI/` (`ContentSplitViewController`, `PaneAreaViewController`); `Sources/CleanerFiles/main.swift` (calls into `AppUI`); `scripts/bundle.sh` (copies the resource bundles of the modules into `Contents/Resources/` and compiles the asset catalogue, because this is the first task that brings resources); `Sources/AppCore/Launch/` (the two launch arguments that set the left and right pane folders, used by manual checks now and by the smoke tests of `M8-T09`); `Tests/AppCoreTests/`.
 - **Depends on**: M1-T15, M1-T02.
 - **Read first**: `ui.md` sections 1.1, 1.2, 1.3, 1.5, 5, 9.10 (menu bar paragraph), 10 and 14 (D1); ADR 0003; DS 2, 2.1, 3, 19.1; mockups `01-main-window.html` and `13-command-palette-and-menus.html`.
 - **Acceptance criteria**:
@@ -531,6 +554,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Journey 2: `swift test --filter 'Unit_App_PaneKeyboard'` passes (from `M1-T15`). Manual step, in the window of the step above, with a subfolder added to the left folder: press ↓ twice, expected: the third row is selected; select the subfolder and press ⌘↓, expected: the pane shows the subfolder and the path bar ends with its name; press ⌘↑, expected: the parent is shown with the subfolder selected; press ⇥, expected: the right pane becomes the active pane and arrow keys now move its selection.
   - [ ] Manual check: open each menu of `ui.md` section 3.1; every listed item is present; items whose command is not implemented yet are disabled, not hidden.
   - [ ] `swift test --filter 'Unit_App_MenuBar'` passes: every `Command` row of `ui.md` section 3.1 appears in exactly one menu and its key equivalent equals the `KeyBindingTable` entry.
+  - [ ] `TextEditingCommands` and `InspectorCommands` of SwiftUI are not adopted, because they bring shortcuts of their own (`ui.md` section 3.2).
+  - [ ] A string from `AppUI`'s String Catalog appears in the app opened from `build/CleanerFiles.app`, not its key.
   - [ ] Manual check: with View, Show Hidden Files toggled, dot-files appear and disappear without a new listing (the status bar item count changes at once).
 - **Out of scope**: Sidebar content (`M1-T17`); inspector (`M4-T10`); bottom panel (`M2-T20`); settings (`M4-T12`); command palette (`M4-T11`).
 
@@ -597,11 +622,14 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M2-T02: `EngineService` skeleton and the XPC service bundle
 
 - **Goal**: `CleanerFilesEngine.xpc` starts, accepts only same-team clients, answers `hello`, and serves `list`, `stat` and `capabilities` for the local file system and for a debug-only in-memory connection.
-- **Modules and files**: `Sources/EngineService/` (`XPCListener` setup with `XPCPeerRequirement.isFromSameTeam`, session registry, `hello` handling with support and cache directory paths and `SSH_AUTH_SOCK`, the backend registry, message routing, listing batches of up to 1,000 entries tied to a request id, the runtime directory with mode 0700, a debug-only connection type that registers an `InMemoryFileSystem`); `Sources/CleanerFilesEngine/main.swift`; `Sources/EngineProbe/` (argument parsing, the JSON-lines reporter, the first scenarios); `Tests/EngineClientTests/` (the `XPC_` suites and the helper that finds the bundle and runs the probe, `testing.md` section 12).
+- **Modules and files**: `Sources/EngineService/` (`XPCListener` setup with `XPCPeerRequirement.isFromSameTeam` on the listener and on each accepted session, one session owner that cancels a session before releasing it, exit 2 s after the last session has gone, session registry, `hello` handling with support and cache directory paths and `SSH_AUTH_SOCK`, the backend registry, message routing, listing batches of up to 1,000 entries tied to a request id, the runtime directory with mode 0700, a debug-only connection type that registers an `InMemoryFileSystem`); `Sources/CleanerFilesEngine/main.swift`; `Sources/EngineProbe/` (argument parsing, the JSON-lines reporter, the first scenarios); `scripts/bundle.sh`, `scripts/Entitlements/allowlist.json` and `XPC_Engine_BundleLayout` (`EngineProbe` moves to `Contents/MacOS/`; the flag `CFM_ADHOC_PEERS`); `.github/workflows/ci.yml` (a debug bundle for the XPC tier); `Tests/EngineClientTests/` (the `XPC_` suites and the helper that finds the bundle and runs the probe, `testing.md` section 12).
 - **Depends on**: M2-T01, M1-T08, M1-T02, M0-S13.
-- **Read first**: `architecture.md` sections 2, 5 and 8; ADR 0001 (including its "Spike result"); `security.md` sections 3 and 5.6 (runtime directory only); `testing.md` section 12.
+- **Read first**: `architecture.md` sections 2, 5 and 8; ADR 0001 (including its "Spike result"); `security.md` sections 3, 5.6 (runtime directory only) and 13.1; `testing.md` section 12.
 - **Acceptance criteria**:
-  - [ ] After `BUNDLE_CONFIG=debug scripts/bundle.sh` with a real signing identity, `swift test --filter 'XPC_Engine_PeerRequirement'` passes: a copy of `EngineProbe` re-signed ad hoc by the test is refused by the listener; on an ad hoc bundle the test is skipped with that reason.
+  - [ ] After `BUNDLE_CONFIG=debug scripts/bundle.sh` with a real signing identity, `swift test --filter 'XPC_Engine_PeerRequirement'` passes: a copy of `EngineProbe` re-signed ad hoc by the test is refused; on an ad hoc bundle the test is skipped with that reason.
+  - [ ] `isFromSameTeam` refuses ad hoc peers, and CI signs ad hoc. `CFM_ADHOC_PEERS` drops the requirement, and only `scripts/bundle.sh` sets it, only for a debug bundle signed ad hoc. `Unit_Security_BundleScript` shows that a release configuration and a debug bundle with a real identity do not contain the marker text, and that an ad hoc debug bundle does.
+  - [ ] `CODESIGN_IDENTITY=- BUNDLE_CONFIG=debug scripts/bundle.sh` followed by `CFM_TEST_REQUIRE_BUNDLE=1 swift test --filter 'XPC_'` passes, locally and in `ci.yml`.
+  - [ ] The engine exits 2 s after its last session has gone and not before: four sessions opened one after another reach the same process, and no engine process is left 5 s after the probe has quit.
   - [ ] `swift test --filter 'Unit_Engine_Routing'` passes with an in-process transport double: a request before `hello` is rejected; `list` of 2,500 entries produces three `listingBatch` events in order followed by the reply; cancelling a `list` request stops the batches within 1 s.
   - [ ] The engine process does not read its own environment for `SSH_AUTH_SOCK` or directory paths (a unit test constructs the service with only the `hello` values).
   - [ ] The runtime directory has mode 0700 and is removed on clean exit (`swift test --filter 'Unit_Engine_RuntimeDirectory'`).
@@ -610,13 +638,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M2-T03: `EngineClient` and the `RemoteFileSystem` proxy
 
 - **Goal**: The app talks to the engine through an async API, and `AppCore` can hold `any FileSystem` backed by the engine.
-- **Modules and files**: `Sources/EngineClient/` (`XPCSession` wrapper turning completion handlers into async functions, request ids, the `AsyncThrowingStream` built from `listingBatch` events, `RemoteFileSystem` implementing `FileSystem` with `openRead` and `openWrite` unsupported, `makeName` forwarded to the engine); `Sources/EngineProbe/` (scenarios) and `Tests/EngineClientTests/`.
+- **Modules and files**: `Sources/EngineClient/` (one owner type that keeps a single `XPCSession` for the app's lifetime and cancels it before releasing it; a wrapper turning completion handlers into async functions; `hello` with a timeout of 15 s; request ids, the `AsyncThrowingStream` built from `listingBatch` events, `RemoteFileSystem` implementing `FileSystem` with `openRead` and `openWrite` unsupported, `makeName` forwarded to the engine); `Sources/EngineProbe/` (scenarios) and `Tests/EngineClientTests/`.
 - **Depends on**: M2-T02.
 - **Read first**: `architecture.md` sections 5 and 7.1; `testing.md` sections 4.2 ("Special subjects", `RemoteFileSystem`) and 12.
 - **Acceptance criteria**:
-  - [ ] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes `XPC_Engine_RoundTrip`: `list` and `stat` through `EngineClient` against the real `CleanerFilesEngine.xpc` with the debug in-memory connection; a listing of 100,000 entries arrives as 100 batches of 1,000 in order; the `RemoteFileSystem` proxy passes its conformance profile (C10 to C22 replaced by the "both calls fail with `unsupported`" check).
+  - [ ] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes `XPC_Engine_RoundTrip`: `list` and `stat` through `EngineClient` against the real `CleanerFilesEngine.xpc` with the debug in-memory connection; a listing of 100,000 entries arrives as 100 batches of 1,000 in order; the final reply carries the batch count and the proxy waits for that many batches (the reply can overtake the last batch, spike S13); the `RemoteFileSystem` proxy passes its conformance profile (C10 to C22 replaced by the "both calls fail with `unsupported`" check).
   - [ ] Cancelling the task that consumes a proxied `list` ends the stream within 1 s and the engine stops sending batches (asserted by a counter in the debug connection).
-  - [ ] `swift test --filter 'Unit_Engine_ClientRequestIDs'` passes: replies and events are matched to requests by id when they arrive out of order.
+  - [ ] `swift test --filter 'Unit_Engine_ClientRequestIDs'` passes: replies and events are matched to requests by id when they arrive out of order; a listing whose final reply arrives before its last batches is complete.
 - **Out of scope**: `submit` and job events (`M2-T19`); restart handling (`M2-T05`).
 
 #### M2-T04: Engine-initiated requests
@@ -633,11 +661,11 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M2-T05: Engine crash detection, relaunch and the event router
 
 - **Goal**: When the engine dies, the app notices within 1 s, marks engine-backed panes as disconnected, relaunches the engine on the next request and replays `hello`.
-- **Modules and files**: `Sources/EngineClient/` (interruption handling, relaunch on next request, `hello` replay, the rule "three crashes within 60 s stop automatic relaunch"); `Sources/AppCore/Engine/` (`EngineEventRouter` forwarding each event to the model that owns the state; connection state for panes); `Sources/EngineProbe/` (scenarios) and `Tests/EngineClientTests/`.
+- **Modules and files**: `Sources/EngineClient/` (interruption handling, a new session on the next request, `hello` replay, the state "waiting for the background service", the rule "three crashes within 60 s stop automatic relaunch"); `Sources/AppCore/Engine/` (`EngineEventRouter` forwarding each event to the model that owns the state; connection state for panes); `Sources/EngineProbe/` (scenarios) and `Tests/EngineClientTests/`.
 - **Depends on**: M2-T03.
-- **Read first**: `architecture.md` sections 2 (rules 5 and 6) and 5; `transfers.md` sections 16 and 24 (decision 18); `ui.md` sections 1.4 (event router) and 2.2 (Reconnecting row); `testing.md` section 12.
+- **Read first**: `architecture.md` sections 2 (rules 5 and 6), 5 and 5.1; `transfers.md` sections 16 and 24 (decision 18); `ui.md` sections 1.4 (event router) and 2.2 (Reconnecting row); `testing.md` section 12.
 - **Acceptance criteria**:
-  - [ ] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes the listing part of `XPC_Engine_CrashRelaunch`: after `SIGKILL` of the engine the client reports the interruption within 1 s, a `ListingModel` on the debug connection moves to `disconnected`, and the next `list` relaunches the engine and returns entries within 2 s.
+  - [ ] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes the listing part of `XPC_Engine_CrashRelaunch`: after `SIGKILL` of the engine the client reports the interruption within 1 s, a `ListingModel` on the debug connection moves to `disconnected`, and the next `list` relaunches the engine and returns entries within 2 s, for an engine that had run for at least 10 s. For an engine killed right after its start the request is held and answered within 15 s, and the pane shows the waiting state meanwhile.
   - [ ] `swift test --filter 'Unit_Engine_RelaunchPolicy'` passes with an injected clock: the third crash within 60 s stops automatic relaunch and surfaces one error; a crash after 60 s resets the count.
   - [ ] `swift test --filter 'Unit_App_EventRouter'` passes: each event type reaches exactly one model; events for an unknown job or connection are dropped without a crash.
 - **Out of scope**: Restoring the transfer queue after a crash (`M2-T19`); the reconnect banner view for remote panes (`M3-T20`).
@@ -807,8 +835,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Read first**: `architecture.md` sections 5 and 7.2; `transfers.md` sections 12, 16 and 23 (the message table in 23.1); `testing.md` section 12.
 - **Acceptance criteria**:
   - [ ] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes `XPC_Engine_RoundTrip` extended with `submit`: a copy between two temporary local folders completes and the files are identical.
-  - [ ] `XPC_Engine_EventCoalescing` passes as specified in `testing.md` section 12.
-  - [ ] `XPC_Engine_CrashRelaunch` passes in full: `SIGKILL` during an active transfer; the next request relaunches the engine; `listJobs` returns the job; the transfer completes byte-exact.
+  - [ ] `XPC_Engine_EventCoalescing` passes as specified in `testing.md` section 12. The engine coalesces before it sends, because `XPCSession.send` gives no backpressure and a burst would otherwise pile up in the engine's memory.
+  - [ ] `XPC_Engine_CrashRelaunch` passes in full: `SIGKILL` during an active transfer, with an engine that has run for at least 10 s; the next request makes a new session and is answered within 2 s; `listJobs` returns the job; the transfer completes byte-exact.
   - [ ] `prepareShutdown` pauses running items within 1 s, flushes the journal and replies; after relaunch those jobs are `paused` with `pauseReason` `restoredPaused` (a test in the `XPC` plan).
   - [ ] `measureTree` streams progress and then a total for a local tree and stops within 1 s when cancelled.
 - **Out of scope**: UI (`M2-T20`); remote connections (`M3-T10`).
@@ -816,11 +844,12 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M2-T20: Transfer queue model, transfer panel, toolbar item and quit prompt
 
 - **Goal**: The user sees jobs, progress and failures in a bottom panel and a toolbar popover, can pause, resume, cancel, retry, reorder and clear them, and is asked before quitting with active transfers.
-- **Modules and files**: `Sources/AppCore/Transfers/` (`TransferQueueModel` built only from events and `listJobs`, paging of `jobItems`); `Sources/AppUI/Transfers/` (bottom panel with the transfers `Table`, popover, toolbar item with attention dot, Dock progress, the quit confirmation with "Quit When Transfers Finish"); `Sources/PaneUI/` (bottom panel slot in `ContentSplitViewController`); `Tests/AppCoreTests/`.
+- **Modules and files**: `Sources/AppCore/Transfers/` (`TransferQueueModel` built only from events and `listJobs`, paging of `jobItems`); `Sources/AppUI/Transfers/` (bottom panel that wraps the transfers table, popover, toolbar item with attention dot, Dock progress, the quit confirmation with "Quit When Transfers Finish"); `Sources/PaneUI/` (bottom panel slot in `ContentSplitViewController`; `TransfersTableController`, an `NSTableView` whose visible cells are updated in place); `Tests/AppCoreTests/`.
 - **Depends on**: M2-T19, M1-T16.
-- **Read first**: `ui.md` sections 1.2 (application delegate adaptor), 3.1 (focus-dependent keys), 9 (table of surfaces) and 9.1; `transfers.md` sections 12, 13 and 16; DS 2.5, 12.1 and 12.2; mockup `06-transfers.html`.
+- **Read first**: `ui.md` sections 1.2 (application delegate adaptor), 3.1 (focus-dependent keys), 2.7, 9 (table of surfaces) and 9.1; ADR 0003 ("Spike result"); `transfers.md` sections 12, 13 and 16; DS 2.5, 12.1 and 12.2; mockup `06-transfers.html`.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_App_TransferQueueModel'` passes: the model mirrors a scripted event sequence exactly and never changes state without an event; totals are flagged as estimates while `totalsAreEstimates` is true; fetch-to-cache jobs with `showInQueue` false are filtered out; after an engine restart the model is rebuilt from `listJobs`.
+  - [ ] One update of the transfers table takes at most 8 ms on the main actor with 5,000 rows, 10 updates per second and the panel at its default height and at twice that height (`CFM_PERF=1 swift test -c release --filter 'Perf_App_TransfersTable'`). Spike S14 measured 5.9 to 7.4 ms with 7 visible rows, so the margin is thin. No `reloadData` is called for a progress event.
   - [ ] Journey 3: `Unit_App_TransferQueueModel` (above) is the unit-level check. Manual step on the debug bundle with two temporary folders: select a file in the left pane and press F5 (Copy to Other Pane), expected: the transfer panel shows one job that reaches "Completed", and the file appears in the right pane without a manual refresh.
   - [ ] Journey 9: `swift test --filter 'Unit_App_QuitGate'` passes with a fake engine: with an active job, `applicationShouldTerminate` is answered "later" and the confirmation model offers Quit When Transfers Finish, Quit Now and Cancel; with no active job the app quits at once; Quit When Transfers Finish quits exactly once when the queue becomes idle. Manual step: set the speed limit to 100 KiB/s, copy a 50 MB file between the panes and press ⌘Q, expected: the "transfers are active" prompt appears and Cancel leaves the transfer running.
   - [ ] Manual check: with a job running, Space on its row pauses and resumes it, ⌫ cancels it, and ⇧⌘J hides the panel and returns focus to the active pane.
@@ -890,7 +919,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M3-T01: Test server stack: compose file, PKI, SSH servers, toxiproxy and `scripts/test-servers`
 
 - **Goal**: One command starts the SSH part of the test stack behind toxiproxy and writes the endpoint file that tests discover.
-- **Modules and files**: `Tests/Servers/compose.yaml`, `toxiproxy.json`, `images/pki/`, `images/sshd/` (configurations `main`, `totp`, `chroot`, `bastion`, `bastion-noforward`, `inner`, `altkey`), `config/sftpgo/`, `seed/`; `scripts/test-servers` (subcommands `up`, `down`, `status`, `reset`; `up --profile nightly` accepted but with no nightly service yet); adopts the images left by `M0-S1`.
+- **Modules and files**: `Tests/Servers/compose.yaml`, `toxiproxy.json`, `images/pki/`, `images/sshd/` (configurations `main`, `totp`, `chroot`, `bastion`, `bastion-noforward`, `inner`, `altkey`), `config/sftpgo/`, `seed/`; `scripts/test-servers` (subcommands `up`, `down`, `status`, `reset`; `up --profile nightly` accepted but with no nightly service yet). The server set-up of `M0-S1` is in `spikes/S01-ssh-askpass/` and is moved here.
 - **Depends on**: M1-T07, M0-S1, M0-S8.
 - **Read first**: `testing.md` sections 3.4, 6 (SSH family table and "Other keys"), 7 and 17; ADR 0014.
 - **Acceptance criteria**:
@@ -917,12 +946,12 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M3-T03: `SSHTransport`: argument construction and `ssh_config` host discovery
 
 - **Goal**: The argument list and environment for every `ssh` invocation are built by one validated function, and host aliases can be listed for the connection editor.
-- **Modules and files**: `Sources/SSHTransport/Arguments/` (ControlMaster, channel and terminal invocations; forced options; authentication options; jump host; validation that no element derived from user input begins with `-`; ControlPath naming and the 86-byte limit; the constructed environment), `Sources/SSHTransport/Config/` (alias discovery from `~/.ssh/config` with `Include`, without wildcards); `Tests/SSHTransportTests/`.
+- **Modules and files**: `Sources/SSHTransport/Arguments/` (ControlMaster, channel and terminal invocations; the generated `-F` file with the forced options first, `ControlMaster no` and `ControlPath none` included, then the user's config and the system-wide file; `ProxyCommand=/usr/bin/false` for every mux client; forced options; authentication options; jump host; validation that no element derived from user input begins with `-`; ControlPath naming and the 86-byte limit; the constructed environment), `Sources/SSHTransport/Config/` (alias discovery from `~/.ssh/config` with `Include`, without wildcards); `Tests/SSHTransportTests/`.
 - **Depends on**: M1-T04, M0-S1.
 - **Read first**: `protocols.md` sections 3.1, 3.2, 3.4, 3.7 and 14 (decisions 1, 2); `security.md` sections 4.5, 5.6 (environment), 6.1 and 8; ADR 0005 (including "Spike result"); `testing.md` section 15 (row `Unit_SSH_Arguments`).
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_SSH_Arguments'` passes: for a host, user, port, jump host, identity path or remote path that starts with `-`, contains spaces, `%` tokens, quotes, a newline or `ProxyCommand=`, either the specification is rejected with `nameInvalid` or the value appears as one element after `--` or as the value of an explicit `-o Key=value`.
-  - [ ] The same suite compares the ControlMaster invocation, the SFTP channel invocation and the terminal invocation (with `BatchMode=yes` and `StrictHostKeyChecking=yes`) with the templates of `protocols.md` section 3.2 for each authentication choice of section 3.4.
+  - [ ] The same suite compares the ControlMaster invocation, the SFTP channel invocation and the terminal invocation (with `BatchMode=yes` and `StrictHostKeyChecking=yes`) with the templates of `protocols.md` section 3.2 for each authentication choice of section 3.4, and `ssh -G` with the generated file shows every forced option winning over a conflicting user config, for the target and for a jump host.
   - [ ] The environment contains exactly the variables of `security.md` section 5.6 and nothing inherited.
   - [ ] `swift test --filter 'Unit_SSH_ConfigHosts'` passes on fixture config files: aliases from the main file and from included files are returned; patterns with `*` or `?` and negations are left out.
 - **Out of scope**: Spawning processes (`M3-T06`); the askpass server (`M3-T04`).
@@ -935,7 +964,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Read first**: `security.md` sections 5.6 and 4.3; `architecture.md` sections 7.3 and 8 (runtime sockets); `protocols.md` section 3.2; `testing.md` section 15 (row `Unit_Security_AskpassSocket`).
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_Security_AskpassSocket'` passes: a prompt with a wrong or missing token is refused; the socket file has mode `0600`; the socket path is at most 104 bytes; a token is valid for one connection attempt only; the handler receives prompt and hint unchanged, including non-UTF-8 bytes.
-  - [ ] A test in the `XPC` plan (`XPC_Engine_AskpassPeer`) shows that a process that is not the bundled `cfm-askpass` is rejected even with a valid token.
+  - [ ] A test in the `XPC` plan (`XPC_Engine_AskpassPeer`) shows that a process that is not the bundled `cfm-askpass` is rejected even with a valid token. (Skipped on an ad hoc bundle, like `XPC_Engine_PeerRequirement`.)
   - [ ] `cfm-askpass` run by hand with no `CFM_` variables exits 1 and prints nothing to standard output.
   - [ ] The secret written to the socket is taken from a `Secret` and the engine's copy is released immediately afterwards (test hook on `Secret`).
 - **Out of scope**: Deciding what to answer (`M3-T05`, `M3-T11`).
@@ -943,25 +972,26 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M3-T05: `SSHTransport`: prompt classification
 
 - **Goal**: Every prompt from `ssh` is classified exactly, so that a stored secret can only ever answer the prompt it belongs to.
-- **Modules and files**: `Sources/SSHTransport/Askpass/PromptClassifier.swift` (anchored patterns built from the engine's own user, host and key path values; classes password, key passphrase, one-time code, host-key confirmation with fingerprint extraction, security-key PIN, notice, unknown); `Tests/SSHTransportTests/`.
+- **Modules and files**: `Sources/SSHTransport/Askpass/PromptClassifier.swift` (anchored patterns built from the engine's own user, host and key path values; classes password, key passphrase, one-time code, host-key confirmation with fingerprint extraction, security-key PIN, notice, unknown; the resolved host from `ssh -G`); `Sources/TestSupport/Fixtures/askpass/prompts.tsv` (moved from `spikes/S01-ssh-askpass/`); `Tests/SSHTransportTests/`.
 - **Depends on**: M3-T04.
 - **Read first**: `security.md` sections 5.5, 5.7 and 6.2; `protocols.md` section 3.3; `testing.md` section 5 (row `Unit_SSH_AskpassClassifier`).
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_SSH_AskpassClassifier'` passes: every row of `Fixtures/askpass/prompts.tsv` is classified as its expected class, one parameterised test per row.
-  - [ ] Hostile variants are classified as unknown: a keyboard-interactive prompt whose text imitates the password prompt for another host; a password-style prompt that is not the first prompt of an attempt; a prompt for a jump host; text with trailing content after the anchored form.
+  - [ ] Hostile variants are classified as unknown: a keyboard-interactive prompt whose text imitates the password prompt for another host; a password-style prompt that is not the first prompt of an attempt; a prompt for a jump host; text with trailing content after the anchored form; a password prompt while a jump host has the same `user@host` as the target.
+  - [ ] The host-key question is recognised by its text, because it carries no hint, and the short question after a wrong fingerprint is answered with `no`.
   - [ ] Only the classes marked "Yes" in the table of `security.md` section 5.7 report `mayAnswerFromKeychain`; hint `none` is always a notice.
 - **Out of scope**: The UI for prompts (`M3-T11`).
 
 #### M3-T06: `SSHTransport`: ControlMaster supervision and channels
 
 - **Goal**: The engine can open an authenticated ControlMaster for a `ConnectionSpec`, open subsystem and exec channels over it as child processes, map failures, and shut everything down within 1 s.
-- **Modules and files**: `Sources/SSHTransport/` (`SSHChannelProvider` and `SSHChannel` as in `protocols.md` section 3.1, the subprocess provider, readiness polling and `-O check`, standard-error capture and the error table, `SIGTERM` then `SIGKILL` after 500 ms, `connectionNotice` for notices, loss detection); `Tests/SSHTransportTests/` (adopts the `Integration_SSH_Auth` suite from `M0-S1`).
+- **Modules and files**: `Sources/SSHTransport/` (`SSHChannelProvider` and `SSHChannel` as in `protocols.md` section 3.1, the subprocess provider, readiness polling and `-O check`, standard-error capture and the error table, `SIGTERM` then `SIGKILL` after 500 ms to the process group, `connectionNotice` for notices, loss detection); `Tests/SSHTransportTests/` (`Integration_SSH_Auth`; the spike `M0-S1` left scripts, not a suite).
 - **Depends on**: M3-T05, M3-T01.
 - **Read first**: `protocols.md` sections 2.3, 2.4, 3.2, 3.3, 3.5 and 3.6; `architecture.md` sections 6 and 9; ADR 0005.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Integration_SSH_Auth'` passes against `sshd-main` with a scripted prompt handler: password; ed25519, ECDSA and RSA keys; the same keys with a passphrase; a wrong password gives `authenticationFailed`; an unreachable port gives `connectionRefused`; an unknown name gives `hostNotFound`.
   - [ ] The same suite opens the `sftp` subsystem and an exec channel, exchanges 1 GiB over the exec channel (`cat`) with matching SHA-256, and reads the remote exit status.
-  - [ ] Cancelling during connect, during authentication and during a read terminates the `ssh` children within 1 s (`kill -0` fails), and no child remains after `disconnect` or after the test process exits.
+  - [ ] Cancelling during connect, during authentication and during a read terminates the `ssh` children within 1 s (`kill -0` fails), and no child remains after `disconnect` or after the test process exits, a jump host's `ssh` included. A ControlMaster that outlived a killed engine is ended with `ssh -O exit` at the next start.
   - [ ] `swift test --filter 'Unit_SSH_ErrorMapping'` passes: each row of the table in `protocols.md` section 3.6 maps from recorded standard-error text and exit status to its `VFSError`.
 - **Out of scope**: Host-key decisions (`M3-T07`); pooling (`M3-T10`).
 
@@ -975,6 +1005,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Integration_SSH_HostKey'` passes: first contact raises `confirmHostKey` with state "unknown" and the SHA-256 fingerprint; "trust" appends the key to the app-owned file and connects; "connect once" connects and leaves the file unchanged; "cancel" gives `hostKeyRejected` and no authentication attempt reaches the server (checked in the `sshd` log through the compose helper).
   - [ ] Through the `ssh-swap` proxy, a second connection after the upstream is switched raises `confirmHostKey` with state "changed"; refusal gives `hostKeyRejected`; replacing the key works only for a key in the app-owned file.
   - [ ] `swift test --filter 'Unit_SSH_KnownHosts'` passes: the file is created with mode 0600 in a 0700 directory; concurrent edits are serialised; Forget removes entries from the app-owned file only; `~/.ssh/known_hosts` is never written; `listKnownHosts` returns host, key type, SHA-256 fingerprint and trust date for each entry of the app-owned file and nothing from `~/.ssh/known_hosts`.
+  - [ ] Decided and tested here (open since spike S1): whether `GlobalKnownHostsFile`, `KnownHostsCommand` and `VerifyHostKeyDNS` are forced. Today a key in a global file that the user's config names is trusted without a question. `security.md` section 6.1 and ADR 0017 are updated with the answer.
+  - [ ] A known-hosts file that cannot be written gives a notice that the key was not saved; ssh itself connects and only prints a warning.
 - **Out of scope**: The sheets (`M3-T11`); the "Manage Known Hosts" table (`M4-T12`).
 
 #### M3-T08: `Credentials`: Keychain wrapper with endpoint binding
@@ -1103,7 +1135,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M3-T18: SSH authentication matrix: agent, one-time codes, jump hosts and certificates
 
 - **Goal**: The authentication paths beyond password and key file work and report clear errors.
-- **Modules and files**: `Tests/SSHTransportTests/` (`Integration_SSH_Agent` using the private-agent script from `M0-S2`, `Integration_SSH_TOTP`, `Integration_SSH_Jump`, `Integration_SSH_Certificates`); fixes in `Sources/SSHTransport/`; the agent-unreachable detection chosen by S2.
+- **Modules and files**: `Tests/SSHTransportTests/` (`Integration_SSH_Agent` with `Tests/Servers/scripts/private-agent.sh`, written here after `spikes/S01-ssh-askpass/agents.sh`; `Integration_SSH_TOTP`, `Integration_SSH_Jump`, `Integration_SSH_Certificates`); fixes in `Sources/SSHTransport/`; the agent-unreachable detection chosen by S2 (the engine connects to the socket before it starts `ssh`).
 - **Depends on**: M3-T11, M0-S2.
 - **Read first**: `protocols.md` sections 3.3, 3.4 and 3.6; `security.md` sections 5.7 and 8; ADR 0005 ("Spike result" for S2); `testing.md` section 6 (rows `sshd-totp`, `sshd-bastion`, `sshd-bastion-noforward`).
 - **Acceptance criteria**:
@@ -1258,6 +1290,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_SyncSession'` passes with a fake engine: Setup builds the `SyncSpec` from two `Location`s and the options of DS 13.1; Compare sends `syncCompare` and Stop cancels it; Run is impossible without a preview; overrides edit only the model's copy and are sent with the job; a preview older than 10 minutes or made before a reconnect sets the "may have changed" flag; running a preset starts at Compare.
   - [ ] `swift test --filter 'Unit_App_SyncPresets'` passes: presets round-trip through `ConnectionStore` and contain no secret.
   - [ ] Manual check (the milestone's first exit check): the run appears in the transfer panel as one group.
+  - [ ] The preview of a plan with 10,000 rows scrolls and changes a row's action without a main-thread block above 100 ms. This SwiftUI `Table` was not measured in spike S14; if it fails, it becomes an `NSTableView` like the transfers table (`ui.md` section 14, D3).
 - **Out of scope**: Scheduled or background sync (deferred); CloudKit sync of presets (`M8-T01`).
 
 #### M4-T05: Remote editing
@@ -1298,11 +1331,12 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M4-T08: Column view
 
 - **Goal**: View as Columns shows one table per folder level with a preview column, each column loading and failing independently.
-- **Modules and files**: `Sources/PaneUI/Columns/` (`ColumnViewController` with a horizontal scroll view of single-column `NSTableView`s, one `ListingModel` per column, the preview column); `Sources/AppCore/` (column chain in `TabModel`); `Tests/PaneUITests/`.
+- **Modules and files**: `Sources/PaneUI/Columns/` (`ColumnViewController` with its own horizontal scroll view of single-column `NSTableView`s, one `ListingModel` per column, the preview column); `Sources/AppCore/` (column chain in `TabModel`); `Tests/PaneUITests/`.
 - **Depends on**: M1-T15.
 - **Read first**: `ui.md` sections 2.3, 2.6 and 14 (D2); DS 9.1; mockup `02-views-and-inspector.html`.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_App_ColumnView'` passes with off-screen views: selecting a folder appends a column with its own listing; selecting a file shows the preview column; ← and → move between columns; an error in one column leaves the others usable; switching to list view and back keeps location and selection.
+  - [ ] `swift test --filter 'Unit_App_ViewModeSwitch'` passes: with 100,000 rows loaded, each view mode is switched to and back 20 times in a child process whose memory is capped at 1 GB and whose time is capped at 60 s. Replacing the `documentView` of a populated table twice hung and grew to 9.4 GB in spike S14; each view mode therefore has its own scroll view, which is removed as a whole. `M4-T09` adds the icon view to this test.
   - [ ] Selection, type-select, drag and drop, context menu and Quick Look behave as in list view (the shared tests of `M1-T15` and `M2-T23` are parameterised over the view mode).
   - [ ] Manual check: ⌘3 switches to columns in a folder four levels deep; the scroll view shows the last columns and resizing a column divider works.
 - **Out of scope**: Tree expansion in list view (deferred).
@@ -1310,12 +1344,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M4-T09: Icon view
 
 - **Goal**: View as Icons shows entries in a collection view with thumbnails for local items and type icons for remote items.
-- **Modules and files**: `Sources/PaneUI/Icons/` (`IconViewController` with `NSCollectionView`, fixed item size, the layout chosen by S14, thumbnails generated for visible local items only, `insertItems` in `performBatchUpdates`); `Tests/PaneUITests/`.
+- **Modules and files**: `Sources/PaneUI/Icons/` (`IconViewController` with `NSCollectionView`, fixed item size, its own scroll view, the flow layout (kept after S14), thumbnails generated for visible local items only, `insertItems` in `performBatchUpdates`); `Tests/PaneUITests/`.
 - **Depends on**: M1-T15, M0-S14.
 - **Read first**: `ui.md` sections 2.3, 2.6 (last bullet) and 6 (thumbnails); ADR 0003 ("Spike result"); DS 9.1 and 8.4; mockup `02-views-and-inspector.html`.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_App_IconView'` passes with an off-screen collection view: after any sequence of listing changes the item count and names equal the model's `order`; selection by name survives inserts and re-sorts; a remote entry never triggers a fetch for a thumbnail (asserted with a fake engine).
-  - [ ] `CFM_PERF=1 swift test -c release --filter 'Perf_App_IconView'` passes: with the 100,000-entry generator folder and an off-screen collection view, loading and a scripted scroll through the whole folder show no main-thread block longer than 100 ms (the median is recorded in `Tests/Perf/baseline.json`).
+  - [ ] `CFM_PERF=1 swift test -c release --filter 'Perf_App_IconView'` passes: with the 100,000-entry generator folder and an off-screen collection view, loading and a scripted scroll through the whole folder show no main-thread block longer than 100 ms (the median is recorded in `Tests/Perf/baseline.json`). Inserting 1,000 items at scattered places took 38 to 139 ms in spike S14; if a batch exceeds 100 ms, batches are split.
+  - [ ] `Unit_App_ViewModeSwitch` covers the icon view.
   - [ ] Manual check: ⌘1 switches to icons; ⌘+ and ⌘− change the icon size; image files in a local folder show thumbnails within 1 s of becoming visible.
 - **Out of scope**: Remote thumbnails (deferred).
 
@@ -1362,7 +1397,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_App_KeyBindings'` passes for all three presets: Finder-like equals Cleaner without the bare function keys F2 to F8; Commander-like applies each row of the table in `ui.md` section 3.3; the effective table is preset overlaid with overrides; an empty override array unbinds; recording a used chord reports the conflict and replaces on confirmation; reserved system chords are refused.
   - [ ] `swift test --filter 'Unit_App_PaneKeyboard'` passes with the Commander-like preset: Space toggles the row at the focus row and moves the focus row down; Insert does the same; a plain arrow still replaces the selection.
-  - [ ] Manual check: select Commander-like, press F3 on a file (Quick Look opens), press Space on three rows (three rows are selected), then Restore Defaults returns Space to Quick Look.
+  - [ ] Manual check: select Commander-like, press F3 on a file (Quick Look opens), press Space on three rows (three rows are selected), then Restore Defaults returns Space to Quick Look. The shortcuts of all three presets can be typed on a Swedish keyboard layout.
 - **Out of scope**: A cursor-and-marks selection mode (deferred).
 
 #### M4-T14: Search and Filter in Pane
@@ -1760,13 +1795,16 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M7-T01: libarchive XCFramework and the `CArchive` target
 
 - **Goal**: The package links a reproducibly built static libarchive through a `CArchive` binary target.
-- **Modules and files**: `scripts/build-libarchive.sh` (finalised from `M0-S9`: pinned libarchive 3.8.x, xz, zstd, zlib and bzip2 sources with checksums, arm64, static XCFramework); `Vendor/CArchive.xcframework` or the documented artefact location; `Package.swift` (`CArchive` binary target used by `ArchiveBackend` only); `Sources/ArchiveBackend/` (a smoke call); `Tests/ArchiveBackendTests/`.
+- **Modules and files**: `scripts/build-libarchive.sh` and `keep-names.patch` (moved from `spikes/S09-libarchive/`: pinned libarchive 3.8.x, xz, zstd, zlib and bzip2 sources with checksums, arm64, static XCFramework); `Vendor/CArchive.xcframework` or the documented artefact location; `Package.swift` (`CArchive` binary target used by `ArchiveBackend` only); `Sources/ArchiveBackend/` (a smoke call); `Tests/ArchiveBackendTests/`.
 - **Depends on**: M0-S9, M1-T01.
 - **Read first**: ADR 0010 (including "Spike result"); ADR 0016 (decision 9); `architecture.md` section 3 (dependencies table); `protocols.md` section 9.1.
 - **Acceptance criteria**:
   - [ ] `scripts/build-libarchive.sh` runs from a clean checkout, verifies every source checksum, and produces the XCFramework; `scripts/build-libarchive.sh --verify` confirms the committed artefact matches the script's output or its recorded hash.
   - [ ] `swift test --filter 'Unit_Archive_Link'` passes: `archive_version_string()` reports 3.8.x and the zip, tar, 7z, gzip, bzip2, xz and zstd readers are available.
-  - [ ] `otool -L` on the built engine shows no dynamic libarchive, liblzma or libzstd dependency.
+  - [ ] `otool -L` on the built engine shows no dynamic libarchive, liblzma or libzstd dependency; the system's `libiconv` is expected.
+  - [ ] The link is into the engine itself, not only a test program, and the bundle still launches (open since spike S9). Notarisation of that bundle is checked by `M9-T08`.
+  - [ ] No program-running filter is linked: `nm` on the engine shows no `posix_spawn` that comes from libarchive.
+  - [ ] With the patch, NFC, NFD and Latin-1 entry names come back byte for byte.
   - [ ] No GPL or LGPL component is linked (the licence of each source archive is recorded next to its checksum).
 - **Out of scope**: Reading archives (`M7-T02`).
 
@@ -1780,7 +1818,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_Archive_Index'` passes on the fixture archives of every supported format: the index equals the seed tree; a leading `/` and `.` components are removed; an entry with `..` is skipped and counted; missing parents are synthesised; a duplicated path keeps the later entry; CP437 and UTF-8-flagged zip names decode as specified; zip timestamps without the extended field have `zoneKnown` false.
   - [ ] A cached index is reused when its name matches and rebuilt when the container's size or modification time changes; a truncated cache file is ignored and rebuilt.
   - [ ] Indexing a streaming archive yields the first batch before the last entry is read (asserted with a throttled reader).
-  - [ ] `CFM_PERF=1 swift test -c release --filter 'Perf_Archive_Index'` meets the S9 budgets on generated archives (10 GB tar.zst under 60 s and 500 MB; reload under 1 s; 100,000-entry zip under 1 s).
+  - [ ] `CFM_PERF=1 swift test -c release --filter 'Perf_Archive_Index'` meets the budgets on generated archives. The tar.zst budget is set here per gigabyte of **uncompressed** data and measured with compressible data, because decompression is the limit (spike S9: 1.2 to 1.9 s per gigabyte; 57 s for an 11 GB archive of 30 GB of data); memory under 500 MB; reload under 1 s; 100,000-entry zip under 1 s (0.6 to 1.06 s in the spike, so the margin is thin).
+  - [ ] The thread that calls libarchive has a UTF-8 character locale (a test with non-ASCII names in a process started with `LC_ALL=C`).
 - **Out of scope**: Reading entry content (`M7-T03`).
 
 #### M7-T03: `ArchiveBackend`: the `FileSystem` mapping and encrypted zip
@@ -1790,7 +1829,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M7-T02.
 - **Read first**: `protocols.md` sections 9.3, 9.4, 9.5 and 10; `security.md` sections 4.4 and 16 (declared sizes); `architecture.md` section 4.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_Archive_Read'` passes: entries read byte-exact in and out of archive order; a non-zero `offset` returns the exact remainder; an entry whose data exceeds its declared size fails instead of delivering extra bytes; an AES zip opens after a correct password, asks again up to three times, then fails with `authenticationFailed`; an encrypted 7z yields `unsupported(operation: "encrypted 7z")`; a damaged archive yields `protocolViolation`.
+  - [ ] `swift test --filter 'Unit_Archive_Read'` passes: entries read byte-exact in and out of archive order; a non-zero `offset` returns the exact remainder; an entry whose data exceeds its declared size fails instead of delivering extra bytes; an AES zip opens after a correct password, asks again up to three times, then fails with `authenticationFailed`; a wrong password that is only found out at the end (`ZIP bad CRC` for ZipCrypto, `ZIP bad Authentication code` for AES) counts as a wrong password, not as damage; the target of an encrypted symbolic link is never used; an encrypted 7z yields `unsupported(operation: "encrypted 7z")`; a damaged archive yields `protocolViolation`.
   - [ ] Every mutating call fails with `readOnly`; `copyWithinFileSystem`, `checksum`, `freeSpace` and `trash` fail with `unsupported`.
   - [ ] Cancelling a read of a large entry returns within 1 s.
 - **Out of scope**: Nested archives, RAR, ISO and other formats, writing (deferred).
@@ -1814,7 +1853,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M7-T04, M3-T24.
 - **Read first**: `ui.md` sections 9.5, 13 (question 8), 14 (D6) and 4.1 (archive member row); `protocols.md` section 9.1 (formats); DS 15; mockup `09-terminal-archive-remote-edit.html`.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_ArchiveBrowsing'` passes with a fake engine: opening an archive entry navigates into the archive `Location`; the enclosing-folder command at the archive root returns to the container's folder with the archive selected; writing commands are disabled with the reason "read-only"; drops are refused; Extract Here submits one copy job with archive sources; a remote archive above 100 MB asks before the first `list`.
+  - [ ] `swift test --filter 'Unit_App_ArchiveBrowsing'` passes with a fake engine: opening an archive entry navigates into the archive `Location`; the enclosing-folder command at the archive root returns to the container's folder with the archive selected; writing commands are disabled with the reason "read-only"; drops are refused; Extract Here submits one copy job with archive sources; a remote archive above 100 MB asks before the first `list`; indexing and reading one late member of a large tar show progress and can be cancelled (up to 28 s for a 10 GB archive in spike S9).
   - [ ] There is no Compress command in any menu (`Unit_App_MenuBar`).
   - [ ] Manual check: the first part of the milestone's exit check, plus an encrypted zip that prompts for its password and a drag of one archive member to the Desktop.
 - **Out of scope**: Creating archives; 7z or rar beyond what `M7-T03` reads.
@@ -1822,12 +1861,12 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M7-T06: `TerminalUI`: SwiftTerm view, pty and the terminal panel
 
 - **Goal**: "Open Terminal Here" opens an SSH shell in the bottom panel over the connection's ControlMaster with no second authentication.
-- **Modules and files**: `Package.swift` (migueldeicaza/SwiftTerm pinned, used by `TerminalUI` only); `Sources/TerminalUI/` (SwiftTerm view wrapper, pty creation, running the argument list returned by `openTerminalInfo`, resize, process end handling); `Sources/EngineService/` (`openTerminalInfo` returning the terminal invocation, `terminalOpened` and `terminalClosed`); `Sources/AppCore/Terminal/` (`TerminalSessionModel` keyed by `ConnectionID`); `Sources/AppUI/` (Terminal tab of the bottom panel through `TerminalRepresentable`); `Tests/TerminalUITests/`, `Tests/AppCoreTests/`.
+- **Modules and files**: `Package.swift` (migueldeicaza/SwiftTerm pinned, used by `TerminalUI` only); `Sources/TerminalUI/` (SwiftTerm view wrapper, a pty that is the child's controlling terminal through `forkpty`, running the argument list returned by `openTerminalInfo`, resize, process end handling); `Sources/EngineService/` (`openTerminalInfo` returning the terminal invocation, `terminalOpened` and `terminalClosed`); `Sources/AppCore/Terminal/` (`TerminalSessionModel` keyed by `ConnectionID`); `Sources/AppUI/` (Terminal tab of the bottom panel through `TerminalRepresentable`); `Tests/TerminalUITests/`, `Tests/AppCoreTests/`.
 - **Depends on**: M3-T20, M2-T20.
 - **Read first**: `architecture.md` sections 7.5 and 5 (`openTerminalInfo`, `terminalOpened`); ADR 0011 (including "Spike result"); `ui.md` sections 9.7, 3.1 (terminal keys) and 3.4 (terminal focus rule); `security.md` sections 6.1 (terminal options) and 15 (terminal rows); `protocols.md` sections 3.1 and 3.5; DS 16.2.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_App_TerminalSessions'` passes with a fake engine: the command is enabled only when the active pane's `ConnectionSpec` uses an SSH protocol; opening sends `openTerminalInfo` then `terminalOpened`; closing the last session of a connection sends `terminalClosed`; a lost connection ends the session and keeps the scrollback read-only; Reconnect starts a new session.
-  - [ ] `swift test --filter 'Integration_SSH_Terminal'` passes against `sshd-main`: the invocation from `openTerminalInfo` runs on a pty, prints the output of `pwd` equal to the requested folder, follows a window-size change (`stty size`), and exits with a non-zero status without prompting when the ControlMaster is gone (`BatchMode=yes`).
+  - [ ] `swift test --filter 'Integration_SSH_Terminal'` passes against `sshd-main`: the invocation from `openTerminalInfo` runs on a pty, prints the output of `pwd` equal to the requested folder, follows a window-size change (`stty size`), and exits with a non-zero status without prompting when the ControlMaster is gone or refuses the session, also when a usable key exists (`ProxyCommand=/usr/bin/false`; `BatchMode=yes` alone does not prevent a separate login).
   - [ ] `swift package show-dependencies` shows SwiftTerm, and no module other than `TerminalUI` imports it.
   - [ ] Manual check: the terminal part of the milestone's exit check; ⌘K clears the scrollback while the terminal has focus.
 - **Out of scope**: A local shell (deferred); paste and escape-sequence policy (`M7-T07`).
@@ -1847,38 +1886,40 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M7-T08: Legacy SCP: test servers and the shell listing parser
 
 - **Goal**: The stack provides servers without SFTP, and `ls` output from GNU, BusyBox and macOS userlands parses into entries.
-- **Modules and files**: `Tests/Servers/images/dropbear/`, the `nosftp` configuration of `images/sshd/`, `compose.yaml` and `toxiproxy.json` entries, `.env.generated` keys `CFM_TEST_SSH_NOSFTP` and `CFM_TEST_SSH_DROPBEAR`; `Sources/SCPBackend/Listing/` (the probe result model, parsers for the listing variants of `protocols.md` section 5.5 with `--time-style=+%s` preferred, raw name bytes, dropping of unsafe names, timestamp precision); `Tests/SCPBackendTests/`.
+- **Modules and files**: `Tests/Servers/images/dropbear/`, the `nosftp` configuration of `images/sshd/`, `compose.yaml` and `toxiproxy.json` entries, `.env.generated` keys `CFM_TEST_SSH_NOSFTP` and `CFM_TEST_SSH_DROPBEAR`; `Sources/SCPBackend/Listing/` (the probe result model, parsers for the listing variants of `protocols.md` section 5.5 in the order GNU, BSD, BusyBox with its recovery pass, plain; raw name bytes, dropping of unsafe names, timestamp precision); `Sources/TestSupport/Fixtures/shell-ls/` (copied from `spikes/S12-scp-listing/fixtures/`); `Tests/SCPBackendTests/`.
 - **Depends on**: M0-S12, M3-T06.
 - **Read first**: `protocols.md` sections 5.1, 5.2, 5.5, 5.6 and 14 (decision 15); ADR 0006 (including "Spike result"); `testing.md` sections 5 (row `Unit_SCP_ShellListing`) and 6 (rows `sshd-nosftp`, `dropbear`).
 - **Acceptance criteria**:
-  - [ ] `scripts/test-servers up` lists `sshd-nosftp` (port 2204) and `dropbear` (port 2208) as healthy, and `sftp -P 2204 …` fails with "subsystem request failed" while `scp -O -P 2204 …` works.
-  - [ ] `swift test --filter 'Unit_SCP_ShellListing'` passes with one parameterised test per file in `Fixtures/shell-ls/` (GNU coreutils, BusyBox and macOS, several locales): names with spaces, quotes and non-ASCII bytes, symbolic links with targets, devices, sizes and timestamps with the documented precision.
-  - [ ] `swift test --filter 'Unit_Security_ListingTraversal'` passes for legacy SCP `ls` output; a name with a newline is reported as unlistable, never mis-split into two entries.
+  - [ ] `scripts/test-servers up` lists `sshd-nosftp` (port 2204) and `dropbear` (port 2208) as healthy, and `sftp -P 2204 …` fails while `scp -O -P 2204 …` works. (Through a ControlMaster the text "subsystem request failed" never appears; `protocols.md` section 4.2 step 1.)
+  - [ ] `swift test --filter 'Unit_SCP_ShellListing'` passes with one parameterised test per file in `Fixtures/shell-ls/` (GNU coreutils in several locales, BusyBox, a FreeBSD userland and macOS): names with newlines, spaces, quotes and non-ASCII bytes, symbolic links with targets, devices, sizes and timestamps with the documented precision.
+  - [ ] `swift test --filter 'Unit_Security_ListingTraversal'` passes for legacy SCP `ls` output; a name with a newline is one entry in the GNU, BSD and BusyBox variants, and entries of a failed BusyBox recovery pass are kept and marked, never dropped silently.
 - **Out of scope**: Running commands (`M7-T09`).
 
 #### M7-T09: Legacy SCP: wire protocol and shell command construction
 
 - **Goal**: Files transfer with `scp -t` and `scp -f` over an exec channel, and every remote shell command comes from one quoting function.
-- **Modules and files**: `Sources/SCPBackend/Wire/` (the scp record protocol: `C`, `T`, `D`, `E` lines, acknowledgements, warnings and fatal errors, known-size uploads), `Sources/SCPBackend/Shell/` (the single template function that builds `sh -c` commands with quoted absolute paths; commands of `protocols.md` section 5.3); `Tests/SCPBackendTests/`.
+- **Modules and files**: `Sources/SCPBackend/Wire/` (the scp record protocol: `C`, `T`, `D`, `E` lines, acknowledgements, warnings and fatal errors, known-size uploads), `Sources/SCPBackend/Shell/` (the single template function that builds `sh -c` commands with quoted absolute paths and quotes the whole script a second time for the login shell; commands of `protocols.md` section 5.3); `Tests/SCPBackendTests/`.
 - **Depends on**: M7-T08.
 - **Read first**: `protocols.md` sections 5.3, 5.4 and 5.6; `security.md` sections 4.5 and 16 (command and argument construction); ADR 0006.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_SCP_Wire'` passes with a scripted channel double: upload and download records for files of 0 bytes, 1 byte and 10 MiB; a warning record and a fatal record map to the rows of `protocols.md` section 5.6; an upload without a known size is refused; modification times travel in `T` records.
-  - [ ] `swift test --filter 'Unit_SCP_Quoting'` passes: for names containing `$( )`, backticks, `;`, spaces, single and double quotes, a leading dash and non-UTF-8 bytes, the built command, when evaluated by a local `/bin/sh -c` with `echo` substituted for the real program, prints exactly the original bytes; a name with a newline or NUL is rejected with `nameInvalid`.
+  - [ ] `swift test --filter 'Unit_SCP_Quoting'` passes: for names containing `$( )`, backticks, `;`, spaces, single and double quotes, a leading dash and non-UTF-8 bytes, the built command, when evaluated by a local `/bin/sh -c` with `echo` substituted for the real program, prints exactly the original bytes; the same names pass through fish and tcsh as the outer shell where these are installed (spike S12 injected a command through fish with a single quoting rule); a name with a control character or NUL is rejected with `nameInvalid`.
+  - [ ] A finished command longer than 9,000 bytes is refused before it is sent, because Dropbear then closes the whole connection.
   - [ ] No code path builds a shell command outside the template function (`grep -rn '"sh -c' Sources/SCPBackend | wc -l` shows one definition site).
 - **Out of scope**: The `FileSystem` mapping (`M7-T10`).
 
 #### M7-T10: `SCPBackend`: `FileSystem` mapping, conformance and shell-injection tests
 
 - **Goal**: `SCPBackend` implements `FileSystem` in limited mode, the engine falls back to it when a server has no SFTP subsystem, and hostile names cannot inject commands.
-- **Modules and files**: `Sources/SCPBackend/` (probe at session start, `list`, `stat`, `openRead`, `openWrite`, `createDirectory`, `remove`, `rename`, `setAttributes`, `freeSpace` through `df -Pk`, fixed capabilities with `limited: true`, error table, backend factory registration, the `ssh.fallBackToSCP` switch from SFTP); `Sources/PaneUI/` and `Sources/AppUI/` ("limited" badge and its explanation, SCP as a protocol choice in the editor); `Tests/SCPBackendTests/` (adopts `Integration_SCP_ShellInjection` from `M0-S12`).
+- **Modules and files**: `Sources/SCPBackend/` (probe at session start, `list`, `stat`, `openRead`, `openWrite`, `createDirectory`, `remove`, `rename`, `setAttributes`, `freeSpace` through `df -Pk`, fixed capabilities with `limited: true`, error table, backend factory registration, the `ssh.fallBackToSCP` switch from SFTP); `Sources/PaneUI/` and `Sources/AppUI/` ("limited" badge and its explanation, SCP as a protocol choice in the editor); `Tests/SCPBackendTests/` (`Integration_SCP_ShellInjection`; `spikes/S12-scp-listing/` has the names and scripts).
 - **Depends on**: M7-T09, M3-T19.
 - **Read first**: `protocols.md` sections 4.2 (step 1), 5.2, 5.3, 5.6, 5.7 and 10; `architecture.md` sections 4.4 (`limited`) and 13 (limited mode); `testing.md` sections 4.2 ("Special subjects", legacy SCP) and 15 (row `Integration_SCP_ShellInjection`); DS 9.2.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_SCP_Capabilities'` passes: the capability set equals the Legacy SCP column of `protocols.md` section 10 as a fixed expected value.
   - [ ] `swift test --filter 'Integration_SCP_Conformance'` passes against `sshd-nosftp` and `dropbear` for the checks the capabilities allow.
-  - [ ] `swift test --filter 'Integration_SCP_ShellInjection'` passes against both servers: after listing, uploading, downloading and deleting the names of `testing.md` section 15, no file named `pwned` exists on the server and each file round-trips or is rejected with `nameInvalid`.
-  - [ ] `swift test --filter 'Integration_SCP_Fallback'` passes: an SFTP connection to `sshd-nosftp` with `ssh.fallBackToSCP` true becomes a limited-mode session; with it false the connection fails with `unsupported`.
+  - [ ] `swift test --filter 'Integration_SCP_ShellInjection'` passes against both servers, with login shells bash, fish and tcsh and with a user whose start-up file prints text: after listing, uploading, downloading and deleting the names of `testing.md` section 15, no file named `pwned` exists on the server and each file round-trips or is rejected with `nameInvalid`.
+  - [ ] `swift test --filter 'Integration_SCP_Fallback'` passes: an SFTP connection to `sshd-nosftp` with `ssh.fallBackToSCP` true becomes a limited-mode session, detected as `protocols.md` section 4.2 step 1 says; with it false the connection fails with `unsupported`.
+  - [ ] An overwriting rename onto a symbolic link to a folder fails and moves nothing into that folder.
   - [ ] Manual check: the SCP part of the milestone's exit check.
 - **Out of scope**: Resume, a `cat` fallback, servers without POSIX `sh` (deferred).
 
@@ -2017,7 +2058,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Acceptance criteria**:
   - [ ] After `BUNDLE_CONFIG=debug scripts/bundle.sh` and `scripts/test-servers up --native`, `xcodebuild test -project Extensions/CleanerFilesExtensions.xcodeproj -scheme UISmokeTests -destination 'platform=macOS,arch=arm64'` runs exactly ten tests and all pass, three times in a row, in at most 10 minutes per run.
   - [ ] Each test asserts the expected result written in the manual step of its journey (the tasks listed under "Depends on"); no view needed a new `accessibilityIdentifier` (if one did, the owning view's task is named in the pull request).
-  - [ ] No test sleeps for a fixed time; each waits for an element or a state (`testing.md` section 17).
+  - [ ] No test sleeps for a fixed time; each waits for an element or a state (`testing.md` section 17). Test 10 lets the engine run for at least 10 s before it kills it.
   - [ ] Without the native servers, tests 6, 7 and 10 are skipped with that reason and the other seven pass.
   - [ ] The manual journey steps in `M1-T16`, `M1-T19`, `M2-T20`, `M2-T21`, `M2-T22`, `M3-T11`, `M3-T20` and `M3-T21` are marked in this file as "automated by `M8-T09`".
 - **Out of scope**: An eleventh test; drag and drop, context menus and the extensions under XCUITest (manual checklist, `testing.md` section 13). Fallback (risk R20): a test that cannot be made stable keeps its `Unit_App_` suite and manual step, and `testing.md` section 13 is corrected.
@@ -2044,6 +2085,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_App_Onboarding'` passes: onboarding shows once, can be skipped at every step, can be reopened from the Help menu, and never blocks the main window; choosing the Commander-like preset there sets `shortcuts.preset`.
   - [ ] `swift test --filter 'Unit_App_PaneState'` covers "access needed": `permissionDenied` on a path under the protected locations listed in `local-files.md` section 11 shows the state with the "Open System Settings" action; other `permissionDenied` errors show the ordinary error state.
+  - [ ] The manual steps of `M0-S5` have been done and their answers are in ADR 0018; the address of the Full Disk Access pane was opened successfully.
   - [ ] Manual checklist items "Full Disk Access" and "Privacy prompts" of `testing.md` section 16 pass, including a copy out of `~/Library/Mail` performed by the engine after the grant.
 - **Out of scope**: Requiring Full Disk Access; detecting the grant by reading the TCC database.
 
@@ -2096,7 +2138,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `CFM_PERF=1 CFM_PERF_STRICT=1 swift test -c release --filter 'Perf_'` passes on the reference Mac; any target that cannot be met is listed in the task's pull request with its measured value and a proposed change to the owning document, and the product owner decides before the task closes.
   - [ ] `Tests/Perf/baseline.json` is committed with the reference Mac's model recorded.
   - [ ] Without `CFM_PERF=1` no `Perf_` suite runs (`swift test --filter 'Perf_'` reports all skipped).
-  - [ ] `scripts/perf-gate.sh` exits 0 on the reference Mac and writes `docs/perf-results.md` with one row per benchmark, the machine model, the macOS version, the load average at the start and how the measured bundle was signed.
+  - [ ] `scripts/perf-gate.sh` exits 0 on the reference Mac and writes `docs/perf-results.md` with one row per benchmark, the machine model, the macOS version, the load average at the start and how the measured bundle was signed. A measurement that needs the engine requires a bundle with a real identity (`security.md` section 13.1).
 - **Out of scope**: Performance work beyond fixing misses found here.
 
 #### M9-T06: Security test suites
@@ -2121,20 +2163,22 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `docs/security-review.md` contains every checklist item of `security.md` section 16 for each of the seven backends, and no item is left blank (`grep -c 'TODO\|\[ \]' docs/security-review.md` prints 0).
   - [ ] Every "pass" names a test suite that exists (`swift test --filter '<name>'` finds at least one test for each name; a script in the task's pull request checks this).
   - [ ] Every row of the "Secure defaults" table in `security.md` section 15 is confirmed by a named unit test or a line of `Unit_App_Settings`.
-  - [ ] Items 2, 5, 7 and 10 of `security.md` section 18 each have a one-line outcome in the review document: whether the launch constraint was added, the measured cost of `ControlMaster=ask` and whether it was adopted, that a custom `UserKnownHostsFile` stays ignored, and whether an HTML preview can make network requests.
+  - [ ] Items 2, 5, 7 and 10 of `security.md` section 18 each have a one-line outcome in the review document: whether the launch constraint was added, the cost of `ControlMaster=ask` (2 to 41 ms per session in spike S1) and whether it was adopted, that a custom `UserKnownHostsFile` stays ignored, and whether an HTML preview can make network requests.
 - **Out of scope**: Changing approved security decisions; that needs the product owner and an ADR.
 
 #### M9-T08: Signing, notarisation and packaging
 
 - **Goal**: One script, run on the product owner's Mac as the sibling apps' releases are, produces a signed, notarised, stapled zip and disk image from a tagged commit and verifies them.
-- **Modules and files**: `scripts/release.sh` (modelled on the siblings' script: calls `scripts/bundle.sh` with `BUNDLE_APP=build/release/CleanerFiles.app`, the identity "Developer ID Application: Cristoffer Crusell (W6GD3S4634)" and `SIGN_FLAGS="-o runtime --timestamp"`, without the siblings' universal `BUILD_FLAGS`; fails on `get-task-allow` and on `EngineProbe` in the bundle; `notarytool submit --wait` with the keychain profile `cshot-notary`; `stapler staple`; `ditto -c -k --keepParent` to `CleanerFiles-<version>.zip`; a disk image `CleanerFiles-<version>.dmg` with an Applications shortcut that opens its window on mount, built, signed, notarised and stapled as in the siblings' script; verification with `codesign --verify --strict` on every nested item, `spctl`, `stapler validate` and `scripts/check-entitlements`; unversioned copies `CleanerFiles.dmg` and `CleanerFiles.zip`; `--no-notarize` for a rehearsal that signs ad hoc when the identity is missing; `CODESIGN_IDENTITY` as an override); `docs/RELEASING.md` (the siblings' structure: one-time setup with the certificate, `xcrun notarytool store-credentials cshot-notary --apple-id <apple-id> --team-id W6GD3S4634` and the Sparkle key; the steps of each release, ending with the tag `v<version>` and the GitHub release assets).
+- **Modules and files**: `scripts/release.sh` (modelled on the siblings' script: calls `scripts/bundle.sh` with `BUNDLE_APP=build/release/CleanerFiles.app`, the identity "Developer ID Application: Cristoffer Crusell (W6GD3S4634)" and `SIGN_FLAGS="-o runtime --timestamp"`, without the siblings' universal `BUILD_FLAGS`; fails on `get-task-allow`, on `EngineProbe` in the bundle and on the marker text `CFM_ADHOC_PEERS` in the app or engine executable; `notarytool submit --wait` with the keychain profile `cshot-notary`; `stapler staple`; `ditto -c -k --keepParent` to `CleanerFiles-<version>.zip`; a disk image `CleanerFiles-<version>.dmg` with an Applications shortcut that opens its window on mount, built, signed, notarised and stapled as in the siblings' script; verification with `codesign --verify --strict` on every nested item, `spctl`, `stapler validate` and `scripts/check-entitlements`; unversioned copies `CleanerFiles.dmg` and `CleanerFiles.zip`; `--no-notarize` for a rehearsal that signs ad hoc when the identity is missing; `CODESIGN_IDENTITY` as an override); `docs/RELEASING.md` (the siblings' structure: one-time setup with the certificate, `xcrun notarytool store-credentials cshot-notary --apple-id <apple-id> --team-id W6GD3S4634` and the Sparkle key; the steps of each release, ending with the tag `v<version>` and the GitHub release assets).
 - **Depends on**: M8-T04, M8-T07. Releases are made only on the product owner's Mac (section 6, Q3 and Q9): the Developer ID certificate and the notarisation profile are in its login keychain, and there is no release workflow.
-- **Read first**: `security.md` sections 13 and 14; ADR 0004 (decisions 6, 8 and 9); ADR 0016; `testing.md` sections 16 (row "Notarized build") and 18; the sibling files `scripts/release.sh` and `docs/RELEASING.md` of CleanerBar, as models.
+- **Read first**: `security.md` sections 13, 13.1 and 14; ADR 0004 (decisions 6, 8 and 9); ADR 0016; `testing.md` sections 16 (row "Notarized build") and 18; the sibling files `scripts/release.sh` and `docs/RELEASING.md` of CleanerBar, as models.
 - **Acceptance criteria**:
   - [ ] `scripts/release.sh --no-notarize` on a Mac without the Developer ID identity performs every step except notarisation with an ad hoc signature and writes the zip and the disk image into `build/release/`; the script reads no credential from the environment, names the notarisation profile only by its keychain profile name and prints no secret.
+  - [ ] The script stops with an error when an executable contains `CFM_ADHOC_PEERS`, the flag that drops the XPC peer requirement (shown once by building with the flag by hand). An ad hoc rehearsal bundle keeps the requirement, so it starts but cannot talk to its engine; anything that needs the engine is checked on a build with a real identity.
   - [ ] On the product owner's Mac, `scripts/release.sh` on a tagged commit exits 0 and every verification step passes (shown by the script's output attached to the pull request); `lipo -archs` on each executable prints `arm64` only; the app's minimum system version is 27.0; `spctl -a -vv -t install` accepts the disk image and `spctl -a -vv` accepts the app unpacked from the zip.
   - [ ] The script refuses a full release on a working tree with uncommitted changes or on a commit without a tag `v<version>` that matches `CFBundleShortVersionString`; `--no-notarize` skips this check.
   - [ ] `ls .github/workflows` shows no release workflow, and `grep -rn 'contents: write\|secrets\.' .github/workflows` finds nothing except the AWS test variables of `cloud-weekly.yml` once that file exists.
+  - [ ] Open since the spikes and checked here on the notarised build: the engine starts (S13), `ssh` and `cfm-askpass` work (S1), an archive opens (S9), and a Full Disk Access grant covers the engine (S5).
   - [ ] Manual checklist item "Notarized build" passes on a clean user account, with the disk image from `build/release/` copied to that account through a download (so that it carries the quarantine attribute).
 - **Out of scope**: The Sparkle integration in the app (`M9-T11`); the EdDSA key, the appcast and the GitHub release (`M9-T12`); a release workflow in CI (rejected, ADR 0004); a universal build; a Mac App Store build (deferred).
 
@@ -2305,25 +2349,25 @@ Likelihood and impact are High, Medium or Low. "Retired by" names the spike or t
 
 | # | Risk | Likelihood | Impact | Retired by | Fallback |
 |---|---|---|---|---|---|
-| R1 | `/usr/bin/ssh` and `cfm-askpass` do not work from the hardened XPC engine, or prompts cannot be classified reliably. | Medium | High: SFTP, SCP and the terminal all depend on it. | `M0-S1`, then `M3-T05`, `M3-T06` | A library SSH implementation behind `SSHChannelProvider` (ADR 0005); milestone 3 is re-planned. |
-| R2 | The engine cannot reach the user's agent socket (1Password, Secretive, launchd agent) under macOS 27 container protection. | Medium | Medium: agent users must use key files. | `M0-S2`, `M3-T18` | The editor and help explain the required grant and the "agent unreachable" error links to it; if no grant works, third-party agents are documented as unsupported except through a symbolic link on the system socket path. |
+| R1 | `/usr/bin/ssh` and `cfm-askpass` do not work from the hardened XPC engine, or prompts cannot be classified reliably. | Medium | High: SFTP, SCP and the terminal all depend on it. | `M0-S1`, then `M3-T05`, `M3-T06` | A library SSH implementation behind `SSHChannelProvider` (ADR 0005); milestone 3 is re-planned. **State:** S1 passed with a development signature; prompts can be classified. Developer ID untested. |
+| R2 | The engine cannot reach the user's agent socket (1Password, Secretive, launchd agent) under macOS 27 container protection. | Medium | Medium: agent users must use key files. | `M0-S2`, `M3-T18` | The editor and help explain the required grant and the "agent unreachable" error links to it; if no grant works, third-party agents are documented as unsupported except through a symbolic link on the system socket path. **State:** open; the engine can list the 1Password agent's identities, signing not shown. |
 | R3 | FTPS data connections are refused because TLS session reuse cannot be achieved with swift-nio-ssl. | Medium | High for FTPS users: many servers require reuse. | `M0-S3`, `M5-T01`, `M5-T08` | FTPS transfers use libcurl with OpenSSL (ADR 0007); `M5-T01` and `M5-T08` are rewritten. Maintaining the fork is itself a standing cost (R17). |
 | R4 | The hand-written SFTP codec is too slow or mis-handles a server's packets. | Low | Medium | `M0-S4`, `M3-T12` to `M3-T17`, `M3-T22` | Tune request size and window, move pipe I/O off actors; several channels per file; as a last resort the libssh fallback of ADR 0005. |
-| R5 | TCC attributes the engine's file access unexpectedly, so a Full Disk Access grant to the app does not cover the engine; "Put Back" from the Trash does not work. | Medium | Medium: protected folders fail in copy jobs; onboarding text is wrong. | `M0-S5`, `M2-T07`, `M9-T01` | Onboarding directs the user to a grant that covers the engine, or local mutations move into the app process, which reopens ADR 0001 before `M2-T06`; "Put Back" stays without a guarantee (ADR 0018). |
+| R5 | TCC attributes the engine's file access unexpectedly, so a Full Disk Access grant to the app does not cover the engine; "Put Back" from the Trash does not work. | Medium | Medium: protected folders fail in copy jobs; onboarding text is wrong. | `M0-S5`, `M2-T07`, `M9-T01` | Onboarding directs the user to a grant that covers the engine, or local mutations move into the app process, which reopens ADR 0001 before `M2-T06`; "Put Back" stays without a guarantee (ADR 0018). **State:** attribution goes to the app; the effect of a grant is open (`M0-S5`, manual steps). |
 | R6 | CloudKit, `CKSyncEngine` or synchronizable Keychain items are unavailable to a Developer ID build. | Medium | Medium: iCloud sync is cut or reduced. | `M0-S6`, `M8-T01`, `M8-T03` | The operation-based CloudKit API if only `CKSyncEngine` fails; metadata-only sync with local secrets, or export and import only (`security.md` section 17, S6). Milestone 8 shrinks to T05 to T07. |
 | R7 | Finder Sync extensions do not load reliably on macOS 27. | High | Low: one convenience entry point. | `M0-S7`, `M8-T07` | A Services menu item declared by the app (`ui.md` section 15, S7). |
 | R8 | The portable modules do not build or test on Linux arm64, or the compose stack is unreliable on the Mac container runtime. | Medium | Medium: integration and fault tiers cannot run where planned. | `M0-S8`, `M3-T01`, `M3-T02` | A failing feature becomes macOS-only behind `#if`; if both building blocks fail the Linux tier is dropped and integration runs on macOS against the native servers, with `testing.md` sections 6 and 18 amended. |
-| R9 | libarchive cannot be built, signed and notarised as a static XCFramework, or large streaming archives index too slowly or use too much memory. | Low | Medium | `M0-S9`, `M7-T01`, `M7-T02` | A SQLite-backed index; a pinned third-party XCFramework if our build fails; encrypted zip documented as unsupported if AES is unavailable (ADR 0010). |
+| R9 | libarchive cannot be built, signed and notarised as a static XCFramework, or large streaming archives index too slowly or use too much memory. | Low | Medium | `M0-S9`, `M7-T01`, `M7-T02` | A SQLite-backed index; a pinned third-party XCFramework if our build fails; encrypted zip documented as unsupported if AES is unavailable (ADR 0010). **State:** build, formats and index confirmed by S9; notarisation open. |
 | R10 | S3-compatible providers and WebDAV servers differ from the documented behaviour (addressing, multipart limits, date formats, chunking). | High | Low to Medium per provider | `M0-S10`, `M0-S11`, `M6-T07`, `M6-T11`, `M6-T12`, `M9-T10` (real providers) | Provider presets and quirk profiles absorb differences; spooled uploads if streamed bodies cannot carry `Content-Length`; Soto by a new ADR if the signer proves a lasting burden. |
-| R11 | SwiftTerm on a pty over the ControlMaster does not behave acceptably (resize, performance, escape handling). | Low | Medium | `M0-S1` (terminal part, recorded in ADR 0011), `M7-T06` | The terminal runs its own `ssh` process with its own authentication through `cfm-askpass`, and ADR 0011 is revised. |
-| R12 | Legacy SCP shell commands can be injected through hostile file names, or `ls` output cannot be parsed on common systems. | Medium | High if wrong (remote command execution on the user's server) | `M0-S12`, `M7-T08` to `M7-T10` | Narrow the mode to servers whose probe passes, or move legacy SCP out of v1 (`M7-T08` to `M7-T11` move to section 5). |
-| R13 | XPC throughput or the low-level session API cannot carry 100,000-entry listings and progress events without stalling the main actor. | Low | High: the process model depends on it. | `M0-S13`, `M2-T02`, `M2-T03`, `M9-T05` | A second reverse session through an anonymous endpoint; a lower event rate; `NSXPCConnection` carrying the same messages as encoded data. |
-| R14 | An AppKit table inside the SwiftUI shell cannot meet the listing and scrolling budgets; API or symbol names taken from the design spec do not exist in the macOS 27 SDK. | Medium | High: every pane depends on it. | `M0-S14`, `M1-T13`, `M1-T19` | An AppKit window controller with SwiftUI only inside sidebar, inspector and sheets (`ui.md` section 15, S14; ADR 0003 amended). |
+| R11 | SwiftTerm on a pty over the ControlMaster does not behave acceptably (resize, performance, escape handling). | Low | Medium | `M0-S1` (terminal part, recorded in ADR 0011), `M7-T06` | The terminal runs its own `ssh` process with its own authentication through `cfm-askpass`, and ADR 0011 is revised. **State:** pty, resize and end confirmed by S1; SwiftTerm itself not tried. |
+| R12 | Legacy SCP shell commands can be injected through hostile file names, or `ls` output cannot be parsed on common systems. | Medium | High if wrong (remote command execution on the user's server) | `M0-S12`, `M7-T08` to `M7-T10` | Narrow the mode to servers whose probe passes, or move legacy SCP out of v1 (`M7-T08` to `M7-T11` move to section 5). **State:** S12 found an injection through fish and closed it with a second quoting rule; no injection since on the tested servers. |
+| R13 | XPC throughput or the low-level session API cannot carry 100,000-entry listings and progress events without stalling the main actor. | Low | High: the process model depends on it. | `M0-S13`, `M2-T02`, `M2-T03`, `M9-T05` | A second reverse session through an anonymous endpoint; a lower event rate; `NSXPCConnection` carrying the same messages as encoded data. **State:** retired by S13 for throughput; new limit: up to about 11 s until a young engine is back. |
+| R14 | An AppKit table inside the SwiftUI shell cannot meet the listing and scrolling budgets; API or symbol names taken from the design spec do not exist in the macOS 27 SDK. | Medium | High: every pane depends on it. | `M0-S14`, `M1-T13`, `M1-T19` | An AppKit window controller with SwiftUI only inside sidebar, inspector and sheets (`ui.md` section 15, S14; ADR 0003 amended). **State:** S14 missed the 8 ms batch budget, which is relaxed; symbols and API names exist. Window resizing is still too slow. |
 | R15 | Data loss through a transfer-engine fault: a partial file published under its final name, a wrong resume offset, a lost journal entry, or a wrong overwrite during sync. | Low | High | `M2-T10`, `M2-T13`, `M2-T14`, `M2-T18`, `M3-T22`, `M3-T25`, `M4-T02` | None is acceptable; the fault and property tests gate each milestone's exit. |
 | R16 | A secret reaches a log, an error message, the journal or a diagnostics export. | Low | High | `M1-T03`, `M9-T04`, `M9-T06` | The `Secret` and `LogValue` types make it a compile-time or test-time failure; a finding blocks release. |
 | R17 | Third-party dependencies (the swift-nio-ssl fork, SwiftTerm, libarchive and its compression libraries, Sparkle) need security updates, and users must receive them. | Medium | Medium | `M9-T11`, `M9-T12` (the update channel of ADR 0019); `M9-T10` records versions | If the updater cannot ship with the first release, manual releases with plain statements of security fixes. |
 | R21 | The update channel itself fails or is abused: Sparkle without its XPC services does not install on macOS 27, Sparkle's helpers fail notarisation, the EdDSA private key is lost or leaked, or Sparkle does not accept the signed feed through the redirect of `releases/latest/download/appcast.xml`. The key, the Developer ID certificate and the notarisation profile are all in one login keychain on one Mac. | Low | High: a broken channel strands users on an old version; an abused one installs hostile code. | `M9-T11`, `M9-T12`, manual checklist item "Automatic update" in `M9-T10` | Keep the XPC services and sign them, as the siblings do; rotate the key as ADR 0019 describes, from the offline backup if the keychain is lost; if the redirect fails, host `appcast.xml` at a fixed address (for example GitHub Pages of the same repository) and change `SUFeedURL` before the first release tag, because the address is built into the app. |
-| R22 | The sibling-style build setup does not carry this app: a script-assembled bundle of SwiftPM executables fails to host the XPC service, the helper-based XPC test tier cannot reach the service, compiled String Catalogs or resource bundles are not found, script-embedded extensions do not load, or an embedded provisioning profile is not honoured. | Medium | Medium: the build setup of ADR 0016 changes, not the product. | `M0-S13` (service, helper, resources, XCUITest launch), `M0-S7` (extensions), `M0-S6` (provisioning profile), then `M1-T02`, `M8-T04`, `M8-T08` | The probe becomes a mode of the app executable; the engine or the extensions get a minimal Xcode host target; in the worst case ADR 0016 returns to a thin Xcode project for the bundle targets and `M1-T02` is rewritten. |
+| R22 | The sibling-style build setup does not carry this app: a script-assembled bundle of SwiftPM executables fails to host the XPC service, the helper-based XPC test tier cannot reach the service, compiled String Catalogs or resource bundles are not found, script-embedded extensions do not load, or an embedded provisioning profile is not honoured. | Medium | Medium: the build setup of ADR 0016 changes, not the product. | `M0-S13` (service, helper, resources, XCUITest launch), `M0-S7` (extensions), `M0-S6` (provisioning profile), then `M1-T02`, `M8-T04`, `M8-T08` | The probe becomes a mode of the app executable; the engine or the extensions get a minimal Xcode host target; in the worst case ADR 0016 returns to a thin Xcode project for the bundle targets and `M1-T02` is rewritten. **State:** service, resources and Sparkle confirmed by S13; the probe had to move to `Contents/MacOS/`; XCUITest launch, extensions and profile open. |
 | R23 | A release depends on one Mac and one person: the login keychain with the three keys is lost, or the Mac is unavailable when a security fix must ship. | Low | Medium: updates are delayed; with a lost EdDSA key by up to 20 days (ADR 0019). | `M9-T08`, `M9-T12` (`docs/RELEASING.md` with the one-time setup; the offline key backup) | Re-create the certificate and the notarisation profile on another Mac from the Apple developer account; restore the EdDSA key from the backup, or rotate it. |
 | R18 | The other design documents are still being edited while tasks are implemented, so a "Read first" reference no longer says what the task assumed. | Medium | Low | Each task's first step (section 1.1) | The implementer follows `architecture.md`, then the owning document, and records the mismatch in section 9. |
 | R19 | Fault-tier tests are flaky (toxiproxy timing, FTP passive ports shared between suites). | Medium | Low: slows work, hides real failures. | `M3-T02`, `M3-T22`, `M5-T12` | The flakiness policy of `testing.md` section 17: serialised suites, one rerun, flaky tests reported and fixed within the milestone. |
@@ -2386,3 +2430,5 @@ This section records places where the documents were silent or contradicted each
 | 8 | `M6-T01` and `M6-T14` planned a per-connection proxy override for S3 and WebDAV, which `architecture.md` section 3 and `protocols.md` section 2.5 rule out for v1. | Resolved in this roadmap: both tasks and section 5 now follow `architecture.md`. |
 | 9 | The documents assumed a thin Xcode project for the app (`App/`), Xcode test plans for the XPC and UI smoke tiers, a release workflow in CI and placeholder identifiers; the sibling apps use none of these. | Resolved on 2026-12-28 by the product owner's decisions: `architecture.md` sections 1.1 and 3, ADR 0016 (decision 4), ADR 0004 (decisions 6, 8, 9), ADR 0019 and `testing.md` sections 12, 13, 18 and 19 were revised; in this roadmap `M1-T01`, `M1-T02`, `M9-T08` and `M9-T12` were rewritten under their old numbers, `M8-T08` and `M8-T09` were added, and every criterion that named a smoke test before milestone 8 now names a unit suite and a manual step. |
 | 10 | A UI smoke tier cannot exist before the only Xcode project does, so milestones 1 to 7 have no automated end-to-end UI check. | Accepted: `testing.md` section 13 and the "Journey n" notation at the top of this file; `M8-T09` automates all ten journeys; risk R22 covers the build setup. |
+| 11 | Resizing a window with 100,000 rows loaded blocks the main thread for 115 to 134 ms (S14), above the limit of 100 ms in `testing.md` section 14. | Open: `M1-T13` measures it with the real view; the limit or the view is changed then. |
+| 12 | An ad hoc release bundle cannot talk to its engine, so a rehearsal without a certificate cannot exercise it (`security.md` section 13.1). | Accepted: engine tests use the ad hoc debug bundle, and engine measurements a bundle with a real identity. |

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-28, pending spike S1 (ssh subprocess and askpass from the hardened XPC engine).
+Accepted, 2026-12-28. Spike S1 confirmed the SSH part; the options now travel in a generated `-F` file ("Spike result").
 
 ## Context
 
@@ -25,7 +25,7 @@ The designed sheets are in design-spec section 11. Design open question 13 propo
 
 ### SSH host keys
 
-1. The app keeps its own known-hosts file at `~/Library/Application Support/org.crusell.cleanerfiles/known_hosts`. Every ssh child gets `UserKnownHostsFile` set to that file first and `~/.ssh/known_hosts` second. ssh writes new keys to the first and reads both. We never write to the user's file.
+1. The app keeps its own known-hosts file at `~/Library/Application Support/org.crusell.cleanerfiles/known_hosts`. Every ssh child, a jump host's included, gets `UserKnownHostsFile` set to that file first and `~/.ssh/known_hosts` second. ssh writes new keys to the first and reads both. We never write to the user's file.
 2. `StrictHostKeyChecking=ask`, so ssh asks about unknown keys through askpass and refuses changed keys by itself. `UpdateHostKeys=no`, `HashKnownHosts=no` and `FingerprintHash=sha256` are forced as well.
 3. **First contact** shows the host, port, key type and SHA-256 fingerprint, with three choices: **Trust and Connect** (default, Return), **Connect Once**, **Cancel** (Esc).
 4. **The default on first contact is Trust and Connect.** Saving the key is what makes a later substitution detectable, so the outcome that protects the user longest is the saved key. Most users cannot verify a fingerprint; a stricter default would add a click without adding verification and would teach people to dismiss trust sheets. To prevent an accidental Return typed while the sheet appears, every trust sheet ignores keyboard and mouse activation of its buttons for 0.75 seconds after it appears, and no trust sheet is raised for a connection started in the background (the pane shows a banner with a Review button).
@@ -90,6 +90,18 @@ Negative, and how each is handled:
 
 - **S1: ssh subprocess and askpass from the hardened XPC engine.** Must confirm on Apple's OpenSSH build: that unknown-key prompts reach askpass and carry host, key type and fingerprint; that a fingerprint is accepted as the answer; that a changed key is refused without a prompt and that the error output identifies the offered key and the conflicting file and line; that the forced options override a conflicting `~/.ssh/config`. Pass criteria and method are in [security.md](../security.md) section 17. On failure of the changed-key parsing, the changed-key sheet loses "Replace Trusted Key…" and tells the user to use "Manage Known Hosts". On failure of the subprocess approach as a whole, the SSH part of this ADR is superseded together with ADR 0005.
 
+## Spike result
+
+**S1, 2026-12-28: confirmed, with one change.** On Apple's `OpenSSH_10.5p1`:
+
+- The unknown-key question reaches askpass with host, key type and fingerprint. It has no hint, so it is recognised by its text; extra lines may stand between its parts.
+- A fingerprint is accepted as the answer and the key is stored in the first known-hosts file. After a wrong fingerprint ssh asks once more with a short text, which the engine answers with `no`.
+- A changed key is refused without a prompt; the output names the offered fingerprint and the file and line of the old key. A `@revoked` key has its own text and no prompt.
+- The forced options override a conflicting `~/.ssh/config`, **except for the ssh that `ProxyJump` starts**, which receives none of our command-line options. With a generated `-F` file both hops used our known-hosts file, even with `StrictHostKeyChecking no` in the user's config.
+- ssh connects even if it cannot write the known-hosts file and only prints a warning; the app must report that the key was not saved.
+
+Open: a key in a `GlobalKnownHostsFile` named by the user's config is trusted without a prompt, and `KnownHostsCommand` and `VerifyHostKeyDNS` were not tested. `M3-T07` decides whether to force them.
+
 ## Sources
 
 Checked 2026-12-27 unless noted; taken from [research/ssh.md](../research/ssh.md) and [research/platform.md](../research/platform.md).
@@ -100,6 +112,6 @@ Checked 2026-12-27 unless noted; taken from [research/ssh.md](../research/ssh.md
 - macOS 27 release notes (the "stricter TLS" note applies to system management processes only): https://developer.apple.com/documentation/macos-release-notes/macos-27-release-notes
 - FTPS servers that require TLS session reuse on the data connection (why the data connection is checked separately): https://security.appspot.com/vsftpd/vsftpd_conf.html , http://www.proftpd.org/docs/contrib/mod_tls.html
 - Design of the sheets: [design-spec.md](../design/design-spec.md) section 11; [open-questions.md](../design/open-questions.md) question 13.
-- [UNVERIFIED] Behaviour of `StrictHostKeyChecking=ask` on a changed key, acceptance of a fingerprint as the answer, the default of `UpdateHostKeys` when `UserKnownHostsFile` is overridden, and command-line precedence over `~/.ssh/config`: stated from general knowledge of OpenSSH, not re-checked in the research notes; confirmed or refuted by S1.
+- Behaviour of `StrictHostKeyChecking=ask` on a changed key, a fingerprint as the answer, and precedence over `~/.ssh/config`: measured in S1. [UNVERIFIED] The default of `UpdateHostKeys` when `UserKnownHostsFile` is overridden; the option is forced, so nothing depends on it.
 - [UNVERIFIED] How swift-nio-ssl uses the macOS trust store and Keychain identities: listed as not verified in research/ftp-s3-webdav-archives.md.
 - [UNVERIFIED] Whether hardware (FIDO) keys work with Apple's ssh build without an extra provider library: research/ssh.md section 7.

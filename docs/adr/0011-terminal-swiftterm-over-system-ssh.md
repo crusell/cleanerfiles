@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-28, pending spike S1 (the terminal relies on the same ControlMaster and askpass mechanism as the SSH transport).
+Accepted, 2026-12-28, amended the same day after spike S1 (passed with changes: decisions 2 and 3).
 
 ## Context
 
@@ -22,8 +22,8 @@ XPC carries control messages and small payloads only, so terminal bytes should n
 ## Decision
 
 1. The terminal emulator is SwiftTerm (MIT), added through SwiftPM and wrapped by the `TerminalUI` module.
-2. It runs in the app process, on a pty whose child process is `/usr/bin/ssh -tt -o ControlPath=<path> <host>`.
-3. The engine supplies the argument list through the `openTerminalInfo(ConnectionID)` request. The list repeats the options the ControlMaster was started with that matter to a mux client (`-F none` when the connection ignores `~/.ssh/config`, the port and the user), so the terminal reaches the same master. It also carries `BatchMode=yes`, `StrictHostKeyChecking=yes` and `ForwardAgent=no`, as [security.md](../security.md) section 8 requires, so that the terminal fails instead of authenticating by itself when the ControlMaster has gone.
+2. It runs in the app process, on a pty whose child process is `/usr/bin/ssh -tt -o ControlPath=<path> <host>`. The pty is the child's controlling terminal (`forkpty`).
+3. The engine supplies the argument list through the `openTerminalInfo(ConnectionID)` request. The list repeats the options the ControlMaster was started with that matter to a mux client (the generated `-F` file, the port and the user), so the terminal reaches the same master. It also carries `ControlMaster=no`, `ProxyCommand=/usr/bin/false`, `BatchMode=yes`, `StrictHostKeyChecking=yes` and `ForwardAgent=no`, as [security.md](../security.md) section 8 requires, so that the terminal fails instead of authenticating by itself when the ControlMaster has gone.
 4. Because the session rides on the engine's ControlMaster, opening a terminal needs no second authentication and no host-key prompt.
 5. The terminal is available only for SSH connections (SFTP and legacy SCP). For other protocols the command is disabled.
 6. The engine cannot see the app's terminal processes. The app therefore sends `terminalOpened(ConnectionID)` and `terminalClosed(ConnectionID)`, and a connection is exempt from idle disconnect between the two, so the ControlMaster is not closed under a terminal ([protocols.md](../protocols.md) section 2.3).
@@ -62,6 +62,15 @@ Bad:
 - **S1**: as part of the SSH transport spike, start `/usr/bin/ssh -tt` from the app on a pty through the engine's ControlPath and confirm that it opens without a prompt, resizes correctly and ends cleanly when the ControlMaster exits. If S1 forces the libssh fallback of ADR 0005, there is no ControlPath to share: the terminal would then need its own `ssh` process with its own authentication through `cfm-askpass`, and this ADR would be revised.
 
 Details: [protocols.md](../protocols.md) section 13.
+
+## Spike result
+
+**S1, 2026-12-28: passed with changes.** `/usr/bin/ssh -tt`, started by the app on its own pty, opened over the engine's ControlMaster without a prompt, followed a window-size change and ended with status 255 when the master stopped.
+
+- The pty must be the controlling terminal. With `posix_spawn` instead of `forkpty` the size change never arrived.
+- `BatchMode=yes` does not keep the terminal from logging in by itself: without a master, and with a usable key, the command ran. This also happens when the server refuses another session. With `ProxyCommand=/usr/bin/false` it fails with 255 in both cases.
+
+Not tested: a Developer ID build, sleep and wake. The rest is in [ADR 0005](0005-ssh-system-openssh-own-sftp-codec.md), "Spike result".
 
 ## Sources
 

@@ -314,7 +314,7 @@ A directory item creates the destination directory with `createDirectory`. If it
 ### 6.6 Delete and trash
 
 - `delete` is permanent. The engine expands the tree, removes files and symbolic links with `remove`, and removes each directory after its children. A symbolic link is removed itself; its target is never touched. Where the file system's `Capabilities.bulkRemove` is true (S3 in v1), the engine still expands the tree into items, but removes the files and symbolic links of one job with `removeMany`, in calls of at most 1,000 paths, instead of one `remove` each. A path that `removeMany` returns with an error makes its item `failed` with that `VFSError`; every other path of the call is `done`. If the whole call throws, the retry policy of section 8 applies to all items of the call. Directories are still removed one by one after their children.
-- `trash` exists only where `Capabilities.trash` is true for the target's path, which in v1 means local volumes that have a Trash. It is one `trash` call per target, with no expansion. `trash` returns the item's path in the Trash when the system reports it (architecture section 4.3); the engine stores it in the item's `resultPath`, for undo. When `trash` returns nil the item is still `done`, but it cannot be undone (section 17). Whether Finder's "Put Back" works for items the engine trashed is **[unverified]** and is part of spike S5.
+- `trash` exists only where `Capabilities.trash` is true for the target's path, which in v1 means local volumes that have a Trash. It is one `trash` call per target, with no expansion. `trash` returns the item's path in the Trash when the system reports it (architecture section 4.3); the engine stores it in the item's `resultPath`, for undo. When `trash` returns nil the item is still `done`, but it cannot be undone (section 17). Whether Finder's "Put Back" works for items the engine trashed is **[unverified]**; its records are written (spike S5).
 - The UI confirms every remote delete and every permanent local delete before it submits the job; the engine does not ask again.
 
 ### 6.7 Single-entry mutations
@@ -520,7 +520,7 @@ Throughput:
 - Bytes of server-side copies and clones count as done at once and are left out of the speed.
 - An item in `verifying` reports no byte progress; the UI shows "Verifying…".
 
-Whether `XPCSession` sustains these rates with many concurrent jobs is spike S13. If it does not, the per-job rate is lowered; the content does not change.
+`XPCSession` sustains these rates: spike S13 sent 10 events per second for each of 20 and 50 jobs without loss. It gives no backpressure, however, so the engine coalesces events before it sends them.
 
 ## 13. Error reporting
 
@@ -580,7 +580,7 @@ If `clean_shutdown` is 0, the previous engine did not shut down in order. Then:
 5. Items in `needsDecision` raise `conflictRaised` again once the app is connected.
 6. Remote jobs wait in `waitingForConnection` until the pool has a session; the pool obtains credentials through the app as usual.
 
-The same procedure runs after a clean shutdown; step 1 then finds nothing in `running`. The recovery path is exercised by spike S13.
+The same procedure runs after a clean shutdown; step 1 then finds nothing in `running`. Spike S13 exercised it with a cut-down journal; `M2-T18` tests the real one.
 
 ## 15. Cache directory
 
@@ -600,7 +600,7 @@ The path layout is fixed by architecture section 7.4: `~/Library/Caches/org.crus
 
 **App quit.** The engine dies with the app (architecture section 2, rule 5). When the user quits while jobs are not terminal, the app asks and offers: Quit When Transfers Finish, Quit Now, Cancel. Quit Now sends the engine `prepareShutdown` (architecture section 5): the engine pauses every running item within 1 s (sinks are aborted leaving resumable state), flushes the journal, closes its sessions, sets `clean_shutdown` to 1 and replies; the app then exits, and the engine exits with it. The app also sends `prepareShutdown` on an ordinary quit with no active job, so the journal is always closed in order. **Quit When Transfers Finish** keeps the app running with its windows closed until every job is terminal or paused for a reason other than the user's own pause, then quits the same way; a conflict or a credential prompt that appears meanwhile brings the app forward. At the next launch the app sends `hello` and then `listJobs`, and the queue is restored from the journal; jobs resume or appear paused according to the automatic-resume setting. Pending uploads of edited files are asked about separately (section 19).
 
-**Engine crash.** The app sees the XPC session interrupted. It marks every non-terminal job as "Waiting", shows panes of remote connections as disconnected, and, if any job was not terminal, sends a request at once so the engine is relaunched; otherwise the engine is relaunched on the next request (architecture section 2, rule 6). The client replays `hello` to the new engine, which reloads the journal (architecture section 5) and runs the recovery of section 14.3; the app then sends `listJobs` to rebuild its queue view. Connections must be re-established; secrets held in the old engine's memory are gone and are requested from the app again. If the engine crashes 3 times within 60 s the app stops relaunching it automatically and shows a banner with Try Again and Show Details.
+**Engine crash.** The app sees the XPC session interrupted. It marks every non-terminal job as "Waiting", makes a new session, shows panes of remote connections as disconnected, and, if any job was not terminal, sends a request at once so the engine is relaunched; otherwise the engine is relaunched on the next request (architecture section 2, rule 6). The client replays `hello` to the new engine, which reloads the journal (architecture section 5) and runs the recovery of section 14.3; the app then sends `listJobs` to rebuild its queue view. Connections must be re-established; secrets held in the old engine's memory are gone and are requested from the app again. The relaunch takes well under a second for an engine that ran for at least 10 s, and up to about 11 s for a younger one, because the system holds it back; the jobs stay "Waiting" and no error is shown before the 15 s `hello` timeout. If the engine crashes 3 times within 60 s the app stops relaunching it automatically and shows a banner with Try Again and Show Details.
 
 **System sleep, logout, power loss.** These need no special handling beyond the above: connections drop, items wait for the connection or are recovered from the journal.
 
@@ -613,7 +613,7 @@ Undo covers local operations only: **move**, **rename** (single and batch), **mo
 - Undo submits an ordinary job with origin `undo`: a move back to the original parent directory, a rename batch with the pairs reversed, or a move from the Trash location back to the original path. The conflict policy is `ask`. Undoing a new folder, new file or new symbolic link submits a `trash` job for the created entry (so nothing the user added to a new folder meanwhile is lost for good). Undoing an attribute change submits one `setAttributes` job per distinct `previousAttributes` value among the succeeded items; the app reads those values with `jobItems`.
 - An item that changed in the meantime simply fails in the undo job (`notFound`, `alreadyExists`) and is listed in an alert.
 - Redo submits the original `JobSpec` again.
-- Undoing a trash uses the Trash location that `trash` returned for each item (`resultPath`, section 6.6). An item whose `trash` call returned nil is left out of the undo action; if no item of the job has a Trash location, no undo action is registered. Undo also depends on the engine being able to move items out of the Trash, which is part of spike S5.
+- Undoing a trash uses the Trash location that `trash` returned for each item (`resultPath`, section 6.6). An item whose `trash` call returned nil is left out of the undo action; if no item of the job has a Trash location, no undo action is registered. The engine can move items out of the Trash by that path without Full Disk Access (spike S5).
 
 ## 18. SyncEngine
 
@@ -710,7 +710,7 @@ Saved presets are `SyncSpec` values with a name, stored by `ConnectionStore` (ar
 - **Imprecise times**: minute or day precision widens the tolerance (section 9.7). The FTP backend can refine a listing time with `MDTM` or `MLST`; `SyncEngine` asks for a refined `stat` only for pairs with equal sizes whose times differ within the coarse tolerance.
 - **Case**: section 18.3 step 3. Copying to a case-insensitive side never overwrites a name that differs only by case without the user choosing an action for that conflict.
 - **Symbolic links**: never followed. Two links are identical when their target texts are equal. A link is copied as a link where the destination supports links and is otherwise skipped with a reason.
-- **Deletions**: on a local side, deleted items go to the Trash when `trashLocalDeletions` is on (the default) and the volume has a Trash; otherwise, and always on remote sides, deletion is permanent. The preview states the number of permanent deletions and the UI confirms them explicitly (design-spec section 13.2). Whether the engine can trash with working "Put Back" is spike S5.
+- **Deletions**: on a local side, deleted items go to the Trash when `trashLocalDeletions` is on (the default) and the volume has a Trash; otherwise, and always on remote sides, deletion is permanent. The preview states the number of permanent deletions and the UI confirms them explicitly (design-spec section 13.2). Whether Finder's "Put Back" works for them is open (spike S5).
 - **Empty directories** are created and, in Mirror mode, deleted like any other entry.
 
 ### 18.6 Execution
@@ -819,8 +819,8 @@ Each target is measured on a current Apple silicon Mac with an internal SSD; rem
 | P7 | Engine overhead per item (scheduling, journal, events), excluding I/O, is at most 1 ms of CPU. | Same benchmark |
 | P8 | A job of 1,000,000 items keeps engine memory under 300 MB. | Memory high-water mark during the benchmark |
 | P9 | Pause and cancel take effect within 1 s on every backend. | Fault-injection tests with a stalled server (toxiproxy) |
-| P10 | After a killed engine, a queue of 100,000 pending items is scheduling again within 2 s of relaunch. | Spike S13, then an integration test |
-| P11 | Event traffic stays within 10 `jobProgress` per second per job and 4 aggregate events per second, with 20 jobs active, without the app's main thread exceeding 5% CPU for event handling. | Spike S13 |
+| P10 | After a killed engine, a queue of 100,000 pending items is scheduling again within 2 s of relaunch, for an engine that ran for at least 10 s (otherwise about 11 s, architecture section 5.1). | Indicated by S13 with a cut-down journal; integration test in `M2-T18` |
+| P11 | Event traffic stays within 10 `jobProgress` per second per job and 4 aggregate events per second, with 20 jobs active, without the app's main thread exceeding 5% CPU for event handling. | Met in S13 (at most 2.3%); `XPC_Engine_EventCoalescing` |
 | P12 | Sync comparison of two local trees of 100,000 files each completes in at most 10 s by size and modification time. | Benchmark test |
 
 ## 22. Out of scope for v1

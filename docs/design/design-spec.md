@@ -25,7 +25,7 @@ Checked on 27 December 2026. Apple documentation was read from developer.apple.c
 | WWDC26 session 289, [Modernize your AppKit app](https://developer.apple.com/videos/play/wwdc2026/289/) | macOS 27 refines sidebars, scroll edge effects and toolbar items automatically; new interactive glass response on click; `NSViewCornerConfiguration` with `.containerConcentric`; gesture recognisers and view-based APIs replace `mouseDown` overrides; `autorecalculatesKeyViewLoop`; state restoration. |
 | WWDC26 session 269 summaries ([wwdc.ai](https://wwdc.ai/2026/269), [field notes](https://wwdc-field-notes.losjet.com/posts/swiftui-macos)) | Apps built with the 2027 SDK get the refreshed glass automatically; glass follows the system tint slider (clear to tinted); `appearsActive` environment value for inactive-window dimming; toolbar visibility priority and overflow APIs. Third-party summaries: verify exact API names against Apple's docs before coding. |
 
-Not verified: exact macOS 27 metrics (toolbar height, default table row height, window corner radius). The values in this spec are design targets; where the system supplies a metric, the system wins.
+Measured on macOS 27.2.1 in spike S14: toolbar 52 pt, window corner radius 16 pt, default table row 24 pt with 17 pt horizontal cell spacing, table header 28 pt, sidebar rows 32 pt, list content starting at x = 16 pt. The values in this spec are design targets; where the system supplies a metric, the system wins.
 
 ## 1. Design principles
 
@@ -141,7 +141,7 @@ Other rules:
 - No custom backgrounds, borders or shadows on the toolbar, sidebar or inspector. Let the system draw them.
 - Content under the toolbar uses the scroll edge effect (system) so the toolbar has no hard bottom line; the first pane element under it (tab strip or path bar) is opaque, so file rows never scroll under toolbar glass.
 - The sidebar and inspector float over the window background, not over file content. Do not extend file lists under them: a list scrolling under the sidebar would hurt legibility and gain nothing. `NSBackgroundExtensionView` is not used.
-- Corners: custom views near container corners use `NSViewCornerConfiguration` with `.containerConcentric` (bottom panel corners, palette rows, banners in sheets). Never hard-code a radius that must match a container.
+- Corners: custom views near container corners override `cornerConfiguration` and return `.uniformCorners(radius: .containerConcentric)` (bottom panel corners, palette rows, banners in sheets). Never hard-code a radius that must match a container.
 - The system glass tint slider (clear to tinted) and Reduce Transparency are honoured automatically by system surfaces. The palette must be tested at both ends of the slider.
 
 ## 4. Colour

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-28, pending spikes S1 (subprocess and askpass from the hardened XPC engine), S2 (agent socket reachability) and S4 (SFTP codec throughput).
+Accepted, 2026-12-28, amended the same day after spike S1 (passed with changes). S2 (agent sockets) is open, and S4 (SFTP codec throughput) is pending.
 
 ## Context
 
@@ -23,10 +23,10 @@ Throughput depends mostly on pipelining, which means keeping many read or write 
 
 ## Decision
 
-1. **Transport**: the engine starts the system `/usr/bin/ssh`. One ControlMaster process per connection holds the authenticated link; its ControlPath socket lives in an app-owned directory with mode 0700 and a short path. Sessions and the terminal are further `ssh` processes that open channels through that socket without authenticating again.
-2. **Prompts**: every `ssh` process runs with `SSH_ASKPASS` pointing to the bundled `cfm-askpass` and `SSH_ASKPASS_REQUIRE=force`. The helper forwards each prompt to the engine over a Unix socket; the engine turns it into a credential or host-key request to the app.
+1. **Transport**: the engine starts the system `/usr/bin/ssh`. One ControlMaster process per connection holds the authenticated link; its ControlPath socket lives in an app-owned directory with mode 0700 and a short path. Sessions and the terminal are further `ssh` processes that open channels through that socket without authenticating again. Each of them gets `ProxyCommand=/usr/bin/false`, so that it cannot log in by itself when the master has gone.
+2. **Prompts**: every `ssh` process runs with `SSH_ASKPASS` pointing to the bundled `cfm-askpass` and `SSH_ASKPASS_REQUIRE=force`. `ssh` is started with a generated `-F` file, because options on the command line do not reach a jump host's `ssh`. The helper forwards each prompt to the engine over a Unix socket; the engine turns it into a credential or host-key request to the app.
 3. **SFTP**: our own SFTP version 3 codec in Swift speaks over the standard input and output of `ssh -s <host> sftp`. It pipelines reads and writes and uses the OpenSSH extensions `posix-rename`, `statvfs`, `fsync`, `hardlink`, `limits` and `copy-data` where the server offers them.
-4. **Configuration**: `~/.ssh/config` is honoured by default because `ssh` reads it. A per-connection option ignores it by passing `-F none`.
+4. **Configuration**: `~/.ssh/config` is honoured by default because `ssh` reads it. The generated file includes it after our forced options; a per-connection option leaves it out.
 5. **Host keys**: an app-owned known-hosts file is passed with `UserKnownHostsFile`, and `StrictHostKeyChecking=ask` questions are answered through askpass. The trust policy is in [security.md](../security.md) and [ADR 0017](0017-host-key-and-certificate-trust.md).
 6. **Agents**: whatever `IdentityAgent` or `SSH_AUTH_SOCK` resolves to, with a per-connection override of the agent socket path.
 7. **Fallback**: `SSHTransport` hides the subprocess behind the `SSHChannelProvider` protocol. If spike S1 fails, the documented replacement is libssh 0.12.x built as an LGPL dylib with OpenSSL.
@@ -60,7 +60,7 @@ Bad:
 - One process per channel, and pipes between `ssh` and the engine; the SSH channel window is outside our control.
 - A sandboxed build (Mac App Store) is ruled out for as long as the subprocess provider is the only one.
 - PuTTY PPK keys must be converted by the user.
-- Agent sockets of 1Password and Secretive live in another team's container, which macOS 27 protects; reachability is unverified.
+- Agent sockets of 1Password and Secretive live in another team's container, which macOS 27 protects; the 1Password socket was reachable in S2, signing and Secretive are unverified.
 
 ## Spikes
 
@@ -69,6 +69,26 @@ Bad:
 - **S4**: compare codec throughput with `/usr/bin/sftp` (5 GB on a LAN, with 80 ms latency, 20,000 small files, forced rekeying). Pass is within 10% and matching checksums.
 
 Details: [protocols.md](../protocols.md) section 13.
+
+## Spike result
+
+**S1, 2026-12-28: passed with changes; open for manual steps.** Hardened engine and askpass tool with a development signature, macOS 27.2.1, `OpenSSH_10.5p1`, server OpenSSH 10.0p2 in a container; 53 of 53 checks passed with `JoinExistingSession` true and with false. Report: `spikes/S01-ssh-askpass/RESULT.md`.
+
+- Password, encrypted Ed25519 key, private agent (three ways of naming it), password plus one-time code, and `ProxyJump` with passwords all work, with no terminal and no `DISPLAY`.
+- The host-key question carries no hint and is recognised by its text. Answering with the fingerprint works. A changed key gives no prompt and a parseable error; a revoked key has its own text.
+- Prompts name the resolved host, never the port; a jump host with the same `user@host` as the target gives identical prompts.
+- The exit status is always 255, so failures are told apart by standard error ([protocols.md](../protocols.md) section 3.6).
+- Command-line options do not reach the jump host's `ssh`. Hence the generated `-F` file, with `ControlMaster no` and `ControlPath none` in it and the system-wide file included last.
+- Mux clients log in by themselves when the master has gone or refuses a session, also with `BatchMode=yes`; `ProxyCommand=/usr/bin/false` stops this.
+- `IdentityFile` adds to the user's list, so "SSH Key" is not "only that key" while `~/.ssh/config` applies.
+- Cancelling must signal the process group. A master survives a killed engine and ends on `ssh -O exit`.
+- The control socket appears only after authentication; a ControlPath of 86 bytes works and 87 fails.
+- `ControlMaster=ask` costs 2 to 41 ms per session.
+- The peer check on the askpass socket rejects impostors with a valid token.
+
+Open: FIDO keys, directly and as a jump hop, and the `none` hint; Developer ID and notarised build; sleep and wake; macOS 27.0; a real `~/.ssh/config`; the forced values of `PasswordAuthentication` and `KbdInteractiveAuthentication`. The fixture file of prompts, the container images and the test suite were not moved into the repository; roadmap tasks `M3-T01`, `M3-T05` and `M3-T06` create them.
+
+**S2, 2026-12-28: open.** From the engine, the 1Password agent accepted a connection and listed two identities. No signature was requested, so a login with a 1Password key is **not shown**, nor is it shown that no grant is needed. Secretive was not installed; the system agent and Full Disk Access on and off were not tested. An unreachable agent and "no key accepted" look the same in `ssh`'s output; the engine tells them apart by connecting to the socket first.
 
 ## Sources
 
@@ -86,4 +106,4 @@ All checked 2026-12-27 in [research/ssh.md](../research/ssh.md) and [research/pl
 - 1Password agent socket and `IdentityAgent`: https://developer.1password.com/docs/ssh/agent/compatibility/
 - Secretive: https://github.com/maxgoedjen/secretive/blob/main/FAQ.md (socket file name **unverified**)
 - Pipelining history: https://daniel.haxx.se/blog/2010/12/08
-- **Unverified**: FIDO keys on Apple's OpenSSH build without an extra provider; whether macOS 27 container protection blocks agent sockets; whether a bundled XPC service inherits `SSH_AUTH_SOCK`; binary-size estimates.
+- **Unverified**: FIDO keys on Apple's OpenSSH build without an extra provider; signing through the 1Password agent, and Secretive, under macOS 27 container protection; binary-size estimates.

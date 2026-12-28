@@ -4,7 +4,7 @@
 
 Accepted, 2026-12-28.
 
-Parts are pending spikes: S4 (SFTP codec throughput), S5 (trash from the engine, "Put Back"), S13 (`XPCSession` event throughput and engine crash recovery). The decision stands; the spikes can change numbers and, for S5, the handling of the Trash.
+Spike S13 passed with changes. Parts are pending: S4 (SFTP codec throughput) and the manual steps of S5 (Finder's "Put Back", Full Disk Access with a grant). The decision stands; the spikes can change numbers and, for S5, the handling of the Trash.
 
 ## Context
 
@@ -96,6 +96,11 @@ Costs and risks:
 | S5 | That the engine can move items to the Trash, that "Put Back" works for them, and that the engine has the app's file access. | Trash handling moves or changes; sync deletions on the local side follow. |
 | S13 | That `XPCSession` carries 10 progress events per second per job for 20 jobs without loading the app, and that a killed engine recovers a 100,000-item queue within 2 s. | Lower the event rate; simplify the recovery scan. |
 
+## Spike result
+
+- **S13, 2026-12-28: passed with changes.** 20 and 50 jobs at 10 events per second lost nothing and cost the app at most 2.3% of one core. `send` gives no backpressure, so events are coalesced in the engine before they are sent. An engine killed after at least 10.5 s was back in 58 to 223 ms with a cut-down journal of 100,000 items; one that ends younger can take about 11 s, because launchd holds the relaunch. The recovery limit of 2 s therefore applies to an engine that ran for at least 10 s. The real journal schema still needs its test (`M2-T18`). Details in [ADR 0001](0001-process-model-xpc-engine.md).
+- **S5, 2026-12-28: open for its manual steps.** `FileManager.trashItem` works from the engine, returns the path in the Trash and renames on a collision; undo by that path works, also after a restart, without Full Disk Access. The records that name the original place are written; whether Finder offers "Put Back" was not seen. Details in [ADR 0018](0018-local-file-operations.md).
+
 ## Sources
 
 From [research/ftp-s3-webdav-archives.md](../research/ftp-s3-webdav-archives.md) and [research/ssh.md](../research/ssh.md), checked 2026-12-27, and [research/platform.md](../research/platform.md), checked 2026-12-27.
@@ -113,6 +118,6 @@ From [research/ftp-s3-webdav-archives.md](../research/ftp-s3-webdav-archives.md)
 - OpenSSH 9.0 release notes (`scp` uses the SFTP protocol by default; legacy protocol has no offsets): https://www.openssh.com/txt/release-9.0
 - SFTP pipelining and request sizes (64 requests of 32 KiB in OpenSSH's client; effect of pipelining): https://daniel.haxx.se/blog/2010/12/08 . Protocol details beyond this URL are from memory in the research note, **unverified**.
 - XPC services, `XPCSession` and `XPCListener` (macOS 14+; macOS 27 SDK, Xcode 27.1): https://developer.apple.com/documentation/xpc/creating-xpc-services
-- Lifetime of a bundled XPC service (terminated with its client; may be relaunched after an interruption): Apple Developer Forums threads 847615 and 845944, known from search snippets only, **unverified**: https://developer.apple.com/forums/thread/847615 , https://developer.apple.com/forums/thread/845944
-- `FileManager.trashItem(at:resultingItemURL:)`: https://developer.apple.com/documentation/foundation/filemanager/trashitem(at:resultingitemurl:) . "Put Back" behaviour is **unverified**.
+- Lifetime of a bundled XPC service (terminated with its client; may be relaunched after an interruption): Apple Developer Forums threads 847615 and 845944, known from search snippets; measured in S13: https://developer.apple.com/forums/thread/847615 , https://developer.apple.com/forums/thread/845944
+- `FileManager.trashItem(at:resultingItemURL:)`: https://developer.apple.com/documentation/foundation/filemanager/trashitem(at:resultingitemurl:) . "Put Back" in Finder is **unverified**; its records are written (S5).
 - SQLite: the research notes contain no source for it; the system library shipped with macOS 27 is used.

@@ -41,7 +41,7 @@ Rules:
 
 1. `PaneUI` imports AppKit only, as architecture.md section 3 requires. It never imports SwiftUI. SwiftUI content inside a pane arrives through slots: `PaneUI` declares the protocol `PaneChromeProvider` (methods that return an `NSViewController` for the banner, the state view and the bottom panel, given the relevant `AppCore` model), and `AppUI` implements it with `NSHostingController`s.
 2. Hosting controllers in slots set `sizingOptions` to `[.intrinsicContentSize]` for banners (height follows content) and to `[]` for the state view and bottom panel (the slot sets the size). This prevents layout feedback between the two frameworks.
-3. Hosting is at most three levels deep (SwiftUI shell, AppKit content area, SwiftUI bottom panel, AppKit terminal). Nothing else nests. Spike S14 measures the cost.
+3. Hosting is at most three levels deep (SwiftUI shell, AppKit content area, SwiftUI bottom panel, AppKit terminal). Nothing else nests. Spike S14 measured no cost of the hosting itself (25.6 against 25.7 ms for the same batch in a plain AppKit window).
 4. No view or controller does file or network I/O. Views read `AppCore` models and send `Command` values.
 
 ### 1.2 Scenes and windows
@@ -72,7 +72,7 @@ flowchart TD
   CAR --> CSV["ContentSplitViewController (AppKit, vertical NSSplitViewController)"]
   CSV --> PAV["PaneAreaViewController (AppKit NSSplitViewController, 2 items)"]
   CSV --> BP["Bottom panel slot: NSHostingController of BottomPanelView (SwiftUI)"]
-  BP --> TRT["TransfersTable (SwiftUI Table)"]
+  BP --> TRT["TransfersTableRepresentable -> TransfersTableController (NSTableView, PaneUI)"]
   BP --> TERM["TerminalRepresentable -> SwiftTerm view (AppKit, TerminalUI)"]
   PAV --> P1["PaneViewController first"]
   PAV --> P2["PaneViewController second"]
@@ -88,7 +88,7 @@ flowchart TD
   MW -. "child panel" .-> PAL["PalettePanel (NSPanel + NSGlassEffectView + NSHostingView)"]
 ```
 
-Only one of the three file view controllers exists per pane at a time; changing the view mode replaces it and re-applies selection and scroll anchor from the model.
+Only one of the three file view controllers exists per pane at a time. Each brings its own scroll view, and changing the view mode removes the old controller with its scroll view as a whole, adds the new one, and re-applies selection and scroll anchor from the model. **The `documentView` of a populated table is never replaced**: in spike S14 that call twice did not return and grew to 9.4 GB. The trigger is unknown; a memory-capped regression test guards the switch (roadmap task `M4-T08`).
 
 ### 1.4 State ownership
 
@@ -259,6 +259,7 @@ The designed pane state (DS 9.2, mockup [03-pane-states.html](design/mockups/03-
 | Access needed | `error(.permissionDenied)` on a local location that LocalFS reports as blocked by macOS privacy protection (detection is in local-files.md). |
 | Error (folder) | Any other `error`. |
 | Reconnecting | `disconnected` and connection state `reconnecting(attempt)`. Also shown for remote panes after an engine crash until the engine is relaunched by the next request (architecture.md section 2 rule 6). |
+| Waiting for the background service | A request or `hello` has had no answer for 1 s after the app start or an engine crash. The relaunch can take up to about 11 s when the engine ended soon after its start (architecture.md section 5.1). The pane keeps its rows and shows a spinner with this text in the status bar; it is not an error before the 15 s `hello` timeout. |
 | Offline | `disconnected` and connection state `disconnected(reason)` where the reason is a lost connection or unreachable network. |
 | Disconnected | `disconnected` and the reason is a user disconnect or the idle timeout. |
 
@@ -268,16 +269,16 @@ Refresh triggers are those of architecture.md section 7.1: after any job that to
 
 | Mode | AppKit class | Notes |
 |---|---|---|
-| List (default) | View-based `NSTableView`, flat, in `NSScrollView` | `usesAutomaticRowHeights` off; one fixed `rowHeight` from density and text size (DS 8.4). No disclosure triangles in v1. `NSOutlineView` is reserved for tree expansion in a later version. |
+| List (default) | View-based `NSTableView` with self-drawn cells, flat, in its own `NSScrollView` | `usesAutomaticRowHeights` off; one fixed `rowHeight` from density and text size (DS 8.4). No disclosure triangles in v1. `NSOutlineView` is reserved for tree expansion in a later version. |
 | Columns | A horizontal `NSScrollView` holding one single-column `NSTableView` per folder level, plus a preview column | Each column has its own `ListingModel`, so each loads and fails independently (DS 9.1). `NSBrowser` is not used (section 14, D2). |
-| Icons | `NSCollectionView` with `NSCollectionViewFlowLayout` and a fixed `itemSize` | Local items show Quick Look thumbnails generated for visible items only; remote items show type icons (section 6). |
+| Icons | `NSCollectionView` with `NSCollectionViewFlowLayout` and a fixed `itemSize`, in its own `NSScrollView`. A layout with computed frames was no faster in S14. | Local items show Quick Look thumbnails generated for visible items only; remote items show type icons (section 6). |
 
 All three share one data source object per listing (`ListingDataSource`), the selection model, drag and drop, the context menu, type-select, inline rename, Quick Look and the pane states.
 
 ### 2.4 Columns, sorting, grouping, hidden files, folder sizes
 
 - Columns: the set, order and widths in DS 9.1. They are stored per tab and the last-used set is remembered per location type (local, and each connection protocol) in `UserDefaults` as the default for new tabs. Backend extras come from `Entry.backendSpecific`; a column is offered only when the first batch contains its key.
-- Sorting: keys are Name, Date Modified, Date Created, Size and Kind, ascending or descending. Name order is the Finder-like natural order (numbers by value, case and diacritics ignored first). Ties fall back to name and then to `FileName.raw` bytes, so the order is total and stable. Missing sizes and dates sort after present ones when ascending. Sort keys are computed once per entry, and all sorting runs off the main actor.
+- Sorting: keys are Name, Date Modified, Date Created, Size and Kind, ascending or descending. Name order is the Finder-like natural order (numbers by value, case and diacritics ignored first). Ties fall back to name and then to `FileName.raw` bytes, so the order is total and stable. Missing sizes and dates sort after present ones when ascending. Sort keys are computed once per entry, and all sorting runs off the main actor. `localizedStandardCompare` in the comparison is too slow (about 1 s for 100,000 names, against 0.17 s with precomputed keys).
 - Grouping: the only grouping in v1 is "folders first" (default on, Settings › General). There is no Group By.
 - Hidden files: a per-window toggle (default off). Hidden entries stay in `entries` and are left out of `order`, so toggling does not re-list.
 - Folder sizes: the Size column shows a dash for folders. A size is calculated only on request (context menu Calculate Size, or the inspector's Calculate link), shown when ready, kept for the session and dropped when the folder is refreshed. The size comes from the engine request `measureTree(Location)` (architecture.md section 5; transfers.md section 23.1), which streams running totals and then the final size and item count; the cell and the inspector show the running total with a spinner until the final value arrives. Calculate Size is enabled for any folder on a connected file system, local or remote, and works on several selected folders by sending one request each, at most 2 at a time per connection. Navigating away, Esc or deselecting cancels the request. A total that includes unreadable folders is shown with "at least".
@@ -293,19 +294,30 @@ All three share one data source object per listing (`ListingDataSource`), the se
 
 A manual data source is used, not `NSTableViewDiffableDataSource`: building and hashing a 100,000-identifier snapshot for every batch costs more than the whole frame budget.
 
-- Storage: `entries` in arrival order; `order` is a permutation of indexes after sort and filter; `indexByName` maps `FileName` to storage index.
+- Storage: `entries` in arrival order; `order` is a permutation of indexes after sort and filter; `indexByName` maps `FileName` to storage index. All three are built off the main actor and handed over complete; growing `indexByName` on the main actor alone cost up to 19 ms.
+- Cells draw their text and icon themselves in one view per cell, without `NSTextField` or `NSImageView` subviews. After a batch the visible cells are updated in place with their new entry instead of being reloaded. This was the fastest variant in S14.
 - Row and cell reuse: cells come from `makeView(withIdentifier:owner:)`, one identifier per column. Configuring a cell reads only the `Entry` and caches; it never touches the disk. Icons come from a cache keyed by content type; real local file icons and thumbnails load asynchronously for visible rows and are applied if the row still shows the same name.
-- Appending a batch: (1) off the main actor, compute sort keys for the batch, sort it, and merge it into a copy of `order` (a linear merge of two sorted runs), producing the new `order` and the `IndexSet` of inserted display rows; (2) on the main actor, replace `order` and emit `.inserted(indexSet)`; (3) the controller calls `insertRows(at:withAnimation: [])` inside `beginUpdates`/`endUpdates`. `reloadData` is never called for a batch.
+- Appending a batch: (1) off the main actor, compute sort keys for the batch, sort it, and merge it into a copy of `order` (a linear merge of two sorted runs), producing the new `order` and the `IndexSet` of inserted display rows; (2) on the main actor, replace `order` and emit `.inserted(indexSet)`; (3) the controller calls `insertRows(at:withAnimation: [])` inside `beginUpdates`/`endUpdates`. `reloadData` is never called for a batch. If a variant reports growth with `noteNumberOfRowsChanged` instead, it must call the scroll view's `tile()` afterwards, or the document height stays old.
 - Coalescing: the first batch is applied as soon as it arrives. Later batches are merged together and applied at most once every 50 ms.
 - Selection across batches: `NSTableView` shifts its selected row indexes on `insertRows`; the model's names are unaffected.
-- Scroll position across batches: if the scroll view is at the top it stays at the top. Otherwise the controller records the name and on-screen offset of the top visible row before the update and scrolls to restore that offset after it, so rows inserted above the viewport do not move what the user is looking at.
+- Scroll position across batches: if the scroll view is at the top it stays at the top. Otherwise the controller records the name and on-screen offset of the top visible row before the update and scrolls to restore that offset after it, so rows inserted above the viewport do not move what the user is looking at. The table's header overlays the clip view: the top of the list is at y = −28, not 0.
 - Re-sort or filter change: compute the new `order` off the main actor, emit `.reset`, call `reloadData`, re-apply selection by name, and scroll the first selected row (or the previous top row if nothing is selected) back into view.
 - Refresh: the new listing accumulates in a shadow buffer. On completion a name-keyed diff is computed off the main actor and applied as one `removeRows`/`insertRows`/`reloadData(forRowIndexes:columnIndexes:)` group. If more than 5,000 rows change, `.reset` is used instead.
-- Icon view uses the same model with `insertItems(at:)` in `performBatchUpdates`.
+- Icon view uses the same model with `insertItems(at:)` in `performBatchUpdates`. 1,000 items inserted at scattered places took 38 to 139 ms in S14, so the batch budget of section 2.7 does not hold there; `M4-T09` measures it again.
 
 ### 2.7 Performance targets
 
-From architecture.md section 9: a 100,000-entry local folder shows its first rows within 100 ms and finishes within 2 s on an internal SSD; sorting happens off the main actor; nothing on the main actor performs I/O. UI budgets added here, verified by spike S14: applying one coalesced batch takes at most 8 ms on the main actor; scrolling a 100,000-row list drops no more than 1% of frames; a re-sort of 100,000 entries completes within 300 ms; Select All on 100,000 rows completes within 50 ms.
+From architecture.md section 9: a 100,000-entry local folder shows its first rows within 100 ms and finishes within 2 s on an internal SSD; sorting happens off the main actor; nothing on the main actor performs I/O. UI budgets added here:
+
+| Budget | Target | Spike S14 (M1, 16 GB, 85 Hz) |
+|---|---|---|
+| One listing batch of 1,000 rows on the main actor, list scrolled away from the top | p95 at most 33 ms, no single batch above 50 ms | p95 about 28 ms, maximum 40 ms (self-drawn cells, in place) |
+| One update of the transfers table | 8 ms | 5.9 to 7.4 ms with 7 visible rows; the margin is thin |
+| Scrolling 100,000 rows | at most 1% of frames missed | none at 60 pt per frame, up to 6% at 600 pt |
+| Re-sort of 100,000 entries | 300 ms | 95 to 168 ms |
+| Select All on 100,000 rows | 50 ms | 36 to 38 ms |
+
+The batch budget was 8 ms at first. **It is relaxed because no variant met it**; at 33 ms a batch costs about two frames at 60 Hz. With standard cells, single batches took up to 79 ms. Resizing the window with 100,000 rows loaded blocked the main thread for 115 to 134 ms, above the 100 ms limit of [testing.md](testing.md) section 14, and is not solved. Not measured: 60 and 120 Hz, a Retina display, a Mac with 8 GB, and the accessibility settings of section 10.
 
 ## 3. Keyboard model
 
@@ -355,7 +367,7 @@ Keys that depend on focus, not in the table above: in the Transfers table, Space
 
 ### 3.2 Collisions with system shortcuts, and the fixes
 
-The design spec's defaults were checked against the macOS default system shortcuts (Apple's published list of Mac keyboard shortcuts and the defaults in System Settings › Keyboard › Keyboard Shortcuts). The check was done from documentation knowledge, not on a macOS 27 install; it is **unverified on macOS 27** and is re-run as part of spike S14.
+The design spec's defaults were checked against the macOS default system shortcuts (Apple's published list of Mac keyboard shortcuts and the defaults in System Settings › Keyboard › Keyboard Shortcuts). Spike S14 compared the table with the system shortcuts, the symbolic hot keys and the Services menu of a Mac on macOS 27.2.1 and confirmed the fixes below. **Open:** it used a US keyboard layout only. The product owner uses a Swedish layout, where keys such as `[`, `]`, `` ` ``, `=` and `/` sit elsewhere or need a modifier; roadmap task `M1-T12` checks every shortcut there. A fresh account was not checked either.
 
 | Design-spec default | Collides with | Fix |
 |---|---|---|
@@ -364,6 +376,11 @@ The design spec's defaults were checked against the macOS default system shortcu
 | ⌃⌘D Single Pane | Look up the word under the pointer | ⌃⌘P |
 | ⌥⌘M Move Tab to Other Pane | Minimise all windows of the front app | ⇧⌘M |
 | ⌃F6 / ⌃⇧F6 said to cycle the window's focus regions | System ⌃F6 moves focus to a floating window; it does not cycle regions inside a window | New commands Focus Next Region ⌥⇥ and Focus Previous Region ⌥⇧⇥ |
+
+Two more findings of S14:
+
+- ⇧⌘M also belongs to the system service "Open man Page in Terminal", which is offered only while the focused view provides plain text to Services. The shortcut stays; **file views never offer plain text to Services** (`validRequestor(forSendType:returnType:)` returns nil for text types).
+- SwiftUI's `TextEditingCommands` and `InspectorCommands` are not adopted, because their menu items bring shortcuts of their own.
 
 Contextual reuse that is intended and not a collision: ⌘K (Connect to Server, or clear scrollback when the terminal has focus), ⌘F (search, or find in scrollback), ⌃⇥ (next tab, or next terminal session).
 
@@ -484,7 +501,7 @@ Design and states: DS 17, mockup [10-quick-look.html](design/mockups/10-quick-lo
 - Progress: while a fetch runs, the panel shows the placeholder with a determinate bar driven by that job's `jobProgress` events, after a 200 ms delay.
 - Cancellation: a fetch starts 150 ms after the selection settles. Changing the selection, closing the panel or pressing Cancel sends `cancel(JobID)` for the fetch in flight.
 - Cache: a fetched preview is reused while the panel stays open and the entry's size and modification time are unchanged. Preview files are quarantined and are deleted when the panel closes ([security.md](security.md) section 4) and at quit (transfers.md section 15). Fetch jobs never appear in the Transfers panel.
-- Placeholder: the loading, large-file, error and offline states are an AppKit view (`PreviewPlaceholderView`) that `PaneUI` installs over the panel's content view while the current item has no URL. Adding a view to `QLPreviewPanel` is not a documented use and is **unverified**; spike S14 checks it. The fallback is a static placeholder image used as `previewItemURL`, with Return (handled in `previewPanel(_:handle:)`) starting the download.
+- Placeholder: the loading, large-file, error and offline states are an AppKit view (`PreviewPlaceholderView`) that `PaneUI` installs over the panel's content view while the current item has no URL. Adding a view to `QLPreviewPanel` is not a documented use. In spike S14 the view stayed installed and on top; how it looks and whether it gets events is **unverified**. The fallback is therefore kept: a static placeholder image used as `previewItemURL`, with Return (handled in `previewPanel(_:handle:)`) starting the download.
 - Thumbnails: there are no automatic thumbnails for remote items in v1, in any view mode (section 13, question 5).
 
 ## 7. Connection manager and editor
@@ -562,7 +579,7 @@ An earlier draft of this document listed commands that had no engine operation a
 
 ### 9.1 Transfer UI
 
-`TransferQueueModel` is app-wide and mirrors the engine's queue: it is filled from the reply to `listJobs` at launch and after an engine restart, kept up to date only from `jobStateChanged` and `jobProgress` events, and never guesses state. Every main window's panel and popover show the same queue. Row actions send `pause`, `resume` or `cancel` for the `JobID`; Retry sends `retryFailed(JobID)`; dragging a waiting job sends `reorder(JobID, before:)`; Clear Completed removes terminal jobs from the queue (transfers.md section 5). The items beneath a job row are fetched with `jobItems(JobID, page)`. Progress views update at the rate the engine sends (10 per second per job, 4 per second for the aggregate; architecture.md section 9). Fetch-to-cache jobs for Quick Look are filtered out. The table is a SwiftUI `Table` with one expandable row per job and its items beneath, loaded when the row is expanded (section 14, D3). The number of simultaneous transfers is a per-connection option with default 4 and range 1 to 8 (architecture.md section 6); Settings › Transfers sets the default for new connections (section 14, D4).
+`TransferQueueModel` is app-wide and mirrors the engine's queue: it is filled from the reply to `listJobs` at launch and after an engine restart, kept up to date only from `jobStateChanged` and `jobProgress` events, and never guesses state. Every main window's panel and popover show the same queue. Row actions send `pause`, `resume` or `cancel` for the `JobID`; Retry sends `retryFailed(JobID)`; dragging a waiting job sends `reorder(JobID, before:)`; Clear Completed removes terminal jobs from the queue (transfers.md section 5). The items beneath a job row are fetched with `jobItems(JobID, page)`. Progress views update at the rate the engine sends (10 per second per job, 4 per second for the aggregate; architecture.md section 9). Fetch-to-cache jobs for Quick Look are filtered out. The table is an `NSTableView` in `PaneUI` (`TransfersTableController`), wrapped by `AppUI` for the bottom panel, with one expandable row per job and its items beneath, loaded when the row is expanded (section 14, D3). A progress event updates the visible cells in place and never reloads a row; budget in section 2.7. The number of simultaneous transfers is a per-connection option with default 4 and range 1 to 8 (architecture.md section 6); Settings › Transfers sets the default for new connections (section 14, D4).
 
 Quitting with active jobs asks first and offers Quit When Transfers Finish, Quit Now and Cancel (architecture.md section 2 rule 5). What each choice does, and the `prepareShutdown` request the app sends before it exits, are in transfers.md section 16.
 
@@ -572,7 +589,7 @@ On `conflictRaised`, `ConflictModel` queues the conflict for the window that sub
 
 ### 9.3 Sync UI
 
-A sync window has three steps, held in `SyncSessionModel`: Setup (build a `SyncSpec` from two `Location`s and the options in DS 13.1), Compare (send `syncCompare`; show progress; Stop cancels), Preview (the returned plan as a tree, its rows fetched with `syncPlanPage(PlanID, page)` as they scroll into view; per-row overrides and exclusions are kept in the model as changes against the engine's plan). Closing the window without running sends `discardSyncPlan(PlanID)`. Run submits the reviewed plan as one `syncExecution` job carrying the overrides, which then appears in the Transfers panel as one group. Sync never runs without the preview. A preview older than 10 minutes, or made before a reconnect, shows the "may have changed" banner. Presets are stored through `ConnectionStore`; running a preset starts at Compare. The preview table is a SwiftUI `Table` (section 14, D3).
+A sync window has three steps, held in `SyncSessionModel`: Setup (build a `SyncSpec` from two `Location`s and the options in DS 13.1), Compare (send `syncCompare`; show progress; Stop cancels), Preview (the returned plan as a tree, its rows fetched with `syncPlanPage(PlanID, page)` as they scroll into view; per-row overrides and exclusions are kept in the model as changes against the engine's plan). Closing the window without running sends `discardSyncPlan(PlanID)`. Run submits the reviewed plan as one `syncExecution` job carrying the overrides, which then appears in the Transfers panel as one group. Sync never runs without the preview. A preview older than 10 minutes, or made before a reconnect, shows the "may have changed" banner. Presets are stored through `ConnectionStore`; running a preset starts at Compare. The preview table is a SwiftUI `Table` (section 14, D3). It was not measured in S14; if `M4-T04` finds it too slow for large plans it becomes an `NSTableView` like the transfers table.
 
 ### 9.4 Batch rename UI
 
@@ -600,7 +617,7 @@ Settings are `UserDefaults` values behind `SettingsModel`; every change applies 
 
 The General tab has one group beyond DS 18.1, **Updates** ([ADR 0019](adr/0019-auto-update-sparkle.md)), with two controls: the switch "Check for updates automatically" and the button "Check Now". The switch reads and writes the updater's own setting through the `UpdateControlling` protocol of `AppCore`; it is not a `SettingsModel` key, because Sparkle stores it. Until the user has answered Sparkle's question on the second launch the switch is off, and turning it on counts as the answer. "Check Now" does the same as the menu item of section 9.10 and is disabled while a check is running. The windows that offer, download and install an update are Sparkle's standard ones and are not redesigned. One rule is ours: an update is never installed while transfers are running. When the user chooses to install and `UpdateInstallGate` finds an active job or a remote edit with changes that are not uploaded, the app shows the quit confirmation of section 9.1 with the update wording: Install When Transfers Finish (default), Install Now and Cancel. Install Now sends `prepareShutdown` exactly as Quit Now does (transfers.md section 16).
 
-Onboarding is three skippable steps (DS 18.2). Its Full Disk Access guide opens the Privacy & Security pane of System Settings and re-checks access each time the app becomes active. macOS has no public API to detect Full Disk Access, the probe that used to work fails on macOS 27, and a replacement probe is unverified ([research/platform.md](research/platform.md) section 3.9; spike S5). The green check is therefore shown only when the probe defined in local-files.md section 11.2 succeeds in both processes (the app runs it itself and asks the engine with `probeFullDiskAccess`), and nothing else in the app depends on it. Skipping leads to the Access needed pane state later.
+Onboarding is three skippable steps (DS 18.2). Its Full Disk Access guide opens the Privacy & Security pane of System Settings and re-checks access each time the app becomes active. macOS has no public API to detect Full Disk Access, the probe that used to work fails on macOS 27, and the replacement probe is confirmed only for "not granted" ([research/platform.md](research/platform.md) section 3.9; spike S5). The green check is therefore shown only when the probe defined in local-files.md section 11.2 succeeds in both processes (the app runs it itself and asks the engine with `probeFullDiskAccess`), and nothing else in the app depends on it. Skipping leads to the Access needed pane state later.
 
 ### 9.10 Command palette and menu bar
 
@@ -629,7 +646,7 @@ The rule (DS 3; Apple's guidance quoted in [research/platform.md](research/platf
 | Command palette | `NSGlassEffectView` (`style` `.regular`, `cornerRadius` from DS 6.1) as the panel's content view | The app's only custom glass surface. `NSGlassEffectView` and its properties were read from the macOS 27 SDK. |
 | Content area and everything in it | Opaque system colours (DS 4.1) | `NSBackgroundExtensionView`, `backgroundExtensionEffect()` and `glassEffect` are not used anywhere in `PaneUI`. |
 
-Further rules: no glass on glass; no clear variant; no hard-coded radius where a view must be concentric with its container, use `NSView.cornerConfiguration` (present in the macOS 27 SDK; the type and case names quoted in DS 0 come from a WWDC session and are checked in S14). `UIDesignRequiresCompatibility` is ignored on macOS 27, so there is no opt-out to rely on. The platform notes suggest making per-pane bars split-view accessories to get the scroll edge effect; the design spec chose opaque bars instead, and this document follows the design spec.
+Further rules: no glass on glass; no clear variant; no hard-coded radius where a view must be concentric with its container, override `NSView.cornerConfiguration`, which is read-only, and return `.uniformCorners(radius: .containerConcentric)` (type `NSViewCornerConfiguration`, radius type `NSViewCornerRadius`; checked against the SDK in S14). `UIDesignRequiresCompatibility` is ignored on macOS 27, so there is no opt-out to rely on. The platform notes suggest making per-pane bars split-view accessories to get the scroll edge effect; the design spec chose opaque bars instead, and this document follows the design spec.
 
 Accessibility settings:
 
@@ -653,7 +670,7 @@ Custom-drawn elements (every row of DS 20) and how each is built:
 | Batch rename rule stack | SwiftUI list of rule rows | `AppUI` |
 | Conflict sheet comparison cards | SwiftUI | `AppUI` |
 | Host-key sheets | SwiftUI sheet content | `AppUI` |
-| Quick Look placeholder | AppKit view over the panel content (section 6; unverified) | `PaneUI` |
+| Quick Look placeholder | AppKit view over the panel content, or the static fallback (section 6) | `PaneUI` |
 | Command palette | `NSPanel`, `NSGlassEffectView`, SwiftUI content | `AppUI` |
 | Terminal emulator | SwiftTerm (architecture.md section 3) | `TerminalUI` |
 | Toolbar transfers item with ring | SwiftUI custom toolbar item with a popover | `AppUI` |
@@ -752,14 +769,14 @@ Each item states what the design spec says, what is built instead, and why. D1 t
 |---|---|---|---|
 | D1 | DS 2: window is an `NSSplitViewController` with `NSToolbar`, an `NSOutlineView` sidebar and `NSWindowRestoration` | SwiftUI `NavigationSplitView`, `.inspector`, `.toolbar` and scene restoration; only the content area is AppKit | architecture.md sections 1 and 3: SwiftUI shell, `AppUI` owns toolbar, sidebar and inspector. |
 | D2 | DS 9.1: column view is `NSBrowser` | One `NSTableView` per column in a horizontal scroll view | architecture.md section 1 names the pane classes; it also gives each column the shared data source and independent loading. |
-| D3 | DS 12.2 and 13.2: transfers and sync preview tables are `NSOutlineView` | SwiftUI `Table` with expandable rows | architecture.md section 3 places both in `AppUI`. Fallback in S14. |
+| D3 | DS 12.2 and 13.2: transfers and sync preview tables are `NSOutlineView` | Transfers: `NSTableView` with expandable rows in `PaneUI`. Sync preview: SwiftUI `Table` in `AppUI` | S14: a SwiftUI `Table` took 17 to 22 ms per progress update, against a budget of 8 ms. The sync preview does not update continuously. |
 | D4 | DS 12.2 and 18.1: simultaneous transfers per server, default 3, global setting | Per-connection option, default 4, range 1 to 8; the global setting is the default for new connections | architecture.md section 6. |
 | D5 | DS 16.1 and 18.1: edited files live in a private temporary folder and are kept for a retention period (default 24 hours); DS 17: previews are cached for the session | Files live in the engine cache directory. An edit copy is deleted when its session ends, unless it holds changes not yet uploaded. A preview copy is deleted when the Quick Look panel closes. The "keep local copies for" setting is removed | architecture.md sections 7.4 and 8; transfers.md sections 15 and 19; security.md section 4. |
 | D6 | DS 9.1, 19.1, OQ-8: File › Compress creates archives | No Compress command in v1 | architecture.md sections 1 and 3: archives are read-only and `ArchiveBackend` has no writer. |
 | D7 | DS 18.3: Finder items "Open in Cleaner" and "Upload with Cleaner…", no toolbar item; Share extension with a connection list and remote folder browser | Section 12: one Finder item (toolbar and context menu), Share hands off to the app | Extensions must not talk to the engine (ADR 0015); a browser inside the extension would need to. |
 | D8 | OQ-12 recommends American English as the development language | British English base | architecture.md section 1. |
 | D9 | DS 8.3: invalid drop targets include "no permission" and the S3 bucket-list root, refused before the drop | Pre-validation uses `Capabilities.readOnly` and connection state only; other refusals are failed jobs (the engine's pre-flight check refuses the S3 root before any bytes move) | architecture.md section 4.4: the UI decides from capabilities, never from the backend type, and there is no per-directory writability hint in v1. |
-| D10 | DS 19.1 and 8.1 shortcuts | Five shortcuts changed, two commands added (section 3.2) | Collisions with system shortcuts. |
+| D10 | DS 19.1 and 8.1 shortcuts | Five shortcuts changed, two commands added (section 3.2) | Collisions with system shortcuts, confirmed in S14 with a US layout. |
 | D11 | DS 17: a custom preview item view is supplied to the Quick Look panel | A view installed over the panel content, with a static-image fallback | `previewItemURL` is the only content source (platform notes section 3.6). |
 | D12 | DS 9.2: the status bar shows detail such as "Permission denied (SFTP status 3)" | Detail is built from the `VFSError` case and numeric code only | architecture.md section 4.5: no raw server text outside Details. |
 | D13 | DS 16.2: terminal empty state offers "Open Local Shell"; Follow active pane is always available | No local shell; Follow active pane only with shell integration | architecture.md section 1 (out of scope); idle detection is not otherwise possible over ssh. |
@@ -787,6 +804,7 @@ Spike IDs are fixed by [roadmap.md](roadmap.md) milestone 0.
 - **Method**: a prototype with the real hierarchy of section 1.3, a synthetic stream of 100,000 entries in batches of 1,000 and a real 100,000-file folder on the internal SSD. Measure with signposts and Instruments (Time Profiler, Hitches) on the slowest supported Mac (M1, 8 GB), at 60 Hz and 120 Hz, during batch arrival, scrolling, window resize, sidebar and inspector toggling, re-sort, Select All and type-select; repeat with Reduce Transparency, Increase Contrast and both ends of the glass slider. For (3), a script resolves every symbol name with `NSImage(systemSymbolName:)` and checks `NSViewCornerConfiguration`, `.containerConcentric`, `appearsActive`, toolbar height, default row height and window corner radius against the SDK. For (4), compare against System Settings on a fresh macOS 27 account. For (5), try it.
 - **Pass criteria**: every target in section 2.7 is met in every configuration; no SwiftUI layout pass is triggered by a listing batch; the transfer table stays under 8 ms per update on the main actor; every symbol resolves or has a recorded substitute; no shortcut collides.
 - **Fallback**: for (1), first simplify cells (fewer subviews, drawn text); if hosting itself is the cost, make the main window an AppKit `NSWindowController` with `NSSplitViewController` and `NSToolbar`, keep SwiftUI for the content of the sidebar, inspector and sheets through `NSHostingController`, and amend ADR 0003. For icon view, replace the flow layout with a grid layout that computes frames arithmetically. For the transfer and sync tables, move them to `NSOutlineView` in `PaneUI` behind the same models. For (3) and (4), record substitutes in this document. For (5), use the static placeholder of section 6.
+- **Result (2026-12-28)**: failed against these criteria; the design continues with the changes in sections 1.3, 2.3, 2.6, 2.7 and 9.1. The numbers and open points are in [ADR 0003](adr/0003-ui-stack-appkit-panes-swiftui-shell.md), "Spike result".
 
 ## 16. Out of scope for v1
 

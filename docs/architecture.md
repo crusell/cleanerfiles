@@ -1,6 +1,6 @@
 # CleanerFiles: Architecture
 
-Status: approved design, 2026-12-28. No production code exists yet.
+Status: approved design, 2026-12-28, updated the same day with the results of spikes S1, S2, S5, S9, S12, S13 and S14. Production code exists for `VFS` and `Diagnostics`; the other modules are placeholders.
 Audience: an engineer or agent implementing the app who has seen no other project material.
 
 This document is the contract the other documents build on. Where another document disagrees with this one about module names, the VFS interface or the process model, this one wins and the other is a bug.
@@ -90,8 +90,8 @@ Rules:
 2. **The app browses local folders directly** (listing, stat, FSEvents) through `LocalFS` for latency. It never mutates the file system itself; it submits jobs to the engine.
 3. **The app is the only process that touches the Keychain, CloudKit and UI.** When the engine needs a password, passphrase, one-time code or a host-key decision, it sends a request to the app over XPC; the app answers from the Keychain or by prompting. Secrets live in engine memory only for the life of the connection.
 4. **XPC carries control messages and small payloads only** (listings in batches, progress, errors). Bulk bytes for Quick Look and remote editing are written by the engine into a cache directory that the app reads (section 8).
-5. **Engine lifetime**: `CleanerFilesEngine.xpc` is a bundled XPC service; it dies when the app quits. The app therefore refuses to quit silently while transfers are active: it asks, and offers "Quit when transfers finish". A launch agent that outlives the app is deferred ([ADR 0001](adr/0001-process-model-xpc-engine.md)).
-6. **Crash isolation**: if the engine crashes, the app shows panes as disconnected, relaunches the engine on the next request, and the transfer queue resumes from its journal (see [transfers.md](transfers.md)).
+5. **Engine lifetime**: `CleanerFilesEngine.xpc` is a bundled XPC service whose life follows the app's. The engine exits by itself when its last session has been gone for 2 seconds. It does not exit at once, because launchd holds the relaunch of a service that ended early (section 5.1), so an engine that exits between two sessions would make the second one wait. The app therefore refuses to quit silently while transfers are active: it asks, and offers "Quit when transfers finish". A launch agent that outlives the app is deferred ([ADR 0001](adr/0001-process-model-xpc-engine.md)).
+6. **Crash isolation**: if the engine crashes, the app shows panes as disconnected, makes a new session on the next request, which relaunches the engine, and the transfer queue resumes from its journal (see [transfers.md](transfers.md)). Recovery takes at most 2 s when the crashed engine had run for at least 10 s; otherwise it can take about 11 s, and the UI shows a waiting state (section 5.1).
 
 ## 3. Modules
 
@@ -102,9 +102,11 @@ One SwiftPM package at the repo root (`Package.swift`) holds everything: the lib
 | `CleanerFiles` | The app. Its `main` calls into `AppUI`; it also holds `UpdaterController`, the only code that imports Sparkle. | `Contents/MacOS/CleanerFiles` |
 | `CleanerFilesEngine` | Hosts the `XPCListener` and calls into `EngineService`. | `Contents/XPCServices/CleanerFilesEngine.xpc/Contents/MacOS/CleanerFilesEngine`, with `scripts/Engine-Info.plist` as the service's `Info.plist` |
 | `cfm-askpass` | The askpass helper that `/usr/bin/ssh` runs. | `Contents/Helpers/cfm-askpass` (`scripts/Askpass-Info.plist` is embedded in the binary as its `__info_plist` section, which gives it a signing identifier) |
-| `EngineProbe` | Test helper for the XPC tier ([testing.md](testing.md) section 12): connects to the bundled engine and prints results. | `Contents/Helpers/EngineProbe`, in debug bundles only; never in a release |
+| `EngineProbe` | Test helper for the XPC tier ([testing.md](testing.md) section 12): connects to the bundled engine and prints results. | `Contents/MacOS/EngineProbe`, in debug bundles only; never in a release. It cannot be in `Contents/Helpers/`: from there it does not find the XPC service (spike S13) |
 
-`scripts/bundle.sh` assembles `CleanerFiles.app` from the products of `swift build -c release` (or the debug products with `BUNDLE_CONFIG=debug`). It copies `scripts/Info.plist` and the executables to the places above, embeds `Sparkle.framework` from `.build/artifacts` with `ditto` and adds the `@executable_path/../Frameworks` run path as the siblings do, copies each module's resource bundle into `Contents/Resources/`, compiles the String Catalogs with `xcstringstool` and the asset catalogue with `actool`, embeds `scripts/embedded.provisionprofile` when that file is present (CloudKit and the synchronizable Keychain need a Developer ID provisioning profile; spike S6), and signs every item separately from the inside out with its entitlements file from `scripts/Entitlements/`. It is steered by environment variables, as in the siblings: `BUNDLE_APP` (output path, default `build/CleanerFiles.app`), `CODESIGN_IDENTITY` (default `Apple Development`; `-` for ad hoc), `BUILD_FLAGS`, `SIGN_FLAGS` (`scripts/release.sh` passes `-o runtime --timestamp`) and `BUNDLE_CONFIG`. It writes the absolute path of the bundle to `build/bundle.env` as `CFM_APP_BUNDLE=<path>`. That a script-assembled bundle of SwiftPM products launches its XPC service, finds its resources and shows its String Catalog strings is **unverified** and is checked by spike S13.
+`scripts/bundle.sh` assembles `CleanerFiles.app` from the products of `swift build -c release` (or the debug products with `BUNDLE_CONFIG=debug`). It copies `scripts/Info.plist` and the executables to the places above, embeds `Sparkle.framework` from `.build/artifacts` with `ditto` and adds the `@executable_path/../Frameworks` run path as the siblings do, copies each module's resource bundle into `Contents/Resources/`, where `Bundle.module` looks for it, compiles the asset catalogue with `actool`, embeds `scripts/embedded.provisionprofile` when that file is present (CloudKit and the synchronizable Keychain need a Developer ID provisioning profile; spike S6), and signs every item separately from the inside out with its entitlements file from `scripts/Entitlements/`. It is steered by environment variables, as in the siblings: `BUNDLE_APP` (output path, default `build/CleanerFiles.app`), `CODESIGN_IDENTITY` (default `Apple Development`; `-` for ad hoc), `BUILD_FLAGS`, `SIGN_FLAGS` (`scripts/release.sh` passes `-o runtime --timestamp`) and `BUNDLE_CONFIG`. It writes the absolute path of the bundle to `build/bundle.env` as `CFM_APP_BUNDLE=<path>`. `swift build` itself compiles the String Catalogs of the modules to `.lproj` files; `xcstringstool` is needed only for a catalogue outside a SwiftPM target. The copying of resource bundles and catalogues is added to the script by the first task that brings a resource (roadmap task `M1-T16`). Spike S13 showed that such a bundle launches its XPC service, finds a module's resource bundle and String Catalog strings and loads the Sparkle framework, signed for development. A Developer ID signature and notarisation are still open ([ADR 0016](adr/0016-toolchain-and-dependency-policy.md)).
+
+One compile-time flag relaxes a security check: `CFM_ADHOC_PEERS` drops the XPC peer requirement. Only `scripts/bundle.sh` sets it, and only for a debug bundle that is signed ad hoc ([security.md](security.md) section 13.1).
 
 A minimal Xcode project, `Extensions/CleanerFilesExtensions.xcodeproj`, appears only in roadmap milestone 8. It holds the two sandboxed extensions (Share, Finder Sync), which SwiftPM cannot build, and the UI smoke test bundle `UISmokeTests`, an XCUITest bundle that drives the already built app by its bundle identifier. It contains no app target. `scripts/bundle.sh` builds the extensions with `xcodebuild`, copies them into `Contents/PlugIns/` and signs them ([ADR 0015](adr/0015-finder-mounting-deferred-extensions-scope.md)).
 
@@ -157,12 +159,12 @@ flowchart TD
 | `ConnectionStore` | Connection, favourite and sync-preset models; local persistence; CloudKit sync. | macOS | CloudKit |
 | `Credentials` | Keychain wrapper (local and synchronizable items). | macOS | Security |
 | `AppCore` | UI-independent state: window, pane, tab, selection, commands, settings, remote-edit sessions, Quick Look cache. `@MainActor`. | macOS | Observation |
-| `PaneUI` | AppKit file views (list, column, icon), path bar, drag and drop, inline rename. | macOS | AppKit |
+| `PaneUI` | AppKit file views (list, column, icon), the transfers table, path bar, drag and drop, inline rename. | macOS | AppKit |
 | `TerminalUI` | SwiftTerm view wrapper and pty management. | macOS | AppKit, SwiftTerm |
 | `AppUI` | SwiftUI shell: window scenes, toolbar, sidebar, inspector, transfer panel, sheets, settings, command palette. | macOS | SwiftUI, AppKit (hosting glue only) |
 | `TestSupport` | In-memory `FileSystem`, the `FileSystem` conformance suite, scripted transcript server, fault-injecting `FileSystem` wrapper, fixtures. | portable | Foundation, Testing, `VFS` |
 
-Dependency rules, enforced by the package graph:
+Dependency rules. They follow from the package graph, but a plain `swift build` only warns when a module imports one it does not declare. They are **enforced only by building with `--explicit-target-dependency-import-check error`**, as CI does ([testing.md](testing.md) section 18):
 
 - `PaneUI`, `AppUI` and `AppCore` never import a backend module. They see `any FileSystem`.
 - `TransferEngine` and `SyncEngine` never import a backend module or XPC.
@@ -192,45 +194,73 @@ Everything that shows files, moves files or compares files talks to `FileSystem`
 /// Which file system. Stable across launches for saved connections.
 public enum FileSystemID: Hashable, Codable, Sendable {
     case local
-    case connection(ConnectionID)                  // UUID of a saved or ad-hoc connection
+    case connection(ConnectionID)                  // a saved or ad-hoc connection
     indirect case archive(container: Location)     // an archive file opened as a folder
 }
+
+public typealias ConnectionID = UUID
 
 /// A name as the server gave it. Remote names are bytes, not always valid UTF-8.
 public struct FileName: Hashable, Codable, Sendable {
     public let raw: Data          // exact bytes to send back to the backend
     public let display: String    // decoded for UI; lossy replacement if undecodable
+    public init(raw: Data, display: String)
+    public init(raw: Data)        // display is raw as UTF-8, with U+FFFD for undecodable bytes
 }
 
-/// Absolute, normalised path inside one file system. "/" is the root.
+/// Absolute path inside one file system. "/" is the root.
 public struct VFSPath: Hashable, Codable, Sendable {
+    public static let root: VFSPath
     public let components: [FileName]
+    public init(components: [FileName]) throws   // VFSError.nameInvalid
 }
 
 public struct Location: Hashable, Codable, Sendable {
     public let fileSystem: FileSystemID
     public let path: VFSPath
+    public init(fileSystem: FileSystemID, path: VFSPath)
 }
 ```
 
+- `VFSPath.init(components:)` throws `VFSError.nameInvalid` for a component that is empty, is `.` or `..`, or contains `/` or a NUL byte. Decoding makes the same check, so a path that arrives over XPC or from a file is checked too. It always rejects and never normalises.
+
 - Paths are always absolute and contain no `.` or `..`. Backends map them to their native form (S3: first component is the bucket; WebDAV: percent-encoded URL path; FTP: bytes in the negotiated encoding).
-- UI and engines compare names by `raw`. Case sensitivity comes from `Capabilities`.
+- UI and engines compare names by `raw`; `==` and the hash of `FileName` ignore `display`. Case sensitivity comes from `Capabilities`.
 
 ### 4.2 Entries
 
 ```swift
 public struct Entry: Equatable, Codable, Sendable, Identifiable {
+    public enum Kind: String, Codable, Sendable { case file, directory, symlink, other }
+
     public let name: FileName
-    public let kind: Kind                 // file, directory, symlink, other
+    public let kind: Kind
     public let size: UInt64?              // nil when unknown (directories, some FTP listings)
-    public let modified: Timestamp?       // value + precision (.nanosecond, .second, .minute, .day) + zoneKnown
+    public let modified: Timestamp?
     public let created: Timestamp?
-    public let permissions: POSIXPermissions?   // mode bits, owner and group as names or ids
+    public let permissions: POSIXPermissions?
     public let symlinkTarget: String?
     public let isHidden: Bool
     public let backendSpecific: [String: String]   // e.g. S3 storage class, ETag; display only
+    public var id: FileName { name }      // unique inside one folder
+}
+
+public struct Timestamp: Hashable, Codable, Sendable {
+    public enum Precision: String, Codable, Sendable { case nanosecond, second, minute, day }
+    public let seconds: Int64             // since 1970-01-01 00:00 UTC
+    public let nanoseconds: Int32
+    public let precision: Precision
+    public let zoneKnown: Bool            // false: the server gave no zone and UTC was assumed
+}
+
+public struct POSIXPermissions: Hashable, Codable, Sendable {
+    public let mode: UInt16
+    public let owner: String?             // name or numeric id
+    public let group: String?
 }
 ```
+
+All three have a public memberwise initialiser. The optional fields of `Entry` and `POSIXPermissions` default to `nil`; `isHidden` and `backendSpecific` have no default, so a backend has to decide them.
 
 Timestamps carry their precision because FTP `LIST` output often has minute or day precision and no zone; sync and conflict logic must not treat those as exact ([protocols.md](protocols.md), [transfers.md](transfers.md)).
 
@@ -282,12 +312,19 @@ public protocol ByteSink: Sendable {
 }
 
 public struct WriteOptions: Equatable, Codable, Sendable {
-    public var mode: Mode                // .create (fail if exists), .truncate, .resume(at: UInt64)
+    public enum Mode: Equatable, Codable, Sendable {
+        case create                      // fail if the target exists
+        case truncate
+        case resume(at: UInt64)
+    }
+    public var mode: Mode
     public var expectedSize: UInt64?     // lets S3 choose part size, FTP send ALLO
     public var modified: Timestamp?      // applied on finish when the backend can
     public var permissions: UInt16?
 }
 ```
+
+`WriteOptions.init` needs only the mode; the other fields default to `nil`. Every field of `AttributeChanges` (below) defaults to `nil`. `Capabilities.init` has no defaults, so that a new capability makes every backend decide. The optional operations have default implementations that throw `VFSError.unsupported`.
 
 Recursive operations (delete a tree, copy a tree) are not in the protocol: `TransferEngine` walks trees itself so progress, cancellation and conflict handling are uniform. A backend may offer a faster path through `Capabilities` (`bulkRemove`, `copyWithinFileSystem`) which the engine uses when present.
 
@@ -359,12 +396,14 @@ public enum VFSError: Error, Equatable, Codable, Sendable {
 
 `ChecksumAlgorithm` is `enum { crc32, crc32c, md5, sha1, sha256 }`. Hard-link creation is not in the protocol (the SFTP `hardlink` extension is unused in v1).
 
+Every text inside a `VFSError` is cleaned when the error is encoded and again when it is decoded ([security.md](security.md) section 11.2); paths keep their raw bytes.
+
 Error messages shown to users are built in `AppCore` from the case, not from server text. Raw server text may be attached as a "Details" disclosure after redaction ([security.md](security.md)).
 
 ## 5. Engine protocol (XPC)
 
-- Transport: Swift `XPCSession`/`XPCListener` with Codable messages. The listener requires `XPCPeerRequirement.isFromSameTeam`. The low-level API has completion handlers only; `EngineClient` wraps them in async functions.
-- The first message on a session is `hello`: protocol version, the app's `SSH_AUTH_SOCK` value, and the support and cache directory paths. The engine does not rely on its own environment ([ADR 0001](adr/0001-process-model-xpc-engine.md)). After an engine restart the client replays `hello` and the engine reloads the transfer journal.
+- Transport: Swift `XPCSession`/`XPCListener` with Codable messages. Both sides require `XPCPeerRequirement.isFromSameTeam`: the app on its session, the engine on its listener and again on each accepted session, because an accepted session does not inherit the listener's requirement. The low-level API has completion handlers only; `EngineClient` wraps them in async functions.
+- The first message on a session is `hello`: protocol version, the app's `SSH_AUTH_SOCK` value, and the support and cache directory paths. The engine does inherit the app's environment (spike S13), but the message is kept so that a later launch-agent host works the same way ([ADR 0001](adr/0001-process-model-xpc-engine.md)). The timeout for `hello` is 15 s, because launchd can hold the engine's launch for up to 10 s; while it waits, the UI shows a waiting state, not an error. After an engine restart the client replays `hello` and the engine reloads the transfer journal.
 - Every message carries `protocolVersion`. App and engine ship in one bundle, so a mismatch is a build error; the check guards against a stale engine during development.
 - Three message families, all defined in `EngineProtocol`:
 
@@ -375,7 +414,24 @@ Error messages shown to users are built in `AppCore` from the case, not from ser
 | Engine-initiated requests | engine to app, app must reply | `needCredential(kind, connection, prompt)`, `confirmHostKey(fingerprint, state)`, `confirmCertificate(chain summary)`. The engine sends the event `requestCancelled(requestID)` when a pending request is void (connection dropped, attempt timed out); the app then dismisses the prompt. |
 
 - `RemoteFileSystem` in `EngineClient` implements `FileSystem` by sending these messages, so `AppCore` holds `any FileSystem` for every pane. `openRead`/`openWrite` on the proxy are deliberately unsupported: the app never streams bytes; it submits jobs or calls `fetchToCache`.
-- Listings: `list` returns batches of up to 1,000 entries as `listingBatch` events tied to a request id; the proxy turns them into the `AsyncThrowingStream`.
+- Listings: `list` returns batches of up to 1,000 entries as `listingBatch` events tied to a request id; the proxy turns them into the `AsyncThrowingStream`. A reply can overtake events that were sent before it, so the final `list` reply carries the number of batches, and the proxy ends the stream only when it has received that many.
+- `send` returns at once and gives no backpressure: events that the app does not take pile up in the engine's memory. The engine therefore coalesces events before it sends them, never after.
+
+### 5.1 Session and engine lifetime
+
+Measured in spike S13 on macOS 27.2.1; details in [ADR 0001](adr/0001-process-model-xpc-engine.md).
+
+- The app keeps **one `XPCSession` for its whole life** and makes a new one only after an interruption. An interrupted session is dead: every later send on it fails.
+- **One owner type in each process** creates sessions and cancels each one before releasing it. Releasing an active `XPCSession` without `cancel` ends the process with a trap.
+- The engine exits 2 s after its last session has gone (section 2, rule 5).
+- launchd holds the relaunch of a service that ended less than 10 s after it started, until those 10 s have passed. The request waits; it does not fail. So the recovery limit depends on the age of the engine that ended:
+
+| How the engine ended | Age at that moment | Next `hello` answered |
+|---|---|---|
+| `SIGKILL` or `exit` | 10 s or more | within 2 s (measured: at most 223 ms, with a 100,000-item cut-down journal) |
+| `SIGKILL` or `exit` | less than 10 s | when 10 s have passed since its start; plan for about 11 s |
+| `abort` (a crash) | less than 10 s | the first two relaunches of one app run were immediate (12 to 59 ms); later ones waited like the row above |
+
 
 ## 6. Connections, pooling and sessions
 
@@ -436,7 +492,7 @@ The engine downloads into `~/Library/Caches/org.crusell.cleanerfiles/Remote/<Con
 
 ### 7.5 Terminal
 
-`TerminalUI` runs `/usr/bin/ssh -tt -o ControlPath=<path from engine> -o BatchMode=yes -o StrictHostKeyChecking=yes <host>` on a pty in the app process. Because it reuses the engine's ControlMaster it needs no second authentication; `BatchMode` and strict checking guarantee that if the master is gone the command fails instead of authenticating or trusting a host key outside the app's trust sheets ([security.md](security.md)). If the connection is not SSH the terminal command is disabled. See [ADR 0011](adr/0011-terminal-swiftterm-over-system-ssh.md).
+`TerminalUI` runs `/usr/bin/ssh -tt -o ControlPath=<path from engine> -o ControlMaster=no -o ProxyCommand=/usr/bin/false -o BatchMode=yes -o StrictHostKeyChecking=yes <host>` on a pty in the app process; the engine supplies the full argument list ([protocols.md](protocols.md) section 3.5). The pty must be the child's controlling terminal (`forkpty`), or window-size changes do not arrive. Because it reuses the engine's ControlMaster it needs no second authentication. If the master is gone or refuses the session, `ssh` would otherwise open a connection of its own, also with `BatchMode`; `ProxyCommand=/usr/bin/false` makes that connection fail ([security.md](security.md)). If the connection is not SSH the terminal command is disabled. See [ADR 0011](adr/0011-terminal-swiftterm-over-system-ssh.md).
 
 ## 8. Persistence
 

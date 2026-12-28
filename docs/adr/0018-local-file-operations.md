@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-28, pending spike S5 for three points: whether the engine process inherits the app's Full Disk Access and other privacy grants, which probe detects Full Disk Access on macOS 27, and whether Finder's "Put Back" works for items the engine moves to the Trash.
+Accepted, 2026-12-28. Spike S5 is open for its manual steps: whether a Full Disk Access grant to the app covers the engine, whether the probe then reports it, and whether Finder offers "Put Back". Everything measured so far supports the decision ("Spike result").
 
 ## Context
 
@@ -30,7 +30,7 @@ The full specification is [local-files.md](../local-files.md). This record state
 
 5. **Bookmarks without security scope.** Favourites and restored tabs store plain bookmark data together with the path text, so they survive renames, moves and volumes mounted at a new path. Security-scoped bookmarks are not used.
 
-6. **Full Disk Access on demand.** It is requested only when the user browses to a protected location (and offered, never required, in onboarding), through a guide sheet. Detection is a probe that tries to read a known protected path, with three results: granted, not granted, unknown. The probe paths are provisional until spike S5.
+6. **Full Disk Access on demand.** It is requested only when the user browses to a protected location (and offered, never required, in onboarding), through a guide sheet. Detection is a probe that tries to read a known protected path, with three results: granted, not granted, unknown. The probe opens and reads; `stat` succeeds without the grant, and only `EPERM` counts as "not granted". Its paths were confirmed for the "not granted" result in spike S5.
 
 7. **Protected containers are shown as protected.** Other developers' containers and group containers return "permission denied" silently on macOS 27; the app shows an "Access needed" state that explains it and points to System Settings. It does not retry or work around the protection.
 
@@ -71,7 +71,7 @@ Costs and risks:
 
 - Per-file `copyfile` calls make copying a very large tree on one volume slower than one recursive clone would be.
 - A paused local copy holds a blocked thread in the engine; a local copy does not resume after an engine restart.
-- Three behaviours rest on spike S5. If the engine does not inherit the app's grants, users may see prompts that name a second program or may have to grant Full Disk Access twice, and the process model for local changes must be reopened in the architecture document. If no probe is reliable, the guide sheet cannot confirm success and must say so. If "Put Back" does not work, the Trash route changes or the limitation is documented.
+- Three behaviours rest on the manual steps of spike S5; until then "local changes run in the engine" is the working assumption and moving them into the app the documented fallback. If the engine does not inherit the app's grants, users may see prompts that name a second program or may have to grant Full Disk Access twice, and the process model for local changes must be reopened in the architecture document. If no probe is reliable, the guide sheet cannot confirm success and must say so. If "Put Back" does not work, the Trash route changes or the limitation is documented.
 - Locked files, volumes without a Trash and other apps' containers produce failures the user must act on; the app does not smooth them over.
 - `Capabilities` is one value per file system, but local volumes differ in case sensitivity, cloning and Trash support. Until the contract can express that, `LocalFS` decides internally and the engine confirms with `stat` ([local-files.md](../local-files.md) section 15).
 
@@ -84,13 +84,28 @@ Costs and risks:
 | S5 (c) | Does Finder offer "Put Back" for items trashed by the engine with `FileManager.trashItem`? | "Put Back" is offered and restores the item. | Evaluate `NSWorkspace.recycle` from the app, or document that only the app's undo restores items. |
 | S5 (d) | Which process name appears in privacy prompts caused by the engine? | The prompt names CleanerFiles. | Adjust usage strings and onboarding text; consider (a). |
 
+## Spike result
+
+**S5, 2026-12-28: open for its manual steps** (listed once, in roadmap task `M0-S5`). macOS 27.2.1, development signature; nobody was at the screen, and no grant was given. The spike's program targeted macOS 26.0; the checker rebuilt it for 27.0 and repeated the probe, the attribution and the Trash with the same results. Report: `spikes/S05-tcc/RESULT.md`.
+
+| Point | Result |
+|---|---|
+| (a) Attribution | The engine and a child process of it are attributed to the app; the system looks up the grant under the app's identifier. That a grant covers them is a strong inference, not shown. |
+| (b) Probe | Without the grant, opening `~/Library/Safari`, `~/Library/Mail`, `~/Library/Messages`, the Time Machine preferences file or `~/.Trash` fails with `EPERM` in both processes, and no prompt appears. The "granted" answer is untested. |
+| (c) Trash | `trashItem` from the engine returns the new path (8 to 55 ms) and renames on a collision. Moving the item back by that path works without Full Disk Access, also after a restart; `~/.Trash` cannot be listed. The records of the original place are written; Finder's menu was not seen. |
+| (d) Prompts | One prompt was logged, attributed to the app. It was the prompt for a folder that a cloud service manages, which has its own usage string (`NSFileProviderDomainUsageDescription`). The name in it followed the bundle's file name; whether a display name changes that is untested. |
+
+A read of a protected folder blocks its thread for as long as the prompt is open. The engine and the app therefore do such reads outside any actor and show a waiting state.
+
+Not tested: plain Desktop, Documents, Downloads, removable and network volumes; a copy out of `~/Library/Mail`; real `ssh` reading a key in Documents; Developer ID; macOS 27.0; a fresh account; the System Settings address, which was found in system files but not opened.
+
 ## Sources
 
 All from [research/platform.md](../research/platform.md), checked 2026-12-27 on macOS 27.2.1 (26B131) with Xcode 27.1 (27A9275).
 
 - `copyfile(3)`: local manual page (`man copyfile`) and SDK header `usr/include/copyfile.h`, macOS 27 SDK. Clone flags, exclusivity, absence of progress callbacks after a clone, `COPYFILE_STATE_WAS_CLONED`, `COPYFILE_DATA_SPARSE`.
 - That `copyfile` carries the creation date, and that a clone carries ACLs: not covered by the research note, **unverified**; the design sets the creation date explicitly and tests ACLs.
-- `FileManager.trashItem(at:resultingItemURL:)`: https://developer.apple.com/documentation/foundation/filemanager/trashitem(at:resultingitemurl:) . "Put Back" is **unverified**.
+- `FileManager.trashItem(at:resultingItemURL:)`: https://developer.apple.com/documentation/foundation/filemanager/trashitem(at:resultingitemurl:) . "Put Back" in Finder is **unverified** (S5 saw its records written).
 - `NSFileCoordinator`: https://developer.apple.com/documentation/foundation/nsfilecoordinator . Coordinating only ubiquitous and File Provider items is the research note's judgement, not an Apple statement.
 - FSEvents: SDK header `FSEvents.framework/Headers/FSEvents.h`, macOS 27 SDK (`FSEventStreamSetDispatchQueue`; run-loop scheduling deprecated since macOS 13).
 - Finder tags: `NSURLTagNamesKey` (macOS 10.9+); Swift `URLResourceValues.tagNames` setter from macOS 26.0, read from `Foundation.swiftinterface` in the macOS 27 SDK.
@@ -98,6 +113,6 @@ All from [research/platform.md](../research/platform.md), checked 2026-12-27 on 
 - Developer ID capabilities, App Sandbox not required: https://developer.apple.com/help/account/reference/supported-capabilities-macos
 - macOS 27 release notes (apps can no longer access the TCC database; other teams' containers and group containers denied without a prompt): https://developer.apple.com/documentation/macos-release-notes/macos-27-release-notes
 - Report that the TCC database probe fails even with Full Disk Access granted: Apple Developer Forums thread 841091, known from a search snippet only, **unverified**: https://developer.apple.com/forums/thread/841091
-- Absence of a public API for Full Disk Access detection; a probe by reading another protected location; inheritance of privacy grants by an XPC service: all **unverified** in the research note (item 4 of its unverified list; "Put Back" is item 9).
-- The `x-apple.systempreferences:` URL for the Full Disk Access pane: not in the research note, **unverified** on macOS 27.
+- Absence of a public API for Full Disk Access detection; a probe by reading another protected location; inheritance of privacy grants by an XPC service: unverified in the research note, partly measured in S5 (above).
+- The `x-apple.systempreferences:` URL for the Full Disk Access pane: not in the research note. Candidate from S5, not opened: `x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles`.
 - Quick Look needs a file URL (`QLPreviewItem.previewItemURL`): https://developer.apple.com/documentation/quicklookui/qlpreviewitem

@@ -1,6 +1,6 @@
 # CleanerFiles: Local Files
 
-Status: approved design, 2026-12-28; parts depend on spike S5. No production code exists yet.
+Status: approved design, 2026-12-28; spike S5 is open for its manual steps ([roadmap.md](roadmap.md) task `M0-S5`). `LocalFS` is not written yet.
 Audience: an engineer or agent implementing the `LocalFS` module and the parts of `AppCore` and `PaneUI` that show local folders.
 
 This document specifies everything about files on volumes mounted on the Mac. It builds on [architecture.md](architecture.md), which is the contract for module names, the `FileSystem` protocol, `Capabilities`, `VFSError` and the process model; those are referenced here and not redefined. The queue that runs local operations (jobs, conflicts, retries, the journal) is specified in [transfers.md](transfers.md). The decision record is [ADR 0018](adr/0018-local-file-operations.md).
@@ -162,7 +162,7 @@ A rename is a move within one directory and follows 5.4. A rename that changes o
 
 - Delete in the UI means Move to Trash for local items, without confirmation (as in Finder). It is a `trash` job.
 - `LocalFS.trash` calls `FileManager.trashItem(at:resultingItemURL:)` once per selected item, in the engine. `trash` returns the resulting URL as a `VFSPath` (architecture section 4.3), or nil when the system gives none; the engine keeps it as the item's `resultPath`, because the system may rename the item in the Trash and undo needs its location.
-- **Put Back**: whether Finder offers "Put Back" for items trashed this way is **[unverified]** ([research/platform.md](research/platform.md) section 3.2) and is question (c) of spike S5. If it does not work, the alternatives are evaluated in the spike. The app's own undo (⌘Z, [transfers.md](transfers.md) section 17) does not depend on Put Back.
+- **Put Back**: the system writes the records that Finder uses for "Put Back" when the engine trashes an item (spike S5); whether Finder's menu then works is **[unverified]**. The app's own undo (⌘Z, [transfers.md](transfers.md) section 17) does not depend on Put Back: moving the item back by its stored path works without Full Disk Access, also after a restart. `~/.Trash` itself cannot be listed without it.
 - Volumes without a Trash (some network shares, read-only volumes): `trashItem` fails, the item fails with `unsupported(operation: "trash")`, and when the job ends the app offers "N items can't be moved to the Trash. Delete them immediately?", which submits a permanent delete.
 - A locked item is not trashed: the item fails with `permissionDenied` and the reason "the item is locked". The user unlocks it in the inspector first.
 
@@ -248,9 +248,11 @@ macOS restricts access to some folders even for an app that is not sandboxed. **
 
 ### 11.1 Prompts for individual folders
 
-The first time a process reads the Desktop, Documents or Downloads folder, a removable volume or a network volume, the system shows a prompt on its own; an app cannot trigger or repeat it. The app's `Info.plist` therefore contains a usage description for each: `NSDesktopFolderUsageDescription`, `NSDocumentsFolderUsageDescription`, `NSDownloadsFolderUsageDescription`, `NSRemovableVolumesUsageDescription`, `NSNetworkVolumesUsageDescription`. The same strings are put in the engine's `Info.plist`.
+The first time a process reads the Desktop, Documents or Downloads folder, a removable volume or a network volume, the system shows a prompt on its own; an app cannot trigger or repeat it. The app's `Info.plist` therefore contains a usage description for each: `NSDesktopFolderUsageDescription`, `NSDocumentsFolderUsageDescription`, `NSDownloadsFolderUsageDescription`, `NSRemovableVolumesUsageDescription`, `NSNetworkVolumesUsageDescription`, and `NSFileProviderDomainUsageDescription` for folders that a cloud service manages, which have a prompt of their own. The same strings are put in the engine's `Info.plist`. Roadmap task `M1-T08` adds them.
 
-**Attribution.** Browsing happens in the app, so the prompt for reading a folder names the app. Changes happen in the engine. The expectation is that the system attributes the engine's access to the app as the responsible process, so the user sees one prompt and one entry in System Settings; this is **[unverified]** and is questions (a) and (d) of spike S5. If the engine turns out to be treated as a separate program, the process model for local changes has to be revisited in the architecture document; this document does not define a workaround.
+The read that causes a prompt blocks its thread until the user answers. It therefore never runs on an actor or on the shared thread pool, and the pane shows its waiting state meanwhile.
+
+**Attribution.** Browsing happens in the app, so the prompt for reading a folder names the app. Changes happen in the engine. The system attributes the access of the engine and of its child processes to the app (spike S5), so the user should see one prompt and one entry in System Settings; that a grant to the app covers the engine is **[unverified]**. The working assumption is that local changes run in the engine. If the manual steps of S5 refute it, local changes move into an in-app executor ([ADR 0001](adr/0001-process-model-xpc-engine.md)).
 
 If the user denies a prompt, the folder returns `EPERM`. The pane shows the "Access needed" state (design-spec section 9.2) with a button that opens Privacy & Security. The app does not ask again by itself.
 
@@ -261,12 +263,12 @@ Full Disk Access is requested only when it is needed: when the user browses to a
 **Detection.** There is no public API for it. The common probe, reading the TCC database, no longer works on macOS 27: the release notes say apps can no longer access it directly, and access is reported as denied even with Full Disk Access granted ([research/platform.md](research/platform.md) section 3.9). The design is a probe that tries to read a location known to need Full Disk Access:
 
 1. The probe paths, in order: `~/Library/Safari`, `~/Library/Mail`, `~/Library/Messages`, `/Library/Preferences/com.apple.TimeMachine.plist`.
-2. For each path that exists, try to open it and read one directory entry or one byte.
+2. For each path that exists, try to open it and read one directory entry or one byte. `stat` is not enough: it succeeds without the permission.
 3. Result: **granted** if any read succeeds; **not granted** if at least one path exists and every attempt fails with `EPERM`; **unknown** if none of the paths exists.
 
-This probe, including the choice of paths, is **[unverified]** on macOS 27 and is question (b) of spike S5; the spike replaces the list if needed. The app runs the probe for itself and asks the engine to run it too with the request `probeFullDiskAccess` (architecture section 5), because the two may differ (question (a)). The probe runs when the guide sheet opens and each time the app becomes active while the sheet or the onboarding step is showing; the result is never cached across launches. When the result is unknown the UI does not claim either state and keeps the guide available.
+In spike S5 this probe gave "not granted" in both processes on macOS 27.2.1, for each of the four paths and without a prompt. The "granted" answer is **[unverified]**. The app runs the probe for itself and asks the engine to run it too with the request `probeFullDiskAccess` (architecture section 5), because the two may differ (question (a)). The probe runs when the guide sheet opens and each time the app becomes active while the sheet or the onboarding step is showing; the result is never cached across launches. When the result is unknown the UI does not claim either state and keeps the guide available.
 
-**Guide sheet.** Shown from the "Access needed" state and from onboarding. It explains in two sentences what Full Disk Access allows, shows the app's icon to look for, and has a button Open System Settings that opens the Full Disk Access pane (through the `x-apple.systempreferences:` URL for that pane; the exact URL on macOS 27 is **[unverified]** and is checked in spike S5; if it fails the sheet opens Privacy & Security and names the row to choose). When the app becomes active again and the probe reports granted, the sheet shows a green check and a Done button. If the app's probe reports granted but the engine's does not, the sheet offers Restart Background Service, which relaunches the engine when no transfer is active. If the probe still reports not granted after the user switched the permission on, the sheet offers Quit and Reopen, since a permission change can require a new process.
+**Guide sheet.** Shown from the "Access needed" state and from onboarding. It explains in two sentences what Full Disk Access allows, shows the app's icon to look for, and has a button Open System Settings that opens the Full Disk Access pane (through the `x-apple.systempreferences:` URL for that pane; candidate `x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles`, **[unverified]** because the spike did not open it; if it fails the sheet opens Privacy & Security and names the row to choose). When the app becomes active again and the probe reports granted, the sheet shows a green check and a Done button. If the app's probe reports granted but the engine's does not, the sheet offers Restart Background Service, which relaunches the engine when no transfer is active. If the probe still reports not granted after the user switched the permission on, the sheet offers Quit and Reopen, since a permission change can require a new process.
 
 ### 11.3 Telling privacy denial from ordinary permissions
 
@@ -317,7 +319,7 @@ Measured on a current Apple silicon Mac with an internal SSD unless stated.
 - Time Machine and APFS snapshot browsing.
 - Showing localised folder names.
 - Calculating folder sizes automatically in the list. A folder's size is calculated only on request, in the engine, with `measureTree` ([ui.md](ui.md) section 2.4); for local folders it sums logical sizes and counts a hard-linked file once per link.
-- A guarantee that Finder's "Put Back" works (depends on spike S5).
+- A guarantee that Finder's "Put Back" works (its records are written; the menu was not seen, spike S5).
 
 ## 15. Needs from the contract
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-28. Pending spike S14 (AppKit table performance at 100,000 rows inside the SwiftUI shell with Liquid Glass chrome; SF Symbol and system metric verification against the macOS 27 SDK).
+Accepted, 2026-12-28. Amended the same day after spike S14: the shell and the AppKit panes stand; the budget for a listing batch is relaxed and the transfers table is an `NSTableView` ("Spike result").
 
 ## Context
 
@@ -24,7 +24,7 @@ The product owner fixed the UI stack as "AppKit file panes inside a SwiftUI shel
 ## Decision
 
 1. The shell is SwiftUI, in module `AppUI`: the `App`, all scenes, the menu bar (`Commands`), the toolbar, the sidebar (`NavigationSplitView`), the inspector (`.inspector`), every sheet, alert and popover, the Connections window, the sync window, Settings and onboarding.
-2. The content area is AppKit, in module `PaneUI`: one `NSSplitViewController` holding the two panes and the bottom-panel slot. Each pane's tab strip, path bar, status bar and file views are AppKit. List view is a view-based `NSTableView`; column view is one `NSTableView` per column; icon view is an `NSCollectionView`. `NSOutlineView` is reserved for tree expansion in a later version.
+2. The content area is AppKit, in module `PaneUI`: one `NSSplitViewController` holding the two panes and the bottom-panel slot. Each pane's tab strip, path bar, status bar and file views are AppKit. List view is a view-based `NSTableView`; column view is one `NSTableView` per column; icon view is an `NSCollectionView` with the flow layout. Each view mode has its own scroll view, which is added and removed as a whole; the `documentView` of a populated table is never replaced. `NSOutlineView` is reserved for tree expansion in a later version.
 3. The boundary is crossed in two fixed ways. SwiftUI hosts the content area through one `NSViewControllerRepresentable`. AppKit hosts small SwiftUI views (pane banner, pane state view, bottom panel) in slots filled with `NSHostingController`s that `AppUI` supplies through a protocol declared in `PaneUI`. `PaneUI` itself never imports SwiftUI.
 4. The terminal is an AppKit view from `TerminalUI`, hosted in the SwiftUI bottom panel through `NSViewRepresentable`. The command palette is an `NSPanel` with one `NSGlassEffectView` and SwiftUI content.
 5. All state lives in `@MainActor` observable models in `AppCore`. Neither framework's views own state, so a view on either side of the boundary can be rebuilt or moved without loss.
@@ -55,7 +55,7 @@ The full specification is [ui.md](../ui.md).
 - Two UI frameworks are in play. The rules of ui.md section 1.1 keep the mixing to named seams, and hosting is at most three levels deep.
 - `AppUI` must use a small amount of AppKit for hosting glue (`NSViewControllerRepresentable`, `NSHostingController`, the palette's `NSPanel`, an application delegate). The module table in architecture.md lists only SwiftUI under "may import" for `AppUI`; that table needs AppKit added for this glue.
 - The design spec's "build with" suggestions for the window structure, the sidebar, column view and the transfers and sync tables are replaced; ui.md section 14 lists each difference (D1 to D3).
-- The transfers and sync preview tables are SwiftUI `Table`s because they live in `AppUI`. They are smaller than file listings but update often; S14 measures them and names the fallback.
+- The transfers table is an `NSTableView` in `PaneUI`, shown in the bottom panel; its visible cells are updated in place. A SwiftUI `Table` took 17 to 22 ms per update in S14 and missed the 8 ms budget. The sync preview table stays a SwiftUI `Table`: it does not update many times a second. It was not measured.
 - Focus must be managed across the boundary: the active pane is tracked in `AppCore`, not inferred from either framework's focus system.
 - Because state and commands sit in `AppCore`, the framework behind any single view can be changed later without touching models or other views.
 - `PaneUI` and `AppCore` can be tested without launching SwiftUI scenes; see [testing.md](../testing.md).
@@ -63,6 +63,30 @@ The full specification is [ui.md](../ui.md).
 ## Spikes
 
 **S14** (ui.md section 15). Question: does a view-based `NSTableView` hosted through `NSViewControllerRepresentable` inside a `NavigationSplitView` with glass toolbar, sidebar and inspector meet the 100,000-row targets, and do the symbol names, API names and metrics the design relies on exist in the macOS 27 SDK? Pass: all targets of ui.md section 2.7 in every accessibility configuration, and no SwiftUI layout pass caused by a listing batch. Fallback: simplify cells first; if the hosting itself is the cost, make the main window an AppKit `NSWindowController` with `NSSplitViewController` and `NSToolbar` and keep SwiftUI for sidebar, inspector and sheet content. In that case this ADR is amended, not replaced: decisions 2, 5, 6 and 7 stand.
+
+## Spike result
+
+**S14, 2026-12-28: failed against the written criteria; the design continues with changes.** Apple M1, 16 GB, macOS 27.2.1, one 85 Hz display at scale 1.0, ad hoc signature. Report: `spikes/S14-table-performance/RESULT.md`.
+
+| Target | Measured | Result |
+|---|---|---|
+| First rows within 100 ms, 100,000 entries within 2 s | 41 to 78 ms; 338 to 928 ms | met |
+| One batch of 1,000 rows within 8 ms | best variant, scrolled: median 23 to 24 ms, p95 about 28 ms, maximum 40 ms; standard cells up to 79 ms | **not met by any variant** |
+| No main-thread block above 100 ms | 95 to 125 ms in some variants; window resize 115 to 134 ms, repeatably | not met for resizing |
+| Selection and scroll position kept; no SwiftUI body or update call caused by a batch | yes (SwiftUI layout passes were not counted) | met |
+| Re-sort within 300 ms, Select All within 50 ms | 95 to 168 ms with precomputed sort keys (about 1 s with `localizedStandardCompare`); 36 to 38 ms | met |
+| Scrolling at 60 pt per frame | no missed frame at 85 Hz; 0 to 6% at 600 pt per frame | met at 85 Hz |
+| Transfers table, 8 ms per update | SwiftUI `Table` 17 to 22 ms; `NSTableView` in place 5.9 to 7.4 ms with 7 visible rows | `NSTableView` only, thin margin |
+
+Consequences:
+
+- **The 8 ms budget for a listing batch is replaced by p95 at most 33 ms and no single batch above 50 ms**, measured with 1,000 rows per batch while scrolled. This is a relaxation of the original target, made because no variant met it. It needs self-drawn cells, updated in place, and `indexByName` built off the main actor ([ui.md](../ui.md) section 2.7).
+- Hosting in SwiftUI is not the cost (25.6 against 25.7 ms in a plain AppKit window), so the fallback of an AppKit window would not help and is dropped as an answer to performance.
+- Replacing the `documentView` of a populated table twice did not return and grew to 9.4 GB. The trigger is unknown, and it did not happen with 2,000 rows. Hence one scroll view per view mode, and a memory-capped regression test.
+- Icon view: flow and own grid layout are equal within the noise, so the flow layout stays. Inserting 1,000 scattered items takes 38 to 139 ms.
+- All 47 symbol names resolve. `NSView.cornerConfiguration` is read-only and is overridden; the concentric radius is `.uniformCorners(radius: .containerConcentric)`.
+
+Open: Reduce Transparency, Increase Contrast and the glass slider; 60 and 120 Hz and Retina displays; an 8 GB Mac; hitches in Instruments; type-select; a fresh account; a Swedish keyboard layout; the look and events of the Quick Look overlay.
 
 ## Sources
 
@@ -77,6 +101,6 @@ Checked 2026-12-27 unless stated. Further detail in [../research/platform.md](..
 - `UIDesignRequiresCompatibility`: https://developer.apple.com/documentation/bundleresources/information-property-list/uidesignrequirescompatibility
 - `NSFilePromiseProvider`: https://developer.apple.com/documentation/appkit/nsfilepromiseprovider
 - `QLPreviewItem`: https://developer.apple.com/documentation/quicklookui/qlpreviewitem
-- WWDC26 session 289, "Modernize your AppKit app" (cited by the design spec, checked there 2026-12-27; the platform research did not read any WWDC26 AppKit session page, so API names taken from it are **unverified** until S14): https://developer.apple.com/videos/play/wwdc2026/289/
-- WWDC26 session 269 third-party summaries (`appearsActive`, toolbar overflow APIs; **unverified**, the design spec itself says to check the names against Apple's documentation): https://wwdc.ai/2026/269
-- The statement that SwiftUI `List` and `Table` do not meet the pane targets is a judgement, not a measurement. No source was found for it; S14 measures the AppKit side only.
+- WWDC26 session 289, "Modernize your AppKit app" (cited by the design spec, checked there 2026-12-27; the platform research did not read any WWDC26 AppKit session page, so API names taken from it were checked against the SDK by S14): https://developer.apple.com/videos/play/wwdc2026/289/
+- WWDC26 session 269 third-party summaries (`appearsActive`, `visibilityPriority`, `ToolbarOverflowMenu`; S14 found all three in the SDK): https://wwdc.ai/2026/269
+- The statement that SwiftUI `List` and `Table` do not meet the pane targets is a judgement, not a measurement. S14 measured the AppKit side only, plus a SwiftUI `Table` for transfers, which was too slow.

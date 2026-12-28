@@ -157,23 +157,26 @@ public protocol SSHChannel: Sendable {      // stdin, stdout and stderr of one c
 
 ### 3.2 Processes, files and environment
 
-- **Runtime directory**: the mode 0700 directory with a random name inside the per-user temporary directory, defined in [security.md](security.md) section 5.6. It holds one ControlPath socket per connection and one askpass socket per connection attempt. File names in it are at most 16 characters. A Unix socket path is limited to 104 bytes on macOS, and `ssh` appends a temporary suffix of about 17 bytes while creating the control socket **(unverified**, from memory; spike S1), so the engine refuses to start SSH connections if a ControlPath would exceed 86 bytes. Before the engine removes a stale runtime directory from an earlier run, it asks every control socket in it to exit (`ssh -S <path> -O exit x`).
+- **Runtime directory**: the mode 0700 directory with a random name inside the per-user temporary directory, defined in [security.md](security.md) section 5.6. It holds one ControlPath socket per connection and one askpass socket per connection attempt. File names in it are at most 16 characters. A Unix socket path is limited to 104 bytes on macOS, and `ssh` appends a temporary suffix while creating the control socket, so the engine refuses to start SSH connections if a ControlPath would exceed 86 bytes (spike S1: 86 works, 87 fails). Before the engine removes a stale runtime directory from an earlier run, it asks every control socket in it to exit (`ssh -S <path> -O exit x`). This is needed: a ControlMaster survives an engine that was killed (spike S1).
+- **Generated configuration file**: `ssh` is always started with `-F <file>`, a mode 0600 file that the engine writes to the runtime directory for each connection. Options on the command line do not reach the `ssh` that `ProxyJump` starts, but the `-F` file does (spike S1). The first value of an option wins, so the file holds, in this order:
+  1. the forced options: `ControlMaster no`, `ControlPath none`, `ControlPersist no`, `BatchMode no`, `ClearAllForwardings yes`, `PermitLocalCommand no`, `ForkAfterAuthentication no`, `LogLevel INFO`, `ConnectTimeout 20`, `ServerAliveInterval 30`, `ServerAliveCountMax 3`, `UserKnownHostsFile <app-owned file> ~/.ssh/known_hosts`, `StrictHostKeyChecking ask`, `FingerprintHash sha256`, `UpdateHostKeys no`, `HashKnownHosts no`, `ForwardAgent no`, `ForwardX11 no`;
+  2. `Include` of `~/.ssh/config`, unless "Use ~/.ssh/config for this host" is off;
+  3. `Include` of `/etc/ssh/ssh_config`, because `-F` makes `ssh` skip it.
+
+  `ControlMaster no` and `ControlPath none` keep the jump hop from using a master of the user's; the engine gives its own master and socket on the command line. `LogLevel INFO` is forced because `QUIET` in the user's file removes the error texts of section 3.6, and `ForkAfterAuthentication no` because the master would otherwise leave the engine's supervision.
 - **One ControlMaster per `ConnectionID`**, a child of the engine, started as:
 
 ```
-/usr/bin/ssh -M -N -S <ControlPath>
-    -o ControlPersist=no -o BatchMode=no -o ClearAllForwardings=yes -o PermitLocalCommand=no
-    -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=3
-    -o UserKnownHostsFile=<app-owned file, then ~/.ssh/known_hosts> -o StrictHostKeyChecking=ask
-    -o FingerprintHash=sha256 -o UpdateHostKeys=no -o HashKnownHosts=no -o ForwardAgent=no
-    [-F none] [-p <port>] [-l <user>] [-J <jump host>] [-o IdentityAgent=<socket>]
+/usr/bin/ssh -M -N -S <ControlPath> -F <generated file>
+    [-p <port>] [-l <user>] [-J <jump host>] [-o IdentityAgent=<socket>]
     [authentication options, section 3.4]  <host>
 ```
 
-  The options on the first five lines are always given on the command line and therefore override `~/.ssh/config`. Lines four and five are the host-key and agent options that [security.md](security.md) sections 6.1 and 8 require; that document owns their values. `-p` and `-l` are given only when the connection has an explicit value. `-F none` is given when "Use ~/.ssh/config for this host" is off.
-- **Channels**: each session is a mux client, `ssh -S <ControlPath> -o ControlMaster=no -o RemoteCommand=none -s <host> sftp` for SFTP or `ssh -S <ControlPath> -o ControlMaster=no -o RemoteCommand=none <host> <command>` for an exec channel, with pipes on standard input, output and error. `RemoteCommand=none` stops a `RemoteCommand` in the user's configuration from conflicting with ours **(unverified**, from memory; spike S1).
-- **Environment of every `ssh` process**: constructed, not inherited, exactly as [security.md](security.md) section 5.6 lists it: `HOME`, `USER`, `LOGNAME`, `PATH=/usr/bin:/bin`, `LC_ALL=C`, `SSH_AUTH_SOCK`, `SSH_ASKPASS=<path to cfm-askpass in the app bundle>`, `SSH_ASKPASS_REQUIRE=force`, `CFM_ASKPASS_SOCKET=<askpass socket path>` and `CFM_ASKPASS_TOKEN=<random token>`. The app reads its own `SSH_AUTH_SOCK` and sends it in the `hello` message that opens the XPC session (architecture section 5), because whether a bundled XPC service inherits the variable is **unverified** (research/platform.md section 9). No controlling terminal is attached. `SSH_ASKPASS_REQUIRE=force` is documented in `man ssh` as sending every prompt to the helper; that it works without `DISPLAY` is **unverified** (spike S1).
-- **Readiness**: `ssh` creates the ControlPath socket only after authentication succeeds **(unverified**, from memory; spike S1). The engine polls for the socket every 50 ms and then confirms with `ssh -S <ControlPath> -O check <host>` (exit status 0).
+  The forced options in the file override `~/.ssh/config`. The host-key and agent options among them are those [security.md](security.md) sections 6.1 and 8 require; that document owns their values. `-p` and `-l` are given only when the connection has an explicit value.
+- **Channels**: each session is a mux client, `ssh -S <ControlPath> -F <generated file> -o ControlMaster=no -o RemoteCommand=none -o ProxyCommand=/usr/bin/false -s <host> sftp` for SFTP or the same with `<host> <command>` instead of `-s <host> sftp` for an exec channel, with pipes on standard input, output and error. `RemoteCommand=none` stops a `RemoteCommand` in the user's configuration from conflicting with ours. `ProxyCommand=/usr/bin/false` stops a mux client from logging in by itself when the master has gone or refuses the session, which `ssh` otherwise does (both confirmed by spike S1).
+- **Environment of every `ssh` process**: constructed, not inherited, exactly as [security.md](security.md) section 5.6 lists it: `HOME`, `USER`, `LOGNAME`, `PATH=/usr/bin:/bin`, `LC_ALL=C`, `SSH_AUTH_SOCK`, `SSH_ASKPASS=<path to cfm-askpass in the app bundle>`, `SSH_ASKPASS_REQUIRE=force`, `CFM_ASKPASS_SOCKET=<askpass socket path>` and `CFM_ASKPASS_TOKEN=<random token>`. The app reads its own `SSH_AUTH_SOCK` and sends it in the `hello` message that opens the XPC session (architecture section 5), so that the engine does not depend on how it is hosted. No controlling terminal is attached. `SSH_ASKPASS_REQUIRE=force` is documented in `man ssh` as sending every prompt to the helper; it works without `DISPLAY` (spike S1).
+- **Readiness**: `ssh` creates the ControlPath socket only after authentication succeeds (spike S1). The engine polls for the socket every 50 ms and then confirms with `ssh -S <ControlPath> -O check <host>` (exit status 0).
+- **Cancel**: the engine signals the process group of `ssh` and closes the connection's askpass sockets. A signal to `ssh` alone leaves the jump host's `ssh` and its askpass running. An established master ends with exit status 0 on `SIGTERM`.
 
 ### 3.3 Connection and authentication sequence
 
@@ -214,7 +217,7 @@ sequenceDiagram
 
 Askpass mechanics:
 
-- `ssh` runs `cfm-askpass "<prompt text>"` and may set `SSH_ASKPASS_PROMPT` to `confirm` (a yes or no question) or `none` (a notice, for example "touch your security key"). `cfm-askpass` connects to `CFM_ASKPASS_SOCKET`, sends one frame and waits for one frame. A frame is a 4-byte big-endian length followed by JSON: request `{"v":1,"token":…,"prompt":…,"hint":…}` (prompt at most 8 KiB), reply `{"action":"answer","text":…}` or `{"action":"refuse"}` (at most 4 KiB). On `answer` it prints the text and a newline to standard output and exits 0; on `refuse`, or if a variable or the socket is missing, it exits 1. For hint `none` it forwards the notice and stays alive until `ssh` terminates it **(unverified**, from memory; spike S1).
+- `ssh` runs `cfm-askpass "<prompt text>"` and may set `SSH_ASKPASS_PROMPT`. Spike S1 saw it set only for `ControlMaster=ask` (`confirm`); the host-key question comes **without** a hint and is recognised by its text. The value `none` for a notice, for example "touch your security key", is **unverified**. `cfm-askpass` connects to `CFM_ASKPASS_SOCKET`, sends one frame and waits for one frame. A frame is a 4-byte big-endian length followed by JSON: request `{"v":1,"token":…,"prompt":…,"hint":…}` (prompt at most 8 KiB), reply `{"action":"answer","text":…}` or `{"action":"refuse"}` (at most 4 KiB). On `answer` it prints the text and a newline to standard output and exits 0; on `refuse`, or if a variable or the socket is missing, it exits 1. For hint `none` it forwards the notice and stays alive until `ssh` terminates it **(unverified**; needs a hardware key).
 - The engine validates the request (token, peer code signature, connection in its authentication phase) and classifies the prompt by the exact, anchored forms of [security.md](security.md) sections 5.6 and 5.7. This document fixes only what each class turns into:
 
 | Prompt class (security.md section 5.7) | Engine request to the app | Text written back to `ssh` |
@@ -225,43 +228,48 @@ Askpass mechanics:
 | Notice (hint `none`) | the event `connectionNotice` carrying the text (architecture section 5), which needs no reply; the app shows it as connection status text, for example "Touch your security key" | nothing |
 | Anything else (keyboard-interactive, one-time codes) | `needCredential(oneTimeCode)` with the server's text as prompt | the user's answer |
 
-- A changed host key produces no prompt: with `StrictHostKeyChecking=ask`, `ssh` prints a warning and exits **(unverified**, from memory; spike S1). The engine recognises this on standard error (section 3.6), extracts the offered fingerprint, sends `confirmHostKey(fingerprint, changed)` and fails the attempt with `hostKeyRejected`. What the user may then choose, and how an accepted key is recorded, is specified in [security.md](security.md) section 6.
-- `ssh` asks for a password up to three times in one attempt (its default). Each prompt is a new `needCredential`; a second request in the same attempt tells the app that the first answer was rejected ([security.md](security.md) section 5.5).
+- A changed host key produces no prompt: with `StrictHostKeyChecking=ask`, `ssh` prints a warning and exits with 255 (spike S1). The engine recognises this on standard error (section 3.6), extracts the offered fingerprint, sends `confirmHostKey(fingerprint, changed)` and fails the attempt with `hostKeyRejected`. What the user may then choose, and how an accepted key is recorded, is specified in [security.md](security.md) section 6.
+- `ssh` asks for a password up to three times in one attempt (its default). Each prompt is a new `needCredential`; a second request in the same attempt tells the app that the first answer was rejected ([security.md](security.md) section 5.5). When the user refuses a password, `ssh` also asks again, so the engine remembers the refusal and stops `ssh`.
+- After a wrong fingerprint `ssh` asks `Please type 'yes', 'no' or the fingerprint: `; the engine always answers `no`.
+- Prompts name the resolved host, never the alias or the port. The engine gets the expected user and host from `ssh -G` with the same arguments ([security.md](security.md) section 5.7).
 
 ### 3.4 Authentication methods, agents and configuration
 
 | Editor choice | Options passed to `ssh` |
 |---|---|
 | Agent (default) | None. `ssh` uses the agent, the identities and the order from `~/.ssh/config` and its own defaults, then keyboard-interactive, then password. |
-| SSH Key | `-o IdentityFile=<path> -o IdentitiesOnly=yes` |
-| Password, Ask Each Time | `-o PubkeyAuthentication=no -o PreferredAuthentications=keyboard-interactive,password` |
+| SSH Key | `-o IdentityFile=<path> -o IdentitiesOnly=yes`. An `IdentityFile` in the user's config is offered as well, because the option adds to the list (spike S1). |
+| Password, Ask Each Time | `-o PubkeyAuthentication=no -o PreferredAuthentications=keyboard-interactive,password -o PasswordAuthentication=yes -o KbdInteractiveAuthentication=yes` (the last two against a user's config that turns them off; not tested) |
 
-- **Agent socket**: `ssh` uses `IdentityAgent` from `~/.ssh/config` if present, otherwise `SSH_AUTH_SOCK`. The per-connection "Agent socket" option adds `-o IdentityAgent=<path>`, which overrides both. The 1Password agent listens at `~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock`; Secretive listens inside `~/Library/Containers/com.maxgoedjen.Secretive.SecretAgent` (exact socket file name **unverified**). Both paths are inside another team's container, which macOS 27 denies by default; whether connecting to a socket there is blocked is **unverified** (spike S2).
+- **Agent socket**: `ssh` uses `IdentityAgent` from `~/.ssh/config` if present, otherwise `SSH_AUTH_SOCK`. The per-connection "Agent socket" option adds `-o IdentityAgent=<path>`, which overrides both. The 1Password agent listens at `~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock`; Secretive listens inside `~/Library/Containers/com.maxgoedjen.Secretive.SecretAgent` (exact socket file name **unverified**). Both paths are inside another team's container. The engine could connect to the 1Password socket and list its keys (spike S2); signing with it, and Secretive as a whole, are **unverified**. `ssh` reports an unreachable agent only as `Permission denied`, so the engine tries `connect()` on the agent socket before it starts `ssh` and reports "agent unreachable" itself.
 - **`~/.ssh/config`** is honoured because `ssh` reads it: `Host` aliases, `Include`, `Match`, `ProxyJump`, `ProxyCommand`, `IdentityFile`, `CertificateFile`, FIDO keys and certificates all work without code of ours. Whether FIDO keys work on Apple's build without an extra provider library is **unverified** (research/ssh.md section 7).
 - **`listSSHConfigHosts`** (architecture section 5) is answered by the `ssh_config` discovery in `SSHTransport`. It reads `~/.ssh/config` and the files it names with `Include` (relative paths are taken from `~/.ssh`, globs are expanded, nesting is followed to a depth of 16), and returns the `Host` patterns that contain no `*`, `?` or `!`, each once, in file order, with nothing else: no host names, users, ports or key paths. The connection editor needs only the alias, because `ssh` itself resolves everything else when the alias is used as `host`. A missing or unreadable file gives an empty list. `Match` blocks are skipped. The discovery executes nothing (`Match exec` is never run).
 - **PuTTY PPK keys** are not supported; OpenSSH does not read them.
 
 ### 3.5 Pooling and failure handling
 
-All sessions of a connection share the one ControlMaster, so additional sessions do not authenticate again. The terminal ([ADR 0011](adr/0011-terminal-swiftterm-over-system-ssh.md)) is one more mux client, started by the app with the argument list from `terminalInvocation()`: `/usr/bin/ssh -tt -o ControlPath=<path> -o ControlMaster=no -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no [-F none] [-p <port>] [-l <user>] <host>`. `BatchMode=yes` and `StrictHostKeyChecking=yes` make the terminal fail, instead of authenticating on its own, when the ControlMaster has gone ([security.md](security.md) section 8). The OpenSSH server default `MaxSessions` is 10 (research/ssh.md section 10); a refused channel triggers rule 6 of section 2.3. When the ControlMaster exits, every channel fails with `connectionLost` and the pool runs the reconnection sequence: it starts a new ControlMaster, whose prompts go to the app again. Sleep and wake need no special code: keep-alives fail after wake and the same sequence runs.
+All sessions of a connection share the one ControlMaster, so additional sessions do not authenticate again. The terminal ([ADR 0011](adr/0011-terminal-swiftterm-over-system-ssh.md)) is one more mux client, started by the app with the argument list from `terminalInvocation()`: `/usr/bin/ssh -tt -F <generated file> -o ControlPath=<path> -o ControlMaster=no -o ProxyCommand=/usr/bin/false -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no [-p <port>] [-l <user>] <host>`. `ProxyCommand=/usr/bin/false` makes the terminal fail, instead of authenticating on its own, when the ControlMaster has gone or refuses the session; `BatchMode=yes` and `StrictHostKeyChecking=yes` are a second barrier and do not suffice alone ([security.md](security.md) section 8). The OpenSSH server default `MaxSessions` is 10 (research/ssh.md section 10); a refused channel triggers rule 6 of section 2.3. When the ControlMaster exits, every channel fails with `connectionLost` and the pool runs the reconnection sequence: it starts a new ControlMaster, whose prompts go to the app again. Sleep and wake need no special code: keep-alives fail after wake and the same sequence runs.
 
 ### 3.6 Errors
 
-The ControlMaster and mux clients exit with status 255 on a transport failure; otherwise a mux client's status is the remote command's. The engine classifies the last lines of standard error. The strings are from memory and **unverified**; spike S1 records the real ones.
+The ControlMaster and mux clients exit with status 255 on a transport failure; otherwise a mux client's status is the remote command's. The engine classifies the last lines of standard error. The strings marked S1 were recorded on macOS 27.2.1 (`OpenSSH_10.5p1`); the others are from memory. A `\r` at the end of a line is removed first. The exit status is 255 for every failure, so only the text and the prompts seen tell them apart.
 
 | Standard error contains | `VFSError` |
 |---|---|
-| `Permission denied (` , `Too many authentication failures` | `authenticationFailed(reason:)` |
-| `Host key verification failed`, `REMOTE HOST IDENTIFICATION HAS CHANGED` | `hostKeyRejected` |
-| `Connection timed out`, `Operation timed out` | `timedOut` |
-| `Connection reset`, `Connection closed by`, `Broken pipe`, `Timeout, server … not responding` | `connectionLost` |
-| `Could not resolve hostname` | `hostNotFound(<host>)` |
-| `Connection refused` | `connectionRefused` |
+| `Permission denied (` (S1), `Too many authentication failures` | `authenticationFailed(reason:)` |
+| `Host key verification failed`, `REMOTE HOST IDENTIFICATION HAS CHANGED`, `REVOKED HOST KEY DETECTED` (S1) | `hostKeyRejected` |
+| `Connection timed out`, `Operation timed out` (S1), `Connection timed out during banner exchange` (S1) | `timedOut` |
+| `Connection reset`, `Connection closed by`, `Broken pipe`, `Timeout, server … not responding` (S1), `closed by remote host` (S1) | `connectionLost` |
+| on the master: `stdio forwarding failed` or `Connection closed by UNKNOWN port 65535` (S1) | the jump host failed: classify the line before it; without one, `connectionLost` |
+| on a mux client: `Connection closed by UNKNOWN port 65535` (from `ProxyCommand=/usr/bin/false`) | `connectionLost`, or `serverBusy` when `Session open refused by peer` came before it |
+| `Could not resolve hostname` (S1) | `hostNotFound(<host>)` |
+| `Connection refused` (S1) | `connectionRefused` |
 | `Network is unreachable`, `No route to host` | `other(domain: "network", …)` |
-| `subsystem request failed` | handled by SFTP (section 4.2): fall back to SCP or fail |
-| `Session open refused by peer` | `serverBusy`, and rule 6 of section 2.3 |
+| `Session open refused by peer` (S1) | `serverBusy`, and rule 6 of section 2.3 |
 | askpass refused by the user | `cancelled` |
 | anything else | `other(domain: "ssh", code: 255, message: last line)` |
+
+When the master is lost, its mux clients end with 255 and mostly without any text; the reason is on the master's standard error only, so the engine reads it there. `Failed to add the host to the list of known hosts` is a warning, not a failure ([security.md](security.md) section 6.1).
 
 ### 3.7 Options the connection editor exposes (SFTP and SCP)
 
@@ -269,7 +277,7 @@ The ControlMaster and mux clients exit with status 255 on a transport failure; o
 |---|---|---|
 | `ssh.authentication` | enum `agent`, `key`, `password`, `askEachTime` (SCP has no `askEachTime`) | `agent` |
 | `ssh.privateKeyPath` | file path, used when `key` | none |
-| `ssh.useUserConfig` ("Use ~/.ssh/config for this host"; off passes `-F none`) | Bool | true |
+| `ssh.useUserConfig` ("Use ~/.ssh/config for this host"; off leaves it out of the generated file, section 3.2) | Bool | true |
 | `ssh.agentSocketPath` | file path | empty (use `IdentityAgent` or `SSH_AUTH_SOCK`) |
 | `ssh.jumpHost` | String, `[user@]host[:port]` | empty |
 | `ssh.fallBackToSCP` (SFTP only) | Bool | true |
@@ -286,7 +294,7 @@ Our own implementation of SFTP protocol version 3 (the version OpenSSH speaks), 
 
 ### 4.2 Session establishment
 
-1. Open the subsystem channel. If the mux client exits with `subsystem request failed`, the server has no SFTP: when `ssh.fallBackToSCP` is true the engine switches the connection to legacy SCP mode (section 5); otherwise it fails with `unsupported(operation: "sftp subsystem")`.
+1. Open the subsystem channel. If the channel ends before the server's `VERSION` packet and `ssh -O check` says that the master is alive, the server has no SFTP. The text `subsystem request failed` cannot be used: it never appears through a ControlMaster, and Dropbear accepts the request and then fails to start the program (spike S12, which measured the behaviour; the detection itself is not built). Then, when `ssh.fallBackToSCP` is true the engine switches the connection to legacy SCP mode (section 5); otherwise it fails with `unsupported(operation: "sftp subsystem")`.
 2. Send `SSH_FXP_INIT` with version 3. Read `SSH_FXP_VERSION`; record the extension names and versions it lists. A version other than 3 is a `protocolViolation`.
 3. If `limits@openssh.com` is offered, request it and record the maximum read length, write length and open handles.
 4. Send `SSH_FXP_REALPATH "."` to learn the home folder, used when `initialPath` is nil.
@@ -370,27 +378,41 @@ File bytes travel with the old `scp` (rcp) protocol over an exec channel; everyt
 After the ControlMaster is up (section 3.3) the backend runs one probe command on an exec channel:
 
 ```
-sh -c 'LC_ALL=C; export LC_ALL; echo CFM-PROBE-1; command -v scp; ls -lan --time-style=+%s / >/dev/null 2>&1; echo ls=$?; df -Pk / >/dev/null 2>&1; echo df=$?; pwd'
+sh -c 'LC_ALL=C; export LC_ALL; TZ=UTC0; export TZ; echo CFM-PROBE-1; printf "%s\n" <fixed string with \ and !>; command -v scp;
+  ls -lan --time-style=+%s --quoting-style=c / >/dev/null 2>&1; echo gnu=$?;
+  ls -lan -B -D %s / >/dev/null 2>&1; echo bsd=$?;
+  ls -lan --full-time / >/dev/null 2>&1; echo busybox=$?;
+  df -Pk / >/dev/null 2>&1; echo df=$?; pwd'
 ```
 
-- If the output does not start with the line `CFM-PROBE-1`, the server has no POSIX shell: fail with `unsupported(operation: "POSIX shell")`.
+- If the output does not contain the line `CFM-PROBE-1` and then the fixed string with its backslash and `!` unchanged, the server has no usable POSIX shell: fail with `unsupported(operation: "POSIX shell")`. The exact form of the fixed string is settled with the quoting function in roadmap task `M7-T09`, by a test under bash, dash, ash, fish and tcsh.
 - If `command -v scp` printed nothing, fail with `unsupported(operation: "scp on server")`.
-- `ls=0` selects listing variant A (GNU `ls`, epoch timestamps); anything else selects variant B. `df=0` enables `freeSpace`. The `pwd` line is the home folder.
+- The first of `gnu`, `bsd` and `busybox` that is 0 selects the listing variant of section 5.5. The order matters: GNU `ls` accepts `-D` with another meaning. If none is 0, the plain variant is used. `df=0` enables `freeSpace`. The `pwd` line is the home folder.
 
-Every later command is sent as `sh -c '<script>'`, where the script starts with `LC_ALL=C; export LC_ALL;`. **Quoting rule**: every path is written inside single quotes with each `'` replaced by `'\''`; the whole script is then quoted the same way for `sh -c`. Paths are always absolute, so no argument can begin with `-`; each path argument is nevertheless preceded by `--`, and a path containing a NUL or a newline is rejected with `nameInvalid` before any command is built. Every script, the probe included, prints a line holding a random 128-bit marker before the command's output and another after it, and the parser reads only what lies between the two, so text printed by shell start-up files or forged by file names cannot be taken for output ([security.md](security.md) sections 4.2 and 4.5, which own these rules; the command lines in this section show the commands without the `--` and the marker lines). Each operation is one exec channel; a session runs one at a time.
+Every later command is sent as `sh -c '<script>'`, where the script starts with `LC_ALL=C; export LC_ALL; TZ=UTC0; export TZ;`. With `TZ` set, every listed time is in UTC.
+
+**Quoting rules** (corrected by spike S12: one rule for both layers let a hostile name run a command when the login shell was fish):
+
+- *Inner layer*, read by `sh`: every path is written inside single quotes with each `'` replaced by `'\''`.
+- *Outer layer*, read by the user's login shell: the whole script is written inside single quotes, with each of the characters `'`, `\` and `!` closed out of the quotes and written with a backslash: `'\''`, `'\\'`, `'\!'`.
+- `--` is given once, before the first operand (`chmod -- 600 <path>`, not `chmod 600 -- <path>`), and never inside `[ ]`. Paths are always absolute.
+- A path containing a NUL or a newline is rejected with `nameInvalid` before any command is built.
+- A final command longer than 9,000 bytes, counted after both layers, is refused with `nameInvalid`: Dropbear closes the whole connection on a longer one. A `'` in a path takes 16 bytes and a `\` takes 4.
+
+Every script, the probe included, prints a line holding a random 128-bit marker before the command's output and another after it, and the parser reads only what lies between the two, so text printed by shell start-up files cannot be taken for output ([security.md](security.md) sections 4.2 and 4.5). The first marker is also printed on standard error, so that start-up noise is not taken for the error text, and before `scp -t` and `scp -f`, whose first byte it would otherwise spoil. The command lines in this section leave out the `--` and the marker lines. Each operation is one exec channel; a session runs one at a time.
 
 ### 5.3 Operation mapping
 
 | `FileSystem` operation | Commands |
 |---|---|
-| `list` | Variant A: `ls -lan --time-style=+%s <dir>/`. Variant B: `ls -lan <dir>/`. Parsed as in section 5.5; emitted in batches of 1,000. |
-| `stat` | `ls -land <path>`, with `-L` added when `followSymlinks` (and `--time-style=+%s` in variant A). |
+| `list` | The `ls` command of the variant (section 5.5) on `<dir>/`; emitted in batches of 1,000. |
+| `stat` | The same command with `-d` on `<path>`, with `-L` added when `followSymlinks`. If `-L` still reports a link, the link is dangling (BSD and macOS `ls`): `notFound`. |
 | `openRead` | Exec `scp -f <path>` and speak the source side of the scp protocol (section 5.4). `offset` must be 0. |
-| `openWrite` | Exec `scp -t <path>` (with `-p` when `modified` is set). Requires `expectedSize`; without it, `unsupported(operation: "upload of unknown size")`. `.create` first runs `[ -e <path> ] || [ -L <path> ]` and throws `alreadyExists` if true. `.resume` is `unsupported(operation: "resume")`. `permissions` go into the `C` record. |
+| `openWrite` | Exec `scp -t <path>` (with `-p` when `modified` is set). Requires `expectedSize`; without it, `unsupported(operation: "upload of unknown size")`. The script first checks that `<path>` is not a folder (`[ -d <path> ]` gives `isADirectory`), because `scp -t` would write into it and report success. `.create` also runs `[ -e <path> ] || [ -L <path> ]` and throws `alreadyExists` if true. `.resume` is `unsupported(operation: "resume")`. `permissions` go into the `C` record; the server applies its umask to them without `-p`, and an existing file keeps its mode. An existing link is followed: its target is overwritten. An upload that breaks off leaves a partial file. |
 | `createDirectory` | `mkdir <path>` |
 | `remove` | `if [ -d <path> ] && [ ! -L <path> ]; then rmdir <path>; else rm -f <path>; fi` |
-| `rename` | `if [ -d <to> ] && [ ! -L <to> ]; then echo "File exists" >&2; exit 17; fi; mv -f <from> <to>`. With `overwrite: false` the guard is `[ -e <to> ] || [ -L <to> ]`. |
-| `setAttributes` | `chmod <octal> <path>`; `TZ=UTC0 touch -t <CCYYMMDDhhmm.SS> <path>`; `chown <uid>:<gid> <path>`. |
+| `rename` | `if [ -d <to> ]; then echo "File exists" >&2; exit 17; fi; mv -f <from> <to>`. The guard also stops at a link to a folder, because `mv -f` would move the file into that folder. With `overwrite: false` the guard is `[ -e <to> ] || [ -L <to> ]`. |
+| `setAttributes` | `chmod <octal> <path>`; `touch -t <CCYYMMDDhhmm.SS> <path>`; `chown <uid>:<gid> <path>`. |
 | `freeSpace` | `df -Pk <path>`: fourth column of the second line, times 1,024. |
 | `makeName` | Local: UTF-8 bytes of the NFC form, checked as in section 2.6; a name containing a newline is `nameInvalid` (section 5.4). No command. |
 | `createSymlink` | `if [ -e <path> ] || [ -L <path> ]; then echo "File exists" >&2; exit 17; fi; ln -s <target> <path>`. The target is quoted like a path. |
@@ -398,21 +420,32 @@ Every later command is sent as `sh -c '<script>'`, where the script starts with 
 
 ### 5.4 The scp wire protocol
 
-Written from memory **(unverified)**; spike S12 confirms it against BusyBox and Dropbear. An acknowledgement is one byte: `0x00` for success, `0x01` followed by a text line for an error, `0x02` followed by a text line for a fatal error.
+Confirmed by spike S12 against the `scp` of Dropbear, OpenSSH and macOS. An acknowledgement is one byte: `0x00` for success, `0x01` followed by a text line for an error, `0x02` followed by a text line for a fatal error.
 
 Download (`scp -f`): the client sends `0x00`; the server sends `C<mode> <size> <name>\n` (preceded by `T<mtime> 0 <atime> 0\n` when `-p` is used); the client sends `0x00`; the server sends exactly `<size>` bytes and then `0x00`; the client sends `0x00`.
 
-Upload (`scp -t`): the server sends `0x00`; the client sends `T<mtime> 0 <atime> 0\n` if `-p` and waits for `0x00`; the client sends `C0644 <size> <name>\n` and waits for `0x00`; the client sends `<size>` bytes and `0x00` and waits for `0x00`. A name containing a newline cannot be sent and is `nameInvalid`.
+Upload (`scp -t`): the server sends `0x00`; the client sends `T<mtime> 0 <atime> 0\n` if `-p` and waits for `0x00`; the client sends `C0644 <size> <name>\n` and waits for `0x00`; the client sends `<size>` bytes and `0x00` and waits for `0x00`. The name in the record is the constant `f`; the server ignores it because the target is a file path. An empty file still has its `0x00` after the acknowledgement. A name containing a newline is `nameInvalid` in both directions: Dropbear's `scp -f` cannot send one, and OpenSSH writes it as `\^J`.
 
-### 5.5 Listing parser
+### 5.5 Listing variants and parser
 
-A line has the fields: mode string (ten characters, optionally followed by `+`, `.` or `@`), link count, numeric owner, numeric group, size (or `major, minor` for devices), date, name. The date is one token of epoch seconds in variant A; in variant B it is three tokens, `Mon DD HH:MM` or `Mon DD YYYY`. The name is the rest of the line after one space; for a symbolic link it is split at the first ` -> `. The `total` line, `.` and `..` are dropped. A line that does not parse is skipped and counted; if any were skipped, the backend emits a warning `logLine`. If more than half of the lines of a listing fail to parse, the listing fails with `protocolViolation`.
+The listing command first documented here (`ls -lan`, with `--time-style=+%s` where possible) lost or invented entries on every userland that spike S12 tried. The variants below listed every seeded entry correctly, names with newlines included: 65 of 65 on Alpine (BusyBox), OpenWrt, Debian and a FreeBSD userland on Linux, 60 of 60 on macOS run locally. A real BSD, macOS over SSH, and older or vendor-built BusyBox were not tested.
 
-Known limits: a name containing a newline is not listed; a symbolic link whose name contains ` -> ` is split wrongly. A name that contains any other control character is listed, but every operation on it is refused with `nameInvalid` in this mode ([security.md](security.md) section 4.2). When lines were skipped the pane shows "listing may be incomplete".
+| Variant | Command | Names |
+|---|---|---|
+| GNU | `ls -lan --time-style=+%s --quoting-style=c <dir>/` | in double quotes with C escapes, decoded to bytes |
+| BSD, macOS | `ls -lan -B -D %s <dir>/` | `\ooo` octal escapes, decoded to bytes |
+| BusyBox | `ls -lan --full-time <dir>/` | raw, but BusyBox replaces bytes with `?`; see the recovery pass |
+| Plain (none of the three) | `ls -lan <dir>/` | raw |
+
+**Recovery pass (BusyBox).** If any name or link target in the listing contains `?`, a second script loops over the folder with shell globs and prints, for each link and each name with a `?` or a byte outside printable ASCII, the raw name, a `/`, one `ls -land --full-time` line and, for a link, its target. These entries replace the ones with `?`. The script reports failure through its exit status; if it fails, the entries with `?` are kept and the listing is marked incomplete. It costs about 1 ms per name concerned.
+
+A line has the fields: mode string (ten characters, optionally followed by `+`, `.` or `@`), link count, numeric owner, numeric group, size, date, name. For devices the size is `major, minor`, or on BSD and macOS one hexadecimal number. The date is epoch seconds (GNU, BSD), a full date with zone (BusyBox) or, in the plain variant, three tokens, `Mon DD HH:MM` or `Mon DD YYYY`. The name is the rest of the line after one space. A symbolic link's line is split into name and target by the size field, which is the length of the target in bytes, not at the first ` -> `. The `total` line, `.` and `..` are dropped. A line that does not parse is skipped and counted; if any were skipped, the backend emits a warning `logLine` and the pane shows "listing may be incomplete". If more than half of the lines of a listing fail to parse, the listing fails with `protocolViolation`. Exit status 1 alone is not a failure: `ls` also gives it with a good partial listing.
+
+Known limits: in the plain variant a name containing a newline is split and can forge an entry. A name that contains any control character is listed, but every operation on it is refused with `nameInvalid` in this mode ([security.md](security.md) section 4.2).
 
 ### 5.6 Capabilities, errors, timestamps
 
-Capabilities: section 10. Errors are classified from the exit status and the first line of standard error, which is in English because of `LC_ALL=C`:
+Capabilities: section 10. Errors are classified from the exit status and the first line of standard error, which is in English because of `LC_ALL=C`. Matching ignores case:
 
 | Standard error contains | `VFSError` |
 |---|---|
@@ -420,7 +453,7 @@ Capabilities: section 10. Errors are classified from the exit status and the fir
 | `Permission denied`, `Operation not permitted` | `permissionDenied` |
 | `File exists` | `alreadyExists` |
 | `Directory not empty` | `directoryNotEmpty` |
-| `Not a directory` / `Is a directory` | `notADirectory` / `isADirectory` |
+| `Not a directory` / `Is a directory`, `not a regular file` (scp) | `notADirectory` / `isADirectory` |
 | `No space left on device` | `insufficientSpace` |
 | `Disk quota exceeded`, `Quota exceeded` | `quotaExceeded` |
 | `Read-only file system` | `readOnly` |
@@ -428,7 +461,7 @@ Capabilities: section 10. Errors are classified from the exit status and the fir
 | scp acknowledgement `0x01` or `0x02` | the same table applied to its text |
 | anything else | `other(domain: "scp", code: <exit status>, message: first line)` |
 
-Timestamps: variant A gives precision `.second`, `zoneKnown` true. Variant B gives `.minute` for the `HH:MM` form and `.day` for the year form, `zoneKnown` false, interpreted as UTC; when the year is missing it is the latest year that does not put the date more than one day in the future. After an upload with `-p` the modification time is exact on the server even though the listing shows it coarsely.
+Timestamps: the GNU, BSD and BusyBox variants give precision `.second`. The plain variant gives `.minute` for the `HH:MM` form and `.day` for the year form; when the year is missing it is the latest year that does not put the date more than one day in the future, which is wrong for a BSD `ls`, where such a date can lie up to six months ahead. `zoneKnown` is true in every variant, because the script sets `TZ`. After an upload with `-p` the modification time is exact on the server even though the listing shows it coarsely.
 
 ### 5.7 Options and out of scope
 
@@ -771,7 +804,7 @@ There is no proxy option: WebDAV follows the system proxy settings (section 2.5)
 
 ### 9.1 Scope
 
-A read-only `FileSystem` over one archive file, using libarchive 3.8.x built as a static XCFramework with zlib, bzip2, xz and zstd ([ADR 0010](adr/0010-archives-bundled-libarchive.md)). Formats: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst and 7z. The module contains no archive writer: architecture.md sections 1 and 3 make archives read-only in v1, there is no "compress" `JobSpec` variant ([transfers.md](transfers.md) section 2.1), and the app has no Compress command ([ui.md](ui.md) section 14, D6). Its `FileSystemID` is `.archive(container:)`.
+A read-only `FileSystem` over one archive file, using libarchive 3.8.x built as a static XCFramework with zlib, bzip2, xz and zstd ([ADR 0010](adr/0010-archives-bundled-libarchive.md)). Formats: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst and 7z; spike S9 extracted all of them byte-identically. Not readable: zip entries compressed with Deflate64, zstd archives made with `--long=31`, and any encrypted 7z. The module contains no archive writer: architecture.md sections 1 and 3 make archives read-only in v1, there is no "compress" `JobSpec` variant ([transfers.md](transfers.md) section 2.1), and the app has no Compress command ([ui.md](ui.md) section 14, D6). Its `FileSystemID` is `.archive(container:)`.
 
 ### 9.2 Opening
 
@@ -781,9 +814,13 @@ The container must be a local file. When the container `Location` is on a remote
 - tar formats are streams: the index requires decompressing the whole archive once. The index is therefore cached as one file per archive under `~/Library/Caches/org.crusell.cleanerfiles/ArchiveIndex/`, named with the SHA-256 of the container's absolute path, size, modification time and file number. The file is a version number followed by length-prefixed binary records. A cached index is used when its name matches; stale files are removed by the cache size cap.
 - While a streaming index is being built, `list` yields batches as entries are discovered, so the pane fills progressively.
 
+Reaching one member costs time as well: the last member of a 10 GB tar.zst took up to 28 s, of a 2 GB zip 1 to 2 s (spike S9). Opening an archive and opening a member therefore show progress and can be cancelled.
+
+**Locale**: the thread that calls libarchive has a UTF-8 character locale (`newlocale` with `LC_CTYPE_MASK`, then `uselocale`); in the default C locale non-ASCII names come back as `NULL` or damaged. The process locale stays unchanged.
+
 Path handling: a leading `/` and `.` components are removed; an entry with a `..` component is skipped and logged; missing parent folders are synthesised; when a path occurs twice the later entry wins.
 
-Encrypted zip: when libarchive asks for a passphrase the backend sends `needCredential(archivePassword)`. A wrong password is asked for again up to three times, then `authenticationFailed`. That libarchive decrypts AES zip entries with the system's CommonCrypto and needs no extra library, and that it cannot read encrypted 7z, are both from memory and **unverified** (spike S9); an encrypted 7z gives `unsupported(operation: "encrypted 7z")`.
+Encrypted zip: when libarchive asks for a passphrase the backend sends `needCredential(archivePassword)`. A wrong password is asked for again up to three times, then `authenticationFailed`. AES zip entries are decrypted with the system's CommonCrypto (spike S9). A wrong password can pass the first check and fail later: about 1 in 256 with ZipCrypto (`ZIP bad CRC`), very rarely with AES (`ZIP bad Authentication code`). On an encrypted entry both texts mean "probably the wrong password", not a damaged archive. The target of an encrypted symbolic link is never used: with ZipCrypto libarchive returns ciphertext for it without an error, and with AES the entry fails. libarchive cannot read encrypted 7z; it gives `unsupported(operation: "encrypted 7z")`, recognised by the message text, because the error number is -1 for every such failure.
 
 ### 9.3 Operation mapping
 
@@ -805,14 +842,15 @@ Capabilities: section 10. The pool for an archive is one browse session and one 
 | Condition | `VFSError` |
 |---|---|
 | any mutating operation | `readOnly` |
+| `ARCHIVE_FAILED` for one entry | that entry is marked unreadable; the ones after it are still read |
 | unrecognised or damaged archive (libarchive fatal error) | `protocolViolation(detail: <libarchive message>)` |
-| wrong password three times | `authenticationFailed` |
+| wrong password three times, including the two late forms of section 9.2 | `authenticationFailed` |
 | unsupported compression or encryption method; an archive inside an archive opened as a folder | `unsupported(operation:)` |
 | path not in the index | `notFound` |
 | container missing or unreadable | `notFound` / `permissionDenied` |
 | anything else | `other(domain: "libarchive", code: <archive_errno>, message:)` |
 
-Names: entry names are kept as raw bytes. Display decoding is UTF-8 when the zip entry has the UTF-8 flag or the bytes are valid UTF-8; otherwise CP437 for zip and ISO 8859-1 for other formats. Timestamps: zip stores local time with 2-second resolution and no zone (precision `.second`, `zoneKnown` false) unless an extended timestamp field is present; tar and 7z give `.second`, `zoneKnown` true.
+Names: entry names are kept as raw bytes. On Apple platforms libarchive converts names declared as Unicode (flagged zip, 7z, pax tar) to decomposed form, and no public option turns this off; the build therefore applies the five-line patch `keep-names.patch` from spike S9 (recommended there; roadmap task `M7-T01` adopts it). Without it `raw` would not be the archive's bytes. A backslash in an ASCII zip name arrives as `/`. Display decoding is UTF-8 when the zip entry has the UTF-8 flag or the bytes are valid UTF-8; otherwise CP437 for zip and ISO 8859-1 for other formats. Timestamps: zip stores local time with 2-second resolution and no zone (precision `.second`, `zoneKnown` false) unless an extended timestamp field is present; tar and 7z give `.second`, `zoneKnown` true.
 
 ### 9.5 Options and out of scope
 
@@ -844,7 +882,7 @@ No connection editor options. Out of scope: creating archives in any format; wri
 
 ## 11. Build versus bring
 
-"Build" means code we write and maintain; "bring" means a dependency. Sandbox compatibility matters only if a Mac App Store build is ever wanted (it is out of scope for v1). Binary sizes are estimates from the research notes and were **not measured**.
+"Build" means code we write and maintain; "bring" means a dependency. Sandbox compatibility matters only if a Mac App Store build is ever wanted (it is out of scope for v1). Binary sizes are estimates from the research notes and were **not measured**, except for archives.
 
 | Protocol | Decision | Maintenance | Sandbox compatibility | Performance | Licence | Binary size | Build complexity |
 |---|---|---|---|---|---|---|---|
@@ -854,7 +892,7 @@ No connection editor options. Out of scope: creating archives in any format; wri
 | FTP/FTPS | Build the client; bring SwiftNIO and a fork of swift-nio-ssl | Ours, plus rebasing a small patch on each upstream swift-nio-ssl release | Good | Session-oriented, parallel control connections | Apache-2.0 | 3 to 6 MB (NIO plus BoringSSL) | SwiftPM only; BoringSSL compiles from source |
 | S3 | Build: SigV4 and about 16 operations on `URLSession` | Ours; small, stable surface | Good | `URLSession`; parts buffered in memory | own | smallest | none |
 | WebDAV | Build: on `URLSession` | Ours; quirk profiles grow with fixtures | Good | `URLSession` | own | none | none |
-| Archives | Bring: libarchive 3.8.x with xz, zstd, zlib, bzip2 | Upstream releases; we rebuild and re-pin | Good (static library) | Native C; streaming formats cost a full pass to index | BSD-2-Clause (dependencies BSD, public domain, zlib) | 1 to 2 MB | CI script building a static XCFramework |
+| Archives | Bring: libarchive 3.8.x with xz, zstd, zlib, bzip2 | Upstream releases; we rebuild and re-pin | Good (static library) | Native C; streaming formats cost a full pass to index | BSD-2-Clause (dependencies BSD, public domain, zlib) | under 0.5 MB linked (measured in S9) | script building a static XCFramework |
 
 ## 12. Per-protocol option index for the UI document
 
@@ -862,7 +900,7 @@ Sections 3.7, 4.7, 6.9, 7.7 and 8.7 hold the option tables. Common fields are in
 
 ## 13. Spikes
 
-Each spike is a throwaway experiment that answers one question before implementation depends on the answer. Identifiers are fixed and shared with [roadmap.md](roadmap.md).
+Each spike is a throwaway experiment that answers one question before implementation depends on the answer. Identifiers are fixed and shared with [roadmap.md](roadmap.md). S1, S2, S9 and S12 have run (2026-12-28): S1 and S12 passed with changes, S2 is open and S9 is partly done. The results are in ADRs [0005](adr/0005-ssh-system-openssh-own-sftp-codec.md), [0006](adr/0006-legacy-scp-reduced-mode.md) and [0010](adr/0010-archives-bundled-libarchive.md) under "Spike result", and the sections above already contain the corrections.
 
 | ID | Question | Method | Pass criteria | If it fails |
 |---|---|---|---|---|
@@ -874,7 +912,7 @@ Each spike is a throwaway experiment that answers one question before implementa
 | S9 | Can we build, sign and notarise libarchive as a static XCFramework, and is browsing large streaming archives acceptable? | `scripts/build-libarchive.sh` producing arm64 libarchive 3.8.x with xz, zstd, zlib, bzip2; link into the engine; notarise. Index a 10 GB tar.zst and a 100,000-entry zip: measure index time, memory, index file size and single-entry extraction. Run a fixture set: CP437, Shift-JIS and GBK zips, an AES zip, a solid 7z, an encrypted 7z. | Notarisation passes; the tar.zst index builds in under 60 s with under 500 MB resident memory and reloads from cache in under 1 s; the zip lists in under 1 s; the AES zip opens with CommonCrypto only. | Over the memory limit: store the index in SQLite (needs an architecture change to `ArchiveBackend`'s imports). AES unavailable: document encrypted zip as unsupported or add a crypto library by ADR. Build trouble: evaluate a pinned third-party XCFramework. |
 | S10 | Does the hand-written signer work everywhere, and is multipart resume correct? | Validate the signer against AWS's published SigV4 test suite; run every operation of section 7.1 against SeaweedFS, Cloudflare R2, Backblaze B2 and AWS, including keys with spaces, `+` and non-ASCII characters and a session token. Kill a 2 GB upload midway, resume through ListParts, compare size and content. Copy an object over 5 GiB with UploadPartCopy. | All operations pass on all four; the resumed object is identical; preset defaults of section 7.2 are confirmed or corrected. | Fix per-provider quirks in presets. If the signer or XML handling proves a lasting burden, adopt Soto for S3 ([ADR 0008](adr/0008-s3-handwritten-sigv4.md)). |
 | S11 | Does one `PROPFIND` parser handle real servers, and do large uploads work? | Capture `PROPFIND` depth 0 and 1 responses as fixtures from Nextcloud, ownCloud, Apache mod_dav, nginx with dav-ext, SabreDAV and `rclone serve webdav`. `PUT` a 5 GB file to each with a streamed body; record whether `Content-Length` is sent and memory stays flat. Test Nextcloud chunked upload v2, `X-OC-Mtime`, profile detection, and Digest and NTLM challenges from inside the engine. | All six fixture sets parse to the same entries; 5 GB uploads succeed on all six with flat memory. | If streamed bodies cannot carry `Content-Length`, spool the upload to a temporary file in the engine cache and use a file upload task. Adjust profile detection rules. |
-| S12 | Is `ls` output from small systems parseable enough to ship legacy SCP mode in v1? | Containers with BusyBox (ash, BusyBox `ls`) and Dropbear without `sftp-server`, plus a GNU and a BSD userland. Run the probe; list folders containing names with spaces, quotes, non-ASCII bytes, symbolic links and devices; upload and download with `scp -t` and `scp -f`; run every command of section 5.3. | Every entry except names with newlines is listed correctly on all four; transfers are byte-identical; each error maps to the right row of section 5.6. | Narrow the mode (for example require variant A, or add a `cat` fallback when `scp` is missing) or move legacy SCP out of v1 ([ADR 0006](adr/0006-legacy-scp-reduced-mode.md)). |
+| S12 | Is `ls` output from small systems parseable enough to ship legacy SCP mode in v1? | Containers with BusyBox (ash, BusyBox `ls`) and Dropbear without `sftp-server`, plus a GNU and a BSD userland. Run the probe; list folders containing names with spaces, quotes, non-ASCII bytes, symbolic links and devices; upload and download with `scp -t` and `scp -f`; run every command of section 5.3. | Every entry except names with newlines is listed correctly on all four; transfers are byte-identical; each error maps to the right row of section 5.6. | Narrow the mode (for example require the GNU variant, or add a `cat` fallback when `scp` is missing) or move legacy SCP out of v1 ([ADR 0006](adr/0006-legacy-scp-reduced-mode.md)). |
 
 ## 14. Decisions made while writing
 
@@ -883,7 +921,7 @@ Approved by the product owner on 2026-12-28.
 These choices were not settled by the approved decisions. Each takes the simplest option.
 
 1. **ControlPath**: in the runtime directory of security.md section 5.6, file names of at most 16 characters; SSH connections are refused if the path would exceed 86 bytes. **Quick-connect URL schemes** map to protocols as in section 2.2 (`ftps://` is explicit unless the port is 990).
-2. **Forced `ssh` options** beyond those security.md requires: `ControlMaster`, `ControlPath`, `BatchMode=no`, `ClearAllForwardings=yes`, `PermitLocalCommand=no`, `ConnectTimeout`, `ServerAliveInterval`, `ServerAliveCountMax`, and `RemoteCommand=none` on channels always override `~/.ssh/config`. The number of password prompts stays at the `ssh` default.
+2. **Forced `ssh` options** beyond those security.md requires: `ControlMaster`, `ControlPath`, `BatchMode=no`, `ClearAllForwardings=yes`, `PermitLocalCommand=no`, `ConnectTimeout`, `ServerAliveInterval`, `ServerAliveCountMax`, `LogLevel=INFO`, `ForkAfterAuthentication=no`, and `RemoteCommand=none` and `ProxyCommand=/usr/bin/false` on channels always override `~/.ssh/config`. They travel in a generated `-F` file so that they reach a jump host's `ssh` (section 3.2). The number of password prompts stays at the `ssh` default.
 3. **User-typed names**: the backend encodes them (normalisation form C, backend encoding) in `makeName`. Resolved: see architecture.md section 4.3.
 4. **Connection-phase failures**: host not found and connection refused map to `hostNotFound` and `connectionRefused`. Resolved: see architecture.md section 4.5. Network unreachable and no route to host still map to `other(domain: "network", …)`.
 5. **Failed resume** is always `unsupported(operation: "resume")`, and a resume offset must equal the remote size exactly (SFTP, FTP) or the sum of complete parts (S3).
@@ -896,7 +934,7 @@ These choices were not settled by the approved decisions. Each takes the simples
 12. **WebDAV**: no upload resume on any profile; Nextcloud and ownCloud report `setModifiedOnWrite` true and `setModified` false, because only `WriteOptions.modified` is honoured (`setAttributes` cannot change times); redirects to another origin are refused; ownCloud gets no chunked upload.
 13. **FTP**: `ftpsExplicit` never downgrades to plain FTP; `PROT P` only; `FEAT` once after login; `abort` closes the data connection instead of sending `ABOR`; active mode advertises the local address only; the `PASV` reply address is always ignored and TLS 1.2 is the fixed minimum, both as security.md requires; only the Unix, NT and MLSx parsers are ported; `LIST` times use a per-connection time zone defaulting to UTC.
 14. **Proxies**: none for FTP; no editor field for SSH beyond a jump host; HTTP backends follow the system proxy settings and have no per-connection proxy in v1 (architecture section 3).
-15. **Legacy SCP**: commands run under `sh -c`; uploads need a known size; no `cat` fallback when `scp` is missing; GNU `ls --time-style=+%s` is preferred when the probe finds it; `ssh.fallBackToSCP` defaults to true.
+15. **Legacy SCP**: commands run under `sh -c`; uploads need a known size; no `cat` fallback when `scp` is missing; the listing variant is probed in the order GNU, BSD, BusyBox, plain (section 5.5); `ssh.fallBackToSCP` defaults to true.
 16. **SFTP**: numeric owner ids only; `fsync` off by default; 64 requests or 8 MiB outstanding; `remove` tries `REMOVE` before `LSTAT`; `SYMLINK` backs `createSymlink`, with the argument order chosen by server family; `hardlink` exists in the codec but is unused.
 17. **Archives**: remote containers are downloaded whole before opening; index cache is a flat binary file, loaded into memory; one transfer session; display encoding chosen automatically (CP437 for zip, ISO 8859-1 otherwise); the module has no archive writer, because archives are read-only in v1.
 18. **Pool behaviour**: a connection with a terminal is exempt from idle disconnect between `terminalOpened` and `terminalClosed`; a reconnection attempt stops, instead of asking, when it needs a host-key or certificate decision; back-off 1, 2, 4, 8, 16, 30 s with 20% variation; a refused extra session lowers the cap for the connection's lifetime; idle disconnect after 30 minutes; one global keep-alive interval of 30 s for SSH and FTP.

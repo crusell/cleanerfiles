@@ -2,12 +2,12 @@
 
 ## Status
 
-Accepted, 2026-12-28, pending spike S9 (libarchive XCFramework build, notarisation and a 10 GB tar.zst index).
+Accepted, 2026-12-28, amended the same day after spike S9 (build, formats and index done; notarisation, Developer ID and linking into the engine open).
 
 ## Context
 
 The product opens archives as folders in a pane, read-only, and extracts chosen items as normal transfers ([architecture.md](../architecture.md) section 1).
-It also creates zip archives.
+Creating archives is deferred ([roadmap.md](../roadmap.md) "Deferred").
 The formats wanted are zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst and 7z.
 
 What the system offers does not cover this:
@@ -29,9 +29,9 @@ Its README describes it as "heavily stream-oriented", without random access to c
 1. Bundle libarchive 3.8.x as a static XCFramework, built by our own script (`scripts/build-libarchive.sh`) with zlib, bzip2, xz and zstd, and pinned by version.
 2. `ArchiveBackend` is a read-only `FileSystem` over it.
 3. Formats in v1: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst and 7z.
-4. Zip creation also uses libarchive, so that no second dependency is needed.
+4. The module contains no archive writer in v1. (This point used to say that zip creation also uses libarchive; that contradicted [architecture.md](../architecture.md) section 1. libarchive can still do it if creation is added later.)
 5. For streaming formats the backend builds an index of entries on first open and caches it, so that later opens and folder navigation do not decompress again.
-6. An encrypted zip prompts for a password through the engine's credential request.
+6. The thread that calls libarchive has a UTF-8 character locale, and the build applies a five-line patch that keeps entry names as stored ("Spike result"). An encrypted zip prompts for a password through the engine's credential request.
 7. Nested archives (opening an archive that is inside an archive as a folder) are not supported in v1.
 
 The behavioural detail is in [protocols.md](../protocols.md) section 9.
@@ -49,7 +49,7 @@ The behavioural detail is in [protocols.md](../protocols.md) section 9.
 
 Good:
 
-- One dependency covers every wanted format, reading and zip writing, under a permissive licence.
+- One dependency covers reading every wanted format, under a permissive licence.
 - A static library needs no separate signing and loads with the engine.
 - Archives appear through the same `FileSystem` abstraction as everything else, so copying out, Quick Look and search need no special cases.
 - The index cache makes large compressed tar archives browsable after the first open.
@@ -57,13 +57,14 @@ Good:
 
 Bad:
 
-- This is the project's only C build. The script, the pinned versions of libarchive, xz and zstd, and their security updates are ours to maintain. The size is estimated at 1 to 2 MB and is **not measured**.
+- This is the project's only C build. The script, the pinned versions of libarchive, xz and zstd, and their security updates are ours to maintain. The library adds less than 0.5 MB to a linked program (S9). We also carry one small patch.
 - `ArchiveBackend` is macOS-only in the module table, so its tests do not run in the Linux tier.
 - The first open of a large tar.zst or tar.xz costs a full decompression pass.
 - Extracting one entry from a tar stream, or from a solid 7z block, costs decompressing what precedes it. Extraction is fast only in archive order.
 - A remote archive must be downloaded completely before it can be browsed.
 - Archives are read-only. Adding to or changing an archive is not possible in v1.
-- Encrypted 7z is believed to be unreadable by libarchive (**unverified**); it is reported as unsupported.
+- Encrypted 7z, Deflate64 zip entries and zstd archives made with `--long=31` cannot be read; they are reported as unsupported.
+- Memory for the index follows the number of entries: 1,000,000 entries took 424 to 442 MB, close to the 500 MB limit.
 - File names in old zip files are in legacy encodings; the automatic choice can be wrong.
 - libarchive parses untrusted input in the engine process. A crash takes down running transfers, which the journal then resumes ([architecture.md](../architecture.md) section 2, rule 6).
 
@@ -72,6 +73,19 @@ Bad:
 - **S9**: build the arm64 XCFramework, link it into the engine and notarise the app. Index a 10 GB tar.zst and a 100,000-entry zip, measuring time, memory, index size and single-entry extraction. Run fixtures for legacy name encodings, an AES-encrypted zip, a solid 7z and an encrypted 7z. Pass is a clean notarisation, a tar.zst index in under 60 s with under 500 MB of memory, and a cached reopen in under 1 s. If memory is too high the index moves to SQLite; if AES needs a crypto library, encrypted zip is dropped or the library is added by a new ADR.
 
 Details: [protocols.md](../protocols.md) section 13.
+
+## Spike result
+
+**S9, 2026-12-28: partly done.** The build, the formats, encrypted zip and the 10 GB index passed. Notarisation, a Developer ID signature and linking into the real engine were **not run**. Report: `spikes/S09-libarchive/RESULT.md`.
+
+- **Build.** libarchive 3.8.12, zlib 1.4, bzip2 1.0.8, xz 5.8.5 and zstd 1.6.0, each with a recorded SHA-256; no cmake or autoconf. Two builds on the same Mac and Xcode were byte-identical. It links into a Swift 6.4 package; the only extra dynamic library is the system's `libiconv`. No program-running filter is linked.
+- **Formats.** Everything in decision 3 extracts byte-identically. AES-128, AES-256 (CommonCrypto only) and ZipCrypto zip open with a password.
+- **Names.** Without a UTF-8 locale on the thread, non-ASCII names are `NULL` or damaged. On Apple platforms libarchive decomposes Unicode names; the recommended `keep-names.patch` returned the stored bytes, and the checker extracted 13 archives with the patched library.
+- **Passwords.** A wrong ZipCrypto password passes the first check about once in 256 tries and fails later with `ZIP bad CRC`; AES did so in 2 of 250,000. The target of an encrypted symbolic link is ciphertext (ZipCrypto) or an error (AES) and is never used.
+- **Index.** 10 GB tar.zst, half of it random data: 12 to 27 s and 39 MB. An 11 GB archive of 30 GB of compressible data took 36 to 57 s and 69 MB, close to the limit of 60 s, so the benchmark uses compressible data and its budget is set per gigabyte of uncompressed data. Reload under 0.02 s. The 100,000-entry zip took 0.6 to 1.06 s against a limit of 1 s, on a busy Mac.
+- **One member.** The last member of a 10 GB tar.zst took up to 28 s, of a 2 GB zip 1.1 to 2.1 s; the UI shows progress and offers Cancel.
+
+Open: notarisation, Developer ID, the link into the engine, a cold file cache, a build on another Mac or Xcode, and the script with `--verify` and the fixtures in the repository (`M7-T01`).
 
 ## Sources
 
@@ -87,4 +101,4 @@ All checked 2026-12-27 in [research/ftp-s3-webdav-archives.md](../research/ftp-s
 - ZIPFoundation 0.9.21 (2026-11-21): https://github.com/weichsel/ZIPFoundation
 - SWCompression 4.9.1 (2026-06): https://github.com/tsolomko/SWCompression
 - Prebuilt packages: https://github.com/Lakr233/libarchive.xcframework , https://github.com/kmworks/libarchive-swift
-- **Unverified**: binary-size estimate; AppleArchive's lack of zip and tar support; libarchive's use of CommonCrypto for AES zip; libarchive's handling of encrypted 7z.
+- **Unverified**: AppleArchive's lack of zip and tar support.

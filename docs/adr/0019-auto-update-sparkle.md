@@ -83,7 +83,7 @@ Bad:
 
 ## Spikes
 
-No new spike of its own; that a script-embedded Sparkle framework loads in the script-assembled bundle is covered by spike S13's bundle check. The points that only a real build can show are acceptance criteria of roadmap tasks `M9-T11` and `M9-T12`: that the app with the embedded framework and without the XPC services notarises and passes Gatekeeper; that an update from a local appcast installs; that a tampered archive, a tampered appcast and an appcast offering a lower version are all refused; and that the install waits while a transfer runs. If the non-sandboxed install fails without the XPC services, they are kept in the framework and signed like the other helpers, and this record is amended.
+No new spike of its own; that a script-embedded Sparkle framework loads in the script-assembled bundle was shown by spike S13's bundle check (development signature). The points that only a real build can show are acceptance criteria of roadmap tasks `M9-T11` and `M9-T12`: that the app with the embedded framework and without the XPC services notarises and passes Gatekeeper; that an update from a local appcast installs; that a tampered archive, a tampered appcast and an appcast offering a lower version are all refused; and that the install waits while a transfer runs. If the non-sandboxed install fails without the XPC services, they are kept in the framework and signed like the other helpers, and this record is amended.
 
 ## Sources
 
