@@ -104,7 +104,7 @@ Which spike gates what (a gated task lists the spike under "Depends on"):
 | S13 | `M1-T02` (the bundle script) and M2 from `M2-T02` (XPC) | `M1-T01` and `M1-T03` to `M1-T15` are built | Passed with changes; `M2-T02` may start |
 | S5 | `M2-T07` (trash), `M9-T01` (Full Disk Access guide) | milestone 1 is built | Open for manual steps. `M2-T07` may start on the working assumption that local changes run in the engine; `M9-T01` waits |
 | S1, S2, S4 | M3 from `M3-T03` | milestones 1 and 2 are built | S1 passed with changes; S2 open, needed by `M3-T18` only; S4 running |
-| S3 | M5 | milestones 1 to 3 are built | TLS stack confirmed; open for the fork (needs approval, Q12), the vsftpd image and the reuse suite. `M5-T01` waits for the fork |
+| S3 | M5 | milestones 1 to 3 are built | TLS stack confirmed; the fork exists; open for the vsftpd image and the reuse suite |
 | S10, S11 | M6 | milestones 1 to 3 are built | Running |
 | S9, S12 | M7 (archive tasks and SCP tasks respectively) | milestones 1 to 3 are built | S9 partly done (notarisation open); S12 passed with changes. Neither blocks milestone 7 |
 | S6, S7 | M8 | milestones 1 to 3 are built | Not started |
@@ -167,16 +167,16 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M0-S3: FTPS TLS session reuse
 
 - **Goal**: Decide the TLS stack for FTPS by measuring session reuse on data connections with a forked swift-nio-ssl, plain `NWConnection` and libcurl.
-- **Modules and files**: `spikes/S03-ftps-reuse/`; the fork of swift-nio-ssl, a second public repository planned as `crusell/swift-nio-ssl` (a branch with the session get and set patch; **not created: it needs the product owner's approval**, section 6, Q12); `Tests/Servers/images/vsftpd/` with the `tls12`, `tls13` and `noreuse` configurations and their toxiproxy entries; a first `Integration_FTP_SessionReuse` suite kept under the spike until `M5-T08` adopts it.
-- **Depends on**: none for the measurements; Q12 for the fork.
+- **Modules and files**: `spikes/S03-ftps-reuse/`; the fork of swift-nio-ssl, the public repository `crusell/swift-nio-ssl` (branch `session-resumption`; approved in section 6, Q12); `Tests/Servers/images/vsftpd/` with the `tls12`, `tls13` and `noreuse` configurations and their toxiproxy entries; a first `Integration_FTP_SessionReuse` suite kept under the spike until `M5-T08` adopts it.
+- **Depends on**: none.
 - **Read first**: `protocols.md` sections 6.1, 6.2 and 13 (row S3); ADR 0007; `security.md` section 7.1; `testing.md` sections 6 (FTP family table), 8.2 (F12) and 20.
 - **Acceptance criteria**:
   - [x] `spikes/S03-ftps-reuse/run.sh` prints one `PASS` or `FAIL` line per combination of client (forked swift-nio-ssl, `NWConnection`, libcurl with OpenSSL), server (vsftpd with `require_ssl_reuse=YES`, ProFTPD, Pure-FTPd) and TLS version (1.2 only, 1.3 only) for: list, upload 1 GB, download 1 GB, with no `425` or `522` reply.
   - [x] The forked swift-nio-ssl column is `PASS` in every row, or the fallback is recorded. (18 of 18 with a locally patched 2.39.1, confirmed by a second clean run.)
   - [ ] The script reports whether swift-nio-ssl verifies the server certificate against the system trust store on macOS. Partly met: it does, but `probes.sh` reports it, not `run.sh`.
-  - [ ] ADR 0007 has a "Spike result" section naming the chosen stack and the fork's revision. Partly met: the section names the stack; there is no fork and so no revision.
-  - [ ] The fork carries the patch with unit tests. The patch sets the client-only session cache mode on every context; the fork sets it on client contexts only, and a test shows that a server context keeps its default mode.
-- **Still open**: the fork; `Tests/Servers/images/vsftpd/`; the `Integration_FTP_SessionReuse` suite. Untested: implicit FTPS, active mode and `PASV`; FileZilla Server and IIS; real networks and NAT; sessions older than 330 s and expired ones; several control connections transferring at once; `require_ssl_reuse=NO`, toxiproxy and fault F12. `M5-T06` to `M5-T08` and `M5-T11` to `M5-T13` cover these, except the two servers (transcripts only), real networks and TLS sessions that a server lets expire.
+  - [x] ADR 0007 has a "Spike result" section naming the chosen stack and the fork's revision.
+  - [x] The fork carries the patch with unit tests, and one of them shows that server caching keeps its default (the measured patch changed it).
+- **Still open**: a repeat of the matrix with the fork's revision; `Tests/Servers/images/vsftpd/`; the `Integration_FTP_SessionReuse` suite. Untested: implicit FTPS, active mode and `PASV`; FileZilla Server and IIS; real networks and NAT; sessions older than 330 s and expired ones; several control connections transferring at once; `require_ssl_reuse=NO`, toxiproxy and fault F12. `M5-T06` to `M5-T08` and `M5-T11` to `M5-T13` cover these, except the two servers (transcripts only), real networks and TLS sessions that a server lets expire.
 - **Out of scope**: The FTP client itself. Fallbacks: if `NWConnection` also passes everywhere, a new ADR reconsiders dropping BoringSSL before milestone 5 starts; if the fork fails, FTPS transfers use libcurl with OpenSSL (ADR 0007).
 
 #### M0-S4: SFTP codec throughput against /usr/bin/sftp
@@ -1455,12 +1455,12 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 - **Goal**: `FTPBackend` builds against pinned SwiftNIO and our swift-nio-ssl fork, and the fork's session API works.
 - **Modules and files**: `Package.swift` (apple/swift-nio pinned with `exact:`, the fork pinned to a revision; both used by `FTPBackend` only); `Package.resolved`; `Sources/FTPBackend/TLS/` (a thin wrapper around `configureSessionResumption(offering:onNewSession:)` and `resumedSession`); `Tests/FTPBackendTests/`.
-- **Depends on**: M0-S3 (the fork must exist, which needs the product owner's approval: section 6, Q12), M1-T01.
+- **Depends on**: M0-S3 (the fork), M1-T01.
 - **Read first**: ADR 0007 (including "Spike result"); ADR 0016 (decision 9); `protocols.md` section 6.1; `architecture.md` section 3 (third-party dependencies).
 - **Acceptance criteria**:
   - [ ] `swift package show-dependencies` lists exactly swift-nio, the fork and their transitive packages; `git diff --exit-code Package.resolved` is clean after `swift package resolve`.
   - [ ] `swift test --filter 'Unit_FTP_TLSSession'` passes: two in-process NIO TLS connections to a local NIO TLS server, the second offering the first one's session, complete with an abbreviated handshake (TLS 1.2) and with a resumed session (TLS 1.3).
-  - [ ] The same suite checks the in-process TLS server: its context keeps the default session cache mode, not the client-only one, and the resumptions above work in that mode.
+  - [ ] The same suite checks the in-process TLS server: its context keeps the default server caching, and the resumptions above work in that mode.
   - [ ] No module other than `FTPBackend` imports NIO (`grep -rln 'import NIO' Sources | grep -v '^Sources/FTPBackend/'` prints nothing).
   - [ ] The package builds on Linux arm64.
 - **Out of scope**: Any FTP logic. If S3 chose another stack, this task is rewritten from the new ADR before it starts.
@@ -2341,7 +2341,7 @@ Nothing in this section is built by any task. An implementer who finds that a ta
 
 ## 6. Questions for the product owner: decided and still open
 
-The product owner answered these questions on 2026-12-28. Q1 to Q11 are decided; Q12 was added after spike S3 and is open. Q3, Q4 and Q9 were revised later the same day, when the product owner chose to follow the sibling apps CleanerBar and CleanerSnapTool. The question numbers are kept because tasks and other documents cite them.
+The product owner answered these questions on 2026-12-28. Q12 was added after spike S3. All are decided. Q3, Q4 and Q9 were revised later the same day, when the product owner chose to follow the sibling apps CleanerBar and CleanerSnapTool. The question numbers are kept because tasks and other documents cite them.
 
 ### 6.1 Decided
 
@@ -2358,14 +2358,11 @@ The product owner answered these questions on 2026-12-28. Q1 to Q11 are decided;
 | Q9 | Where do the Developer ID certificate and the notarisation credentials live, and who runs the release? | In the product owner's login keychain, together with the EdDSA private key for updates (account `cleanerfiles`). The product owner runs `scripts/release.sh` locally and attaches the results to the GitHub release, as for the sibling apps. No signing key is in CI. (The first answer of the day was "only in the CI secret store, releases only by a workflow"; it was reversed.) | 2026-12-28 | `security.md` sections 4.7 and 14; `testing.md` sections 18 and 19; ADR 0004 (decisions 6 and 9); ADR 0019. `M9-T08`, `M9-T12`. |
 | Q10 | The "Decisions made while writing" lists in `protocols.md` section 14, `transfers.md` section 24, `local-files.md` section 16, `ui.md` section 17, `security.md` section 19 and `testing.md` section 21. | Approved as written. | 2026-12-28 | Each list carries the approval line. All milestones implement them. |
 | Q11 | Three product choices made while filling the gaps of section 9. | (a) "Sync with iCloud" is off by default and is a switch on each connection. (b) Favourite folders on local volumes and sync presets between two local folders do not sync. (c) The Activity log is a separate window. | 2026-12-28 | `security.md` section 12.1; `ui.md` sections 7 and 9.11. `M8-T01`, `M8-T02`, `M8-T04`, `M9-T04`. |
+| Q12 | May a second public repository be created for the fork of swift-nio-ssl (Apache-2.0) with our session patch (ADR 0007)? | Yes: `crusell/swift-nio-ssl`. | 2026-12-28 | ADR 0007. `M0-S3`, `M5-T01`. |
 
 ### 6.2 Still open
 
-| # | Question | Needed by |
-|---|---|---|
-| Q12 | May a second public repository, `crusell/swift-nio-ssl`, be created for the fork of swift-nio-ssl (Apache-2.0) with our session patch (ADR 0007)? | `M0-S3`, `M5-T01` and with them milestone 5 |
-
-What else remains unknown is technical and belongs to the spikes of milestone 0 and the risk register below, not to the product owner.
+None.
 
 ## 7. Risk register
 
@@ -2375,7 +2372,7 @@ Likelihood and impact are High, Medium or Low. "Retired by" names the spike or t
 |---|---|---|---|---|---|
 | R1 | `/usr/bin/ssh` and `cfm-askpass` do not work from the hardened XPC engine, or prompts cannot be classified reliably. | Medium | High: SFTP, SCP and the terminal all depend on it. | `M0-S1`, then `M3-T05`, `M3-T06` | A library SSH implementation behind `SSHChannelProvider` (ADR 0005); milestone 3 is re-planned. **State:** S1 passed with a development signature; prompts can be classified. Developer ID untested. |
 | R2 | The engine cannot reach the user's agent socket (1Password, Secretive, launchd agent) under macOS 27 container protection. | Medium | Medium: agent users must use key files. | `M0-S2`, `M3-T18` | The editor and help explain the required grant and the "agent unreachable" error links to it; if no grant works, third-party agents are documented as unsupported except through a symbolic link on the system socket path. **State:** open; the engine can list the 1Password agent's identities, signing not shown. |
-| R3 | FTPS data connections are refused because TLS session reuse cannot be achieved with swift-nio-ssl. | Medium | High for FTPS users: many servers require reuse. | `M0-S3`, `M5-T01`, `M5-T08` | FTPS transfers use libcurl with OpenSSL (ADR 0007); `M5-T01` and `M5-T08` are rewritten. Maintaining the fork is itself a standing cost (R17). **State:** S3 passed on all three servers with a patched copy; the fork is not created. |
+| R3 | FTPS data connections are refused because TLS session reuse cannot be achieved with swift-nio-ssl. | Medium | High for FTPS users: many servers require reuse. | `M0-S3`, `M5-T01`, `M5-T08` | FTPS transfers use libcurl with OpenSSL (ADR 0007); `M5-T01` and `M5-T08` are rewritten. Maintaining the fork is itself a standing cost (R17). **State:** S3 passed on all three servers with a patched copy; the fork exists. |
 | R4 | The hand-written SFTP codec is too slow or mis-handles a server's packets. | Low | Medium | `M0-S4`, `M3-T12` to `M3-T17`, `M3-T22` | Tune request size and window, move pipe I/O off actors; several channels per file; as a last resort the libssh fallback of ADR 0005. |
 | R5 | TCC attributes the engine's file access unexpectedly, so a Full Disk Access grant to the app does not cover the engine; "Put Back" from the Trash does not work. | Medium | Medium: protected folders fail in copy jobs; onboarding text is wrong. | `M0-S5`, `M2-T07`, `M9-T01` | Onboarding directs the user to a grant that covers the engine, or local mutations move into the app process, which reopens ADR 0001 before `M2-T06`; "Put Back" stays without a guarantee (ADR 0018). **State:** attribution goes to the app; the effect of a grant is open (`M0-S5`, manual steps). |
 | R6 | CloudKit, `CKSyncEngine` or synchronizable Keychain items are unavailable to a Developer ID build. | Medium | Medium: iCloud sync is cut or reduced. | `M0-S6`, `M8-T01`, `M8-T03` | The operation-based CloudKit API if only `CKSyncEngine` fails; metadata-only sync with local secrets, or export and import only (`security.md` section 17, S6). Milestone 8 shrinks to T05 to T07. |

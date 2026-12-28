@@ -43,7 +43,7 @@ Decided by the product owner on 2026-12-28. These values are used literally in e
 | Keychain access group | `W6GD3S4634.org.crusell.cleanerfiles` |
 | URL scheme | `cleanerfiles` |
 | `os.Logger` subsystem, Application Support and Caches directory names, Keychain service prefix | the bundle identifier |
-| Repository | `crusell/cleanerfiles` on GitHub, public, MIT licence; the fork of swift-nio-ssl is planned as `crusell/swift-nio-ssl` (not created yet) |
+| Repository | `crusell/cleanerfiles` on GitHub, public, MIT licence; the fork of swift-nio-ssl is `crusell/swift-nio-ssl` (public, Apache-2.0) |
 | Update feed (`SUFeedURL`) | `https://github.com/crusell/cleanerfiles/releases/latest/download/appcast.xml` |
 | Version numbers | `CFBundleShortVersionString` starts at `0.1.0`; `CFBundleVersion` is an integer that rises with every release; release tags are `v<version>` (sibling convention) |
 

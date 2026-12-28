@@ -473,7 +473,7 @@ Out of scope: resume; servers without a POSIX `sh`; servers without an `scp` bin
 
 ### 6.1 Scope
 
-Our own client on SwiftNIO. Plain FTP, explicit FTPS (`AUTH TLS` on the normal port) and implicit FTPS (TLS from the first byte, port 990). TLS comes from our fork of swift-nio-ssl (not created yet, [ADR 0007](adr/0007-ftp-own-client-nio-forked-nio-ssl.md)), which adds the ability to read the TLS session of one connection and set it on another, so the data connection resumes the control connection's session. vsftpd (`require_ssl_reuse`, default YES) and ProFTPD mod_tls (unless `NoSessionReuseRequired`) refuse data connections that do not do this. Binary transfers only.
+Our own client on SwiftNIO. Plain FTP, explicit FTPS (`AUTH TLS` on the normal port) and implicit FTPS (TLS from the first byte, port 990). TLS comes from our fork of swift-nio-ssl (`crusell/swift-nio-ssl`, [ADR 0007](adr/0007-ftp-own-client-nio-forked-nio-ssl.md)), which adds the ability to read the TLS session of one connection and set it on another, so the data connection resumes the control connection's session. vsftpd (`require_ssl_reuse`, default YES) and ProFTPD mod_tls (unless `NoSessionReuseRequired`) refuse data connections that do not do this. Binary transfers only.
 
 The added surface, as in the patch of spike S3: `NIOSSLClientHandler.configureSessionResumption(offering:onNewSession:)` takes the `NIOSSLClientSession` to offer and reports each session the server issues, and `resumedSession` tells whether the server resumed. Internally these map to BoringSSL's new-session callback and `SSL_set_session`.
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-28, confirmed the same day by spike S3 with a locally patched swift-nio-ssl ("Spike result"). The fork itself does not exist yet: it will be a second public repository and needs the product owner's approval ([roadmap.md](../roadmap.md) section 6, Q12).
+Accepted, 2026-12-28, confirmed the same day by spike S3 with a locally patched swift-nio-ssl ("Spike result"). The fork was created the same day, with the product owner's approval ([roadmap.md](../roadmap.md) section 6, Q12).
 
 ## Context
 
@@ -71,7 +71,7 @@ Details: [protocols.md](../protocols.md) section 13.
 
 **S3, 2026-12-28: the decision stands; the roadmap task is still open.** macOS 27.2, arm64, Swift 6.4; servers in containers on loopback. An independent second run from a clean folder again passed 18 of 18. Report: `spikes/S03-ftps-reuse/RESULT.md`.
 
-Stack: swift-nio-ssl 2.39.1 (`9a4d939cb1e6870fcf16a0d447e243b0aaf9aa60`) plus a patch of +96/-1 lines in 5 files, with swift-nio 2.106.1. There is no fork revision to name yet.
+Stack: swift-nio-ssl 2.39.1 (`9a4d939cb1e6870fcf16a0d447e243b0aaf9aa60`) plus a patch of +96/-1 lines in 5 files, with swift-nio 2.106.1. The fork is `crusell/swift-nio-ssl`, branch `session-resumption`, revision `82162659df687e53d0743f889299cc7a407350c0`. It differs from the patch that was measured in the session cache mode (below) and has unit tests; the FTPS server matrix has not been repeated with it.
 
 List, upload 1 GiB and download 1 GiB over explicit FTPS with `EPSV`, on TLS 1.2 only and TLS 1.3 only:
 
@@ -89,7 +89,8 @@ Consequences:
 - The first and the newest session of a control connection both worked for 50 listings in a row, and after 330 s kept alive with `NOOP`.
 - The certificate callback runs on the control connection and not on a resumed data connection. It runs again when the server does not resume.
 - The patch applies to 2.39.0 and 2.39.1 with `git apply`, to 2.38.0 only with `patch(1)`, and not to the tested releases 2.36.0 to 2.37.8.
-- The patch sets the client-only session cache mode on every context, server contexts included. The fork must limit it to client contexts.
+- The measured patch set the client-only session cache mode on every context, server contexts included. The fork sets `SSL_SESS_CACHE_BOTH` instead: a context can serve both roles, "both" keeps the default server caching, and BoringSSL never stores client sessions itself. A unit test checks this.
+- Four tests of `SecurityFrameworkVerificationTests` fail in the fork and equally in the unchanged release 2.39.1 (macOS 27.2.1). The cause was not looked into.
 
 Open:
 
