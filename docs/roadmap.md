@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M3-T03` and `M3-T09`; `M2-T01` except its Linux build; `M7-T01` except its licence decision. Spikes S1, S2, S3, S5, S9, S10, S12, S13 and S14 have results (milestone 0); S4, S8 and S11 are running.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M3-T03` and `M3-T09`; `M7-T01`; `M2-T01` except its Linux build. Spikes S1, S2, S3, S5, S9, S10, S12, S13 and S14 have results (milestone 0); S4, S8 and S11 are running.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -1837,7 +1837,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] The link is into the engine itself, not only a test program, and the bundle still launches (open since spike S9). Notarisation of that bundle is checked by `M9-T08`. Shown with ad hoc signatures: the app stays running, and launchd starts the engine. A real session follows in `M2-T02`.
   - [x] No program-running filter is linked: `nm` on the engine shows no `posix_spawn` that comes from libarchive. The library no longer contains the objects that start programs.
   - [x] With the patch, NFC, NFD and Latin-1 entry names come back byte for byte.
-  - [ ] No GPL or LGPL component is linked (the licence of each source archive is recorded next to its checksum). No such code is linked and the licences are recorded. Open: four permissive licences in the linked code (bzip2-1.0.6, 0BSD, Unicode-3.0 and CC0) are not on the list of allowed licences in ADR 0016 and wait for the product owner.
+  - [x] No GPL or LGPL component is linked (the licence of each source archive is recorded next to its checksum). The product owner added bzip2-1.0.6, 0BSD, Unicode-3.0 and CC0 to the allowed licences of ADR 0016 on 2026-12-28.
 - **Out of scope**: Reading archives (`M7-T02`).
 
 #### M7-T02: `ArchiveBackend`: index building and the index cache

@@ -19,7 +19,7 @@ Fixed product decisions (made by the product owner):
 | Backends in v1 | Local, SFTP, SCP (legacy mode), FTP, FTPS explicit and implicit, S3 and compatibles, WebDAV, archives (read-only: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst, unencrypted 7z; creating archives is deferred). |
 | Features in v1 | Transfer queue, folder sync, remote editing, batch rename, archive browsing, built-in SSH terminal, Quick Look, Finder Sync and Share extensions, iCloud sync of connections. |
 | Out of scope for v1 | Mounting remotes in Finder (FSKit/File Provider), licensing/trial, Mac App Store, Intel, local shell in the terminal, PuTTY PPK keys. See [roadmap.md](roadmap.md) "Deferred". |
-| Licences | MIT, BSD, Apache-2.0, ISC, zlib, curl licence, public domain; LGPL only when dynamically linked. No GPL/AGPL in the shipped app (AGPL test servers that are never shipped are fine). |
+| Licences | MIT, BSD (including 0BSD), Apache-2.0, ISC, zlib, curl licence, bzip2 licence, Unicode-3.0, CC0, public domain; LGPL only when dynamically linked. No GPL/AGPL in the shipped app (AGPL test servers that are never shipped are fine). |
 | Language | English (British spelling in UI copy), all strings in String Catalogs. |
 | Toolchain | Xcode 27 (toolchain and SDK), Swift 6.4, Swift 6 language mode with strict concurrency, one SwiftPM package for all modules and executables, Swift Testing. No Xcode project for the app; `scripts/bundle.sh` assembles it ([ADR 0016](adr/0016-toolchain-and-dependency-policy.md)). |
 | Source and licence of the app | Public GitHub repository `crusell/cleanerfiles`, MIT licence. |
