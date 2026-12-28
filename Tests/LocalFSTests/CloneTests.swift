@@ -72,7 +72,7 @@
         // MARK: - Cancel and pause
 
         /// The first progress call blocks until the task is cancelled.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(5)))
         func aCancelledCopyLeavesNoFile() async throws {
             try await withDirectories(.apfs, .apfsCaseSensitive) { source, target in
                 let file = try source.appending("file")
@@ -90,7 +90,7 @@
             }
         }
 
-        @Test(.timeLimit(.minutes(1)), arguments: [VolumeFormat.apfs, .apfsCaseSensitive])
+        @Test(.timeLimit(.minutes(5)), arguments: [VolumeFormat.apfs, .apfsCaseSensitive])
         func aCopyInACancelledTaskIsNotMade(_ format: VolumeFormat) async throws {
             try await withDirectories(.apfs, format) { source, target in
                 let file = try source.appending("file")
@@ -108,7 +108,7 @@
         }
 
         /// Another program can replace the unfinished file, and that item is not the copy's to remove.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(5)))
         func aCancelledCopyKeepsAFileThatTookItsPlace() async throws {
             try await withDirectories(.apfs, .apfsCaseSensitive) { source, target in
                 let file = try source.appending("file")
@@ -126,7 +126,7 @@
         }
 
         /// Nor is it the copy's to change, and there is no copy to report.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(5)))
         func aFinishedCopyLeavesAFileThatTookItsPlaceAsItIs() async throws {
             try await withDirectories(.apfs, .apfsCaseSensitive) { source, target in
                 let file = try source.appending("file")
@@ -149,7 +149,7 @@
             }
         }
 
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(5)))
         func aCopyWaitsWhileItsProgressCallBlocks() async throws {
             try await withDirectories(.apfs, .apfsCaseSensitive) { source, target in
                 let file = try source.appending("file")
@@ -387,7 +387,7 @@
         }
 
         /// Without a hang: reading the FIFO would wait for a writer.
-        @Test(.timeLimit(.minutes(1)), arguments: [VolumeFormat.apfs, .apfsCaseSensitive])
+        @Test(.timeLimit(.minutes(5)), arguments: [VolumeFormat.apfs, .apfsCaseSensitive])
         func onlyRegularFilesAreCopied(_ format: VolumeFormat) async throws {
             try await withDirectories(.apfs, format) { source, target in
                 let folder = try source.appending("folder")

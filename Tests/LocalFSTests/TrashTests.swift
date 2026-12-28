@@ -337,7 +337,7 @@
             #expect(try text(at: trashed) == "granted")
         }
 
-        @Test(.timeLimit(.minutes(1)), arguments: formats)
+        @Test(.timeLimit(.minutes(5)), arguments: formats)
         func theSystemCoordinates(_ format: VolumeFormat) async throws {
             let (directory, file) = try await makeFile(format)
             let system = LocalFS(

@@ -1,0 +1,308 @@
+#!/bin/bash
+# Starts, checks, resets and stops the test servers of Tests/Servers (docs/testing.md sections 6 and 7).
+# Works with bash 3.2 (macOS) and on Linux, from any folder. Every docker command that changes something goes through
+# compose(), which acts on the project cfmtest only.
+set -euo pipefail
+
+script=$(readlink -f "$0")
+servers=$(cd "$(dirname "$script")/../Tests/Servers" && pwd -P)
+generated=$servers/.generated
+env_file=$servers/.env.generated
+env_new=$generated/env.new
+
+project=cfmtest
+# The user certificate in .generated carries this name, so it must not change from run to run.
+test_user=cfmtest
+toxiproxy=http://127.0.0.1:8474
+sftpgo_admin=http://127.0.0.1:8087
+
+# <proxy> <published port> <key in .env.generated>
+proxies='sshd-main 2201 CFM_TEST_SSH_MAIN
+sshd-totp 2202 CFM_TEST_SSH_TOTP
+sshd-chroot 2203 CFM_TEST_SSH_CHROOT
+sshd-bastion 2205 CFM_TEST_SSH_BASTION
+sshd-bastion-noforward 2206 CFM_TEST_SSH_BASTION_NOFWD
+ssh-swap 2207 CFM_TEST_SSH_SWAP
+sftpgo 2209 CFM_TEST_SSH_SFTPGO'
+
+# The services that hold files of the test user.
+file_servers='sshd-main sshd-totp sshd-chroot sshd-bastion sshd-bastion-noforward sshd-inner sshd-altkey sftpgo'
+
+usage() {
+    cat >&2 <<'EOF'
+usage: scripts/test-servers up [--profile nightly]
+       scripts/test-servers status | reset | down
+EOF
+    exit 2
+}
+
+say() {
+    echo "test-servers: $1"
+}
+
+fail() {
+    echo "test-servers: $1" >&2
+    exit 1
+}
+
+compose() {
+    docker compose --project-name "$project" --project-directory "$servers" --file "$servers/compose.yaml" \
+        --profile '*' "$@"
+}
+
+# --- Checks before anything is touched ---
+
+check_docker() {
+    local problem
+    if ! command -v docker >/dev/null; then
+        problem="the docker command is not installed"
+    elif ! docker compose version >/dev/null 2>&1; then
+        problem="docker has no compose plugin"
+    elif problem=$(docker version --format '{{.Server.Version}}' 2>&1 >/dev/null); then
+        return
+    fi
+    fail "Docker is not available. Start Docker Desktop, or Colima with \"colima start --cpu 4 --memory 6\". ($problem)"
+}
+
+# One stack per machine: leaves a stack alone that another checkout started. A folder that is gone does not count.
+check_owner() {
+    local folders folder
+    folders=$(docker ps --all --filter "label=com.docker.compose.project=$project" \
+        --format '{{.Label "com.docker.compose.project.working_dir"}}')
+    while IFS= read -r folder; do
+        if [ -d "$folder" ] && ! [ "$folder" -ef "$servers" ]; then
+            fail "the test servers belong to another checkout: $folder. Run scripts/test-servers down there first."
+        fi
+    done <<<"$folders"
+}
+
+# --- HTTP ---
+
+# http <curl options>: prints the answer, and fails with it on an HTTP error. A configuration on standard input carries
+# what must not show in the process list.
+http() {
+    local answer
+    if ! answer=$(curl --disable --silent --show-error --fail-with-body --noproxy '*' --max-time 20 "$@" 2>&1); then
+        echo "test-servers: request failed: $answer" >&2
+        return 1
+    fi
+    printf '%s\n' "$answer"
+}
+
+# The same as a request with secrets: sftpgo_api <path> <curl configuration line with the credentials> [<JSON body>]
+sftpgo_api() {
+    {
+        printf '%s\n' "$2"
+        if [ -n "${3-}" ]; then
+            printf 'header = "Content-Type: application/json"\n'
+            printf 'data = "%s"\n' "$(printf '%s' "$3" | tr -d '\n' | sed 's/[\\"]/\\&/g')"
+        fi
+    } | http --config - "$sftpgo_admin/api/v2/$1"
+}
+
+# sftpgo_token <path> <user>: logs in with the test password and prints a configuration line for later requests.
+sftpgo_token() {
+    local answer token
+    answer=$(sftpgo_api "$1" "user = \"$2:$CFM_TEST_PASSWORD\"") || return 1
+    token=$(printf '%s' "$answer" | sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p')
+    if [ -z "$token" ]; then
+        echo "test-servers: SFTPGo sent no token for $2" >&2
+        return 1
+    fi
+    printf 'header = "Authorization: Bearer %s"\n' "$token"
+}
+
+# create_sftpgo_user <token line> <name> <public keys as JSON strings> <denied login methods as JSON strings>
+create_sftpgo_user() {
+    sftpgo_api users "$1" "{\"username\":\"$2\",\"password\":\"$CFM_TEST_PASSWORD\",\"status\":1,
+        \"home_dir\":\"/srv/sftpgo/data\",\"permissions\":{\"/\":[\"*\"]},\"public_keys\":[$3],
+        \"filters\":{\"denied_login_methods\":[$4]}}" >/dev/null
+}
+
+create_sftpgo_users() {
+    local admin user keys
+    keys=$(sed 's/.*/"&"/' "$generated/keys/authorized_keys" | paste -sd , -)
+    admin=$(sftpgo_token token admin)
+    create_sftpgo_user "$admin" "$test_user" "$keys" ''
+    # SFTPGo asks for the code only with keyboard-interactive; a key or a password alone would let this user in.
+    create_sftpgo_user "$admin" "$test_user-totp" '' '"password-over-SSH"'
+    # Only users themselves can switch on their one-time codes.
+    user=$(sftpgo_token user/token "$test_user-totp")
+    sftpgo_api user/totp/save "$user" "{\"enabled\":true,\"config_name\":\"Default\",\"protocols\":[\"SSH\"],
+        \"secret\":{\"status\":\"Plain\",\"payload\":\"$(cat "$generated/keys/totp_secret")\"}}" >/dev/null
+}
+
+# --- Seed ---
+
+# Gives every server its files, all at the same time.
+seed_all() {
+    local service root job failed=0
+    local jobs=()
+    for service in $file_servers; do
+        root=/home/test
+        [ "$service" != sftpgo ] || root=/srv/sftpgo/data
+        compose exec -T -u root "$service" sh /seed/seed.sh "$root" 1000:1000 </dev/null &
+        jobs+=("$!:$service")
+    done
+    for job in "${jobs[@]}"; do
+        if ! wait "${job%%:*}"; then
+            echo "test-servers: could not seed ${job#*:}" >&2
+            failed=1
+        fi
+    done
+    return "$failed"
+}
+
+# --- Commands ---
+
+remove_stack() {
+    rm -f "$env_file" "$env_new"
+    compose down --volumes --remove-orphans
+}
+
+# Runs on every exit of `up` before its end, also after a signal.
+abandon_up() {
+    local status=$?
+    trap - EXIT
+    trap '' HUP INT TERM
+    set +e
+    [ "$status" -ne 0 ] || status=1
+    {
+        echo "test-servers: up failed or was interrupted while $step (status $status). The last log lines:"
+        compose logs --no-color --tail 10
+        echo "test-servers: removing the stack"
+        remove_stack || echo "test-servers: could not remove everything; run scripts/test-servers down"
+    } >&2
+    exit "$status"
+}
+
+write_env_file() {
+    local name port key
+    rm -f "$env_new"
+    (
+        umask 077
+        {
+            while read -r name port key; do
+                echo "$key=127.0.0.1:$port"
+            done <<<"$proxies"
+            echo "CFM_TEST_SFTPGO_ADMIN=$sftpgo_admin"
+            echo "CFM_TEST_TOXIPROXY=$toxiproxy"
+            echo "CFM_TEST_RUNTIME=compose"
+            echo "CFM_TEST_COMPOSE_PROJECT=$project"
+            echo "CFM_TEST_USER=$test_user"
+            echo "CFM_TEST_PASSWORD=$CFM_TEST_PASSWORD"
+            echo "CFM_TEST_TOTP_SECRET=$(cat "$generated/keys/totp_secret")"
+            echo "CFM_TEST_KEY_DIR=$generated/keys"
+            echo "CFM_TEST_PKI_DIR=$generated/pki"
+        } >"$env_new"
+    )
+    mv -f "$env_new" "$env_file"
+}
+
+up() {
+    # Made here, because Docker on Linux would make it as root.
+    mkdir -p "$generated"
+
+    step="removing an earlier stack"
+    trap abandon_up EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    remove_stack
+
+    CFM_TEST_USER=$test_user
+    CFM_TEST_PASSWORD=$(od -An -v -N 24 -t x1 /dev/urandom | tr -d ' \n')
+    export CFM_TEST_USER CFM_TEST_PASSWORD
+
+    step="building the images"
+    say "$step"
+    compose build --quiet
+    if ! [ -d "$generated/keys" ] || ! [ -d "$generated/pki" ] ||
+        [ "$servers/images/pki/make-pki.sh" -nt "$generated/keys" ]; then
+        step="making the keys and certificates"
+        say "$step"
+        compose run --rm -T --user "$(id -u):$(id -g)" pki </dev/null
+    fi
+    step="starting the servers"
+    say "$step"
+    # pki is in a profile that compose() switches on, so the services are named.
+    compose up --detach --wait --no-build --quiet-pull toxiproxy $file_servers
+    step="seeding the servers"
+    say "$step"
+    seed_all
+    step="creating the SFTPGo users"
+    say "$step"
+    create_sftpgo_users
+    step="writing .env.generated"
+    write_env_file
+
+    trap - EXIT HUP INT TERM
+    say "ready; the endpoints are in Tests/Servers/.env.generated"
+}
+
+down() {
+    remove_stack
+}
+
+reset() {
+    local failed=0
+    if [ -z "$(compose ps --status running --quiet)" ]; then
+        fail "the test servers are not running; start them with scripts/test-servers up"
+    fi
+    # The first request restores the upstreams, the second one enables every proxy and removes the toxics.
+    http --header 'Content-Type: application/json' --data-binary "@$servers/toxiproxy.json" \
+        "$toxiproxy/populate" >/dev/null || failed=1
+    http --request POST "$toxiproxy/reset" >/dev/null || failed=1
+    seed_all || failed=1
+    [ "$failed" -eq 0 ] || fail "reset failed; the servers are still running"
+    say "the seed tree and the proxies are restored"
+}
+
+# health <service>: what docker says about its container, from the lines in $containers.
+health() {
+    local service state health
+    while read -r service state health; do
+        [ "$service" = "$1" ] || continue
+        if [ "$state" = running ]; then echo "${health:-running}"; else echo "$state"; fi
+        return
+    done <<<"$containers"
+    echo missing
+}
+
+# line <name> <health> <endpoint>
+line() {
+    printf '%-24s %-12s %s\n' "$1" "$2" "$3"
+    [ "$2" = healthy ] || unhealthy=1
+}
+
+status() {
+    local containers unhealthy=0 name port key proxy upstream state endpoint
+    containers=$(compose ps --all --format '{{.Service}} {{.State}} {{.Health}}')
+    [ -n "$containers" ] || fail "the test servers are not running"
+    line toxiproxy "$(health toxiproxy)" "$toxiproxy"
+    while read -r name port key; do
+        endpoint=127.0.0.1:$port
+        proxy=$(http "$toxiproxy/proxies/$name" 2>/dev/null) || proxy=
+        upstream=$(printf '%s' "$proxy" | sed -n 's/.*"upstream":"\([^"]*\)".*/\1/p')
+        case $proxy in
+        *'"enabled":true'*) state=$(health "${upstream%%:*}") ;;
+        '') state="no proxy" ;;
+        *) state="proxy off" ;;
+        esac
+        [ "$name" != ssh-swap ] || endpoint="$endpoint -> $upstream"
+        [ "$name" != sftpgo ] || endpoint="$endpoint, REST API $sftpgo_admin"
+        line "$name" "$state" "$endpoint"
+    done <<<"$proxies"
+    line sshd-inner "$(health sshd-inner)" "sshd-inner:22 behind sshd-bastion"
+    line sshd-altkey "$(health sshd-altkey)" "sshd-altkey:22 for ssh-swap"
+    return "$unhealthy"
+}
+
+case "$*" in
+up | "up --profile nightly") command=up ;; # nothing is in the nightly profile yet
+down | reset | status) command=$1 ;;
+*) usage ;;
+esac
+check_docker
+check_owner
+"$command"

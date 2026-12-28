@@ -67,7 +67,7 @@ The UI smoke tier (section 13) is XCUITest, not Swift Testing, and is outside th
 
 Constraints: a tier word followed by an underscore appears nowhere except at the start of a suite name. Suites may contain nested suites, but the top-level name carries the tier and area. Each module has one test target named `<Module>Tests` in `Tests/<Module>Tests/`; a test target may contain suites of several tiers.
 
-Suites that exist (2026-12-28): `Unit_VFS_Types`, `Unit_VFS_Errors`, `Unit_VFS_ConnectionSpec`, `Unit_VFS_ConnectionValidation`; in `Tests/TestSupportTests/` `Unit_VFS_InMemoryFileSystem`, `Unit_VFS_InMemoryConformance`, `Unit_VFS_ConformanceProof`, `Unit_VFS_ConformanceContext`, `Unit_VFS_SyntheticFileSystem`, `Unit_VFS_SeededContent`, `Unit_VFS_TreeBuilder`, `Unit_VFS_FaultyFileSystem`, `Unit_VFS_TestEndpoints`, `Unit_VFS_ScratchDirectory`, `Unit_VFS_Fixtures`, `Unit_VFS_Digest`, `Unit_VFS_DiskFileSystem`, `Unit_VFS_Transcript` and `Transcript_FTP_Harness`; `LocalDisk_Local_DiskImages`, `LocalDisk_Local_Listing`, `LocalDisk_Local_Conformance`, `LocalDisk_Local_PortableConformance`, `LocalDisk_Local_ListingAgreement`, `LocalDisk_Local_EdgeCases`, `LocalDisk_Local_Attributes`, `LocalDisk_Local_Mutations`, `LocalDisk_Local_FreeSpace`, `Unit_Local_BlockingReads`, `Unit_Local_BulkRecords`, `Unit_Local_EntryMaker`, `Unit_Local_ErrorMapping`, `Unit_Local_MakeName`, `Unit_Local_Checksum`, `Unit_Local_RenameRelation`, `LocalDisk_Local_Coordination` and `Unit_Local_PrivacyDenial`; `Unit_Engine_Messages`, `Unit_Engine_Routing`, `Unit_Engine_IdleExit`, `Unit_Engine_RuntimeDirectory`, `Unit_Engine_XPCPeer`, `Unit_Engine_EngineConnection`, `Unit_Engine_Client`, `Unit_Engine_ClientSession`, `Unit_Engine_RelaunchPolicy`, `Unit_Engine_EngineRequests`, `Unit_Engine_PromptBroker`, `Unit_Engine_CredentialReply`, `Unit_Engine_ClientRequestIDs`, `Unit_Engine_RemoteFileSystem`, `Unit_Engine_DebugFileSystem`, `Unit_Engine_DebugConnection` `XPC_Engine_RoundTrip`, `XPC_Engine_EngineRequests` and `XPC_Engine_CrashRelaunch` (the listing part); `Unit_FTP_TLSSession`, `Unit_FTP_ReplyParser`, `Unit_FTP_ListParser` and `Unit_Security_ListingTraversal` (FTP); `Unit_SFTP_Codec`, `Unit_SFTP_DecoderFuzz` and `Perf_SFTP_Codec`; `Unit_Transfer_StateMachine`, `Unit_Transfer_JobModel`, `Unit_Transfer_Journal`, `Unit_Transfer_Expansion`, `Unit_Transfer_DirectoryOrder`, `Unit_Transfer_Scheduler`, `Unit_Transfer_SchedulerControl`, `Unit_Transfer_SchedulerReadyItems`, `Unit_Transfer_SchedulerRunControl`, `Unit_Transfer_SchedulerSlots`, `Unit_Transfer_SchedulerSpeedLimit`, `Perf_Transfer_Journal` and `Perf_Transfer_FirstByte` (P1 up to the hand-over of the first file; `M2-T13` adds the byte itself); `Unit_SSH_Arguments`, `Unit_SSH_ConfigHosts`, `Unit_SSH_AskpassClassifier`, `Unit_Security_AskpassSocket`; `Unit_Archive_Link`, `Unit_Archive_Index`, `Unit_Archive_Read` and `Perf_Archive_Index`; `Unit_App_ConnectionStoreLibrary`, `Unit_App_ConnectionStoreContents`, `Unit_App_ConnectionStoreExchange`, `Unit_App_ConnectionStoreFile`, `Unit_App_ConnectionStoreSecrets` and `Unit_App_ConnectionStoreIntegration`; `Unit_App_WindowModel`, `Unit_App_Commands`, `Unit_App_KeyBindings`, `Unit_App_NavigationHistory`, `Unit_App_Selection`, `Unit_App_ListingModel`, `Unit_App_Sorting`, `Unit_App_PaneState`, `Unit_App_EventRouter`, `Unit_App_PromptCoordinator`, `Unit_App_ListCells`, `Unit_App_ListDataSource`, `Unit_App_ListServices`, `Unit_App_ListSelection`, `Unit_App_TypeIcons`, `Perf_App_PaneLoad`, `Perf_Local_Sorting` and `Unit_App_Entitlements`; `Unit_Security_Redaction`, `Unit_Security_CheckEntitlements`, `Unit_Security_BundleScript`, `Unit_Security_InfoPlists`, `Unit_Security_CommittedLibarchive` (the last four in `Tests/ScriptsTests/`), `Unit_App_MakeLargeFolder` (also in `Tests/ScriptsTests/`), `XPC_Engine_BundleLayout`, `XPC_Engine_Service`, `XPC_Engine_Lifetime`, `XPC_Engine_PeerRequirement` and `XPC_Engine_AskpassPeer`, and one placeholder suite `Unit_<Area>_<Module>Placeholder` for each other module, which the module's first real suite replaces.
+Suites that exist (2026-12-28): `Unit_VFS_Types`, `Unit_VFS_Errors`, `Unit_VFS_ConnectionSpec`, `Unit_VFS_ConnectionValidation`; in `Tests/TestSupportTests/` `Unit_VFS_InMemoryFileSystem`, `Unit_VFS_InMemoryConformance`, `Unit_VFS_ConformanceProof`, `Unit_VFS_ConformanceContext`, `Unit_VFS_SyntheticFileSystem`, `Unit_VFS_SeededContent`, `Unit_VFS_TreeBuilder`, `Unit_VFS_FaultyFileSystem`, `Unit_VFS_TestEndpoints`, `Unit_VFS_SeedScript`, `Unit_VFS_TestServersScript`, `Unit_VFS_ScratchDirectory`, `Unit_VFS_Fixtures`, `Unit_VFS_Digest`, `Unit_VFS_DiskFileSystem`, `Unit_VFS_Transcript` and `Transcript_FTP_Harness`; `LocalDisk_Local_DiskImages`, `LocalDisk_Local_Listing`, `LocalDisk_Local_Conformance`, `LocalDisk_Local_PortableConformance`, `LocalDisk_Local_ListingAgreement`, `LocalDisk_Local_EdgeCases`, `LocalDisk_Local_Attributes`, `LocalDisk_Local_Mutations`, `LocalDisk_Local_FreeSpace`, `Unit_Local_BlockingReads`, `Unit_Local_BulkRecords`, `Unit_Local_EntryMaker`, `Unit_Local_ErrorMapping`, `Unit_Local_MakeName`, `Unit_Local_Checksum`, `Unit_Local_RenameRelation`, `LocalDisk_Local_Coordination` and `Unit_Local_PrivacyDenial`; `Unit_Engine_Messages`, `Unit_Engine_Routing`, `Unit_Engine_IdleExit`, `Unit_Engine_RuntimeDirectory`, `Unit_Engine_XPCPeer`, `Unit_Engine_EngineConnection`, `Unit_Engine_Client`, `Unit_Engine_ClientSession`, `Unit_Engine_RelaunchPolicy`, `Unit_Engine_EngineRequests`, `Unit_Engine_PromptBroker`, `Unit_Engine_CredentialReply`, `Unit_Engine_ClientRequestIDs`, `Unit_Engine_RemoteFileSystem`, `Unit_Engine_DebugFileSystem`, `Unit_Engine_DebugConnection` `XPC_Engine_RoundTrip`, `XPC_Engine_EngineRequests` and `XPC_Engine_CrashRelaunch` (the listing part); `Unit_FTP_TLSSession`, `Unit_FTP_ReplyParser`, `Unit_FTP_ListParser` and `Unit_Security_ListingTraversal` (FTP); `Unit_SFTP_Codec`, `Unit_SFTP_DecoderFuzz` and `Perf_SFTP_Codec`; `Unit_Transfer_StateMachine`, `Unit_Transfer_JobModel`, `Unit_Transfer_Journal`, `Unit_Transfer_Expansion`, `Unit_Transfer_DirectoryOrder`, `Unit_Transfer_Scheduler`, `Unit_Transfer_SchedulerControl`, `Unit_Transfer_SchedulerReadyItems`, `Unit_Transfer_SchedulerRunControl`, `Unit_Transfer_SchedulerSlots`, `Unit_Transfer_SchedulerSpeedLimit`, `Perf_Transfer_Journal` and `Perf_Transfer_FirstByte` (P1 up to the hand-over of the first file; `M2-T13` adds the byte itself); `Unit_SSH_Arguments`, `Unit_SSH_ConfigHosts`, `Unit_SSH_AskpassClassifier`, `Unit_Security_AskpassSocket`; `Unit_Archive_Link`, `Unit_Archive_Index`, `Unit_Archive_Read` and `Perf_Archive_Index`; `Unit_App_ConnectionStoreLibrary`, `Unit_App_ConnectionStoreContents`, `Unit_App_ConnectionStoreExchange`, `Unit_App_ConnectionStoreFile`, `Unit_App_ConnectionStoreSecrets` and `Unit_App_ConnectionStoreIntegration`; `Unit_App_WindowModel`, `Unit_App_Commands`, `Unit_App_KeyBindings`, `Unit_App_NavigationHistory`, `Unit_App_Selection`, `Unit_App_ListingModel`, `Unit_App_Sorting`, `Unit_App_PaneState`, `Unit_App_EventRouter`, `Unit_App_PromptCoordinator`, `Unit_App_ListCells`, `Unit_App_ListDataSource`, `Unit_App_ListServices`, `Unit_App_ListSelection`, `Unit_App_TypeIcons`, `Perf_App_PaneLoad`, `Perf_Local_Sorting` and `Unit_App_Entitlements`; `Unit_Security_Redaction`, `Unit_Security_CheckEntitlements`, `Unit_Security_BundleScript`, `Unit_Security_InfoPlists`, `Unit_Security_CommittedLibarchive` (the last four in `Tests/ScriptsTests/`), `Unit_App_MakeLargeFolder` (also in `Tests/ScriptsTests/`), `XPC_Engine_BundleLayout`, `XPC_Engine_Service`, `XPC_Engine_Lifetime`, `XPC_Engine_PeerRequirement` and `XPC_Engine_AskpassPeer`, and one placeholder suite `Unit_<Area>_<Module>Placeholder` for each other module, which the module's first real suite replaces.
 
 A suite that needs a window uses `OffscreenWindow` in `Tests/PaneUITests/`: borderless, outside every screen, never key or main, in a process that cannot be activated. Every test closes it with `close()`, which empties its tables before their views go. While one is open, a watchdog ends the process with exit code 3 when it uses more than 1.5 GB or the window is open longer than its deadline (120 s by default), because a busy main thread cannot stop itself. A posted event stops the run loop that is running; when that is the test runner's, the process ends with exit code 0 and cut-off output. Do not send mouse events to a table header; use the accessibility press. `Unit_App_ListSelection` shows how to click table rows: each test in an exit test, with a run loop of its own.
 
@@ -259,14 +259,14 @@ SSH family (own image `images/sshd`: Alpine with `openssh-server`, one image, on
 | Service | Port | Env key | Profile | Configurations exercised |
 |---|---|---|---|---|
 | `sshd-main` | 2201 | `CFM_TEST_SSH_MAIN` | core | Password; public key with ed25519, ECDSA and RSA (rsa-sha2) keys; the same keys encrypted with a passphrase (exercises askpass); user certificates through `TrustedUserCAKeys`; a host certificate for `@cert-authority` trust; SFTP subsystem and legacy `scp`; a 16 MB tmpfs at `/home/test/full` for disk-full tests. |
-| `sshd-totp` | 2202 | `CFM_TEST_SSH_TOTP` | core | `AuthenticationMethods publickey,keyboard-interactive` with a time-based one-time password (TOTP) from `pam_google_authenticator` and a fixed secret (unverified: the Alpine package name and PAM setup). |
+| `sshd-totp` | 2202 | `CFM_TEST_SSH_TOTP` | core | `AuthenticationMethods publickey,keyboard-interactive` with a time-based one-time password (TOTP) from `pam_google_authenticator` (Alpine package `google-authenticator`). The secret is made with the keys, not fixed. |
 | `sshd-chroot` | 2203 | `CFM_TEST_SSH_CHROOT` | core | `ChrootDirectory %h` with `ForceCommand internal-sftp`. |
 | `sshd-nosftp` | 2204 | `CFM_TEST_SSH_NOSFTP` | core | No `Subsystem sftp` line: the only file transfer is legacy `scp -t`/`-f`, with GNU coreutils `ls`. Target of `SCPBackend`. |
 | `sshd-bastion` | 2205 | `CFM_TEST_SSH_BASTION` | core | ProxyJump topology: the bastion is on the default network and on the internal network `inner`; `sshd-inner` is only on `inner` and has no published port. Tests connect to `sshd-inner:22` through the bastion. |
 | `sshd-bastion-noforward` | 2206 | `CFM_TEST_SSH_BASTION_NOFWD` | core | `AllowTcpForwarding no`: the client must report a clear error. |
 | `ssh-swap` (proxy only) | 2207 | `CFM_TEST_SSH_SWAP` | core | A proxy whose upstream the test switches between `sshd-main` and `sshd-altkey` (same users, different host keys, one ed25519 and one RSA) to simulate a host-key change. |
 | `dropbear` | 2208 | `CFM_TEST_SSH_DROPBEAR` | core | Own image `images/dropbear`: Alpine with Dropbear and BusyBox, no `sftp-server` binary. Legacy SCP against BusyBox `ls` output. |
-| `sftpgo` | 2209 | `CFM_TEST_SSH_SFTPGO` | core | SFTPGo 2.8.0, upstream image, unmodified: a non-OpenSSH SFTP server; password, public key, keyboard-interactive with TOTP. Users are created per run through its REST API (port 8087, direct, `CFM_TEST_SFTPGO_ADMIN`). |
+| `sftpgo` | 2209 | `CFM_TEST_SSH_SFTPGO` | core | SFTPGo 2.8.0, upstream image, unmodified: a non-OpenSSH SFTP server; password, public key, keyboard-interactive with TOTP. Users are created per run through its REST API (port 8087, direct, `CFM_TEST_SFTPGO_ADMIN`; user `admin` with `CFM_TEST_PASSWORD`): `CFM_TEST_USER` with password and public key, and `<CFM_TEST_USER>-totp`, which can log in only with keyboard-interactive (password, then code), because SFTPGo asks for no code after a key or a plain password. |
 | `proftpd` (mod_sftp) | 2210 | `CFM_TEST_SSH_PROFTPD` | nightly | Third SFTP implementation with a different extension set. |
 
 FTP family (own images `images/vsftpd` and `images/proftpd`, Alpine based). Each service has its own range of four passive ports. `pasv_address` (or `MasqueradeAddress`) is `127.0.0.1`, and each passive port has a proxy with the same number (section 8.1). The vsftpd services run with an init process (`init: true`): as process 1, vsftpd exits with 139 after its first session (spike S3).
@@ -332,6 +332,8 @@ A container that stores files of 1 GiB needs more than 512 MB of memory; 1,500 M
 
 Other keys in `.env.generated`: `CFM_TEST_TOXIPROXY=http://127.0.0.1:8474`, `CFM_TEST_RUNTIME` (`compose` or `native`), `CFM_TEST_COMPOSE_PROJECT=cfmtest`, `CFM_TEST_USER`, `CFM_TEST_PASSWORD` (random per `up`), `CFM_TEST_TOTP_SECRET`, `CFM_TEST_KEY_DIR` and `CFM_TEST_PKI_DIR` (both under `Tests/Servers/.generated/`), `CFM_TEST_S3_ACCESS_KEY`, `CFM_TEST_S3_SECRET_KEY`.
 
+The test user is `cfmtest` on every SSH server, and tests read the name from `CFM_TEST_USER`. Its login directory holds `seed` (exactly the seed tree), `denied` (the file and the directory of C35 and C43), `scratch` (writable) and, on `sshd-main`, `full` (the 16 MB file system).
+
 Port ranges in short: 2201 to 2210 SSH, 2121 to 2131 and 2990 to 2991 FTP control, 21100 to 21213 FTP passive, 8081 to 8087 HTTP, 8443 to 8448 HTTPS, 8474 toxiproxy API, 9001 to 9002 S3, 4450 SMB.
 
 Not used: MinIO (its repository is archived and no images are published) and LocalStack (its repository is archived). Public images `atmoz/sftp`, `fauria/vsftpd`, `stilliard/pure-ftpd` and `bytemark/webdav` are amd64-only or stale, which is why the sshd, vsftpd and ProFTPD images are our own.
@@ -347,7 +349,7 @@ Tests/Servers/
   compose.yaml              one file; common compose subset only (short-form ports, service-name DNS)
   toxiproxy.json            every proxy: name, listen port, upstream
   images/
-    sshd/                   Dockerfile, entrypoint.sh, conf/{main,totp,chroot,nosftp,bastion,bastion-noforward,inner,altkey}.conf
+    sshd/                   Dockerfile, entrypoint.sh, conf/{main,totp,chroot,nosftp,bastion,bastion-noforward,inner,altkey}.conf and common.inc
     dropbear/               Dockerfile
     vsftpd/                 Dockerfile, conf/{tls12,tls13,noreuse,implicit,legacy,badpasv,active,selfsigned,wronghost,expired}.conf
     proftpd/                Dockerfile, conf/{explicit,implicit,sftp}.conf
@@ -376,37 +378,38 @@ services:
     volumes: ["./toxiproxy.json:/config/toxiproxy.json:ro"]
     ports:
       - "127.0.0.1:8474:8474"
-      - "127.0.0.1:2201-2210:2201-2210"
-      - "127.0.0.1:2121-2124:2121-2124"
-      - "127.0.0.1:21100-21143:21100-21143"
-      # ... remaining ranges from section 6
+      - "127.0.0.1:2201:2201"
+      # ... one line for each port of section 6
   sshd-main:
     build: ./images/sshd
     environment: { SSHD_CONF: main }
-    volumes: ["./.generated:/generated:ro"]
+    volumes: ["./.generated:/generated:ro", "./seed:/seed:ro"]
     tmpfs: ["/home/test/full:size=16m"]
     cap_add: [NET_ADMIN]            # for netem in the fault tier
-    healthcheck: { test: ["CMD", "nc", "-z", "127.0.0.1", "22"], interval: 1s, retries: 30 }
+    healthcheck:                    # each check writes to the server's log, so they are rare after the start
+      test: ["CMD", "nc", "-z", "127.0.0.1", "22"]
+      start_period: 30s
+      start_interval: 1s
+      interval: 30s
+      retries: 3
   garage:
     image: dxflrs/garage:v2.6.0@sha256:<digest>
     profiles: [nightly]
 ```
 
-The toxiproxy command-line options in this sketch are from general knowledge (unverified) and must be checked when the file is written.
-
 Rules for the file: every upstream image is pinned by tag and digest; our own images are built by `docker compose build` from a pinned Alpine base; every service has a health check so that `docker compose up --wait` returns only when the stack is usable; no `network_mode: host`, no `extends`, no long-form ports, so that Colima, Docker Desktop, OrbStack and Docker on Linux all accept the file. Apple's `container` tool cannot consume it: it has no compose support and no service-name DNS on custom networks.
 
-Runtime on a developer Mac: Colima (MIT licence) with the standard `docker` command and the compose plugin is the documented default. Docker Desktop and OrbStack work unchanged, subject to their own licence terms. One-time setup: `brew install colima docker docker-compose`, then `colima start --cpu 4 --memory 6`.
+Runtime on a developer Mac: Colima (MIT licence) with the standard `docker` command and the compose plugin is the documented default. Docker Desktop and OrbStack work unchanged, subject to their own licence terms; the stack has been run with Docker Desktop only (Engine 28.4), not yet with Colima or on Linux. Docker Engine 25 or later is needed, for `start_interval`. One-time setup of Colima: `brew install colima docker docker-compose`, then `colima start --cpu 4 --memory 6`.
 
 `scripts/test-servers` subcommands:
 
 | Command | Effect |
 |---|---|
-| `up [--profile nightly]` | Runs the `pki` service if `.generated/` is empty, builds our images, runs `docker compose up -d --wait`, creates SFTPGo users, S3 keys and buckets, and writes `.env.generated`. Runs in under 60 s when images are cached. |
+| `up [--profile nightly]` | Runs the `pki` service if the keys are missing from `.generated/` or older than `make-pki.sh`, builds our images, runs `docker compose up -d --wait`, creates SFTPGo users, S3 keys and buckets, and writes `.env.generated`. Runs in under 60 s when images are cached. If it fails or is interrupted, it prints the last log lines and removes the stack. There is one stack per machine: `up`, `down` and `reset` refuse one that another checkout started. |
 | `up --native` | macOS smoke tier, no containers: downloads the pinned SFTPGo and toxiproxy `darwin-arm64` binaries into `.generated/bin` after checking their SHA-256, starts them and a private `/usr/sbin/sshd` on port 2201 with `native/sshd_config`, and writes `.env.generated` with only the keys these provide (`CFM_TEST_SSH_MAIN`, `CFM_TEST_SSH_SFTPGO`, `CFM_TEST_FTP_SFTPGO`, `CFM_TEST_DAV_SFTPGO`, `CFM_TEST_TOXIPROXY`, `CFM_TEST_RUNTIME=native`). Unverified: that SFTPGo publishes a macOS arm64 binary, and that the system `sshd` runs unprivileged on a high port with a private configuration. There is no native S3 server in this tier; S3 on macOS is covered by L0, L1 and local container runs. |
 | `down` | Stops and removes everything, deletes `.env.generated`. |
-| `reset` | Sends `POST /reset` to toxiproxy and restores the seed tree. |
-| `status` | Lists services, health and endpoints. |
+| `reset` | Restores the upstreams of `toxiproxy.json`, enables every proxy, removes all toxics, makes `seed`, `denied` and `scratch` anew and empties `full`. Other files in the login directory and netem rules stay: use `down` and `up`. |
+| `status` | Lists services, health and endpoints. Exits with 1 if a service is not healthy, a proxy is off or the stack is not running. |
 | `record` | Captures `LIST`, `MLSD`, `FEAT`, `SYST`, `PROPFIND` and S3 XML responses from every running server into `Sources/TestSupport/Fixtures/`, named by server and version. |
 | `hosts` | Checks that the virtual-hosted S3 names resolve; if not, prints the `/etc/hosts` lines they need. |
 
@@ -642,12 +645,12 @@ The product owner provides everything these rows need (decided 2026-12-28; [road
 
 ## 17. Flakiness policy
 
-- **Timeouts.** Every test in L3 has `.timeLimit(.minutes(1))`, in L4 `.minutes(2)`, in L7 soak suites `.minutes(15)`. Swift Testing time limits have minute granularity, so they are a backstop only; the real limits are the injected client timeouts (section 8.1) and explicit waits of at most 10 s.
+- **Timeouts.** Every test in L3 has `.timeLimit(.minutes(1))`, in L4 `.minutes(2)`, in L7 soak suites `.minutes(15)`. A disk test (L2) that could hang has `.minutes(5)`, because the limit also counts the wait for the shared disk images, which took 110 s on a hosted runner. Swift Testing time limits have minute granularity, so they are a backstop only; the real limits are the injected client timeouts (section 8.1) and explicit waits of at most 10 s.
 - **No sleeps as synchronisation.** A test waits for a condition (an event, a byte count, a health check) with a deadline, never for a fixed time.
 - **Retries.** No test in L0 to L3, L5 or L8 is ever retried. In the fault tier only, `scripts/test-fault` reruns the failed tests once. A test that passes on the second attempt is reported as "flaky" in the run summary and counts as one strike.
 - **Quarantine.** A test with two strikes within 7 days, and no product bug found, is quarantined: it gets `.disabled("QUARANTINED <date>: <reason>")`. At most 5 tests may be quarantined at any time, and a quarantined test must be fixed or deleted within 14 days. `grep -rn QUARANTINED Tests Sources` is the list. A test is never quarantined for a failure that is reproducible; that is a bug.
 - **Finding flakiness early.** The nightly tier runs the fault tier with `swift test --repeat-until fail --maximum-repetitions 20` (Swift 6.4, proposal ST-0024).
-- **Evidence.** On failure, integration and fault tests attach the protocol transcript, the toxiproxy state and the last 200 lines of the server's log to the test result (Swift Testing attachments).
+- **Evidence.** On failure, integration and fault tests attach the protocol transcript, the toxiproxy state and the last 200 lines of the server's log to the test result (Swift Testing attachments). The health checks write to the same logs, but only every 30 s once a server is up.
 - **Isolation.** Each test uses its own scratch directory. Shared resources (one FTP server's passive ports, the `ssh-swap` proxy) are owned by one `.serialized` suite.
 
 ## 18. Commands for every tier
@@ -672,7 +675,7 @@ swift test --filter 'Unit_|Transcript_'
 swift test --filter 'LocalDisk_'                        # macOS only
 
 # --- Test servers -----------------------------------------------------------
-colima start --cpu 4 --memory 6                         # once per login, developer Mac
+colima start --cpu 4 --memory 6                         # once per login; not needed if Docker Desktop is running
 scripts/test-servers up                                 # core profile, writes Tests/Servers/.env.generated
 scripts/test-servers up --profile nightly               # core plus nightly servers
 scripts/test-servers up --native                        # macOS smoke tier, native binaries, no containers
