@@ -633,6 +633,14 @@ These three surfaces are required by [security.md](security.md) (sections 6.1, 6
 - **Export Diagnostics….** Help › Export Diagnostics… (and the button in the Activity window) opens a sheet on the frontmost window, driven by `DiagnosticsExportModel`: the options "Include server names" and "Include crash reports from the last 7 days", both off; a scrolling preview of the complete text that will be written; Cancel and Save… (default), which opens a save panel. The model asks the engine for `recentLog(2000)`, renders every line with the "Diagnostics export" column, and writes one zip archive with exactly the contents listed in security.md section 11.4. If the engine is not running, the export contains the app's lines only and says so in its first line.
 - **Manage Known Hosts….** A button in the Connections tab of Settings opens a sheet with a SwiftUI `Table` of the app-owned known-hosts file: Host, Key Type, Fingerprint (SHA-256, monospaced), Date Trusted. `KnownHostsModel` fills it with `listKnownHosts` each time the sheet opens. Forget (enabled with a selection; ⌫) asks for confirmation, sends `forgetKnownHost(entry)` for each selected row and reloads. The empty state is the "No Known Hosts" text of DS 18.1. The Host Key line of the SFTP connection editor (DS 10.2) shows the entry for that connection's host from the same request, and its Forget button sends the same message.
 
+### 9.12 Help
+
+Help › CleanerFiles Help opens a single-instance Help window: a list of topics on the left with a search field, the topic on the right (decided 2026-12-28). It works offline and sends nothing.
+
+- **Content.** One Markdown file per topic in `Sources/AppUI/Resources/Help/en-GB.lproj/`. A topic uses only headings, paragraphs, lists and inline styles, which the window renders itself, so no web view and no dependency is needed. A translation is another `.lproj` folder.
+- **Shortcuts.** The Keyboard Shortcuts topic is built from `KeyBindingTable`, never typed by hand, so it also shows the user's own changes. Help › Keyboard Shortcuts opens it.
+- **Upkeep.** A change that a user would notice updates its topic in the same change (roadmap.md section 1.2). Help describes only what the app can do now.
+
 ## 10. Liquid Glass
 
 The rule (DS 3; Apple's guidance quoted in [research/platform.md](research/platform.md) section 2): glass belongs to the navigation and control layer only, that is the toolbar, sidebar, inspector, floating panels, popovers, sheets and menus. It is never used in the content layer. File lists in every view mode, tab strips, path bars, status bars, banners, the transfer table and the terminal are opaque.

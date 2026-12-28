@@ -1,0 +1,48 @@
+# CleanerFiles
+
+**A native dual-pane file manager for macOS: your Mac on one side, your servers on the other.**
+
+> **In development.** There is no release yet, and the app opens only an empty window. What works today is listed under [Status](#status).
+
+## What it will do
+
+- Show two panes side by side, with tabs and a keyboard shortcut for everything.
+- Browse local folders, SFTP, SCP, FTP and FTPS, S3 and WebDAV servers, and look inside archives.
+- Copy and move through a queue that resumes after an interruption and asks before it replaces a file.
+- Synchronise folders, edit remote files in your own editor, rename in batches and open an SSH terminal.
+
+It will need macOS 27 and a Mac with Apple silicon.
+
+## Status
+
+| Part | State |
+|---|---|
+| Design | Done: [architecture](docs/architecture.md), [interface](docs/ui.md), [security](docs/security.md) |
+| Technical trials | Under way, see [milestone 0](docs/roadmap.md#milestone-0-spikes) |
+| Package, app bundle, logging and file system types | Done |
+| Browsing local folders | Next |
+| Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
+
+## Build from source
+
+Requirements: macOS 27, Xcode 27 and a code-signing identity in your keychain.
+
+```bash
+git clone https://github.com/crusell/cleanerfiles.git && cd cleanerfiles
+```
+
+```bash
+scripts/bundle.sh && open build/CleanerFiles.app
+```
+
+| Command | Does |
+|---|---|
+| `scripts/bundle.sh` | Builds `build/CleanerFiles.app` |
+| `swift test` | Runs the tests that need no server |
+| `scripts/lint` | Checks the formatting |
+
+`bundle.sh` signs with the identity `Apple Development`. Set `CODESIGN_IDENTITY` to use another one, or to `-` to sign ad hoc. All commands are in [Testing](docs/testing.md).
+
+## Licence
+
+[MIT](LICENSE) © 2026 Cristoffer Crusell

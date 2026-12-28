@@ -38,6 +38,7 @@ Every task must satisfy all of the following in addition to its own acceptance c
 - [ ] The module import rules of `architecture.md` section 3 hold: portable modules import nothing that is macOS-only, UI modules import no backend, and backends import neither each other nor XPC.
 - [ ] Nothing that `security.md` section 11.1 forbids can reach a log line, an error value or an event. Values from the network or from the user are logged only through the redacting wrapper of `Diagnostics`.
 - [ ] Where the implementation deviates from a document, that document is updated in the same change (or the deviation is added to section 9 of this file when the owning document needs a product decision).
+- [ ] The documentation is part of the change: the owning document in `docs/`, `README.md` when the status, features, requirements or commands change, and from `M1-T20` on the Help topic for anything a user would notice (`ui.md` section 9.12).
 - [ ] No test sleeps as a way of synchronising, and no test starts or stops a server (`testing.md` sections 2 and 17).
 - [ ] For a spike task only: the code is under `spikes/` and is not imported by any production target.
 
@@ -56,7 +57,7 @@ If a spike fails, the fallback named in the task is taken, the owning document i
 | Milestone | Outcome that can be observed | Tasks |
 |---|---|---|
 | M0 Spikes | Fourteen recorded answers to the open technical questions; every affected ADR has a "Spike result" section. | 14 |
-| M1 Foundation and local browsing | The app launches with two panes, lists local folders (100,000 entries without stalls), navigates by keyboard, restores its windows and previews local files with Quick Look. | 19 |
+| M1 Foundation and local browsing | The app launches with two panes, lists local folders (100,000 entries without stalls), navigates by keyboard, restores its windows and previews local files with Quick Look. | 20 |
 | M2 Engine and local operations | Copy, move, trash, delete, rename, new folder, new file and attribute changes run as journalled jobs in `CleanerFilesEngine.xpc`, with a transfer panel, a conflict sheet, drag and drop, the pasteboard and undo. | 24 |
 | M3 SSH and SFTP | A user saves an SFTP connection, connects with password, key, agent or one-time code, accepts a host key, browses, transfers with resume, previews remote files and drags them to Finder. | 25 |
 | M4 Productivity features | Folder sync, remote editing, batch rename, column and icon views, inspector, command palette, settings and shortcut presets work on local and SFTP locations. | 15 |
@@ -65,7 +66,7 @@ If a spike fails, the fallback named in the task is taken, the owning document i
 | M7 Archives, terminal, legacy SCP | Archives open as read-only folders; an SSH terminal opens in the bottom panel; servers without SFTP work in limited SCP mode. | 11 |
 | M8 iCloud sync and extensions | Connections and their secrets sync between two Macs; the Share extension and the Finder Sync extension hand work to the app; the ten UI smoke tests run. | 9 |
 | M9 Hardening and release | A signed, notarised zip and disk image made by `scripts/release.sh` on the product owner's Mac pass the release checklist, the benchmarks and the per-backend security checklist, and the app updates itself from a signed appcast. | 12 |
-| Total | | 156 |
+| Total | | 157 |
 
 ```mermaid
 flowchart TD
@@ -594,6 +595,18 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_QuickLookItems'` passes: one preview item per selected entry in display order; with nothing selected, one item for the current folder; changing the selection updates the panel's items.
   - [ ] `CFM_PERF=1 CFM_PERF_STRICT=1 swift test -c release --filter 'Perf_Local_Listing'` passes on the reference Mac: first batch of a 100,000-entry APFS folder within 100 ms, stream finished within 2 s, memory for the listing at most 60 MB; the medians are written to `.build/perf/` and the accepted values to `Tests/Perf/baseline.json`.
 - **Out of scope**: Remote previews and the placeholder view (`M3-T23`); thumbnails in icon view (`M4-T09`).
+
+#### M1-T20: In-app Help
+
+- **Goal**: The Help menu opens a Help window that covers what the app can do so far.
+- **Modules and files**: `Sources/AppUI/Help/` (`HelpWindow`, the Markdown block renderer); `Sources/AppCore/Help/` (`HelpModel`: topics, search); `Sources/AppUI/Resources/Help/en-GB.lproj/*.md`.
+- **Depends on**: M1-T16.
+- **Read first**: `ui.md` sections 3.1 and 9.12; DS 19.1.
+- **Acceptance criteria**:
+  - [ ] `swift test --filter 'Unit_App_Help'` passes: every topic file loads, has a title and uses only the supported Markdown; search finds a topic by a word in its text; the Keyboard Shortcuts topic contains every row of `KeyBindingTable`, including a changed one.
+  - [ ] There are topics for browsing with two panes, tabs, the sidebar, hidden files, Quick Look and keyboard shortcuts, and none for a feature that does not exist yet.
+  - [ ] Manual check on `build/CleanerFiles.app`: Help › CleanerFiles Help and Help › Keyboard Shortcuts open the window at the right topic, with networking off.
+- **Out of scope**: Onboarding (`M9-T01`); translations (`M9-T03`).
 
 ## Milestone 2: Engine and local operations
 
