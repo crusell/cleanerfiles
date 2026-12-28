@@ -73,6 +73,7 @@ struct CommandRow {
         "as Icons": [.setViewMode(.icons)], "as List": [.setViewMode(.list)], "as Columns": [.setViewMode(.columns)],
         "Show Hidden Files": [.showHiddenFiles], "Bigger": [.bigger], "Smaller": [.smaller],
         "Sort By items": [SortKey.name, .modified, .created, .size, .kind].map(Command.sortBy),
+        "Density items": Density.allCases.map(Command.setDensity),
         "Pane Layout: Side by Side, Stacked": [.setLayout(.sideBySide), .setLayout(.stacked)],
         "Show Sidebar": [.showSidebar], "Inspector": [.showInspector], "Transfers": [.showTransfers],
         "Terminal": [.showTerminal], "Tab Bar": [.showTabBar],
@@ -98,9 +99,6 @@ struct CommandRow {
         "Open context menu for the selection": [.openContextMenu],
         "Cancel loading or a long operation": [.cancel],
     ]
-
-    /// Items without a command yet: `Density` comes with M1-T13.
-    static let missing: Set = ["Density items"]
 
     private static let someID = UUID()
 }

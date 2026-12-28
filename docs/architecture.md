@@ -161,12 +161,12 @@ flowchart TD
 | `EngineClient` | App side: `XPCSession` wrapper with async API; `RemoteFileSystem` proxy that implements `FileSystem`. | macOS | XPC |
 | `ConnectionStore` | Stores connections (`ConnectionSpec` of `VFS`), groups, favourites, sync presets and TLS exceptions; import and export; CloudKit sync. | macOS | CloudKit |
 | `Credentials` | Keychain wrapper (local and synchronizable items). | macOS | Security |
-| `AppCore` | UI-independent state: window, pane, tab, selection, commands, settings, remote-edit sessions, Quick Look cache. Its observable model classes are `@MainActor` (section 9). | macOS | Observation |
-| `PaneUI` | AppKit file views (list, column, icon), the transfers table, path bar, drag and drop, inline rename. | macOS | AppKit |
+| `AppCore` | UI-independent state: window, pane, tab, selection, commands, settings, remote-edit sessions, Quick Look cache. Its observable model classes are `@MainActor` (section 9). | macOS | Observation, UniformTypeIdentifiers |
+| `PaneUI` | AppKit file views (list, column, icon), the transfers table, path bar, drag and drop, inline rename. | macOS | AppKit, Observation, UniformTypeIdentifiers, os (`OSSignposter` only) |
 | `TerminalUI` | SwiftTerm view wrapper and pty management. | macOS | AppKit, SwiftTerm |
 | `AppUI` | SwiftUI shell: window scenes, toolbar, sidebar, inspector, transfer panel, sheets, settings, command palette. | macOS | SwiftUI, AppKit (hosting glue only) |
 | `InMemoryFS` | In-memory `FileSystem` for tests and for the debug-only connection of the engine. It is apart from `TestSupport`, so that the engine does not link Testing. | portable | Foundation, CryptoKit where it exists (`canImport`), `VFS` |
-| `TestSupport` | The `FileSystem` conformance suite, scripted transcript server, fault-injecting `FileSystem` wrapper, fixtures, the shared test tags. | portable | Foundation, Synchronization, Testing, Darwin or Glibc (`canImport`, POSIX sockets of the transcript server), CryptoKit where it exists (`canImport`), `InMemoryFS`, `VFS` |
+| `TestSupport` | The `FileSystem` conformance suite, scripted transcript server, fault-injecting `FileSystem` wrapper, a listing `FileSystem` whose batches a test releases, a manual clock, fixtures, the shared test tags. | portable | Foundation, Synchronization, Testing, Darwin or Glibc (`canImport`, POSIX sockets of the transcript server), CryptoKit where it exists (`canImport`), `InMemoryFS`, `VFS` |
 
 Dependency rules. They follow from the package graph, but a plain `swift build` only warns when a module imports one it does not declare. They are **enforced only by building with `--explicit-target-dependency-import-check error`**, as CI does ([testing.md](testing.md) section 18). The check works only on macOS, so the `macos` job enforces the rules: on Linux the default build system accepts an undeclared import. It needs a clean full build; a `--target` build, and an incremental build after one, can miss an undeclared import (spike S8):
 
@@ -536,7 +536,7 @@ The engine's `Info.plist` carries an App Transport Security exception allowing p
 
 ## 10. Logging and diagnostics
 
-All modules log through the `Diagnostics` facade, never `os.Logger` or `print` directly. On macOS it wraps `os.Logger` with subsystem `org.crusell.cleanerfiles` and one category per module; on Linux (tests only) it writes to stderr. The engine forwards warnings and errors to the app as `logLine` events for the in-app Activity log. What may never be logged is specified in [security.md](security.md) and enforced by a redacting wrapper that every module must use for values that came from the network or from the user.
+All modules log through the `Diagnostics` facade, never `os.Logger` or `print` directly. Signposts are not log lines: `PaneUI` marks intervals with `OSSignposter`, with static names and no data. On macOS it wraps `os.Logger` with subsystem `org.crusell.cleanerfiles` and one category per module; on Linux (tests only) it writes to stderr. The engine forwards warnings and errors to the app as `logLine` events for the in-app Activity log. What may never be logged is specified in [security.md](security.md) and enforced by a redacting wrapper that every module must use for values that came from the network or from the user.
 
 ## 11. Seams left for later
 
