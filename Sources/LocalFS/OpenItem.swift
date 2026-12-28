@@ -67,6 +67,25 @@ extension LocalFS {
         }
     }
 
+    /// `withItem` for an access to two items. Both parents are open before anything is done with either item.
+    func withItems(
+        _ access: FileCoordination.Access,
+        _ body: @escaping @Sendable (borrowing OpenItem, borrowing OpenItem) throws -> Void
+    ) async throws {
+        try await queue.run {
+            try coordinated(access) { granted in
+                let (first, second) = (granted.paths[0], granted.paths[1])
+                willBlock(first.parent ?? .root)
+                willBlock(second.parent ?? .root)
+                let firstItem = try OpenItem(first, method: listing)
+                let secondItem = try OpenItem(second, method: listing)
+                willBlock(first)
+                willBlock(second)
+                try body(firstItem, secondItem)
+            }
+        }
+    }
+
     /// `willBlock` is called for the parent before it is opened, and then for the item.
     func openItem(_ path: VFSPath) throws -> OpenItem {
         willBlock(path.parent ?? .root)

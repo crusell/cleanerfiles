@@ -1,0 +1,39 @@
+// The way from an opened item to a path or a URL, for the calls of Foundation, none of which is relative to a
+// directory.
+#if canImport(Darwin)
+    import Darwin
+    import Foundation
+    import VFS
+
+    extension OpenItem {
+        /// Where the directory is now, also when it has been moved since it was opened, and the item's name in it.
+        borrowing func currentPath() throws -> VFSPath {
+            var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
+            let result = buffer.withUnsafeMutableBytes { fcntl(directory, F_GETPATH, $0.baseAddress!) }
+            try check(result, path)
+            let current = try vfsPath(buffer.prefix { $0 != 0 })
+            guard let name = path.components.last else { return current }
+            return try current.appending(name)
+        }
+    }
+
+    /// Whether the volume of the descriptor lets an item be named by its numbers, as `/.vol/<device>/<inode>`. `path`
+    /// is for errors.
+    func isNamedByNumbers(_ descriptor: Int32, _ path: VFSPath) throws -> Bool {
+        var volume = statfs()
+        try check(fstatfs(descriptor, &volume), path)
+        return Int32(bitPattern: volume.f_flags) & MNT_DOVOLFS != 0
+    }
+
+    /// Whether the path still leads to the item of that name in the opened directory, and that is no symlink unless
+    /// `allowingSymlink`. Device and inode are read anew, because exFAT gives an empty file another number whenever it
+    /// changes.
+    func leads(_ path: VFSPath, to item: borrowing OpenItem, allowingSymlink: Bool = false) -> Bool {
+        guard let status = try? item.status(), allowingSymlink || status.st_mode & S_IFMT != S_IFLNK else {
+            return false
+        }
+        var found = stat()
+        guard withFilePath(path, { lstat($0, &found) }) == 0 else { return false }
+        return found.st_dev == status.st_dev && found.st_ino == status.st_ino
+    }
+#endif

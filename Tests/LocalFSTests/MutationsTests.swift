@@ -24,7 +24,7 @@
         // MARK: - Capabilities
 
         /// What `capabilities(at:)` says about the operations that change something, and about `checksum` and
-        /// `freeSpace`. `copyWithinFileSystem` and `trash` are not among them.
+        /// `freeSpace`. What is trashed is on a test image.
         @Test(arguments: [VolumeFormat.apfs, .exFAT])
         func capabilitiesThatAreClaimedHold(_ format: VolumeFormat) async throws {
             let directory = try await Self.directory(format)
@@ -70,12 +70,30 @@
             let free = try await fileSystem.freeSpace(at: directory)
             #expect(free > 0 && free <= UInt64(volume.f_blocks) * UInt64(volume.f_bsize))
 
-            // atomicRename: C27 reads the target while it is replaced, because the capability is claimed.
-            let check = try #require(Conformance.checks.first { $0.id == "C27" })
+            // copyWithinFileSystem
+            #expect(capabilities.copyWithinFileSystem && capabilities.trash)
+            let copy = try directory.appending("copy")
+            try await fileSystem.copyWithinFileSystem(file, to: copy, progress: nil)
+            #expect(try contents(of: directory)["copy"] == "original")
+
+            // Everything below trashes, which on the volume of the home folder would fill the user's own Trash.
+            let home = try DiskFileSystem.path(NSHomeDirectory())
+            try #require(try itemStatus(directory).st_dev != itemStatus(home).st_dev)
+
+            // trash
+            let trashed = try #require(try await fileSystem.trash(copy))
+            #expect(try contents(of: directory)["copy"] == nil)
+            #expect(try Data(contentsOf: URL(filePath: DiskFileSystem.filePath(trashed))) == Data("original".utf8))
+
+            // atomicRename: C27 reads the target while it is replaced, because the capability is claimed. C30 asks
+            // for copyWithinFileSystem, checksum, freeSpace and trash as every backend is asked.
             let subject = ConformanceSubject(
                 name: "LocalFS on \(format)", id: .local, scratch: directory, seed: directory,
                 connect: { LocalFS() })
-            #expect(await check.verify(subject) == .passed)
+            for id in ["C27", "C30"] {
+                let check = try #require(Conformance.checks.first { $0.id == id })
+                #expect(await check.verify(subject) == .passed, "\(id)")
+            }
         }
 
         // MARK: - Errors and effects of each operation

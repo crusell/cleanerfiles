@@ -38,23 +38,18 @@ extension LocalFS {
 
     /// Between volumes this throws `unsupported`, which tells the engine to copy, verify and delete.
     public func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
-        try await queue.run {
-            try coordinated(.move(from, to: to)) {
-                try renameItem($0.paths[0], to: $0.paths[1], overwrite: overwrite)
-            }
+        guard from != .root, to != .root else { throw VFSError.permissionDenied(.root) }
+        try await withItems(.move(from, to: to)) { source, target in
+            try renameItem(source, to: target, overwrite: overwrite)
         }
     }
 
-    private func renameItem(_ from: VFSPath, to: VFSPath, overwrite: Bool) throws {
+    private func renameItem(_ source: borrowing OpenItem, to target: borrowing OpenItem, overwrite: Bool) throws {
+        let (from, to) = (source.path, target.path)
+        // Not the root, which `rename` refuses.
         guard let fromName = from.components.last, let toName = to.components.last else {
             throw VFSError.permissionDenied(.root)
         }
-        willBlock(from.parent ?? .root)
-        willBlock(to.parent ?? .root)
-        let source = try OpenItem(from, method: listing)
-        let target = try OpenItem(to, method: listing)
-        willBlock(from)
-        willBlock(to)
 
         let sourceStatus = try source.status()
         let targetStatus = try target.statusIfPresent()
@@ -124,7 +119,7 @@ func isLocked(_ status: stat) -> Bool {
     #endif
 }
 
-private func isSameItem(_ first: stat, _ second: stat) -> Bool {
+func isSameItem(_ first: stat, _ second: stat) -> Bool {
     first.st_dev == second.st_dev && first.st_ino == second.st_ino
 }
 

@@ -105,7 +105,7 @@ func times(settingModified modified: Timestamp) -> [timespec] {
 }
 
 /// The nanoseconds are kept in range, because -1 and -2 mean "now" and "leave it" to the system.
-private func timespecOf(_ time: Timestamp) -> timespec {
+func timespecOf(_ time: Timestamp) -> timespec {
     timespec(tv_sec: .init(time.seconds), tv_nsec: Int(min(max(time.nanoseconds, 0), 999_999_999)))
 }
 
@@ -117,7 +117,7 @@ private func timespecOf(_ time: Timestamp) -> timespec {
         if wanted != flags { try setAttribute(ATTR_CMN_FLAGS, of: item, to: wanted) }
     }
 
-    private func setAttribute(_ attribute: Int32, of item: borrowing OpenItem, to value: some BitwiseCopyable) throws {
+    func setAttribute(_ attribute: Int32, of item: borrowing OpenItem, to value: some BitwiseCopyable) throws {
         var list = attrlist()
         list.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
         list.commonattr = attrgroup_t(attribute)
@@ -134,37 +134,19 @@ private func timespecOf(_ time: Timestamp) -> timespec {
     /// between the two checks that is undone again goes unnoticed; no call of Foundation closes that gap.
     func setTags(_ tags: [String], _ item: borrowing OpenItem) throws {
         let itemPath = item.path
-        let flags = try item.withVolume {
-            var volume = statfs()
-            try check(fstatfs($0, &volume), itemPath)
-            return Int32(bitPattern: volume.f_flags)
-        }
+        let namedByNumbers = try item.withVolume { try isNamedByNumbers($0, itemPath) }
         // Of the item that the numbers name, because `/.vol` follows a symlink too.
         let status = try item.status()
         guard status.st_mode & S_IFMT != S_IFLNK else { throw VFSError.unsupported(operation: "tags") }
-        if flags & MNT_DOVOLFS != 0 {
+        if namedByNumbers {
             try writeTags(tags, to: URL(filePath: "/.vol/\(status.st_dev)/\(status.st_ino)"), of: item.path)
         } else {
-            // Where the directory is now, also when it has been moved since it was opened.
-            var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
-            let result = buffer.withUnsafeMutableBytes { fcntl(item.directory, F_GETPATH, $0.baseAddress!) }
-            try check(result, item.path)
-            var path = try vfsPath(buffer.prefix { $0 != 0 })
-            if let name = item.path.components.last { path = try path.appending(name) }
+            let path = try item.currentPath()
             guard let url = fileURL(path), leads(path, to: item) else { throw VFSError.notFound(item.path) }
             try writeTags(tags, to: url, of: item.path)
             // A part of the path was replaced while the tags were written, so they may be on another item.
             guard leads(path, to: item) else { throw VFSError.notFound(item.path) }
         }
-    }
-
-    /// Whether the path still leads to the item of that name in the opened directory, and that is no symlink. Device
-    /// and inode are read anew, because exFAT gives an empty file another number whenever it changes.
-    func leads(_ path: VFSPath, to item: borrowing OpenItem) -> Bool {
-        guard let status = try? item.status(), status.st_mode & S_IFMT != S_IFLNK else { return false }
-        var found = stat()
-        guard withFilePath(path, { lstat($0, &found) }) == 0 else { return false }
-        return found.st_dev == status.st_dev && found.st_ino == status.st_ino
     }
 
     private func writeTags(_ tags: [String], to url: URL, of path: VFSPath) throws {

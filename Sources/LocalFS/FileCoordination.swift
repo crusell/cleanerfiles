@@ -13,12 +13,14 @@ struct FileCoordination: Sendable {
         case writeMetadata(VFSPath)
         case delete(VFSPath)
         case move(VFSPath, to: VFSPath)
+        /// Reads the first item and writes a new second one.
+        case copy(VFSPath, to: VFSPath)
 
-        /// The item, and for a move then the target.
+        /// The item, and for a move or a copy then the target.
         var paths: [VFSPath] {
             switch self {
             case .read(let path), .write(let path, _), .writeMetadata(let path), .delete(let path): [path]
-            case .move(let source, let target): [source, target]
+            case .move(let source, let target), .copy(let source, let target): [source, target]
             }
         }
 
@@ -30,12 +32,13 @@ struct FileCoordination: Sendable {
             case .writeMetadata: .writeMetadata(path)
             case .delete: .delete(path)
             case .move(_, let target): .move(path, to: target)
+            case .copy(_, let target): .copy(path, to: target)
             }
         }
     }
 
-    /// Whether a File Provider manages the place of the path.
-    var isNeeded: @Sendable (VFSPath) -> Bool
+    /// Whether a File Provider manages the place of any of the paths.
+    var isNeeded: @Sendable ([VFSPath]) -> Bool
     /// Waits on the calling thread until access is granted, and calls the accessor once with the paths to use. They
     /// differ from the requested ones when an item was moved during the wait. Throws the accessor's error unchanged.
     var coordinate: @Sendable (Access, (Access) throws -> Void) throws -> Void
@@ -54,7 +57,7 @@ struct FileCoordination: Sendable {
 extension LocalFS {
     /// For a change that is complete when `body` returns. Call on a worker thread, which waits for the access.
     func coordinated(_ access: FileCoordination.Access, _ body: (FileCoordination.Access) throws -> Void) throws {
-        guard access.paths.contains(where: coordination.isNeeded) else { return try body(access) }
+        guard coordination.isNeeded(access.paths) else { return try body(access) }
         try coordination.coordinate(access, body)
     }
 
@@ -63,7 +66,7 @@ extension LocalFS {
     func holdingAccess<T>(
         _ access: FileCoordination.Access, _ open: (VFSPath, HeldAccess?) throws -> T
     ) throws -> T {
-        guard access.paths.contains(where: coordination.isNeeded) else { return try open(access.paths[0], nil) }
+        guard coordination.isNeeded(access.paths) else { return try open(access.paths[0], nil) }
         let held = HeldAccess()
         let granted = try held.wait(for: access, from: coordination)
         do {
@@ -117,12 +120,18 @@ final class HeldAccess: Sendable {
 
     /// A provider manages whole folders, so the folder of an item answers for it, also when the item does not exist yet.
     /// A directory can be such a folder itself, and a symlink that is read leads to another one. Few questions, because
-    /// this is asked for every operation on a plain path too, and each lookup takes about 50 microseconds.
-    func isManagedByFileProvider(_ path: VFSPath, home: VFSPath) -> Bool {
-        let item = resolved(path)
-        var folders: Set = [resolved(path.parent ?? .root), item.parent ?? .root]
-        var status = stat()
-        if withFilePath(item, { lstat($0, &status) }) == 0, status.st_mode & S_IFMT == S_IFDIR { folders.insert(item) }
+    /// this is asked for every operation on a plain path too, and each lookup takes about 50 microseconds: each folder
+    /// is asked once, also when the paths share it.
+    func isManagedByFileProvider(_ paths: [VFSPath], home: VFSPath) -> Bool {
+        var folders = Set(Set(paths.map { $0.parent ?? .root }).map(resolved))
+        for path in paths {
+            let item = resolved(path)
+            folders.insert(item.parent ?? .root)
+            var status = stat()
+            if withFilePath(item, { lstat($0, &status) }) == 0, status.st_mode & S_IFMT == S_IFDIR {
+                folders.insert(item)
+            }
+        }
         return folders.contains { isInCloudFolder($0, home: home) || isUbiquitous($0) }
     }
 
@@ -166,6 +175,13 @@ final class HeldAccess: Sendable {
                     coordinator.item(at: from, didMoveTo: to)
                 }
             }
+        case .copy(let source, let target):
+            coordinator.coordinate(
+                readingItemAt: try coordinatedURL(source), options: [],
+                writingItemAt: try coordinatedURL(target), options: [], error: &failure
+            ) { from, to in
+                result = Result { try accessor(.copy(vfsPath(from), to: vfsPath(to))) }
+            }
         case .write(let path, _), .writeMetadata(let path), .delete(let path):
             let options: NSFileCoordinator.WritingOptions =
                 switch access {
@@ -191,7 +207,7 @@ final class HeldAccess: Sendable {
     }
 
     /// The raw bytes of the names, also when they are not UTF-8.
-    private func vfsPath(_ url: URL) throws -> VFSPath {
+    func vfsPath(_ url: URL) throws -> VFSPath {
         try url.withUnsafeFileSystemRepresentation { path in
             guard let path else { throw VFSError.nameInvalid(url.lastPathComponent) }
             return try vfsPath(Data(bytes: path, count: strlen(path)))
