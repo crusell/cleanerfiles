@@ -23,7 +23,7 @@ A file manager on such a server must run shell commands and parse their output, 
 ## Decision
 
 1. Legacy SCP is a separate, reduced mode implemented by `SCPBackend` on top of `SSHTransport` ([ADR 0005](0005-ssh-system-openssh-own-sftp-codec.md)).
-2. It is used only when the server has no SFTP subsystem. This is detected automatically when the SFTP channel ends before the server's `VERSION` packet while the ControlMaster is alive, or forced by choosing the SCP protocol for the connection.
+2. It is used only when the server has no SFTP subsystem. This is detected automatically when the SFTP channel ends before the server's `VERSION` packet while a ControlMaster that carries `cat` is alive ([protocols.md](../protocols.md) section 4.2), or forced by choosing the SCP protocol for the connection.
 3. File bytes travel with `scp -t` and `scp -f` over an exec channel.
 4. Listing parses the output of an `ls -lan` variant chosen by a probe, in the order GNU, BSD, BusyBox, plain, run with `LC_ALL=C` and `TZ=UTC0` so that messages, dates and the time zone are fixed. The first three variants keep every name intact.
 5. Other operations are shell commands (`mkdir`, `rmdir`, `rm`, `mv`, `chmod`, `touch`, `df`) with strict quoting: every path is absolute and inside single quotes with embedded quotes escaped, and the whole script is quoted a second time for the login shell by a rule that also protects `\` and `!`.

@@ -58,15 +58,23 @@ Bad:
 - Modification times cannot be set on most servers, so sync must compare by size or content there.
 - `DELETE` on a collection is recursive by definition. To honour the `FileSystem` contract ("file or empty directory") the backend checks emptiness first, which costs a request per delete.
 - Without `LOCK`, two clients editing the same file can overwrite each other.
-- `URLSession` gives little control over the upload wire form. Whether a streamed body can carry `Content-Length` is **unverified**; if not, uploads must be spooled to a temporary file first.
-- NTLM through FoundationNetworking on Linux is **unverified**, so that path is tested on macOS only.
+- `URLSession` gives little control over the upload wire form. A streamed body can carry `Content-Length` (verified on macOS and Linux in spike S8), so no spool file is needed.
+- Digest and NTLM through FoundationNetworking do not work on Linux (verified in spike S8), so both are tested on macOS only.
 - Profile detection relies on headers and URL shapes that servers may change.
 
 ## Spikes
 
-- **S11**: capture `PROPFIND` fixtures (depth 0 and 1) from Nextcloud, ownCloud, Apache mod_dav, nginx with dav-ext, SabreDAV and `rclone serve webdav`; upload 5 GB to each with a streamed body; test Nextcloud chunked upload version 2, profile detection, and Digest and NTLM challenges from inside the engine. Pass is one parser producing the same entries from all six and flat memory during uploads. If streamed uploads cannot declare their length, uploads are spooled to a temporary file and sent with a file upload task.
+- **S11**: capture `PROPFIND` fixtures (depth 0 and 1) from Nextcloud, ownCloud, Apache mod_dav, nginx with dav-ext, SabreDAV and `rclone serve webdav`; upload 5 GB to each with a streamed body; test Nextcloud chunked upload version 2, profile detection, and Digest and NTLM challenges from inside the engine. Pass is one parser producing the same entries from all six and flat memory during uploads. If a server does not accept a streamed upload with a declared length, uploads are spooled to a temporary file and sent with a file upload task.
 
 Details: [protocols.md](../protocols.md) section 13.
+
+## Spike result
+
+**S8, 2026-12-28: the decision stands; S11 is still pending.** `URLSession` on macOS and FoundationNetworking on Linux (Swift 6.4.4), against Apache httpd and stub servers. Report: `spikes/S08-linux-portability/RESULT.md`.
+
+- A streamed `PUT` carries `Content-Length` on both platforms. Linux also sends `Transfer-Encoding: chunked` unless that header is set to a single blank.
+- Basic works on both platforms, also during a streamed 8 MiB `PUT`, whose content arrived intact. Digest and NTLM are answered on macOS only; on Linux the hook is never called and the `401` is delivered. NTLM was tried against a stub, not a real server.
+- `XMLParser` gives the same events on both platforms. For a truncated document `parse()` returns `true` on Linux, while `parseErrorOccurred` and `parserError` report the error. The parser therefore treats either of these as failure; checking that the root element was closed is a useful extra.
 
 ## Sources
 
@@ -84,4 +92,4 @@ All checked 2026-12-27 in [research/ftp-s3-webdav-archives.md](../research/ftp-s
 - FileProvider: https://github.com/amosavian/FileProvider
 - neon 0.37.1: https://github.com/notroj/neon (licence text **unverified**)
 - curl NTLM opt-in: https://github.com/curl/curl/blob/master/docs/DEPRECATE.md
-- **Unverified**: ownCloud's chunking variants; behaviour of `URLSession` streamed uploads regarding `Content-Length`; rejection of chunked bodies by specific servers; the `X-OC-Mtime` header and the profile detection rules in protocols.md.
+- **Unverified**: ownCloud's chunking variants; rejection of chunked bodies by specific servers; the `X-OC-Mtime` header and the profile detection rules in protocols.md.
