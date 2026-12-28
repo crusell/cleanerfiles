@@ -13,8 +13,7 @@ final class EngineConnection: EngineChannel {
 
     /// Both closures are called on the session's queue. `onInterruption` is not called for a `cancel` of this object.
     init(
-        onEvent: @escaping @Sendable (EngineEvent) -> Void = { _ in },
-        onInterruption: @escaping @Sendable () -> Void = {}
+        onEvent: @escaping @Sendable (EngineEvent) -> Void, onInterruption: @escaping @Sendable () -> Void
     ) throws {
         // The handlers must not hold `self`: the session holds them, and `self` holds the session.
         let cancellation = Cancellation()

@@ -106,15 +106,18 @@ struct Unit_Engine_Client {
         channel.answer(id, .failure(.cancelled))
     }
 
-    /// The cancellation handler runs before the request is registered, or between registering and sending.
+    /// The cancellation handler runs before the request is registered, or while it is being sent.
     @Test(arguments: [false, true])
     func cancelRequestNeverOvertakesItsRequest(whileSending: Bool) async throws {
         let (client, channel) = try ChannelDouble.connect()
-        let cancelThisTask: @Sendable () -> Void = { withUnsafeCurrentTask { $0?.cancel() } }
+        let (start, sink) = AsyncStream.makeStream(of: Void.self)
         let task = Task {
-            if whileSending { channel.duringNextSend(cancelThisTask) } else { cancelThisTask() }
+            _ = await start.first { true }
+            if !whileSending { withUnsafeCurrentTask { $0?.cancel() } }
             return try await client.send(Self.stat)
         }
+        if whileSending { channel.duringNextSend { task.cancel() } }
+        sink.yield()
         await #expect(throws: VFSError.cancelled) { try await task.value }
         let id = try await channel.nextRequest().id
         #expect(channel.calls == [.send(Self.stat), .send(.cancelRequest(id))])

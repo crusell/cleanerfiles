@@ -14,7 +14,6 @@ struct PendingRequest: Sendable {
     }
 
     fileprivate let waiter: Waiter
-    fileprivate var isSent = false
     fileprivate var batchesReceived = 0
     fileprivate var batchCount: Int?  // known when the reply has arrived
 
@@ -29,15 +28,14 @@ struct PendingRequest: Sendable {
     }
 }
 
-/// The running requests of one `EngineClient` by id. It never calls the channel, because a reply can run inside `send`
-/// and needs the lock.
+/// The running requests of one `EngineClient` by id. Its `enqueue` closures run under the lock, so that messages are
+/// queued in the order of the changes to the table. They must only queue: a reply can run inside the channel's `send` and
+/// needs the lock.
 final class RequestTable: Sendable {
     private struct State {
         var requests: [RequestID: PendingRequest] = [:]
         var isInterrupted = false
         var isClosed = false
-        /// What is about to be sent. `close` must not cancel the channel before these are out.
-        var unsentMessages = 0
 
         mutating func takeIfComplete(_ id: RequestID) -> PendingRequest? {
             guard let request = requests[id], let batchCount = request.batchCount,
@@ -49,51 +47,34 @@ final class RequestTable: Sendable {
 
     private let state = Mutex(State())
 
-    // MARK: What the client does. After each of these that says so, the caller sends one message and calls `didSend`.
+    // MARK: What the client does
 
-    /// False when the connection is dead or closed. Otherwise the caller sends the request.
-    func register(_ id: RequestID, _ waiter: PendingRequest.Waiter) -> Bool {
+    /// False, without calling `enqueue`, when the connection is dead or closed.
+    func register(_ id: RequestID, _ waiter: PendingRequest.Waiter, enqueue: () -> Void) -> Bool {
         state.withLock { state in
             guard !state.isInterrupted, !state.isClosed else { return false }
             state.requests[id] = PendingRequest(waiter: waiter)
-            state.unsentMessages += 1
+            enqueue()
             return true
         }
     }
 
-    /// From now on the request can be cancelled. The request can be gone already. Returns whether the client was closed
-    /// while it was being sent: then the caller must cancel it.
-    func markSent(_ id: RequestID) -> Bool {
+    /// nil, without calling `enqueue`, when the request is gone or not registered yet.
+    func take(_ id: RequestID, enqueue: () -> Void) -> PendingRequest? {
         state.withLock { state in
-            state.requests[id]?.isSent = true
-            return state.isClosed
+            guard let request = state.requests.removeValue(forKey: id) else { return nil }
+            enqueue()
+            return request
         }
     }
 
-    /// Takes a request out to cancel it; the caller sends its `cancelRequest`. nil when it is gone or not sent yet.
-    func takeSent(_ id: RequestID) -> PendingRequest? {
-        state.withLock { state in
-            guard state.requests[id]?.isSent == true else { return nil }
-            state.unsentMessages += 1
-            return state.requests.removeValue(forKey: id)
-        }
-    }
-
-    /// Returns whether the client is closed and this was its last message, so that the channel can be cancelled.
-    func didSend() -> Bool {
-        state.withLock { state in
-            state.unsentMessages -= 1
-            return state.isClosed && state.unsentMessages == 0
-        }
-    }
-
-    /// Refuses new requests. Returns the ids to cancel; `markSent` tells the sender of any other request to cancel it.
-    /// Counts as one message, so the caller calls `didSend` when it has cancelled them.
-    func close() -> [RequestID] {
+    /// Refuses new requests and takes out the running ones.
+    func close(enqueue: ([RequestID]) -> Void) -> [PendingRequest] {
         state.withLock { state in
             state.isClosed = true
-            state.unsentMessages += 1
-            return state.requests.filter(\.value.isSent).map(\.key)
+            defer { state.requests = [:] }
+            enqueue(Array(state.requests.keys))
+            return Array(state.requests.values)
         }
     }
 

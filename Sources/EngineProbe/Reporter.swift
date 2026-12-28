@@ -18,7 +18,8 @@ enum Reporter {
 
     /// Writes past the buffers of the standard library, so that a test sees each line at once.
     private static func write(_ json: Data) throws {
-        let line = json + [UInt8(ascii: "\n")]
-        try output.withLock { _ in try FileHandle.standardOutput.write(contentsOf: line) }
+        var line = json
+        line.append(UInt8(ascii: "\n"))
+        try output.withLock { [line] _ in try FileHandle.standardOutput.write(contentsOf: line) }
     }
 }

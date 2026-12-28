@@ -1,3 +1,4 @@
+import Dispatch
 import EngineProtocol
 import Synchronization
 import TestSupport
@@ -23,13 +24,16 @@ final class ChannelDouble: EngineChannel {
     private let onEvent: @Sendable (EngineEvent) -> Void
     private let onInterruption: @Sendable () -> Void
     private let failsInline: Bool
+    /// The client's queue for the channel.
+    private let queue: DispatchQueue
     private let (sent, sink) = AsyncStream.makeStream(of: RequestMessage.self)
 
     private init(
-        failsInline: Bool, onEvent: @escaping @Sendable (EngineEvent) -> Void,
+        failsInline: Bool, queue: DispatchQueue, onEvent: @escaping @Sendable (EngineEvent) -> Void,
         onInterruption: @escaping @Sendable () -> Void
     ) {
         self.failsInline = failsInline
+        self.queue = queue
         self.onEvent = onEvent
         self.onInterruption = onInterruption
     }
@@ -41,10 +45,12 @@ final class ChannelDouble: EngineChannel {
         onInterruption: @escaping @Sendable () -> Void = {}
     ) throws -> (client: EngineClient, channel: ChannelDouble) {
         var channel: ChannelDouble!
+        let queue = DispatchQueue(label: "ChannelDouble")
         let client = try EngineClient(
-            helloTimeout: helloTimeout, onEvent: onEvent, onInterruption: onInterruption,
+            helloTimeout: helloTimeout, queue: queue, onEvent: onEvent, onInterruption: onInterruption,
             makeChannel: { onEvent, onInterruption in
-                channel = ChannelDouble(failsInline: failsInline, onEvent: onEvent, onInterruption: onInterruption)
+                channel = ChannelDouble(
+                    failsInline: failsInline, queue: queue, onEvent: onEvent, onInterruption: onInterruption)
                 return channel
             })
         return (client, channel)
@@ -69,7 +75,11 @@ final class ChannelDouble: EngineChannel {
 
     // MARK: What the client did
 
-    var calls: [Call] { log.values }
+    /// Waits for what is queued already.
+    var calls: [Call] {
+        queue.sync {}
+        return log.values
+    }
 
     /// Each request once, in order. Waits for the next one.
     func nextRequest() async throws -> RequestMessage {

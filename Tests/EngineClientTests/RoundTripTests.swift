@@ -76,18 +76,10 @@
         }
 
         @Test func namesKeepTheirBytes() async throws {
-            let node = try #require(SeedTree.nodes(symlinks: true).first { $0.name.display == "names" })
-            guard case .directory(let children) = node.content else {
-                Issue.record("names is not a directory")
-                return
-            }
-            let names = children.map(\.name)
-            try #require(!names.isEmpty)
-
+            let names = SeedTree.specialNames
             try await withProxy { proxy in
-                let directory = try Self.seed.appending(node.name)
-                var listed: [Data] = []
-                for try await batch in proxy.list(directory) { listed += batch.map(\.name.raw) }
+                let directory = try Self.seed.appending(SeedTree.namesDirectory)
+                let listed = try await proxy.entries(directory).map(\.name.raw)
                 #expect(listed.count == names.count)
                 #expect(Set(listed) == Set(names.map(\.raw)))
 

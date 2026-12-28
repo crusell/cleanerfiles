@@ -28,12 +28,12 @@
             case .list(let files):
                 let spec = DebugConnection.spec(fileCount: files)
                 let first = try VFSPath.root.appending(DebugConnection.fileName(0))
-                try await browse(hello, connecting: spec, .connection(spec.id), directory: .root, stat: first)
+                try await browse(hello, connecting: spec, directory: .root, stat: first)
             case .local(let path):
                 let absolute = URL(filePath: path).standardizedFileURL.path(percentEncoded: false)
                 let components = absolute.split(separator: "/").map { FileName(raw: Data($0.utf8)) }
                 let directory = try VFSPath(components: components)
-                try await browse(hello, connecting: nil, .local, directory: directory, stat: directory)
+                try await browse(hello, connecting: nil, directory: directory, stat: directory)
             case .cancelList:
                 try await cancelList(hello)
             case .endListing(let hold):
@@ -91,14 +91,13 @@
             return client
         }
 
-        /// Asks for the capabilities and one entry, then lists `directory`.
+        /// Asks for the capabilities and one entry, then lists `directory`, on the Mac when there is no `spec`.
         private static func browse(
-            _ hello: Hello, connecting spec: ConnectionSpec?, _ id: FileSystemID, directory: VFSPath,
-            stat target: VFSPath
+            _ hello: Hello, connecting spec: ConnectionSpec?, directory: VFSPath, stat target: VFSPath
         ) async throws {
             let client = try await connect(hello, spec)
             defer { client.close() }
-            let fileSystem = RemoteFileSystem(id: id, client: client)
+            let fileSystem = RemoteFileSystem(id: spec.map { .connection($0.id) } ?? .local, client: client)
             _ = try await fileSystem.capabilities(at: directory)
             let entry = try await fileSystem.stat(target, followSymlinks: false)
             try Reporter.line("stat", ["name": entry.name.display])

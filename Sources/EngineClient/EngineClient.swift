@@ -1,3 +1,4 @@
+import Dispatch
 import EngineProtocol
 import VFS
 
@@ -6,6 +7,9 @@ import VFS
 public final class EngineClient: Sendable {
     private let table: RequestTable
     private let channel: any EngineChannel
+    /// Everything for the channel goes through here in order, so a `cancelRequest` cannot overtake its request, nor the
+    /// end of the channel a message.
+    private let queue: DispatchQueue
     private let helloTimeout: Duration
 
     /// Both closures are called on the session's queue. `onEvent` gets every event except the batches of listings.
@@ -23,6 +27,7 @@ public final class EngineClient: Sendable {
     /// launchd can hold the engine's launch for up to 10 s, so the time limit of `hello` is longer.
     init(
         helloTimeout: Duration = .seconds(15),
+        queue: DispatchQueue = DispatchQueue(label: "org.crusell.cleanerfiles.EngineClient"),
         onEvent: @escaping @Sendable (EngineEvent) -> Void = { _ in },
         onInterruption: @escaping @Sendable () -> Void = {},
         makeChannel: (
@@ -33,6 +38,7 @@ public final class EngineClient: Sendable {
         let table = RequestTable()
         self.table = table
         self.helloTimeout = helloTimeout
+        self.queue = queue
         channel = try makeChannel(
             { event in
                 if case .listingBatch(let batch) = event { table.receive(batch) } else { onEvent(event) }
@@ -76,12 +82,11 @@ public final class EngineClient: Sendable {
         let id = RequestID()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                guard table.register(id, .reply(continuation)) else {
+                guard table.register(id, .reply(continuation), enqueue: { enqueue(request, id: id) }) else {
                     continuation.resume(throwing: VFSError.connectionLost)
                     return
                 }
-                transmit(request, id: id)
-                // The handler below did nothing if it ran before the request was sent.
+                // The handler below did nothing if it ran before the request was registered.
                 if Task.isCancelled { cancel(id) }
             }
         } onCancel: {
@@ -94,39 +99,32 @@ public final class EngineClient: Sendable {
     public func list(_ directory: Location) -> AsyncThrowingStream<[Entry], any Error> {
         AsyncThrowingStream { continuation in
             let id = RequestID()
-            guard table.register(id, .listing(continuation)) else {
-                continuation.finish(throwing: VFSError.connectionLost)
-                return
-            }
-            transmit(.list(directory, cursor: nil), id: id)
-            // Set after sending, so that `cancelRequest` cannot overtake `list`.
             continuation.onTermination = { _ in self.cancel(id) }
+            let request = Request.list(directory, cursor: nil)
+            if !table.register(id, .listing(continuation), enqueue: { enqueue(request, id: id) }) {
+                continuation.finish(throwing: VFSError.connectionLost)
+            }
         }
     }
 
     /// Running requests fail with `cancelled`, later ones with `connectionLost`. More than one call is fine.
     public func close() {
-        // XPC ends a session only when its outstanding replies have arrived, so the engine must stop the requests.
-        for id in table.close() { cancel(id) }
-        didSend()
+        let requests = table.close { ids in
+            // XPC ends a session only when its outstanding replies have arrived, so the engine must stop the requests.
+            for id in ids { enqueue(.cancelRequest(id)) }
+            queue.async { [channel] in channel.cancel() }
+        }
+        for request in requests { request.finish(with: .failure(.cancelled)) }
     }
 
-    /// Sends a request that is in the table.
-    private func transmit(_ request: Request, id: RequestID) {
-        channel.send(request, id: id) { [table] in table.receive($0, for: id) }
-        if table.markSent(id) { cancel(id) }
-        didSend()
-    }
-
-    /// Does nothing when the request is finished or not sent yet.
+    /// Does nothing when the request is finished.
     private func cancel(_ id: RequestID) {
-        guard let request = table.takeSent(id) else { return }
-        request.finish(with: .failure(.cancelled))
-        channel.send(.cancelRequest(id), id: RequestID()) { _ in }
-        didSend()
+        table.take(id) { enqueue(.cancelRequest(id)) }?.finish(with: .failure(.cancelled))
     }
 
-    private func didSend() {
-        if table.didSend() { channel.cancel() }
+    private func enqueue(_ request: Request, id: RequestID = RequestID()) {
+        queue.async { [channel, table] in
+            channel.send(request, id: id) { table.receive($0, for: id) }
+        }
     }
 }

@@ -54,21 +54,22 @@
             case .connect(let spec):
                 return try await client.send(.connect(spec, certificatePin: nil))
             case .list(let location):
-                for try await batch in proxy(location).list(location.path) {
+                for try await batch in proxy(location.fileSystem).list(location.path) {
                     try Reporter.line(ProbeAnswer(id: command.id, content: .batch(batch)))
                 }
                 return .done
             case .stat(let location, let followSymlinks):
-                return .entry(try await proxy(location).stat(location.path, followSymlinks: followSymlinks))
+                return .entry(try await proxy(location.fileSystem).stat(location.path, followSymlinks: followSymlinks))
             case .capabilities(let location):
-                return .capabilities(try await proxy(location).capabilities(at: location.path))
+                return .capabilities(try await proxy(location.fileSystem).capabilities(at: location.path))
             case .makeName(let fileSystem, let text):
-                return .name(try await RemoteFileSystem(id: fileSystem, client: client).makeName(text))
+                return .name(try await proxy(fileSystem).makeName(text))
             case .openRead(let location):
-                await (try proxy(location).openRead(location.path, offset: 0)).close()
+                await (try proxy(location.fileSystem).openRead(location.path, offset: 0)).close()
                 return .done
             case .openWrite(let location):
-                await (try proxy(location).openWrite(location.path, options: WriteOptions(mode: .create))).abort()
+                await (try proxy(location.fileSystem).openWrite(location.path, options: WriteOptions(mode: .create)))
+                    .abort()
                 return .done
             case .cancel(let id):
                 running.withLock { $0[id] }?.cancel()
@@ -76,8 +77,8 @@
             }
         }
 
-        private func proxy(_ location: Location) -> RemoteFileSystem {
-            RemoteFileSystem(id: location.fileSystem, client: client)
+        private func proxy(_ id: FileSystemID) -> RemoteFileSystem {
+            RemoteFileSystem(id: id, client: client)
         }
     }
 #endif
