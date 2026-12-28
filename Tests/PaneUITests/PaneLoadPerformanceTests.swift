@@ -409,8 +409,7 @@ struct Perf_App_PaneLoad {
     private static func path(_ folder: URL) throws -> VFSPath {
         let resolved = try #require(realpath(folder.path(percentEncoded: false), nil))
         defer { free(resolved) }
-        return try VFSPath(
-            components: String(cString: resolved).split(separator: "/").map { FileName(raw: Data($0.utf8)) })
+        return try DiskFileSystem.path(String(cString: resolved))
     }
 
     // MARK: Values
@@ -442,16 +441,9 @@ struct Perf_App_PaneLoad {
     private func reportProcess(_ name: String) {
         var load = [0.0, 0, 0]
         getloadavg(&load, 3)
-        var info = task_vm_info_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
-        _ = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
-            }
-        }
         print(
             "Perf_App_PaneLoad: \(name) load average \(load.map { String(format: "%.1f", $0) }.joined(separator: " ")), "
-                + "peak memory \(info.ledger_phys_footprint_peak / 1_000_000) MB")
+                + "peak memory \(Watchdog.memory().ledger_phys_footprint_peak / 1_000_000) MB")
     }
 }
 

@@ -96,6 +96,7 @@ package final class LocalIcons {
     private var icons: [Key: NSImage] = [:]
     /// The keys of `icons`, oldest first.
     private var order: [Key] = []
+    private var requested: [Entry] = []
     private var request: Task<Void, Never>?
 
     package init(load: @escaping Load = LocalIcons.effectiveIcon) {
@@ -107,11 +108,13 @@ package final class LocalIcons {
         icons[Key(entry)]
     }
 
-    /// Replaces and cancels the previous request and skips the cached entries. `onLoad` is called once for each icon
+    /// Replaces and cancels the previous request, unless that was for the same entries, and skips the cached entries. `onLoad` is called once for each icon
     /// that arrives.
     package func load(
         _ entries: [Entry], in directory: VFSPath, for drawing: Drawing, onLoad: @escaping @MainActor (FileName) -> Void
     ) {
+        guard entries != requested else { return }
+        requested = entries
         request?.cancel()
         let wanted = entries.filter { cached(for: $0) == nil }
         request = Task { [loadIcon] in
@@ -134,6 +137,7 @@ package final class LocalIcons {
     /// For another folder.
     package func removeAll() {
         request?.cancel()
+        requested = []
         icons = [:]
         order = []
     }

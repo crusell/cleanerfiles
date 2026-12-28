@@ -10,7 +10,7 @@ import VFS
 
 private typealias Sort = AppCore.SortDescriptor  // Foundation has one too
 
-private func name(_ display: String) -> FileName {
+func name(_ display: String) -> FileName {
     FileName(raw: Data(display.utf8))
 }
 
@@ -35,7 +35,8 @@ private func location(_ components: String...) throws -> Location {
 }
 
 extension ListingRows {
-    fileprivate var displays: [String] { order.map { entries[Int($0)].name.display } }
+    var names: [FileName] { order.map { entries[Int($0)].name } }
+    fileprivate var displays: [String] { names.map(\.display) }
 }
 
 final class CountingTable: NSTableView {

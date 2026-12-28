@@ -67,7 +67,7 @@ final class OffscreenWindow: NSWindow {
 
 /// Ends the process when it uses too much memory or a window stays open too long. A busy main thread cannot stop itself,
 /// and the time limit of Swift Testing only cancels a task.
-private enum Watchdog {
+enum Watchdog {
     typealias ID = Int
 
     private struct State {
@@ -103,7 +103,7 @@ private enum Watchdog {
                 return state.deadlines.values.min()
             }
             guard let deadline else { return }
-            let footprint = footprint()
+            let footprint = memory().phys_footprint
             if footprint > memoryLimit {
                 stop("the process uses \(footprint / 1_000_000) MB, more than \(memoryLimit / 1_000_000) MB")
             }
@@ -119,7 +119,8 @@ private enum Watchdog {
         exit(3)
     }
 
-    private static func footprint() -> UInt64 {
+    /// What the kernel knows of the memory of this process.
+    static func memory() -> task_vm_info_data_t {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
         _ = withUnsafeMutablePointer(to: &info) {
@@ -127,6 +128,6 @@ private enum Watchdog {
                 task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
             }
         }
-        return info.phys_footprint
+        return info
     }
 }

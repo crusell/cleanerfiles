@@ -30,13 +30,8 @@ public final class ListingFileSystem: FileSystem {
     private let batches: [[Entry]]?
     private let state = Mutex(State())
 
-    public init(_ base: InMemoryFileSystem) {
-        self.base = base
-        batches = nil
-    }
-
-    /// Lists these batches, in this order, instead of the folder of `base`.
-    public init(_ base: InMemoryFileSystem, batches: [[Entry]]) {
+    /// Lists `batches`, in this order, instead of the folder of `base`.
+    public init(_ base: InMemoryFileSystem, batches: [[Entry]]? = nil) {
         self.base = base
         self.batches = batches
     }

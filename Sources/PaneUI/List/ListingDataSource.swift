@@ -1,14 +1,12 @@
 import AppCore
-import AppKit
+import Foundation
 import VFS
 
 /// The rows a file view shows. Follows one ListingModel; shared by all view modes later.
 @MainActor
-package final class ListingDataSource: NSObject, NSTableViewDataSource {
+package final class ListingDataSource {
     /// Always those of the baseline or the last applied update, never the live model's.
     package private(set) var rows: ListingRows
-    /// Called when the user has clicked a header.
-    var sortDescriptorsDidChange: (() -> Void)?
 
     package init(listing: ListingModel) {
         rows = listing.rows
@@ -17,6 +15,11 @@ package final class ListingDataSource: NSObject, NSTableViewDataSource {
     /// The table has to be told in the same step.
     func show(_ rows: ListingRows) {
         self.rows = rows
+    }
+
+    /// In display order.
+    package var names: some RandomAccessCollection<FileName> {
+        rows.order.lazy.map { [entries = rows.entries] in entries[Int($0)].name }
     }
 
     package func entry(at row: Int) -> Entry {
@@ -40,15 +43,5 @@ package final class ListingDataSource: NSObject, NSTableViewDataSource {
             found.insert(row)
         }
         return found
-    }
-
-    // MARK: - NSTableViewDataSource
-
-    package func numberOfRows(in tableView: NSTableView) -> Int {
-        rows.order.count
-    }
-
-    package func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
-        sortDescriptorsDidChange?()
     }
 }

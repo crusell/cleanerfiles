@@ -1,5 +1,10 @@
 import AppKit
 
+extension NSFont {
+    /// The row height and the place of the text in the row both follow from this.
+    var lineHeight: CGFloat { ceil(ascender - descender + leading) }
+}
+
 package struct ListMetrics: Equatable {
     package var nameFont: NSFont
     package var detailFont: NSFont
@@ -49,7 +54,7 @@ package final class ListCellView: NSTableCellView {
         guard content != self.content || metrics != self.metrics else { return }
         self.content = content
         self.metrics = metrics
-        font = content.isName ? metrics.nameFont : Self.withMonospacedDigits(metrics.detailFont)
+        font = content.isName ? metrics.nameFont : metrics.detailFont
         needsDisplay = true
     }
 
@@ -71,7 +76,7 @@ package final class ListCellView: NSTableCellView {
             textRect.origin.x += size + Self.iconGap
             textRect.size.width -= size + Self.iconGap
         }
-        let lineHeight = ceil(font.ascender - font.descender + font.leading)
+        let lineHeight = font.lineHeight
         textRect.origin.y = (bounds.height - lineHeight) / 2
         textRect.size.height = lineHeight
 
@@ -92,16 +97,4 @@ package final class ListCellView: NSTableCellView {
     package override func isAccessibilityElement() -> Bool { true }
     package override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
     package override func accessibilityValue() -> Any? { content?.text }
-
-    private static func withMonospacedDigits(_ font: NSFont) -> NSFont {
-        let descriptor = font.fontDescriptor.addingAttributes([
-            .featureSettings: [
-                [
-                    NSFontDescriptor.FeatureKey.typeIdentifier: kNumberSpacingType,
-                    NSFontDescriptor.FeatureKey.selectorIdentifier: kMonospacedNumbersSelector,
-                ]
-            ]
-        ])
-        return NSFont(descriptor: descriptor, size: 0) ?? font
-    }
 }

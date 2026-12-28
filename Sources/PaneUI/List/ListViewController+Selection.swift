@@ -7,7 +7,8 @@ extension ListViewController {
     public func tableViewSelectionDidChange(_ notification: Notification) {
         guard !isChangingTable, !isStale else { return }
         let old = tab.selection.names
-        let names = Set(table.selectedRowIndexes.map { dataSource.entry(at: $0).name })
+        let names = Set(
+            table.selectedRowIndexes.lazy.map { [rows = dataSource.rows] in rows.entries[Int(rows.order[$0])].name })
         guard names != old else { return }
         var selection = tab.selection
         selection.names = names
@@ -24,10 +25,8 @@ extension ListViewController {
         let target = table.clickedRow
         let flags = modifierFlags()
         guard !isStale, target >= 0, flags.contains(.shift), !flags.contains(.command) else { return proposed }
-        let rows = dataSource.rows
         var selection = tab.selection
-        selection.extend(
-            to: dataSource.entry(at: target).name, in: rows.order.lazy.map { rows.entries[Int($0)].name })
+        selection.extend(to: dataSource.entry(at: target).name, in: dataSource.names)
         return dataSource.rows(of: selection.names)
     }
 
@@ -44,15 +43,14 @@ extension ListViewController {
         let changed = new.names.symmetricDifference(old)
         guard changed.count == 1, let name = changed.first else { return new.anchor }
         if new.names.contains(name) { return name }
-        // Switched off: the next selected row, else the one before (`Selection.toggle`).
-        guard let row = dataSource.row(of: name) else { return new.anchor }
-        let selected = table.selectedRowIndexes
-        let neighbour = selected.integerGreaterThan(row) ?? selected.integerLessThan(row)
-        return neighbour.map { dataSource.entry(at: $0).name }
+        var toggled = tab.selection
+        toggled.toggle(name, in: dataSource.names)
+        return toggled.anchor
     }
 
     /// Makes the table show the selection of the model.
     func selectNames() {
+        shownSelection = tab.selection
         let rows = dataSource.rows(of: tab.selection.names)
         if rows != table.selectedRowIndexes {
             changeTable { table.selectRowIndexes(rows, byExtendingSelection: false) }
@@ -85,17 +83,13 @@ extension ListViewController {
 
     /// Follows changes that are made elsewhere.
     func observeSelection() {
-        guard !isObservingSelection else { return }
-        isObservingSelection = true
         track {
             _ = tab.selection
         } onChange: { controller in
-            controller.isObservingSelection = false
-            guard !controller.isSettingSelection else { return }
             Task { [weak controller] in
                 guard let controller else { return }
                 controller.observeSelection()
-                if !controller.isStale {
+                if !controller.isStale, controller.tab.selection != controller.shownSelection {
                     controller.selectNames()
                 }
             }
@@ -104,9 +98,7 @@ extension ListViewController {
 
     /// The table shows this selection already, so it is not told.
     private func setSelection(_ selection: Selection) {
-        isSettingSelection = true
+        shownSelection = selection
         tab.selection = selection
-        isSettingSelection = false
-        observeSelection()
     }
 }

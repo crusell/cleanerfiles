@@ -12,10 +12,9 @@ extension ListMetrics {
             }
         let detailSize = CGFloat(textSize - 1)
         let nameFont = NSFont.systemFont(ofSize: density == .compact ? detailSize : CGFloat(textSize))
-        let lineHeight = ceil(nameFont.ascender - nameFont.descender + nameFont.leading)
         self.init(
-            nameFont: nameFont, detailFont: .systemFont(ofSize: detailSize),
-            rowHeight: max(minimumHeight, lineHeight + padding),
+            nameFont: nameFont, detailFont: .monospacedDigitSystemFont(ofSize: detailSize, weight: .regular),
+            rowHeight: max(minimumHeight, nameFont.lineHeight + padding),
             iconSize: (iconSize * CGFloat(textSize) / 13).rounded())
     }
 }

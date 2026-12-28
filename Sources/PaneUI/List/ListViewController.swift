@@ -39,8 +39,8 @@ public final class ListViewController: NSViewController {
 
     /// The controller itself changes the table, so what the table reports is not the user's doing.
     private(set) var isChangingTable = false
-    var isObservingSelection = false
-    var isSettingSelection = false
+    /// The selection of the model that the table has last been given or has itself made.
+    var shownSelection = Selection()
     /// The row to scroll to as soon as it has arrived.
     private var pendingAnchor: FileName?
 
@@ -49,8 +49,6 @@ public final class ListViewController: NSViewController {
     private var kinds = KindText()
     private let typeIcons = TypeIcons()
     private let icons: LocalIcons
-    /// The rows whose icons were asked for last.
-    private var iconRows: [Entry] = []
     private var settling: Task<Void, Never>?
 
     public convenience init(tab: TabModel, window: WindowModel) {
@@ -91,7 +89,7 @@ public final class ListViewController: NSViewController {
         // A width in the tab's columns is one that the user has chosen.
         table.columnAutoresizingStyle = .noColumnAutoresizing
         table.setAccessibilityIdentifier("pane.list")
-        table.dataSource = dataSource
+        table.dataSource = self
         table.delegate = self
         let menu = NSMenu()
         menu.delegate = self
@@ -107,11 +105,11 @@ public final class ListViewController: NSViewController {
 
     public override func viewDidLoad() {
         super.viewDidLoad()
-        dataSource.sortDescriptorsDidChange = { [weak self] in self?.headerSortDidChange() }
         NotificationCenter.default.addObserver(
             self, selector: #selector(didScroll), name: NSView.boundsDidChangeNotification,
             object: scrollView.contentView)
         showSettings()
+        observeSelection()
         takeBaseline()
     }
 
@@ -158,7 +156,6 @@ public final class ListViewController: NSViewController {
     private func observeNavigation() {
         track {
             _ = tab.history
-            _ = tab.location
         } onChange: { controller in
             controller.isStale = true
             Task { [weak controller] in controller?.takeBaseline() }
@@ -171,9 +168,7 @@ public final class ListViewController: NSViewController {
         generation += 1
         isStale = false
         observeNavigation()
-        observeSelection()
         icons.removeAll()
-        iconRows = []
 
         let listing = tab.listing
         let updates = listing.changes
@@ -373,12 +368,10 @@ public final class ListViewController: NSViewController {
         }
     }
 
-    /// Asks for the icons of the visible rows, if these are others than last time.
+    /// Asks for the icons of the visible rows.
     private func loadIcons() {
         guard tab.location.fileSystem == .local, !isStale else { return }
         let visible = rows(in: table.visibleRect).map(dataSource.entry)
-        guard visible != iconRows else { return }
-        iconRows = visible
         let drawing = LocalIcons.Drawing(
             size: metrics.iconSize, scale: view.window?.backingScaleFactor ?? 1,
             appearance: table.effectiveAppearance.name)
@@ -468,6 +461,18 @@ public final class ListViewController: NSViewController {
         } else {
             tab.columns.append(ColumnSpec(field))
         }
+    }
+}
+
+// MARK: - NSTableViewDataSource
+
+extension ListViewController: NSTableViewDataSource {
+    public func numberOfRows(in tableView: NSTableView) -> Int {
+        dataSource.rows.order.count
+    }
+
+    public func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
+        headerSortDidChange()
     }
 }
 

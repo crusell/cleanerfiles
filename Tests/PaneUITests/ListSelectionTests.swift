@@ -7,10 +7,6 @@ import VFS
 
 @testable import PaneUI
 
-private func name(_ display: String) -> FileName {
-    FileName(raw: Data(display.utf8))
-}
-
 /// One file for each letter.
 private func files(_ letters: String) -> [Entry] {
     letters.map { Entry(name: name(String($0)), kind: .file, size: 1, isHidden: false, backendSpecific: [:]) }
@@ -23,10 +19,7 @@ private final class Clicks {
     let pane = TestPane()
     private var model = Selection()
 
-    private var order: [FileName] {
-        let rows = pane.controller.dataSource.rows
-        return rows.order.map { rows.entries[Int($0)].name }
-    }
+    private var order: [FileName] { pane.controller.dataSource.rows.names }
 
     var selected: String { pane.selected.joined() }
 
