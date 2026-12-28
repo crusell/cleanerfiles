@@ -490,7 +490,7 @@ Explicit cases:
 These run only on macOS. Each suite creates sparse disk images in a suite-level fixture, `DiskImageTrait` in `Tests/LocalFSTests/DiskImages.swift`, and detaches them afterwards. No root access is needed. The `hdiutil` usage below works on macOS 27.2, which prints deprecation warnings for it in favour of `diskutil`.
 
 ```sh
-hdiutil create -size 64m -fs APFS -volname CFMT -type SPARSE -nospotlight "$TMPDIR/cfm-apfs"
+hdiutil create -size 128m -fs APFS -volname CFMT -type SPARSE -nospotlight "$TMPDIR/cfm-apfs"
 hdiutil attach -nobrowse -mountpoint "$TMPDIR/cfm-apfs.mnt" "$TMPDIR/cfm-apfs.sparseimage"
 hdiutil detach -force "$TMPDIR/cfm-apfs.mnt"
 ```
