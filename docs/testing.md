@@ -1,6 +1,6 @@
 # CleanerFiles: Test Strategy
 
-Status: approved design, 2026-12-28, amended the same day after spikes S1, S2, S5, S9, S12, S13 and S14. The suites that exist are listed in section 3.2.
+Status: approved design, 2026-12-28, amended the same day after spikes S1, S2, S3, S5, S9, S12, S13 and S14. The suites that exist are listed in section 3.2.
 Audience: an engineer or agent who implements the tests and the test infrastructure and has seen no other project material. Read [architecture.md](architecture.md) sections 2 to 5 first.
 
 This document builds on [architecture.md](architecture.md), which defines the process model, the module list and the `FileSystem` protocol. Where the two disagree, architecture.md wins and this document has a bug. The decisions behind this document are recorded in [ADR 0014](adr/0014-test-infrastructure.md) (test infrastructure) and [ADR 0016](adr/0016-toolchain-and-dependency-policy.md) (toolchain). Facts about third-party tools come from [research/testing.md](research/testing.md). A fact followed by "(unverified)" was not checked against a primary source and must be checked before anyone relies on it.
@@ -256,11 +256,11 @@ SSH family (own image `images/sshd`: Alpine with `openssh-server`, one image, on
 | `sftpgo` | 2209 | `CFM_TEST_SSH_SFTPGO` | core | SFTPGo 2.8.0, upstream image, unmodified: a non-OpenSSH SFTP server; password, public key, keyboard-interactive with TOTP. Users are created per run through its REST API (port 8087, direct, `CFM_TEST_SFTPGO_ADMIN`). |
 | `proftpd` (mod_sftp) | 2210 | `CFM_TEST_SSH_PROFTPD` | nightly | Third SFTP implementation with a different extension set. |
 
-FTP family (own images `images/vsftpd` and `images/proftpd`, Alpine based). Each service has its own range of four passive ports. `pasv_address` (or `MasqueradeAddress`) is `127.0.0.1`, and each passive port has a proxy with the same number (section 8.1).
+FTP family (own images `images/vsftpd` and `images/proftpd`, Alpine based). Each service has its own range of four passive ports. `pasv_address` (or `MasqueradeAddress`) is `127.0.0.1`, and each passive port has a proxy with the same number (section 8.1). The vsftpd services run with an init process (`init: true`): as process 1, vsftpd exits with 139 after its first session (spike S3).
 
 | Service | Control port | Passive ports | Env key | Profile | Configurations exercised |
 |---|---|---|---|---|---|
-| `vsftpd-tls12` | 2121 | 21100 to 21103 | `CFM_TEST_FTP_MAIN` | core | Plain FTP and explicit TLS on one listener; `require_ssl_reuse=YES`; TLS 1.2 only (unverified: the `ssl_tlsv1_2`/`ssl_tlsv1_3` option names in the packaged vsftpd); PASV and EPSV; certificate signed by the test certificate authority (CA) for `localhost` and `127.0.0.1`. |
+| `vsftpd-tls12` | 2121 | 21100 to 21103 | `CFM_TEST_FTP_MAIN` | core | Plain FTP and explicit TLS on one listener; `require_ssl_reuse=YES`; TLS 1.2 only (Debian's vsftpd 3.0.5 names the options `ssl_tlsv11`, `ssl_tlsv12` and `ssl_tlsv13` and does not start with `ssl_tlsv1_2`; the names in the Alpine package are unverified); PASV and EPSV; certificate signed by the test certificate authority (CA) for `localhost` and `127.0.0.1`. |
 | `vsftpd-tls13` | 2122 | 21110 to 21113 | `CFM_TEST_FTP_TLS13` | core | Explicit TLS, `require_ssl_reuse=YES`, TLS 1.3 only. Session reuse works differently in TLS 1.3, so this is a separate case. |
 | `vsftpd-noreuse` | 2123 | 21120 to 21123 | `CFM_TEST_FTP_NOREUSE` | core | Explicit TLS, `require_ssl_reuse=NO`. |
 | `vsftpd-implicit` | 2990 (server port 990) | 21130 to 21133 | `CFM_TEST_FTPS_IMPLICIT` | core | `implicit_ssl=YES`. |
@@ -408,7 +408,7 @@ The fault tier runs with `swift test --no-parallel` (unverified flag behaviour f
 | F09 | Stall after `docker compose pause` | `pause`, then `unpause` after 5 s | Middle of a transfer on SFTP, FTP, S3 | Stall detected within 3 s; after unpause the transfer resumes and is byte-exact. |
 | F10 | True half-open | `netem loss 100%` | Idle browse session; middle of a transfer | Loss is detected by the mechanism of protocols.md section 2.3 within 5 s at test values; state becomes `reconnecting(attempt)` and, after the configured attempts, `disconnected`; no call hangs longer than 5 s. |
 | F11 | Server restart in the middle of a transfer | `docker compose restart <service>` when progress reaches 50% | SFTP, FTP, S3 multipart, WebDAV | Reconnect and resume; `createDirectory` and `rename` steps that were already done are not reported as errors; the S3 upload id is reused when the server still knows it and the upload is restarted when it does not. |
-| F12 | TLS failure on the FTP data connection | Client test hook that disables session reuse against `vsftpd-tls12`; `reset_peer` on the data proxy directly after connect | FTPS `LIST`, `RETR`, `STOR` | A typed error (`connectionLost` or `protocolViolation`, as specified in protocols.md); the control connection stays usable; nothing is left under the final name. The reverse case passes: reuse enabled against `vsftpd-tls12` and `vsftpd-tls13`. |
+| F12 | TLS failure on the FTP data connection | Client test hook that disables session reuse against `vsftpd-tls12`; `reset_peer` on the data proxy directly after connect | FTPS `LIST`, `RETR`, `STOR` | For a refused session: exactly one new control connection and one repeat, then the typed error of protocols.md section 6.2. For the reset: `connectionLost`. The session stays usable; nothing is left under the final name. The reverse case passes: reuse enabled against `vsftpd-tls12` and `vsftpd-tls13`. |
 | F13 | Certificate problems | Endpoints `*_SELFSIGNED`, `*_WRONGHOST`, `*_EXPIRED`, `CFM_TEST_TLS_12ONLY`, `_13ONLY` | FTPS control; HTTPS | The engine raises `confirmCertificate` with the right reason; refusal gives `certificateRejected`; no credential is sent before the decision (checked in the server log). |
 | F14 | Host key changes between two connections | Switch the upstream of proxy `ssh-swap` | SSH connect | The second connection raises `confirmHostKey` with state "changed"; refusal gives `hostKeyRejected`; no authentication attempt reaches the server (checked in the `sshd` log). |
 | F15 | Authentication expiry | Change the password or disable the user through the SFTPGo REST API during a session, then drop the connection; revoke the S3 key; sign S3 requests with a clock 20 minutes off | Reconnect on SFTP and FTP; next request on WebDAV and S3 | `authenticationFailed` with a reason. Reconnection stops at once and raises no prompt (protocols.md section 2.3, rules 4 and 5); the connection becomes `disconnected`, and the prompt appears only when the user reconnects. The clock-offset case follows the S3 clock-skew rule of protocols.md. |
@@ -718,7 +718,7 @@ A spike is a short experiment that answers one question before the design depend
 
 ### What every other spike leaves behind
 
-A spike is complete only when its listed artefact is checked in. For S1, S2, S9, S12 and S14 the artefacts are still in the spike folders; the task named in [roadmap.md](roadmap.md) moves each one.
+A spike is complete only when its listed artefact is checked in. For S1, S2, S9, S12 and S14 the artefacts are still in the spike folders. S3 left only its patch, scripts and Debian-based server set-up there: its test image, suite and fault test are not written. The task named in [roadmap.md](roadmap.md) moves each one.
 
 | Spike | Subject | Reusable test or fixture it must leave |
 |---|---|---|

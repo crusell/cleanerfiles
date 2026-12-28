@@ -43,7 +43,7 @@ Decided by the product owner on 2026-12-28. These values are used literally in e
 | Keychain access group | `W6GD3S4634.org.crusell.cleanerfiles` |
 | URL scheme | `cleanerfiles` |
 | `os.Logger` subsystem, Application Support and Caches directory names, Keychain service prefix | the bundle identifier |
-| Repository | `crusell/cleanerfiles` on GitHub, public, MIT licence; the forked swift-nio-ssl is `crusell/swift-nio-ssl` |
+| Repository | `crusell/cleanerfiles` on GitHub, public, MIT licence; the fork of swift-nio-ssl is planned as `crusell/swift-nio-ssl` (not created yet) |
 | Update feed (`SUFeedURL`) | `https://github.com/crusell/cleanerfiles/releases/latest/download/appcast.xml` |
 | Version numbers | `CFBundleShortVersionString` starts at `0.1.0`; `CFBundleVersion` is an integer that rises with every release; release tags are `v<version>` (sibling convention) |
 
@@ -177,7 +177,7 @@ Third-party dependencies (complete list for v1; adding one needs an ADR):
 | Dependency | Licence | Used by | Form |
 |---|---|---|---|
 | apple/swift-nio | Apache-2.0 | `FTPBackend` | SwiftPM |
-| swift-nio-ssl (our fork, session get/set patch) | Apache-2.0 | `FTPBackend` | SwiftPM, fork at `crusell/swift-nio-ssl`, pinned to a revision |
+| swift-nio-ssl (our fork, session get/set patch) | Apache-2.0 | `FTPBackend` | SwiftPM, fork planned at `crusell/swift-nio-ssl`, pinned to a revision |
 | apple/swift-crypto | Apache-2.0 | `S3Backend` on Linux only | SwiftPM |
 | libarchive 3.8.x with xz, zstd, zlib, bz2 | BSD-2 (deps BSD/PD/zlib) | `ArchiveBackend` | static XCFramework built by `scripts/build-libarchive.sh` |
 | migueldeicaza/SwiftTerm | MIT | `TerminalUI` | SwiftPM |
@@ -438,7 +438,7 @@ Measured in spike S13 on macOS 27.2.1; details in [ADR 0001](adr/0001-process-mo
 A **connection** is a saved or ad-hoc description (`ConnectionSpec`: protocol, host, port, user, auth method, options). A **session** is a live, authenticated link owned by the engine.
 
 - The engine keeps a pool per `ConnectionID`: one **browse session** used for listings and small operations, plus up to N **transfer sessions** (default 4, per-connection setting 1 to 8) opened on demand and closed after 60 s idle.
-- For SSH, all sessions multiplex over one ControlMaster process, so extra sessions cost no re-authentication. For FTP each session is a separate control connection and re-authenticates with the secret held in engine memory.
+- For SSH, all sessions multiplex over one ControlMaster process, so extra sessions cost no re-authentication. For FTP each session is a separate control connection and re-authenticates with the secret held in engine memory; its TLS session is used for its own data connections only.
 - Keep-alive, reconnection and back-off are specified per protocol in [protocols.md](protocols.md). The pool exposes one state per connection to the UI: `connecting`, `connected`, `reconnecting(attempt)`, `disconnected(reason)`.
 - Panes hold a `Location`, not a session. A pane on a disconnected connection shows its last listing dimmed with a reconnect banner.
 

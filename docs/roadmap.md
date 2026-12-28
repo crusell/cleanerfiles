@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T04`. Spikes S1, S2, S5, S9, S12, S13 and S14 have results (milestone 0); S3, S4, S8, S10 and S11 are running.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T04`. Spikes S1, S2, S3, S5, S9, S12, S13 and S14 have results (milestone 0); S4, S8, S10 and S11 are running.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -104,7 +104,7 @@ Which spike gates what (a gated task lists the spike under "Depends on"):
 | S13 | `M1-T02` (the bundle script) and M2 from `M2-T02` (XPC) | `M1-T01` and `M1-T03` to `M1-T15` are built | Passed with changes; `M2-T02` may start |
 | S5 | `M2-T07` (trash), `M9-T01` (Full Disk Access guide) | milestone 1 is built | Open for manual steps. `M2-T07` may start on the working assumption that local changes run in the engine; `M9-T01` waits |
 | S1, S2, S4 | M3 from `M3-T03` | milestones 1 and 2 are built | S1 passed with changes; S2 open, needed by `M3-T18` only; S4 running |
-| S3 | M5 | milestones 1 to 3 are built | Running |
+| S3 | M5 | milestones 1 to 3 are built | TLS stack confirmed; open for the fork (needs approval, Q12), the vsftpd image and the reuse suite. `M5-T01` waits for the fork |
 | S10, S11 | M6 | milestones 1 to 3 are built | Running |
 | S9, S12 | M7 (archive tasks and SCP tasks respectively) | milestones 1 to 3 are built | S9 partly done (notarisation open); S12 passed with changes. Neither blocks milestone 7 |
 | S6, S7 | M8 | milestones 1 to 3 are built | Not started |
@@ -167,14 +167,16 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M0-S3: FTPS TLS session reuse
 
 - **Goal**: Decide the TLS stack for FTPS by measuring session reuse on data connections with a forked swift-nio-ssl, plain `NWConnection` and libcurl.
-- **Modules and files**: `spikes/S03-ftps-reuse/`; the fork of swift-nio-ssl under the project's organisation (a branch with the session get and set patch); `Tests/Servers/images/vsftpd/` with the `tls12`, `tls13` and `noreuse` configurations and their toxiproxy entries; a first `Integration_FTP_SessionReuse` suite kept under the spike until `M5-T08` adopts it.
-- **Depends on**: none.
+- **Modules and files**: `spikes/S03-ftps-reuse/`; the fork of swift-nio-ssl, a second public repository planned as `crusell/swift-nio-ssl` (a branch with the session get and set patch; **not created: it needs the product owner's approval**, section 6, Q12); `Tests/Servers/images/vsftpd/` with the `tls12`, `tls13` and `noreuse` configurations and their toxiproxy entries; a first `Integration_FTP_SessionReuse` suite kept under the spike until `M5-T08` adopts it.
+- **Depends on**: none for the measurements; Q12 for the fork.
 - **Read first**: `protocols.md` sections 6.1, 6.2 and 13 (row S3); ADR 0007; `security.md` section 7.1; `testing.md` sections 6 (FTP family table), 8.2 (F12) and 20.
 - **Acceptance criteria**:
-  - [ ] `spikes/S03-ftps-reuse/run.sh` prints one `PASS` or `FAIL` line per combination of client (forked swift-nio-ssl, `NWConnection`, libcurl with OpenSSL), server (vsftpd with `require_ssl_reuse=YES`, ProFTPD, Pure-FTPd) and TLS version (1.2 only, 1.3 only) for: list, upload 1 GB, download 1 GB, with no `425` or `522` reply.
-  - [ ] The forked swift-nio-ssl column is `PASS` in every row, or the fallback is recorded.
-  - [ ] The script reports whether swift-nio-ssl verifies the server certificate against the system trust store on macOS.
-  - [ ] ADR 0007 has a "Spike result" section naming the chosen stack and the fork's revision.
+  - [x] `spikes/S03-ftps-reuse/run.sh` prints one `PASS` or `FAIL` line per combination of client (forked swift-nio-ssl, `NWConnection`, libcurl with OpenSSL), server (vsftpd with `require_ssl_reuse=YES`, ProFTPD, Pure-FTPd) and TLS version (1.2 only, 1.3 only) for: list, upload 1 GB, download 1 GB, with no `425` or `522` reply.
+  - [x] The forked swift-nio-ssl column is `PASS` in every row, or the fallback is recorded. (18 of 18 with a locally patched 2.39.1, confirmed by a second clean run.)
+  - [ ] The script reports whether swift-nio-ssl verifies the server certificate against the system trust store on macOS. Partly met: it does, but `probes.sh` reports it, not `run.sh`.
+  - [ ] ADR 0007 has a "Spike result" section naming the chosen stack and the fork's revision. Partly met: the section names the stack; there is no fork and so no revision.
+  - [ ] The fork carries the patch with unit tests. The patch sets the client-only session cache mode on every context; the fork sets it on client contexts only, and a test shows that a server context keeps its default mode.
+- **Still open**: the fork; `Tests/Servers/images/vsftpd/`; the `Integration_FTP_SessionReuse` suite. Untested: implicit FTPS, active mode and `PASV`; FileZilla Server and IIS; real networks and NAT; sessions older than 330 s and expired ones; several control connections transferring at once; `require_ssl_reuse=NO`, toxiproxy and fault F12. `M5-T06` to `M5-T08` and `M5-T11` to `M5-T13` cover these, except the two servers (transcripts only), real networks and TLS sessions that a server lets expire.
 - **Out of scope**: The FTP client itself. Fallbacks: if `NWConnection` also passes everywhere, a new ADR reconsiders dropping BoringSSL before milestone 5 starts; if the fork fails, FTPS transfers use libcurl with OpenSSL (ADR 0007).
 
 #### M0-S4: SFTP codec throughput against /usr/bin/sftp
@@ -811,7 +813,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M2-T13.
 - **Read first**: `transfers.md` sections 10, 11 and 24 (decisions 13, 14); `architecture.md` section 4.4; `security.md` section 15 (permission bits, quarantine).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_Transfer_Verification'` passes: size verification by default; checksum verification picks an algorithm both sides declare and is recorded as `downgraded(reason)` when none is shared; a mismatch triggers one retry from zero and then failure, with the mismatching data deleted.
+  - [ ] `swift test --filter 'Unit_Transfer_Verification'` passes: size verification by default; checksum verification picks an algorithm both sides declare and is recorded as `downgraded(reason)` when none is shared; a mismatch triggers one retry from zero and then failure, with the mismatching data deleted; when the destination cannot report the size, a copy is `done` with `downgraded(reason)`, and a move fails and keeps its source.
   - [ ] `swift test --filter 'Unit_Transfer_Attributes'` passes: modification time is applied through `WriteOptions.modified` when `setModifiedOnWrite` is true, through `setAttributes` when only `setModified` is true, and dropped with the warning `attributesDropped` otherwise; permissions are preserved by default only between local volumes; downloaded mode bits are masked with `0777`.
   - [ ] `swift test --filter 'LocalDisk_Local_Quarantine'` passes: a download from a non-local file system to a local folder carries the quarantine attribute unless the setting is off.
 - **Out of scope**: The settings UI for these options (`M4-T12`).
@@ -1452,12 +1454,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M5-T01: Add SwiftNIO and the forked swift-nio-ssl
 
 - **Goal**: `FTPBackend` builds against pinned SwiftNIO and our swift-nio-ssl fork, and the fork's session API works.
-- **Modules and files**: `Package.swift` (apple/swift-nio pinned with `exact:`, the fork pinned to a revision; both used by `FTPBackend` only); `Package.resolved`; `Sources/FTPBackend/TLS/` (a thin wrapper around `onNewSession` and `resumeSession`); `Tests/FTPBackendTests/`.
-- **Depends on**: M0-S3, M1-T01.
+- **Modules and files**: `Package.swift` (apple/swift-nio pinned with `exact:`, the fork pinned to a revision; both used by `FTPBackend` only); `Package.resolved`; `Sources/FTPBackend/TLS/` (a thin wrapper around `configureSessionResumption(offering:onNewSession:)` and `resumedSession`); `Tests/FTPBackendTests/`.
+- **Depends on**: M0-S3 (the fork must exist, which needs the product owner's approval: section 6, Q12), M1-T01.
 - **Read first**: ADR 0007 (including "Spike result"); ADR 0016 (decision 9); `protocols.md` section 6.1; `architecture.md` section 3 (third-party dependencies).
 - **Acceptance criteria**:
   - [ ] `swift package show-dependencies` lists exactly swift-nio, the fork and their transitive packages; `git diff --exit-code Package.resolved` is clean after `swift package resolve`.
   - [ ] `swift test --filter 'Unit_FTP_TLSSession'` passes: two in-process NIO TLS connections to a local NIO TLS server, the second offering the first one's session, complete with an abbreviated handshake (TLS 1.2) and with a resumed session (TLS 1.3).
+  - [ ] The same suite checks the in-process TLS server: its context keeps the default session cache mode, not the client-only one, and the resumptions above work in that mode.
   - [ ] No module other than `FTPBackend` imports NIO (`grep -rln 'import NIO' Sources | grep -v '^Sources/FTPBackend/'` prints nothing).
   - [ ] The package builds on Linux arm64.
 - **Out of scope**: Any FTP logic. If S3 chose another stack, this task is rewritten from the new ADR before it starts.
@@ -1519,6 +1522,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Read first**: `protocols.md` sections 2.4, 6.3, 6.8 and 14 (decision 13); `security.md` section 15 (FTP data connections row); `testing.md` section 5 (row `Transcript_FTP_Dialects`).
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Transcript_FTP_PassiveMode'` passes: `EPSV` is tried first; after a refused `EPSV` a `PASV` reply with a private or unroutable address makes the client connect to the control host instead; the upload is reported complete only after `226`; a missing `226` within the reply time-out drops the session with `timedOut`.
+  - [ ] The same suite shows that an upload to a fake server that reads slowly arrives complete: `finish` closes the data connection only after the last write is flushed (`protocols.md` section 6.3).
   - [ ] `swift test --filter 'Transcript_FTP_ActiveMode'` passes: `EPRT` then `PORT` fallback; the fake server dials the client and the transfer completes.
   - [ ] Cancelling during a transfer closes the data connection within 1 s and leaves the control connection usable or reports `connectionLost`.
 - **Out of scope**: TLS on data connections (`M5-T08`).
@@ -1539,12 +1543,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M5-T08: FTPS data connections with TLS session reuse
 
 - **Goal**: Every FTPS data connection offers the newest session of the control connection and is checked against the same certificate.
-- **Modules and files**: `Sources/FTPBackend/TLS/` (session capture on the control channel, session offer on data channels, full-handshake fallback with the same certificate checks, the same-leaf rule, TLS 1.2 minimum, the test hook that disables reuse); `Tests/FTPBackendTests/` (adopts `Integration_FTP_SessionReuse` from `M0-S3`).
+- **Modules and files**: `Sources/FTPBackend/TLS/` (session capture on the control channel, session offer on data channels, full-handshake fallback with the same certificate checks, the same-leaf rule, TLS 1.2 minimum, the test hook that disables reuse); `Tests/FTPBackendTests/` (`Integration_FTP_SessionReuse`, taken from `M0-S3` if it was written there; the spike has not left one).
 - **Depends on**: M5-T06, M5-T07.
-- **Read first**: `protocols.md` sections 6.1, 6.2 (last three details) and 6.5; `security.md` sections 7.1 and 7.2 (FTPS bullet); ADR 0007; `testing.md` section 8.2 (F12).
+- **Read first**: `protocols.md` sections 6.1, 6.2 (last four details) and 6.5; `security.md` sections 7.1 and 7.2 (FTPS bullet); ADR 0007; `testing.md` section 8.2 (F12).
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Integration_FTP_SessionReuse'` passes: against `vsftpd-tls12` and `vsftpd-tls13` (both `require_ssl_reuse=YES`) list, upload and download 64 MiB succeed with no `425` or `522`; against `vsftpd-noreuse` they succeed through a full handshake; implicit FTPS against `vsftpd-implicit` works.
-  - [ ] A data connection that presents a different leaf certificate from the control connection fails the transfer (transcript-independent unit test with two local NIO TLS servers, `Unit_FTP_DataCertificate`).
+  - [ ] `swift test --filter 'Unit_FTP_SessionOwnership'` passes with local NIO TLS servers: two control connections to one server each offer only their own TLS session; a refused session leads to exactly one new control connection and one repeat; a second refusal gives the error of `protocols.md` section 6.2; an upload that has already sent data fails with `connectionLost` instead.
+  - [ ] A data connection with a full handshake that presents a different leaf certificate from the control connection fails the transfer (transcript-independent unit test with two local NIO TLS servers, `Unit_FTP_DataCertificate`).
   - [ ] A server that offers only TLS 1.1 is refused (local NIO TLS server in `Unit_FTP_TLSMinimum`).
 - **Out of scope**: The trust sheet and pins (`M5-T10`).
 
@@ -1553,9 +1558,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Goal**: `FTPBackend` implements `FileSystem` with capabilities derived from `FEAT`, `SYST` and listing style, and the documented error mapping.
 - **Modules and files**: `Sources/FTPBackend/` (`list` with `MLSD` or `LIST` and the `LIST -a` fallback, `stat` through `MLST` or `SIZE` and `MDTM`, `openRead` with `REST`, `openWrite` with `STOR`, `APPE` or `REST` plus `STOR` and `ALLO`, `MKD`, `RMD`, `DELE`, `RNFR` and `RNTO`, `MFMT`, `SITE CHMOD`, checksum commands, `makeName` with the negotiated or legacy encoding, reply-to-`VFSError` table, capabilities, backend factory registration); `Tests/FTPBackendTests/`.
 - **Depends on**: M5-T05, M5-T06, M5-T07.
-- **Read first**: `protocols.md` sections 6.4, 6.5, 6.7, 6.8, 6.9 and 10; `security.md` section 16; `architecture.md` section 4.
+- **Read first**: `protocols.md` sections 6.4, 6.5, 6.7, 6.8, 6.9 and 10; `transfers.md` section 10; `security.md` section 16; `architecture.md` section 4.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_FTP_Mapping'` passes with a scripted control double: each row of the operation table in `protocols.md` section 6.4 sends the listed commands; each row of the error table in section 6.5 maps as listed (including `452` and `552`); capabilities follow `FEAT` lines (`REST STREAM`, `MFMT`, `HASH` and the `X…` checksum commands, `MLSD`) and `SYST`.
+  - [ ] Upload size check, in the same suite: after every `STOR` or `APPE` the remote size is read and compared before `finish` returns; `226` with a smaller remote size gives `connectionLost`; when the server offers no `MLST`, no `SIZE` and no size in its listing, `finish` succeeds and `stat` reports no size, so that the engine records the item as downgraded (`M2-T16`).
   - [ ] Resume: `.resume(at:)` requires the remote size to equal the offset, otherwise `unsupported(operation: "resume")`.
   - [ ] A name the legacy encoding cannot represent yields `nameInvalid` from `makeName`.
   - [ ] `swift test --filter 'Integration_FTP_Basics'` passes against `vsftpd-tls12` and `vsftpd-legacy`: list, upload, download, rename, delete, with names in the legacy encodings round-tripping by `raw`.
@@ -1569,6 +1575,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Read first**: `security.md` sections 7.1, 7.2, 7.3 and 19 (decision 12); ADR 0017; `ui.md` section 8; DS 11.3; `testing.md` section 8.2 (F13).
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_Engine_CertificateTrust'` passes: one case per row of the exception table in `security.md` section 7.2; a stored pin that matches connects without a prompt; a successful system evaluation deletes a stale pin; a differing pin produces the "changed" variant; an ad-hoc connection stores nothing.
+  - [ ] `swift test --filter 'Unit_FTP_DataCertificate'` also covers exceptions: one accepted on the control connection covers its data connections without a second prompt, both when the TLS session is resumed (the callback does not run) and after a full handshake (it runs again).
   - [ ] `swift test --filter 'Integration_FTP_Certificates'` passes against `vsftpd-selfsigned`, `vsftpd-wronghost` and `vsftpd-expired`: `confirmCertificate` carries the right reason and leaf SHA-256; refusal gives `certificateRejected`; no `USER` or `PASS` is sent before the decision (checked in the server log).
   - [ ] `swift test --filter 'Unit_App_TrustPrompts'` covers the certificate sheet: Return and Esc cancel; Continue has no key equivalent; the input guard applies.
 - **Out of scope**: HTTPS wiring (`M6-T01` calls the same shared logic).
@@ -1593,7 +1600,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M5-T11, M5-T10.
 - **Read first**: `testing.md` sections 8.1 and 8.2 (F02, F03, F04, F06, F07, F08, F09, F11, F12, F13, F15, F16, F17, F18); `protocols.md` sections 2.3, 6.5 and 6.6; `transfers.md` section 8.
 - **Acceptance criteria**:
-  - [ ] `CFM_TEST_FAULT=1 swift test --no-parallel --filter 'Fault_FTP_'` passes with the expected behaviour of each listed catalogue row: F04 resumes with `REST` and sends at most one chunk twice; F06 "data stalls while control stays healthy" fires the data-stall time-out; F07 reports completion only after `226`; F08 detects truncation by size; F12 gives the typed error and leaves the control connection usable; F17 lowers the transfer session cap after `421`; F18 waits or fails with `serverBusy` without deadlock.
+  - [ ] `CFM_TEST_FAULT=1 swift test --no-parallel --filter 'Fault_FTP_'` passes with the expected behaviour of each listed catalogue row: F04 resumes with `REST` and sends at most one chunk twice; F06 "data stalls while control stays healthy" fires the data-stall time-out; F07 reports completion only after `226`; F08 detects truncation by size; F12 gives one reconnect and repeat, then the typed error, and leaves the session usable; F17 lowers the transfer session cap after `421`; F18 waits or fails with `serverBusy` without deadlock.
   - [ ] Every suite that uses one FTP server is `.serialized` and resets toxiproxy through the scoping trait.
   - [ ] `scripts/test-fault` reports no flaky FTP test in three consecutive runs.
 - **Out of scope**: ProFTPD variants (nightly tier, run with `--profile nightly`).
@@ -2334,7 +2341,7 @@ Nothing in this section is built by any task. An implementer who finds that a ta
 
 ## 6. Questions for the product owner: decided and still open
 
-The product owner answered these questions on 2026-12-28. All eleven are decided. Q3, Q4 and Q9 were revised later the same day, when the product owner chose to follow the sibling apps CleanerBar and CleanerSnapTool. The question numbers are kept because tasks and other documents cite them.
+The product owner answered these questions on 2026-12-28. Q1 to Q11 are decided; Q12 was added after spike S3 and is open. Q3, Q4 and Q9 were revised later the same day, when the product owner chose to follow the sibling apps CleanerBar and CleanerSnapTool. The question numbers are kept because tasks and other documents cite them.
 
 ### 6.1 Decided
 
@@ -2354,7 +2361,11 @@ The product owner answered these questions on 2026-12-28. All eleven are decided
 
 ### 6.2 Still open
 
-None. Q4, the last open question, was decided on 2026-12-28 (section 6.1). What remains unknown is technical and belongs to the spikes of milestone 0 and the risk register below, not to the product owner.
+| # | Question | Needed by |
+|---|---|---|
+| Q12 | May a second public repository, `crusell/swift-nio-ssl`, be created for the fork of swift-nio-ssl (Apache-2.0) with our session patch (ADR 0007)? | `M0-S3`, `M5-T01` and with them milestone 5 |
+
+What else remains unknown is technical and belongs to the spikes of milestone 0 and the risk register below, not to the product owner.
 
 ## 7. Risk register
 
@@ -2364,7 +2375,7 @@ Likelihood and impact are High, Medium or Low. "Retired by" names the spike or t
 |---|---|---|---|---|---|
 | R1 | `/usr/bin/ssh` and `cfm-askpass` do not work from the hardened XPC engine, or prompts cannot be classified reliably. | Medium | High: SFTP, SCP and the terminal all depend on it. | `M0-S1`, then `M3-T05`, `M3-T06` | A library SSH implementation behind `SSHChannelProvider` (ADR 0005); milestone 3 is re-planned. **State:** S1 passed with a development signature; prompts can be classified. Developer ID untested. |
 | R2 | The engine cannot reach the user's agent socket (1Password, Secretive, launchd agent) under macOS 27 container protection. | Medium | Medium: agent users must use key files. | `M0-S2`, `M3-T18` | The editor and help explain the required grant and the "agent unreachable" error links to it; if no grant works, third-party agents are documented as unsupported except through a symbolic link on the system socket path. **State:** open; the engine can list the 1Password agent's identities, signing not shown. |
-| R3 | FTPS data connections are refused because TLS session reuse cannot be achieved with swift-nio-ssl. | Medium | High for FTPS users: many servers require reuse. | `M0-S3`, `M5-T01`, `M5-T08` | FTPS transfers use libcurl with OpenSSL (ADR 0007); `M5-T01` and `M5-T08` are rewritten. Maintaining the fork is itself a standing cost (R17). |
+| R3 | FTPS data connections are refused because TLS session reuse cannot be achieved with swift-nio-ssl. | Medium | High for FTPS users: many servers require reuse. | `M0-S3`, `M5-T01`, `M5-T08` | FTPS transfers use libcurl with OpenSSL (ADR 0007); `M5-T01` and `M5-T08` are rewritten. Maintaining the fork is itself a standing cost (R17). **State:** S3 passed on all three servers with a patched copy; the fork is not created. |
 | R4 | The hand-written SFTP codec is too slow or mis-handles a server's packets. | Low | Medium | `M0-S4`, `M3-T12` to `M3-T17`, `M3-T22` | Tune request size and window, move pipe I/O off actors; several channels per file; as a last resort the libssh fallback of ADR 0005. |
 | R5 | TCC attributes the engine's file access unexpectedly, so a Full Disk Access grant to the app does not cover the engine; "Put Back" from the Trash does not work. | Medium | Medium: protected folders fail in copy jobs; onboarding text is wrong. | `M0-S5`, `M2-T07`, `M9-T01` | Onboarding directs the user to a grant that covers the engine, or local mutations move into the app process, which reopens ADR 0001 before `M2-T06`; "Put Back" stays without a guarantee (ADR 0018). **State:** attribution goes to the app; the effect of a grant is open (`M0-S5`, manual steps). |
 | R6 | CloudKit, `CKSyncEngine` or synchronizable Keychain items are unavailable to a Developer ID build. | Medium | Medium: iCloud sync is cut or reduced. | `M0-S6`, `M8-T01`, `M8-T03` | The operation-based CloudKit API if only `CKSyncEngine` fails; metadata-only sync with local secrets, or export and import only (`security.md` section 17, S6). Milestone 8 shrinks to T05 to T07. |

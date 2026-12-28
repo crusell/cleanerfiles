@@ -93,7 +93,7 @@ Rules:
 4. **Reconnection authenticates like a first connect.** FTP, WebDAV and S3 log in again with the secret held in engine memory. SSH raises `needCredential` again; the app answers from the Keychain or asks the user, as [security.md](security.md) section 5.5 specifies. A reconnection attempt that needs a host-key or certificate decision is not answered automatically: the attempt stops and the connection becomes `disconnected` with that error, so the decision is made in an explicit connect.
 5. **Errors that stop reconnection at once**: `authenticationFailed`, `hostKeyRejected`, `certificateRejected`, `cancelled`.
 6. **Server-imposed session limits**: when opening an additional transfer session is refused because the server limits sessions (SSH `MaxSessions`, FTP `421` at greeting or login), the pool lowers the transfer session cap for that connection to the number currently open, keeps it there until the connection is closed, and fails the request with `serverBusy` so that `TransferEngine` reschedules it.
-7. **Backends do not retry.** Retrying is `TransferEngine`'s job, driven by `VFSError.isRetryable`. The only exceptions are named in the protocol sections (S3 region redirect and clock skew, FTP `LIST -a` fallback).
+7. **Backends do not retry.** Retrying is `TransferEngine`'s job, driven by `VFSError.isRetryable`. The only exceptions are named in the protocol sections (S3 region redirect and clock skew, FTP `LIST -a` fallback, FTPS refused session).
 
 ### 2.4 Timeouts
 
@@ -473,9 +473,9 @@ Out of scope: resume; servers without a POSIX `sh`; servers without an `scp` bin
 
 ### 6.1 Scope
 
-Our own client on SwiftNIO. Plain FTP, explicit FTPS (`AUTH TLS` on the normal port) and implicit FTPS (TLS from the first byte, port 990). TLS comes from our fork of swift-nio-ssl, which adds the ability to read the TLS session of one connection and set it on another, so the data connection resumes the control connection's session. vsftpd (`require_ssl_reuse`, default YES) and ProFTPD mod_tls (unless `NoSessionReuseRequired`) refuse data connections that do not do this. Binary transfers only.
+Our own client on SwiftNIO. Plain FTP, explicit FTPS (`AUTH TLS` on the normal port) and implicit FTPS (TLS from the first byte, port 990). TLS comes from our fork of swift-nio-ssl (not created yet, [ADR 0007](adr/0007-ftp-own-client-nio-forked-nio-ssl.md)), which adds the ability to read the TLS session of one connection and set it on another, so the data connection resumes the control connection's session. vsftpd (`require_ssl_reuse`, default YES) and ProFTPD mod_tls (unless `NoSessionReuseRequired`) refuse data connections that do not do this. Binary transfers only.
 
-The fork's added surface, as a sketch: a client handler reports each session the server issues (`onNewSession: (NIOSSLSession) -> Void`), and the client configuration accepts `resumeSession: NIOSSLSession?`. Internally these map to BoringSSL's new-session callback and `SSL_set_session`.
+The added surface, as in the patch of spike S3: `NIOSSLClientHandler.configureSessionResumption(offering:onNewSession:)` takes the `NIOSSLClientSession` to offer and reports each session the server issues, and `resumedSession` tells whether the server resumed. Internally these map to BoringSSL's new-session callback and `SSL_set_session`.
 
 ### 6.2 Connection and authentication sequence
 
@@ -518,14 +518,15 @@ Details:
 - `ftpsExplicit` requires TLS: if `AUTH TLS` is refused the connection fails with `unsupported(operation: "AUTH TLS")`. There is no silent downgrade to plain FTP. If `PROT P` is refused the connection fails with `unsupported(operation: "PROT P")`.
 - Anonymous login sends user `anonymous` and password `anonymous`. Reply `332` (account required) is `authenticationFailed(reason: "account required")`.
 - `FEAT` is sent once, after login. A server without `FEAT` gets the conservative defaults: `LIST`, no `MLSD`, no `MFMT`, resume attempted with `REST`.
-- Every data connection of an FTPS session offers the newest session issued on the control connection. If the server does not resume and still accepts the connection, the client performs a full handshake with the same certificate checks. If the server refuses (`425`, `522`, or a TLS alert), the error is `other(domain: "ftp", code: <reply code>, message:)`.
-- Certificate verification and the handling of exceptions are specified in [security.md](security.md). That swift-nio-ssl verifies against the system trust store on Apple platforms is **unverified** (research note A3); spike S3 checks it.
+- Every data connection of an FTPS session offers the newest TLS session issued on its own control connection. A TLS session belongs to that one control connection and is never shared across the pool: ProFTPD refuses a session from another one. If the server issued no session (Pure-FTPd on TLS 1.3) or does not resume but still accepts the connection, the client performs a full handshake with the same certificate checks.
+- **Refused session**: when the server refuses the data connection for its TLS session (`522`; `425` after the data connection's TCP connect succeeded; or a TLS alert), the session may have expired. The backend session then opens a new control connection, logs in as in a reconnection (section 2.3, rule 4) and repeats the operation once. If the operation has already sent file data it fails with `connectionLost` instead, and `TransferEngine` retries it. A second refusal is `other(domain: "ftp", code: <reply code>, message:)`. **Untested**: S3 saw sessions resume after 330 s but never an expired one.
+- Certificate verification and the handling of exceptions are specified in [security.md](security.md). By default swift-nio-ssl uses the system trust evaluation on macOS (verified in spike S3). On a resumed data connection the verification callback does not run: the connection inherits the control connection's result, including an accepted exception.
 
 ### 6.3 Data connections
 
 - **Passive (default)**: `EPSV` first; the client connects to the control connection's host on the returned port. If `EPSV` is refused, `PASV`; the address in the reply is always ignored and the data connection goes to the control connection's peer address, and a port below 1024 is refused with `protocolViolation` ([security.md](security.md) section 4.2, which owns this rule: it removes PASV redirection and also covers servers behind NAT that announce a private address). Once `EPSV` has failed in a session it is not tried again.
 - **Active** (`ftp.mode = active`): the client listens on an ephemeral port on the local address of the control connection and sends `EPRT`, or `PORT` if `EPRT` is refused. The listener accepts one connection, and only from the control connection's peer address. In FTPS the client is still the TLS client on the accepted connection. No external-address setting exists in v1, so active mode does not work through NAT.
-- One data connection carries one listing or one file. After the data connection closes, the client waits for the `226` reply; if none arrives within the reply timeout the session is dropped and the operation fails with `timedOut`.
+- One data connection carries one listing or one file. On an upload the client closes it only after the last write has been flushed to the socket, then sends the TLS close and closes TCP; closing or cancelling earlier discards data in flight, and the server may still answer `226` (spike S3). Only `abort` closes without waiting. After the data connection closes, the client waits for the `226` reply; if none arrives within the reply timeout the session is dropped and the operation fails with `timedOut`.
 
 ### 6.4 Operation mapping
 
@@ -534,7 +535,7 @@ Details:
 | `list` | `MLSD <path>` when `FEAT` lists `MLSD` or `MLST`. Otherwise `CWD <path>`, then `LIST -a` with no argument; if `LIST -a` gets a `5xx` reply the session uses plain `LIST` from then on. Parsed in batches of 1,000 lines. |
 | `stat` | `MLST <path>` when available. Otherwise list the parent folder and pick the entry; for a file, `SIZE` and `MDTM` refine size and time when `FEAT` lists them. |
 | `openRead(offset:)` | Data connection, `REST <offset>` when offset is above 0, `RETR <path>`. |
-| `openWrite` | `.create`: `MLST` or `SIZE` to check that the path is absent, then `STOR`. `.truncate`: `STOR`. `.resume(at:)`: `SIZE` must equal `at`; then `REST <at>` and `STOR` when `FEAT` lists `REST STREAM`, else `APPE`. `ALLO <expectedSize>` is sent before `STOR` when the size is known; its reply is ignored. `finish`: close the data connection, wait for `226`, then `MFMT` for `modified` and `SITE CHMOD` for `permissions` when available. `abort`: close the data connection and wait up to 10 s for the server's reply; if none comes, drop the session. The partial file stays. |
+| `openWrite` | `.create`: `MLST` or `SIZE` to check that the path is absent, then `STOR`. `.truncate`: `STOR`. `.resume(at:)`: `SIZE` must equal `at`; then `REST <at>` and `STOR` when `FEAT` lists `REST STREAM`, else `APPE`. `ALLO <expectedSize>` is sent before `STOR` when the size is known; its reply is ignored. `finish`: flush and close the data connection (section 6.3), wait for `226`, compare the remote size (below the table), then `MFMT` for `modified` and `SITE CHMOD` for `permissions` when available. `abort`: close the data connection and wait up to 10 s for the server's reply; if none comes, drop the session. The partial file stays. |
 | `createDirectory` | `MKD` |
 | `remove` | `DELE`; if it fails with `550`, `RMD`. |
 | `rename` | `overwrite: false`: check that the target is absent, then `RNFR`, `RNTO`. `overwrite: true`: `RNFR`, `RNTO`; if `RNTO` fails and the target exists, `DELE` the target and repeat. |
@@ -542,6 +543,8 @@ Details:
 | `checksum` | `HASH` (after `OPTS HASH <algorithm>`) when `FEAT` lists it, else `XSHA256`, `XSHA1`, `XMD5` or `XCRC` when listed. |
 | `makeName` | Local: the NFC form encoded with the session's encoding (section 6.7); a character the encoding lacks, or a carriage return or line feed, is `nameInvalid`. No command. |
 | `copyWithinFileSystem`, `freeSpace`, `trash`, `createSymlink`, `removeMany`, `resumableWriteOffset` | `unsupported`. FTP has no standard command for links or bulk deletion, and a partial upload is an ordinary file whose size `SIZE` or `MLST` shows. |
+
+**Size check after an upload.** `226` does not prove that the file is complete: Pure-FTPd sent it for truncated files (spike S3). After every `STOR` or `APPE`, `finish` therefore reads the remote size in the way `stat` does and compares it with the resume offset plus the bytes sent. A difference is `connectionLost`, so that `TransferEngine` retries and resumes. If the server offers no way to read the size (no `MLST` or `SIZE`, and the listing is refused or shows no size), `finish` succeeds and the engine records the item as not verified ([transfers.md](transfers.md) section 10).
 
 ### 6.5 Capabilities and errors
 
@@ -578,7 +581,9 @@ Each session is its own control connection and logs in with the secret held in e
 
 | Quirk | Handling |
 |---|---|
-| Data connection refused without TLS session reuse (vsftpd, ProFTPD, reported for Pure-FTPd) | Session reuse through the forked swift-nio-ssl. TLS 1.3 tickets are single-use by default, so the session keeps the newest ticket; spike S3 tests TLS 1.2 and 1.3 separately. |
+| Data connection refused without TLS session reuse (vsftpd, ProFTPD) | Session reuse through the forked swift-nio-ssl, confirmed on TLS 1.2 and 1.3. The newest ticket is offered; both servers also accepted the first one repeatedly. |
+| No TLS session issued (Pure-FTPd 1.0.50 on TLS 1.3) | Full handshake; this server does not require reuse. |
+| `226` for a truncated upload (Pure-FTPd) | Size check after every upload (section 6.4). |
 | `PASV` reply carries a private address behind NAT | The reply address is never used; the data connection goes to the control host (section 6.3). |
 | `LIST` with a path argument fails on names with spaces | `CWD` first, `LIST` without a path. |
 | `LIST -a` treated as a file name | Automatic fallback to `LIST`, or set `ftp.listCommand`. |
@@ -882,14 +887,14 @@ No connection editor options. Out of scope: creating archives in any format; wri
 
 ## 11. Build versus bring
 
-"Build" means code we write and maintain; "bring" means a dependency. Sandbox compatibility matters only if a Mac App Store build is ever wanted (it is out of scope for v1). Binary sizes are estimates from the research notes and were **not measured**, except for archives.
+"Build" means code we write and maintain; "bring" means a dependency. Sandbox compatibility matters only if a Mac App Store build is ever wanted (it is out of scope for v1). Binary sizes are estimates from the research notes and were **not measured**, except for archives and FTP.
 
 | Protocol | Decision | Maintenance | Sandbox compatibility | Performance | Licence | Binary size | Build complexity |
 |---|---|---|---|---|---|---|---|
 | SSH transport | Bring: system `/usr/bin/ssh` as a subprocess | Apple ships security fixes; we track behaviour changes per macOS release | Poor: a sandboxed process cannot usefully run system `ssh` or read `~/.ssh`. The libssh fallback would be compatible. | Native OpenSSH cryptography; one process per channel | Not linked, ships with macOS | none | none |
 | SFTP | Build: own version 3 codec | Ours; the protocol is frozen and small (about 20 message types) | Good (pure Swift) | Pipelining under our control; target within 10% of `/usr/bin/sftp` (spike S4) | own | well under 1 MB | pure Swift |
 | Legacy SCP | Build: scp records plus shell parsing | Ours; fragile by nature (shell output) | Same as SSH transport | One round trip per file; no pipelining | own | negligible | pure Swift |
-| FTP/FTPS | Build the client; bring SwiftNIO and a fork of swift-nio-ssl | Ours, plus rebasing a small patch on each upstream swift-nio-ssl release | Good | Session-oriented, parallel control connections | Apache-2.0 | 3 to 6 MB (NIO plus BoringSSL) | SwiftPM only; BoringSSL compiles from source |
+| FTP/FTPS | Build the client; bring SwiftNIO and a fork of swift-nio-ssl | Ours, plus rebasing a small patch on each upstream swift-nio-ssl release | Good | Session-oriented, parallel control connections | Apache-2.0 | about 5 MB (NIO plus BoringSSL, stripped probe of S3) | SwiftPM only; BoringSSL compiles from source |
 | S3 | Build: SigV4 and about 16 operations on `URLSession` | Ours; small, stable surface | Good | `URLSession`; parts buffered in memory | own | smallest | none |
 | WebDAV | Build: on `URLSession` | Ours; quirk profiles grow with fixtures | Good | `URLSession` | own | none | none |
 | Archives | Bring: libarchive 3.8.x with xz, zstd, zlib, bzip2 | Upstream releases; we rebuild and re-pin | Good (static library) | Native C; streaming formats cost a full pass to index | BSD-2-Clause (dependencies BSD, public domain, zlib) | under 0.5 MB linked (measured in S9) | script building a static XCFramework |
@@ -900,7 +905,7 @@ Sections 3.7, 4.7, 6.9, 7.7 and 8.7 hold the option tables. Common fields are in
 
 ## 13. Spikes
 
-Each spike is a throwaway experiment that answers one question before implementation depends on the answer. Identifiers are fixed and shared with [roadmap.md](roadmap.md). S1, S2, S9 and S12 have run (2026-12-28): S1 and S12 passed with changes, S2 is open and S9 is partly done. The results are in ADRs [0005](adr/0005-ssh-system-openssh-own-sftp-codec.md), [0006](adr/0006-legacy-scp-reduced-mode.md) and [0010](adr/0010-archives-bundled-libarchive.md) under "Spike result", and the sections above already contain the corrections.
+Each spike is a throwaway experiment that answers one question before implementation depends on the answer. Identifiers are fixed and shared with [roadmap.md](roadmap.md). S1, S2, S3, S9 and S12 have run (2026-12-28): S1 and S12 passed with changes, S2 is open, S3 confirmed the TLS stack but its fork and tests are missing, and S9 is partly done. The results are in ADRs [0005](adr/0005-ssh-system-openssh-own-sftp-codec.md), [0006](adr/0006-legacy-scp-reduced-mode.md), [0007](adr/0007-ftp-own-client-nio-forked-nio-ssl.md) and [0010](adr/0010-archives-bundled-libarchive.md) under "Spike result", and the sections above already contain the corrections.
 
 | ID | Question | Method | Pass criteria | If it fails |
 |---|---|---|---|---|

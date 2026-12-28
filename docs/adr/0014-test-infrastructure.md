@@ -73,7 +73,7 @@ Choice of the second S3 server. The purpose of a second implementation is to cat
 
 - **S8, Linux portability of the portable modules.** Question, method, pass criteria and fallback are in testing.md section 20. Fallback in short: run the compose tiers only on developer Macs and a self-hosted Mac runner.
 - **S13, XPCSession.** Decides how the XPC test tier is built; see testing.md section 20.
-- **S3, FTPS session reuse.** Also proves the FTP proxy pattern (passive range, advertised address, same-numbered proxies) on Colima.
+- **S3, FTPS session reuse.** Was also meant to prove the FTP proxy pattern (passive range, advertised address, same-numbered proxies) on Colima. It ran on 2026-12-28 without toxiproxy and on Docker Desktop, so that part is **untested** and falls to roadmap task `M5-T07`.
 - Smaller checks done while building the stack, each with a stated fallback in testing.md: `netem` in the runtime's kernel, the `--no-parallel` flag with Swift Testing, resolution of `*.localhost`, native macOS binaries of SFTPGo, the system `sshd` on a high port, the PAM module for TOTP.
 
 ## Sources
