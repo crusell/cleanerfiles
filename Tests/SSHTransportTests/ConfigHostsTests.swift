@@ -43,11 +43,12 @@ import Testing
     }
 
     /// Runs the discovery off this thread, so that a blocked read or an endless loop fails the test instead of hanging it.
+    /// It gets a thread of its own: on a machine with few cores the other tests can block every thread of a dispatch queue.
     private static func aliasesWithWatchdog(_ home: Home) -> [String]? {
         let done = DispatchSemaphore(value: 0)
         let outcome = Recorder<[String]>()
         let path = home.path
-        DispatchQueue.global().async {
+        Thread.detachNewThread {
             outcome.append(SSHConfigHosts.aliases(homeDirectory: path))
             done.signal()
         }
