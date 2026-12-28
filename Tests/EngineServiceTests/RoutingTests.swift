@@ -270,6 +270,18 @@ struct Unit_Engine_Routing {
 
     // Only debug builds have DebugConnection.
     #if DEBUG
+        @Test func disconnectEndsAConnectThatWaitsForAnAnswer() async throws {
+            await sayHello()
+            let spec = DebugConnection.spec(DebugConnection.Setup(prompts: [.credential]))
+            async let connect = ask(.connect(spec, certificatePin: nil))
+            await transport.firstMessage()
+            #expect(await ask(.disconnect(ConnectionID())) == .done, "Another connection")
+            #expect(!transport.log.values.contains(.reply(.failure(.cancelled))))
+            #expect(await ask(.disconnect(spec.id)) == .done)
+            #expect(await connect == .failure(.cancelled))
+            #expect(await ask(.capabilities(root(.connection(spec.id)))) == .failure(.connectionLost))
+        }
+
         @Test func cancellingADelayedListingStopsTheDebugConnection() async throws {
             await sayHello()
             let spec = DebugConnection.spec(DebugConnection.Setup(fileCount: 20_000, batchDelayMilliseconds: 50))
@@ -368,6 +380,13 @@ private final class TransportDouble: EngineTransport {
     func send(_ message: EngineMessage) {
         log.append(.message(message))
         sink.yield()
+    }
+
+    /// Nobody answers.
+    func ask<Answer: Codable & Sendable>(
+        _ id: RequestID, _ request: EngineRequest, reply: @escaping @Sendable (Result<Answer, any Error>) -> Void
+    ) {
+        send(.request(id: id, request))
     }
 
     /// Waits until the engine has sent a message. Call it once.

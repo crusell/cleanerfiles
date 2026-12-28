@@ -27,9 +27,9 @@ final class BackendRegistry: Sendable {
         throw VFSError.unsupported(operation: "openFileSystem")
     }
 
-    func connect(_ spec: ConnectionSpec) async throws {
+    func connect(_ spec: ConnectionSpec, prompts: PromptBroker) async throws {
         #if DEBUG
-            if try await connectDebugConnection(spec) { return }
+            if try await connectDebugConnection(spec, prompts: prompts) { return }
         #endif
         throw VFSError.unsupported(operation: "connect")
     }

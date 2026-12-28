@@ -14,15 +14,18 @@ final class EngineSession: Sendable {
         var isOpen = false  // `hello` has arrived
         var hasEnded = false
         var running: [RequestID: Task<Void, Never>] = [:]
+        var connects: [ConnectionID: RequestID] = [:]  // the latest `connect` of each, also when it is over
     }
 
     private let engine: Engine
     private let transport: any EngineTransport
+    private let prompts: PromptBroker
     private let state = Mutex(State())
 
     init(engine: Engine, transport: any EngineTransport) {
         self.engine = engine
         self.transport = transport
+        prompts = PromptBroker(transport: transport)
     }
 
     /// Called in arrival order on the transport's queue. Returns at once. `reply` is called exactly once, from any thread.
@@ -53,11 +56,14 @@ final class EngineSession: Sendable {
             state.withLock { $0.running[id] }?.cancel()
             reply(.done)
         case .disconnect(let id):
+            // A `connect` that is under way ends, and with it the questions that it has asked.
+            state.withLock { state in state.connects[id].flatMap { state.running[$0] } }?.cancel()
             backends.unregister(.connection(id))
             reply(.done)
         case .connect(let spec, certificatePin: _):
-            run(id, reply) {
-                try await backends.connect(spec)
+            state.withLock { $0.connects[spec.id] = id }
+            run(id, reply) { [prompts] in
+                try await backends.connect(spec, prompts: prompts)
                 return .done
             }
         case .list(let location, cursor: _):

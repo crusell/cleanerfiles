@@ -17,7 +17,7 @@
         private var shown: PaneState?
 
         init(_ hello: Hello) {
-            client = EngineClient(hello: hello)
+            client = EngineClient(hello: hello, handler: PromptCoordinator())
             router = EngineEventRouter(connections: connections) { [listing, spec] in
                 [(.connection(spec.id), listing)]
             }

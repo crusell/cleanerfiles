@@ -22,6 +22,7 @@ final class ChannelDouble: EngineChannel {
     private let log = Recorder<RequestMessage?>()  // nil for `cancel`
     private let state = Mutex(State())
     private let onEvent: @Sendable (EngineEvent) -> Void
+    private let onRequest: OnEngineRequest
     private let onInterruption: @Sendable () -> Void
     private let failsInline: Bool
     /// The client's queue for the channel.
@@ -30,23 +31,28 @@ final class ChannelDouble: EngineChannel {
 
     private init(
         failsInline: Bool, queue: DispatchQueue, onEvent: @escaping @Sendable (EngineEvent) -> Void,
-        onInterruption: @escaping @Sendable () -> Void
+        onRequest: @escaping OnEngineRequest, onInterruption: @escaping @Sendable () -> Void
     ) {
         self.failsInline = failsInline
         self.queue = queue
         self.onEvent = onEvent
+        self.onRequest = onRequest
         self.onInterruption = onInterruption
     }
 
     /// With `failsInline` each send calls `reply` with a failure before it returns, as a dead session does.
     static func connect(
-        failsInline: Bool = false, onEvent: @escaping @Sendable (EngineEvent) -> Void = { _ in },
+        failsInline: Bool = false, handler: any EngineRequestHandler = HandlerDouble(),
+        onEvent: @escaping @Sendable (EngineEvent) -> Void = { _ in },
         onInterruption: @escaping @Sendable () -> Void = {}
     ) throws -> (session: ClientSession, channel: ChannelDouble) {
         var channel: ChannelDouble!
         let queue = DispatchQueue(label: "ChannelDouble")
-        let session = try ClientSession(queue: queue, onEvent: onEvent, onInterruption: onInterruption) {
-            channel = ChannelDouble(failsInline: failsInline, queue: queue, onEvent: $0, onInterruption: $1)
+        let session = try ClientSession(
+            queue: queue, handler: handler, onEvent: onEvent, onInterruption: onInterruption
+        ) {
+            channel = ChannelDouble(
+                failsInline: failsInline, queue: queue, onEvent: $0, onRequest: $1, onInterruption: $2)
             return channel
         }
         return (session, channel)
@@ -101,6 +107,13 @@ final class ChannelDouble: EngineChannel {
 
     func send(_ event: EngineEvent) {
         onEvent(event)
+    }
+
+    func ask(
+        _ request: EngineRequest, id: RequestID = RequestID(),
+        answer: @escaping @Sendable (EngineRequestAnswer) -> Void
+    ) {
+        onRequest(id, request, answer)
     }
 
     func interrupt() {

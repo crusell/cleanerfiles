@@ -13,16 +13,28 @@
             public var tree: [Node]  // further items in the root
             public var batchDelayMilliseconds: Int  // wait before each batch of a listing
             public var isReadOnly: Bool
+            public var prompts: [Prompt]  // asked in this order before the connection opens
+            public var promptTimeoutMilliseconds: Int?  // nil for the limit of the engine
 
             public init(
-                fileCount: Int = 0, tree: [Node] = [], batchDelayMilliseconds: Int = 0, isReadOnly: Bool = false
+                fileCount: Int = 0, tree: [Node] = [], batchDelayMilliseconds: Int = 0, isReadOnly: Bool = false,
+                prompts: [Prompt] = [], promptTimeoutMilliseconds: Int? = nil
             ) {
                 self.fileCount = fileCount
                 self.tree = tree
                 self.batchDelayMilliseconds = batchDelayMilliseconds
                 self.isReadOnly = isReadOnly
+                self.prompts = prompts
+                self.promptTimeoutMilliseconds = promptTimeoutMilliseconds
             }
         }
+
+        /// Only `password`, `trust` and `accept` open the connection.
+        public enum Prompt: String, Codable, Sendable {
+            case credential, hostKey, certificate
+        }
+
+        public static let password = "debug password"
 
         public indirect enum Node: Codable, Sendable, Equatable {
             case file(FileName, size: Int)  // zero bytes as content
