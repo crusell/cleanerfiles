@@ -1,0 +1,120 @@
+import EngineProtocol
+import Foundation
+import VFS
+
+extension JobSpec {
+    /// transfers.md section 2.1. The origin does not change the class.
+    package var priorityClass: JobPriorityClass {
+        switch operation {
+        case .fetchToCache, .uploadEditedFile: .interactive
+        case .syncExecution: .sync
+        case .copy, .move, .delete, .trash, .renameBatch, .makeDirectory, .createFile, .createSymlink,
+            .setAttributes:
+            .user
+        }
+    }
+}
+
+/// An item with the fields that only the engine's journal holds (transfers.md section 2.3).
+package struct TransferItem: Sendable, Equatable {
+    package enum Step: String, Sendable {
+        case none, replacing, copied, renamedToTemp
+    }
+
+    /// Changed only by `TransferJob.update`, which keeps the counters.
+    package fileprivate(set) var item: JobItem
+    package var parentItemID: JobItemID?
+    package var tempName: FileName?
+    package var sourceSnapshot: Snapshot?  // nil if there is no source or it could not be read
+    package var step: Step
+    package var attempts: Int
+    package var removeSourceAfter: Bool
+
+    package init(
+        item: JobItem, parentItemID: JobItemID? = nil, tempName: FileName? = nil, sourceSnapshot: Snapshot? = nil,
+        step: Step = .none, attempts: Int = 0, removeSourceAfter: Bool = false
+    ) {
+        self.item = item
+        self.parentItemID = parentItemID
+        self.tempName = tempName
+        self.sourceSnapshot = sourceSnapshot
+        self.step = step
+        self.attempts = attempts
+        self.removeSourceAfter = removeSourceAfter
+    }
+}
+
+/// A job as the engine holds it: what the app sees, plus what stays in the engine (transfers.md section 2.2).
+/// It keeps the counters; the items themselves are held by the caller.
+package struct TransferJob: Sendable, Equatable {
+    package private(set) var job: Job
+    package var rememberedChoices: [ConflictKind: ConflictDecision]
+
+    /// A newly submitted job.
+    package init(id: JobID, spec: JobSpec, queuePosition: Int, groupID: UUID?, createdAt: Date) {
+        let counters = JobCounters(
+            expansionComplete: false, itemsTotal: 0, itemsDone: 0, itemsFailed: 0, itemsSkipped: 0, bytesTotal: 0,
+            bytesDone: 0, pendingDecisions: 0)
+        job = Job(
+            id: id, spec: spec, priorityClass: spec.priorityClass, queuePosition: queuePosition, groupID: groupID,
+            state: .queued, pauseReason: nil, counters: counters, createdAt: createdAt, startedAt: nil,
+            finishedAt: nil, summary: nil)
+        rememberedChoices = [:]
+    }
+
+    /// `pauseReason` is used only for a move to `paused`.
+    package mutating func move(
+        to state: JobState, at date: Date, pauseReason: JobPauseReason = .user
+    ) throws(TransitionError) {
+        try job.state.checkTransition(to: state)
+        if state.isTerminal, state != .cancelled, job.counters.pendingDecisions > 0 { throw .undecidedItems }
+        job.state = state
+        job.pauseReason = state == .paused ? pauseReason : nil
+        if state == .running, job.startedAt == nil { job.startedAt = date }
+        job.finishedAt = state.isTerminal ? date : nil
+    }
+
+    /// An item that expansion has discovered. It can be `failed` already (transfers.md section 3, step 1).
+    package mutating func add(_ item: TransferItem) {
+        job.counters.itemsTotal += 1
+        count(item.item, by: 1)
+    }
+
+    /// Makes `change` to an item that was added to this job. A new state must be a drawn transition; if it is not,
+    /// nothing changes.
+    package mutating func update(
+        _ item: inout TransferItem, _ change: (inout JobItem) -> Void
+    ) throws(TransitionError) {
+        var changed = item.item
+        change(&changed)
+        if changed.state != item.item.state { try item.item.state.checkTransition(to: changed.state) }
+        count(item.item, by: -1)
+        count(changed, by: 1)
+        item.item = changed
+    }
+
+    package mutating func finishExpansion() {
+        job.counters.expansionComplete = true
+    }
+
+    /// Adds the item's share of the counters, or with -1 takes it away.
+    /// Byte sums wrap: a server can report sizes whose sum does not fit, and that must not stop the engine.
+    private mutating func count(_ item: JobItem, by sign: Int) {
+        if sign > 0 {
+            job.counters.bytesTotal &+= item.size
+            job.counters.bytesDone &+= item.bytesDone
+        } else {
+            job.counters.bytesTotal &-= item.size
+            job.counters.bytesDone &-= item.bytesDone
+        }
+        switch item.state {
+        case .done: job.counters.itemsDone += sign
+        case .failed: job.counters.itemsFailed += sign
+        case .skipped: job.counters.itemsSkipped += sign
+        case .needsDecision: job.counters.pendingDecisions += sign
+        case .pending, .running, .awaitingChildren, .verifying, .paused, .waitingForConnection, .retryWait,
+            .cancelled:
+            break
+        }
+    }
+}

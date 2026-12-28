@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M3-T03` and `M3-T09`; `M7-T01`; `M2-T01` and `M5-T02` except their Linux builds. Spikes S1, S2, S3, S5, S9, S10, S12, S13 and S14 have results (milestone 0); S4, S8 and S11 are running.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M3-T03` and `M3-T09`; `M7-T01`; `M2-T01`, `M2-T09` and `M5-T02` except their Linux builds. Spikes S1, S2, S3, S5, S9, S10, S12, S13 and S14 have results (milestone 0); S4, S8 and S11 are running.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -731,13 +731,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M2-T09: `TransferEngine`: job and item model with state machines
 
 - **Goal**: Jobs and items exist as value types with the documented fields and legal state transitions.
-- **Modules and files**: `Sources/TransferEngine/Model/` (`Job`, `Item`, `Snapshot`, job and item state machines, priority class derivation, counters, `totalsAreEstimates`); `Tests/TransferEngineTests/`.
+- **Modules and files**: `Sources/TransferEngine/Model/` (`TransferJob` and `TransferItem`, which wrap `Job` and `JobItem` of `EngineProtocol` and add the engine-only fields; job and item state machines, priority class derivation, counters). `Snapshot`, the state enums and `JobCounters` with `totalsAreEstimates` are re-used, not defined here; `Tests/TransferEngineTests/`.
 - **Depends on**: M2-T01.
 - **Read first**: `transfers.md` sections 1, 2.1, 2.2, 2.3, 2.4 and 2.5; ADR 0013; `architecture.md` section 3 (rules for `TransferEngine`).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_Transfer_StateMachine'` passes: every transition drawn in `transfers.md` sections 2.4 and 2.5 is accepted; every other pair of states is rejected with a typed error (the test enumerates all pairs); terminal states have no exits.
-  - [ ] `swift test --filter 'Unit_Transfer_JobModel'` passes: the priority class is derived from operation and origin as `transfers.md` section 2.1 states; counters stay consistent under any accepted transition sequence generated from 500 seeds.
-  - [ ] The module imports only Foundation, `VFS`, `Diagnostics`, `EngineProtocol` types it re-uses, and SQLite (checked by `swift package describe`); it builds on Linux.
+  - [x] `swift test --filter 'Unit_Transfer_StateMachine'` passes: every transition drawn in `transfers.md` sections 2.4 and 2.5 is accepted; every other pair of states is rejected with a typed error (the test enumerates all pairs); terminal states have no exits except the drawn Retry arrows.
+  - [x] `swift test --filter 'Unit_Transfer_JobModel'` passes: the priority class is derived from the operation as `transfers.md` section 2.1 states; counters stay consistent under any accepted transition sequence generated from 500 seeds.
+  - [ ] The module imports only Foundation, `VFS`, `Diagnostics`, `EngineProtocol` types it re-uses, and SQLite (checked by `swift package describe`); it builds on Linux. The dependencies are checked; the Linux build is outstanding.
 - **Out of scope**: Persistence (`M2-T10`); execution.
 
 #### M2-T10: `TransferEngine`: the journal
@@ -750,6 +750,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_Transfer_Journal'` passes: every state transition is written before the caller is told to act on it (a hook between write and act is used); a journal file cut off at every byte position of its last transaction opens without error and yields a consistent queue; retention keeps at most 1,000 terminal jobs and reduces item rows to failures after 7 days (injected clock).
   - [ ] No column can hold a secret: the schema stores `ConnectionID`s and `Location`s only (a test greps the schema text for the words of `security.md` section 11.1).
   - [ ] `CFM_PERF=1 swift test -c release --filter 'Perf_Transfer_Journal'` reports at least 5,000 item state changes per second (target P6).
+- **Note**: a journalled job needs its own initialiser of `TransferJob`, and recovery (`M2-T18`) rewrites the loaded `Job` and `JobItem` before they are wrapped, not as transitions.
 - **Out of scope**: Recovery procedure after a crash (`M2-T18`).
 
 #### M2-T11: `TransferEngine`: expansion of directory trees
@@ -834,6 +835,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_Transfer_Retry'` passes with an injected clock: a retryable error is retried 5 times with the stated delays; the counter resets after 8 MiB of progress; a non-retryable error is not retried; waiting for a connection consumes no attempt; `insufficientSpace` pauses the job with `pauseReason` `destinationFull`.
   - [ ] `swift test --filter 'Unit_Engine_EventCoalescer'` passes: 1,000 progress updates per second for 3 s yield at most 10 `jobProgress` events in any 1 s window and the last event carries the final byte count; with 50 jobs the limit holds for each job, and there is no event for the aggregate; `jobStateChanged` events are never dropped or reordered.
   - [ ] `swift test --filter 'Unit_Transfer_Summary'` passes: failed, skipped and warned items are grouped as `transfers.md` section 13 describes, and `retryFailed` re-queues only failed items.
+- **Note**: `TransferJob.move` must take the `JobSummary` together with the terminal state and clear it on Retry, as it does with `pauseReason` and `finishedAt`; Retry also sets `attempts` to 0.
 - **Out of scope**: Pool-level reconnection (`M3-T10`).
 
 #### M2-T18: `TransferEngine`: recovery after a crash
@@ -2468,4 +2470,5 @@ This section records places where the documents were silent or contradicted each
 | 10 | A UI smoke tier cannot exist before the only Xcode project does, so milestones 1 to 7 have no automated end-to-end UI check. | Accepted: `testing.md` section 13 and the "Journey n" notation at the top of this file; `M8-T09` automates all ten journeys; risk R22 covers the build setup. |
 | 11 | Resizing a window with 100,000 rows loaded blocks the main thread for 115 to 134 ms (S14), above the limit of 100 ms in `testing.md` section 14. | Open: `M1-T13` measures it with the real view; the limit or the view is changed then. |
 | 12 | An ad hoc release bundle cannot talk to its engine, so a rehearsal without a certificate cannot exercise it (`security.md` section 13.1). | Accepted: engine tests use the ad hoc debug bundle, and engine measurements a bundle with a real identity. |
+| 13 | The state diagrams of `transfers.md` sections 2.4 and 2.5 lack transitions that other sections need. Jobs: `queued > paused` and `waitingForConnection > paused` (section 5, Pause All; section 14.3 step 2), `running > queued` and `waitingForConnection > queued` (section 14.3 step 2). Items: `pending > failed` (section 3 step 9, a directory that cannot be listed; section 20, an item blocked by an earlier failure); `needsDecision`, `awaitingChildren`, `verifying`, `paused`, `waitingForConnection` and `retryWait > cancelled` (section 5, Cancel job); `running > pending` and `verifying > pending` (section 14.3 step 1). To be decided: `waitingForConnection > retryWait` and `pending > waitingForConnection` (section 8), `verifying > paused` (section 5), and `running > needsDecision` for `partialExists` and `remoteChanged` (sections 7.2 and 19), unless those checks run while the item is still `pending`. | Open: `M2-T09` accepts only the drawn arrows; `M2-T10` and the scheduler task extend the diagrams, the model and its tests together. |
 | 13 | `URLSession` decompresses files sent with `Content-Encoding: gzip` and fails ranged reads of them (S10). For S3 the fallback reads from 0 and discards the bytes before the offset, which for a large offset can outlast the stall watchdog of 120 s (`transfers.md` section 8). WebDAV has no way to prevent the decoding. | Open: until then S3 follows `protocols.md` section 7.3. `M0-S11` measures WebDAV, `M6-T05` checks the watchdog and `M6-T07` checks AWS. If the fallback is not good enough, downloads need an HTTP client that does not decode, which changes the `HTTPTransport` row in `architecture.md` section 3 and ADRs 0008 and 0009. |
