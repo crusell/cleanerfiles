@@ -1,130 +1,221 @@
-import Dispatch
+import Diagnostics
 import EngineProtocol
+import Synchronization
 import VFS
 
-/// The app's side of one connection to the engine. After an interruption it stays dead: every request fails with
-/// `connectionLost`.
+private let log = Log(.engineClient)
+
+/// How the engine is, as far as the app can see.
+public enum EngineStatus: Sendable, Equatable {
+    /// There is no session. The next request makes one, which launches the engine.
+    case idle
+    case starting
+    /// `hello` has had no answer for 1 s: "Waiting for the background service". It is not an error yet.
+    case waiting
+    case running(HelloReply)
+    /// The engine has gone, with every connection and every request it had. The next request relaunches it.
+    case interrupted
+    /// The same, but it was the third crash within 60 s, so every request fails until `allowRelaunch`.
+    case stopped
+}
+
+public enum EngineUpdate: Sendable, Equatable {
+    case status(EngineStatus)
+    case event(EngineEvent)  // never the batches of a listing
+}
+
+/// The app's side of the engine. It lives as long as the app does and replaces its session when the engine has gone, so
+/// whoever holds it, such as a `RemoteFileSystem`, survives a relaunch.
 public final class EngineClient: Sendable {
-    private let table: RequestTable
-    private let channel: any EngineChannel
-    /// Everything for the channel goes through here in order, so a `cancelRequest` cannot overtake its request, nor the
-    /// end of the channel a message.
-    private let queue: DispatchQueue
-    private let helloTimeout: Duration
-
-    /// Both closures are called on the session's queue. `onEvent` gets every event except the batches of listings.
-    /// `onInterruption` is called after all running requests have failed, and not for a `close` of this object.
-    /// Throws the error of XPC, not a `VFSError`, when the service is not found.
-    public convenience init(
-        onEvent: @escaping @Sendable (EngineEvent) -> Void = { _ in },
-        onInterruption: @escaping @Sendable () -> Void = {}
-    ) throws {
-        try self.init(
-            onEvent: onEvent, onInterruption: onInterruption,
-            makeChannel: { try EngineConnection(onEvent: $0, onInterruption: $1) })
-    }
-
-    /// launchd can hold the engine's launch for up to 10 s, so the time limit of `hello` is longer.
-    init(
-        helloTimeout: Duration = .seconds(15),
-        queue: DispatchQueue = DispatchQueue(label: "org.crusell.cleanerfiles.EngineClient"),
-        onEvent: @escaping @Sendable (EngineEvent) -> Void = { _ in },
-        onInterruption: @escaping @Sendable () -> Void = {},
-        makeChannel: (
+    typealias MakeSession =
+        @Sendable (
             _ onEvent: @escaping @Sendable (EngineEvent) -> Void, _ onInterruption: @escaping @Sendable () -> Void
-        ) throws -> any EngineChannel
-    ) throws {
-        // The closures hold the table and not the client, so that a client that is released reaches its deinit.
-        let table = RequestTable()
-        self.table = table
-        self.helloTimeout = helloTimeout
-        self.queue = queue
-        channel = try makeChannel(
-            { event in
-                if case .listingBatch(let batch) = event { table.receive(batch) } else { onEvent(event) }
-            },
-            {
-                table.interrupt()
-                onInterruption()
-            })
+        ) throws -> ClientSession
+
+    /// `hello` without an answer. launchd can hold the launch of the engine for up to 10 s, so the limit is longer.
+    private static let waitingAfter = Duration.seconds(1)
+    private static let timeout = Duration.seconds(15)
+
+    private struct State {
+        var hello: Hello
+        var session: ClientSession?
+        /// Of the current session, if there is one. What an older one still reports is ignored.
+        var number = 0
+        var helloTimer: Task<Void, Never>?
+        var status = EngineStatus.idle
+        var policy = RelaunchPolicy()
+        var isClosed = false
     }
 
+    /// The changes of the status and the events, in order, for one reader. Nothing is dropped, so somebody has to read
+    /// them for as long as the client lives.
+    public let updates: AsyncStream<EngineUpdate>
+    /// Used only under the lock, which keeps the order.
+    private let sink: AsyncStream<EngineUpdate>.Continuation
+    private let state: Mutex<State>
+    private let clock: any Clock<Duration>
+    private let time: @Sendable () -> Duration
+    private let makeSession: MakeSession
+
+    /// Launches nothing: the first request does. `hello` opens every session.
+    public convenience init(hello: Hello) {
+        self.init(hello: hello, clock: ContinuousClock()) { onEvent, onInterruption in
+            try ClientSession(onEvent: onEvent, onInterruption: onInterruption) {
+                try EngineConnection(onEvent: $0, onInterruption: $1)
+            }
+        }
+    }
+
+    init<C: Clock<Duration>>(hello: Hello, clock: C, makeSession: @escaping MakeSession) {
+        state = Mutex(State(hello: hello))
+        self.clock = clock
+        let start = clock.now
+        time = { start.duration(to: clock.now) }
+        self.makeSession = makeSession
+        (updates, sink) = AsyncStream.makeStream()
+    }
+
+    /// Does not close the session: a stream of `list` can still hold it.
     deinit {
-        close()
+        state.withLock { $0.helloTimer }?.cancel()
+        sink.finish()
     }
 
-    /// Must be the first request. Closes the connection when the engine does not answer in time.
-    @discardableResult
-    public func hello(_ hello: Hello) async throws -> HelloReply {
-        let reply = try await withThrowingTaskGroup(of: Reply?.self) { group in
-            group.addTask { try await self.send(.hello(hello)) }
-            group.addTask { [helloTimeout] in
-                try? await Task.sleep(for: helloTimeout)
-                return nil
-            }
-            defer { group.cancelAll() }
-            return try await group.next() ?? nil
-        }
-        switch reply {
-        case .hello(let reply): return reply
-        case nil where Task.isCancelled: throw VFSError.cancelled
-        case nil:
-            close()
-            throw VFSError.timedOut
-        default: throw VFSError.wrongReply
-        }
-    }
+    public var status: EngineStatus { state.withLock { $0.status } }
 
-    /// A `.failure` reply is thrown as its `VFSError`. Cancelling the task ends the wait at once and sends
-    /// `cancelRequest`; the engine may have carried out the request already. For `list` use `list(_:)`: the batches would
-    /// be lost here.
+    // MARK: Requests
+
+    /// Makes a session if there is none. A `.failure` reply is thrown as its `VFSError`. Cancelling the task ends the
+    /// wait at once and sends `cancelRequest`; the engine may have carried out the request already. For `list` use
+    /// `list(_:)`: the batches would be lost here. Never send `hello`: the client does.
     public func send(_ request: Request) async throws -> Reply {
-        let id = RequestID()
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                guard table.register(id, .reply(continuation), enqueue: { enqueue(request, id: id) }) else {
-                    continuation.resume(throwing: VFSError.connectionLost)
-                    return
-                }
-                // The handler below did nothing if it ran before the request was registered.
-                if Task.isCancelled { cancel(id) }
-            }
-        } onCancel: {
-            cancel(id)
-        }
+        if case .updateSettings(let settings) = request { state.withLock { $0.hello.settings = settings } }
+        return try await currentSession().send(request)
     }
 
-    /// Asks at once, not when the stream is first read. The stream keeps the connection, and ending it early cancels
-    /// the listing in the engine.
+    /// Asks at once, not when the stream is first read. The stream keeps the session, and ending it early cancels the
+    /// listing in the engine.
     public func list(_ directory: Location) -> AsyncThrowingStream<[Entry], any Error> {
-        AsyncThrowingStream { continuation in
-            let id = RequestID()
-            continuation.onTermination = { _ in self.cancel(id) }
-            let request = Request.list(directory, cursor: nil)
-            if !table.register(id, .listing(continuation), enqueue: { enqueue(request, id: id) }) {
-                continuation.finish(throwing: VFSError.connectionLost)
-            }
+        do {
+            return try currentSession().list(directory)
+        } catch {
+            return AsyncThrowingStream { $0.finish(throwing: error) }
         }
     }
 
-    /// Running requests fail with `cancelled`, later ones with `connectionLost`. More than one call is fine.
+    /// The user's Try Again after `stopped`.
+    public func allowRelaunch() {
+        state.withLock { state in
+            guard state.status == .stopped else { return }
+            state.policy = RelaunchPolicy()
+            change(&state, to: .idle)  // not `interrupted`, which reports a crash
+        }
+    }
+
+    /// Ends the client. Running requests fail with `cancelled`, later ones with `connectionLost`. More than one call is
+    /// fine.
     public func close() {
-        let requests = table.close { ids in
-            // XPC ends a session only when its outstanding replies have arrived, so the engine must stop the requests.
-            for id in ids { enqueue(.cancelRequest(id)) }
-            queue.async { [channel] in channel.cancel() }
+        let session = state.withLock { state in
+            state.isClosed = true
+            defer { sink.finish() }
+            return end(&state, as: .idle)
         }
-        for request in requests { request.finish(with: .failure(.cancelled)) }
+        session?.close()
     }
 
-    /// Does nothing when the request is finished.
-    private func cancel(_ id: RequestID) {
-        table.take(id) { enqueue(.cancelRequest(id)) }?.finish(with: .failure(.cancelled))
+    // MARK: Sessions
+
+    private func currentSession() throws(VFSError) -> ClientSession {
+        let result: Result<ClientSession, VFSError> = state.withLock { state in
+            if let session = state.session { return .success(session) }
+            guard !state.isClosed, state.status != .stopped else { return .failure(.connectionLost) }
+            let number = state.number + 1
+            let session: ClientSession
+            do {
+                session = try makeSession(
+                    { [weak self] in self?.received($0, in: number) }, { [weak self] in self?.interrupted(number) })
+            } catch {
+                log.error("Cannot reach the engine: \(.public(String(reflecting: error)))")
+                return .failure(
+                    .other(domain: "EngineClient", code: 0, message: "The background service cannot be started."))
+            }
+            state.number = number
+            state.session = session
+            change(&state, to: .starting)
+            session.hello(state.hello) { [weak self] in self?.answered($0, in: number) }
+            state.helloTimer = Task { [weak self, clock] in
+                do {
+                    try await clock.sleep(for: Self.waitingAfter)
+                    self?.isLate(number)
+                    try await clock.sleep(for: Self.timeout - Self.waitingAfter)
+                    self?.end(number, failingWith: .timedOut)
+                } catch {}  // answered in time, or the session is over
+            }
+            return .success(session)
+        }
+        return try result.get()
     }
 
-    private func enqueue(_ request: Request, id: RequestID = RequestID()) {
-        queue.async { [channel, table] in
-            channel.send(request, id: id) { table.receive($0, for: id) }
+    private func received(_ event: EngineEvent, in number: Int) {
+        state.withLock { state in
+            guard number == state.number else { return }
+            sink.yield(.event(event))
         }
+    }
+
+    private func answered(_ result: Result<HelloReply, VFSError>, in number: Int) {
+        switch result {
+        case .success(let reply):
+            state.withLock { state in
+                guard number == state.number else { return }
+                state.helloTimer?.cancel()
+                change(&state, to: .running(reply))
+            }
+        case .failure(let error):
+            end(number, failingWith: error)
+        }
+    }
+
+    private func isLate(_ number: Int) {
+        state.withLock { state in
+            guard number == state.number, state.status == .starting else { return }
+            change(&state, to: .waiting)
+        }
+    }
+
+    /// A session without a good answer to `hello` is of no use. Its requests wait for that answer too.
+    private func end(_ number: Int, failingWith error: VFSError) {
+        let session: ClientSession? = state.withLock { state in
+            guard number == state.number else { return nil }
+            if case .running = state.status { return nil }
+            return end(&state, as: .idle)
+        }
+        guard let session else { return }
+        log.error("The engine did not answer hello: \(.public(String(reflecting: error)))")
+        session.close(failingWith: error)
+    }
+
+    private func interrupted(_ number: Int) {
+        // Released outside the lock.
+        _ = state.withLock { state -> ClientSession? in
+            guard number == state.number else { return nil }
+            let allowsRelaunch = state.policy.allowsRelaunch(afterCrashAt: time())
+            if !allowsRelaunch { log.error("The engine crashed three times within 60 s and is not relaunched") }
+            return end(&state, as: allowsRelaunch ? .interrupted : .stopped)
+        }
+    }
+
+    private func end(_ state: inout State, as status: EngineStatus) -> ClientSession? {
+        state.helloTimer?.cancel()
+        state.helloTimer = nil
+        state.number += 1
+        change(&state, to: status)
+        return state.session.take()
+    }
+
+    private func change(_ state: inout State, to status: EngineStatus) {
+        guard status != state.status else { return }
+        state.status = status
+        sink.yield(.status(status))
     }
 }

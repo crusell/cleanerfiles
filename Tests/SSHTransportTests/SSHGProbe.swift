@@ -9,6 +9,8 @@
         struct Result {
             /// The values per option, with the option name in lower case as `ssh` prints it.
             let options: [String: [String]]
+            /// What `ssh` printed.
+            let output: String
             /// Every configuration file that `ssh` opened, in order.
             let configurationFiles: [String]
         }
@@ -65,7 +67,7 @@
             for file in files {
                 #expect(isUnderRoot(file) || file.hasPrefix("/etc/ssh/"), "ssh read \(file)")
             }
-            return Result(options: options, configurationFiles: files)
+            return Result(options: options, output: output, configurationFiles: files)
         }
 
         /// In its log `ssh` writes a backslash as `\\` and a byte outside ASCII as `\ooo`.

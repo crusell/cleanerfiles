@@ -10,6 +10,7 @@ struct Arguments {
         case local(path: String)
         case cancelList
         case endListing(hold: Double)
+        case relaunch(hold: Double)
         case serve
     }
 
@@ -21,6 +22,7 @@ struct Arguments {
           local --path <dir>
           cancel-list
           end-listing [--hold <seconds>]
+          relaunch [--hold <seconds>]    (the caller kills the engine after the hello line)
           serve    (reads ProbeCommand lines, writes ProbeAnswer lines; ends with its input)
 
         """
@@ -73,6 +75,9 @@ struct Arguments {
         case "end-listing":
             guard let hold = hold() else { return nil }
             scenario = .endListing(hold: hold)
+        case "relaunch":
+            guard let hold = hold() else { return nil }
+            scenario = .relaunch(hold: hold)
         case "serve": scenario = .serve
         default: return nil
         }

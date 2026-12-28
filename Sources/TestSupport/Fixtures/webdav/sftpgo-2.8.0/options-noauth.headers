@@ -1,0 +1,7 @@
+OPTIONS / -> HTTP 401
+Content-Type: text/plain; charset=utf-8
+Server: SFTPGo/2.8.0
+Www-Authenticate: Basic realm="SFTPGo_2.8.0 WebDAV"
+X-Content-Type-Options: nosniff
+Date: Mon, 28 Dec 2026 20:09:20 GMT
+Content-Length: 45

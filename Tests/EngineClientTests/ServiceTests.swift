@@ -1,4 +1,5 @@
 import Foundation
+import TestSupport
 import Testing
 
 /// The real engine, started by launchd from the debug bundle, answers through `EngineClient`.

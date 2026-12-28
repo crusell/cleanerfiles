@@ -5,7 +5,7 @@
     import VFS
     import XPC
 
-    private struct ProbeFailure: Error, CustomStringConvertible {
+    struct ProbeFailure: Error, CustomStringConvertible {
         let description: String
     }
 
@@ -40,6 +40,8 @@
                 try await session(hello, closes: 1)
                 try await endListing(hello)
                 try await stay(hold)
+            case .relaunch(let hold):
+                try await Relaunch(hello).run(hold: hold)
             case .serve:
                 let client = try await connect(hello)
                 defer { client.close() }
@@ -47,11 +49,11 @@
             }
         }
 
-        /// Opens a connection, says hello and releases the connection when it returns.
+        /// Opens a session and releases it when it returns.
         private static func session(_ hello: Hello, closes: Int) async throws {
             let start = ContinuousClock.now
-            let client = try EngineClient()
-            try report(try await client.hello(hello), since: start)
+            let client = EngineClient(hello: hello)
+            try report(try await engine(of: client), since: start)
             for _ in 0..<closes { client.close() }
         }
 
@@ -75,19 +77,24 @@
             try report(helloReply, since: start)
         }
 
+        /// Sends a request that every engine can answer, because only a request makes a session.
+        static func engine(of client: EngineClient) async throws -> HelloReply {
+            _ = try await client.send(.capabilities(Location(fileSystem: .local, path: .root)))
+            guard case .running(let reply) = client.status else {
+                throw ProbeFailure(description: "\(client.status)")
+            }
+            return reply
+        }
+
         private static func report(_ reply: HelloReply, since start: ContinuousClock.Instant) throws {
             let milliseconds = (ContinuousClock.now - start) / .milliseconds(1)
             try Reporter.line("hello", ["processID": Int(reply.processID), "milliseconds": milliseconds])
         }
 
-        /// Says hello and opens the connection `spec`, if there is one.
+        /// Opens the connection `spec`, if there is one.
         private static func connect(_ hello: Hello, _ spec: ConnectionSpec? = nil) async throws -> EngineClient {
-            let client = try EngineClient()
-            try await client.hello(hello)
-            if let spec {
-                let reply = try await client.send(.connect(spec, certificatePin: nil))
-                guard case .done = reply else { throw ProbeFailure(description: "connect: \(reply)") }
-            }
+            let client = EngineClient(hello: hello)
+            if let spec { _ = try await client.send(.connect(spec, certificatePin: nil)) }
             return client
         }
 
@@ -166,7 +173,7 @@
                 try Reporter.line("ended", ["name": "closed", "batchCount": received])
             }
 
-            // The session's own handler ends this stream, and so it releases the client and the session.
+            // The session's own handler ends this stream, and so it releases the session.
             received = 0
             for try await _ in try await listingWithoutClient(hello, short) { received += 1 }
             try Reporter.line("ended", ["name": "read", "batchCount": received])
@@ -179,7 +186,7 @@
             try Reporter.line("ended", ["name": "dropped", "batchCount": received])
         }
 
-        /// Only the stream holds the client when this returns.
+        /// Only the stream holds the session when this returns.
         private static func listingWithoutClient(
             _ hello: Hello, _ spec: ConnectionSpec
         ) async throws -> AsyncThrowingStream<[Entry], any Error> {

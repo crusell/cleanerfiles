@@ -315,7 +315,9 @@ extension Conformance {
 
     private static func list(_ context: ConformanceContext, _ directory: VFSPath) async throws -> [[Entry]] {
         var batches: [[Entry]] = []
-        for try await batch in context.fileSystem.list(directory) { batches.append(batch) }
+        for try await batch in context.fileSystem.list(directory) {
+            batches.append(batch.filter { !context.subject.isCompanion($0) })
+        }
         return batches
     }
 

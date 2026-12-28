@@ -2,6 +2,8 @@ import EngineProtocol
 
 // The arrows drawn in transfers.md sections 2.4 (jobs) and 2.5 (items). Every pair that is not drawn is rejected.
 // The only exit of `failed` and `completedWithErrors` is Retry.
+// An arrow is added when the engine first makes that move, so some that other sections of transfers.md need are not
+// here yet (roadmap.md, gap 13).
 
 package enum TransitionError: Error, Equatable, Sendable {
     case job(from: JobState, to: JobState)
@@ -13,10 +15,10 @@ package enum TransitionError: Error, Equatable, Sendable {
 extension JobState {
     package var nextStates: Set<JobState> {
         switch self {
-        case .queued: [.running, .cancelled]
+        case .queued: [.running, .paused, .cancelled]
         case .running: [.paused, .waitingForConnection, .completed, .completedWithErrors, .failed, .cancelled]
         case .paused: [.queued, .cancelled]
-        case .waitingForConnection: [.running, .cancelled]
+        case .waitingForConnection: [.running, .paused, .cancelled]
         case .completedWithErrors, .failed: [.queued]
         case .completed, .cancelled: []
         }
@@ -42,11 +44,15 @@ extension JobItem.State {
         switch self {
         case .pending: [.running, .needsDecision, .skipped, .failed, .cancelled]
         case .running:
-            [.verifying, .done, .awaitingChildren, .paused, .waitingForConnection, .retryWait, .failed, .cancelled]
-        case .needsDecision: [.pending, .skipped]
-        case .awaitingChildren: [.done, .failed]
-        case .verifying: [.done, .retryWait, .failed]
-        case .paused, .waitingForConnection, .retryWait, .failed: [.pending]
+            [
+                .pending, .verifying, .done, .awaitingChildren, .paused, .waitingForConnection, .retryWait, .failed,
+                .cancelled,
+            ]
+        case .needsDecision: [.pending, .skipped, .cancelled]
+        case .awaitingChildren: [.done, .failed, .cancelled]
+        case .verifying: [.done, .retryWait, .failed, .cancelled]
+        case .paused, .waitingForConnection, .retryWait: [.pending, .cancelled]
+        case .failed: [.pending]
         case .done, .skipped, .cancelled: []
         }
     }
