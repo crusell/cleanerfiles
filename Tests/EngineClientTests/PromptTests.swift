@@ -11,7 +11,7 @@ struct XPC_Engine_EngineRequests {
             run.lines.map { [$0.kind, $0.name, $0.message].compactMap(\.self).joined(separator: " ") } == [
                 // `connect` waits, and before each answer the app sends another request and gets its reply.
                 "asked needCredential", "asked confirmHostKey", "asked confirmCertificate", "connected file-000000",
-                // An answer that never comes. The line after the error means that `requestCancelled` has arrived.
+                // An answer that never comes. Only `requestCancelled` can cancel the handler.
                 "asked needCredential", "late authenticationFailed handler cancelled",
                 // The connection is dropped while the app thinks.
                 "asked confirmHostKey", "dropped cancelled handler cancelled",

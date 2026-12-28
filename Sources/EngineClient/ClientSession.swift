@@ -13,7 +13,7 @@ final class ClientSession: Sendable {
     /// end of the channel a message.
     private let queue: DispatchQueue
 
-    /// `onEvent` gets every event except the batches of listings. `onInterruption` is called once, and not for a `close`
+    /// `onEvent` gets every event except the batches of listings and `requestCancelled`. `onInterruption` is called once, and not for a `close`
     /// of this object. The running requests fail after it, so that whoever tries again at once gets a new session.
     init(
         queue: DispatchQueue = DispatchQueue(label: "org.crusell.cleanerfiles.EngineClient"),
@@ -41,9 +41,7 @@ final class ClientSession: Sendable {
             { event in
                 switch event {
                 case .listingBatch(let batch): table.receive(batch)
-                case .requestCancelled(let id):
-                    questions.cancel(id)
-                    onEvent(event)
+                case .requestCancelled(let id): questions.cancel(id)
                 default: onEvent(event)
                 }
             },

@@ -21,7 +21,7 @@ public enum EngineStatus: Sendable, Equatable {
 
 public enum EngineUpdate: Sendable, Equatable {
     case status(EngineStatus)
-    case event(EngineEvent)  // never the batches of a listing
+    case event(EngineEvent)  // never `listingBatch` or `requestCancelled`, which the client keeps
 }
 
 /// The app's side of the engine. It lives as long as the app does and replaces its session when the engine has gone, so

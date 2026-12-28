@@ -29,7 +29,11 @@ final class BackendRegistry: Sendable {
 
     func connect(_ spec: ConnectionSpec, prompts: PromptBroker) async throws {
         #if DEBUG
-            if try await connectDebugConnection(spec, prompts: prompts) { return }
+            if let fileSystem = try await debugFileSystem(for: spec, prompts: prompts) {
+                // A connection that was dropped meanwhile must not open.
+                try Task.checkCancellation()
+                return register(fileSystem)
+            }
         #endif
         throw VFSError.unsupported(operation: "connect")
     }

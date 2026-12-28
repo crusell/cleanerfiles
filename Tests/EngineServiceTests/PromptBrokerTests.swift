@@ -42,13 +42,15 @@ struct Unit_Engine_PromptBroker {
     }
 
     @Test func aQuestionWithoutAnAnswerTimesOut() async throws {
-        let task = Task { [broker] in try await broker.confirmHostKey(Self.hostKey, timeout: .seconds(5)) }
+        let task = Task { [broker] in try await broker.confirmHostKey(Self.hostKey) }
         let question = await app.nextQuestion()
         await clock.waitForSleeper()
-        clock.advance(by: .milliseconds(4_999))
+        clock.advance(by: .milliseconds(599_999))
         #expect(clock.sleeperCount == 1)
         clock.advance(by: .milliseconds(1))
-        await expectAuthenticationFailed { _ = try await task.value }
+        await #expect(throws: VFSError.authenticationFailed(reason: "The question was not answered in time.")) {
+            try await task.value
+        }
         #expect(await app.nextCancelled() == question.id)
 
         try app.answer(question.id, HostKeyDecision.trust)  // too late, and must not trap
@@ -79,22 +81,10 @@ struct Unit_Engine_PromptBroker {
     @Test func anAppThatHasGoneFailsTheQuestion() async throws {
         let task = Task { [broker] in try await broker.confirmHostKey(Self.hostKey) }
         app.fail(await app.nextQuestion().id)
-        do {
-            _ = try await task.value
-            Issue.record("There was no answer")
-        } catch VFSError.protocolViolation {
+        await #expect(throws: VFSError.protocolViolation(detail: "The app gave no answer that can be read.")) {
+            try await task.value
         }
         #expect(app.cancelled.isEmpty)
-    }
-
-    private func expectAuthenticationFailed(_ body: () async throws -> Void) async {
-        do {
-            try await body()
-            Issue.record("There was no answer")
-        } catch VFSError.authenticationFailed {
-        } catch {
-            Issue.record("\(error)")
-        }
     }
 }
 

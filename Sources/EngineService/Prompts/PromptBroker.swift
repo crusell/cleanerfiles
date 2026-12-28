@@ -11,9 +11,6 @@ private let log = Log(.engineService)
 /// the answer of the user. When its task is cancelled, or no answer comes in time, the request is void: the app hears
 /// `requestCancelled`, and a later answer is ignored.
 final class PromptBroker: Sendable {
-    /// The app never closes a sheet by itself, so this only ends a question that the app has lost.
-    static let defaultTimeout = Duration.seconds(600)
-
     private struct Pending {
         let fail: @Sendable (VFSError) -> Void
         let timer: Task<Void, Never>
@@ -21,39 +18,50 @@ final class PromptBroker: Sendable {
 
     private let transport: any EngineTransport
     private let clock: any Clock<Duration>
+    private let timeout: Duration
     private let pending = Mutex<[RequestID: Pending]>([:])
     /// Everything for the app goes through here in order, so that `requestCancelled` cannot overtake its request.
     private let queue = DispatchQueue(label: "org.crusell.cleanerfiles.PromptBroker")
 
-    init(transport: any EngineTransport, clock: any Clock<Duration> = ContinuousClock()) {
+    /// The app never closes a sheet by itself, so the limit only ends a question that the app has lost.
+    init(
+        transport: any EngineTransport, clock: any Clock<Duration> = ContinuousClock(),
+        timeout: Duration = .seconds(600)
+    ) {
         self.transport = transport
         self.clock = clock
+        self.timeout = timeout
     }
 
+    #if DEBUG
+        /// For the debug connection.
+        func limited(to timeout: Duration) -> PromptBroker {
+            PromptBroker(transport: transport, clock: clock, timeout: timeout)
+        }
+    #endif
+
     /// Throws `cancelled` when the user cancels.
-    func needCredential(_ request: CredentialRequest, timeout: Duration = defaultTimeout) async throws -> Secret {
-        let reply: CredentialReply = try await ask(.needCredential(request), timeout)
+    func needCredential(_ request: CredentialRequest) async throws -> Secret {
+        let reply: CredentialReply = try await ask(.needCredential(request))
         switch reply {
         case .secret(let secret): return secret
         case .cancelled: throw VFSError.cancelled
         }
     }
 
-    func confirmHostKey(_ request: HostKeyRequest, timeout: Duration = defaultTimeout) async throws -> HostKeyDecision {
-        try await ask(.confirmHostKey(request), timeout)
+    func confirmHostKey(_ request: HostKeyRequest) async throws -> HostKeyDecision {
+        try await ask(.confirmHostKey(request))
     }
 
-    func confirmCertificate(
-        _ request: CertificateRequest, timeout: Duration = defaultTimeout
-    ) async throws -> CertificateDecision {
-        try await ask(.confirmCertificate(request), timeout)
+    func confirmCertificate(_ request: CertificateRequest) async throws -> CertificateDecision {
+        try await ask(.confirmCertificate(request))
     }
 
-    private func ask<Answer: Codable & Sendable>(_ request: EngineRequest, _ timeout: Duration) async throws -> Answer {
+    private func ask<Answer: Codable & Sendable>(_ request: EngineRequest) async throws -> Answer {
         let id = RequestID()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                let timer = Task { [weak self, clock] in
+                let timer = Task { [weak self, clock, timeout] in
                     guard (try? await clock.sleep(for: timeout)) != nil else { return }
                     self?.void(id, .authenticationFailed(reason: "The question was not answered in time."))
                 }

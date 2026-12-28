@@ -55,7 +55,7 @@
         /// Opens a session and releases it when it returns.
         private static func session(_ hello: Hello, closes: Int) async throws {
             let start = ContinuousClock.now
-            let client = EngineClient(hello: hello, handler: PromptCoordinator())
+            let client = try await connect(hello)
             try report(try await engine(of: client), since: start)
             for _ in 0..<closes { client.close() }
         }

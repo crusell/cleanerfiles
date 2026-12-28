@@ -79,7 +79,7 @@ struct Unit_Engine_EngineRequests {
         let id = RequestID()
         let (answers, sink) = AsyncStream.makeStream(of: Void.self)
         channel.ask(Self.hostKey, id: id) { _ in sink.yield() }
-        while handler.started.values.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
+        try await waitUntil { !handler.started.values.isEmpty }
 
         channel.send(.requestCancelled(RequestID()))  // another question
         #expect(handler.cancelled.values.isEmpty)
@@ -90,7 +90,7 @@ struct Unit_Engine_EngineRequests {
         }
         await answers.first { true }
         #expect(handler.cancelled.values == [true])
-        #expect(events.values.count == (end == .event ? 2 : 1), "The event goes on to the app")
+        #expect(events.values.isEmpty, "The handler is told, and nobody else")
     }
 
     @Test func aQuestionAfterTheEndIsVoidAtOnce() async throws {

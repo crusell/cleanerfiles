@@ -14,7 +14,7 @@ final class EngineSession: Sendable {
         var isOpen = false  // `hello` has arrived
         var hasEnded = false
         var running: [RequestID: Task<Void, Never>] = [:]
-        var connects: [ConnectionID: RequestID] = [:]  // the latest `connect` of each, also when it is over
+        var connects: [ConnectionID: RequestID] = [:]  // the latest of each, also when it is over
     }
 
     private let engine: Engine
@@ -57,7 +57,7 @@ final class EngineSession: Sendable {
             reply(.done)
         case .disconnect(let id):
             // A `connect` that is under way ends, and with it the questions that it has asked.
-            state.withLock { state in state.connects[id].flatMap { state.running[$0] } }?.cancel()
+            state.withLock { state in state.connects.removeValue(forKey: id).flatMap { state.running[$0] } }?.cancel()
             backends.unregister(.connection(id))
             reply(.done)
         case .connect(let spec, certificatePin: _):

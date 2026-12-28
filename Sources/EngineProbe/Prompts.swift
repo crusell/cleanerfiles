@@ -16,43 +16,53 @@
 
         /// `connect` is outstanding all the time, and each answer waits for one more request.
         private static func answered(_ hello: Hello) async throws {
-            let handler = Handler()
-            let client = EngineClient(hello: hello, handler: handler)
-            defer { client.close() }
-            handler.beforeAnswer = { _ = try? await Scenarios.engine(of: client) }
-            defer { handler.beforeAnswer = {} }
             let spec = DebugConnection.spec(.init(fileCount: 1, prompts: [.credential, .hostKey, .certificate]))
-            _ = try await client.send(.connect(spec, certificatePin: nil))
-            let file = try VFSPath.root.appending(DebugConnection.fileName(0))
-            let entry = try await RemoteFileSystem(id: .connection(spec.id), client: client)
-                .stat(file, followSymlinks: false)
-            try Reporter.line("connected", ["name": entry.name.display])
+            try await withClient(hello) { client, _ in
+                _ = try? await Scenarios.engine(of: client)
+            } body: { client, _ in
+                _ = try await client.send(.connect(spec, certificatePin: nil))
+                let file = try VFSPath.root.appending(DebugConnection.fileName(0))
+                let entry = try await RemoteFileSystem(id: .connection(spec.id), client: client)
+                    .stat(file, followSymlinks: false)
+                try Reporter.line("connected", ["name": entry.name.display])
+            }
         }
 
         private static func late(_ hello: Hello) async throws {
-            let handler = Handler()
-            handler.beforeAnswer = { await handler.untilCancelled() }
-            defer { handler.beforeAnswer = {} }
-            let client = EngineClient(hello: hello, handler: handler)
-            defer { client.close() }
             let spec = DebugConnection.spec(.init(prompts: [.credential], promptTimeoutMilliseconds: 500))
-            try await connectInVain(spec, client, handler, "late")
+            try await withClient(hello) { _, handler in
+                await handler.untilCancelled()
+            } body: { client, handler in
+                try await connectInVain(spec, client, handler, "late")
+            }
         }
 
         private static func dropped(_ hello: Hello) async throws {
-            let handler = Handler()
-            let client = EngineClient(hello: hello, handler: handler)
-            defer { client.close() }
             let spec = DebugConnection.spec(.init(prompts: [.hostKey]))
-            handler.beforeAnswer = {
+            try await withClient(hello) { client, handler in
                 _ = try? await client.send(.disconnect(spec.id))
                 await handler.untilCancelled()
+            } body: { client, handler in
+                try await connectInVain(spec, client, handler, "dropped")
             }
-            defer { handler.beforeAnswer = {} }
-            try await connectInVain(spec, client, handler, "dropped")
         }
 
-        /// Reports the error when `requestCancelled` has arrived and the handler has ended too.
+        private static func withClient(
+            _ hello: Hello, beforeAnswer: @escaping @Sendable (EngineClient, Handler) async -> Void,
+            body: (EngineClient, Handler) async throws -> Void
+        ) async throws {
+            let handler = Handler()
+            let client = EngineClient(hello: hello, handler: handler)
+            handler.beforeAnswer = { await beforeAnswer(client, handler) }
+            defer {
+                client.close()
+                handler.beforeAnswer = {}  // it holds the handler, and the client that holds the handler
+            }
+            try await body(client, handler)
+        }
+
+        /// Reports the error, and whether the task of the handler was cancelled. The client is still open, so only
+        /// `requestCancelled` can do that.
         private static func connectInVain(
             _ spec: ConnectionSpec, _ client: EngineClient, _ handler: Handler, _ kind: String
         ) async throws {
@@ -60,7 +70,6 @@
                 _ = try await client.send(.connect(spec, certificatePin: nil))
                 throw ProbeFailure(description: "\(kind): connected")
             } catch let error as VFSError {
-                for await case .event(.requestCancelled) in client.updates { break }
                 let wasCancelled = await handler.ends.first { _ in true }
                 let isAuthentication = if case .authenticationFailed = error { true } else { false }
                 try Reporter.line(
