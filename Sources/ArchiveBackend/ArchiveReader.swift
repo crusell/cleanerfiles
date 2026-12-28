@@ -69,8 +69,8 @@ final class ArchiveReader {
 
     /// nil at the end of the archive.
     func next() throws -> Header? {
-        try skipContent()
         isEncrypted = false
+        try skipContent()
         var entry: OpaquePointer?
         let status = archive_read_next_header(archive, &entry)
         switch status {
@@ -90,7 +90,7 @@ final class ArchiveReader {
     }
 
     /// libarchive would skip the content of an entry in one call, which can take many seconds: 5 KB of bzip2 can unpack
-    /// to 6 GB. Without a filter it seeks, and so it does in the other formats.
+    /// to 6 GB. Without a filter it seeks.
     private func skipContent() throws {
         guard ordinal != nil, archive_filter_count(archive) > 1 else { return }
         var status = ARCHIVE_OK
@@ -101,7 +101,8 @@ final class ArchiveReader {
             var offset: Int64 = 0
             status = archive_read_data_block(archive, &block, &count, &offset)
         }
-        guard status == ARCHIVE_EOF, source.error == nil else { throw failure() }
+        // An entry that cannot be read, such as an encrypted one in a zip.gz, is no obstacle.
+        guard status != ARCHIVE_FATAL, source.error == nil else { throw failure() }
     }
 
     /// Fills the buffer from the content of the entry. Returns less only at its end.

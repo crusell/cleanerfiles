@@ -175,8 +175,8 @@ struct IndexTable: Sendable {
             && !(name.count <= 2 && name.allSatisfy { $0 == UInt8(ascii: ".") })
     }
 
-    /// Follows links on the way, and the last one too if wanted. nil also when a link leads out of the archive, or
-    /// when there are too many.
+    /// Follows links on the way, and the last one too if wanted. nil also when a link leads out of the archive or
+    /// is too long, or when there are too many.
     func node(at path: VFSPath, followingLast: Bool) -> Int? {
         let slash = UInt8(ascii: "/")
         let dot = UInt8(ascii: ".")
@@ -197,7 +197,7 @@ struct IndexTable: Sendable {
             }
             links += 1
             let target = bytes(nodes[Int(next)].symlink)
-            guard links <= 32, let first = target.first, first != slash else { return nil }
+            guard links <= 32, target.count <= 4096, let first = target.first, first != slash else { return nil }
             names += target.split(separator: slash).filter { $0 != [dot] }.reversed()
         }
         return Int(index)

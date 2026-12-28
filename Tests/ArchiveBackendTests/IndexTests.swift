@@ -100,6 +100,19 @@ struct Unit_Archive_Index {
         #expect(rest?.map(\.entry.name.display) == ["b"])
     }
 
+    /// Following it would take much memory.
+    @Test func aVeryLongLinkIsNotFollowed() throws {
+        var table = IndexTable()
+        for (name, target) in [("long", 4097), ("short", 4095)] {
+            var link = IndexTable.Attributes(facts: IndexTable.Facts(kind: .symlink))
+            link.symlink = Array((String(repeating: "./", count: target / 2) + "a").utf8)
+            try table.insert(path: Array(name.utf8), link)
+        }
+        try table.insert(path: Array("a".utf8), IndexTable.Attributes(facts: IndexTable.Facts(kind: .file)))
+        #expect(try table.node(at: path("long"), followingLast: true) == nil)
+        #expect(try table.node(at: path("short"), followingLast: true) != nil)
+    }
+
     // MARK: - Paths
 
     @Test func leadingSlashesAndDotsAreRemoved() throws {

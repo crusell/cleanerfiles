@@ -57,6 +57,7 @@ struct EntryReader {
             }
         } catch {
             reader = nil  // It may be of no more use.
+            self.password = nil
             throw error
         }
     }

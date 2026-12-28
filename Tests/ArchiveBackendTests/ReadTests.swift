@@ -68,12 +68,12 @@ private func plausiblePassword(for archive: [UInt8], nameLength: Int, crc: UInt3
     }!
 }
 
+private func gzip(_ bytes: [UInt8]) -> [UInt8] {
+    [0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 3] + deflated(bytes) + little(Int(crc32(bytes)), 4) + little(bytes.count, 4)
+}
+
 /// A tar.gz with the file `zeros`, which one part of 1 MiB fills again and again, and the file `after`.
 private func zeros(megabytes: Int) -> [UInt8] {
-    func gzip(_ bytes: [UInt8]) -> [UInt8] {
-        [0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 3] + deflated(bytes)
-            + little(Int(crc32(bytes)), 4) + little(bytes.count, 4)
-    }
     let part = gzip([UInt8](repeating: 0, count: 1 << 20))
     return gzip(ustar("zeros", size: megabytes << 20)) + Array(repeating: part, count: megabytes).joined()
         + gzip(tar(ustar("after", content: [1])))
@@ -273,6 +273,20 @@ private func text(_ string: String) -> Data { Data(string.utf8) }
         #expect(try await next.read(upTo: 9) == text("The first"))
     }
 
+    /// Another entry may have another password, or be damaged.
+    @Test func aSourceKeepsThePasswordItStartedWith() async throws {
+        let archive = try open(
+            zip([
+                ZipEntry("a", content: Array("abcdef".utf8), password: "one"),
+                ZipEntry("b", content: [1], password: "two"),
+            ]), Passwords("one", "two"))
+        let a = try await archive.openRead(path("a"), offset: 0)
+        #expect(try await a.read(upTo: 3) == text("abc"))
+        #expect(try await archive.readAll(path("b")) == Data([1]))
+        #expect(try await a.read(upTo: 9) == text("def"))
+        #expect(try await a.read(upTo: 9) == nil)
+    }
+
     /// The code at the end of the first entry of an AES zip, whose password passed the first check.
     @Test func aBadAuthenticationCodeIsAWrongPassword() async throws {
         var damaged = aes
@@ -292,6 +306,12 @@ private func text(_ string: String) -> Data { Data(string.utf8) }
             zip([ZipEntry("a", content: [1], password: "password"), ZipEntry("b", content: [2])]), passwords)
         #expect(try await archive.readAll(path("b")) == Data([2]))
         #expect(passwords.count == 0)
+    }
+
+    @Test func aCompressedZipWithAPasswordCanBeListed() async throws {
+        let archive = try open(gzip(aes), Passwords("password"))
+        #expect(try await archive.entries(.root).map(\.name.display) == ["first", "second"])
+        #expect(try await archive.readAll(path("second")) == text(secondText))
     }
 
     @Test func theTargetOfAnEncryptedLinkIsNeverUsed() async throws {
@@ -515,6 +535,31 @@ private func text(_ string: String) -> Data { Data(string.utf8) }
             }
         }
         #expect(try reader.read(place, at: offset, upTo: 1, password: nil) { false }.count == 1)
+    }
+
+    /// Also when the work does not look at the flag, or waits behind other work.
+    @Test func aCancelledCallerGoesOnAtOnce() async throws {
+        let queue = ArchiveQueue()
+        let gate = Gate()
+        let sawIt = AsyncStream<Bool>.makeStream()
+        let working = Task {
+            try await queue.run { isCancelled in
+                gate.hold()
+                sawIt.continuation.yield(isCancelled())
+            }
+        }
+        await gate.waitForBatch()
+        let waiting = Task { try await queue.run { _ in _ = Issue.record("Cancelled work was started") } }
+        for task in [waiting, working] {
+            task.cancel()
+            await #expect(throws: VFSError.cancelled) { try await task.value }
+        }
+        gate.open()
+        for await saw in sawIt.stream {
+            #expect(saw)
+            break
+        }
+        #expect(try await queue.run { _ in 1 } == 1)
     }
 
     @Test func aCancelledReadEndsAndTheNextOneWorks() async throws {
