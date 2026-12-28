@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M1-T11`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M1-T08`, `M2-T01`, `M2-T09` and `M5-T02` except their Linux builds. Spikes S1, S2, S3, S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S4 and S11 are running.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M1-T11`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M1-T08`, `M2-T01`, `M2-T09`, `M2-T10` and `M5-T02` except their Linux builds. Spikes S1, S2, S3, S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S4 and S11 are running.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -751,9 +751,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M2-T09.
 - **Read first**: `transfers.md` sections 14.1, 14.2, 14.3 and 24 (decision 16); `architecture.md` section 8; `security.md` section 5.1 (rule 2).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_Transfer_Journal'` passes: every state transition is written before the caller is told to act on it (a hook between write and act is used); a journal file cut off at every byte position of its last transaction opens without error and yields a consistent queue; retention keeps at most 1,000 terminal jobs and reduces item rows to failures after 7 days (injected clock).
-  - [ ] No column can hold a secret: the schema stores `ConnectionID`s and `Location`s only (a test greps the schema text for the words of `security.md` section 11.1).
-  - [ ] `CFM_PERF=1 swift test -c release --filter 'Perf_Transfer_Journal'` reports at least 5,000 item state changes per second (target P6).
+  - [x] `swift test --filter 'Unit_Transfer_Journal'` passes: every state transition is written before the caller is told to act on it (a hook between write and act is used); a journal file cut off at every byte position of its last transaction opens without error and yields a consistent queue; retention keeps at most 1,000 terminal jobs and reduces item rows to failures after 7 days (injected clock).
+  - [x] No column can hold a secret: the schema stores `ConnectionID`s and `Location`s only (a test greps the schema text for the words of `security.md` section 11.1).
+  - [x] `CFM_PERF=1 swift test -c release --filter 'Perf_Transfer_Journal'` reports at least 5,000 item state changes per second (target P6).
 - **Note**: a journalled job needs its own initialiser of `TransferJob`, and recovery (`M2-T18`) rewrites the loaded `Job` and `JobItem` before they are wrapped, not as transitions.
 - **Out of scope**: Recovery procedure after a crash (`M2-T18`).
 
@@ -852,6 +852,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_Transfer_Recovery'` passes: for an interruption injected at every `step` value of every action, a new engine instance on the same journal completes the job; the journal shows the job completed once; no `.cfmpart` or `.cfmold` name remains.
   - [ ] `swift test --filter 'LocalDisk_Transfer_CrashRecovery'` passes: an exit test (`#expect(processExitsWith:)`) transfers a 64 MiB synthetic file to a temporary directory through `LocalFS` in a child process that is killed with `SIGKILL` after 20 MiB; the parent opens the journal in a new engine instance and the result is byte-exact.
   - [ ] A queue of 100,000 pending items is scheduling again within 2 s of opening the journal (target P10; `CFM_PERF=1 swift test -c release --filter 'Perf_Transfer_Recovery'`).
+- **Notes from `M2-T10`**: (1) `Journal.previousRun` is known only in the run that opened the journal, because opening overwrites `clean_shutdown` and `last_opened_at`. Recovery therefore records on the item itself that its local partial data may be damaged (`transfers.md` section 7.2, check 4), in the same transaction in which it marks the item as interrupted; a test quits in order before a paused job is recovered and expects a restart from zero. This adds a column. (2) Renaming a damaged journal, `quick_check` and `queueProblem` are still to be built. (3) Nothing calls `removeOldItems()`, `jobsOverLimit()` and `remove(_:)` yet. (4) `jobs()` and `items(of:)` load everything at once, which is not measured against P10.
 - **Out of scope**: Process-level recovery through XPC (`M2-T19`).
 
 #### M2-T19: Jobs through the engine: messages, events and queue restore
