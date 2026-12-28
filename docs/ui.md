@@ -125,9 +125,9 @@ All UI state lives in `@MainActor @Observable` classes in `AppCore`. Views and c
     private(set) var history: NavigationHistory        // back and forward stacks, 100 entries each
     var viewMode: ViewMode                             // .list (default), .columns, .icons
     var sort: SortDescriptor; var columns: [ColumnSpec]
-    var foldersFirst: Bool                             // M1-T11
-    var filter: String?                                // M1-T11: Filter in Pane text
-    let listing: ListingModel                          // M1-T11
+    var foldersFirst: Bool
+    var filter: String?                                // Filter in Pane text
+    let listing: ListingModel
     var selection: Selection
     var scrollAnchor: FileName?                        // name of the top visible row
     func navigate(to location: Location)
@@ -135,14 +135,31 @@ All UI state lives in `@MainActor @Observable` classes in `AppCore`. Views and c
 }
 struct Selection { var names: Set<FileName>; var anchor: FileName?; var focusRow: FileName? }
 struct HistoryEntry { var location: Location; var scrollAnchor: FileName?; var selection: Selection }
-@MainActor final class ListingModel {                  // M1-T11; not @Observable: see below
+@MainActor final class ListingModel {                  // not @Observable: see below
     private(set) var state: ListingState
-    private(set) var entries: [Entry]                  // storage, arrival order
-    private(set) var order: [Int32]                    // display order after sort and filter
-    var changes: AsyncStream<ListingChange> { get }
+    private(set) var isRefreshing: Bool
+    var rows: ListingRows { get }
+    var entries: [Entry] { get }                       // storage, arrival order
+    var order: [Int32] { get }                         // display order after sort and filter
+    var arrangement: ListingArrangement
+    var changes: AsyncStream<ListingUpdate> { get }    // a new stream on every read
+    func list(_ directory: VFSPath, on fileSystem: any FileSystem)
+    func refresh(); func stop()
+    func connectionStateChanged(_ state: ConnectionState)
 }
-enum ListingState { case idle, loading, partial(count: Int), loaded, error(VFSError), disconnected(reason: String) }
-enum ListingChange { case reset, inserted(IndexSet), removed(IndexSet), updated(IndexSet), stateChanged }
+enum ListingState { case idle, loading, partial(count: Int), loaded, error(VFSError), disconnected(DisconnectReason) }
+enum ListingChange {
+    case reset, inserted(IndexSet), refreshed(removed: IndexSet, inserted: IndexSet, updated: IndexSet), stateChanged
+}
+// A change with the rows it leads to: a consumer can be behind the model.
+struct ListingUpdate { let change: ListingChange; let rows: ListingRows; let state: ListingState; let isRefreshing: Bool }
+struct ListingRows { let entries: [Entry]; let order: [Int32]; let indexByName: [FileName: Int32] }
+struct ListingArrangement { var sort: SortDescriptor; var foldersFirst: Bool; var showsHiddenFiles: Bool; var filter: String? }
+struct PaneCondition { var paneState: PaneState { get } }  // its fields are the inputs listed in section 2.2
+enum PaneState {
+    case notConnected, connecting, loading, loadingMore(count: Int), content, refreshing, emptyFolder, noResults
+    case accessNeeded, error(VFSError), reconnecting(attempt: Int?), waitingForService, offline, disconnected
+}
 ```
 
 ```mermaid
@@ -207,7 +224,7 @@ classDiagram
   TabModel "1" *-- "1" Selection
 ```
 
-App-wide models, also in `AppCore`, one instance each: `TransferQueueModel`, `PromptCoordinator`, `ConnectionListModel`, `RemoteEditRegistry`, `QuickLookCache`, `SettingsModel`, `KeyBindingTable`, `ErrorPresenter`. One `EngineEventRouter` receives every event from `EngineClient` and forwards it to the model that owns that state.
+App-wide models, also in `AppCore`, one instance each: `TransferQueueModel`, `PreparedTransfersModel`, `PromptCoordinator`, `ConnectionListModel`, `RemoteEditRegistry`, `QuickLookCache`, `SettingsModel`, `KeyBindingTable`, `ErrorPresenter`. One `EngineEventRouter` receives every event from `EngineClient` and forwards it to the model that owns that state.
 
 How views observe: SwiftUI views read `@Observable` models directly. AppKit controllers use `withObservationTracking` for low-volume properties (view mode, sort, density). Listing changes do not go through observation, because the data source needs each insert exactly once and in order: the file view controller consumes `ListingModel.changes` in a task it owns and cancels in `viewWillDisappear`.
 
@@ -266,9 +283,13 @@ Undo: each main window has one `UndoManager` (20 levels, not persisted). When an
 | `partial(count)` | At least one batch applied, stream still open. | End of stream, failure, connection loss. |
 | `loaded` | Stream finished. A refresh keeps this state and sets `isRefreshing`. | Navigation, failure of a refresh, connection loss. |
 | `error(VFSError)` | The listing failed. | Try Again, navigation. |
-| `disconnected(reason)` | The connection is not usable. `entries` keeps the last listing. | `connectionStateChanged` to `connected`: the pane re-lists. |
+| `disconnected(reason)` | The connection is not usable: the pool says so, or the listing failed with `connectionLost`, `hostNotFound` or `connectionRefused`, whichever comes first. `entries` keeps the last listing. | `connectionStateChanged` to `connected`: the pane re-lists. `list`, which Reconnect, Connect and Reload call. A refresh does nothing for a server; a local folder, which is disconnected only when the engine has ended, is listed again. |
 
-The designed pane state (DS 9.2, mockup [03-pane-states.html](design/mockups/03-pane-states.html)) is a pure function of `ListingState`, the pool's connection state (architecture.md section 6) and the entry count, computed in `AppCore`:
+A failure or a connection loss keeps the rows that are shown. Batches that were read but not applied yet (at most about 50 ms of them) are dropped, because the folder is listed again anyway.
+
+`TabModel.sort`, `foldersFirst` and `filter` are the source and are copied into `ListingModel.arrangement`; other code writes only `arrangement.showsHiddenFiles`. A change of location clears the filter and leaves the listing idle and without rows; whoever shows the tab then calls `list`.
+
+The designed pane state (DS 9.2, mockup [03-pane-states.html](design/mockups/03-pane-states.html)) is a pure function (`PaneCondition.paneState` in `AppCore`) of `ListingState`, `isRefreshing`, the location's file system, the pool's connection state (architecture.md section 6), the entry count, the visible count, whether a filter is set, whether macOS privacy protection blocks the folder, and whether the engine has not answered for 1 s:
 
 | Designed state | Condition |
 |---|---|
@@ -278,13 +299,13 @@ The designed pane state (DS 9.2, mockup [03-pane-states.html](design/mockups/03-
 | Content, with "Loading… N items so far" in the status bar | `partial(count)`. Rows are usable: selection, type-select and commands work. |
 | Content | `loaded`, visible entry count above 0. |
 | Refreshing | `loaded` with `isRefreshing`. |
-| Empty folder | `loaded`, 0 entries, no filter or search. |
+| Empty folder | `loaded`, 0 visible entries and no filter or search, or 0 entries at all. A folder with only hidden files counts as empty. |
 | No results | `loaded`, entries exist but the filter or search matches none. |
 | Access needed | `error(.permissionDenied)` on a local location that LocalFS reports as blocked by macOS privacy protection (detection is in local-files.md). |
-| Error (folder) | Any other `error`. |
+| Error (folder) | Any other `error`, and `disconnected` with any other `failed` reason, for example a rejected password, host key or certificate. |
 | Reconnecting | `disconnected` and connection state `reconnecting(attempt)`. Also shown for remote panes after an engine crash until the engine is relaunched by the next request (architecture.md section 2 rule 6). |
 | Waiting for the background service | A request or `hello` has had no answer for 1 s after the app start or an engine crash. The relaunch can take up to about 11 s when the engine ended soon after its start (architecture.md section 5.1). The pane keeps its rows and shows a spinner with this text in the status bar; it is not an error before the 15 s `hello` timeout. |
-| Offline | `disconnected` and connection state `disconnected(reason)` where the reason is a lost connection or unreachable network. |
+| Offline | `disconnected` and the reason is `failed` with a lost connection or an unreachable server: `connectionLost`, `timedOut`, `serverBusy`, `hostNotFound` or `connectionRefused`. |
 | Disconnected | `disconnected` and the reason is a user disconnect or the idle timeout. |
 
 Refresh triggers are those of architecture.md section 7.1: after any job that touched the folder, on Reload, and when a pane becomes active after 30 s as inactive. Local folders also refresh from FSEvents through `LocalFS`. Esc or ⌘. during Loading or Connecting cancels the stream and returns to the previous location.
@@ -302,7 +323,7 @@ All three share one data source object per listing (`ListingDataSource`), the se
 ### 2.4 Columns, sorting, grouping, hidden files, folder sizes
 
 - Columns: the set, order and widths in DS 9.1. They are stored per tab and the last-used set is remembered per location type (local, and each connection protocol) in `UserDefaults` as the default for new tabs. Backend extras come from `Entry.backendSpecific`; a column is offered only when the first batch contains its key.
-- Sorting: keys are Name, Date Modified, Date Created, Size and Kind, ascending or descending. Name order is the Finder-like natural order (numbers by value, case and diacritics ignored first). Ties fall back to name and then to `FileName.raw` bytes, so the order is total and stable. Missing sizes and dates sort after present ones when ascending. Sort keys are computed once per entry, and all sorting runs off the main actor. `localizedStandardCompare` in the comparison is too slow (about 1 s for 100,000 names, against 0.17 s with precomputed keys).
+- Sorting: keys are Name, Date Modified, Date Created, Size and Kind, ascending or descending. Name order is the natural order of local-files.md section 3 (numbers by value, case and diacritics ignored first), which is the English order in every system language. Ties fall back to name and then to `FileName.raw` bytes, so the order is total and stable. Missing sizes and dates sort after present ones when ascending. Sort keys are computed once per entry, and all sorting runs off the main actor. `localizedStandardCompare` in the comparison is too slow (about 1 s for 100,000 names, against 0.17 s with precomputed keys).
 - Grouping: the only grouping in v1 is "folders first" (default on, Settings › General). There is no Group By.
 - Hidden files: a per-window toggle (default off). Hidden entries stay in `entries` and are left out of `order`, so toggling does not re-list.
 - Folder sizes: the Size column shows a dash for folders. A size is calculated only on request (context menu Calculate Size, or the inspector's Calculate link), shown when ready, kept for the session and dropped when the folder is refreshed. The size comes from the engine request `measureTree(Location)` (architecture.md section 5; transfers.md section 23.1), which streams running totals and then the final size and item count; the cell and the inspector show the running total with a spinner until the final value arrives. Calculate Size is enabled for any folder on a connected file system, local or remote, and works on several selected folders by sending one request each, at most 2 at a time per connection. Navigating away, Esc or deselecting cancels the request. A total that includes unreadable folders is shown with "at least".
@@ -356,6 +377,7 @@ This table is the complete default set ("CleanerFiles" preset). It is taken from
 | File | New Window / New Tab / New Folder / New File | ⌘N / ⌘T / ⇧⌘N and F7 / ⌃⌘N |
 | File | Open / Edit in External Editor / Quick Look | ⌘↓ / F4 / Space, ⌘Y and F3 |
 | File | Copy to Other Pane / Move to Other Pane | F5 / F6 |
+| File | Prepare Copy to Other Pane / Prepare Move to Other Pane | ⇧F5 / ⇧F6 |
 | File | Rename / Rename Items… / Duplicate | ↩ and F2 / ⌃⌘R / ⌘D |
 | File | Extract Here / Extract to Other Pane / Open With / Share… | none |
 | File | Get Info / Move to Trash or Delete… | ⌘I / ⌘⌫ and F8 |
@@ -380,6 +402,7 @@ This table is the complete default set ("CleanerFiles" preset). It is taken from
 | Server | Connect to Server… / Connections… / Disconnect | ⌘K / ⇧⌘K / ⌥⌘K |
 | Server | Reconnect / Open Terminal Here / Favourite Servers / Sync Presets | none |
 | Server | Synchronise Folders… | ⌃⌘Y |
+| Server | Start Prepared Transfers / Transfer Lists | none |
 | Server | Pause All Transfers / Resume All Transfers / Clear Completed | none |
 | Window | Minimise / Zoom and tiling items | ⌘M / system |
 | Window | Show Previous Tab / Show Next Tab | ⌃⇧⇥ / ⌃⇥ |
@@ -575,6 +598,7 @@ Each surface below gives its behaviour contract, the `AppCore` model behind it, 
 | Surface | Model | Engine messages and jobs | Mechanics | Design |
 |---|---|---|---|---|
 | Transfer panel, popover, toolbar item | `TransferQueueModel` | `listJobs`, `jobItems(JobID, page)`, `pause`, `resume`, `cancel(JobID)`, `retryFailed(JobID)`, `reorder(JobID, before:)`, `removeJobs([JobID])`; events `jobProgress`, `jobStateChanged`, `queueProblem` | transfers.md | DS 12.1, 12.2 |
+| Prepared transfers and saved lists | `PreparedTransfersModel` | `submit(JobSpec)`, one per operation and destination, at Go | transfers.md section 5.1 | DS 12.2 |
 | Conflict and resume sheets | `ConflictModel` | event `conflictRaised`; reply `resolveConflict` | transfers.md | DS 12.3, 12.4 |
 | Folder sync | `SyncSessionModel` | `syncCompare(SyncSpec)`, `cancelRequest(requestID)`, `syncPlanPage(PlanID, page)`, `discardSyncPlan(PlanID)`; event `syncCompareProgress`; `submit(JobSpec)` with the `syncExecution` operation for the reviewed plan | transfers.md section 18 | DS 13 |
 | Batch rename | `BatchRenameModel` | one `renameBatch` job | transfers.md section 20 | DS 14 |
@@ -783,7 +807,7 @@ The recommendation in [design/open-questions.md](design/open-questions.md) is ad
 | 5 | Remote thumbnails | Not fetched automatically in v1. Type icons, and fetch on Quick Look. |
 | 6 | Transfer queue placement | Bottom panel shared with the terminal, plus the toolbar popover and Dock progress. |
 | 7 | Sync presets | Yes, minimal: save from the preview, run through Compare and Preview, no scheduling. |
-| 8 | Archives | Read-only; zip, the tar family and unencrypted 7z open as folders (the format list is in protocols.md section 9.1 and ADR 0010); copying out extracts; encrypted zips prompt for a password; rar and encrypted 7z are not in v1. The recommendation's "File › Compress" is not adopted (section 14, D6). |
+| 8 | Archives | Read-only; zip, the tar family, and 7z and RAR without encryption open as folders, volumes included, and so do ISO images and CAB files (the format list is in protocols.md section 9.1 and ADR 0010); copying out extracts; encrypted zips prompt for a password; encrypted 7z and encrypted RAR are not in v1. The recommendation's "File › Compress" is not adopted (section 14, D6). |
 | 9 | Local shell | Not in v1. SSH sessions only. |
 | 10 | Command palette | Ship it (⇧⌘P). |
 | 11 | Path bar and tab strip | Path bar at the top of each pane; tab strip hidden with one tab, with "Always show tab bar" as a setting. |
@@ -846,7 +870,7 @@ Spike IDs are fixed by [roadmap.md](roadmap.md) milestone 0.
 - Automatic thumbnails for remote items.
 - A Commander cursor-and-marks selection mode.
 - A local shell in the terminal; splitting the bottom panel to show transfers and terminal together.
-- Creating or modifying archives; rar and encrypted 7z.
+- Creating or modifying archives; encrypted 7z and encrypted RAR.
 - Text diff in the conflict sheet and in remote-edit conflicts.
 - Finder mounting, Finder badges, an upload interface inside the Share extension, sharing non-file items.
 - Pasting remote files into Finder; dropping promised files on the sidebar; dragging to the Dock's Trash.

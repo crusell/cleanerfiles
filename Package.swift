@@ -53,6 +53,13 @@ let askpassInfoPlist = LinkerSetting.unsafeFlags(
     let sqlite: [Target.Dependency] = []
 #endif
 
+// Used by FTPBackend only (ADR 0007).
+let nio: [Target.Dependency] = [
+    .product(name: "NIOCore", package: "swift-nio"),
+    .product(name: "NIOPosix", package: "swift-nio"),
+    .product(name: "NIOSSL", package: "swift-nio-ssl"),
+]
+
 var targets: [Target] = [
     module("VFS"),
     module("Diagnostics"),
@@ -60,7 +67,7 @@ var targets: [Target] = [
     module("SSHTransport", ["VFS"]),
     module("SFTPBackend", ["SSHTransport"]),
     module("SCPBackend", ["SSHTransport"]),
-    module("FTPBackend", ["VFS"]),
+    module("FTPBackend", ["VFS"] + nio),
     module("HTTPTransport", ["VFS"]),
     module("S3Backend", ["HTTPTransport"]),
     module("WebDAVBackend", ["HTTPTransport"]),
@@ -109,6 +116,12 @@ let package = Package(
     name: "CleanerFiles",
     defaultLocalization: "en-GB",
     platforms: [.macOS("27.0")],
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-nio.git", exact: "2.106.1"),
+        // Our fork: branch session-resumption, based on 2.39.1.
+        .package(
+            url: "https://github.com/crusell/swift-nio-ssl.git", revision: "81456e4407b53387452ae7e07fb82eb8c76fa587"),
+    ],
     targets: targets,
     swiftLanguageModes: [.v6]
 )

@@ -87,13 +87,13 @@ Sorting is done in `AppCore`, off the main actor, and is the same for local and 
 | Sort key | Order |
 |---|---|
 | Name (default) | Natural order, below |
-| Date modified, date created | By time; entries without one sort last |
-| Size | By logical size; directories have no size and sort by name after the files |
+| Date modified, date created | By time; entries without one sort last when ascending, first when descending |
+| Size | By logical size; directories and entries of unknown size count as missing: last when ascending, first when descending, by name among themselves |
 | Kind | By the localised kind text, then by name |
 | Tags | By the first tag's name in natural order; untagged entries last |
 | Permissions, owner | Text order of the displayed value, then by name |
 
-- **Natural order** is what Finder uses: numbers inside names compare by value (`file 9` before `file 10`), and case and diacritics are ignored at first. It is `String.localizedStandardCompare` applied to `FileName.display`. Entries that compare equal are ordered by `FileName.raw` bytes, so the order is total and stable.
+- **Natural order** is close to Finder's: numbers inside names compare by value (`file 9` before `file 10`), and case and diacritics are ignored at first. `AppCore` computes one key per name that gives the order of `String.localizedStandardCompare` in an English system, and calls `localizedStandardCompare` on `FileName.display` only for names with equal keys. Letters that Unicode does not decompose sort as their base letters (ø as o, æ as ae, œ as oe, ł as l, đ and ð as d, ħ as h). Everything else that is not ASCII after folding, such as þ, another script or a typographic dash, comes after z by its UTF-8 bytes. The order is the same in every system language, so å, ä and ö sort with a and o also in Swedish ([roadmap.md](roadmap.md) section 9). Entries that still compare equal are ordered by `FileName.raw` bytes, so the order is total and stable.
 - **Folders first** is a setting, on by default. Packages count as files.
 - Every key can be ascending or descending; the tie-break by name is always ascending.
 - When a listing is refreshed, the selection and scroll position are kept by entry identity (file id on local volumes), not by row number.

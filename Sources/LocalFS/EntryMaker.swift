@@ -86,7 +86,7 @@ struct EntryMaker {
     mutating func entry(_ item: ItemAttributes, isPackage: Bool = false) throws -> Entry {
         let name = FileName(raw: item.name)
         var isHidden = item.name.first == UInt8(ascii: ".")
-        var backendSpecific: [String: String] = isPackage ? ["isPackage": "1"] : [:]
+        var backendSpecific: [String: String] = isPackage ? Entry.packageAttribute : [:]
         #if canImport(Darwin)
             if item.flags & UInt32(UF_HIDDEN) != 0 { isHidden = true }
             if item.flags & UInt32(UF_IMMUTABLE) != 0 { backendSpecific["isLocked"] = "1" }

@@ -16,7 +16,7 @@ Fixed product decisions (made by the product owner):
 | Minimum OS | macOS 27. Apple silicon (arm64) only. |
 | Distribution | Developer ID with notarization and hardened runtime. No Mac App Store build, no App Sandbox for the main app. |
 | UI stack | AppKit file panes (`NSTableView`/`NSOutlineView`/`NSCollectionView`) inside a SwiftUI shell. |
-| Backends in v1 | Local, SFTP, SCP (legacy mode), FTP, FTPS explicit and implicit, S3 and compatibles, WebDAV, SMB (mounted by macOS, no backend of our own; [ADR 0020](adr/0020-smb-system-mount.md)), archives (read-only: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst, unencrypted 7z; creating archives is deferred). |
+| Backends in v1 | Local, SFTP, SCP (legacy mode), FTP, FTPS explicit and implicit, S3 and compatibles, WebDAV, SMB (mounted by macOS, no backend of our own; [ADR 0020](adr/0020-smb-system-mount.md)), archives (read-only: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst, and 7z and RAR without encryption, also in volumes, ISO 9660 and CAB; creating archives is deferred). |
 | Features in v1 | Transfer queue, folder sync, remote editing, batch rename, archive browsing, built-in SSH terminal, Quick Look, Finder Sync and Share extensions, iCloud sync of connections. |
 | Out of scope for v1 | Mounting remotes in Finder (FSKit/File Provider), licensing/trial, Mac App Store, Intel, local shell in the terminal, PuTTY PPK keys. See [roadmap.md](roadmap.md) "Deferred". |
 | Licences | MIT, BSD (including 0BSD), Apache-2.0, ISC, zlib, curl licence, bzip2 licence, Unicode-3.0, CC0, public domain; LGPL only when dynamically linked. No GPL/AGPL in the shipped app (AGPL test servers that are never shipped are fine). |
@@ -176,7 +176,7 @@ Third-party dependencies (complete list for v1; adding one needs an ADR):
 
 | Dependency | Licence | Used by | Form |
 |---|---|---|---|
-| apple/swift-nio | Apache-2.0 | `FTPBackend` | SwiftPM |
+| apple/swift-nio, with its own dependencies apple/swift-atomics, swift-collections and swift-system | Apache-2.0 | `FTPBackend` | SwiftPM, swift-nio pinned with `exact:` |
 | swift-nio-ssl (our fork, session get/set patch) | Apache-2.0 | `FTPBackend` | SwiftPM, fork at `crusell/swift-nio-ssl`, pinned to a revision |
 | apple/swift-crypto | Apache-2.0 | `S3Backend` on Linux only | SwiftPM |
 | libarchive 3.8.x with xz, zstd, zlib, bz2 | BSD-2 (zlib: Zlib; bzip2: bzip2-1.0.6; xz, liblzma only: 0BSD; zstd: BSD-3; some libarchive files: BSD-3, CC0, Unicode-3.0 or public domain) | `ArchiveBackend` | static XCFramework in `Vendor/`, built by `scripts/build-libarchive.sh`; licence texts in `Vendor/CArchive-LICENCES.txt` |
@@ -511,6 +511,7 @@ The engine downloads into `~/Library/Caches/org.crusell.cleanerfiles/Remote/<Con
 | Known SSH host keys | `~/Library/Application Support/org.crusell.cleanerfiles/known_hosts` (app-owned file passed to ssh), read-only fallback to `~/.ssh/known_hosts` | See [security.md](security.md). |
 | TLS certificate exceptions and the acknowledgement of an unencrypted connection | `ConnectionStore`, `Store/trust.json`, per connection; exceptions by SHA-256 of the leaf certificate | Not synced, exported or duplicated. Forgotten when the protocol, host or port changes. |
 | Transfer journal | `~/Library/Application Support/org.crusell.cleanerfiles/Transfers/journal.sqlite` (SQLite through the system library), owned by the engine | Survives crashes and relaunch. |
+| Prepared transfers and saved transfer lists | `~/Library/Application Support/org.crusell.cleanerfiles/Store/transfer-lists.json` through `ConnectionStore` | Locations and names only, no secrets. Not synced in v1. See [transfers.md](transfers.md) section 5.1. |
 | Settings, window state | `UserDefaults`, AppKit state restoration | |
 | Runtime sockets (ssh ControlPath sockets, askpass socket) | A directory the engine creates with mode 0700 under the per-user temporary directory (`confstr(_CS_DARWIN_USER_TEMP_DIR)`), removed on engine exit | Kept there, not in Application Support, because Unix socket paths are limited to 104 bytes. See [security.md](security.md). |
 | Remote file cache, archive indexes | `~/Library/Caches/org.crusell.cleanerfiles/` | Size-capped, cleared on quit for edit/preview files unless an edit is unsaved-to-server. |
