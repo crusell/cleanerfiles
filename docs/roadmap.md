@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10` to `M1-T12` (one manual check open, gap 18), `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`, `M7-T02`; `M2-T01`, `M2-T02`, `M2-T09` to `M2-T11`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M1-T08` and `M2-T06`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S11 is running, and one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10` to `M1-T12` (one manual check open, gap 18), `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`, `M7-T02`; `M2-T01` to `M2-T03`, `M2-T09` to `M2-T11`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M1-T08` and `M2-T06`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S11 is running, and one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -666,9 +666,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M2-T02.
 - **Read first**: `architecture.md` sections 5 and 7.1; `testing.md` sections 4.2 ("Special subjects", `RemoteFileSystem`) and 12.
 - **Acceptance criteria**:
-  - [ ] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes `XPC_Engine_RoundTrip`: `list` and `stat` through `EngineClient` against the real `CleanerFilesEngine.xpc` with the debug in-memory connection; a listing of 100,000 entries arrives as 100 batches of 1,000 in order; the final reply carries the batch count and the proxy waits for that many batches (the reply can overtake the last batch, spike S13); the `RemoteFileSystem` proxy passes its conformance profile (C10 to C22 replaced by the "both calls fail with `unsupported`" check).
-  - [ ] Cancelling the task that consumes a proxied `list` ends the stream within 1 s and the engine stops sending batches (asserted by a counter in the debug connection).
-  - [ ] `swift test --filter 'Unit_Engine_ClientRequestIDs'` passes: replies and events are matched to requests by id when they arrive out of order; a listing whose final reply arrives before its last batches is complete.
+  - [x] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes `XPC_Engine_RoundTrip`: `list` and `stat` through `EngineClient` against the real `CleanerFilesEngine.xpc` with the debug in-memory connection; a listing of 100,000 entries arrives as 100 batches of 1,000 in order; the final reply carries the batch count and the proxy waits for that many batches (the reply can overtake the last batch, spike S13); the `RemoteFileSystem` proxy passes its conformance profile (C10 to C22 replaced by the "both calls fail with `unsupported`" check). (Passed with an ad hoc debug bundle; not run with a team-signed one.)
+  - [x] Cancelling the task that consumes a proxied `list` ends the stream within 1 s and the engine stops sending batches (asserted by a counter in the debug connection).
+  - [x] `swift test --filter 'Unit_Engine_ClientRequestIDs'` passes: replies and events are matched to requests by id when they arrive out of order; a listing whose final reply arrives before its last batches is complete.
 - **Note**: the proxy has no `openRead` or `openWrite`, so the conformance suite must be able to select the checks that need neither.
 - **Note**: XPC ends a session only when its outstanding replies have arrived. To close a connection with a request under way, send `cancelRequest` first: `EngineConnection.cancel()` alone does not fail a waiting `send`, and the engine does not see the session end until then.
 - **Out of scope**: `submit` and job events (`M2-T19`); restart handling (`M2-T05`).
@@ -694,6 +694,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes the listing part of `XPC_Engine_CrashRelaunch`: after `SIGKILL` of the engine the client reports the interruption within 1 s, a `ListingModel` on the debug connection moves to `disconnected`, and the next `list` relaunches the engine and returns entries within 2 s, for an engine that had run for at least 10 s. For an engine killed right after its start the request is held and answered within 15 s, and the pane shows the waiting state meanwhile.
   - [ ] `swift test --filter 'Unit_Engine_RelaunchPolicy'` passes with an injected clock: the third crash within 60 s stops automatic relaunch and surfaces one error; a crash after 60 s resets the count.
   - [ ] `swift test --filter 'Unit_App_EventRouter'` passes: each event type reaches exactly one model; events for an unknown job or connection are dropped without a crash; an `unknown` event is logged as a warning with its name and dropped.
+- **Note**: `EngineClient.init` throws `XPCRichError`, not a `VFSError`, when the service is not found; map it here. A client whose `hello` timed out is closed, so make a new one.
 - **Out of scope**: Restoring the transfer queue after a crash (`M2-T19`); the reconnect banner view for remote panes (`M3-T20`).
 
 #### M2-T06: `LocalFS`: writing, directories, remove, rename, attributes and links
@@ -875,6 +876,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `prepareShutdown` pauses running items within 1 s, flushes the journal and replies; after relaunch those jobs are `paused` with `pauseReason` `restoredPaused` (a test in the `XPC` plan).
   - [ ] `measureTree` streams progress and then a total for a local tree and stops within 1 s when cancelled.
 - **Note**: the reply to `listJobs` sends the full `JobSpec` of each job, with every source. Measure its size and time with many jobs and with a job of many sources before the format is relied on.
+- **Note**: cancelling the task that sends `submit` gives `cancelled`, although the engine may have accepted the job; decide how the app learns of it.
 - **Out of scope**: UI (`M2-T20`); remote connections (`M3-T10`).
 
 #### M2-T20: Transfer queue model, transfer panel, toolbar item and quit prompt
