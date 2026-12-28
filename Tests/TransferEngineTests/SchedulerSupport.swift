@@ -1,0 +1,576 @@
+import EngineProtocol
+import Foundation
+import Synchronization
+import TestSupport
+import Testing
+import VFS
+
+@testable import TransferEngine
+
+/// A value that tests wait on. A waiting test whose task is cancelled goes on, so that a time limit can end it.
+final class Watched<Value: Sendable>: Sendable {
+    private struct Waiter {
+        let id: UUID
+        let isEnough: @Sendable (Value) -> Bool
+        let continuation: CheckedContinuation<Void, Never>
+    }
+
+    private struct State {
+        var value: Value
+        var waiters: [Waiter] = []
+    }
+
+    private let state: Mutex<State>
+
+    init(_ value: Value) {
+        state = Mutex(State(value: value))
+    }
+
+    var value: Value { state.withLock { $0.value } }
+
+    func update(_ change: (inout Value) -> Void) {
+        let due = state.withLock { state in
+            change(&state.value)
+            let due = state.waiters.filter { $0.isEnough(state.value) }
+            state.waiters.removeAll { waiter in due.contains { $0.id == waiter.id } }
+            return due
+        }
+        for waiter in due { waiter.continuation.resume() }
+    }
+
+    func wait(until isEnough: @escaping @Sendable (Value) -> Bool) async {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let goesOn = state.withLock { state in
+                    if Task.isCancelled || isEnough(state.value) { return true }
+                    state.waiters.append(Waiter(id: id, isEnough: isEnough, continuation: continuation))
+                    return false
+                }
+                if goesOn { continuation.resume() }
+            }
+        } onCancel: {
+            let waiter = state.withLock { state in
+                state.waiters.firstIndex { $0.id == id }.map { state.waiters.remove(at: $0) }
+            }
+            waiter?.continuation.resume()
+        }
+    }
+}
+
+/// The pool. A file system that was not set up is connected; `.local` has no limit and a connection has 4 slots.
+final class FakeSessions: SessionProvider {
+    struct Usage: Sendable, Equatable {
+        var open = 0
+        var most = 0
+        var total = 0
+    }
+
+    private struct State: Sendable {
+        var statuses: [FileSystemID: SessionStatus] = [:]
+        var fileSystems: [FileSystemID: any FileSystem] = [:]
+        var openErrors: [FileSystemID: [any Error]] = [:]
+        var usage: [FileSystemID: Usage] = [:]
+    }
+
+    private let state = Mutex(State())
+    private let beforeBrowse: @Sendable (FileSystemID) async throws -> Void
+    private let onClose: @Sendable (FakeSessions, FileSystemID) -> Void
+
+    /// `beforeBrowse` runs each time a session for listings is asked for, `onClose` when a transfer session closes.
+    init(
+        _ fileSystems: [any FileSystem] = [],
+        beforeBrowse: @escaping @Sendable (FileSystemID) async throws -> Void = { _ in },
+        onClose: @escaping @Sendable (FakeSessions, FileSystemID) -> Void = { _, _ in }
+    ) {
+        self.beforeBrowse = beforeBrowse
+        self.onClose = onClose
+        state.withLock { state in
+            for fileSystem in fileSystems { state.fileSystems[fileSystem.id] = fileSystem }
+        }
+    }
+
+    /// The queue is not told.
+    func setStatus(
+        of fileSystem: FileSystemID, isConnected: Bool = true, slots: Int? = 4, canResume: Bool = true
+    ) {
+        state.withLock {
+            $0.statuses[fileSystem] = SessionStatus(
+                isConnected: isConnected, transferSlots: slots, canResumeRead: canResume, canResumeWrite: canResume)
+        }
+    }
+
+    /// The next call of `openTransferSession` for `fileSystem` throws `error`.
+    func failOpening(of fileSystem: FileSystemID, with error: any Error) {
+        state.withLock { $0.openErrors[fileSystem, default: []].append(error) }
+    }
+
+    /// Of transfer sessions.
+    func usage(of fileSystem: FileSystemID) -> Usage {
+        state.withLock { $0.usage[fileSystem] ?? Usage() }
+    }
+
+    func status(of fileSystem: FileSystemID) -> SessionStatus {
+        state.withLock { $0.statuses[fileSystem] }
+            ?? SessionStatus(
+                isConnected: true, transferSlots: fileSystem == .local ? nil : 4, canResumeRead: true,
+                canResumeWrite: true)
+    }
+
+    func browseSession(_ fileSystem: FileSystemID) async throws -> any FileSystem {
+        try await beforeBrowse(fileSystem)
+        return self.fileSystem(fileSystem)
+    }
+
+    func openTransferSession(_ fileSystem: FileSystemID) async throws -> TransferSession {
+        try state.withLock { state in
+            if let error = state.openErrors[fileSystem]?.popLast() { throw error }
+            var usage = state.usage[fileSystem] ?? Usage()
+            usage.open += 1
+            usage.total += 1
+            usage.most = max(usage.most, usage.open)
+            state.usage[fileSystem] = usage
+        }
+        return TransferSession(fileSystem: self.fileSystem(fileSystem)) {
+            self.state.withLock { $0.usage[fileSystem]?.open -= 1 }
+            self.onClose(self, fileSystem)
+        }
+    }
+
+    private func fileSystem(_ id: FileSystemID) -> any FileSystem {
+        state.withLock { state in
+            if let known = state.fileSystems[id] { return known }
+            let new = InMemoryFileSystem(id: id)
+            state.fileSystems[id] = new
+            return new
+        }
+    }
+}
+
+/// Performs nothing, but records what it is asked and can hold an item until the test decides.
+final class FakePerformer: Sendable {
+    enum OnCancel: Sendable {
+        case throwsCancellationError, throwsVFSCancelled
+        /// Goes on until the test releases or fails the item.
+        case ignores
+    }
+
+    struct Performance: Sendable {
+        var item: TransferItem
+        var phase: ItemWork.Phase
+        var id: JobItemID { item.item.id }
+        var name: String { item.name }
+    }
+
+    enum Event: Sendable {
+        case started(Performance)
+        case ended(Performance)
+    }
+
+    struct State: Sendable {
+        /// In the order in which they happened.
+        var events: [Event] = []
+        var inFlight = 0
+        var most = 0
+        /// The items whose task was cancelled while they were held, with the stop that was requested then.
+        var cancelled: [JobItemID: RunControl.Stop?] = [:]
+        /// Of `cancelled`, those that have not started again since.
+        fileprivate var interrupted: Set<JobItemID> = []
+        fileprivate var holds: Bool
+        fileprivate var decisions: [JobItemID: Result<Void, any Error>] = [:]
+
+        var starts: [Performance] {
+            events.compactMap { if case .started(let performance) = $0 { performance } else { nil } }
+        }
+    }
+
+    private let state: Watched<State>
+    private let onCancel: OnCancel
+    private let holdsInPlace: Bool
+    /// Guards `callbacks`, and is signalled when a thread of `copyInPlace` has to look again.
+    private let thread = NSCondition()
+    nonisolated(unsafe) private var callbacks: [JobItemID: Int] = [:]
+    private let script: @Sendable (ItemWork) async throws -> Void
+
+    /// `script` runs when an item starts, before it is held; what it throws is the result of the item.
+    /// `holdsInPlace` is for items between local places: they run on a thread of their own that calls
+    /// `holdWhilePaused` when the test says so, as `copyfile` calls its progress callback.
+    init(
+        holds: Bool = false, holdsInPlace: Bool = false, onCancel: OnCancel = .throwsCancellationError,
+        script: @escaping @Sendable (ItemWork) async throws -> Void = { _ in }
+    ) {
+        state = Watched(State(holds: holds))
+        self.holdsInPlace = holdsInPlace
+        self.onCancel = onCancel
+        self.script = script
+    }
+
+    var now: State { state.value }
+
+    func wait(until isEnough: @escaping @Sendable (State) -> Bool) async {
+        await state.wait(until: isEnough)
+    }
+
+    /// Returns when `count` items have started in all; an item counts again for its finish, and when it is repeated.
+    func started(_ count: Int) async {
+        await state.wait { $0.starts.count >= count }
+    }
+
+    /// Returns when the task of the item has been cancelled.
+    func cancelled(_ id: JobItemID) async {
+        await state.wait { $0.cancelled[id] != nil }
+    }
+
+    /// Lets one item end, now or as soon as it starts.
+    func release(_ id: JobItemID) {
+        state.update { $0.decisions[id] = .success(()) }
+        thread.withLock { thread.broadcast() }
+    }
+
+    func fail(_ id: JobItemID, with error: any Error) {
+        state.update { $0.decisions[id] = .failure(error) }
+        thread.withLock { thread.broadcast() }
+    }
+
+    /// From now on no item is held.
+    func releaseAll() {
+        state.update { $0.holds = false }
+        thread.withLock { thread.broadcast() }
+    }
+
+    /// Makes the thread of an item that can hold in place call `holdWhilePaused` once.
+    func callBack(_ id: JobItemID) {
+        thread.withLock {
+            callbacks[id, default: 0] += 1
+            thread.broadcast()
+        }
+    }
+
+    /// The function for the queue.
+    var perform: PerformItem {
+        { try await self.run($0) }
+    }
+
+    private func run(_ work: ItemWork) async throws {
+        let performance = Performance(item: work.item, phase: work.phase)
+        let id = performance.id
+        state.update {
+            $0.events.append(.started(performance))
+            $0.interrupted.remove(id)
+            $0.inFlight += 1
+            $0.most = max($0.most, $0.inFlight)
+        }
+        defer {
+            state.update {
+                $0.events.append(.ended(performance))
+                $0.inFlight -= 1
+                $0.decisions[id] = nil
+            }
+            thread.withLock { callbacks[id] = nil }
+        }
+        try await script(work)
+        if holdsInPlace, work.item.item.source?.fileSystem == .local, work.item.item.destination?.fileSystem == .local {
+            return try await runInPlace(work)
+        }
+        let ignoresCancel = onCancel == .ignores
+        await withTaskCancellationHandler {
+            // In a task of its own, whose wait the cancellation does not end.
+            await Task { [state] in
+                await state.wait {
+                    !$0.holds || $0.decisions[id] != nil || (!ignoresCancel && $0.interrupted.contains(id))
+                }
+            }.value
+        } onCancel: {
+            wasCancelled(work)
+        }
+        if let decision = state.value.decisions[id] { return try decision.get() }
+        guard Task.isCancelled else { return }
+        switch onCancel {
+        case .throwsCancellationError: throw CancellationError()
+        case .throwsVFSCancelled: throw VFSError.cancelled
+        case .ignores: return
+        }
+    }
+
+    private func wasCancelled(_ work: ItemWork) {
+        let id = work.item.item.id
+        state.update {
+            $0.cancelled[id] = .some(work.control.stop)
+            $0.interrupted.insert(id)
+        }
+        thread.withLock { thread.broadcast() }
+    }
+
+    private func runInPlace(_ work: ItemWork) async throws {
+        let isFinished = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                Thread.detachNewThread { continuation.resume(returning: self.copyInPlace(work)) }
+            }
+        } onCancel: {
+            wasCancelled(work)
+        }
+        guard isFinished else { throw VFSError.cancelled }
+        try state.value.decisions[work.item.item.id]?.get()
+    }
+
+    /// Blocks its thread. False if it was stopped.
+    private func copyInPlace(_ work: ItemWork) -> Bool {
+        let id = work.item.item.id
+        while true {
+            let isFinished: Bool? = thread.withLock {
+                while true {
+                    if let count = callbacks[id], count > 0 {
+                        callbacks[id] = count - 1
+                        return nil
+                    }
+                    let state = state.value
+                    if state.interrupted.contains(id) { return false }
+                    if !state.holds || state.decisions[id] != nil { return true }
+                    thread.wait()
+                }
+            }
+            if let isFinished { return isFinished }
+            work.control.holdWhilePaused()
+            if work.control.stop == .cancel { return false }
+        }
+    }
+}
+
+/// A queue on a new journal, with its surroundings.
+struct TestQueue: Sendable {
+    let queue: TransferQueue
+    let sessions: FakeSessions
+    let performer: FakePerformer
+    let time: TestClock
+    /// Every call of `onJobChange`.
+    let changes: Watched<[Job]>
+    /// How often the queue has written to the journal.
+    let writes: Watched<Int>
+
+    /// Returns when the job has ended.
+    @discardableResult
+    func end(of id: JobID, sourceLocation: SourceLocation = #_sourceLocation) async throws -> Job {
+        await changes.wait { $0.contains { $0.id == id && $0.state.isTerminal } }
+        return try #require(
+            changes.value.last { $0.id == id && $0.state.isTerminal }, "the job has not ended",
+            sourceLocation: sourceLocation)
+    }
+
+    /// Returns when the journal's items of a job satisfy `isEnough`, which is asked again after each write.
+    @discardableResult
+    func items(
+        of job: JobID, until isEnough: ([TransferItem]) -> Bool
+    ) async throws -> [TransferItem] {
+        while true {
+            let written = writes.value
+            let items = try await queue.items(of: job)
+            if isEnough(items) { return items }
+            await writes.wait { $0 > written }
+            try Task.checkCancellation()
+        }
+    }
+
+    /// Returns when the journal has the only item of a job in `state`.
+    @discardableResult
+    func item(
+        of job: JobID, in state: JobItem.State, sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws -> TransferItem {
+        let items = try await items(of: job) { $0.count == 1 && $0[0].item.state == state }
+        return try #require(items.first, sourceLocation: sourceLocation)
+    }
+
+    /// What the journal says.
+    func state(of job: JobID) async throws -> JobState? {
+        try await queue.jobs().first { $0.id == job }?.state
+    }
+
+    /// The state of a file system has changed, and the queue is told.
+    func setConnected(_ isConnected: Bool, _ fileSystem: FileSystemID, slots: Int? = 4) async {
+        sessions.setStatus(of: fileSystem, isConnected: isConnected, slots: slots)
+        await queue.sessionsChanged()
+    }
+
+    /// Returns when `count` tasks that were told to pause are waiting for their second to pass, and lets it pass.
+    func passPauseLimit(of count: Int = 1) async {
+        await time.sleepers(count)
+        time.advance(by: .seconds(1))
+    }
+}
+
+/// Runs `body` with a queue whose journal is deleted afterwards. `recorded` are jobs that the journal has already.
+func withQueue(
+    runningItems: Int = 4, speedLimit: UInt64? = nil, sessions: FakeSessions = FakeSessions(),
+    performer: FakePerformer = FakePerformer(),
+    recorded: [TransferJob] = [], _ body: (TestQueue) async throws -> Void
+) async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("queue-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let journal = try Journal(directory: directory, engineBuild: "1")
+    for job in recorded { try journal.add(job) }
+    var settings = EngineSettings()
+    settings.runningItems = runningItems
+    settings.speedLimit = speedLimit
+    let time = TestClock()
+    let changes = Watched<[Job]>([])
+    let writes = Watched(0)
+    journal.afterWrite = { writes.update { $0 += 1 } }
+    let queue = TransferQueue(
+        journal: journal, sessions: sessions, settings: settings, clock: time.clock, perform: performer.perform,
+        onJobChange: { job in changes.update { $0.append(job) } })
+    try await body(
+        TestQueue(
+            queue: queue, sessions: sessions, performer: performer, time: time, changes: changes, writes: writes))
+}
+
+extension TransferQueue {
+    /// What the journal says, in the order of the ids.
+    func items(of job: JobID) throws -> [TransferItem] {
+        try journal.items(of: job)
+    }
+
+    /// The names of the items of a job that the journal has in `state`.
+    func names(_ state: JobItem.State, of job: JobID) throws -> [String] {
+        try items(of: job).filter { $0.item.state == state }.map(\.name)
+    }
+
+    /// Called before each write to the journal. If it throws, nothing is written.
+    func beforeEachWrite(_ hook: @escaping @Sendable () throws -> Void) {
+        journal.beforeWrite = hook
+    }
+
+    /// Nothing is left in memory of jobs that have ended.
+    var isEmpty: Bool {
+        active.isEmpty && runs.isEmpty && runOfItem.isEmpty && claims.isEmpty
+    }
+
+    /// The items of the runs that were asked to stop and have not ended yet, in the order in which the runs started.
+    var stopping: [String] {
+        runs.values.filter { $0.control.stop != nil }.sorted { $0.id < $1.id }.flatMap(\.items).map(\.name)
+    }
+}
+
+/// What the suites of the scheduler make their jobs from.
+protocol SchedulerFixtures {}
+
+private let farID = FileSystemID.connection(UUID())
+private let furtherID = FileSystemID.connection(UUID())
+
+extension SchedulerFixtures {
+    var far: FileSystemID { farID }
+    var further: FileSystemID { furtherID }
+    var diskFull: DatabaseError { DatabaseError(code: 13) }
+
+    /// A file that runs alone, unless `size` says otherwise.
+    func file(
+        _ name: String, from source: FileSystemID = .local, to destination: FileSystemID = .local,
+        as newName: String? = nil, size: UInt64 = 1 << 20
+    ) throws -> PlannedItem {
+        PlannedItem(
+            kind: .file, action: .copy, source: try .at("from/\(name)", on: source),
+            destination: try .at("to/\(newName ?? name)", on: destination), size: size)
+    }
+
+    func files(
+        _ count: Int, _ prefix: String = "f", from source: FileSystemID = .local,
+        to destination: FileSystemID = .local, size: UInt64 = 1 << 20
+    ) throws -> [PlannedItem] {
+        try (0..<count).map { try file("\(prefix)\($0)", from: source, to: destination, size: size) }
+    }
+
+    func spec(_ priority: JobPriorityClass = .user) throws -> JobSpec {
+        switch priority {
+        case .interactive: JobSpec(operation: .fetchToCache(source: try .at("from"), purpose: .preview))
+        case .user: JobSpec(operation: .copy(sources: [], destinationDirectory: try .at("to")))
+        case .sync: JobSpec(operation: .syncExecution(plan: UUID(), overrides: []))
+        }
+    }
+
+    /// Expanded, from local paths to a connection.
+    func copy(_ paths: String...) throws -> JobSpec {
+        JobSpec(
+            operation: .copy(
+                sources: try paths.map { SourceRef(location: try .at($0)) },
+                destinationDirectory: try .at("in", on: far)))
+    }
+
+    func memory(
+        _ nodes: [TreeNode], id: FileSystemID = .local, listBatchSize: Int = 500
+    ) async throws -> InMemoryFileSystem {
+        let fileSystem = InMemoryFileSystem(id: id, listBatchSize: listBatchSize)
+        try await TreeBuilder.build(nodes, in: .root, on: fileSystem)
+        return fileSystem
+    }
+
+    func small(_ name: String) -> TreeNode {
+        TreeNode(name, .file(size: 10, seed: 1))
+    }
+}
+
+extension TransferItem {
+    /// The last component of the source, or of the destination without one.
+    var name: String {
+        (item.source ?? item.destination)?.path.components.last?.display ?? "/"
+    }
+}
+
+extension Location {
+    /// `path` has components separated by slashes.
+    static func at(_ path: String, on fileSystem: FileSystemID = .local) throws -> Location {
+        Location(
+            fileSystem: fileSystem,
+            path: try path.split(separator: "/").reduce(VFSPath.root) { try $0.appending(String($1)) })
+    }
+}
+
+/// A file system in memory that calls hooks first.
+struct ScriptedFileSystem: FileSystem {
+    let wrapped: InMemoryFileSystem
+    var beforeStat: @Sendable (VFSPath) async throws -> Void = { _ in }
+    /// Before the batch with this number, counted from 0, or before the end of the listing.
+    var beforeBatch: @Sendable (VFSPath, Int) async throws -> Void = { _, _ in }
+
+    var id: FileSystemID { wrapped.id }
+
+    func capabilities(at path: VFSPath) async throws -> Capabilities { try await wrapped.capabilities(at: path) }
+
+    func list(_ directory: VFSPath) -> AsyncThrowingStream<[Entry], any Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    var number = 0
+                    try await beforeBatch(directory, number)
+                    for try await batch in wrapped.list(directory) {
+                        continuation.yield(batch)
+                        number += 1
+                        try await beforeBatch(directory, number)
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    func stat(_ path: VFSPath, followSymlinks: Bool) async throws -> Entry {
+        try await beforeStat(path)
+        return try await wrapped.stat(path, followSymlinks: followSymlinks)
+    }
+
+    func makeName(_ display: String) async throws -> FileName { try await wrapped.makeName(display) }
+    func openRead(_ path: VFSPath, offset: UInt64) async throws -> any ByteSource {
+        try await wrapped.openRead(path, offset: offset)
+    }
+    func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
+        try await wrapped.openWrite(path, options: options)
+    }
+    func createDirectory(_ path: VFSPath) async throws { try await wrapped.createDirectory(path) }
+    func remove(_ path: VFSPath) async throws { try await wrapped.remove(path) }
+    func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
+        try await wrapped.rename(from, to: to, overwrite: overwrite)
+    }
+    func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws {
+        try await wrapped.setAttributes(path, changes)
+    }
+}

@@ -83,6 +83,11 @@ package struct TransferJob: Sendable, Equatable {
         job.finishedAt = state.isTerminal ? date : nil
     }
 
+    /// Where the job stands in the queue. `Journal.reposition` records it.
+    package mutating func setQueuePosition(_ position: Int) {
+        job.queuePosition = position
+    }
+
     /// An item that expansion has discovered. It can be `failed` already (transfers.md section 3, step 1).
     package mutating func add(_ item: TransferItem) {
         job.counters.itemsTotal += 1

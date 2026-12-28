@@ -115,24 +115,69 @@ package final class Expansion {
         }
     }
 
-    /// Makes an item of each source that has none yet. The first one does not wait for the others.
+    /// Makes an item of each source that has none yet. The first one does not wait for the others; those come in
+    /// batches, and the sources of a batch that follow each other on one file system are asked for at the same time.
     private func addSources(of plan: Plan, on owner: isolated some ExpansionOwner) async throws {
-        var found: [Discovery] = []
-        var isFirst = true
-        for source in plan.sources.dropFirst(try owner.journal.topLevelItemCount(of: jobID)) {
-            found.append(try await discover(source, into: plan.destinationDirectory, on: owner))
-            if isFirst || found.count == Self.batchSize {
-                try await save(found, plan, on: owner)
-                found = []
-                isFirst = false
+        var rest = plan.sources.dropFirst(try owner.journal.topLevelItemCount(of: jobID))
+        /// How many sources of a file system are asked for at one time.
+        var windows: [FileSystemID: Int] = [:]
+        var size = 1
+        while !rest.isEmpty {
+            var batch = rest.prefix(size)
+            rest = rest.dropFirst(batch.count)
+            var found: [Discovery] = []
+            while let next = batch.first {
+                let id = next.location.fileSystem
+                let together = batch.prefix { $0.location.fileSystem == id }
+                batch = batch.dropFirst(together.count)
+                var window = windows[id]
+                if window == nil, together.count > 1 {
+                    window = try await Self.window(at: next.location, from: fileSystem)
+                    windows[id] = window
+                }
+                found += try await Self.discover(
+                    together, into: plan.destinationDirectory, window: window ?? 1, from: fileSystem)
             }
+            try await save(found, plan, on: owner)
+            size = Self.batchSize
         }
-        if !found.isEmpty { try await save(found, plan, on: owner) }
     }
 
-    private func discover(
-        _ source: Source, into directory: Location?, on owner: isolated some ExpansionOwner
+    /// An FTP session, for one, does a single operation at a time.
+    private static func window(
+        at location: Location, from fileSystem: @Sendable (FileSystemID) async throws -> any FileSystem
+    ) async throws -> Int {
+        let fileSystem = try await fileSystem(location.fileSystem)
+        do {
+            return min(16, max(1, try await fileSystem.capabilities(at: location.path).maxConcurrentOperations))
+        } catch {
+            // The path can be gone or refused: that fails its source when it is asked for, not the job.
+            _ = try outcome(of: error)
+            return 1
+        }
+    }
+
+    /// In the order of `sources`, with at most `window` of them asked for at one time.
+    private static func discover(
+        _ sources: ArraySlice<Source>, into directory: Location?, window: Int,
+        from fileSystem: @escaping @Sendable (FileSystemID) async throws -> any FileSystem
+    ) async throws -> [Discovery] {
+        try await withThrowingTaskGroup(of: (Int, Discovery).self) { group in
+            var found: [(Int, Discovery)] = []
+            for (index, source) in sources.enumerated() {
+                if index >= window, let answered = try await group.next() { found.append(answered) }
+                group.addTask { (index, try await discover(source, into: directory, from: fileSystem)) }
+            }
+            for try await answered in group { found.append(answered) }
+            return found.sorted { $0.0 < $1.0 }.map(\.1)
+        }
+    }
+
+    private static func discover(
+        _ source: Source, into directory: Location?,
+        from fileSystem: @Sendable (FileSystemID) async throws -> any FileSystem
     ) async throws -> Discovery {
+        try Task.checkCancellation()
         var discovery = Discovery(
             source: source.location, action: source.action, removeSourceAfter: source.removeSourceAfter)
         guard let name = source.name else {
@@ -144,7 +189,7 @@ package final class Expansion {
             discovery.destination = try directory?.appending(name)
             discovery.read(try await fileSystem.stat(source.location.path, followSymlinks: false))
         } catch {
-            discovery.error = try Self.outcome(of: error)
+            discovery.error = try outcome(of: error)
         }
         return discovery
     }

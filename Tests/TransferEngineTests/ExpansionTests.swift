@@ -145,6 +145,48 @@ private struct ForeignError: Error {
     let secret = "raw server text"
 }
 
+/// Holds each `stat` until the test lets it answer.
+private final class Gate: Sendable {
+    /// One element for each call that waits: finish it and the call answers. A cancelled call answers by itself.
+    let calls: AsyncStream<AsyncStream<Void>.Continuation>
+    private let arrival: AsyncStream<AsyncStream<Void>.Continuation>.Continuation
+    private let inFlight = Mutex((now: 0, most: 0))
+
+    init() {
+        (calls, arrival) = AsyncStream.makeStream()
+    }
+
+    /// The most calls that waited at one time.
+    var most: Int { inFlight.withLock { $0.most } }
+
+    func pass() async {
+        let (answered, answer) = AsyncStream.makeStream(of: Void.self)
+        inFlight.withLock {
+            $0.now += 1
+            $0.most = max($0.most, $0.now)
+        }
+        defer { inFlight.withLock { $0.now -= 1 } }
+        arrival.yield(answer)
+        for await _ in answered {}
+    }
+
+    /// Answers `count` calls one at a time, the newest first. The first is alone; then each answer waits until `window`
+    /// calls wait, or all that are left.
+    func answer(_ count: Int, window: Int) async throws {
+        var calls = calls.makeAsyncIterator()
+        try #require(await calls.next()).finish()
+        var held: [AsyncStream<Void>.Continuation] = []
+        var asked = 1
+        while asked < count || !held.isEmpty {
+            while held.count < window, asked < count {
+                held.append(try #require(await calls.next()))
+                asked += 1
+            }
+            held.removeLast().finish()
+        }
+    }
+}
+
 extension ExpansionConsumer {
     /// In the order of their ids.
     fileprivate var all: [TransferItem] { items.values.sorted { $0.item.id < $1.item.id } }
@@ -413,7 +455,8 @@ struct Unit_Transfer_Expansion {
     @Test func theFirstSourceIsHandedOverBeforeTheSecondIsRead() async throws {
         let log = Recorder<String>()
         let source = HookedFileSystem(
-            wrapped: try await memory(files(4)), beforeStat: { log.append("stat \($0.components[0].display)") })
+            wrapped: try await memory(files(4)), beforeStat: { log.append("stat \($0.components[0].display)") },
+            beforeCapabilities: { log.append("capabilities \($0.components[0].display)") })
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
                 journalIn: directory, job: copyJob((0..<4).map { try here(name($0)) }), fileSystem: provider(source),
@@ -422,10 +465,10 @@ struct Unit_Transfer_Expansion {
                 })
             try await consumer.run()
             #expect(
-                log.values == [
-                    "stat \(name(0))", "items \([name(0)])", "stat \(name(1))", "stat \(name(2))", "stat \(name(3))",
-                    "items \([name(1), name(2), name(3)])", "items []",
-                ])
+                log.values.prefix(3) == ["stat \(name(0))", "items \([name(0)])", "capabilities \(name(1))"])
+            // The others are asked for at the same time, in any order.
+            #expect(Set(log.values.dropFirst(3).prefix(3)) == Set((1...3).map { "stat \(name($0))" }))
+            #expect(log.values.dropFirst(6) == ["items \([name(1), name(2), name(3)])", "items []"])
         }
     }
 
@@ -517,6 +560,128 @@ struct Unit_Transfer_Expansion {
         }
     }
 
+    // MARK: Several sources at once
+
+    @Test(arguments: [(0, 1), (1, 1), (8, 8), (100, 16)])
+    func theOtherSourcesAreAskedForInAWindow(limit: Int, window: Int) async throws {
+        var capabilities = Capabilities.inMemoryDefault
+        capabilities.maxConcurrentOperations = limit
+        let gate = Gate()
+        let tree = try await memory(files(40))
+        let source = HookedFileSystem(
+            wrapped: tree.view(capabilities: capabilities), beforeStat: { _ in await gate.pass() })
+        try await withJournalDirectory { directory in
+            let consumer = try ExpansionConsumer(
+                journalIn: directory, job: copyJob((0..<40).map { try here(name($0)) }), fileSystem: provider(source))
+            let run = await consumer.start()
+            defer { run.cancel() }
+            try await gate.answer(40, window: window)
+            try await run.value
+            #expect(gate.most == window)
+            #expect(await consumer.sourcePaths == (try (0..<40).map { try path(name($0)) }))
+            try await consumer.checkComplete()
+        }
+    }
+
+    /// The path may be gone or refused, which fails one source and not the job.
+    @Test(arguments: [VFSError.notFound(.root), .permissionDenied(.root)])
+    func sourcesAreAskedForOneByOneWithoutCapabilities(error: VFSError) async throws {
+        let gate = Gate()
+        let asked = Recorder<VFSPath>()
+        let source = HookedFileSystem(
+            wrapped: try await memory(files(4)), beforeStat: { _ in await gate.pass() },
+            beforeCapabilities: {
+                asked.append($0)
+                throw error
+            })
+        let sources = [name(0), "missing", name(1), name(2), name(3)]
+        try await withJournalDirectory { directory in
+            let consumer = try ExpansionConsumer(
+                journalIn: directory, job: copyJob(sources.map { try here($0) }), fileSystem: provider(source))
+            let run = await consumer.start()
+            defer { run.cancel() }
+            try await gate.answer(5, window: 1)
+            try await run.value
+            #expect(gate.most == 1)
+            #expect(asked.values == [try path("missing")])
+            #expect(await consumer.sourcePaths == (try sources.map(path)))
+            #expect(await consumer.all.map(\.item.state) == [.pending, .failed, .pending, .pending, .pending])
+            try await consumer.checkComplete()
+        }
+    }
+
+    @Test(arguments: [VFSError.connectionLost, .timedOut, .cancelled])
+    func capabilitiesThatFailWithTheConnectionEndTheRun(error: VFSError) async throws {
+        let once = Once()
+        let source = HookedFileSystem(
+            wrapped: try await memory(files(4)), beforeCapabilities: { _ in if once.first() { throw error } })
+        try await withJournalDirectory { directory in
+            let consumer = try ExpansionConsumer(
+                journalIn: directory, job: copyJob((0..<4).map { try here(name($0)) }), fileSystem: provider(source))
+            await #expect(throws: error) { try await consumer.run() }
+            #expect(await consumer.sourcePaths == [try path(name(0))])
+            #expect(await !consumer.job.job.counters.expansionComplete)
+
+            try await consumer.run()
+            #expect(await consumer.sourcePaths == (try (0..<4).map { try path(name($0)) }))
+            try await consumer.checkComplete()
+        }
+    }
+
+    @Test(arguments: [1, 2])
+    func capabilitiesAreNotAskedForOneSource(count: Int) async throws {
+        let asked = Recorder<VFSPath>()
+        let source = HookedFileSystem(wrapped: try await memory(files(count)), beforeCapabilities: { asked.append($0) })
+        try await withJournalDirectory { directory in
+            let consumer = try ExpansionConsumer(
+                journalIn: directory, job: copyJob((0..<count).map { try here(name($0)) }),
+                fileSystem: provider(source))
+            try await consumer.run()
+            #expect(await consumer.items.count == count)
+            #expect(asked.values.isEmpty)
+        }
+    }
+
+    @Test func capabilitiesAreAskedOncePerFileSystem() async throws {
+        let asked = Recorder<Location>()
+        let local = HookedFileSystem(
+            wrapped: try await memory(files(1_200)),
+            beforeCapabilities: { asked.append(Location(fileSystem: .local, path: $0)) })
+        let remote = HookedFileSystem(
+            wrapped: try await memory(files(4), id: far),
+            beforeCapabilities: { asked.append(Location(fileSystem: far, path: $0)) })
+        let sources =
+            try [here(name(0)), there(name(0)), there(name(1))] + (1..<1_200).map { try here(name($0)) }
+            + [there(name(2)), there(name(3))]
+        try await withJournalDirectory { directory in
+            let consumer = try ExpansionConsumer(
+                journalIn: directory, job: newJob(.delete(targets: sources)), fileSystem: provider(local, remote))
+            try await consumer.run()
+            #expect(await consumer.all.map(\.item.source) == sources)
+            #expect(asked.values == [try there(name(0)), try here(name(1))])
+            try await consumer.checkComplete()
+        }
+    }
+
+    @Test func cancellingEndsTheAskingForSources() async throws {
+        let gate = Gate()
+        let source = HookedFileSystem(wrapped: try await memory(files(40)), beforeStat: { _ in await gate.pass() })
+        try await withJournalDirectory { directory in
+            let consumer = try ExpansionConsumer(
+                journalIn: directory, job: copyJob((0..<40).map { try here(name($0)) }), fileSystem: provider(source))
+            let run = await consumer.start()
+            defer { run.cancel() }
+            var calls = gate.calls.makeAsyncIterator()
+            try #require(await calls.next()).finish()
+            for _ in 0..<8 { _ = try #require(await calls.next()) }
+            run.cancel()
+            await #expect(throws: CancellationError.self) { try await run.value }
+            #expect(gate.most == 8)
+            #expect(await consumer.items.count == 1)
+            try await consumer.checkAgreement()
+        }
+    }
+
     // MARK: Sources that fail
 
     @Test func aSourceThatCannotBeReadFailsAlone() async throws {
@@ -566,17 +731,17 @@ struct Unit_Transfer_Expansion {
         }
     }
 
-    @Test(arguments: [100, 700])
-    func aRetryableErrorAmongTheSourcesLosesNone(index: Int) async throws {
+    @Test(arguments: [100, 700], [VFSError.timedOut, .connectionLost])
+    func aRetryableErrorAmongTheSourcesLosesNone(index: Int, error: VFSError) async throws {
         // The calls are counted from 1.
         let source = FaultyFileSystem(
-            try await memory(files(1_200)), faults: [.failCall(.stat, number: index + 1, with: .timedOut)])
+            try await memory(files(1_200)), faults: [.failCall(.stat, number: index + 1, with: error)])
         let paths = try (0..<1_200).map { try path(name($0)) }
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
                 journalIn: directory, job: copyJob((0..<1_200).map { try here(name($0)) }),
                 fileSystem: provider(source))
-            await #expect(throws: VFSError.timedOut) { try await consumer.run() }
+            await #expect(throws: error) { try await consumer.run() }
             let first = await consumer.sourcePaths
             #expect(first == Array(paths.prefix(index < 501 ? 1 : 501)))
             #expect(await !consumer.job.job.counters.expansionComplete)
