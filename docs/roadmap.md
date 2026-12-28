@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T13` (one manual check of `M1-T12` open, gap 18), `M3-T03` (its ControlMaster template must change, see the task), `M3-T09` and `M3-T12`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T03`, `M2-T09` to `M2-T12`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` and `M2-T07`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S11 is running, and one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T13` (one manual check of `M1-T12` open, gap 18), `M3-T03` (its ControlMaster template must change, see the task), `M3-T04`, `M3-T09` and `M3-T12`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T03`, `M2-T09` to `M2-T12`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` and `M2-T07`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S11 is running, and one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -1035,10 +1035,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M3-T03, M2-T02.
 - **Read first**: `security.md` sections 5.6 and 4.3; `architecture.md` sections 7.3 and 8 (runtime sockets); `protocols.md` section 3.2; `testing.md` section 15 (row `Unit_Security_AskpassSocket`).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_Security_AskpassSocket'` passes: a prompt with a wrong or missing token is refused; the socket file has mode `0600`; the socket path is at most 104 bytes; a token is valid for one connection attempt only; the handler receives prompt and hint unchanged, including non-UTF-8 bytes.
-  - [ ] A test in the `XPC` plan (`XPC_Engine_AskpassPeer`) shows that a process that is not the bundled `cfm-askpass` is rejected even with a valid token. (Skipped on an ad hoc bundle, like `XPC_Engine_PeerRequirement`.)
-  - [ ] `cfm-askpass` run by hand with no `CFM_` variables exits 1 and prints nothing to standard output.
-  - [ ] The secret written to the socket is taken from a `Secret` and the engine's copy is released immediately afterwards (test hook on `Secret`).
+  - [x] `swift test --filter 'Unit_Security_AskpassSocket'` passes: a prompt with a wrong or missing token is refused; the socket file has mode `0600`; the socket path is at most 104 bytes; a token is valid for one connection attempt only; the handler receives prompt and hint unchanged, including non-UTF-8 bytes.
+  - [x] A test in the `XPC` plan (`XPC_Engine_AskpassPeer`) shows that a process that is not the bundled `cfm-askpass` is rejected even with a valid token. (Skipped on an ad hoc bundle, like `XPC_Engine_PeerRequirement`.)
+  - [x] `cfm-askpass` run by hand with no `CFM_` variables exits 1 and prints nothing to standard output.
+  - [x] The secret written to the socket is taken from a `Secret` and the engine's copy is released immediately afterwards (test hook on `Secret`).
 - **Out of scope**: Deciding what to answer (`M3-T05`, `M3-T11`).
 
 #### M3-T05: `SSHTransport`: prompt classification
@@ -1068,6 +1068,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Cancelling during connect, during authentication and during a read terminates the `ssh` children within 1 s (`kill -0` fails), and no child remains after `disconnect` or after the test process exits, a jump host's `ssh` included. Closing an exec channel whose remote command ignores end of input (`sleep 60`) ends its `ssh` within 1 s.
   - [ ] `swift test --filter 'Integration_SSH_MasterLifetime'` passes on macOS and Linux: after `SIGKILL` of a process that holds a connection with an open SFTP channel, no `ssh` is left within 1 s, a jump host's included. With an exec channel that runs `sleep 60` the master stays, and the next start ends it with `ssh -O exit`.
   - [ ] `swift test --filter 'Unit_SSH_ErrorMapping'` passes: each row of the table in `protocols.md` section 3.6 maps from recorded standard-error text and exit status to its `VFSError`.
+  - [ ] The askpass server answers only a peer in the process group of the `ssh` that this connection attempt started. A test runs the bundled `cfm-askpass` from outside that group with the right token and socket, and it is refused; the askpass of a jump host's `ssh` is answered.
+- **Note from `M3-T04`**: Another program of the same user can read the token from the environment of a waiting `cfm-askpass` and run our signed `cfm-askpass` itself (`security.md` section 4.3). The peer check of `M3-T04` does not stop that; the check of the process group above does. `ssh` must be the leader of a session of its own, because a process can join a group of its own session only.
 - **Out of scope**: Host-key decisions (`M3-T07`); pooling (`M3-T10`).
 
 #### M3-T07: Host-key trust: known-hosts files, first contact and changed keys
