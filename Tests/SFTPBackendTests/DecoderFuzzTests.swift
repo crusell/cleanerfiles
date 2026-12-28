@@ -33,8 +33,8 @@ import VFS
             let cut = Bool.random(using: &random) ? Int.random(in: 0...input.count, using: &random) : input.count
             do {
                 switch capture.direction {
-                case .c2s: try check(input, cut: cut, &counts, typed: checkExtension(of:_:_:) as Typed<SFTPRequest>)
-                case .s2c: try check(input, cut: cut, &counts, typed: checkExtension(of:_:_:) as Typed<SFTPReply>)
+                case .c2s: try check(input, cut: cut, &counts, typed: checkRequest)
+                case .s2c: try check(input, cut: cut, &counts, typed: checkReply)
                 }
             } catch {
                 Issue.record("seed \(hex(seed)), round \(round), \(capture.direction): \(error)")
@@ -61,14 +61,10 @@ private struct Capture {
 
 /// The captured packets, cut by their length prefix without the decoder.
 private func corpus() throws -> [Capture] {
-    let names = [
-        "openssh10.0-openssh", "openssh10.0-spike-get", "openssh10.0-spike-put",
-        "sftpgo2.7-openssh", "sftpgo2.7-spike-get", "sftpgo2.7-spike-put",
-    ]
-    var captures: [Capture] = []
-    for name in names {
+    var corpus: [Capture] = []
+    for name in captures {
         for direction in [Direction.c2s, .s2c] {
-            let bytes = Array(try Fixtures.data("sftp/\(name).\(direction.rawValue).bin"))
+            let bytes = Array(try captured(name, direction))
             var packets: [[UInt8]] = []
             var start = 0
             while start < bytes.count {
@@ -79,10 +75,10 @@ private func corpus() throws -> [Capture] {
                 start = end
             }
             try #require(!packets.isEmpty)
-            captures.append(Capture(direction: direction, packets: packets))
+            corpus.append(Capture(direction: direction, packets: packets))
         }
     }
-    return captures
+    return corpus
 }
 
 // MARK: Mutations
@@ -204,7 +200,7 @@ private func check<Packet: SFTPPacket>(
     if position > 0 { counts.decoded += 1 } else { counts.incomplete += 1 }
 }
 
-private func checkExtension(of request: SFTPRequest, _ counts: inout Counts, _ encoded: Data) throws {
+private func checkRequest(_ request: SFTPRequest, _ counts: inout Counts, _ encoded: Data) throws {
     guard case .extended(let id, let name, let body) = request,
         let value = try accepted({ try SFTPExtendedRequest(name: name, body: body) }) ?? nil
     else { return }
@@ -214,10 +210,12 @@ private func checkExtension(of request: SFTPRequest, _ counts: inout Counts, _ e
     counts.requests += 1
 }
 
-private func checkExtension(of reply: SFTPReply, _ counts: inout Counts, _: Data) throws {
+private func checkReply(_ reply: SFTPReply, _ counts: inout Counts, _: Data) throws {
     switch reply {
     case .version(let version, let extensions):
-        if try accepted({ try SFTPServerExtensions(version: version, extensions: extensions) }) != nil {
+        if try accepted({ try SFTPServerExtensions(version: version, extensions: extensions, serverVersion: nil) })
+            != nil
+        {
             counts.versions += 1
         }
     case .extendedReply(_, let body):

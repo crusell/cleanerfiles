@@ -313,37 +313,40 @@ import VFS
             Issue.record("the first packet is not VERSION")
             return
         }
-        let server = try SFTPServerExtensions(version: version, extensions: extensions)
+        let server = try SFTPServerExtensions(version: version, extensions: extensions, serverVersion: nil)
         #expect(server.supported == supported)
-        #expect(server.offersOpenSSHExtension)
+        #expect(server.takesSymlinkTargetFirst)
     }
 
     @Test func anExtensionIsSupportedOnlyWithItsNameAndVersion() throws {
         func server(_ offered: [(String, String)]) throws -> SFTPServerExtensions {
             try SFTPServerExtensions(
                 version: 3,
-                extensions: offered.map { SFTPExtensionPair(name: bytes($0.0), value: bytes($0.1)) })
+                extensions: offered.map { SFTPExtensionPair(name: bytes($0.0), value: bytes($0.1)) }, serverVersion: nil
+            )
         }
         let none = try server([])
         #expect(none.supported.isEmpty)
-        #expect(!none.offersOpenSSHExtension)
+        #expect(!none.takesSymlinkTargetFirst)
 
         let wrongVersion = try server([("statvfs@openssh.com", "1")])
         #expect(wrongVersion.supported.isEmpty)
-        #expect(wrongVersion.offersOpenSSHExtension)
+        #expect(wrongVersion.takesSymlinkTargetFirst)
 
         let unknown = try server([("x@openssh.com", "1")])
         #expect(unknown.supported.isEmpty)
-        #expect(unknown.offersOpenSSHExtension)
+        #expect(unknown.takesSymlinkTargetFirst)
 
         let others = try server([("copy-data", "1"), ("copy-data", "1"), ("a@openssh.com.example.org", "1")])
         #expect(others.supported == [.copyData])
-        #expect(!others.offersOpenSSHExtension)
+        #expect(!others.takesSymlinkTargetFirst)
     }
 
     @Test(arguments: [2, 4] as [UInt32])
     func aServerWithAnotherProtocolVersionIsRefused(_ version: UInt32) {
-        let error = #expect(throws: VFSError.self) { try SFTPServerExtensions(version: version, extensions: []) }
+        let error = #expect(throws: VFSError.self) {
+            try SFTPServerExtensions(version: version, extensions: [], serverVersion: nil)
+        }
         #expect(isProtocolViolation(error))
     }
 
@@ -362,9 +365,8 @@ import VFS
     ) throws {
         let pairs =
             offersExtension ? [SFTPExtensionPair(name: bytes("x@openssh.com"), value: bytes("1"))] : []
-        let server = try SFTPServerExtensions(version: 3, extensions: pairs)
-        let request = server.symlinkRequest(
-            id: 1, target: bytes("target"), link: bytes("link"), serverVersion: serverVersion)
+        let server = try SFTPServerExtensions(version: 3, extensions: pairs, serverVersion: serverVersion)
+        let request = server.symlinkRequest(id: 1, target: bytes("target"), link: bytes("link"))
         #expect(
             request
                 == (isOpenSSHOrder
@@ -376,10 +378,9 @@ import VFS
         let captured = try packets(SFTPRequest.self, "openssh10.0-openssh", .c2s).first {
             if case .symlink(24, _, _) = $0 { true } else { false }
         }
-        let server = try SFTPServerExtensions(version: 3, extensions: [])
+        let server = try SFTPServerExtensions(version: 3, extensions: [], serverVersion: "SSH-2.0-OpenSSH_10.0p2")
         let request = server.symlinkRequest(
-            id: 24, target: bytes("small.txt"), link: bytes("/data/up/cap/link"),
-            serverVersion: "SSH-2.0-OpenSSH_10.0p2")
+            id: 24, target: bytes("small.txt"), link: bytes("/data/up/cap/link"))
         #expect(try #require(captured).encoded() == request.encoded())
     }
 }
@@ -534,7 +535,7 @@ private let malformedBodies: [MalformedBody] = [
         error: bytesAfterLastField),
 ]
 
-private let captures = ["openssh10.0", "sftpgo2.7"].flatMap { server in
+let captures = ["openssh10.0", "sftpgo2.7"].flatMap { server in
     ["openssh", "spike-get", "spike-put"].map { "\(server)-\($0)" }
 }
 
@@ -602,7 +603,7 @@ private func vectors() throws -> [Vector] {
     try JSONDecoder().decode([Vector].self, from: Fixtures.data("sftp/vectors.json"))
 }
 
-private func captured(_ name: String, _ direction: Direction) throws -> Data {
+func captured(_ name: String, _ direction: Direction) throws -> Data {
     try Fixtures.data("sftp/\(name).\(direction.rawValue).bin")
 }
 

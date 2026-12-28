@@ -14,14 +14,16 @@ enum SFTPExtension: String, CaseIterable, Sendable {
     var version: String { self == .statvfs ? "2" : "1" }
 }
 
-/// What the VERSION packet of a server says about its extensions.
+/// What the VERSION packet and the SSH version string of a server say about it.
 struct SFTPServerExtensions: Equatable, Sendable {
     let supported: Set<SFTPExtension>
-    /// Any name that ends in @openssh.com, also one that we do not support.
-    let offersOpenSSHExtension: Bool
+    /// OpenSSH takes the target of a symbolic link first and the protocol draft the link first (protocols.md
+    /// section 4.3). Which order other servers take is unverified until conformance check C42 (M3-T17).
+    let takesSymlinkTargetFirst: Bool
 
-    /// Throws protocolViolation for a version other than 3.
-    init(version: UInt32, extensions: [SFTPExtensionPair]) throws {
+    /// serverVersion is the SSH version string of the server, nil if it is not known. Throws protocolViolation for a
+    /// protocol version other than 3.
+    init(version: UInt32, extensions: [SFTPExtensionPair], serverVersion: String?) throws {
         guard version == 3 else {
             throw VFSError.protocolViolation(detail: "SFTP server with a protocol version other than 3")
         }
@@ -31,17 +33,14 @@ struct SFTPServerExtensions: Equatable, Sendable {
                 extensions.contains(
                     SFTPExtensionPair(name: Array($0.rawValue.utf8), value: Array($0.version.utf8)))
             })
-        offersOpenSSHExtension = extensions.contains {
-            $0.name.reversed().starts(with: "@openssh.com".utf8.reversed())
-        }
+        // Any name that ends in @openssh.com counts here, also one that we do not support.
+        takesSymlinkTargetFirst =
+            serverVersion?.hasPrefix("SSH-2.0-OpenSSH") == true
+            || extensions.contains { $0.name.reversed().starts(with: "@openssh.com".utf8.reversed()) }
     }
 
-    /// serverVersion is the SSH version string of the server, nil if it is not known.
-    /// OpenSSH takes the target first and the protocol draft the link first (protocols.md section 4.3). Which order
-    /// other servers take is unverified until conformance check C42 (M3-T17).
-    func symlinkRequest(id: UInt32, target: [UInt8], link: [UInt8], serverVersion: String?) -> SFTPRequest {
-        let isOpenSSH = offersOpenSSHExtension || serverVersion?.hasPrefix("SSH-2.0-OpenSSH") == true
-        return isOpenSSH
+    func symlinkRequest(id: UInt32, target: [UInt8], link: [UInt8]) -> SFTPRequest {
+        takesSymlinkTargetFirst
             ? .symlink(id: id, first: target, second: link)
             : .symlink(id: id, first: link, second: target)
     }
@@ -177,9 +176,7 @@ extension SFTPFileSystemStatistics {
 private func decode<Value>(_ body: [UInt8], _ fields: (inout SFTPPacketReader) throws -> Value) throws -> Value {
     var reader = SFTPPacketReader(body, 0..<body.count)
     let value = try fields(&reader)
-    guard reader.remaining == 0 else {
-        throw VFSError.protocolViolation(detail: "SFTP packet with bytes after its last field")
-    }
+    try reader.expectEnd()
     return value
 }
 
