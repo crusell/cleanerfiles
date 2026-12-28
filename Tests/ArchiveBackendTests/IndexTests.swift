@@ -234,6 +234,22 @@ struct Unit_Archive_Index {
         #expect(times.allSatisfy { $0.precision == .second })
     }
 
+    /// libarchive prefers the time of NTFS wherever it stands, unless it is 0.
+    @Test func theTimeOfNTFSComesFirst() throws {
+        func windows(_ ticks: Int) -> [UInt8] {
+            little(10, 2) + little(32, 2) + little(0, 4) + little(1, 2) + little(24, 2)
+                + (0..<3).flatMap { _ in little(ticks, 8) }
+        }
+        let index = try index(
+            zip([
+                ZipEntry("both", extra: windows(132_000_000_000_000_000) + ZipEntry.extendedTime(1_555_526_401)),
+                ZipEntry("empty", extra: ZipEntry.extendedTime(1_500_000_000) + windows(0)),
+            ]))
+        let times = try index.tree().map { try #require($0.entry.modified) }
+        #expect(times.map(\.seconds) == [1_555_526_400, 1_500_000_000])
+        #expect(times.map(\.zoneKnown) == [true, true])
+    }
+
     /// The bytes before the first header, as in a self-extracting archive, move every offset.
     @Test func timesAreFoundInAZipBehindOtherData() throws {
         let archive = zip([ZipEntry("a", extra: ZipEntry.extendedTime(1_500_000_000))])

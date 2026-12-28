@@ -21,7 +21,7 @@ struct ZipTimes {
             var header = fixed.number(42, 4)
             guard let rest = try window.take(name + extra + comment) else { break }
             let fields = Fields(rest.dropFirst(name).prefix(extra))
-            if header == 0xFFFF_FFFF, let large = fields.last(0x0001) {
+            if header == 0xFFFF_FFFF, let large = fields.zip64 {
                 // The sizes come first, each only when it is needed.
                 let offset = [20, 24].count { fixed.number($0, 4) == 0xFFFF_FFFF } * 8
                 if large.count >= offset + 8 { header = large.number(offset, 8) }
@@ -52,35 +52,33 @@ struct ZipTimes {
         return nil
     }
 
-    /// The extra fields of one entry.
+    /// The extra fields of one entry, chosen as libarchive does: a time of NTFS before any other, else the last one.
     private struct Fields {
-        private var all: [(id: UInt64, value: ArraySlice<UInt8>)] = []
+        private(set) var zip64: ArraySlice<UInt8>?
+        private var unixTime: Int64?
+        private var windowsTime: Int64?
+        /// The modification time.
+        var time: Int64? { windowsTime ?? unixTime }
 
         init(_ bytes: ArraySlice<UInt8>) {
             var rest = bytes
             while rest.count >= 4 {
                 let count = Int(rest.number(2, 2))
-                all.append((rest.number(0, 2), rest.dropFirst(4).prefix(count)))
+                let value = rest.dropFirst(4).prefix(count)
+                switch rest.number(0, 2) {
+                case 0x0001: zip64 = value
+                case 0x5455 where value.count >= 5 && value.number(0, 1) & 1 != 0:  // Extended timestamp
+                    unixTime = Int64(Int32(truncatingIfNeeded: value.number(1, 4)))
+                case 0x5855 where value.count >= 8:  // Info-ZIP Unix, old
+                    unixTime = Int64(Int32(truncatingIfNeeded: value.number(4, 4)))
+                case 0x000A where value.count >= 32 && value.number(4, 2) == 1 && value.number(6, 2) == 24:
+                    // NTFS, in 100 ns since 1601. 0 stands for no time.
+                    let ticks = value.number(8, 8)
+                    if ticks != 0 { windowsTime = Int64(ticks / 10_000_000) - 11_644_473_600 }
+                default: break
+                }
                 rest = rest.dropFirst(4 + count)
             }
-        }
-
-        func last(_ id: UInt64) -> ArraySlice<UInt8>? { all.last { $0.id == id }?.value }
-
-        /// The modification time. As in libarchive the last field counts.
-        var time: Int64? {
-            for (id, value) in all.reversed() {
-                switch id {
-                case 0x5455 where value.count >= 5 && value.number(0, 1) & 1 != 0:  // Extended timestamp
-                    return Int64(Int32(truncatingIfNeeded: value.number(1, 4)))
-                case 0x5855 where value.count >= 8:  // Info-ZIP Unix, old
-                    return Int64(Int32(truncatingIfNeeded: value.number(4, 4)))
-                case 0x000A where value.count >= 16 && value.number(4, 2) == 1:  // NTFS, in 100 ns since 1601
-                    return Int64(value.number(8, 8) / 10_000_000) - 11_644_473_600
-                default: continue
-                }
-            }
-            return nil
         }
     }
 

@@ -26,7 +26,7 @@ final class ArchiveIndex: Sendable {
 
     func item(at path: VFSPath) -> Item? {
         table.withLock { table in
-            table.node(at: path.components.map { ArraySlice($0.raw) }).map { Self.item($0, in: table) }
+            table.node(at: path).map { Self.item($0, in: table) }
         }
     }
 
@@ -35,7 +35,7 @@ final class ArchiveIndex: Sendable {
     /// takes its place.
     func children(of folder: VFSPath, after previous: UInt32?, limit: Int) -> [Item]? {
         table.withLock { table in
-            guard let index = table.node(at: folder.components.map { ArraySlice($0.raw) }),
+            guard let index = table.node(at: folder),
                 table.nodes[index].facts.kind == .directory
             else { return nil }
             var items: [Item] = []
@@ -78,26 +78,24 @@ final class ArchiveIndex: Sendable {
         func announceWhenSlow() {
             if ContinuousClock.now - lastBatch > .milliseconds(100) { announce() }
         }
+        // A large entry is skipped inside libarchive, which only reads meanwhile.
+        let input = ArchiveInput(size: input.size) { offset, buffer in
+            if isCancelled() { throw VFSError.cancelled }
+            announceWhenSlow()
+            return try input.read(offset, buffer)
+        }
         try LibArchive.withUTF8Locale {
-            // A large entry is skipped inside libarchive, which only reads meanwhile.
-            let reader = try ArchiveReader(
-                ArchiveInput(size: input.size) { offset, buffer in
-                    if isCancelled() { throw VFSError.cancelled }
-                    announceWhenSlow()
-                    return try input.read(offset, buffer)
-                })
+            let reader = try ArchiveReader(input)
             var times: ZipTimes?
-            var ordinal: UInt32 = 0
             while let header = try reader.next() {
                 if isCancelled() { throw VFSError.cancelled }
-                if ordinal == 0, reader.isZip {
+                if header.ordinal == 0, reader.isZip {
                     times = try ZipTimes(input)
                     table.withLock { $0.isZip = true }
                 }
-                let attributes = Self.attributes(of: header, ordinal: ordinal, times: times)
+                let attributes = Self.attributes(of: header, times: times)
                 let path = Self.bytes(archive_entry_pathname(header.entry))
                 try table.withLock { try $0.insert(path: path, attributes) }
-                ordinal += 1
                 waiting += 1
                 if waiting == 1000 { announce() } else { announceWhenSlow() }
             }
@@ -110,9 +108,7 @@ final class ArchiveIndex: Sendable {
     }
 
     /// `times` is nil for anything but a zip.
-    private static func attributes(
-        of header: ArchiveReader.Header, ordinal: UInt32, times: ZipTimes?
-    ) -> IndexTable.Attributes {
+    private static func attributes(of header: ArchiveReader.Header, times: ZipTimes?) -> IndexTable.Attributes {
         let entry = header.entry
         let hardLink = bytes(archive_entry_hardlink(entry))
         let kind: Entry.Kind =
@@ -123,7 +119,7 @@ final class ArchiveIndex: Sendable {
             default: hardLink.isEmpty ? .other : .file
             }
         var result = IndexTable.Attributes(
-            facts: IndexTable.Facts(ordinal: ordinal, kind: kind, isReadable: header.isReadable))
+            facts: IndexTable.Facts(ordinal: header.ordinal, kind: kind, isReadable: header.isReadable))
         if kind == .file, archive_entry_size_is_set(entry) != 0 {
             result.facts.size = UInt64(exactly: archive_entry_size(entry))
             // Some tar formats store the content with each link.
@@ -132,7 +128,7 @@ final class ArchiveIndex: Sendable {
         if archive_entry_mtime_is_set(entry) != 0 {
             let seconds = Int64(archive_entry_mtime(entry))
             result.facts.modified = seconds
-            result.facts.isZoneKnown = times?.isExtended(seconds, at: Int(ordinal)) ?? true
+            result.facts.isZoneKnown = times?.isExtended(seconds, at: Int(header.ordinal)) ?? true
         }
         if archive_entry_perm_is_set(entry) != 0 {
             result.facts.mode = UInt16(archive_entry_perm(entry) & 0o7777)

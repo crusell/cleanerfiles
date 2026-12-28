@@ -9,6 +9,8 @@ struct IndexCache: Sendable {
     private static let version: UInt32 = 1
 
     let directory: URL
+    /// Entries share the text of an owner in the table but not in the file, so a small archive could fill the memory.
+    var maximumSize = 512 << 20
 
     /// What tells one state of an archive from another.
     struct Key: Equatable {
@@ -79,6 +81,9 @@ struct IndexCache: Sendable {
             count += 1
             places[index] = count
             Self.append(node, of: table, parent: parent, to: &file)
+            guard file.count <= maximumSize else {
+                throw VFSError.other(domain: "ArchiveIndex", code: 0, message: "The index is too large to be saved")
+            }
         }
         file.replace(number: count, at: countPlace)
         try FileManager.default.createDirectory(
@@ -92,6 +97,17 @@ struct IndexCache: Sendable {
 
     // MARK: - One entry
 
+    /// Which facts are known, and those that are true or false.
+    private struct Flags: OptionSet {
+        var rawValue: UInt8
+        static let ordinal = Flags(rawValue: 1)
+        static let size = Flags(rawValue: 2)
+        static let modified = Flags(rawValue: 4)
+        static let zoneKnown = Flags(rawValue: 8)
+        static let mode = Flags(rawValue: 16)
+        static let readable = Flags(rawValue: 32)
+    }
+
     private static let kinds: [Entry.Kind] = [.file, .directory, .symlink, .other]
 
     private static func append(_ node: IndexTable.Node, of table: IndexTable, parent: UInt32, to data: inout [UInt8]) {
@@ -99,14 +115,14 @@ struct IndexCache: Sendable {
         data.appendRecord { record in
             record.append(number: parent)
             record.append(number: UInt8(kinds.firstIndex(of: facts.kind)!))
-            var flags: UInt8 = 0
-            for (bit, isSet) in [
-                facts.ordinal != nil, facts.size != nil, facts.modified != nil, facts.isZoneKnown, facts.mode != nil,
-                facts.isReadable,
-            ].enumerated() where isSet {
-                flags |= 1 << bit
-            }
-            record.append(number: flags)
+            var flags: Flags = []
+            if facts.ordinal != nil { flags.insert(.ordinal) }
+            if facts.size != nil { flags.insert(.size) }
+            if facts.modified != nil { flags.insert(.modified) }
+            if facts.isZoneKnown { flags.insert(.zoneKnown) }
+            if facts.mode != nil { flags.insert(.mode) }
+            if facts.isReadable { flags.insert(.readable) }
+            record.append(number: flags.rawValue)
             record.append(number: facts.ordinal ?? 0)
             record.append(number: facts.size ?? 0)
             record.append(number: facts.modified ?? 0)
@@ -122,7 +138,7 @@ struct IndexCache: Sendable {
         _ record: inout Reader, in table: IndexTable
     ) -> (name: [UInt8], parent: UInt32, attributes: IndexTable.Attributes)? {
         guard let parent = record.number(UInt32.self), let kind = record.number(UInt8.self),
-            let flags = record.number(UInt8.self), let ordinal = record.number(UInt32.self),
+            let flags = record.number(UInt8.self).map(Flags.init), let ordinal = record.number(UInt32.self),
             let size = record.number(UInt64.self), let modified = record.number(Int64.self),
             let mode = record.number(UInt16.self), let name = record.text(), let owner = record.text(),
             let group = record.text(), let symlink = record.text(), record.isAtEnd,
@@ -130,9 +146,9 @@ struct IndexCache: Sendable {
             IndexTable.isName(name[...])
         else { return nil }
         let facts = IndexTable.Facts(
-            size: flags & 2 != 0 ? size : nil, modified: flags & 4 != 0 ? modified : nil,
-            ordinal: flags & 1 != 0 ? ordinal : nil, mode: flags & 16 != 0 ? mode : nil, kind: kinds[Int(kind)],
-            isZoneKnown: flags & 8 != 0, isReadable: flags & 32 != 0)
+            size: flags.contains(.size) ? size : nil, modified: flags.contains(.modified) ? modified : nil,
+            ordinal: flags.contains(.ordinal) ? ordinal : nil, mode: flags.contains(.mode) ? mode : nil,
+            kind: kinds[Int(kind)], isZoneKnown: flags.contains(.zoneKnown), isReadable: flags.contains(.readable))
         return (name, parent, IndexTable.Attributes(facts: facts, owner: owner, group: group, symlink: symlink))
     }
 

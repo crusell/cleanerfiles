@@ -146,6 +146,16 @@ extension Unit_Archive_Index {
             #expect(try await open().paths() == ["name"])
         }
 
+        /// Entries share an owner in the index, but not in the file.
+        @Test func anIndexThatIsTooLargeIsNotCached() async throws {
+            try write(tar(ustar("name"), ustar("more")))
+            let index = ArchiveIndex()
+            let cache = IndexCache(directory: indexer.cache.directory, maximumSize: 100)
+            try await ArchiveIndexer(cache: cache).fill(index, from: path(container.path))
+            #expect(try index.paths() == ["name", "more"])
+            #expect(!FileManager.default.fileExists(atPath: cache.directory.path))
+        }
+
         @Test func anArchiveThatChangesMeanwhileIsNotCached() async throws {
             try write(tar(ustar("name")))
             let container = container

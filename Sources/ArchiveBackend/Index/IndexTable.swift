@@ -96,27 +96,23 @@ struct IndexTable: Sendable {
         if !attributes.hardLink.isEmpty, let target = Self.components(attributes.hardLink).flatMap(node),
             nodes[target].facts.kind != .directory
         {
-            let own = attributes.facts
-            attributes.facts = nodes[target].facts
-            attributes.facts.modified = own.modified
-            attributes.facts.isZoneKnown = own.isZoneKnown
-            attributes.facts.mode = own.mode
+            let content = nodes[target].facts
+            attributes.facts.kind = content.kind
+            attributes.facts.size = content.size
+            attributes.facts.ordinal = content.ordinal
+            attributes.facts.isReadable = content.isReadable
             attributes.symlink = Array(bytes(nodes[target].symlink))
         }
         var folder: UInt32 = 0
         for name in names.dropLast() {
-            if let found = child(name, of: folder), nodes[Int(found)].facts.kind == .directory {
-                folder = found
-            } else {
-                folder = try add(name, to: folder, Attributes(facts: Facts(kind: .directory)))
-            }
+            folder =
+                try subfolder(name, of: folder)
+                ?? add(name, to: folder, Attributes(facts: Facts(kind: .directory)))
         }
-        if attributes.facts.kind == .directory, let found = child(last, of: folder),
-            nodes[Int(found)].facts.kind == .directory
-        {
+        if attributes.facts.kind == .directory, let found = subfolder(last, of: folder) {
             try set(attributes, on: Int(found))
         } else {
-            _ = try add(last, to: folder, attributes)
+            try add(last, to: folder, attributes)
         }
     }
 
@@ -179,6 +175,8 @@ struct IndexTable: Sendable {
             && !(name.count <= 2 && name.allSatisfy { $0 == UInt8(ascii: ".") })
     }
 
+    func node(at path: VFSPath) -> Int? { node(at: path.components.map { ArraySlice($0.raw) }) }
+
     func node(at names: [ArraySlice<UInt8>]) -> Int? {
         var index: UInt32 = 0
         for name in names {
@@ -191,6 +189,10 @@ struct IndexTable: Sendable {
     private func child(_ name: ArraySlice<UInt8>, of folder: UInt32) -> UInt32? {
         let index = places[place(of: name, in: folder)]
         return index == 0 ? nil : index
+    }
+
+    private func subfolder(_ name: ArraySlice<UInt8>, of folder: UInt32) -> UInt32? {
+        child(name, of: folder).flatMap { nodes[Int($0)].facts.kind == .directory ? $0 : nil }
     }
 
     /// The place that holds the child, or the free one where it belongs.

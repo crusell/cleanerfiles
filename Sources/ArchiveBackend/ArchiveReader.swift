@@ -14,12 +14,15 @@ final class ArchiveReader {
     struct Header {
         /// Valid until the next call of `next()`.
         let entry: OpaquePointer
+        /// Which header of the archive, counted from 0. Unreadable ones count too.
+        let ordinal: UInt32
         /// False when libarchive failed for this entry only.
         let isReadable: Bool
     }
 
     private let archive: OpaquePointer
     private let source: Source
+    private var nextOrdinal: UInt32 = 0
 
     init(_ input: ArchiveInput) throws {
         guard let archive = archive_read_new() else {
@@ -58,7 +61,8 @@ final class ArchiveReader {
         case ARCHIVE_OK, ARCHIVE_WARN, ARCHIVE_FAILED:
             // An error of the input can look like a failure of one entry.
             guard let entry, source.error == nil else { throw failure() }
-            return Header(entry: entry, isReadable: status != ARCHIVE_FAILED)
+            defer { nextOrdinal += 1 }
+            return Header(entry: entry, ordinal: nextOrdinal, isReadable: status != ARCHIVE_FAILED)
         default: throw failure()
         }
     }
