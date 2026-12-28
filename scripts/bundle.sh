@@ -12,6 +12,7 @@ IDENTITY="${CODESIGN_IDENTITY:-Apple Development}"
 APP="${BUNDLE_APP:-build/CleanerFiles.app}"
 BUILD_FLAGS="${BUILD_FLAGS:-}"
 SIGN_FLAGS="${SIGN_FLAGS:-}"
+case "$APP" in ?*.app) ;; *) echo "BUNDLE_APP must name an .app, because it is replaced" >&2; exit 2 ;; esac
 case "$CONFIG" in debug | release) ;; *) echo "BUNDLE_CONFIG must be debug or release" >&2; exit 2 ;; esac
 
 # EngineProbe, the client of the XPC tests, is in debug bundles only.

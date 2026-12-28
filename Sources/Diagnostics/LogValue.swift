@@ -1,10 +1,23 @@
 /// A value from the network or from the user, together with the class that decides how it is redacted.
-public enum LogValue: Sendable {
+/// Its descriptions and its mirror show only the class, so it is harmless in an ordinary string.
+public enum LogValue: Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     case host(String)
     case user(String)
     case path(String)
     case serverText(String)
     case `public`(String)
+
+    public var description: String {
+        switch self {
+        case .host: "<host>"
+        case .user: "<user>"
+        case .path: "<path>"
+        case .serverText: "<server text>"
+        case .public(let text): text
+        }
+    }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, unlabeledChildren: [description]) }
 
     /// The unified log column of the table in security.md section 11.2.
     package var privacy: LogPrivacy {

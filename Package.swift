@@ -88,6 +88,7 @@ var targets: [Target] = [
 
 let package = Package(
     name: "CleanerFiles",
+    defaultLocalization: "en-GB",
     platforms: [.macOS("27.0")],
     targets: targets,
     swiftLanguageModes: [.v6]

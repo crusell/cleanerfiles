@@ -65,6 +65,17 @@ struct Unit_Security_Redaction {
         #expect(box.elements == [[UInt8](repeating: 0, count: count)])
     }
 
+    // MARK: LogValue
+
+    @Test(arguments: [LogValue.host("hunter2"), .user("hunter2"), .path("hunter2"), .serverText("hunter2")])
+    func logValueHidesItsTextInOrdinaryStrings(value: LogValue) {
+        var dumped = ""
+        dump(value, to: &dumped)
+        for text in ["\(value)", String(reflecting: value), "\([value])", dumped] {
+            #expect(!text.contains("hunter2"))
+        }
+    }
+
     // MARK: Server text
 
     @Test(arguments: [
