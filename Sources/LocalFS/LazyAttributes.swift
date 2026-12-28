@@ -74,7 +74,6 @@
     func resolved(_ path: VFSPath) -> VFSPath {
         guard let resolved = withFilePath(path, { realpath($0, nil) }) else { return path }
         defer { free(resolved) }
-        let names = Data(bytes: resolved, count: strlen(resolved)).split(separator: UInt8(ascii: "/"))
-        return (try? VFSPath(components: names.map { FileName(raw: Data($0)) })) ?? path
+        return (try? vfsPath(Data(bytes: resolved, count: strlen(resolved)))) ?? path
     }
 #endif

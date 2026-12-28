@@ -22,11 +22,16 @@ public struct LocalFS: FileSystem {
     public var id: FileSystemID { .local }
 
     public func capabilities(at path: VFSPath) async throws -> Capabilities {
-        let volume = try await queue.run { try VolumeFacts(path: path) }
         #if canImport(Darwin)
+            // Asking a network volume for its Trash takes round trips, so only this function does.
+            let (volume, trash) = try await queue.run {
+                let volume = try VolumeFacts(path: path)
+                return (volume, volume.hasTrash(findsTrashDirectory: findsTrashDirectory(path)))
+            }
             let copies = true
             let checksums: Set<ChecksumAlgorithm> = [.crc32, .crc32c, .md5, .sha1, .sha256]
         #else
+            let (volume, trash) = (try await queue.run { try VolumeFacts(path: path) }, false)
             let copies = false
             let checksums: Set<ChecksumAlgorithm> = []
         #endif
@@ -34,7 +39,7 @@ public struct LocalFS: FileSystem {
             caseSensitive: volume.caseSensitive, resumeRead: true, resumeWrite: true, atomicRename: true,
             sinkPublishesAtomically: false, bulkRemove: false, copyWithinFileSystem: copies, checksums: checksums,
             setModifiedOnWrite: true, setModified: true, posixPermissions: volume.posixPermissions,
-            symlinks: volume.symlinks, trash: volume.trash, freeSpace: true, maxConcurrentOperations: 8,
+            symlinks: volume.symlinks, trash: trash, freeSpace: true, maxConcurrentOperations: 8,
             readOnly: volume.readOnly, limited: false)
     }
 
@@ -98,7 +103,7 @@ public struct LocalFS: FileSystem {
 
 /// How a directory is enumerated. `bulk` uses `getattrlistbulk` on macOS where the volume supports it, and otherwise
 /// the portable lister.
-enum ListingMethod: String, Sendable, CaseIterable {
+enum ListingMethod: Sendable, CaseIterable {
     case bulk, portable
 
     fileprivate func list(

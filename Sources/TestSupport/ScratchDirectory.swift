@@ -31,20 +31,30 @@ public struct ScratchDirectoryTrait: TestTrait, SuiteTrait, TestScoping {
         let fileSystem = try await fileSystem()
         let path = try parent.appending("scratch-\(UUID().uuidString)")
         try await fileSystem.createDirectory(path)
-        let result: Result<Void, any Error>
-        do {
+        try await withCleanup {
             try await ScratchDirectory.$current.withValue(ScratchDirectory(fileSystem: fileSystem, path: path)) {
                 try await function()
             }
-            result = .success(())
-        } catch {
-            result = .failure(error)
+        } cleanup: {
+            try await fileSystem.removeTree(path)
         }
-        // A task of its own, so that a cancelled test still cleans up.
-        let cleanup = await Task { try await fileSystem.removeTree(path) }.result
-        try result.get()
-        try cleanup.get()
     }
+}
+
+/// Runs `body` and then `cleanup`, also when `body` throws or the test is cancelled. The error of `body` goes first.
+package func withCleanup(
+    _ body: () async throws -> Void, cleanup: @escaping @Sendable () async throws -> Void
+) async throws {
+    let result: Result<Void, any Error>
+    do {
+        result = .success(try await body())
+    } catch {
+        result = .failure(error)
+    }
+    // A task of its own, because a cancelled one could not clean up.
+    let cleanedUp = await Task { try await cleanup() }.result
+    try result.get()
+    try cleanedUp.get()
 }
 
 extension Trait where Self == ScratchDirectoryTrait {

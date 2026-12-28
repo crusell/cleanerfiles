@@ -11,8 +11,7 @@ import VFS
 func listPortably(
     _ directory: VFSPath, willBlock: (VFSPath) -> Void, isStopped: () -> Bool, deliver: ([Entry]) -> Void
 ) throws {
-    willBlock(directory)
-    let descriptor = try posixCall(directory) { open($0, O_RDONLY | O_DIRECTORY | O_NONBLOCK | O_CLOEXEC) }
+    let descriptor = try openDirectory(directory, willBlock: willBlock)
     guard let stream = fdopendir(descriptor) else {
         let code = errno
         close(descriptor)
@@ -38,12 +37,18 @@ func listPortably(
     }
 }
 
+/// Both listers open a directory in this way.
+func openDirectory(_ directory: VFSPath, willBlock: (VFSPath) -> Void) throws -> Int32 {
+    willBlock(directory)
+    return try posixCall(directory) { open($0, O_RDONLY | O_DIRECTORY | O_NONBLOCK | O_CLOEXEC) }
+}
+
 /// Makes entries of the items until `next` returns nil, and delivers them in batches: the first is small so that the
 /// first rows appear at once.
 func deliverEntries(
     of directory: VFSPath, isStopped: () -> Bool, deliver: ([Entry]) -> Void, next: () throws -> ItemAttributes?
 ) throws {
-    var maker = EntryMaker(directory: directory, volume: try VolumeFacts(path: directory, lookUpTrash: false))
+    var maker = EntryMaker(directory: directory, volume: try VolumeFacts(path: directory))
     var batch: [Entry] = []
     var limit = 200
     while !isStopped(), let item = try next() {
@@ -87,7 +92,7 @@ func attributes(of name: Data, in descriptor: Int32, _ directory: VFSPath) throw
 func entry(at path: VFSPath, followSymlinks: Bool) throws -> Entry {
     var status = stat()
     try posixCall(path) { followSymlinks ? stat($0, &status) : lstat($0, &status) }
-    let volume = try VolumeFacts(path: followSymlinks ? path : path.parent ?? .root, lookUpTrash: false)
+    let volume = try VolumeFacts(path: followSymlinks ? path : path.parent ?? .root)
     var maker = EntryMaker(directory: path.parent, volume: volume)
     let name = path.components.last?.raw ?? Data("/".utf8)
     let item = ItemAttributes(name: name, status: status)

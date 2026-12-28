@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M2-T01`, `M2-T09` and `M5-T02` except their Linux builds. Spikes S1, S2, S3, S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S4 and S11 are running.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M1-T08`, `M2-T01`, `M2-T09` and `M5-T02` except their Linux builds. Spikes S1, S2, S3, S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S4 and S11 are running.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -450,13 +450,14 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T06.
 - **Read first**: `local-files.md` sections 1, 2.1, 2.2, 2.3, 2.4, 11.1, 11.3 and 16; `architecture.md` sections 4.3 and 9; ADR 0018; `testing.md` section 11.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'LocalDisk_Local_Listing'` passes on sparse disk images (APFS, case-sensitive APFS, HFS+, exFAT): entries, kinds, sizes, timestamps, hidden flag, symlink targets, packages; `capabilities(at:)` differs per volume as `testing.md` section 11 describes; names that are not valid UTF-8, a 255-byte name and NFC and NFD variants round-trip by `raw`.
-  - [ ] The read-only checks of the conformance suite (C01 to C14, C31 to C33, C35, C38 to C40) pass for a `LocalFS` subject in a temporary directory (`swift test --filter 'LocalDisk_Local_ReadConformance'`).
-  - [ ] Listing a directory with mode `000` fails with `permissionDenied`; symlink loops, dangling links and a FIFO never hang the listing.
-  - [ ] `swift test --filter 'Unit_Security_InfoPlists'` passes and checks that both `Info.plist` files contain every usage description key of `local-files.md` section 11.1, `NSFileProviderDomainUsageDescription` included.
-  - [ ] A blocking read does not run on an actor or on the shared concurrency pool: with a reader that blocks (as a privacy prompt does), a second listing still completes (`Unit_Local_BlockingReads`).
-  - [ ] `swift test --filter 'Unit_Local_ErrorMapping'` passes: each POSIX error maps as `local-files.md` section 5.1 lists.
+  - [x] `swift test --filter 'LocalDisk_Local_Listing'` passes on sparse disk images (APFS, case-sensitive APFS, HFS+, exFAT): entries, kinds, sizes, timestamps, hidden flag, symlink targets, packages; `capabilities(at:)` differs per volume as `testing.md` section 11 describes; a 255-byte name and NFC and NFD variants lead back to their file; a name that is not valid UTF-8 does so where the volume accepts it, and elsewhere gives the typed error of the system. (Checked on macOS 27.2: APFS and exFAT refuse such names, HFS+ stores them escaped.)
+  - [x] The read-only checks of the conformance suite (C01 to C14, C31 to C33, C35, C38 to C40) pass for a `LocalFS` subject in a temporary directory (`swift test --filter 'LocalDisk_Local_ReadConformance'`).
+  - [x] Listing a directory with mode `000` fails with `permissionDenied`; symlink loops, dangling links and a FIFO never hang the listing.
+  - [x] `swift test --filter 'Unit_Security_InfoPlists'` passes and checks that both `Info.plist` files contain every usage description key of `local-files.md` section 11.1, `NSFileProviderDomainUsageDescription` included.
+  - [x] A blocking read does not run on an actor or on the shared concurrency pool: with a reader that blocks (as a privacy prompt does), a second listing still completes (`Unit_Local_BlockingReads`).
+  - [x] `swift test --filter 'Unit_Local_ErrorMapping'` passes: each POSIX error maps as `local-files.md` section 5.1 lists.
 - **Note**: `LocalFS` cannot write yet, but C31 to C33 prepare their files through the file system under test. Let the conformance subject supply that preparation first.
+- **Still open**: the Linux build of the portable core has not been done; the code was checked for Linux by reading only. Smaller open points are in `local-files.md` sections 11.3 and 12 and `testing.md` section 11.
 - **Out of scope**: Mutations (`M2-T06`, `M2-T07`); FSEvents (`M1-T09`); search (`M4-T14`); the performance benchmark (`M1-T19`).
 
 #### M1-T09: `LocalFS`: file system events and the volume list
@@ -703,6 +704,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] A write through a symbolic link that was swapped in for a directory component is refused (the no-follow rule; test in the same suite).
   - [ ] `swift test --filter 'Unit_Local_Checksum'` passes for SHA-256, SHA-1, MD5 and CRC-32 against known values.
   - [ ] The portable core passes the write checks of the conformance suite in a temporary directory on Linux, or the gap is recorded as S8 decided.
+  - [ ] Every capability that `LocalFS` has claimed since `M1-T08` for the operations of this task now holds (`local-files.md` section 12).
 - **Out of scope**: `copyWithinFileSystem` and `trash` (`M2-T07`); ACL editing and owner changes (deferred).
 
 #### M2-T07: `LocalFS`: copy with clone and progress, and Move to Trash
@@ -715,6 +717,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'LocalDisk_Local_Clone'` passes: copying a 32 MiB file within the APFS image changes free space by less than 1 MiB and the files share content; copying to a second image lowers free space there by about 32 MiB and reports increasing progress; changing the copy leaves the source unchanged; on HFS+ the copy falls back to a byte copy; extended attributes and Finder tags are preserved.
   - [ ] Cancelling the task during a cross-volume copy returns within 1 s with `cancelled` and leaves no destination file.
   - [ ] `swift test --filter 'LocalDisk_Local_Trash'` passes: a trashed item is gone from its directory and exists at the returned path; a volume without a Trash yields `unsupported(operation: "trash")`; a locked item yields `permissionDenied`.
+  - [ ] Every capability that `LocalFS` has claimed since `M1-T08` for the operations of this task now holds (`local-files.md` section 12).
 - **Out of scope**: The job-level rules (temporary names, conflict handling, undo) that the transfer engine applies (`M2-T13`, `M2-T24`).
 
 #### M2-T08: `LocalFS` passes the `FileSystem` conformance suite; edge cases
@@ -2178,7 +2181,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M9-T03: Localisation audit
 
 - **Goal**: Every user-visible string comes from a String Catalog in British English, with stable keys, comments and plural variants.
-- **Modules and files**: `Sources/AppCore/Resources/Localizable.xcstrings`, and the catalogues of `PaneUI`, `AppUI`, `TerminalUI` and each extension; `scripts/lint-strings` (fails on string literals passed to UI text APIs outside catalogues, on keys without a comment, and on keys that do not match `area.element.purpose`); fixes across UI modules.
+- **Modules and files**: `Sources/AppCore/Resources/Localizable.xcstrings`, and the catalogues of `PaneUI`, `AppUI`, `TerminalUI` and each extension; `scripts/lint-strings` (fails on string literals passed to UI text APIs outside catalogues, on keys without a comment, and on keys that do not match `area.element.purpose`); the six usage descriptions in `scripts/Info.plist` and `scripts/Engine-Info.plist`, which are plain values until then, moved into a String Catalog; fixes across UI modules.
 - **Depends on**: M9-T02. The base language is British English (`en-GB`), confirmed by the product owner on 2026-12-28 (section 6, Q1).
 - **Read first**: `ui.md` section 11.2; `architecture.md` section 1 (Language row); DS 24.
 - **Acceptance criteria**:

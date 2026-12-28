@@ -1,5 +1,6 @@
 #if canImport(Darwin)
     import Foundation
+    import TestSupport
     import Testing
 
     // Sparse disk images for the LocalDisk tier (testing.md section 11). Only what these helpers attached is ever
@@ -63,15 +64,9 @@
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
             // hdiutil reports resolved paths, and the temporary directory is behind a symlink.
             let directory = try url.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath ?? url.path
-            let result: Result<Void, any Error>
-            do {
+            try await withCleanup {
                 try await body(directory)
-                result = .success(())
-            } catch {
-                result = .failure(error)
-            }
-            // A task of its own, so that a cancelled test still cleans up.
-            let cleanup = await Task {
+            } cleanup: {
                 // From the file system, because the list of hdiutil can be incomplete while other images, also those
                 // of other programs, are being attached or detached.
                 for name in try FileManager.default.contentsOfDirectory(atPath: directory)
@@ -84,9 +79,7 @@
                 }
                 // Not reached when a detach fails: removing the directory would delete inside a mounted volume.
                 try FileManager.default.removeItem(atPath: directory)
-            }.result
-            try result.get()
-            try cleanup.get()
+            }
         }
 
         /// What to detach for each attached image whose file is in `directory`: its mount point, or its whole device

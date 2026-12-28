@@ -27,6 +27,8 @@
                 "flagged": Item(size: 2, isHidden: true),
                 "locked": Item(size: 3, backendSpecific: ["isLocked": "1"]), "folder": Item(kind: .directory),
                 "Thing.app": Item(kind: .directory, backendSpecific: ["isPackage": "1"]),
+                "bundle": Item(kind: .directory, backendSpecific: ["isPackage": "1"]),
+                "not.a-package": Item(kind: .directory),
             ]
             if format != .exFAT {
                 items["link"] = Item(kind: .symlink, target: "file.txt")
@@ -49,6 +51,10 @@
                 [.creationDate: Date(timeIntervalSince1970: 1_500_000_000)], ofItemAtPath: file)
             let time = timespec(tv_sec: 1_600_000_000, tv_nsec: 123_456_789)
             try #require(utimensat(AT_FDCWD, file, [time, time], 0) == 0)
+            var finderInfo = [UInt8](repeating: 0, count: 32)
+            finderInfo[8] = 0x20  // the bundle bit
+            let bundle = DiskFileSystem.filePath(try directory.appending("bundle"))
+            try #require(setxattr(bundle, XATTR_FINDERINFO_NAME, finderInfo, finderInfo.count, 0, 0) == 0)
             let flagged = DiskFileSystem.filePath(try directory.appending("flagged"))
             let locked = DiskFileSystem.filePath(try directory.appending("locked"))
             defer {

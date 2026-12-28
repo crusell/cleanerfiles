@@ -27,7 +27,7 @@ Durations are targets for a complete run of the tier on the named machine, not m
 |---|---|---|---|---|---|---|
 | L0 | Unit | `Unit_` | Parsers, codecs, signers, state machines and engine logic are correct for given bytes and given in-memory file systems. No sockets, no disk outside the temporary directory. | macOS and Linux arm64 | every push | 30 s |
 | L1 | Transcript | `Transcript_` | Protocol clients behave correctly against scripted dialogues that real servers will not produce on demand (odd FTP dialects, active mode, HTTP error replies). Loopback sockets only. | macOS and Linux arm64 | every push | 90 s |
-| L2 | Local disk | `LocalDisk_` | `LocalFS` is correct on real volumes: APFS, case-sensitive APFS, HFS+, exFAT, read-only volumes, permissions, clones, FSEvents. On Linux, the portable core of `LocalFS` (architecture.md section 3) passes the conformance suite on a temporary directory (`LocalDisk_Local_PortableConformance`). | macOS for the volume suites; Linux arm64 for the portable-core suite | every push | 2 min |
+| L2 | Local disk | `LocalDisk_` | `LocalFS` is correct on real volumes: APFS, case-sensitive APFS, HFS+, exFAT, read-only volumes, permissions, clones, FSEvents. On Linux, the portable core of `LocalFS` (architecture.md section 3) passes the conformance suite on a temporary directory (`LocalDisk_Local_PortableConformance`). Neither full conformance suite exists yet; until `M2-T08`, `LocalDisk_Local_ReadConformance` runs the read-only checks instead (section 4.2). | macOS for the volume suites; Linux arm64 for the portable-core suite | every push | 2 min |
 | L3 | Integration | `Integration_` | Each backend passes the conformance suite and its protocol-specific checks against real servers in the compose stack. | Linux arm64 in CI; a developer Mac with Colima | every pull request | 6 min |
 | L3m | macOS smoke | `Integration_` (same suites, fewer endpoints) | The macOS build of each backend works against real servers. Servers are native binaries because hosted macOS runners cannot run containers. | macOS | every pull request | 4 min |
 | L4 | Fault | `Fault_` | Clients and the transfer engine behave as specified when the network or the server fails (section 8). | Linux arm64 in CI; a developer Mac with Colima | every pull request | 10 min |
@@ -67,7 +67,7 @@ The UI smoke tier (section 13) is XCUITest, not Swift Testing, and is outside th
 
 Constraints: a tier word followed by an underscore appears nowhere except at the start of a suite name. Suites may contain nested suites, but the top-level name carries the tier and area. Each module has one test target named `<Module>Tests` in `Tests/<Module>Tests/`; a test target may contain suites of several tiers.
 
-Suites that exist (2026-12-28): `Unit_VFS_Types`, `Unit_VFS_Errors`, `Unit_VFS_ConnectionSpec`, `Unit_VFS_ConnectionValidation`; in `Tests/TestSupportTests/` `Unit_VFS_InMemoryFileSystem`, `Unit_VFS_InMemoryConformance`, `Unit_VFS_ConformanceProof`, `Unit_VFS_ConformanceContext`, `Unit_VFS_SyntheticFileSystem`, `Unit_VFS_SeededContent`, `Unit_VFS_TreeBuilder`, `Unit_VFS_FaultyFileSystem`, `Unit_VFS_TestEndpoints`, `Unit_VFS_ScratchDirectory`, `Unit_VFS_Fixtures`, `Unit_VFS_Digest`, `Unit_VFS_Transcript` and `Transcript_FTP_Harness`; `Unit_Engine_Messages`; `Unit_Transfer_StateMachine` and `Unit_Transfer_JobModel`; `Unit_SSH_Arguments`, `Unit_SSH_ConfigHosts`; `Unit_Archive_Link`; `Unit_App_ConnectionStoreLibrary`, `Unit_App_ConnectionStoreContents`, `Unit_App_ConnectionStoreExchange`, `Unit_App_ConnectionStoreFile`, `Unit_App_ConnectionStoreSecrets` and `Unit_App_ConnectionStoreIntegration`; `Unit_App_WindowModel`, `Unit_App_NavigationHistory`, `Unit_App_Selection` and `Unit_App_Entitlements`; `Unit_Security_Redaction`, `Unit_Security_CheckEntitlements`, `Unit_Security_BundleScript`, `Unit_Security_InfoPlists`, `Unit_Security_CommittedLibarchive` (the last four in `Tests/ScriptsTests/`), `XPC_Engine_BundleLayout`, and one placeholder suite `Unit_<Area>_<Module>Placeholder` for each other module, which the module's first real suite replaces.
+Suites that exist (2026-12-28): `Unit_VFS_Types`, `Unit_VFS_Errors`, `Unit_VFS_ConnectionSpec`, `Unit_VFS_ConnectionValidation`; in `Tests/TestSupportTests/` `Unit_VFS_InMemoryFileSystem`, `Unit_VFS_InMemoryConformance`, `Unit_VFS_ConformanceProof`, `Unit_VFS_ConformanceContext`, `Unit_VFS_SyntheticFileSystem`, `Unit_VFS_SeededContent`, `Unit_VFS_TreeBuilder`, `Unit_VFS_FaultyFileSystem`, `Unit_VFS_TestEndpoints`, `Unit_VFS_ScratchDirectory`, `Unit_VFS_Fixtures`, `Unit_VFS_Digest`, `Unit_VFS_DiskFileSystem`, `Unit_VFS_Transcript` and `Transcript_FTP_Harness`; `LocalDisk_Local_DiskImages`, `LocalDisk_Local_Listing`, `LocalDisk_Local_ReadConformance`, `LocalDisk_Local_Attributes`, `Unit_Local_BlockingReads`, `Unit_Local_BulkRecords`, `Unit_Local_EntryMaker`, `Unit_Local_ErrorMapping`, `Unit_Local_MakeName` and `Unit_Local_PrivacyDenial`; `Unit_Engine_Messages`; `Unit_Transfer_StateMachine` and `Unit_Transfer_JobModel`; `Unit_SSH_Arguments`, `Unit_SSH_ConfigHosts`; `Unit_Archive_Link`; `Unit_App_ConnectionStoreLibrary`, `Unit_App_ConnectionStoreContents`, `Unit_App_ConnectionStoreExchange`, `Unit_App_ConnectionStoreFile`, `Unit_App_ConnectionStoreSecrets` and `Unit_App_ConnectionStoreIntegration`; `Unit_App_WindowModel`, `Unit_App_NavigationHistory`, `Unit_App_Selection` and `Unit_App_Entitlements`; `Unit_Security_Redaction`, `Unit_Security_CheckEntitlements`, `Unit_Security_BundleScript`, `Unit_Security_InfoPlists`, `Unit_Security_CommittedLibarchive` (the last four in `Tests/ScriptsTests/`), `XPC_Engine_BundleLayout`, and one placeholder suite `Unit_<Area>_<Module>Placeholder` for each other module, which the module's first real suite replaces.
 
 **Tags** that more than one test target uses are declared once, in `Sources/TestSupport/Tags.swift`. The test target of every module depends on `TestSupport`, so each can use them. A second `extension Tag` with the same name in a test target is a mistake: the two are different tags, so a selection by tag misses one of them.
 
@@ -111,6 +111,8 @@ A second small implementation, `SyntheticFileSystem`, serves files whose content
 ### 4.2 `FileSystem` conformance suite
 
 The conformance suite is the main guarantee that panes, the transfer queue and sync never need to know which backend they talk to. Each backend test target declares one suite (`Integration_SFTP_Conformance`, `Integration_FTP_Conformance`, `LocalDisk_Local_Conformance`, `Unit_VFS_InMemoryConformance` and so on) that hands the suite a **subject**: a factory for a connected `any FileSystem`, a scratch directory path, and the path of the seed tree. The suite reads `capabilities(at:)` for the scratch directory and chooses, for each optional behaviour, between the "supported" check and the "must throw `VFSError.unsupported`" check. A backend can therefore not pass by claiming a capability it lacks, nor by silently ignoring an operation.
+
+A subject may also supply a **writer**: a file system over the same storage that prepares and removes the files of the checks, for a file system under test that cannot write. C31 to C33 and the scratch directory of each check use it. `DiskFileSystem` in `TestSupport` is such a writer for the local disk. Until `M2-T08`, `LocalDisk_Local_ReadConformance` uses it to run the read-only checks (C01 to C14, C31 to C33, C35, C38 to C40) in place of `LocalDisk_Local_Conformance` and `LocalDisk_Local_PortableConformance`.
 
 Every server configuration in section 6 that offers a full file system is a separate subject. The suite runs once per subject.
 
@@ -477,7 +479,7 @@ Explicit cases:
 
 ## 11. Local file system tests (L2)
 
-These run only on macOS. Each suite creates sparse disk images in a suite-level fixture and detaches them afterwards. No root access is needed. The `hdiutil` usage below comes from manual pages and experience (unverified against current documentation).
+These run only on macOS. Each suite creates sparse disk images in a suite-level fixture, `DiskImageTrait` in `Tests/LocalFSTests/DiskImages.swift`, and detaches them afterwards. No root access is needed. The `hdiutil` usage below works on macOS 27.2, which prints deprecation warnings for it in favour of `diskutil`.
 
 ```sh
 hdiutil create -size 64m -fs APFS -volname CFMT -type SPARSE -nospotlight "$TMPDIR/cfm-apfs"
@@ -485,12 +487,16 @@ hdiutil attach -nobrowse -mountpoint "$TMPDIR/cfm-apfs.mnt" "$TMPDIR/cfm-apfs.sp
 hdiutil detach -force "$TMPDIR/cfm-apfs.mnt"
 ```
 
+- The first access to each mount runs in a child process with a 60 s deadline, because it can wait for a privacy prompt that nobody answers.
+- Clean-up detaches the mount points that the file system shows in the suite's own directory, with `-force` only when a plain detach fails. `hdiutil info` is used only for images that are attached but not mounted: it lists all images of the Mac, and its entries can be incomplete while another image is being attached or detached.
+- **Open**: `hdiutil` has not been tried on the hosted CI runner, where a plain `swift test` runs these suites.
+
 | Volume | `-fs` value | What is checked there |
 |---|---|---|
 | APFS | `APFS` | Conformance suite; clone verification; extended attributes and Finder tags preserved; trash. |
 | APFS, case-sensitive | `Case-sensitive APFS` | Conformance suite with `caseSensitive` true; copying `a.txt` and `A.txt` to the case-insensitive volume raises a conflict. |
-| HFS+ | `HFS+J` | Names are stored decomposed (NFD): a name written as NFC is found again; no clone support, so copy falls back to a byte copy. |
-| exFAT | `ExFAT` | No POSIX permissions, no symlinks; extended attributes become `._` files and are not shown as separate entries; timestamp granularity. |
+| HFS+ | `HFS+J` | Names are stored decomposed (NFD): a name written as NFC is found again. A byte that is not UTF-8 is stored as `%XX`. No clone support, so copy falls back to a byte copy. |
+| exFAT | `ExFAT` | No POSIX permissions, no symlinks; extended attributes become `._` files, which are listed as hidden entries; names are listed decomposed (seen on macOS 27.2, not asserted by a test); timestamp granularity. |
 
 Further cases:
 
@@ -498,7 +504,7 @@ Further cases:
 - **Read-only volume.** An image attached with `-readonly`: `capabilities.readOnly` is true and every mutation fails with `readOnly`.
 - **Full volume.** An 8 MB image filled to the last megabyte: a copy fails with `insufficientSpace` and the partial file is removed.
 - **Permission denied.** A directory with mode `000`, a directory without the execute bit, a file with the user-immutable flag (`chflags uchg`), and an access-control entry that denies delete. Each gives `permissionDenied`; tests run as a normal user.
-- **Names.** A 255-byte name, a path longer than 1,024 bytes, names in NFC and NFD that differ only in normalisation, names with a trailing dot or space, and names that are not valid UTF-8 where the volume allows them. `FileName.raw` round-trips.
+- **Names.** A 255-byte name, a path longer than 1,024 bytes, names in NFC and NFD that differ only in normalisation, names with a trailing dot or space, and names that are not valid UTF-8 where the volume allows them. `FileName.raw` round-trips. On macOS 27.2 APFS (`EILSEQ`) and exFAT (`EINVAL`) refuse names that are not valid UTF-8 and HFS+ escapes them, so `Unit_Local_EntryMaker` and `Unit_Local_BulkRecords` cover the raw round trip.
 - **Special files.** Symlink loops, dangling symlinks, hard links, a FIFO and a sparse file: listing never hangs and copying never reads a FIFO.
 - **Disappearing volume.** `hdiutil detach -force` during a copy gives `connectionLost` or an `other` error with the system code, not a crash.
 - **FSEvents.** The watched folder is on a mounted image. Tests assert the eventual directory state after a flush, not an exact event sequence, and are `.serialized`.

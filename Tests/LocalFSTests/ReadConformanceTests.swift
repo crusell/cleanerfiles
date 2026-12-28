@@ -113,21 +113,15 @@ private struct ConformanceTreeTrait: SuiteTrait, TestScoping {
         for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void
     ) async throws {
         let tree = ConformanceTree(directory: try temporaryDirectory.appending("cfm-conformance-\(UUID().uuidString)"))
-        let result: Result<Void, any Error>
-        do {
+        try await withCleanup {
             try await tree.build()
             try await ConformanceTree.$current.withValue(tree) { try await function() }
             // LocalFS cannot remove anything, so the writer has to clean up after the checks.
             let left = try await DiskFileSystem().entries(tree.directory.appending("scratch"))
             #expect(left.map(\.name.display) == [])
-            result = .success(())
-        } catch {
-            result = .failure(error)
+        } cleanup: {
+            try await tree.remove()
         }
-        // A task of its own, so that a cancelled test still cleans up.
-        let cleanup = await Task { try await tree.remove() }.result
-        try result.get()
-        try cleanup.get()
     }
 }
 

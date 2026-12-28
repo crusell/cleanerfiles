@@ -8,8 +8,7 @@
     func listInBulk(
         _ directory: VFSPath, willBlock: (VFSPath) -> Void, isStopped: () -> Bool, deliver: ([Entry]) -> Void
     ) throws -> Bool {
-        willBlock(directory)
-        let descriptor = try posixCall(directory) { open($0, O_RDONLY | O_DIRECTORY | O_NONBLOCK | O_CLOEXEC) }
+        let descriptor = try openDirectory(directory, willBlock: willBlock)
         defer { close(descriptor) }
         let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 1 << 17, alignment: 8)
         defer { buffer.deallocate() }

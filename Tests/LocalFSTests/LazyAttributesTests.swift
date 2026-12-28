@@ -17,51 +17,6 @@
             URL(filePath: DiskFileSystem.filePath(path))
         }
 
-        private func setBundleBit(_ path: VFSPath) throws {
-            var info = [UInt8](repeating: 0, count: 32)
-            info[8] = 0x20
-            try #require(setxattr(DiskFileSystem.filePath(path), XATTR_FINDERINFO_NAME, info, info.count, 0, 0) == 0)
-        }
-
-        @Test func bothMethodsAndStatAgree() async throws {
-            let (directory, disk) = (try scratch.path, DiskFileSystem())
-            let locked = try directory.appending("locked")
-            for name in ["file", "locked", "hidden"] {
-                try await disk.writeFile(directory.appending(name), Data(name.utf8))
-            }
-            for name in ["folder", "Thing.app", "bundle", "not.a-package"] {
-                try await disk.createDirectory(directory.appending(name))
-            }
-            try setBundleBit(directory.appending("bundle"))
-            try await disk.createSymlink(at: directory.appending("link"), target: "Thing.app")
-            try #require(chflags(DiskFileSystem.filePath(directory.appending("hidden")), UInt32(UF_HIDDEN)) == 0)
-            try #require(chflags(DiskFileSystem.filePath(locked), UInt32(UF_IMMUTABLE)) == 0)
-            defer { chflags(DiskFileSystem.filePath(locked), 0) }
-
-            // Not by way of the portable lister: this one was used to the end.
-            #expect(try listInBulk(directory, willBlock: { _ in }, isStopped: { false }, deliver: { _ in }))
-
-            var lists: [[FileName: Entry]] = []
-            for method in ListingMethod.allCases {
-                let fileSystem = LocalFS(listing: method)
-                let entries = try await fileSystem.entries(directory)
-                for entry in entries {
-                    #expect(try await fileSystem.stat(directory.appending(entry.name), followSymlinks: false) == entry)
-                }
-                lists.append(Dictionary(uniqueKeysWithValues: entries.map { ($0.name, $0) }))
-            }
-            #expect(lists[0] == lists[1])
-            let entries = lists[0]
-            #expect(entries.count == 8)
-            for entry in entries.values {
-                let isPackage = ["Thing.app", "bundle"].contains(entry.name.display)
-                #expect(entry.backendSpecific["isPackage"] == (isPackage ? "1" : nil), "\(entry.name.display)")
-                if isPackage { #expect(entry.kind == .directory) }
-                #expect(entry.isHidden == (entry.name.display == "hidden"))
-                #expect((entry.backendSpecific["isLocked"] == "1") == (entry.name.display == "locked"))
-            }
-        }
-
         /// The root has firmlinks, such as Users, and mount points, such as dev.
         @Test func theRootAgreesWithStat() async throws {
             let entries = try await LocalFS(listing: .bulk).entries(.root)

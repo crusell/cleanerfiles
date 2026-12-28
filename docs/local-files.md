@@ -1,6 +1,6 @@
 # CleanerFiles: Local Files
 
-Status: approved design, 2026-12-28; spike S5 is open for its manual steps ([roadmap.md](roadmap.md) task `M0-S5`). `LocalFS` is not written yet.
+Status: approved design, 2026-12-28; spike S5 is open for its manual steps ([roadmap.md](roadmap.md) task `M0-S5`). The read side of `LocalFS` is written (`M1-T08`); changes, file system events and the volume list are not.
 Audience: an engineer or agent implementing the `LocalFS` module and the parts of `AppCore` and `PaneUI` that show local folders.
 
 This document specifies everything about files on volumes mounted on the Mac. It builds on [architecture.md](architecture.md), which is the contract for module names, the `FileSystem` protocol, `Capabilities`, `VFSError` and the process model; those are referenced here and not redefined. The queue that runs local operations (jobs, conflicts, retries, the journal) is specified in [transfers.md](transfers.md). The decision record is [ADR 0018](adr/0018-local-file-operations.md).
@@ -30,26 +30,29 @@ A consequence is that privacy permissions matter for two processes. Section 11 c
 
 A listing has two tiers, so that a large folder appears at once and expensive attributes are read only for rows the user can see.
 
-**Tier 1, bulk attributes**, read for every entry while the directory is enumerated with `getattrlistbulk(2)`, which returns many entries per system call without opening them. The equivalent `URLResourceKey` is given for each, and is what a fallback through `FileManager` requests where `getattrlistbulk` is not supported by a volume:
+**Tier 1, bulk attributes**, read for every entry while the directory is enumerated with `getattrlistbulk(2)`, which returns many entries per system call without opening them. Where a volume does not support it, `readdir` and `fstatat` are used. The equivalent `URLResourceKey` is given for reference:
 
 | Attribute | `URLResourceKey` equivalent | Fills |
 |---|---|---|
 | Name | `nameKey` | `Entry.name` |
 | Object type | `isDirectoryKey`, `isRegularFileKey`, `isSymbolicLinkKey` | `Entry.kind` |
 | Logical size | `fileSizeKey` | `Entry.size` (nil for directories) |
-| Modification time | `contentModificationDateKey` | `Entry.modified`, precision `nanosecond` (or `second` on volumes that store no finer time, such as FAT), zone known |
+| Modification time | `contentModificationDateKey` | `Entry.modified`, precision `nanosecond` (or `second` on volumes that store no finer time, such as FAT, exFAT and HFS+), zone known |
 | Creation time | `creationDateKey` | `Entry.created` |
 | Mode, owner id, group id | `fileSecurityKey` | `Entry.permissions` |
 | BSD flags (hidden, user-immutable, dataless) | `isHiddenKey`, `isUserImmutableKey` | `Entry.isHidden`; the well-known keys `backendSpecific["isLocked"]` and `backendSpecific["isDataless"]`, value `"1"` (architecture section 4.3) |
-| File id and link count | `fileResourceIdentifierKey`, `linkCountKey` | Change detection when a folder is listed again |
+| File id and link count | `fileResourceIdentifierKey`, `linkCountKey` | Change detection when a folder is listed again. Not read yet: `Entry` has no field for them |
 
 Entries are delivered through `list` in batches: the first batch after at most 200 entries so the first rows appear at once, then batches of 1,000.
 
-**Tier 2, lazy attributes**, read with `URL.resourceValues(forKeys:)` off the main actor, only for rows that are visible or about to be, and cached per entry until the entry changes:
+- For a mount point or a firmlink (such as `/Users`), `getattrlistbulk` describes the folder underneath. These are asked for again with `fstatat`, as are records with an error or a missing attribute.
+- An entry that vanishes during the listing is left out. Any other failure to read an entry ends the listing with its error.
+- `stat` without following links uses the volume of the parent directory, so that it agrees with `list`.
+
+**Tier 2, lazy attributes**, read with `URL.resourceValues(forKeys:)` off the main actor, only for rows that are visible or about to be, and cached per entry until the entry changes. `LocalFS.lazyAttributes(of:)` reads them, except the icon; the choice of rows, the cache and `effectiveIconKey` belong to the caller. The two iCloud keys are requested separately: asked together with them, macOS 27.2 leaves out the tags.
 
 | `URLResourceKey` | Used for |
 |---|---|
-| `isPackageKey` | Showing bundles as files (section 2.3) |
 | `isAliasFileKey` | Finder aliases (section 2.4) |
 | `localizedTypeDescriptionKey`, `contentTypeKey` | Kind column, sorting by kind |
 | `tagNamesKey` | Tags column, tag dots (section 7) |
@@ -68,6 +71,8 @@ An entry is hidden when its name begins with a dot or it has the BSD hidden flag
 ### 2.3 Packages
 
 A **package** is a directory that Finder presents as a single file, such as an application or a `.photoslibrary`. When `isPackageKey` is true the pane shows the entry as a file: it sorts with files, Return opens it with its default application, and it has no disclosure triangle. "Show Package Contents" in the context menu enters it as a folder. `Entry.kind` stays `directory`, and the well-known key `backendSpecific["isPackage"]` is set to `"1"` (architecture section 4.3; `AppCore` and `PaneUI` may read it, the engines never depend on it), because the engine copies, moves and deletes a package as the directory tree it is. In the transfer queue a package is one group row.
+
+`isPackageKey` is read in tier 1. Because it costs time, a listing asks for it only for directories with a name extension or the Finder bundle bit; `stat` asks for every directory.
 
 ### 2.4 Symbolic links and aliases
 
@@ -117,7 +122,7 @@ All of this runs in the engine. The job model, conflict policies, retry and jour
 
 - Paths are handled as file-system representation bytes; nothing assumes names are valid UTF-8.
 - Items in iCloud Drive or another File Provider location (`isUbiquitousItemKey` is true or the path is inside a File Provider domain) are read, written, moved and deleted inside an `NSFileCoordinator` block. Plain local paths are not coordinated, because coordination only adds cost there ([research/platform.md](research/platform.md) section 3.3).
-- POSIX errors map to `VFSError`: `ENOENT` to `notFound`, `EEXIST` to `alreadyExists`, `EACCES` and `EPERM` to `permissionDenied`, `ENOSPC` to `insufficientSpace`, `EDQUOT` to `quotaExceeded`, `EROFS` to `readOnly`, `ENAMETOOLONG` and `EILSEQ` to `nameInvalid`, `ENOTEMPTY` to `directoryNotEmpty`, anything else to `other(domain: "POSIX", …)`.
+- POSIX errors map to `VFSError`: `ENOENT` to `notFound`, `EEXIST` to `alreadyExists`, `EACCES` and `EPERM` to `permissionDenied`, `ENOSPC` to `insufficientSpace`, `EDQUOT` to `quotaExceeded`, `EROFS` to `readOnly`, `ENAMETOOLONG` and `EILSEQ` to `nameInvalid`, `ENOTEMPTY` to `directoryNotEmpty`, `ENOTDIR` to `notADirectory`, `EISDIR` to `isADirectory`, `ELOOP` to `notFound` (nothing can be reached through a link loop), anything else to `other(domain: "POSIX", …)`.
 - `LocalFS` implements `checksum` for every `ChecksumAlgorithm` (SHA-256, SHA-1, MD5, CRC-32C and CRC-32) by reading the file, so the local side can match whatever algorithm a server offers ([transfers.md](transfers.md) section 10).
 - Privileged operations are out of scope: the engine runs as the user and never asks for an administrator password. What the user may not do fails with `permissionDenied`.
 
@@ -248,7 +253,16 @@ macOS restricts access to some folders even for an app that is not sandboxed. **
 
 ### 11.1 Prompts for individual folders
 
-The first time a process reads the Desktop, Documents or Downloads folder, a removable volume or a network volume, the system shows a prompt on its own; an app cannot trigger or repeat it. The app's `Info.plist` therefore contains a usage description for each: `NSDesktopFolderUsageDescription`, `NSDocumentsFolderUsageDescription`, `NSDownloadsFolderUsageDescription`, `NSRemovableVolumesUsageDescription`, `NSNetworkVolumesUsageDescription`, and `NSFileProviderDomainUsageDescription` for folders that a cloud service manages, which have a prompt of their own. The same strings are put in the engine's `Info.plist`. Roadmap task `M1-T08` adds them.
+The first time a process reads the Desktop, Documents or Downloads folder, a removable volume or a network volume, the system shows a prompt on its own; an app cannot trigger or repeat it. The app's `Info.plist` therefore contains a usage description for each: `NSDesktopFolderUsageDescription`, `NSDocumentsFolderUsageDescription`, `NSDownloadsFolderUsageDescription`, `NSRemovableVolumesUsageDescription`, `NSNetworkVolumesUsageDescription`, and `NSFileProviderDomainUsageDescription` for folders that a cloud service manages, which have a prompt of their own. The same strings are in the engine's `Info.plist`:
+
+| Key | Text |
+|---|---|
+| `NSDesktopFolderUsageDescription` | CleanerFiles shows and manages the files in your Desktop folder. |
+| `NSDocumentsFolderUsageDescription` | CleanerFiles shows and manages the files in your Documents folder. |
+| `NSDownloadsFolderUsageDescription` | CleanerFiles shows and manages the files in your Downloads folder. |
+| `NSRemovableVolumesUsageDescription` | CleanerFiles shows and manages the files on your removable drives. |
+| `NSNetworkVolumesUsageDescription` | CleanerFiles shows and manages the files on your network drives. |
+| `NSFileProviderDomainUsageDescription` | CleanerFiles shows and manages the files in your cloud storage folders. |
 
 The read that causes a prompt blocks its thread until the user answers. It therefore never runs on an actor or on the shared thread pool, and the pane shows its waiting state meanwhile.
 
@@ -274,6 +288,11 @@ In spike S5 this probe gave "not granted" in both processes on macOS 27.2.1, for
 
 Both arrive as "permission denied". The app treats a failure as a privacy denial, and shows the Full Disk Access guide instead of a permissions message, when all of these hold: the error is `EPERM`; the item's owner and mode would allow the operation for the current user; and the path is inside a location known to be protected: the folders and volumes of section 11.1, the current user's `~/Library`, or the containers of section 11.4. In every other case, another user's home folder included, it is an ordinary permissions problem.
 
+- `VFSError.permissionDenied` does not carry the error code, so `LocalFS.isPrivacyDenial(at:)` opens the path once more, for reading. Paths are compared by whole components after symlinks are resolved.
+- An item inside a protected folder may refuse `stat` as well. When `stat` also fails with `EPERM`, the owner and mode are unknown and count as allowing the operation, because ordinary permissions refuse `stat` with `EACCES`. The volume is then that of the nearest folder above the item that can be asked.
+- **Open**: how macOS answers `stat` deep inside a real protected folder is **[unverified]**; the tests use made-up errors, because no test may touch a protected folder.
+- **Open**: `~/.Trash` also fails with `EPERM` without Full Disk Access (ADR 0018, spike S5), but it is not in the list above, so it counts as an ordinary permissions problem.
+
 ### 11.4 Other apps' containers
 
 On macOS 27, access to the data containers and group containers of apps from other developers (`~/Library/Containers/*` and `~/Library/Group Containers/*`) is **denied without a prompt**. The user can allow it in Privacy & Security, or by granting Full Disk Access; the system may restrict some commonly targeted app data further ([research/platform.md](research/platform.md) section 1).
@@ -286,7 +305,8 @@ On macOS 27, access to the data containers and group containers of apps from oth
 
 - The sidebar's Locations section lists mounted volumes from `FileManager.mountedVolumeURLs` with hidden volumes skipped. Per volume the app reads: name, whether it is internal, removable, ejectable, local and read-only, total and available capacity, the format description, the volume UUID, whether it supports cloning and whether names are case-sensitive.
 - The list updates on the workspace notifications for mount, unmount and rename, within 1 s. Capacity is read again when the status bar or inspector shows it, at most every 10 s.
-- `LocalFS` uses the per-volume facts (case sensitivity, cloning, Trash) for its own decisions. `capabilities(at:)` is asked per path (architecture section 4.3), so `LocalFS` answers with the facts of the volume that holds the path: `caseSensitive` from the volume's case-sensitivity flag, `trash` from whether the volume has a Trash, `posixPermissions` and `symlinks` from the volume format (false on FAT and exFAT), `readOnly` from the volume's read-only flag, `freeSpace` true, `copyWithinFileSystem` true (cloning is decided per copy, section 5.3), `atomicRename` true, `sinkPublishesAtomically` false, `bulkRemove` false, `resumeRead` and `resumeWrite` true, `setModifiedOnWrite` and `setModified` true, `checksums` all five algorithms, `limited` false. Callers cache the answer per volume.
+- `LocalFS` uses the per-volume facts (case sensitivity, cloning, Trash) for its own decisions. `capabilities(at:)` is asked per path (architecture section 4.3), so `LocalFS` answers with the facts of the volume that holds the path: `caseSensitive` from the volume's case-sensitivity flag, `trash` false on a read-only volume, true on a writable local volume (the system makes the Trash folder on first use), and on a writable network volume true only when the system finds a Trash folder (asking never creates one), `posixPermissions` and `symlinks` from the volume format (false on FAT and exFAT), `readOnly` from the volume's read-only flag, `freeSpace` true, `copyWithinFileSystem` true (cloning is decided per copy, section 5.3), `atomicRename` true, `sinkPublishesAtomically` false, `bulkRemove` false, `resumeRead` and `resumeWrite` true, `setModifiedOnWrite` and `setModified` true, `checksums` all five algorithms, `maxConcurrentOperations` 8, `limited` false. Callers cache the answer per volume.
+- **Open**: these are the final values, claimed ahead of the code. Until `M2-T06` and `M2-T07` are done, the operations behind `resumeWrite`, `atomicRename`, `setModifiedOnWrite`, `setModified`, `symlinks` (creating one), `copyWithinFileSystem`, `checksums`, `trash` and `freeSpace` still throw `unsupported`.
 - **Eject** is offered for ejectable and network volumes. Before ejecting, the app (1) checks the queue: if any job that is not finished touches the volume, it asks "Cancel N transfers and eject?"; (2) stops its event streams on the volume and moves panes and tabs that show the volume to the home folder; (3) calls `NSWorkspace.unmountAndEjectDevice(at:)`. If the system reports the volume as in use, an alert says so and offers Try Again. Force eject is not offered.
 - When a volume disappears without an eject, panes on it go to the home folder with a status bar note, and jobs follow section 5.8.
 
@@ -395,8 +415,9 @@ Approved by the product owner on 2026-12-28.
 
 This section was added when the contract was revised; it is placed here so that earlier section numbers do not change.
 
-- **Portable core.** `LocalFS` has a portable core and Darwin-only extras (architecture section 3). The core (list, `stat`, read, write, rename, remove, `createDirectory`, `createSymlink`, `makeName`, `setAttributes` for mode bits and modification date) uses POSIX and Foundation calls only, builds on Linux and is what the Linux test jobs use as an on-disk file system ([testing.md](testing.md)). Everything in this document that names `copyfile`, cloning, `getattrlistbulk`, the Trash, tags, extended attributes, ACLs, BSD flags, FSEvents, Spotlight, bookmarks, File Provider coordination or privacy protection is a Darwin extra behind `#if canImport(Darwin)`. On Linux the core lists with `readdir` and `lstat`, `copyWithinFileSystem`, `trash` and `checksum` beyond the portable hashes throw `unsupported`, and `capabilities(at:)` reports `trash` and `copyWithinFileSystem` false.
-- **`makeName`.** A typed name is accepted when it is not empty, is not `.` or `..`, contains no `/` and no NUL, and is at most 255 bytes in UTF-8; otherwise `makeName` throws `nameInvalid`. The bytes are the UTF-8 of the text as typed; `LocalFS` does not normalise them (APFS preserves the form it is given and compares without regard to normalisation). Characters a particular volume format rejects surface as `nameInvalid` from the operation itself (section 5.8, FAT and exFAT).
+- **Portable core.** `LocalFS` has a portable core and Darwin-only extras (architecture section 3). The core (list, `stat`, read, write, rename, remove, `createDirectory`, `createSymlink`, `makeName`, `setAttributes` for mode bits and modification date) uses POSIX and Foundation calls only, builds on Linux and is what the Linux test jobs use as an on-disk file system ([testing.md](testing.md)). Everything in this document that names `copyfile`, cloning, `getattrlistbulk`, the Trash, tags, extended attributes, ACLs, BSD flags, FSEvents, Spotlight, bookmarks, File Provider coordination or privacy protection is a Darwin extra behind `#if canImport(Darwin)`. On Linux the core lists with `readdir` and `lstat`, `copyWithinFileSystem`, `trash` and `checksum` beyond the portable hashes throw `unsupported`, and `capabilities(at:)` reports `trash` and `copyWithinFileSystem` false. `checksums` is empty on Linux for now.
+- **`openRead`** opens regular files only. A directory gives `isADirectory`; a FIFO, socket or device gives `unsupported` and never blocks.
+- **`makeName`.** A typed name is accepted when it is not empty, is not `.` or `..`, contains no `/` and no NUL, and is at most 255 bytes in UTF-8; otherwise `makeName` throws `nameInvalid`. The bytes are the UTF-8 of the text as typed; `LocalFS` does not normalise them (APFS preserves the form it is given and compares without regard to normalisation). Characters a particular volume format rejects surface as `nameInvalid` from the operation itself (section 5.8, FAT and exFAT). exFAT refuses a name that is not valid UTF-8 with `EINVAL`, which maps to `other` for now; `M2-T06` decides whether writes map it to `nameInvalid`.
 - **New folder** is a `makeDirectory` job: `mkdir` with mode 0777 modified by the process umask.
 - **New file** is a `createFile` job: `open` with `O_CREAT | O_EXCL` and mode 0666 modified by the umask, then close. An existing name fails with `alreadyExists`.
 - **New symbolic link** is a `createSymlink` job, executed with `symlink(2)`; `createSymlink` stores the target text unchanged and does not check that the target exists. It is offered where `capabilities(at:)` reports `symlinks` true, which excludes FAT and exFAT volumes. An existing name fails with `alreadyExists`.

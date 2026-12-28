@@ -10,7 +10,7 @@
         public func isPrivacyDenial(at path: VFSPath) async -> Bool {
             let failure = try? await queue.run {
                 willBlock(path)
-                return try OpenFailure(opening: path)
+                return OpenFailure(opening: path)
             }
             return failure?.isPrivacyDenial ?? false
         }
@@ -45,8 +45,8 @@
     }
 
     extension OpenFailure {
-        /// Returns nil when the path can be opened.
-        fileprivate init?(opening path: VFSPath) throws {
+        /// Returns nil when the path can be opened, or when it cannot be asked about.
+        fileprivate init?(opening path: VFSPath) {
             let code = withFilePath(path) { path -> Int32 in
                 let descriptor = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
                 guard descriptor < 0 else {
@@ -59,13 +59,11 @@
             // The protected folder itself answers `stat` without a grant; an item deeper inside may not.
             var status = stat()
             let statCode = withFilePath(path) { stat($0, &status) == 0 ? 0 : errno }
-            guard statCode == 0 || statCode == EPERM else { throw posixError(statCode, path) }
+            guard statCode == 0 || statCode == EPERM else { return nil }
             var groups = [gid_t](repeating: 0, count: Int(NGROUPS_MAX))
             let count = getgroups(NGROUPS_MAX, &groups)
             let location = resolved(path)
-            let home = try VFSPath(
-                components: FileManager.default.homeDirectoryForCurrentUser.path.utf8.split(separator: 0x2F)
-                    .map { FileName(raw: Data($0)) })
+            guard let home = try? vfsPath(FileManager.default.homeDirectoryForCurrentUser.path.utf8) else { return nil }
             self.init(
                 code: code, owner: status.st_uid, group: status.st_gid,
                 mode: statCode == 0 ? UInt16(status.st_mode) : nil,

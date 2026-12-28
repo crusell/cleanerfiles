@@ -106,11 +106,17 @@ struct EntryMaker {
     }
 
     private mutating func permissions(_ item: ItemAttributes) -> POSIXPermissions {
-        let owner = owners[item.owner] ?? userName(item.owner) ?? String(item.owner)
-        let group = groups[item.group] ?? groupName(item.group) ?? String(item.group)
-        owners[item.owner] = owner
-        groups[item.group] = group
-        return POSIXPermissions(mode: item.mode & 0o7777, owner: owner, group: group)
+        POSIXPermissions(
+            mode: item.mode & 0o7777, owner: Self.cached(item.owner, in: &owners, or: userName),
+            group: Self.cached(item.group, in: &groups, or: groupName))
+    }
+
+    private static func cached(_ id: UInt32, in names: inout [UInt32: String], or lookUp: (UInt32) -> String?) -> String
+    {
+        if let name = names[id] { return name }
+        let name = lookUp(id) ?? String(id)
+        names[id] = name
+        return name
     }
 }
 

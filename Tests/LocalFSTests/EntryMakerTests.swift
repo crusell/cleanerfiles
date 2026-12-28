@@ -22,7 +22,7 @@ struct Unit_Local_EntryMaker {
         _ item: ItemAttributes, posixPermissions: Bool = true, precision: Timestamp.Precision = .nanosecond
     ) throws -> Entry {
         let volume = VolumeFacts(
-            caseSensitive: true, posixPermissions: posixPermissions, symlinks: true, readOnly: false, trash: true,
+            caseSensitive: true, posixPermissions: posixPermissions, symlinks: true, readOnly: false, isLocal: true,
             precision: precision)
         var maker = EntryMaker(directory: .root, volume: volume)
         return try maker.entry(item)
@@ -84,14 +84,15 @@ struct Unit_Local_EntryMaker {
         #expect(withFilePath(.root) { String(cString: $0) } == "/")
     }
 
-    @Test func aReadOnlyVolumeHasNoTrash() {
-        #expect(!VolumeFacts.hasTrash(readOnly: true, isLocal: true, findsTrashDirectory: true))
-        #expect(!VolumeFacts.hasTrash(readOnly: true, isLocal: false, findsTrashDirectory: true))
-    }
-
-    @Test func aLocalVolumeHasATrashAndANetworkVolumeOnlyWhenItIsFound() {
-        #expect(VolumeFacts.hasTrash(readOnly: false, isLocal: true, findsTrashDirectory: false))
-        #expect(VolumeFacts.hasTrash(readOnly: false, isLocal: false, findsTrashDirectory: true))
-        #expect(!VolumeFacts.hasTrash(readOnly: false, isLocal: false, findsTrashDirectory: false))
+    /// A local volume has a Trash also when none is found, and a network volume only when one is.
+    @Test(arguments: [
+        (true, true, true, false), (true, false, true, false), (false, true, false, true), (false, false, true, true),
+        (false, false, false, false),
+    ])
+    func theTrashDependsOnTheVolume(readOnly: Bool, isLocal: Bool, isFound: Bool, expected: Bool) {
+        let volume = VolumeFacts(
+            caseSensitive: true, posixPermissions: true, symlinks: true, readOnly: readOnly, isLocal: isLocal,
+            precision: .nanosecond)
+        #expect(volume.hasTrash(findsTrashDirectory: isFound) == expected)
     }
 }
