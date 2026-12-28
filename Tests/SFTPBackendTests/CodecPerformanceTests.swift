@@ -14,11 +14,11 @@ struct Perf_SFTP_Codec {
     private static let payload = Data(repeating: 0x5A, count: size)
 
     @Test("WRITE packets are encoded at 1 GiB/s or more")
-    func encode() throws {
+    func encode() {
         let handle: [UInt8] = [0, 0, 0, 1]
         // The other fields: length, type, id, handle, offset and the length of the data.
         let packet = 4 + 1 + 4 + 4 + handle.count + 8 + 4 + Self.size
-        try measure("encode") {
+        measure("encode") {
             var total = 0
             for number in 0..<Self.count {
                 let request = SFTPRequest.write(

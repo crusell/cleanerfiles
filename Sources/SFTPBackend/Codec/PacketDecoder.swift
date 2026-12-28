@@ -22,8 +22,6 @@ struct SFTPPacketDecoder<Packet: SFTPPacket> {
     /// so that many packets in one chunk are not moved again and again.
     private var position = 0
 
-    init() {}
-
     mutating func append(_ bytes: Data) {
         buffer.removeFirst(position)
         position = 0
@@ -76,7 +74,7 @@ struct SFTPPacketReader {
     }
 
     mutating func uint8() throws -> UInt8 {
-        try take(1).reduce(0) { $0 | $1 }
+        try take(1).first!
     }
 
     mutating func uint32() throws -> UInt32 {

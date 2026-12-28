@@ -31,17 +31,10 @@ import VFS
         var types: [Direction: Set<UInt8>] = [:]
         for vector in vectors {
             let bytes = try vector.bytes()
-            // The type sets show that the decoded type is the one on the wire.
-            switch vector.direction {
-            case .c2s:
-                let packet = try #require(try decodeOne(SFTPRequest.self, bytes), "\(vector.name)")
-                #expect(packet.encoded() == bytes, "\(vector.name)")
-                types[.c2s, default: []].insert(packet.typeByte)
-            case .s2c:
-                let packet = try #require(try decodeOne(SFTPReply.self, bytes), "\(vector.name)")
-                #expect(packet.encoded() == bytes, "\(vector.name)")
-                types[.s2c, default: []].insert(packet.typeByte)
-            }
+            let outcome = try outcome(vector.direction, [bytes])
+            #expect(outcome.failure == nil, "\(vector.name)")
+            #expect(outcome.packets == [bytes], "\(vector.name)")
+            types[vector.direction, default: []].insert(bytes[4])
         }
         #expect(types == [.c2s: requestTypes, .s2c: replyTypes])
     }
