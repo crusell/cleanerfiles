@@ -211,6 +211,16 @@ package final class Journal {
             read: Self.job)
     }
 
+    package func contains(_ job: JobID) throws -> Bool {
+        try !select(["id"], "FROM jobs WHERE id = ?", [Value(job)]) { try $0.uuid("id") }.isEmpty
+    }
+
+    /// Nil without jobs.
+    package func lastQueuePosition() throws -> Int? {
+        let last = "MAX(queue_position)"
+        return try select([last], "FROM jobs") { try $0.optional(last, $0.int) }.first ?? nil
+    }
+
     /// The items of a job, in discovery order.
     package func items(of job: JobID) throws -> [TransferItem] {
         try select(Self.itemColumns, "FROM items WHERE job_id = ? ORDER BY id", [Value(job)], read: Self.item)

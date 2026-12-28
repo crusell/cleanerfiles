@@ -107,6 +107,17 @@ package struct TransferJob: Sendable, Equatable {
         item.item = changed
     }
 
+    /// Fails an item that has not ended.
+    package mutating func fail(_ item: inout TransferItem, with error: VFSError?) throws(TransitionError) {
+        // Such as `paused`: each state that does not lead to `failed` leads to `pending`.
+        let next = item.item.state.nextStates
+        if !next.contains(.failed), next.contains(.pending) { try update(&item) { $0.state = .pending } }
+        try update(&item) {
+            $0.state = .failed
+            $0.lastError = error
+        }
+    }
+
     package mutating func finishExpansion() {
         job.counters.expansionComplete = true
     }

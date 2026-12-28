@@ -20,11 +20,11 @@ extension TransferQueue {
         }
     }
 
-    fileprivate var hasHeldRun: Bool { runs.values.contains(where: \.isHeld) }
+    fileprivate var hasHeldRun: Bool { runs.contains(where: \.isHeld) }
 
     /// What must be true after every call: no slot is used twice, and the journal agrees with memory and with itself.
     fileprivate func check(runningItems: Int, slots: [FileSystemID: Int], _ comment: Comment) throws {
-        let going = runs.values.filter { !$0.isHeld }
+        let going = runs.filter { !$0.isHeld }
         let interactive = going.count { $0.priority == .interactive }
         #expect(going.count - interactive + max(0, interactive - 1) <= runningItems, comment)
         for (fileSystem, slots) in slots {
@@ -246,10 +246,10 @@ struct Unit_Transfer_SchedulerControl: SchedulerFixtures {
             await test.setConnected(isConnected, far)
             try await test.queue.pause(job)
 
-            await test.time.sleepers(1)
+            await test.time.waitForSleepers(1)
             test.time.advance(by: .milliseconds(999))
             // Still asleep.
-            await test.time.sleepers(1)
+            await test.time.waitForSleepers(1)
             #expect(try await test.queue.items(of: job).map(\.item.state) == [.running])
             #expect(performer.now.cancelled.isEmpty)
 
@@ -275,13 +275,13 @@ struct Unit_Transfer_SchedulerControl: SchedulerFixtures {
         try await withQueue(speedLimit: 100, performer: performer) { test in
             let job = try await test.queue.submit(spec(), items: files(1, to: far))
             for _ in 0..<3 {
-                await test.time.sleepers(1)
+                await test.time.waitForSleepers(1)
                 test.time.advance(by: .seconds(1))
             }
-            await test.time.sleepers(1)
+            await test.time.waitForSleepers(1)
             try await test.queue.pause(job)
             // That of the performer and that of the limit for the pause.
-            await test.time.sleepers(2)
+            await test.time.waitForSleepers(2)
             test.time.advanceToNextSleeper()
             let item = try await test.item(of: job, in: .paused)
             #expect(item.item.bytesDone == 300)
@@ -368,7 +368,7 @@ struct Unit_Transfer_SchedulerControl: SchedulerFixtures {
     func aPauseInTheMiddleOfAListingGivesEachEntryOneItem(atOnce: Bool) async throws {
         let listings = Watched(0)
         let ends = Watched(0)
-        let source = ScriptedFileSystem(
+        let source = HookedFileSystem(
             wrapped: try await memory([TreeNode("a", .directory((0..<6).map { small("f\($0)") }))], listBatchSize: 1),
             beforeBatch: { _, number in
                 guard number == 3 else { return }
@@ -518,7 +518,7 @@ struct Unit_Transfer_SchedulerControl: SchedulerFixtures {
 
             test.time.advance(by: .milliseconds(600))
             try await test.queue.pause(job)
-            await test.time.sleepers(1)
+            await test.time.waitForSleepers(1)
             test.time.advance(by: .milliseconds(600))
             // Gives the first one time to act, if it is still there.
             for _ in 0..<100 {
@@ -650,7 +650,7 @@ struct Unit_Transfer_SchedulerControl: SchedulerFixtures {
 
     @Test func aCancelledJobIsNotListedAnyFurther() async throws {
         let never = Watched(false)
-        let source = ScriptedFileSystem(
+        let source = HookedFileSystem(
             wrapped: try await memory([TreeNode("a", .directory([small("x"), small("y")]))], listBatchSize: 1),
             beforeBatch: { _, number in
                 guard number == 1 else { return }
@@ -1119,7 +1119,7 @@ struct Unit_Transfer_SchedulerControl: SchedulerFixtures {
             }
         }
         try await withQueue(speedLimit: later ? nil : UInt64(rate), performer: performer) { test in
-            clock.update { $0 = test.time.clock }
+            clock.update { $0 = test.time.engineClock }
             let remote = try await test.queue.submit(spec(), items: files(3, to: far))
             await performer.started(3)
             if later {
@@ -1128,17 +1128,17 @@ struct Unit_Transfer_SchedulerControl: SchedulerFixtures {
                 await test.queue.update(settings)
                 mayBegin.update { $0 = true }
             }
-            await test.time.sleepers(3)
+            await test.time.waitForSleepers(3)
             // No time passes.
             let local = try await test.queue.submit(spec(), items: files(1))
             #expect(try await test.end(of: local).state == .completed)
-            #expect(test.time.clock.now() == .zero)
+            #expect(test.time.engineClock.now() == .zero)
 
-            while test.time.clock.now() < .seconds(5) {
-                await test.time.sleepers(3)
+            while test.time.engineClock.now() < .seconds(5) {
+                await test.time.waitForSleepers(3)
                 test.time.advanceToNextSleeper()
             }
-            await test.time.sleepers(3)
+            await test.time.waitForSleepers(3)
             let bytes = grants.values.count { $0 <= .seconds(5) } * chunk
             #expect(abs(bytes - 5 * rate) <= 5 * rate / 10)
             try await test.queue.cancel(remote)

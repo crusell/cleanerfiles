@@ -115,6 +115,12 @@ package final class Expansion {
         }
     }
 
+    /// The file systems that the expansion of `operation` uses; none if it is not expanded.
+    static func fileSystems(of operation: JobSpec.Operation) -> Set<FileSystemID> {
+        guard let plan = try? Plan(operation) else { return [] }
+        return Set(plan.sources.map(\.location.fileSystem) + [plan.destinationDirectory?.fileSystem].compactMap(\.self))
+    }
+
     /// Makes an item of each source that has none yet. The first one does not wait for the others; those come in
     /// batches, and the sources of a batch that follow each other on one file system are asked for at the same time.
     private func addSources(of plan: Plan, on owner: isolated some ExpansionOwner) async throws {
@@ -261,14 +267,7 @@ package final class Expansion {
             return
         }
         var job = owner.currentJob(jobID)
-        // Such as `paused`: not every state leads to `failed`, but each of the others leads to `pending`.
-        if item.item.state.nextStates.contains(.pending) {
-            try job.update(&item) { $0.state = .pending }
-        }
-        try job.update(&item) {
-            $0.state = .failed
-            $0.lastError = error
-        }
+        try job.fail(&item, with: error)
         try commit(job, items: [item], listed: directory.itemID, on: owner)
     }
 
@@ -343,11 +342,14 @@ package final class Expansion {
         var directories: [PendingDirectory] = []
         for discovery in found {
             let isSkipped = discovery.isCopiedLink && destinationHasLinks == false
+            // Has nothing to do before its children, and must not count as pending (transfers.md section 3).
+            let isDeletedDirectory = discovery.kind == .directory && discovery.action == .delete
             let item = TransferItem(
                 item: JobItem(
                     id: owner.journal.makeItemID(), jobID: jobID, kind: discovery.kind, action: discovery.action,
                     source: discovery.source, destination: discovery.destination, size: discovery.size, bytesDone: 0,
-                    state: discovery.error != nil ? .failed : isSkipped ? .skipped : .pending,
+                    state: discovery.error != nil
+                        ? .failed : isSkipped ? .skipped : isDeletedDirectory ? .awaitingChildren : .pending,
                     lastError: discovery.error, conflict: nil, resultPath: nil, resultSnapshot: nil,
                     wasServerSide: false, verification: .notRun, warnings: isSkipped ? ["symlinkSkipped"] : [],
                     previousAttributes: nil),
@@ -398,12 +400,21 @@ package final class Expansion {
     private static func outcome(of error: any Error) throws -> VFSError {
         try Task.checkCancellation()
         if error is CancellationError { throw error }
-        guard let error = error as? VFSError else {
-            // Without the text of the error, which can come from a server.
-            return .other(domain: String(reflecting: type(of: error)), code: 0, message: "")
-        }
-        if error.isRetryable || error.concernsConnection { throw error }
-        return error
+        let recorded = VFSError(recording: error)
+        if recorded.isRetryable || recorded.concernsConnection { throw error }
+        return recorded
+    }
+}
+
+extension VFSError {
+    /// The error as an item keeps it: without the text of an unknown one, which can come from a server.
+    init(recording error: any Error) {
+        self =
+            switch error {
+            case let error as VFSError: error
+            case is CancellationError: .cancelled
+            default: .other(domain: String(reflecting: type(of: error)), code: 0, message: "")
+            }
     }
 }
 

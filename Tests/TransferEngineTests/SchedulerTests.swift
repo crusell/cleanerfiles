@@ -172,7 +172,7 @@ struct Unit_Transfer_Scheduler: SchedulerFixtures {
             #expect(try await test.end(of: local).state == .completed)
 
             let remote = try await test.queue.submit(spec(), items: files(1, to: far))
-            await test.time.sleepers(1)
+            await test.time.waitForSleepers(1)
             test.time.advance(by: .seconds(1))
             #expect(try await test.end(of: remote).state == .completed)
         }
@@ -287,7 +287,7 @@ struct Unit_Transfer_Scheduler: SchedulerFixtures {
     @Test func aDeleteRunsWhileTheListingGoesOn() async throws {
         let performer = FakePerformer()
         let later = try Location.at("a/later").path
-        let source = ScriptedFileSystem(
+        let source = HookedFileSystem(
             wrapped: try await memory([TreeNode("a", .directory([small("early"), TreeNode("later", .directory([]))]))]),
             beforeBatch: { path, _ in
                 if path == later { await performer.wait { $0.starts.contains { $0.name == "early" } } }
@@ -302,7 +302,7 @@ struct Unit_Transfer_Scheduler: SchedulerFixtures {
     @Test func aDirectoryThatFailsStopsItsChildrenAndKeepsTheirDestinationsUntilTheyHaveStopped() async throws {
         let performer = FakePerformer(holds: true, onCancel: .ignores)
         let directory = try Location.at("a").path
-        let source = ScriptedFileSystem(
+        let source = HookedFileSystem(
             wrapped: try await memory([TreeNode("a", .directory([small("child"), small("other")]))], listBatchSize: 1),
             beforeBatch: { _, number in
                 guard number == 1 else { return }
@@ -350,7 +350,7 @@ struct Unit_Transfer_Scheduler: SchedulerFixtures {
     @Test func theRestOfABatchRunsAgainWhenOneOfItsItemsIsEnded() async throws {
         let performer = FakePerformer(holds: true)
         let bad = try Location.at("bad").path
-        let source = ScriptedFileSystem(
+        let source = HookedFileSystem(
             wrapped: try await memory(
                 [TreeNode("good", .directory([small("g")])), TreeNode("bad", .directory([small("b"), small("c")]))],
                 listBatchSize: 1),
@@ -422,7 +422,7 @@ struct Unit_Transfer_Scheduler: SchedulerFixtures {
     @Test func aSourceThatCannotBeListedEndsItsKnownChildrenAndTheRestGoesOn() async throws {
         let performer = FakePerformer(holds: true)
         let bad = try Location.at("bad").path
-        let source = ScriptedFileSystem(
+        let source = HookedFileSystem(
             wrapped: try await memory(
                 [
                     TreeNode("bad", .directory([small("x"), small("y")])),
@@ -450,7 +450,7 @@ struct Unit_Transfer_Scheduler: SchedulerFixtures {
         let performer = FakePerformer(holds: true)
         let fails = Watched(false)
         let bad = try Location.at("bad").path
-        let source = ScriptedFileSystem(
+        let source = HookedFileSystem(
             wrapped: try await memory([TreeNode("bad", .directory([small("x"), small("y"), small("z")]))]),
             beforeBatch: { path, number in
                 guard number == 1 else { return }
@@ -494,10 +494,10 @@ struct Unit_Transfer_Scheduler: SchedulerFixtures {
         }
         try await withQueue(sessions: sessions) { test in
             let job = try await test.queue.submit(copy("x"))
-            await test.time.sleepers(1)
+            await test.time.waitForSleepers(1)
             test.time.advance(by: .milliseconds(999))
             // Still the same call.
-            await test.time.sleepers(1)
+            await test.time.waitForSleepers(1)
             #expect(calls.value == 1)
             #expect(try await test.queue.jobs().first?.state == .queued)
 
@@ -725,7 +725,7 @@ struct Unit_Transfer_Scheduler: SchedulerFixtures {
             await performer.started(2)
             // Its lister sleeps until the next try.
             let listed = try await test.queue.submit(copy("x"))
-            await test.time.sleepers(1)
+            await test.time.waitForSleepers(1)
             await test.queue.beforeEachWrite { throw diskFull }
 
             let running = performer.now.starts.map(\.id).sorted()
@@ -766,7 +766,7 @@ extension TransferQueue {
 
     /// Returns when no task of the queue is left.
     fileprivate func hasStopped() async {
-        for run in runs.values { await run.task?.value }
+        for run in runs { await run.task?.value }
         for record in active.values { await record.lister?.value }
     }
 }

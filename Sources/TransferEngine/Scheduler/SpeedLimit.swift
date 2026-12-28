@@ -78,13 +78,9 @@ package final class SpeedLimit: Sendable {
         state.withLock { $0.setRate(Self.rate(bytesPerSecond), at: clock.now()) }
     }
 
-    /// Returns when `count` bytes may be written. If it throws, they are given back.
-    package func take(_ count: Int) async throws {
-        try await take(count, check: {})
-    }
-
-    /// `check` runs at least once a second during the wait, and after it; what it throws ends the wait.
-    func take(_ count: Int, check: @Sendable () throws -> Void) async throws {
+    /// Returns when `count` bytes may be written. If it throws, they are given back. `check` runs at least once a
+    /// second during the wait, and after it; what it throws ends the wait.
+    package func take(_ count: Int, check: @Sendable () throws -> Void = {}) async throws {
         try Task.checkCancellation()
         guard let ticket = state.withLock({ $0.reserve(count, at: clock.now()) }) else { return }
         do {

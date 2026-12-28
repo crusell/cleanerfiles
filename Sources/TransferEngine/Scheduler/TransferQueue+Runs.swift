@@ -73,18 +73,15 @@ extension TransferQueue {
     private func startItems(of records: ArraySlice<ActiveJob>, reserved: [FileSystemID: Int] = [:]) -> Bool {
         for record in records {
             let priority = record.job.job.priorityClass
-            for run in record.runs.values.sorted(by: { $0.id < $1.id })
-            where run.isHeld && ledger.hasGlobalSlot(for: priority) {
+            for run in record.runs where run.isHeld && ledger.hasGlobalSlot(for: priority) {
                 guard goOn(run) else { return false }
             }
             while ledger.hasGlobalSlot(for: priority) {
                 let taken = record.ready.take(
                     from: { isOpen($0, reserved: reserved) }, claim: { claimDestination(of: $0, in: record) })
-                if taken.run.isEmpty, taken.parked.isEmpty { break }
-                if !taken.run.isEmpty { guard start(taken.run, of: record) else { return false } }
+                guard let taken else { break }
+                if !taken.isEmpty { guard start(taken, of: record) else { return false } }
             }
-            // A slot that cannot serve this class cannot serve a lower one.
-            if !ledger.hasGlobalSlot(for: priority) { return true }
         }
         return true
     }
@@ -128,7 +125,7 @@ extension TransferQueue {
         // For one item of each lane. When that one has started, this looks at the next.
         for lane in records.flatMap(\.ready.lanes) where isConnected(lane.fileSystems) {
             // Without those that make way already.
-            let staying = runs.values.filter { !$0.isHeld && $0.control.stop == nil }.sorted { $0.id > $1.id }
+            let staying = runs.filter { !$0.isHeld && $0.control.stop == nil }.sorted { $0.id > $1.id }
             let free = lane.fileSystems.reduce(into: [FileSystemID: Int]()) { free, id in
                 guard let slots = sessions.status(of: id).transferSlots else { return }
                 free[id] = slots - reserved[id, default: 0] - staying.count { $0.lane.fileSystems.contains(id) }
@@ -179,9 +176,8 @@ extension TransferQueue {
         let run = Run(
             id: id, job: record, items: items, phase: isFinish ? .finish : .start, lane: lane, control: control)
         ledger.take(run.priority, on: lane.fileSystems)
-        runs[run.id] = run
-        record.runs[run.id] = run
-        for id in ids { runOfItem[id] = run.id }
+        record.runs.append(run)
+        for id in ids { runOfItem[id] = run }
         run.task = Task { await self.work(on: run) }
         return true
     }
@@ -243,7 +239,7 @@ extension TransferQueue {
             // A directory that waits to be finished stays as it is.
             return (phase == .start ? .waitingForConnection : unperformed(phase), nil)
         }
-        return (.failed, recorded(error))
+        return (.failed, VFSError(recording: error))
     }
 
     /// The state of an item that has to be performed again.
@@ -254,8 +250,7 @@ extension TransferQueue {
     /// The task has done its work. Only now are its slots and destinations free.
     private func ended(_ run: Run) {
         run.pauseLimit?.cancel()
-        runs[run.id] = nil
-        run.job.runs[run.id] = nil
+        run.job.runs.removeAll { $0 === run }
         if !run.isHeld { ledger.release(run.priority, on: run.lane.fileSystems) }
         save(run, leaving: run.items)
         dropIfEnded(run.job)
@@ -304,7 +299,7 @@ extension TransferQueue {
     /// The performer blocks in the middle of an item that could not continue after its task had ended (transfers.md
     /// section 5). The run keeps its task and the destination, but nothing that others could use meanwhile.
     private func beganToHold(_ id: Run.ID) {
-        guard haltError == nil, let run = runs[id], !run.isHeld, run.control.isHolding,
+        guard haltError == nil, let run = runs.first(where: { $0.id == id }), !run.isHeld, run.control.isHolding,
             let current = run.items.first(where: { run.results[$0.item.id] == nil })
         else { return }
         if run.task?.isCancelled == true {
@@ -359,7 +354,8 @@ extension TransferQueue {
             runOfItem[id] == nil, record.items[id]?.item.state.isTerminal ?? true
         else { return }
         claims[destination] = nil
-        for (parked, job) in claim.parked {
+        // In the order of their ids, which is the cheap way to insert them.
+        for (parked, job) in claim.parked.sorted(by: { $0.key < $1.key }) {
             if let record = active[job] { offer(parked, of: record) }
         }
     }

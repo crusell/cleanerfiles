@@ -58,6 +58,16 @@ final class Watched<Value: Sendable>: Sendable {
     }
 }
 
+extension ManualClock {
+    /// `date` starts at the reference date and passes with the same time.
+    var engineClock: EngineClock {
+        EngineClock(
+            now: { self.now.offset },
+            sleep: { try await self.sleep(for: $0) },
+            date: { Date(timeIntervalSinceReferenceDate: self.now.offset / .seconds(1)) })
+    }
+}
+
 /// The pool. A file system that was not set up is connected; `.local` has no limit and a connection has 4 slots.
 final class FakeSessions: SessionProvider {
     struct Usage: Sendable, Equatable {
@@ -341,7 +351,7 @@ struct TestQueue: Sendable {
     let queue: TransferQueue
     let sessions: FakeSessions
     let performer: FakePerformer
-    let time: TestClock
+    let time: ManualClock
     /// Every call of `onJobChange`.
     let changes: Watched<[Job]>
     /// How often the queue has written to the journal.
@@ -392,7 +402,7 @@ struct TestQueue: Sendable {
 
     /// Returns when `count` tasks that were told to pause are waiting for their second to pass, and lets it pass.
     func passPauseLimit(of count: Int = 1) async {
-        await time.sleepers(count)
+        await time.waitForSleepers(count)
         time.advance(by: .seconds(1))
     }
 }
@@ -410,12 +420,12 @@ func withQueue(
     var settings = EngineSettings()
     settings.runningItems = runningItems
     settings.speedLimit = speedLimit
-    let time = TestClock()
+    let time = ManualClock()
     let changes = Watched<[Job]>([])
     let writes = Watched(0)
     journal.afterWrite = { writes.update { $0 += 1 } }
     let queue = TransferQueue(
-        journal: journal, sessions: sessions, settings: settings, clock: time.clock, perform: performer.perform,
+        journal: journal, sessions: sessions, settings: settings, clock: time.engineClock, perform: performer.perform,
         onJobChange: { job in changes.update { $0.append(job) } })
     try await body(
         TestQueue(
@@ -445,7 +455,7 @@ extension TransferQueue {
 
     /// The items of the runs that were asked to stop and have not ended yet, in the order in which the runs started.
     var stopping: [String] {
-        runs.values.filter { $0.control.stop != nil }.sorted { $0.id < $1.id }.flatMap(\.items).map(\.name)
+        runs.filter { $0.control.stop != nil }.sorted { $0.id < $1.id }.flatMap(\.items).map(\.name)
     }
 }
 
@@ -519,58 +529,5 @@ extension Location {
         Location(
             fileSystem: fileSystem,
             path: try path.split(separator: "/").reduce(VFSPath.root) { try $0.appending(String($1)) })
-    }
-}
-
-/// A file system in memory that calls hooks first.
-struct ScriptedFileSystem: FileSystem {
-    let wrapped: InMemoryFileSystem
-    var beforeStat: @Sendable (VFSPath) async throws -> Void = { _ in }
-    /// Before the batch with this number, counted from 0, or before the end of the listing.
-    var beforeBatch: @Sendable (VFSPath, Int) async throws -> Void = { _, _ in }
-
-    var id: FileSystemID { wrapped.id }
-
-    func capabilities(at path: VFSPath) async throws -> Capabilities { try await wrapped.capabilities(at: path) }
-
-    func list(_ directory: VFSPath) -> AsyncThrowingStream<[Entry], any Error> {
-        AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    var number = 0
-                    try await beforeBatch(directory, number)
-                    for try await batch in wrapped.list(directory) {
-                        continuation.yield(batch)
-                        number += 1
-                        try await beforeBatch(directory, number)
-                    }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
-    }
-
-    func stat(_ path: VFSPath, followSymlinks: Bool) async throws -> Entry {
-        try await beforeStat(path)
-        return try await wrapped.stat(path, followSymlinks: followSymlinks)
-    }
-
-    func makeName(_ display: String) async throws -> FileName { try await wrapped.makeName(display) }
-    func openRead(_ path: VFSPath, offset: UInt64) async throws -> any ByteSource {
-        try await wrapped.openRead(path, offset: offset)
-    }
-    func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
-        try await wrapped.openWrite(path, options: options)
-    }
-    func createDirectory(_ path: VFSPath) async throws { try await wrapped.createDirectory(path) }
-    func remove(_ path: VFSPath) async throws { try await wrapped.remove(path) }
-    func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
-        try await wrapped.rename(from, to: to, overwrite: overwrite)
-    }
-    func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws {
-        try await wrapped.setAttributes(path, changes)
     }
 }

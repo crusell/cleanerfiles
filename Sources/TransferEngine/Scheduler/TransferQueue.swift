@@ -38,10 +38,8 @@ package actor TransferQueue: ExpansionOwner {
     private let log = Log(.transferEngine)
 
     var active: [JobID: ActiveJob] = [:]
-    /// Those whose task has not returned yet.
-    var runs: [Run.ID: Run] = [:]
     var lastRunID = 0
-    var runOfItem: [JobItemID: Run.ID] = [:]
+    var runOfItem: [JobItemID: Run] = [:]
     var ledger: SlotLedger
     /// The items that write to a destination, over all jobs.
     var claims: [Location: Claim] = [:]
@@ -49,6 +47,9 @@ package actor TransferQueue: ExpansionOwner {
     private var lastPosition: Int?
     /// What halted the queue.
     private(set) var haltError: (any Error)?
+
+    /// Those whose task has not returned yet.
+    var runs: [Run] { active.values.flatMap(\.runs) }
 
     /// `onJobChange` is called on the actor after each saved change of a job's state, but not for a new job.
     package init(
@@ -74,7 +75,7 @@ package actor TransferQueue: ExpansionOwner {
         _ spec: JobSpec, id: JobID = UUID(), groupID: UUID? = nil, items planned: [PlannedItem]? = nil
     ) throws -> JobID {
         if let haltError { throw haltError }
-        let last = try lastPosition ?? journal.jobs().map(\.job.queuePosition).max() ?? 0
+        let last = try lastPosition ?? journal.lastQueuePosition() ?? 0
         var job = TransferJob(
             id: id, spec: spec, queuePosition: last + 1, groupID: groupID, createdAt: clock.date())
         var items: [TransferItem] = []
@@ -155,7 +156,7 @@ package actor TransferQueue: ExpansionOwner {
             if item.item.state.isTerminal {
                 if before != nil {
                     record.end(item)
-                    if let run = runOfItem[id].flatMap({ runs[$0] }) { stop(run) }
+                    if let run = runOfItem[id] { stop(run) }
                     if let parent = item.parentItemID { affected.append(parent) }
                 }
                 if !record.unlisted.contains(id) { record.items[id] = nil }
@@ -196,14 +197,19 @@ package actor TransferQueue: ExpansionOwner {
     func halt(_ error: any Error) {
         guard haltError == nil else { return }
         haltError = error
-        let isOwn = error is TransitionError || error is JournalError || error is DatabaseError
-        log.error("The transfer queue has halted: \(.public(isOwn ? "\(error)" : Self.typeName(of: error)))")
-        for run in runs.values { stop(run) }
+        let text = Self.isOwn(error) ? "\(error)" : Self.typeName(of: error)
+        log.error("The transfer queue has halted: \(.public(text))")
+        for run in runs { stop(run) }
         for record in active.values { record.lister?.cancel() }
     }
 
     /// The text of an unknown error can come from a server.
-    static func typeName(of error: any Error) -> String { String(reflecting: type(of: error)) }
+    private static func typeName(of error: any Error) -> String { String(reflecting: type(of: error)) }
+
+    /// The journal or the state machine refused something.
+    private static func isOwn(_ error: any Error) -> Bool {
+        error is TransitionError || error is JournalError || error is DatabaseError
+    }
 
     // MARK: Expansion
 
@@ -223,14 +229,8 @@ package actor TransferQueue: ExpansionOwner {
         guard let record = active[job.job.id] else { preconditionFailure("The lister has outlived its job") }
         takeOver(job, items, listed: listed, by: record)
         commit(record) { change in
-            for item in items where item.isExpanded {
-                if item.item.state == .failed {
-                    try change.failChildren(of: item.item.id, with: item.item.lastError)
-                } else if item.item.state == .pending, item.item.action == .delete {
-                    // Has nothing to do before its children, and must not count as pending (transfers.md section 3).
-                    try change.update(item.item.id) { $0.state = .running }
-                    try change.update(item.item.id) { $0.state = .awaitingChildren }
-                }
+            for item in items where item.isExpanded && item.item.state == .failed {
+                try change.failChildren(of: item.item.id, with: item.item.lastError)
             }
         }
         schedule()
@@ -260,9 +260,7 @@ package actor TransferQueue: ExpansionOwner {
                 return try await expansion.run(on: self)
             } catch {
                 if Task.isCancelled || record.job.job.state.isTerminal { return }
-                if error is TransitionError || error is JournalError || error is DatabaseError {
-                    return halt(error)
-                }
+                if Self.isOwn(error) { return halt(error) }
                 let known = error as? VFSError
                 guard error is CancellationError || known?.isRetryable == true || known?.concernsConnection == true
                 else { return failExpansion(of: record, with: error) }
@@ -282,19 +280,13 @@ package actor TransferQueue: ExpansionOwner {
             Job \(.public(record.job.job.id.uuidString)) could not list everything: \
             \(.public(Self.typeName(of: error)))
             """)
-        let error = Self.recorded(error)
+        let error = VFSError(recording: error)
         record.expansionFailed = true
         for directory in record.unlisted.sorted() {
             commit(record, listed: directory) { try $0.fail(directory, with: error) }
         }
         commit(record) { $0.job.finishExpansion() }
         schedule()
-    }
-
-    /// The error as an item keeps it.
-    static func recorded(_ error: any Error) -> VFSError {
-        if error is CancellationError { return .cancelled }
-        return error as? VFSError ?? .other(domain: typeName(of: error), code: 0, message: "")
     }
 }
 
@@ -321,13 +313,13 @@ final class ActiveJob {
     var listerWaits = false
     /// Sources or directories are missing from the items, so the job must not end as completed.
     var expansionFailed = false
-    /// Those whose task has not returned yet.
-    var runs: [Run.ID: Run] = [:]
+    /// Those whose task has not returned yet, in the order in which they started.
+    var runs: [Run] = []
 
     init(_ job: TransferJob, expansion: Expansion?) {
         self.job = job
         self.expansion = expansion
-        fileSystems = job.job.spec.operation.expandedFileSystems
+        fileSystems = Expansion.fileSystems(of: job.job.spec.operation)
     }
 
     /// Counts an item that is new in `items`.
@@ -381,20 +373,17 @@ struct JobChange {
 
     /// Fails an item, and with it everything below it. Does nothing if the item has ended.
     mutating func fail(_ id: JobItemID, with error: VFSError?) throws(TransitionError) {
-        guard let item = liveItem(id) else { return }
-        // Such as `paused`: each state that does not lead to `failed` leads to `pending`.
-        if !item.item.state.nextStates.contains(.failed) { try update(id) { $0.state = .pending } }
-        try update(id) {
-            $0.state = .failed
-            $0.lastError = error
-        }
+        guard var item = liveItem(id) else { return }
+        try job.fail(&item, with: error)
+        items[id] = item
+        ended += 1
         try failChildren(of: id, with: error)
     }
 
     mutating func failChildren(of id: JobItemID, with error: VFSError?) throws(TransitionError) {
         for child in record.children[id] ?? [] {
             // A batch saves what it has done only when it ends.
-            let result = record.runs.values.lazy.compactMap { $0.results[child] }.first
+            let result = record.runs.lazy.compactMap { $0.results[child] }.first
             if let result, result.state.isTerminal {
                 try settle(child, result, isConnected: true)
             } else {
@@ -414,19 +403,6 @@ struct JobChange {
         let hasFailure = counters.itemsFailed > 0 || record.expansionFailed
         try job.move(
             to: !hasFailure ? .completed : counters.itemsDone == 0 ? .failed : .completedWithErrors, at: date)
-    }
-}
-
-extension JobSpec.Operation {
-    fileprivate var expandedFileSystems: Set<FileSystemID> {
-        switch self {
-        case .copy(let sources, let directory), .move(let sources, let directory):
-            Set(sources.map(\.location.fileSystem) + [directory.fileSystem])
-        case .delete(let targets), .trash(let targets): Set(targets.map(\.fileSystem))
-        case .renameBatch, .makeDirectory, .createFile, .createSymlink, .setAttributes, .syncExecution,
-            .fetchToCache, .uploadEditedFile:
-            []
-        }
     }
 }
 

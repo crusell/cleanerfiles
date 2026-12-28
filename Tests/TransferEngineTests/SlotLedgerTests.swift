@@ -19,19 +19,6 @@ private func room(for priority: JobPriorityClass, in ledger: SlotLedger) -> Int 
     return count
 }
 
-/// SplitMix64, so that a failure can be run again.
-private struct Seeded: RandomNumberGenerator {
-    var state: UInt64
-
-    mutating func next() -> UInt64 {
-        state &+= 0x9E37_79B9_7F4A_7C15
-        var z = state
-        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-        return z ^ (z >> 31)
-    }
-}
-
 @Suite(.tags(.unit))
 struct Unit_Transfer_SchedulerSlots {
     @Test(arguments: [1, 4, 8]) func exactlyTheSettingOfOrdinaryRunsFit(runningItems: Int) {
@@ -44,12 +31,6 @@ struct Unit_Transfer_SchedulerSlots {
         }
         #expect(!ledger.hasGlobalSlot(for: .user))
         #expect(!ledger.hasGlobalSlot(for: .sync))
-        #expect(ledger.hasGlobalSlot(for: .interactive))
-    }
-
-    @Test func oneInteractiveRunFitsOnTopOfFourOrdinaryOnes() {
-        var ledger = SlotLedger(runningItems: 4)
-        for _ in 0..<4 { ledger.take(.user, on: []) }
         #expect(room(for: .interactive, in: ledger) == 1)
     }
 
@@ -59,10 +40,6 @@ struct Unit_Transfer_SchedulerSlots {
         #expect(room(for: .user, in: ledger) == 4)
         ledger.take(.interactive, on: [])
         #expect(room(for: .user, in: ledger) == 3)
-    }
-
-    @Test func interactiveRunsCanFillEverySlot() {
-        #expect(room(for: .interactive, in: SlotLedger(runningItems: 4)) == 5)
     }
 
     @Test(arguments: [(Int.min, 1), (0, 1), (1, 1), (8, 8), (9, 8), (Int.max, 8)])
@@ -115,7 +92,7 @@ struct Unit_Transfer_SchedulerSlots {
     }
 
     @Test func aRandomSequenceReachesTheLimitsAndNeverPassesThem() {
-        var random = Seeded(state: 1)
+        var random = SeededGenerator(seed: 1)
         var ledger = SlotLedger(runningItems: 4)
         let limit = 3
         var running: [(priority: JobPriorityClass, on: Set<FileSystemID>)] = []

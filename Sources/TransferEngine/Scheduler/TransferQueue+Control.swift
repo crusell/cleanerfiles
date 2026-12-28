@@ -11,7 +11,7 @@ extension TransferQueue {
         try change(record) { try $0.job.move(to: .paused, at: clock.date()) }
         record.lister?.cancel()
         record.listerWaits = false
-        for run in record.runs.values { pause(run) }
+        for run in record.runs { pause(run) }
         // Others may use what the job was next to use.
         schedule()
     }
@@ -35,7 +35,7 @@ extension TransferQueue {
         guard let record = try activeJob(id), !record.job.job.state.isTerminal else { return }
         // This also stops the runs, when the journal has it.
         try change(record) { change in
-            for run in record.runs.values {
+            for run in record.runs {
                 for (item, result) in run.results { try change.settle(item, result, isConnected: true) }
             }
             for item in record.items.keys { try change.update(item) { $0.state = .cancelled } }
@@ -109,7 +109,7 @@ extension TransferQueue {
     private func activeJob(_ id: JobID) throws -> ActiveJob? {
         if let haltError { throw haltError }
         if let record = active[id] { return record }
-        guard try journal.jobs().contains(where: { $0.job.id == id }) else { throw JournalError.unknownJob(id) }
+        guard try journal.contains(id) else { throw JournalError.unknownJob(id) }
         return nil
     }
 

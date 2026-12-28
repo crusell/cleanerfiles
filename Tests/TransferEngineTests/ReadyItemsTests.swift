@@ -30,8 +30,7 @@ private func ready(_ items: [TransferItem]) -> ReadyItems {
 private func takeAll(_ ready: inout ReadyItems) -> [[JobItemID]] {
     var runs: [[JobItemID]] = []
     while !ready.isEmpty {
-        let run = ready.take(from: { _ in true }, claim: { _ in true }).run
-        guard !run.isEmpty else { break }
+        guard let run = ready.take(from: { _ in true }, claim: { _ in true }) else { break }
         runs.append(run)
     }
     return runs
@@ -75,8 +74,7 @@ struct Unit_Transfer_SchedulerReadyItems {
     @Test func aBlockedLaneIsPassedOver() {
         var ready = ready([item(1, to: server), item(2, to: other), item(3, to: server)])
         let taken = ready.take(from: { $0.destination != server }, claim: { _ in true })
-        #expect(taken.run == [2])
-        #expect(taken.parked == [])
+        #expect(taken == [2])
         #expect(ready.lanes == [Lane(item(0, to: server))])
 
         let nothing = ready.take(
@@ -85,17 +83,14 @@ struct Unit_Transfer_SchedulerReadyItems {
                 Issue.record("asked for \(id)")
                 return true
             })
-        #expect(nothing.run == [])
-        #expect(nothing.parked == [])
+        #expect(nothing == nil)
         #expect(takeAll(&ready) == [[1, 3]])
     }
 
     @Test func anEmptyQueueGivesNothing() {
         var ready = ReadyItems()
         #expect(ready.isEmpty)
-        let taken = ready.take(from: { _ in true }, claim: { _ in true })
-        #expect(taken.run == [])
-        #expect(taken.parked == [])
+        #expect(ready.take(from: { _ in true }, claim: { _ in true }) == nil)
     }
 
     @Test func insertingAnIDTwiceChangesNothing() {
@@ -175,8 +170,7 @@ struct Unit_Transfer_SchedulerReadyItems {
                 return id != 1 && id != 3
             })
         // Refused items take no place in the batch.
-        #expect(taken.run == [2] + Array(4...66))
-        #expect(taken.parked == [1, 3])
+        #expect(taken == [2] + Array(4...66))
         #expect(asked == Array(1...66))
         #expect(takeAll(&ready) == [Array(67...70)])
     }
@@ -184,16 +178,14 @@ struct Unit_Transfer_SchedulerReadyItems {
     @Test func aBatchCanBeRefusedWhole() {
         var ready = ready([item(1), item(2), item(3, size: large), item(4)])
         let taken = ready.take(from: { _ in true }, claim: { _ in false })
-        #expect(taken.run == [])
-        #expect(taken.parked == [1, 2])
+        #expect(taken == [])
         #expect(takeAll(&ready) == [[3], [4]])
     }
 
     @Test func aRefusedLargeFileIsParkedAlone() {
         var ready = ready([item(1, size: large), item(2)])
         let taken = ready.take(from: { _ in true }, claim: { _ in false })
-        #expect(taken.run == [])
-        #expect(taken.parked == [1])
+        #expect(taken == [])
         #expect(takeAll(&ready) == [[2]])
     }
 

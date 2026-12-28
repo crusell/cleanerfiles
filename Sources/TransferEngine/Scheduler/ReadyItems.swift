@@ -50,22 +50,22 @@ package struct ReadyItems: Sendable {
     package mutating func remove(_ id: JobItemID, in lane: Lane) {
         guard var queue = queues.removeValue(forKey: lane) else { return }
         let index = Self.index(of: id, in: queue)
-        if index < queue.endIndex, queue[index].id == id { queue.remove(at: index) }
+        if index < queue.endIndex, queue[index].id == id {
+            if index == queue.startIndex { queue.removeFirst() } else { queue.remove(at: index) }
+        }
         if !queue.isEmpty { queues[lane] = queue }
     }
 
     /// Takes the item with the lowest id among the allowed lanes and, if it is a small file, the small files that
     /// follow it in its lane, up to a full batch. `claim` is asked once for each item, in order. An item it refuses
-    /// is taken out and returned in `parked`, and does not end the batch. `run` can be empty although `parked` is
-    /// not; both empty means that nothing is allowed.
+    /// is taken out and does not end the batch, so the result can be empty. Nil means that nothing is allowed.
     package mutating func take(
         from allowed: (Lane) -> Bool, claim: (JobItemID) -> Bool
-    ) -> (run: [JobItemID], parked: [JobItemID]) {
+    ) -> [JobItemID]? {
         let first = queues.compactMap { lane, queue in allowed(lane) ? queue.first.map { (lane, $0) } : nil }
             .min { $0.1.id < $1.1.id }
-        guard let (lane, head) = first, var queue = queues.removeValue(forKey: lane) else { return ([], []) }
+        guard let (lane, head) = first, var queue = queues.removeValue(forKey: lane) else { return nil }
         var run: [JobItemID] = []
-        var parked: [JobItemID] = []
         var bytes: UInt64 = 0
         var next: Entry? = head
         while let entry = next {
@@ -73,8 +73,6 @@ package struct ReadyItems: Sendable {
             if claim(entry.id) {
                 run.append(entry.id)
                 bytes += entry.smallSize ?? 0
-            } else {
-                parked.append(entry.id)
             }
             next = queue.first.flatMap { following in
                 guard head.smallSize != nil, run.count < Self.batchItems, let size = following.smallSize,
@@ -84,7 +82,7 @@ package struct ReadyItems: Sendable {
             }
         }
         if !queue.isEmpty { queues[lane] = queue }
-        return (run, parked)
+        return run
     }
 
     /// Ids nearly always arrive in increasing order.

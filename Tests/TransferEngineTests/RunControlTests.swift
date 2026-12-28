@@ -47,10 +47,10 @@ struct Unit_Transfer_SchedulerRunControl {
 
     @Test(arguments: [RunControl.Stop.pause, .cancel])
     func willWriteNoticesAStopWhileItWaitsForTheLimit(stop: RunControl.Stop) async {
-        let time = TestClock()
-        let control = RunControl(speedLimit: SpeedLimit(bytesPerSecond: 1, clock: time.clock))
+        let time = ManualClock()
+        let control = RunControl(speedLimit: SpeedLimit(bytesPerSecond: 1, clock: time.engineClock))
         let write = Task { try await control.willWrite(256 * 1024) }
-        await time.sleepers(1)
+        await time.waitForSleepers(1)
         control.request(stop)
         time.advance(by: .seconds(1))
         await #expect(throws: CancellationError.self) { try await write.value }
@@ -58,10 +58,10 @@ struct Unit_Transfer_SchedulerRunControl {
 
     /// The wait is over at the same moment: the chunk must still not be written.
     @Test func willWriteLooksForAStopAfterTheWait() async {
-        let time = TestClock()
-        let control = RunControl(speedLimit: SpeedLimit(bytesPerSecond: 1, clock: time.clock))
+        let time = ManualClock()
+        let control = RunControl(speedLimit: SpeedLimit(bytesPerSecond: 1, clock: time.engineClock))
         let write = Task { try await control.willWrite(1) }
-        await time.sleepers(1)
+        await time.waitForSleepers(1)
         control.request(.pause)
         time.advance(by: .seconds(1))
         await #expect(throws: CancellationError.self) { try await write.value }

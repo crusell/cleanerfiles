@@ -175,6 +175,7 @@ Rules:
 stateDiagram-v2
     [*] --> pending: discovered by expansion
     [*] --> failed: top-level source cannot be read
+    [*] --> awaitingChildren: directory of a delete
     pending --> running: slot granted and parent directory exists
     pending --> needsDecision: conflict found, policy is ask
     needsDecision --> pending: decision received
@@ -182,7 +183,7 @@ stateDiagram-v2
     running --> verifying: data written, verification level above none
     verifying --> done: check passed, rename to final name done
     running --> done: no verification needed
-    running --> awaitingChildren: directory created (copy), or at once, before it is listed (delete)
+    running --> awaitingChildren: directory created (copy)
     running --> pending: stopped to make way for an interactive item, or stopped by a pause that was resumed before the item had ended
     awaitingChildren --> done: all children terminal, directory finalised
     awaitingChildren --> failed: a child failed and the directory cannot be finalised
@@ -222,14 +223,14 @@ Recursive operations are not part of `FileSystem` (architecture section 4.3); th
 2. Each job has one **lister task**. It lists directories breadth-first: all children of the top-level directories first, then their children, and so on. Listing uses the connection's browse session as a "small operation" and yields to interactive listings from panes.
 3. Items are written to the journal in batches of at most 500 and become eligible to run once the journal holds them. The first children of a directory are saved as soon as the listing delivers them, so a small directory costs two transactions: one for its children and one that records it as listed. **Transfers start while listing continues**; the first file starts as soon as the first batch is journalled.
 4. Directories that have been discovered but not yet listed are kept in the journal table `pending_dirs`, so expansion continues after a crash without relisting finished directories. A directory whose listing was interrupted is listed again, and children that are already recorded are left out by name.
-5. The lister pauses when the job has more than 10,000 `pending` items and continues when the number falls below 5,000. This bounds memory and journal growth for trees with millions of entries. The limit is checked before each batch, so the number can reach 10,500. Directories of a delete start at once and do not count as `pending`, so the limit does not bound a delete of very many directories.
+5. The lister pauses when the job has more than 10,000 `pending` items and continues when the number falls below 5,000. This bounds memory and journal growth for trees with millions of entries. The limit is checked before each batch, so the number can reach 10,500. Directories of a delete are never `pending`, so the limit does not bound a delete of very many directories.
 6. `itemsTotal` and `bytesTotal` grow as items are discovered. `totalsAreEstimates` is true until the last directory is listed. While it is true the UI shows "at least N items" and no time-left figure.
 7. Entries are never followed through symbolic links to directories (section 9.6), so expansion cannot loop.
 8. Exclusions apply only to sync jobs (section 18.4). Ordinary copies copy everything, including hidden files and `.DS_Store`.
 9. A directory that cannot be listed becomes a `failed` item with the listing error; its siblings continue. The children that were already saved keep their rows, but those that have not ended fail with the error of the directory. A child that is already done stays done, also if its batch has not ended yet. Errors that say nothing about the directory (`connectionLost`, `timedOut`, `serverBusy`, `authenticationFailed`, `hostKeyRejected`, `certificateRejected`, `hostNotFound`, `connectionRefused`, `cancelled`) end the lister instead, and it can run again from the journal. Any other error that ends the lister is final for the job's expansion.
 10. If a directory is skipped, cancelled or failed while it is being listed, no more children are added and it counts as listed. Its known subdirectories are still listed unless they are ended too, so whoever ends a directory also ends its known descendants. The queue does this in the same transaction in which it records the end of the directory.
 
-Order of execution within a job is discovery order, with two constraints: a child item does not start until its parent directory item has created the destination directory, and a directory is finalised only after all of its children are terminal. In a delete, a child does not wait for its parent: the directory goes to `running` and then to `awaitingChildren` at once, and is removed when it is listed and all its children are terminal. If it stayed `pending`, more than 10,000 directories would stop the lister for good.
+Order of execution within a job is discovery order, with two constraints: a child item does not start until its parent directory item has created the destination directory, and a directory is finalised only after all of its children are terminal. In a delete, a child does not wait for its parent: the directory is `awaitingChildren` from the start, and is removed when it is listed and all its children are terminal. If it stayed `pending`, more than 10,000 directories would stop the lister for good.
 
 `trash`, same-file-system `move` without a merge, and `renameBatch` do not expand: they act on the named entries only. Three later cases reopen expansion: Retry of a directory whose listing failed (`M2-T17`), a rename that falls back to copy and remove (`M2-T13`), and a move that merges (`M2-T15`). When keep-both gives a directory a new name, the destinations of its children follow it (`M2-T15`).
 

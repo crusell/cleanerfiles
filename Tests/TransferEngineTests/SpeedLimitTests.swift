@@ -9,16 +9,16 @@ private let chunk = 256 * kibibyte
 
 @Suite(.tags(.unit), .timeLimit(.minutes(1)))
 struct Unit_Transfer_SchedulerSpeedLimit {
-    let time = TestClock()
+    let time = ManualClock()
 
     private func limit(_ bytesPerSecond: Int?) -> SpeedLimit {
-        SpeedLimit(bytesPerSecond: bytesPerSecond.map(UInt64.init), clock: time.clock)
+        SpeedLimit(bytesPerSecond: bytesPerSecond.map(UInt64.init), clock: time.engineClock)
     }
 
     /// The bytes granted in `seconds` to callers that each ask for one chunk after the other.
     private func granted(by limit: SpeedLimit, callers: Int, seconds: Int) async -> Int {
         let grants = Recorder<Duration>()
-        let clock = time.clock
+        let clock = time.engineClock
         let tasks = (0..<callers).map { _ in
             Task {
                 while true {
@@ -29,10 +29,10 @@ struct Unit_Transfer_SchedulerSpeedLimit {
         }
         let end = Duration.seconds(seconds)
         while clock.now() < end {
-            await time.sleepers(callers)
+            await time.waitForSleepers(callers)
             time.advanceToNextSleeper()
         }
-        await time.sleepers(callers)
+        await time.waitForSleepers(callers)
         for task in tasks { task.cancel() }
         return grants.values.count { $0 <= end } * chunk
     }
@@ -62,7 +62,7 @@ struct Unit_Transfer_SchedulerSpeedLimit {
     func aChangedLimitFreesAWaitingCallerWithinOneSecond(newLimit: Int?) async throws {
         let limit = limit(1)
         let caller = Task { try await limit.take(chunk) }
-        await time.sleepers(1)
+        await time.waitForSleepers(1)
         limit.set(newLimit.map(UInt64.init))
         time.advance(by: .seconds(1))
         try await caller.value
@@ -74,7 +74,7 @@ struct Unit_Transfer_SchedulerSpeedLimit {
         time.advance(by: .seconds(60))
         limit.set(UInt64(chunk))
         let caller = Task { try await limit.take(chunk) }
-        await time.sleepers(1)
+        await time.waitForSleepers(1)
         time.advance(by: .seconds(1))
         try await caller.value
     }
@@ -82,9 +82,9 @@ struct Unit_Transfer_SchedulerSpeedLimit {
     @Test func aCancelledCallerThrowsAndGivesItsBytesBack() async throws {
         let limit = limit(mebibyte)
         let first = Task { try await limit.take(mebibyte) }
-        await time.sleepers(1)
+        await time.waitForSleepers(1)
         let second = Task { try await limit.take(mebibyte) }
-        await time.sleepers(2)
+        await time.waitForSleepers(2)
         first.cancel()
         await #expect(throws: CancellationError.self) { try await first.value }
         time.advance(by: .seconds(1))
@@ -94,15 +94,15 @@ struct Unit_Transfer_SchedulerSpeedLimit {
     @Test func callersAreServedInTheOrderInWhichTheyAsked() async throws {
         let limit = limit(mebibyte)
         let big = Task { try await limit.take(mebibyte / 2) }
-        await time.sleepers(1)
+        await time.waitForSleepers(1)
         let small = Task { try await limit.take(mebibyte / 4) }
-        await time.sleepers(2)
+        await time.waitForSleepers(2)
         time.advanceToNextSleeper()
         try await big.value
-        #expect(abs(time.clock.now() / .seconds(1) - 0.5) < 0.001)
+        #expect(abs(time.engineClock.now() / .seconds(1) - 0.5) < 0.001)
         time.advanceToNextSleeper()
         try await small.value
-        #expect(abs(time.clock.now() / .seconds(1) - 0.75) < 0.001)
+        #expect(abs(time.engineClock.now() / .seconds(1) - 0.75) < 0.001)
     }
 
     @Test func atMostOneSecondIsSavedUp() async throws {
@@ -110,17 +110,17 @@ struct Unit_Transfer_SchedulerSpeedLimit {
         time.advance(by: .seconds(60))
         try await limit.take(mebibyte)
         let caller = Task { try await limit.take(chunk) }
-        await time.sleepers(1)
+        await time.waitForSleepers(1)
         time.advanceToNextSleeper()
         try await caller.value
-        #expect(abs(time.clock.now() / .seconds(1) - 60.25) < 0.001)
+        #expect(abs(time.engineClock.now() / .seconds(1) - 60.25) < 0.001)
     }
 
     @Test(arguments: [(UInt64.zero, 1), (UInt64.max, Int.max)])
     func extremeRatesWork(rate: UInt64, count: Int) async throws {
-        let limit = SpeedLimit(bytesPerSecond: rate, clock: time.clock)
+        let limit = SpeedLimit(bytesPerSecond: rate, clock: time.engineClock)
         let caller = Task { try await limit.take(count) }
-        await time.sleepers(1)
+        await time.waitForSleepers(1)
         time.advance(by: .seconds(1))
         try await caller.value
     }
