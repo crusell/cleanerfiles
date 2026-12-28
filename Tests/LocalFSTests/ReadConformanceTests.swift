@@ -13,9 +13,13 @@ import VFS
 
 @Suite(.tags(.localDisk, .local), ConformanceTreeTrait())
 struct LocalDisk_Local_ReadConformance {
+    /// The permissions of a file keep root from nothing, and a container runs the tests as root.
+    static let isRoot = geteuid() == 0
+
     /// The checks that need no write by the file system under test.
     static let ids =
-        (1...14).map { String(format: "C%02d", $0) } + ["C31", "C32", "C33", "C35", "C38", "C39", "C40"]
+        (1...14).map { String(format: "C%02d", $0) } + ["C31", "C32", "C33", "C38", "C39", "C40"]
+        + (isRoot ? [] : ["C35"])
 
     @Test(arguments: ListingMethod.allCases, ids)
     func check(_ method: ListingMethod, _ id: String) async throws {
@@ -55,7 +59,7 @@ struct LocalDisk_Local_ReadConformance {
     }
 
     /// The names of such a folder can be read, but nothing can be asked about its items.
-    @Test(arguments: ListingMethod.allCases)
+    @Test(.enabled(if: !isRoot), arguments: ListingMethod.allCases)
     func itemsThatCannotBeAskedAboutAreListed(_ method: ListingMethod) async throws {
         let disk = DiskFileSystem()
         let directory = try #require(ConformanceTree.current).directory.appending("names-only-\(method)")

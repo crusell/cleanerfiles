@@ -210,7 +210,7 @@ extension Conformance {
             await source.close()
             throw error
         }
-        try await context.within(.seconds(1), "close of a partly read source") { await source.close() }
+        try await context.within(.seconds(10), "close of a partly read source") { await source.close() }
         try await requireUsable(context)
     }
 

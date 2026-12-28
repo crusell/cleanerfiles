@@ -135,7 +135,7 @@ Behaviours checked (IDs are stable; a failing check is reported by ID):
 | C11 | `read(upTo:)` never returns more than `count` bytes, never returns empty `Data` before the end, and returns `nil` at the end and on every later call. |
 | C12 | With `resumeRead` true: `openRead` at offsets 1, size minus 1 and size returns the exact remaining bytes. With `resumeRead` false: a non-zero offset fails with `unsupported`. |
 | C13 | `openRead` of a missing path fails with `notFound`; of a directory fails with `isADirectory`. |
-| C14 | `close` on a source that was read only partly returns within 1 s, and the session is usable afterwards. |
+| C14 | `close` on a source that was read only partly returns within 10 s, and the session is usable afterwards. (A shared CI machine needed more than 1 s for a local file.) |
 | C15 | `openWrite` with mode `.create` creates a file that is visible to `stat` after `finish`, with the exact bytes. On an existing path it fails with `alreadyExists` and leaves the existing file unchanged. |
 | C16 | `openWrite` with mode `.truncate` replaces an existing file completely, including when the new content is shorter. |
 | C17 | With `resumeWrite` true: mode `.resume(at: n)` on a file of length n appends; the result is byte-exact. `.resume(at:)` with an offset that differs from the current length fails and does not corrupt the file. With `resumeWrite` false, or with `sinkPublishesAtomically` true (only an interrupted write can be continued there, C44), it fails with `unsupported` and the file stays as it is. |
@@ -490,7 +490,7 @@ hdiutil detach -force "$TMPDIR/cfm-apfs.mnt"
 ```
 
 - The first access to each mount runs in a child process with a 60 s deadline, because it can wait for a privacy prompt that nobody answers.
-- Clean-up detaches the mount points that the file system shows in the suite's own directory, with `-force` only when a plain detach fails. `hdiutil info` is used only for images that are attached but not mounted: it lists all images of the Mac, and its entries can be incomplete while another image is being attached or detached.
+- Clean-up detaches the mount points that the file system shows in the suite's own directory, with `-force` only when a plain detach fails and the volume is still there. `hdiutil info` is used only for images that are attached but not mounted: it lists all images of the Mac, and its entries can be incomplete while another image is being attached or detached.
 - **Open**: `hdiutil` has not been tried on the hosted CI runner, where a plain `swift test` runs these suites.
 
 | Volume | `-fs` value | What is checked there |

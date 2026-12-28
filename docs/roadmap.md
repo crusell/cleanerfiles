@@ -457,7 +457,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] A blocking read does not run on an actor or on the shared concurrency pool: with a reader that blocks (as a privacy prompt does), a second listing still completes (`Unit_Local_BlockingReads`).
   - [x] `swift test --filter 'Unit_Local_ErrorMapping'` passes: each POSIX error maps as `local-files.md` section 5.1 lists.
 - **Note**: `LocalFS` cannot write yet, but C31 to C33 prepare their files through the file system under test. Let the conformance subject supply that preparation first.
-- **Still open**: the portable core builds on Linux, but three tests fail there (run as root in a container, `M5-T05`): `anOffsetPastTheEndReadsNothing` for offsets near `Int64.max`, which give `EINVAL`; check C35 of the read conformance suite; and `itemsThatCannotBeAskedAboutAreListed`, perhaps because root may read everything. Fix them before the Linux job of `ci.yml` runs `LocalFSTests`. Smaller open points are in `local-files.md` sections 11.3 and 12 and `testing.md` section 11.
+- **Still open**: the tests of the portable core have not been run again on Linux since the three that failed there were changed: reading near the largest offset gives no error any more, and the two permission tests are left out for root. Smaller open points are in `local-files.md` sections 11.3 and 12 and `testing.md` section 11.
 - **Out of scope**: Mutations (`M2-T06`, `M2-T07`); FSEvents (`M1-T09`); search (`M4-T14`); the performance benchmark (`M1-T19`).
 
 #### M1-T09: `LocalFS`: file system events and the volume list
