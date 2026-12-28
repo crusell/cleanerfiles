@@ -200,6 +200,7 @@ public enum FileSystemID: Hashable, Codable, Sendable {
     case local
     case connection(ConnectionID)                  // a saved or ad-hoc connection
     indirect case archive(container: Location)     // an archive file opened as a folder
+    public var connectionID: ConnectionID? { get } // the one it needs: an archive needs that of its file
 }
 
 public typealias ConnectionID = UUID
