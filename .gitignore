@@ -1,0 +1,8 @@
+primer.md
+.cctop-ignore
+.build/
+build/
+.DS_Store
+*.xcodeproj/xcuserdata/
+Tests/Servers/.generated/
+Tests/Servers/.env.generated
