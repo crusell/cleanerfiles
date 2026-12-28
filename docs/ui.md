@@ -906,7 +906,7 @@ Nothing in the inputs settled these; the simplest option was chosen.
 8. A spring-loaded pane returns to its original folder when the drag ends.
 9. Quick Look fetch starts 150 ms after the selection settles; unknown size counts as above the threshold.
 10. Test Connection uses `connect`, `stat`, `disconnect` with a 30 s limit; Duplicate does not copy secrets; a password in a quick-connect URL is discarded; exports use the `.cfmconnections` extension.
-11. Prompt queue: one sheet per window, arrival order, identical requests share one answer, background requests are cancelled after 2 minutes, and the engine's `requestCancelled` event is the only thing that dismisses a prompt without the user.
+11. Prompt queue: one sheet per window, arrival order, identical requests share one answer, background requests are cancelled after 2 minutes, and a prompt is dismissed without the user only when its task is cancelled, which `EngineClient` does on `requestCancelled` and when the engine has gone (section 8).
 12. Folder sizes are computed only on request with `measureTree`, at most 2 requests at a time per connection, and kept for the session.
 13. String Catalogs use symbolic keys.
 14. The URL scheme is `cleanerfiles`; handoff files live in the app group container `group.org.crusell.cleanerfiles` (form confirmed by S7) and expire after 1 hour.

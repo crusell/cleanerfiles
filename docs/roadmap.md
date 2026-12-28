@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T13` (one manual check of `M1-T12` open, gap 18), `M3-T01`, `M3-T03` (its ControlMaster template must change, see the task), `M3-T04`, `M3-T05`, `M3-T09`, `M3-T12` and `M3-T13`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T03`, `M2-T05`, `M2-T09` to `M2-T12`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T13` (one manual check of `M1-T12` open, gap 18), `M3-T01`, `M3-T03` (its ControlMaster template must change, see the task), `M3-T04`, `M3-T05`, `M3-T09`, `M3-T12` and `M3-T13`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T05`, `M2-T09` to `M2-T12`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -683,8 +683,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M2-T03.
 - **Read first**: `architecture.md` sections 5 (engine-initiated requests) and 7.3; `protocols.md` section 2.2; `security.md` section 5.5; `testing.md` section 12 (row `XPC_Engine_EngineRequests`).
 - **Acceptance criteria**:
-  - [ ] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes `XPC_Engine_EngineRequests`: the engine sends each of the three requests, a test handler replies, and the engine continues; an engine-initiated request is answered while an app request is still outstanding; a reply that never comes times out in the engine and fails the debug connection with `authenticationFailed`; a dropped connection produces `requestCancelled` for its pending request.
-  - [ ] A secret travels only inside the credential reply and arrives in the engine as a `Secret` (`swift test --filter 'Unit_Engine_CredentialReply'`).
+  - [x] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes `XPC_Engine_EngineRequests`: the engine sends each of the three requests, a test handler replies, and the engine continues; an engine-initiated request is answered while an app request is still outstanding; a reply that never comes times out in the engine and fails the debug connection with `authenticationFailed`; a dropped connection produces `requestCancelled` for its pending request.
+  - [x] A secret travels only inside the credential reply and arrives in the engine as a `Secret` (`swift test --filter 'Unit_Engine_CredentialReply'`).
 - **Out of scope**: Keychain lookup and sheets (`M3-T08`, `M3-T11`); prompt queueing rules (`M2-T21`).
 
 #### M2-T05: Engine crash detection, relaunch and the event router
@@ -909,7 +909,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M2-T20, M2-T04.
 - **Read first**: `ui.md` sections 8 (queueing, which window, time-outs), 9.2 and 17 (decision 11); `transfers.md` sections 9.1, 9.2 and 9.3; DS 12.3 and 12.4; mockup `06-transfers.html`.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_PromptQueue'` passes with an injected clock: one prompt per window at a time; per-window arrival order; two identical requests are shown once and both receive the answer; a background request is answered "cancel" after 2 minutes; a `requestCancelled` event closes the open prompt; on quit every outstanding request is answered "cancel".
+  - [ ] `swift test --filter 'Unit_App_PromptQueue'` passes with an injected clock: one prompt per window at a time; per-window arrival order; two identical requests are shown once and both receive the answer; a background request is answered "cancel" after 2 minutes; the end of the task in which the engine asked closes its prompt; on quit every outstanding request is answered "cancel".
   - [ ] `swift test --filter 'Unit_App_ConflictModel'` passes: a conflict goes to the window that submitted the job, or the frontmost main window if that one is closed; with no window open the attention state is set and the sheet appears when a window opens.
   - [ ] Journey 4: `Unit_App_ConflictModel` (above) is the unit-level check. Manual step, directly after the manual step of journey 3 in `M2-T20`: copy the same file again, expected: the conflict sheet appears and names the file; choose Skip, expected: the job completes with one skipped item and the target file's modification date is unchanged (`stat` before and after).
 - **Out of scope**: Credential and trust sheets (`M3-T11`), which reuse this queue.
@@ -1248,7 +1248,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_PaneState'` now covers the remote rows of the designed-state table in `ui.md` section 2.2 (Not connected, Connecting, Reconnecting, Offline, Disconnected) from scripted `connectionStateChanged` events.
   - [ ] A restored remote tab stays in "Not connected" and connects only when first shown and "Reconnect automatically" is on; restoring raises no sheet (unit test with a fake engine).
   - [ ] Journey 10: `Unit_App_PaneState` (above) covers the Disconnected and Reconnecting rows from scripted events, including `disconnected(.engineRestarted)`. Manual step with a pane connected to the native SFTPGo: run `pkill -KILL CleanerFilesEngine` in Terminal, expected: within 2 s the remote pane shows the reconnect banner; choose Reconnect, expected: the listing returns without a host-key sheet.
-- **Notes from `M2-T05`**: The app creates one `EngineClient`, reads its `updates` for as long as it runs and passes each to the `EngineEventRouter`. The relaunched engine knows no connection, so Reconnect calls `ConnectionStates.add`, sends `connect`, and the listings of that connection start again at `connected`. `stopped` needs the banner with Try Again (`allowRelaunch()`; transfers.md section 16). A connection added in the instant after a crash can show Reconnecting until its next state event.
+- **Notes from `M2-T05`**: The app creates one `EngineClient` with its `PromptCoordinator` as handler (`M2-T04`), reads its `updates` for as long as it runs and passes each to the `EngineEventRouter`. The relaunched engine knows no connection, so Reconnect calls `ConnectionStates.add`, sends `connect`, and the listings of that connection start again at `connected`. `stopped` needs the banner with Try Again (`allowRelaunch()`; transfers.md section 16). A connection added in the instant after a crash can show Reconnecting until its next state event.
 - **Out of scope**: Dropping files on a sidebar server (works through `M2-T23` once the pane is connected; the "connect first" path is checked manually here).
 
 #### M3-T21: Remote transfers with resume
