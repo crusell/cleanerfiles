@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M3-T03` and `M3-T09`; `M2-T01` except its Linux build. Spikes S1, S2, S3, S5, S9, S12, S13 and S14 have results (milestone 0); S4, S8, S10 and S11 are running.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M3-T03` and `M3-T09`; `M7-T01`; `M2-T01` except its Linux build. Spikes S1, S2, S3, S5, S9, S10, S12, S13 and S14 have results (milestone 0); S4, S8 and S11 are running.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -105,7 +105,7 @@ Which spike gates what (a gated task lists the spike under "Depends on"):
 | S5 | `M2-T07` (trash), `M9-T01` (Full Disk Access guide) | milestone 1 is built | Open for manual steps. `M2-T07` may start on the working assumption that local changes run in the engine; `M9-T01` waits |
 | S1, S2, S4 | M3 from `M3-T03` | milestones 1 and 2 are built | S1 passed with changes; S2 open, needed by `M3-T18` only; S4 running |
 | S3 | M5 | milestones 1 to 3 are built | TLS stack confirmed; the fork exists; open for the vsftpd image and the reuse suite |
-| S10, S11 | M6 | milestones 1 to 3 are built | Running |
+| S10, S11 | M6 | milestones 1 to 3 are built | S10 passed on SeaweedFS and Garage; open for AWS, R2 and B2, which does not block the S3 tasks before `M6-T07`. S11 running |
 | S9, S12 | M7 (archive tasks and SCP tasks respectively) | milestones 1 to 3 are built | S9 partly done (notarisation open); S12 passed with changes. Neither blocks milestone 7 |
 | S6, S7 | M8 | milestones 1 to 3 are built | Not started |
 
@@ -262,25 +262,26 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: none.
 - **Read first**: `protocols.md` sections 9.1, 9.2 and 13 (row S9); ADR 0010; ADR 0016 (decision 9); `testing.md` sections 15 and 20.
 - **Acceptance criteria**:
-  - [ ] `scripts/build-libarchive.sh` produces the XCFramework from pinned source releases with recorded checksums, and a second run produces a byte-identical library or the differences are explained. Not met as written: the script does this (same Mac, same Xcode) but is still in `spikes/S09-libarchive/`; `M7-T01` moves it.
+  - [x] `scripts/build-libarchive.sh` produces the XCFramework from pinned source releases with recorded checksums, and a second run produces a byte-identical library or the differences are explained. Met by `M7-T01`: the script is in `scripts/`, and repeated builds on one Mac and Xcode were byte-identical.
   - [ ] `spikes/S09-libarchive/run.sh` prints `PASS` or `FAIL` for: notarisation of a test app that links the library; index of a 10 GB tar.zst in under 60 s with under 500 MB resident memory; reload of that index from cache in under 1 s; listing of a 100,000-entry zip in under 1 s; the AES zip opens with CommonCrypto only. Not met: notarisation was not run. The rest passed: 12 to 57 s and at most 69 MB depending on how compressible the data is, reload under 0.02 s, zip listing 0.6 to 1.06 s (thin margin), AES with CommonCrypto.
   - [x] It reports the behaviour for CP437, Shift-JIS and GBK zips, a solid 7z and an encrypted 7z.
   - [x] ADR 0010 and ADR 0016 have "Spike result" sections for S9, including the answer on encrypted 7z.
-- **Still open**: notarisation, Developer ID, linking into the engine, the fixtures in the repository (`M7-T01`, `M7-T02`).
+- **Still open**: notarisation and Developer ID (`M9-T08`), the fixtures in the repository (`M7-T02`).
 - **Out of scope**: `ArchiveBackend`. Fallbacks: over the memory limit, store the index in SQLite (an architecture change to the module's imports); AES unavailable, document encrypted zip as unsupported or propose a crypto library by ADR; build trouble, evaluate a pinned third-party XCFramework.
 
 #### M0-S10: S3 signer and multipart resume
 
 - **Goal**: Validate a hand-written SigV4 signer and multipart resume through ListParts against SeaweedFS, Cloudflare R2, Backblaze B2 and AWS.
-- **Modules and files**: `spikes/S10-s3-signer/`; `Sources/TestSupport/Fixtures/sigv4/` (vector files with their licence header); `Sources/TestSupport/Fixtures/s3/` (recorded XML); `Tests/Servers/config/seaweedfs/`.
+- **Modules and files**: `spikes/S10-s3-signer/`; `Sources/TestSupport/Fixtures/sigv4/` (vector files with their licence files); `Sources/TestSupport/Fixtures/s3/` (recorded XML); `Tests/Servers/config/seaweedfs/` and `config/garage/`.
 - **Depends on**: none. The R2, B2 and AWS runs need test credentials supplied through the environment. The product owner provides the AWS test bucket and an R2 account, a B2 account or both (section 6, Q8); a provider for which no account was provided is recorded in `RESULT.md` as not run.
 - **Read first**: `protocols.md` sections 7.1, 7.2, 7.3, 7.4 and 13 (row S10); ADR 0008; `testing.md` sections 5 (row `Unit_S3_SigV4`), 6 (S3 table) and 20.
 - **Acceptance criteria**:
-  - [ ] `spikes/S10-s3-signer/run.sh` prints `PASS` for every vector of the AWS SigV4 test suite, after the licence of the vector files has been checked and recorded in their header.
-  - [ ] It prints `PASS` or `FAIL` per provider for each operation of `protocols.md` section 7.1, including keys with spaces, `+` and non-ASCII characters, and a session token.
-  - [ ] A 2 GB upload killed midway and resumed through ListParts yields an identical object; an object over 5 GiB is copied with UploadPartCopy.
-  - [ ] It reports whether `<bucket>.s3.localhost` resolves on macOS 27 and Ubuntu 24.04 without configuration.
-  - [ ] ADR 0008 has a "Spike result" section; the preset table of `protocols.md` section 7.2 is confirmed or corrected.
+  - [x] `spikes/S10-s3-signer/run.sh` prints `PASS` for every vector of the AWS SigV4 test suite, after the licence of the vector files has been checked and recorded beside them (the files themselves stay unmodified).
+  - [ ] It prints `PASS` or `FAIL` per provider for each operation of `protocols.md` section 7.1, including keys with spaces, `+` and non-ASCII characters, and a session token. Not met: everything passes on SeaweedFS, and on Garage without a session token; AWS, R2 and B2 were not run.
+  - [x] A 2 GB upload killed midway and resumed through ListParts yields an identical object; an object over 5 GiB is copied with UploadPartCopy. Run on SeaweedFS only.
+  - [x] It reports whether `<bucket>.s3.localhost` resolves on macOS 27 and Ubuntu 24.04 without configuration. The answer is in `testing.md` section 6; Ubuntu was checked by hand in a container.
+  - [ ] ADR 0008 has a "Spike result" section; the preset table of `protocols.md` section 7.2 is confirmed or corrected. Partly met: the section exists; the endpoint templates agree with the providers' documentation, but no provider was contacted.
+- **Still open**: AWS, R2 and B2, which need the product owner's test keys (section 6, Q8); `RESULT.md` gives the command. At the latest `M6-T07` covers AWS and `M9-T10` covers R2 and B2. The fixtures and configurations are in the spike folder only: `M6-T02` moves `config/seaweedfs/` and `config/garage/`, `M6-T03` moves `fixtures/sigv4/`, `M6-T04` moves `fixtures/s3/`. There is no `Integration_S3_Multipart` suite; `M6-T06` writes it.
 - **Out of scope**: `S3Backend`. Fallback: fix provider quirks in presets; if the signer or XML handling proves a lasting burden, adopt Soto by a new ADR and re-slice the S3 tasks of milestone 6.
 
 #### M0-S11: WebDAV fixtures and 5 GB PUT
@@ -289,6 +290,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Modules and files**: `spikes/S11-webdav-fixtures/`; `Sources/TestSupport/Fixtures/webdav/<server>-<version>/`; `Tests/Servers/config/httpd/`, `config/nginx/`, `config/hacdias/`.
 - **Depends on**: none.
 - **Read first**: `protocols.md` sections 8.2, 8.3, 8.5 and 13 (row S11); ADR 0009; `testing.md` sections 5 (row `Unit_WebDAV_Multistatus`), 6 (WebDAV table) and 20.
+- **Note**: also check a full and a ranged `GET` of a file that the server sends with `Content-Encoding: gzip`. `URLSession` decompresses it (S10, `protocols.md` section 8.6); section 9, item 13, needs the answer.
 - **Acceptance criteria**:
   - [ ] `Fixtures/webdav/` holds depth 0 and depth 1 responses from Nextcloud, ownCloud, Apache mod_dav, nginx with dav-ext, SabreDAV and `rclone serve webdav` (and from `hacdias/webdav` and SFTPGo, which the test stack uses).
   - [ ] `spikes/S11-webdav-fixtures/run.sh` prints `PASS` when one parser turns all fixture sets into the same entries, and lists the quirks found per server.
@@ -474,16 +476,16 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T05.
 - **Read first**: `ui.md` sections 1.4, 2.1, 2.5 (selection and focus row only) and 3.4; `architecture.md` sections 9 and 11.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_WindowModel'` passes: two panes; active pane switching; layouts side by side, stacked and single (Switch Pane shows the hidden pane in single layout); tabs can be added, closed, reordered and moved to the other pane; closing a pane's last tab asks the window to close.
-  - [ ] `swift test --filter 'Unit_App_NavigationHistory'` passes: `navigate(to:)` pushes location, scroll anchor and selection, clears the forward stack and caps each stack at 100; Back and Forward restore all three; going to the enclosing folder selects the folder just left.
-  - [ ] `swift test --filter 'Unit_App_Selection'` passes: selection is stored as names; anchor and focus row behave as `ui.md` section 2.5 describes for extend, toggle and non-contiguous keyboard selection.
-  - [ ] All model types are `@MainActor`; the test target builds with strict concurrency and no `@unchecked Sendable`.
+  - [x] `swift test --filter 'Unit_App_WindowModel'` passes: two panes; active pane switching; layouts side by side, stacked and single (Switch Pane shows the hidden pane in single layout); tabs can be added, closed, reordered and moved to the other pane; closing a pane's last tab asks the window to close.
+  - [x] `swift test --filter 'Unit_App_NavigationHistory'` passes: `navigate(to:)` pushes location, scroll anchor and selection, clears the forward stack and caps each stack at 100; Back and Forward restore all three; going to the enclosing folder selects the folder just left.
+  - [x] `swift test --filter 'Unit_App_Selection'` passes: selection is stored as names; anchor and focus row behave as `ui.md` section 2.5 describes for extend, toggle and non-contiguous keyboard selection.
+  - [x] The observable model classes are `@MainActor`, and the value types they hold are `Sendable`; the test target builds with strict concurrency and no `@unchecked Sendable`.
 - **Out of scope**: Listing (`M1-T11`); commands (`M1-T12`); persistence (`M1-T18`).
 
 #### M1-T11: `AppCore`: `ListingModel` with sorting, filtering and refresh
 
 - **Goal**: A tab's listing consumes a `FileSystem.list` stream, keeps a sorted display order off the main actor, and publishes exact insert, remove and update changes.
-- **Modules and files**: `Sources/AppCore/Listing/` (`ListingModel`, `ListingState`, `ListingChange`, sort-key computation, natural name order, folders first, hidden-file filtering, text filter, batch coalescing at 50 ms, refresh by name-keyed diff, the designed pane state function of `ui.md` section 2.2); `Tests/AppCoreTests/`.
+- **Modules and files**: `Sources/AppCore/Listing/` (`ListingModel`, `ListingState`, `ListingChange`, sort-key computation, natural name order, folders first, hidden-file filtering, text filter, batch coalescing at 50 ms, refresh by name-keyed diff, the designed pane state function of `ui.md` section 2.2); `Sources/AppCore/Models/` (`TabModel.listing`, `TabModel.filter`, `TabModel.foldersFirst`); `Tests/AppCoreTests/`.
 - **Depends on**: M1-T10.
 - **Read first**: `ui.md` sections 2.2, 2.4 and 2.6; `local-files.md` section 3; `architecture.md` sections 7.1 and 9.
 - **Acceptance criteria**:
@@ -496,7 +498,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M1-T12: `AppCore`: commands, command state and the key binding table
 
 - **Goal**: Every user action is a `Command` value dispatched through `WindowModel.perform`, with one function that decides enabling, check marks and the "why disabled" text, and a binding table for the default preset.
-- **Modules and files**: `Sources/AppCore/Commands/` (`Command` with one case per row of `ui.md` section 3.1 and stable `id`s, `CommandState`, dispatch in `WindowModel`, `KeyBindingTable` with the Cleaner preset, chord parsing); `Tests/AppCoreTests/`.
+- **Modules and files**: `Sources/AppCore/Commands/` (`Command` with one case per row of `ui.md` section 3.1 and stable `id`s, `CommandState`, dispatch in `WindowModel`, `KeyBindingTable` with the Cleaner preset, chord parsing); `Sources/AppCore/Models/` (`WindowModel.showsHiddenFiles`, `perform(_:)`, `state(of:)`); `Tests/AppCoreTests/`.
 - **Depends on**: M1-T11.
 - **Read first**: `ui.md` sections 1.5, 3.1, 3.2 and 3.3 (storage and "how bindings reach commands" only); `architecture.md` section 4.4.
 - **Acceptance criteria**:
@@ -509,7 +511,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M1-T13: `PaneUI`: list view with the 100,000-row data source
 
 - **Goal**: An AppKit list view shows a `ListingModel` with a manual data source that inserts batches without `reloadData`, keeps selection by name and keeps the scroll position.
-- **Modules and files**: `Sources/PaneUI/List/` (`ListViewController` with its own scroll view, `ListingDataSource`, self-drawn cell views per column that are updated in place, icon cache by content type, asynchronous local icons for visible rows, column set of DS 9.1, sort by header click); `scripts/make-large-folder` (from `spikes/S14-table-performance/`); `Perf_App_PaneLoad` with signposts; `Tests/PaneUITests/`.
+- **Modules and files**: `Sources/PaneUI/List/` (`ListViewController` with its own scroll view, `ListingDataSource`, self-drawn cell views per column that are updated in place, icon cache by content type, asynchronous local icons for visible rows, column set of DS 9.1, sort by header click); `Sources/AppCore/Models/` (`WindowModel.density`, `WindowModel.listTextSize`); `scripts/make-large-folder` (from `spikes/S14-table-performance/`); `Perf_App_PaneLoad` with signposts; `Tests/PaneUITests/`.
 - **Depends on**: M1-T11, M0-S14.
 - **Read first**: `ui.md` sections 1.3, 2.3, 2.4, 2.5, 2.6 and 2.7; ADR 0003 (including its "Spike result"); DS 8.1, 8.2, 8.4 and 9.1; mockup `01-main-window.html`.
 - **Acceptance criteria**:
@@ -521,6 +523,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] The time for a window resize with 100,000 rows is recorded; spike S14 measured 115 to 134 ms against the limit of 100 ms. If it stays above, it is listed in section 9.
   - [ ] Every row and header has an `accessibilityIdentifier`.
 - **Out of scope**: Column and icon views (`M4-T08`, `M4-T09`); drag and drop (`M2-T23`); inline rename (`M2-T22`); type-select and key handling (`M1-T15`).
+- **Note**: `Selection.extend` replaces the selection with the run from the anchor, but `NSTableView` may keep other selected rows on Shift-click (not verified); check the table's behaviour and align the two (`ui.md` section 2.5).
 
 #### M1-T14: `PaneUI`: pane chrome (tab strip, path bar, status bar, state views)
 
@@ -550,7 +553,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M1-T16: `AppUI`: application shell with two panes, toolbar and menu bar
 
 - **Goal**: The app launches and shows a main window with a SwiftUI shell around two AppKit panes; menus and toolbar send commands.
-- **Modules and files**: `Sources/AppUI/` (`CleanerApp` entry used by the `CleanerFiles` executable target, `MainWindowView` with `NavigationSplitView`, `ContentAreaRepresentable`, `AppCommands`, the customisable `.toolbar(id:)`, SwiftUI banner and state views that implement `PaneChromeProvider`, the application delegate adaptor); `Sources/PaneUI/` (`ContentSplitViewController`, `PaneAreaViewController`); `Sources/CleanerFiles/main.swift` (calls into `AppUI`); `scripts/bundle.sh` (copies the resource bundles of the modules into `Contents/Resources/` and compiles the asset catalogue, because this is the first task that brings resources); `Sources/AppCore/Launch/` (the two launch arguments that set the left and right pane folders, used by manual checks now and by the smoke tests of `M8-T09`); `Tests/AppCoreTests/`.
+- **Modules and files**: `Sources/AppUI/` (`CleanerApp` entry used by the `CleanerFiles` executable target, `MainWindowView` with `NavigationSplitView`, `ContentAreaRepresentable`, `AppCommands`, the customisable `.toolbar(id:)`, SwiftUI banner and state views that implement `PaneChromeProvider`, the application delegate adaptor); `Sources/PaneUI/` (`ContentSplitViewController`, `PaneAreaViewController`); `Sources/CleanerFiles/main.swift` (calls into `AppUI`); `scripts/bundle.sh` (copies the resource bundles of the modules into `Contents/Resources/` and compiles the asset catalogue, because this is the first task that brings resources); `Sources/AppCore/Launch/` (the two launch arguments that set the left and right pane folders, used by manual checks now and by the smoke tests of `M8-T09`); `Sources/AppCore/Models/` (`WindowModel.sidebarVisible` and the split positions that `M1-T18` stores); `Tests/AppCoreTests/`.
 - **Depends on**: M1-T15, M1-T02.
 - **Read first**: `ui.md` sections 1.1, 1.2, 1.3, 1.5, 5, 9.10 (menu bar paragraph), 10 and 14 (D1); ADR 0003; DS 2, 2.1, 3, 19.1; mockups `01-main-window.html` and `13-command-palette-and-menus.html`.
 - **Acceptance criteria**:
@@ -562,6 +565,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] A string from `AppUI`'s String Catalog appears in the app opened from `build/CleanerFiles.app`, not its key.
   - [ ] Manual check: with View, Show Hidden Files toggled, dot-files appear and disappear without a new listing (the status bar item count changes at once).
 - **Out of scope**: Sidebar content (`M1-T17`); inspector (`M4-T10`); bottom panel (`M2-T20`); settings (`M4-T12`); command palette (`M4-T11`).
+- **Note**: set `WindowModel.onCloseRequest` without a retain cycle; while it is nil, closing a pane's only tab does nothing.
 
 #### M1-T17: Sidebar and Go commands
 
@@ -862,7 +866,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M2-T20: Transfer queue model, transfer panel, toolbar item and quit prompt
 
 - **Goal**: The user sees jobs, progress and failures in a bottom panel and a toolbar popover, can pause, resume, cancel, retry, reorder and clear them, and is asked before quitting with active transfers.
-- **Modules and files**: `Sources/AppCore/Transfers/` (`TransferQueueModel` built only from events and `listJobs`, totals added up from the `jobProgress` of each job, paging of `jobItems`, `removeJobs` for Clear Completed and for one finished job); `Sources/AppUI/Transfers/` (bottom panel that wraps the transfers table, popover, toolbar item with attention dot, Dock progress, the quit confirmation with "Quit When Transfers Finish"); `Sources/PaneUI/` (bottom panel slot in `ContentSplitViewController`; `TransfersTableController`, an `NSTableView` whose visible cells are updated in place); `Tests/AppCoreTests/`.
+- **Modules and files**: `Sources/AppCore/Transfers/` (`TransferQueueModel` built only from events and `listJobs`, totals added up from the `jobProgress` of each job, paging of `jobItems`, `removeJobs` for Clear Completed and for one finished job); `Sources/AppCore/Models/` (`WindowModel.bottomPanel`); `Sources/AppUI/Transfers/` (bottom panel that wraps the transfers table, popover, toolbar item with attention dot, Dock progress, the quit confirmation with "Quit When Transfers Finish"); `Sources/PaneUI/` (bottom panel slot in `ContentSplitViewController`; `TransfersTableController`, an `NSTableView` whose visible cells are updated in place); `Tests/AppCoreTests/`.
 - **Depends on**: M2-T19, M1-T16.
 - **Read first**: `ui.md` sections 1.2 (application delegate adaptor), 3.1 (focus-dependent keys), 2.7, 9 (table of surfaces) and 9.1; ADR 0003 ("Spike result"); `transfers.md` sections 12, 13 and 16; DS 2.5, 12.1 and 12.2; mockup `06-transfers.html`.
 - **Acceptance criteria**:
@@ -1375,7 +1379,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M4-T10: Inspector, folder sizes and attribute changes
 
 - **Goal**: The inspector shows details of the selection, calculates folder sizes on request, and changes permissions, the locked flag and tags through jobs.
-- **Modules and files**: `Sources/AppCore/Inspector/` (`InspectorModel`: none, one or many selected; lazy `stat`; `measureTree` with cancellation and per-session cache; attribute edits as `setAttributes` jobs with revert on failure); `Sources/AppUI/Inspector/` (`InspectorView` in `.inspector`); Get Info and Calculate Size commands; `Tests/AppCoreTests/`.
+- **Modules and files**: `Sources/AppCore/Inspector/` (`InspectorModel`: none, one or many selected; lazy `stat`; `measureTree` with cancellation and per-session cache; attribute edits as `setAttributes` jobs with revert on failure); `Sources/AppCore/Models/` (`WindowModel.inspectorVisible`); `Sources/AppUI/Inspector/` (`InspectorView` in `.inspector`); Get Info and Calculate Size commands; `Tests/AppCoreTests/`.
 - **Depends on**: M2-T22.
 - **Read first**: `ui.md` sections 2.4 (folder sizes), 9.8 and 17 (decision 12); `local-files.md` sections 6, 7 and 16 (decision 11); `architecture.md` sections 4.3 (`AttributeChanges`), 4.4 and 5 (`measureTree`); DS 2.4; mockup `02-views-and-inspector.html`.
 - **Acceptance criteria**:
@@ -1417,6 +1421,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_PaneKeyboard'` passes with the Commander-like preset: Space toggles the row at the focus row and moves the focus row down; Insert does the same; a plain arrow still replaces the selection.
   - [ ] Manual check: select Commander-like, press F3 on a file (Quick Look opens), press Space on three rows (three rows are selected), then Restore Defaults returns Space to Quick Look. The shortcuts of all three presets can be typed on a Swedish keyboard layout.
 - **Out of scope**: A cursor-and-marks selection mode (deferred).
+- **Note**: `Selection.toggleFocusRow` does nothing until the focus row has been used, so without a change the first Space in the Commander-like preset would mark nothing.
 
 #### M4-T14: Search and Filter in Pane
 
@@ -1643,6 +1648,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] The challenge hook is called for Basic and Digest challenges and its credential is used with persistence `none` (a second request triggers the hook again).
   - [ ] A body shorter than `Content-Length` is reported as `connectionLost` (`Transcript_HTTP_Errors`, truncated-body case).
   - [ ] The module builds and the suite passes on Linux, with any macOS-only feature recorded as S8 decided.
+- **Note**: S3 needs three things from this module (`protocols.md` sections 2.4 and 7.3): a URL built from an already encoded path without a second encoding, a per-request switch that refuses every redirect, and a per-request reply time-out. `URLSession` decompresses gzip-encoded responses; section 9, item 13, is open on whether downloads need another client.
 - **Out of scope**: S3 and WebDAV logic; any per-connection proxy setting (deferred).
 
 #### M6-T02: S3 and WebDAV test servers
@@ -1654,8 +1660,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Acceptance criteria**:
   - [ ] `scripts/test-servers up` then `status` lists `seaweedfs`, `httpd`, `nginx-dav`, `hacdias` healthy; `.env.generated` has `CFM_TEST_S3_MAIN`, `CFM_TEST_S3_ACCESS_KEY`, `CFM_TEST_S3_SECRET_KEY`, `CFM_TEST_DAV_APACHE`, `_APACHE_DIGEST`, `_APACHE_TLS`, `CFM_TEST_TLS_SELFSIGNED`, `_WRONGHOST`, `_EXPIRED`, `_12ONLY`, `_13ONLY`, `CFM_TEST_DAV_NGINX`, `_HACDIAS` and `_SFTPGO`.
   - [ ] `scripts/test-servers status` prints, for each new endpoint, the result of one request made by the script itself (an S3 ListBuckets signed with the generated key; a `PROPFIND` depth 0), all successful.
-  - [ ] `scripts/test-servers hosts` prints the two `/etc/hosts` lines for virtual-hosted S3, or states that none are needed (per the S10 result).
+  - [ ] `scripts/test-servers hosts` checks whether `s3.localhost` and `<bucket>.s3.localhost` resolve to `127.0.0.1`, prints the two `/etc/hosts` lines when they do not, and otherwise states that none are needed.
   - [ ] `scripts/test-servers up --profile nightly` additionally starts `garage` and `nextcloud` and writes `CFM_TEST_S3_SECOND` and `CFM_TEST_DAV_NEXTCLOUD`.
+- **Note**: start from `config/` and `up.sh` in `spikes/S10-s3-signer/`; the server options are in `testing.md` section 6.
 - **Out of scope**: A native S3 server for the macOS smoke tier (none exists in v1).
 
 #### M6-T03: S3 SigV4 signer
@@ -1665,9 +1672,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M6-T01, M0-S10.
 - **Read first**: `protocols.md` sections 7.2 (signing paragraph) and 14 (decision 10); ADR 0008 (including "Spike result"); `security.md` sections 9 and 11.1; `testing.md` section 5 (row `Unit_S3_SigV4`).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_S3_SigV4'` passes: canonical request, string to sign and signature equal the published values for every vector in `Fixtures/sigv4/`, plus the header-signing examples from the S3 documentation; keys with spaces, `+` and non-ASCII characters are percent-encoded exactly once; a session token is signed; a clock offset yields the expected signature.
+  - [ ] `swift test --filter 'Unit_S3_SigV4'` passes: canonical request, string to sign and signature equal the published values for every vector in `Fixtures/sigv4/`, plus the header-signing examples from the S3 documentation; keys with spaces, `+` and non-ASCII characters are percent-encoded exactly once; a session token and every other `x-amz-*` header that is sent are signed; a clock offset yields the expected signature.
   - [ ] The signing key, the signature and the secret never appear in a log line or error (the suite runs with an injected log sink and searches it for the planted secret and for the computed signature).
   - [ ] The suite passes on Linux with swift-crypto.
+- **Note**: move the vectors from `spikes/S10-s3-signer/fixtures/sigv4/` with their `LICENSE`, `NOTICE` and `README.md`. Compare the signatures of the documentation examples with the AWS page first; the spike typed them from memory.
 - **Out of scope**: Presigned URLs and chunked payload signing (not used in v1; `protocols.md` section 7.8).
 
 #### M6-T04: S3 XML documents
@@ -1677,7 +1685,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M6-T01.
 - **Read first**: `protocols.md` sections 7.3, 7.5 and 7.6; `security.md` sections 4.2 and 16 (parsing and limits); `testing.md` section 5 (row `Unit_S3_XML`).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_S3_XML'` passes on the fixtures recorded from SeaweedFS (and Garage and AWS from `M0-S10`): list documents with continuation tokens and URL-encoded keys; an error body delivered with status 200; multipart documents.
+  - [ ] `swift test --filter 'Unit_S3_XML'` passes on the fixtures recorded from SeaweedFS and Garage (moved from `spikes/S10-s3-signer/fixtures/s3/`; AWS recordings follow in `M6-T07`): list documents with continuation tokens and URL-encoded keys, where `+` is a space only when the document names `EncodingType` `url`; an error body delivered with status 200; multipart documents.
   - [ ] A document with a `DOCTYPE`, an entity declaration or more than the limit of elements is rejected with `protocolViolation`; a fuzz test mutates the fixtures 100,000 times from a fixed seed without a crash.
   - [ ] `swift test --filter 'Unit_Security_ListingTraversal'` passes for S3 keys (`..` segments, empty segments, absolute forms).
 - **Out of scope**: HTTP requests (`M6-T05`).
@@ -1689,17 +1697,17 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M6-T03, M6-T04, M3-T10.
 - **Read first**: `protocols.md` sections 7.1, 7.2, 7.3, 7.5, 7.6, 10 and 14 (decisions 8, 9, 11); `security.md` sections 5.5, 9 and 16; `architecture.md` sections 4.1, 4.3 and 4.4.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Transcript_S3_Operations'` passes: each row of the operation table in `protocols.md` section 7.3 (except multipart) sends the listed requests; a `301` or `AuthorizationHeaderMalformed` with `x-amz-bucket-region` is retried once in the new region; `RequestTimeTooSkewed` is retried once with the computed offset and a second failure is `authenticationFailed(reason: "clock skew")`; each row of the error table in section 7.5 maps as listed.
+  - [ ] `swift test --filter 'Transcript_S3_Operations'` passes: each row of the operation table in `protocols.md` section 7.3 (except multipart) sends the listed requests; a `301` or `AuthorizationHeaderMalformed` is retried once in the region given by `x-amz-bucket-region`, by `<Region>` in the error body or by GetBucketLocation, also when the failed request was a HEAD; an object stored with a content coding is read as `protocols.md` section 7.3 states; `RequestTimeTooSkewed` is retried once with the computed offset and a second failure is `authenticationFailed(reason: "clock skew")`; each row of the error table in section 7.5 maps as listed.
   - [ ] Creating an entry at the root yields `unsupported(operation: "create bucket")`; renaming a folder yields `unsupported(operation: "rename folder")`.
   - [ ] `swift test --filter 'Integration_S3_Basics'` passes against `seaweedfs` with path-style addressing, and with virtual-hosted addressing when the host names resolve: list with more than 1,000 keys across pages, upload, ranged download, CopyObject, DeleteObjects of 1,500 keys in two requests.
   - [ ] A bucket name containing a dot is addressed path-style even with virtual-hosted addressing selected.
 - **Out of scope**: Multipart (`M6-T06`); presets and editor (`M6-T14`).
-- **Open**: conformance check C43 expects `notFound` for a missing key in `removeMany`, but DeleteObjects reports a missing key as deleted. This task settles which of the two changes.
+- **Open**: conformance check C43 expects `notFound` for a missing key in `removeMany`, but DeleteObjects reports a missing key as deleted. This task settles which of the two changes. Section 9, item 13 (objects stored with a content coding), is also open.
 
 #### M6-T06: `S3Backend`: multipart upload with resume
 
 - **Goal**: Large uploads use multipart upload with bounded memory, can be resumed from the parts the server holds, and large copies use UploadPartCopy.
-- **Modules and files**: `Sources/S3Backend/Multipart/` (part size rule, one buffered part at a time per sink, CreateMultipartUpload, UploadPart, CompleteMultipartUpload on `finish`, `abort` keeping the upload, `resumableWriteOffset` through ListMultipartUploads and ListParts, `.resume(at:)` validation, UploadPartCopy in 512 MiB ranges above 5 GiB, the 625 GiB limit); `Tests/S3BackendTests/` (adopts `Integration_S3_Multipart` from `M0-S10`).
+- **Modules and files**: `Sources/S3Backend/Multipart/` (part size rule, one buffered part at a time per sink, CreateMultipartUpload, UploadPart, CompleteMultipartUpload on `finish`, `abort` keeping the upload, `resumableWriteOffset` through ListMultipartUploads and ListParts, `.resume(at:)` validation, UploadPartCopy in 512 MiB ranges above 5 GiB, the 625 GiB limit); `Tests/S3BackendTests/` (writes `Integration_S3_Multipart`; `M0-S10` left the command line tool and `resume.sh`, not a suite).
 - **Depends on**: M6-T05, M6-T02.
 - **Read first**: `protocols.md` sections 7.3 (rows `openWrite`, `copyWithinFileSystem`, part-size paragraph), 7.4 and 14 (decisions 5, 6, 10); `architecture.md` section 4.3 (`resumableWriteOffset`, `ByteSink`); `transfers.md` sections 6.3 and 7.1 (S3 rows).
 - **Acceptance criteria**:
@@ -1708,7 +1716,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Peak resident memory during a 1 GiB upload from `SyntheticFileSystem` stays within 64 MiB plus one part of the baseline.
   - [ ] `CFM_TEST_NIGHTLY=1 swift test --filter 'Nightly_S3_LargeCopy'` copies an object over 5 GiB with UploadPartCopy against `seaweedfs`.
 - **Out of scope**: Aborting stale uploads on the server automatically (not in v1).
-- **Note**: `.resume(at:)` on a complete object throws `unsupported(operation: "resume")` (`protocols.md` section 7.4); conformance check C17 expects this from every sink that publishes atomically.
+- **Note**: `.resume(at:)` on a complete object throws `unsupported(operation: "resume")` (`protocols.md` section 7.4); conformance check C17 expects this from every sink that publishes atomically. A single CopyObject reports no progress and may take 120 s (`protocols.md` section 2.4); time one of nearly 5 GiB, and lower the size from which UploadPartCopy is used if it comes close.
 
 #### M6-T07: `S3Backend` passes the `FileSystem` conformance suite; real AWS
 
@@ -1720,6 +1728,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Integration_S3_Conformance'` passes against `seaweedfs` (and against `garage` with `--profile nightly`), with the subject declaring `sinkPublishesAtomically`, `bulkRemove`, `resumeWrite` and no `setModified`.
   - [ ] `swift test --filter 'Integration_Transfer_SFTPToS3'` passes on Linux: a tree copied from `sshd-main` to a bucket and back is identical; the upload uses no temporary name; folder delete uses DeleteObjects.
   - [ ] With the four AWS variables set, `swift test --filter 'Cloud_S3_'` passes: signing, a region redirect from a wrong configured region, and a multipart upload of 20 MiB against a real bucket; without the variables the suite is skipped.
+- **Note**: this task closes the AWS part of `M0-S10`: all operations, a session token, a full and a ranged read of an object stored with `Content-Encoding: gzip`, and recorded XML for `Fixtures/s3/`.
 - **Out of scope**: R2 and B2 (manual checklist, `M9-T10`).
 
 #### M6-T08: Fault tier for S3
@@ -1804,6 +1813,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_Credentials'` covers the `s3-secret` item: binding `v1|s3|<endpoint host>|<port>|<access key ID>`; a session token is never stored.
   - [ ] `swift test --filter 'Unit_App_QuickConnect'` covers `s3://bucket/prefix`, `https://`, `http://`, `davs://` and `dav://`.
   - [ ] Manual check against the compose stack: create a Generic S3 connection to `http://127.0.0.1:9001`; the "Not encrypted" warning appears before the keys are sent; the bucket lists; upload a 100 MiB file and see it complete as multipart.
+- **Note**: a wrong S3 key can arrive as `permissionDenied` (Garage), so the message shown when an S3 connection fails that way names the keys as a possible cause (`protocols.md` section 7.5).
 - **Out of scope**: `~/.aws` profiles and SSO, proxy fields, client certificates (deferred).
 
 ## Milestone 7: Archives, terminal, legacy SCP
@@ -1824,19 +1834,19 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M0-S9, M1-T01.
 - **Read first**: ADR 0010 (including "Spike result"); ADR 0016 (decision 9); `architecture.md` section 3 (dependencies table); `protocols.md` section 9.1.
 - **Acceptance criteria**:
-  - [ ] `scripts/build-libarchive.sh` runs from a clean checkout, verifies every source checksum, and produces the XCFramework; `scripts/build-libarchive.sh --verify` confirms the committed artefact matches the script's output or its recorded hash.
-  - [ ] `swift test --filter 'Unit_Archive_Link'` passes: `archive_version_string()` reports 3.8.x and the zip, tar, 7z, gzip, bzip2, xz and zstd readers are available.
-  - [ ] `otool -L` on the built engine shows no dynamic libarchive, liblzma or libzstd dependency; the system's `libiconv` is expected.
-  - [ ] The link is into the engine itself, not only a test program, and the bundle still launches (open since spike S9). Notarisation of that bundle is checked by `M9-T08`.
-  - [ ] No program-running filter is linked: `nm` on the engine shows no `posix_spawn` that comes from libarchive.
-  - [ ] With the patch, NFC, NFD and Latin-1 entry names come back byte for byte.
-  - [ ] No GPL or LGPL component is linked (the licence of each source archive is recorded next to its checksum).
+  - [x] `scripts/build-libarchive.sh` runs from a clean checkout, verifies every source checksum, and produces the XCFramework; `scripts/build-libarchive.sh --verify` confirms the committed artefact matches the script's output or its recorded hash. It also fails when the script, the patch or the minimum macOS version changed without a new build; `Unit_Security_CommittedLibarchive` runs it.
+  - [x] `swift test --filter 'Unit_Archive_Link'` passes: `archive_version_string()` reports 3.8.x and the zip, tar, 7z, gzip, bzip2, xz and zstd readers are available.
+  - [x] `otool -L` on the built engine shows no dynamic libarchive, liblzma or libzstd dependency; the system's `libiconv` is expected.
+  - [x] The link is into the engine itself, not only a test program, and the bundle still launches (open since spike S9). Notarisation of that bundle is checked by `M9-T08`. Shown with ad hoc signatures: the app stays running, and launchd starts the engine. A real session follows in `M2-T02`.
+  - [x] No program-running filter is linked: `nm` on the engine shows no `posix_spawn` that comes from libarchive. The library no longer contains the objects that start programs.
+  - [x] With the patch, NFC, NFD and Latin-1 entry names come back byte for byte.
+  - [x] No GPL or LGPL component is linked (the licence of each source archive is recorded next to its checksum). The product owner added bzip2-1.0.6, 0BSD, Unicode-3.0 and CC0 to the allowed licences of ADR 0016 on 2026-12-28.
 - **Out of scope**: Reading archives (`M7-T02`).
 
 #### M7-T02: `ArchiveBackend`: index building and the index cache
 
 - **Goal**: Opening an archive builds an index of its entries, progressively for stream formats, and caches it on disk.
-- **Modules and files**: `Sources/ArchiveBackend/Index/` (index records with path bytes, kind, size, modification time, mode, owner, group, link target and ordinal; header-only indexing for zip and 7z; full-pass indexing for tar formats with progressive batches; path sanitising; synthesised parents; later-entry-wins; the cache file format and its name from the SHA-256 of path, size, modification time and file number; display-name decoding rules); `Tests/ArchiveBackendTests/`.
+- **Modules and files**: `Sources/ArchiveBackend/Index/` (index records with path bytes, kind, size, modification time, mode, owner, group, link target and ordinal; header-only indexing for zip and 7z; full-pass indexing for tar formats with progressive batches; path sanitising; synthesised parents; later-entry-wins; the cache file format and its name from the SHA-256 of path, size, modification time and file number; display-name decoding rules); `Sources/ArchiveBackend/LibArchive.swift` (remove `keepReaders` once real code calls the library); `Sources/TestSupport/Fixtures/archives/` (one fixture per supported format built from the seed tree; moved here from `M0-S9`); `Tests/ArchiveBackendTests/`.
 - **Depends on**: M7-T01.
 - **Read first**: `protocols.md` sections 9.2, 9.4 and 14 (decision 17); `security.md` section 4.4; `architecture.md` section 8 (cache row).
 - **Acceptance criteria**:
@@ -2224,7 +2234,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M9-T10: Release checklist and manual test run
 
 - **Goal**: The manual checklist is run on a release candidate and the result, with known issues, is recorded.
-- **Modules and files**: `docs/release-checklist.md` (the rows of `testing.md` section 16 as a checklist with date, build number, tester and result; third-party licence notices; the statement of what the update check sends, copied from `security.md` section 12; the procedure for a lost or leaked EdDSA key from ADR 0019); `Sources/AppUI/Resources/Acknowledgements` (licence texts of SwiftNIO, the swift-nio-ssl fork, swift-crypto, SwiftTerm, Sparkle with its bundled bsdiff, sais-lite and ed25519 code, libarchive, xz, zstd, zlib, bzip2); the app icon `design/icon/AppIcon.icns`, which `scripts/bundle.sh` copies into `Contents/Resources/` (a placeholder icon: no icon is commissioned for v1, section 6, Q6); `README.md` completed in the siblings' structure (what the app does, Install, Privacy, Size and speed with a link to `docs/perf-results.md`, Left out on purpose, Limits, Build from source, Licence).
+- **Modules and files**: `docs/release-checklist.md` (the rows of `testing.md` section 16 as a checklist with date, build number, tester and result; third-party licence notices; the statement of what the update check sends, copied from `security.md` section 12; the procedure for a lost or leaked EdDSA key from ADR 0019); `Sources/AppUI/Resources/Acknowledgements` (licence texts of SwiftNIO, the swift-nio-ssl fork, swift-crypto, SwiftTerm, Sparkle with its bundled bsdiff, sais-lite and ed25519 code, libarchive, xz, zstd, zlib, bzip2, whose texts are in `Vendor/CArchive-LICENCES.txt`); the app icon `design/icon/AppIcon.icns`, which `scripts/bundle.sh` copies into `Contents/Resources/` (a placeholder icon: no icon is commissioned for v1, section 6, Q6); `README.md` completed in the siblings' structure (what the app does, Install, Privacy, Size and speed with a link to `docs/perf-results.md`, Left out on purpose, Limits, Build from source, Licence).
 - **Depends on**: M9-T01, M9-T03, M9-T04, M9-T07, M9-T08, M9-T11, M9-T12. The product owner provides what the manual rows need (section 6, Q8): the second Mac on the same Apple Account, the AWS test bucket, an R2 account, a B2 account or both, the FIDO key, 1Password and Secretive.
 - **Read first**: `testing.md` sections 16 and 17; `security.md` sections 12 and 14; `architecture.md` sections 1 (Licences row) and 3 (dependencies table); ADR 0016; ADR 0019; `ui.md` section 13 (question 16).
 - **Acceptance criteria**:
@@ -2384,7 +2394,7 @@ Likelihood and impact are High, Medium or Low. "Retired by" names the spike or t
 | R7 | Finder Sync extensions do not load reliably on macOS 27. | High | Low: one convenience entry point. | `M0-S7`, `M8-T07` | A Services menu item declared by the app (`ui.md` section 15, S7). |
 | R8 | The portable modules do not build or test on Linux arm64, or the compose stack is unreliable on the Mac container runtime. | Medium | Medium: integration and fault tiers cannot run where planned. | `M0-S8`, `M3-T01`, `M3-T02` | A failing feature becomes macOS-only behind `#if`; if both building blocks fail the Linux tier is dropped and integration runs on macOS against the native servers, with `testing.md` sections 6 and 18 amended. |
 | R9 | libarchive cannot be built, signed and notarised as a static XCFramework, or large streaming archives index too slowly or use too much memory. | Low | Medium | `M0-S9`, `M7-T01`, `M7-T02` | A SQLite-backed index; a pinned third-party XCFramework if our build fails; encrypted zip documented as unsupported if AES is unavailable (ADR 0010). **State:** build, formats and index confirmed by S9; notarisation open. |
-| R10 | S3-compatible providers and WebDAV servers differ from the documented behaviour (addressing, multipart limits, date formats, chunking). | High | Low to Medium per provider | `M0-S10`, `M0-S11`, `M6-T07`, `M6-T11`, `M6-T12`, `M9-T10` (real providers) | Provider presets and quirk profiles absorb differences; spooled uploads if streamed bodies cannot carry `Content-Length`; Soto by a new ADR if the signer proves a lasting burden. |
+| R10 | S3-compatible providers and WebDAV servers differ from the documented behaviour (addressing, multipart limits, date formats, chunking). | High | Low to Medium per provider | `M0-S10`, `M0-S11`, `M6-T07`, `M6-T11`, `M6-T12`, `M9-T10` (real providers) | Provider presets and quirk profiles absorb differences; spooled uploads if streamed bodies cannot carry `Content-Length`; Soto by a new ADR if the signer proves a lasting burden. **State:** S10 passed on SeaweedFS and Garage; no real provider was contacted. |
 | R11 | SwiftTerm on a pty over the ControlMaster does not behave acceptably (resize, performance, escape handling). | Low | Medium | `M0-S1` (terminal part, recorded in ADR 0011), `M7-T06` | The terminal runs its own `ssh` process with its own authentication through `cfm-askpass`, and ADR 0011 is revised. **State:** pty, resize and end confirmed by S1; SwiftTerm itself not tried. |
 | R12 | Legacy SCP shell commands can be injected through hostile file names, or `ls` output cannot be parsed on common systems. | Medium | High if wrong (remote command execution on the user's server) | `M0-S12`, `M7-T08` to `M7-T10` | Narrow the mode to servers whose probe passes, or move legacy SCP out of v1 (`M7-T08` to `M7-T11` move to section 5). **State:** S12 found an injection through fish and closed it with a second quoting rule; no injection since on the tested servers. |
 | R13 | XPC throughput or the low-level session API cannot carry 100,000-entry listings and progress events without stalling the main actor. | Low | High: the process model depends on it. | `M0-S13`, `M2-T02`, `M2-T03`, `M9-T05` | A second reverse session through an anonymous endpoint; a lower event rate; `NSXPCConnection` carrying the same messages as encoded data. **State:** retired by S13 for throughput; new limit: up to about 11 s until a young engine is back. |
@@ -2458,3 +2468,4 @@ This section records places where the documents were silent or contradicted each
 | 10 | A UI smoke tier cannot exist before the only Xcode project does, so milestones 1 to 7 have no automated end-to-end UI check. | Accepted: `testing.md` section 13 and the "Journey n" notation at the top of this file; `M8-T09` automates all ten journeys; risk R22 covers the build setup. |
 | 11 | Resizing a window with 100,000 rows loaded blocks the main thread for 115 to 134 ms (S14), above the limit of 100 ms in `testing.md` section 14. | Open: `M1-T13` measures it with the real view; the limit or the view is changed then. |
 | 12 | An ad hoc release bundle cannot talk to its engine, so a rehearsal without a certificate cannot exercise it (`security.md` section 13.1). | Accepted: engine tests use the ad hoc debug bundle, and engine measurements a bundle with a real identity. |
+| 13 | `URLSession` decompresses files sent with `Content-Encoding: gzip` and fails ranged reads of them (S10). For S3 the fallback reads from 0 and discards the bytes before the offset, which for a large offset can outlast the stall watchdog of 120 s (`transfers.md` section 8). WebDAV has no way to prevent the decoding. | Open: until then S3 follows `protocols.md` section 7.3. `M0-S11` measures WebDAV, `M6-T05` checks the watchdog and `M6-T07` checks AWS. If the fallback is not good enough, downloads need an HTTP client that does not decode, which changes the `HTTPTransport` row in `architecture.md` section 3 and ADRs 0008 and 0009. |

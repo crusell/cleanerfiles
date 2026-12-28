@@ -67,7 +67,8 @@ var targets: [Target] = [
     targets.append(.systemLibrary(name: "CSQLite", pkgConfig: "sqlite3", providers: [.apt(["libsqlite3-dev"])]))
 #else
     targets += [
-        module("ArchiveBackend", ["VFS"]),
+        [.binaryTarget(name: "CArchive", path: "Vendor/CArchive.xcframework")],
+        module("ArchiveBackend", ["VFS", "CArchive"]),
         module(
             "EngineService",
             [
