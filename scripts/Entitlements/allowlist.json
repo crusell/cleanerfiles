@@ -1,5 +1,6 @@
 {
   "Contents/MacOS/CleanerFiles": {},
   "Contents/XPCServices/CleanerFilesEngine.xpc/Contents/MacOS/CleanerFilesEngine": {},
-  "Contents/Helpers/cfm-askpass": {}
+  "Contents/Helpers/cfm-askpass": {},
+  "Contents/Helpers/EngineProbe": {}
 }

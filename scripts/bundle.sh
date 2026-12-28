@@ -14,7 +14,11 @@ BUILD_FLAGS="${BUILD_FLAGS:-}"
 SIGN_FLAGS="${SIGN_FLAGS:-}"
 case "$CONFIG" in debug | release) ;; *) echo "BUNDLE_CONFIG must be debug or release" >&2; exit 2 ;; esac
 
-for product in CleanerFiles CleanerFilesEngine cfm-askpass; do
+# EngineProbe, the client of the XPC tests, is in debug bundles only.
+HELPERS=cfm-askpass
+if [ "$CONFIG" = debug ]; then HELPERS="$HELPERS EngineProbe"; fi
+
+for product in CleanerFiles CleanerFilesEngine $HELPERS; do
     # shellcheck disable=SC2086
     swift build -c "$CONFIG" --product "$product" $BUILD_FLAGS
 done
@@ -23,12 +27,13 @@ BIN="$(swift build -c "$CONFIG" $BUILD_FLAGS --show-bin-path)"
 
 ENGINE="$APP/Contents/XPCServices/CleanerFilesEngine.xpc"
 rm -rf "$APP"
-mkdir -p build "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$ENGINE/Contents/MacOS"
+mkdir -p build "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers" "$ENGINE/Contents/MacOS"
 cp scripts/Info.plist "$APP/Contents/Info.plist"
 cp scripts/Engine-Info.plist "$ENGINE/Contents/Info.plist"
+cp design/icon/AppIcon.icns "$APP/Contents/Resources/"
 cp "$BIN/CleanerFiles" "$APP/Contents/MacOS/"
 cp "$BIN/CleanerFilesEngine" "$ENGINE/Contents/MacOS/"
-cp "$BIN/cfm-askpass" "$APP/Contents/Helpers/"
+for helper in $HELPERS; do cp "$BIN/$helper" "$APP/Contents/Helpers/"; done
 if [ "$CONFIG" = release ]; then
     # Local symbols are only for debugging; the dSYM next to the build keeps them.
     strip -x "$APP/Contents/MacOS/CleanerFiles" "$ENGINE/Contents/MacOS/CleanerFilesEngine" \
@@ -40,7 +45,7 @@ sign() {
     # shellcheck disable=SC2086
     codesign --force --sign "$IDENTITY" $SIGN_FLAGS --entitlements "scripts/Entitlements/$1.entitlements" "$2"
 }
-sign cfm-askpass "$APP/Contents/Helpers/cfm-askpass"
+for helper in $HELPERS; do sign "$helper" "$APP/Contents/Helpers/$helper"; done
 sign CleanerFilesEngine "$ENGINE"
 sign CleanerFiles "$APP"
 codesign --verify --strict --deep "$APP"

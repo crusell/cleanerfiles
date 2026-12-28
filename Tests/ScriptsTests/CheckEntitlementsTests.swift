@@ -72,7 +72,7 @@ struct Unit_Security_InfoPlists {
     @Test(arguments: [
         ("Info.plist", "org.crusell.cleanerfiles"),
         ("Engine-Info.plist", "org.crusell.cleanerfiles.Engine"),
-        ("Askpass-Info.plist", "org.crusell.cleanerfiles.cfm-askpass"),
+        ("Askpass-Info.plist", "org.crusell.cleanerfiles.askpass"),
     ])
     func identifiers(file: String, identifier: String) throws {
         #expect(try plist(file)["CFBundleIdentifier"] as? String == identifier)
