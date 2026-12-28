@@ -1,6 +1,7 @@
 import AppCore
 import AppKit
 import Foundation
+import Observation
 import TestSupport
 import Testing
 import VFS
@@ -82,7 +83,7 @@ private func files(_ count: Int) -> [Entry] {
             watch: { _ in FolderWatch(changes: AsyncStream { $0.finish() }, polls: false) { .unchanged } },
             volumes: {
                 AsyncStream {
-                    $0.yield([.root: "Disk"])
+                    $0.yield([.root: MountedVolume(name: "Disk")])
                     $0.finish()
                 }
             },
@@ -346,6 +347,8 @@ extension Unit_App_PaneChrome {
             #expect(pane.chrome.states.count == requests)
             #expect(pane.stateViewInSlot === view)
             pane.finish(3)
+            for await summary in Observations({ [folder = pane.folder] in folder.summary })
+            where summary.state == .emptyFolder { break }
             await updated()
             #expect(pane.status == "0 items")
             #expect(pane.chrome.states.count == requests)

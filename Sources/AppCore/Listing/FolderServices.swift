@@ -8,15 +8,15 @@ public struct FolderServices: Sendable {
     package var fileSystem: @Sendable (FileSystemID) -> (any FileSystem)?
     /// Asked for local folders only.
     package var watch: @Sendable (VFSPath) async throws -> FolderWatch
-    /// Mount point to volume name, now and after each change.
-    package var volumes: @Sendable () -> AsyncStream<[VFSPath: String]>
+    /// The volumes by mount point, now and after each change.
+    package var volumes: @Sendable () -> AsyncStream<[VFSPath: MountedVolume]>
     package var isPrivacyDenial: @Sendable (VFSPath) async -> Bool
     package var homeFolder: VFSPath
 
     package init(
         fileSystem: @escaping @Sendable (FileSystemID) -> (any FileSystem)?,
         watch: @escaping @Sendable (VFSPath) async throws -> FolderWatch,
-        volumes: @escaping @Sendable () -> AsyncStream<[VFSPath: String]>,
+        volumes: @escaping @Sendable () -> AsyncStream<[VFSPath: MountedVolume]>,
         isPrivacyDenial: @escaping @Sendable (VFSPath) async -> Bool,
         homeFolder: VFSPath
     ) {
@@ -32,22 +32,35 @@ public struct FolderServices: Sendable {
         return FolderServices(
             fileSystem: { $0 == .local ? local : nil },
             watch: { try await FolderWatch(system: $0) },
-            volumes: volumeNames,
+            volumes: mountedVolumes,
             isPrivacyDenial: { await local.isPrivacyDenial(at: $0) },
             homeFolder: LocalFS.homeFolder)
     }()
 
-    @Sendable private static func volumeNames() -> AsyncStream<[VFSPath: String]> {
-        let (names, continuation) = AsyncStream.makeStream(
-            of: [VFSPath: String].self, bufferingPolicy: .bufferingNewest(1))
+    @Sendable private static func mountedVolumes() -> AsyncStream<[VFSPath: MountedVolume]> {
+        let (mounted, continuation) = AsyncStream.makeStream(
+            of: [VFSPath: MountedVolume].self, bufferingPolicy: .bufferingNewest(1))
         let reading = Task {
             for await volumes in VolumeList().updates() {
-                continuation.yield(Dictionary(volumes.map { ($0.path, $0.name) }) { first, _ in first })
+                let pairs = volumes.map { ($0.path, MountedVolume(name: $0.name, uuid: $0.uuid)) }
+                continuation.yield(Dictionary(pairs) { first, _ in first })
             }
             continuation.finish()
         }
         continuation.onTermination = { _ in reading.cancel() }
-        return names
+        return mounted
+    }
+}
+
+/// What a pane has to know of a volume.
+package struct MountedVolume: Equatable, Sendable {
+    package let name: String
+    /// nil when the system has none, as for some network volumes.
+    package let uuid: UUID?
+
+    package init(name: String, uuid: UUID? = nil) {
+        self.name = name
+        self.uuid = uuid
     }
 }
 

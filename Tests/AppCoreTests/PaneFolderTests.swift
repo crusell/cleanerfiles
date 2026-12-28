@@ -128,7 +128,7 @@ private final class FakeSystem: Sendable {
     let asked = Recorder<VFSPath>()
     let watches = Recorder<FakeWatch>()
     let located = Recorder<Void>()
-    let volumes = AsyncStream.makeStream(of: [VFSPath: String].self)
+    let volumes = AsyncStream.makeStream(of: [VFSPath: MountedVolume].self)
     private let setup = Mutex(Setup())
 
     func set(_ change: (inout Setup) -> Void) { setup.withLock { change(&$0) } }
@@ -249,6 +249,13 @@ func path(_ components: String...) throws -> VFSPath {
     func navigate(_ components: String...) throws {
         tab.navigate(
             to: Location(fileSystem: tab.location.fileSystem, path: try VFSPath(components: components.map(name))))
+    }
+
+    /// Returns when the pane knows these volumes and has dealt with them.
+    func mount(_ volumes: [VFSPath: MountedVolume]) async throws {
+        system.volumes.continuation.yield(volumes)
+        try await observed(
+            { [folder] in folder.volumeNames }, where: { $0 == volumes.mapValues(\.name) })
     }
 
     func arrives(at path: VFSPath) async throws {
@@ -595,19 +602,16 @@ struct Unit_App_PaneFolder {
         let pane = try await TestPane(at: "a", "b")
         try await pane.load()
         let volumes = [VFSPath.root: "Macintosh HD", a: "Disk", try path("c"): "Other"]
-        pane.system.volumes.continuation.yield(volumes)
-        try await observed({ [folder = pane.folder] in folder.volumeNames }, where: { $0 == volumes })
+        try await pane.mount(volumes.mapValues { MountedVolume(name: $0) })
 
         var others = volumes
         others[try path("c")] = nil
-        pane.system.volumes.continuation.yield(others)
-        try await observed({ [folder = pane.folder] in folder.volumeNames }, where: { [others] in $0 == others })
+        try await pane.mount(others.mapValues { MountedVolume(name: $0) })
         #expect(pane.tab.location.path == (try path("a", "b")))
 
         // A list without the root volume moves nobody.
         others[.root] = nil
-        pane.system.volumes.continuation.yield(others)
-        try await observed({ [folder = pane.folder] in folder.volumeNames }, where: { [others] in $0 == others })
+        try await pane.mount(others.mapValues { MountedVolume(name: $0) })
         #expect(pane.tab.location.path == (try path("a", "b")))
 
         let watch = try await pane.system.watch(1)
@@ -617,11 +621,43 @@ struct Unit_App_PaneFolder {
         } onChange: {
             endedFirst.append(watch.hasEnded)
         }
-        pane.system.volumes.continuation.yield([.root: "Macintosh HD"])
+        pane.system.volumes.continuation.yield([.root: MountedVolume(name: "Macintosh HD")])
         try await pane.arrives(at: try path("home"))
         #expect(endedFirst.values == [true])
         try await pane.summary { $0.note == .volumeGone(name: "Disk") }
         await pane.files.waitUntilAsked(forBatch: 1, ofList: 2)
+    }
+
+    @Test("A volume that is renamed, and so gets another mount point, is followed without a note")
+    func renamedVolume() async throws {
+        let (a, c) = (try path("a"), try path("c"))
+        let pane = try await TestPane(at: "a", "b")
+        try await pane.load()
+        let root = MountedVolume(name: "Macintosh HD", uuid: UUID())
+        let uuid = UUID()
+        try await pane.mount([.root: root, a: MountedVolume(name: "Old", uuid: uuid)])
+        try await pane.mount([.root: root, c: MountedVolume(name: "New", uuid: uuid)])
+        try await pane.arrives(at: try path("c", "b"))
+        try await waitUntil { [system = pane.system] in system.asked.values.last == (try? path("c", "b")) }
+        #expect(try await pane.system.watch(1).hasEnded)
+        #expect(pane.folder.summary.note == nil)
+    }
+
+    @Test("A vanished volume is not taken for another one with its UUID, or without one", arguments: [true, false])
+    func otherVolume(hasUUID: Bool) async throws {
+        let (a, c) = (try path("a"), try path("c"))
+        let uuid = hasUUID ? UUID() : nil
+        let pane = try await TestPane(at: "a", "b")
+        try await pane.load()
+        let root = MountedVolume(name: "Macintosh HD", uuid: UUID())
+        let other = MountedVolume(name: "Copy", uuid: uuid)
+        // With a UUID the other one was there before, and without one it is new.
+        var before = [.root: root, a: MountedVolume(name: "Disk", uuid: uuid)]
+        if hasUUID { before[c] = other }
+        try await pane.mount(before)
+        try await pane.mount([.root: root, c: other])
+        try await pane.arrives(at: try path("home"))
+        try await pane.summary { $0.note == .volumeGone(name: "Disk") }
     }
 
     // MARK: - The summary

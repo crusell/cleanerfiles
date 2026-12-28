@@ -17,7 +17,8 @@ public final class PaneFolder {
     public var pane: PaneModel { window.pane(side) }
     public var tab: TabModel { pane.currentTab }
     public private(set) var summary = PaneSummary()
-    public private(set) var volumeNames: [VFSPath: String] = [:]
+    public var volumeNames: [VFSPath: String] { volumes.mapValues(\.name) }
+    private var volumes: [VFSPath: MountedVolume] = [:]
     /// Set by whoever sees the activation of the app. AppCore does not import AppKit.
     public var isAppActive = true {
         didSet {
@@ -80,8 +81,8 @@ public final class PaneFolder {
 
         follow(since: .zero)
         followingVolumes = Task { [weak self, volumes = services.volumes()] in
-            for await names in volumes {
-                self?.volumesChanged(to: names)
+            for await mounted in volumes {
+                self?.volumesChanged(to: mounted)
             }
         }
     }
@@ -279,17 +280,24 @@ public final class PaneFolder {
         }
     }
 
-    private func volumesChanged(to names: [VFSPath: String]) {
+    private func volumesChanged(to mounted: [VFSPath: MountedVolume]) {
+        let before = volumes
+        volumes = mounted
         // The root volume cannot go, so a list without it is wrong.
-        let vanished = volumeNames.filter { names[$0.key] == nil && $0.key != .root }
-        volumeNames = names
+        let vanished = before.filter { mounted[$0.key] == nil && $0.key != .root }
         let location = tab.location
         guard location.fileSystem == .local else { return }
         let volume = vanished.filter { location.path.components.starts(with: $0.key.components) }
             .max { $0.key.components.count < $1.key.components.count }
-        if let volume {
-            stopWatching()
-            leave(for: services.homeFolder, .volumeGone(name: volume.value))
+        guard let (mountPoint, volume) = volume else { return }
+        stopWatching()
+        // A volume that is renamed gets another mount point. A second volume with the same UUID was there before.
+        let renamed = mounted.first { volume.uuid != nil && $0.value.uuid == volume.uuid && before[$0.key] == nil }
+        let inVolume = location.path.components.dropFirst(mountPoint.components.count)
+        if let renamed, let path = try? VFSPath(components: renamed.key.components + inVolume) {
+            leave(for: path, nil)
+        } else {
+            leave(for: services.homeFolder, .volumeGone(name: volume.name))
         }
     }
 

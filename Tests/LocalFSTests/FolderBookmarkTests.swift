@@ -47,7 +47,7 @@
             let folder = try await makeDirectory("before")
             let after = try volume().appending("after")
             let bookmark = try await FolderBookmark(folder)
-            try await disk.rename(folder, to: after, overwrite: false)
+            try await LocalFS().rename(folder, to: after, overwrite: false)
             #expect(await bookmark.locate() == .moved(to: after))
         }
 
@@ -55,7 +55,7 @@
             let folder = try await makeDirectory("moving")
             let inside = try await makeDirectory("destination").appending("moving")
             let bookmark = try await FolderBookmark(folder)
-            try await disk.rename(folder, to: inside, overwrite: false)
+            try await LocalFS().rename(folder, to: inside, overwrite: false)
             #expect(await bookmark.locate() == .moved(to: inside))
         }
 
@@ -82,7 +82,7 @@
             #expect(await bookmark.locate() == .unchanged)
 
             let renamed = try volume().appending("linked, renamed")
-            try await disk.rename(folder, to: renamed, overwrite: false)
+            try await LocalFS().rename(folder, to: renamed, overwrite: false)
             #expect(await bookmark.locate() == .moved(to: renamed))
         }
 
@@ -96,7 +96,7 @@
             #expect(await bookmark.locate() == .unchanged)
 
             let renamed = try parent.appending("child, renamed")
-            try await disk.rename(folder, to: renamed, overwrite: false)
+            try await LocalFS().rename(folder, to: renamed, overwrite: false)
             #expect(await bookmark.locate() == .moved(to: renamed))
         }
 
