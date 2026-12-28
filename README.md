@@ -7,8 +7,9 @@
 ## What it will do
 
 - Show two panes side by side, with tabs and a keyboard shortcut for everything.
-- Browse local folders, SFTP, SCP, FTP and FTPS, S3 and WebDAV servers and SMB shares, and look inside archives.
+- Browse local folders, SFTP, SCP, FTP and FTPS, S3 and WebDAV servers and SMB shares, and look inside archives (zip, 7z, RAR and tar, also in several parts, ISO and CAB).
 - Copy and move through a queue that resumes after an interruption and asks before it replaces a file.
+- Prepare transfers to many folders, start them together, and save the list to send the same files again later.
 - Synchronise folders, edit remote files in your own editor, rename in batches and open an SSH terminal.
 
 It will need macOS 27 and a Mac with Apple silicon.
@@ -23,9 +24,10 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Library for reading archives (libarchive) | Built in; opening archives comes later |
 | Saved connections: storage, import and export (no interface yet) | Done |
 | Messages between the app and its background engine (the engine itself is not built yet) | Done |
-| Window, pane, tab, history and selection logic (no interface yet) | Done |
-| Transfer queue: job and item model (nothing is transferred yet) | Done |
+| Window, pane, tab, history, selection, folder listing, sorting and filtering logic (no interface yet) | Done |
+| Transfer queue: job and item model, and the journal that keeps the queue through a crash (nothing is transferred yet) | Done |
 | Reading local folders (no interface yet) | Done |
+| TLS for FTPS (no FTP yet) | Done |
 | Browsing local folders | Next |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
 
@@ -53,4 +55,4 @@ scripts/bundle.sh && open build/CleanerFiles.app
 
 [MIT](LICENSE) © 2026 Cristoffer Crusell
 
-The app includes libarchive, zlib, bzip2, liblzma and zstd. Their licences are in [Vendor/CArchive-LICENCES.txt](Vendor/CArchive-LICENCES.txt).
+The app includes libarchive, zlib, bzip2, liblzma and zstd. Their licences are in [Vendor/CArchive-LICENCES.txt](Vendor/CArchive-LICENCES.txt). It also includes [SwiftNIO](https://github.com/apple/swift-nio) and [our fork of swift-nio-ssl](https://github.com/crusell/swift-nio-ssl), which contains BoringSSL; their licences are in those repositories.

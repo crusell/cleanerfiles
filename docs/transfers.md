@@ -123,6 +123,7 @@ The priority class of a job is derived from its operation and is not chosen by t
 | `state` | see 2.5 | |
 | `step` | none, replacing, copied, renamedToTemp | Sub-step of a multi-step action, so recovery knows where it stopped (sections 6.3, 6.5, 20). |
 | `attempts` | integer | Attempts made so far (section 8). |
+| `isDirectPartial` | Bool | The partial data is under the final name (direct mode, section 6.3). |
 | `lastError` | `VFSError`, optional | The error of the last failed attempt. |
 | `conflict` | kind and chosen resolution, optional | Section 9. |
 | `resultPath` | `VFSPath`, optional | Where the item ended up when that differs from `destination` (keep-both name, Trash location). Needed for undo. |
@@ -132,7 +133,7 @@ The priority class of a job is derived from its operation and is not chosen by t
 | `previousAttributes` | `AttributeChanges`, optional | For a `setAttributes` item on the local file system: the old values of exactly the fields being changed, read with `stat` before the change. Needed for undo (section 17). |
 | `resultSnapshot` | `Snapshot`, optional | For an `uploadEditedFile` item: the remote file after the upload, which is the app's next baseline (section 19). |
 
-`parentItemID`, `tempName`, `sourceSnapshot`, `step`, `attempts` and the `removeSourceAfter` flag exist only in the engine's journal; `JobItem` in `EngineProtocol` does not carry them.
+`parentItemID`, `tempName`, `sourceSnapshot`, `step`, `attempts`, `isDirectPartial` and the `removeSourceAfter` flag exist only in the engine's journal; `JobItem` in `EngineProtocol` does not carry them.
 
 ### 2.4 Job state machine
 
@@ -268,6 +269,17 @@ One global limit in bytes per second, default off, part of `EngineSettings` (sec
 Pausing a single item is not offered in v1; the unit of pause is the job. A local-to-local copy that is paused blocks inside the `copyfile` progress callback and continues from the same byte ([local-files.md](local-files.md) section 5.2).
 
 A job in `needsDecision` can be paused and cancelled like any other. Cancelling answers all its open conflicts with "stop".
+
+### 5.1 Prepared transfers and saved lists
+
+The user can collect transfers to any number of folders and start them together. This is a matter of the app alone: the engine does not know prepared transfers, and nothing is copied, reserved or locked before Go.
+
+- **Entry.** An operation (copy or move), one source `Location` and one destination folder `Location`. Adding the same entry again changes nothing. A folder is one entry; what it contains is read when the job runs.
+- **Go.** `AppCore` first asks `stat` for each source. Entries whose source is missing, or whose connection was deleted, stay in the section with the reason. The others are submitted as one `JobSpec` per operation and destination folder, with the chosen conflict policy. An entry leaves the section when the engine has accepted its job; if `submit` fails, it stays. From then on they are ordinary jobs.
+- **Current contents.** An entry refers to a file, it does not contain it. Go transfers the file as it is at that moment.
+- **Saved list.** A name, a conflict policy and entries. Opening a list adds its entries to the Prepared section for review and applies its policy; the list itself stays and can be opened again, so files that are updated often can be sent again with "Replace" or "Replace if newer". Saving under an existing name asks before it replaces that list. A saved list holds copies only: Save as List… is disabled, with a reason, while a move is prepared, because its sources would be gone the next time.
+- **Storage.** The prepared entries and the saved lists are in `Store/transfer-lists.json` (architecture section 8), so they survive quitting. They hold `Location`s and names only, never credentials, and do not sync with iCloud in v1.
+- **Not in v1.** Starting at a set time, starting a list without the Prepared section, and folder comparison (that is folder sync, section 18).
 
 ## 6. Data path
 
@@ -545,23 +557,27 @@ Throughput:
 
 ### 14.1 Storage
 
-`~/Library/Application Support/org.crusell.cleanerfiles/Transfers/journal.sqlite`, opened only by the engine, through the system SQLite library (architecture section 8). Write-ahead logging is on and `synchronous` is `NORMAL`. All writes go through the queue actor. The directory has mode 0700.
+`~/Library/Application Support/org.crusell.cleanerfiles/Transfers/journal.sqlite`, opened only by the engine, through the system SQLite library (architecture section 8). Write-ahead logging is on and `synchronous` is `NORMAL`, except for the write that sets `clean_shutdown` to 0: it waits until the disk has it, so a power loss cannot make an unclean end look clean. A lock held by an engine that is just ending is waited for, for up to 5 s. All writes go through the queue actor. The directory has mode 0700.
 
 ### 14.2 Tables
 
 | Table | Columns | Purpose |
 |---|---|---|
 | `meta` | `schema_version`, `engine_build`, `clean_shutdown` (0 or 1), `last_opened_at` | Schema migration and crash detection. `clean_shutdown` is set to 0 on open and to 1 on orderly shutdown. |
-| `jobs` | `id`, `spec` (encoded `JobSpec`), `priority_class`, `queue_position`, `group_id`, `state`, `pause_reason`, `expansion_complete`, `items_total`, `items_done`, `items_failed`, `items_skipped`, `bytes_total`, `bytes_done`, `remembered_choices` (encoded), `summary` (encoded, terminal jobs), `created_at`, `started_at`, `finished_at` | One row per job (section 2.2). |
-| `items` | `id`, `job_id`, `parent_item_id`, `kind`, `action`, `source` and `destination` (encoded `Location`), `temp_name`, `source_snapshot` (encoded), `size`, `bytes_done`, `state`, `step`, `attempts`, `last_error` (encoded `VFSError`), `conflict` (encoded), `result_path`, `was_server_side`, `verification`, `warnings`, `previous_attributes` (encoded), `result_snapshot` (encoded), `direct_partial`, `updated_at` | One row per item (section 2.3). Indexed by (`job_id`, `state`) and by `parent_item_id`. |
+| `jobs` | `id`, `priority_class`, `queue_position`, `group_id`, `state`, `pause_reason`, `expansion_complete`, `items_total`, `items_done`, `items_failed`, `items_skipped`, `bytes_total`, `bytes_done`, `pending_decisions`, `remembered_choices` (encoded), `summary` (encoded, terminal jobs), `created_at`, `started_at`, `finished_at` | One row per job (section 2.2). |
+| `job_specs` | `job_id`, `spec` (encoded `JobSpec`) | The spec of each job. Not in `jobs`, because it can name thousands of files and the row of a job is written again each time an item changes. |
+| `items` | `id`, `job_id`, `parent_item_id`, `kind`, `action`, `source` and `destination` (encoded `Location`), `temp_name`, `source_snapshot` (encoded), `size`, `bytes_done`, `state`, `step`, `attempts`, `remove_source_after`, `last_error` (encoded `VFSError`), `conflict` (encoded), `result_path`, `was_server_side`, `verification`, `warnings`, `previous_attributes` (encoded), `result_snapshot` (encoded), `direct_partial`, `updated_at` | One row per item (section 2.3). Indexed by (`job_id`, `state`) and by `parent_item_id`. |
 | `pending_dirs` | `job_id`, `item_id`, `source` (encoded `Location`), `depth` | Directories discovered but not yet listed (section 3). A row is deleted in the same transaction that inserts the directory's children. |
+
+Encoded values are JSON. Times are seconds since 2001-01-01 UTC. An item id is never used again, even when its row is gone.
 
 Writing rules:
 
+- A change is written before the engine acts on it. The job's row, with its counters, is written in the same transaction as the items that changed. If the write fails, the engine does not act.
 - An item's row is written when it is discovered, when it starts, at every change of `step`, and when it reaches a terminal state. `bytes_done` is written at those moments and on pause or failure only; it is not updated during the transfer, because the size of the partial data is the truth on recovery.
 - Small-file batches commit once per batch (section 4.3).
 - Secrets never enter the journal. Locations contain connection ids and paths, not credentials.
-- Terminal jobs stay until the user clears them. The setting "Remove completed transfers" (manually, on quit, after 1 hour; default manually) is part of `EngineSettings` and is applied by the engine. Independently, the item rows of a terminal job are reduced to its failed items after 7 days, and at most 1,000 terminal jobs are kept (oldest removed first).
+- Terminal jobs stay until the user clears them. The setting "Remove completed transfers" (manually, on quit, after 1 hour; default manually) is part of `EngineSettings` and is applied by the engine. Independently, the item rows of a terminal job are reduced to its failed items after 7 days, and at most 1,000 terminal jobs are kept (oldest removed first). The engine applies these two limits when it starts and each time a job ends. Before it removes a job, it deletes the partial data of the job's failed items, as for `removeJobs` (section 5).
 
 ### 14.3 Recovery after a crash
 
@@ -927,3 +943,4 @@ These were not settled by the approved decisions; the simplest option was chosen
 24. A job is refused in a pre-flight check, before any bytes move, when the destination's capabilities or the backend rule out the operation.
 25. `removeMany` is called with at most 1,000 paths; `jobItems` pages hold 200 items and `syncPlanPage` pages 500 entries.
 26. Quit When Transfers Finish keeps the app running without windows until every job is terminal or needs the user, then shuts the engine down with `prepareShutdown`.
+27. Prepared transfers and saved lists live in the app and become ordinary jobs at Go; the engine and the journal do not know them. Saved lists hold copies only (section 5.1).

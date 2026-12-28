@@ -468,6 +468,10 @@ Panel states: **empty** (centred: "No Transfers", "Copy files to the other pane 
 
 Reorder by drag to change priority within the Waiting rows. Concurrency per server is a setting (default 3).
 
+**Prepared section.** Transfers that the user has collected but not started (transfers.md section 5.1) stand above the queue, in a section headed "Prepared" with the number of items. It is hidden while it is empty. Items are grouped by operation and destination ("Copy to web01:/var/www"), each with name and source; a group's pop-up changes Copy to Move or back, and "Change Destination…" picks another folder. ⌫ removes the selected items without asking, because no file is touched. The section's header has the pop-up "If a file exists" (Ask, Skip, Replace, Replace if newer, Keep both), a Lists menu (Save as List…, the saved lists, Manage Lists…) and the default button **Go**. While items are prepared, the toolbar popover shows "N prepared" with Go.
+
+An item that cannot be started shows an orange "Not found" or "Connection was deleted" and stays when the rest starts. Manage Lists… is a small sheet with the saved lists: Rename and Delete.
+
 ### 12.3 Conflict resolution sheet
 
 Appears when the policy is "Ask" (default) and a destination item exists. It attaches to the main window; the queue continues with non-conflicting items while it is open.
@@ -546,7 +550,7 @@ Undo: one ⌘Z undoes the whole batch (local and remote, as far as the server pe
 
 Mockup: [09-terminal-archive-remote-edit.html](mockups/09-terminal-archive-remote-edit.html) (left pane).
 
-Zip and tar archives (including `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz`) open as folders: Return or double-click enters the archive in the same pane; ⌘↓ does the same; ⌥-double-click or Open With opens it in the default app instead (OQ-8 covers which is the default).
+Zip, 7z, RAR, ISO, CAB and tar archives (including `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz`, and sets of volumes such as `.part1.rar`, `.r00` or `.7z.001`) open as folders: Return or double-click enters the archive in the same pane; ⌘↓ does the same; ⌥-double-click or Open With opens it in the default app instead (OQ-8 covers which is the default).
 
 Inside an archive:
 
@@ -677,11 +681,11 @@ Menus: **Cleaner**, **File**, **Edit**, **View**, **Go**, **Server**, **Window**
 | Menu | Items (default shortcut) |
 |---|---|
 | Cleaner | About Cleaner · Settings… (⌘,) · Services ▸ · Hide Cleaner (⌘H) · Hide Others (⌥⌘H) · Show All · Quit Cleaner (⌘Q) |
-| File | New Window (⌘N) · New Tab (⌘T) · New Folder (⇧⌘N) · New File (⌃⌘N) — Open (⌘↓) · Open With ▸ · Edit in External Editor (F4) · Quick Look (Space, ⌘Y) — Copy to Other Pane (F5) · Move to Other Pane (F6) · Rename (↩) · Rename Items… (⌃⌘R) · Duplicate (⌘D) · Compress · Extract Here · Extract to Other Pane — Get Info (⌘I) · Share… · Move to Trash / Delete… (⌘⌫) — Close Tab (⌘W) · Close Window (⇧⌘W) |
+| File | New Window (⌘N) · New Tab (⌘T) · New Folder (⇧⌘N) · New File (⌃⌘N) — Open (⌘↓) · Open With ▸ · Edit in External Editor (F4) · Quick Look (Space, ⌘Y) — Copy to Other Pane (F5) · Move to Other Pane (F6) · Prepare Copy to Other Pane (⇧F5) · Prepare Move to Other Pane (⇧F6) · Rename (↩) · Rename Items… (⌃⌘R) · Duplicate (⌘D) · Compress · Extract Here · Extract to Other Pane — Get Info (⌘I) · Share… · Move to Trash / Delete… (⌘⌫) — Close Tab (⌘W) · Close Window (⇧⌘W) |
 | Edit | Undo (⌘Z) · Redo (⇧⌘Z) — Cut (⌘X) · Copy (⌘C) · Paste (⌘V) · Move Item Here (⌥⌘V) · Copy Path (⌥⌘C) · Copy URL — Select All (⌘A) · Select by Pattern… (⌃⌘A) · Invert Selection (⇧⌘I) · Deselect All (⌥⌘A) — Find (⌘F) · Filter in Pane (⌥⌘F) |
 | View | as Icons (⌘1) · as List (⌘2) · as Columns (⌘3) — Sort By ▸ · Show Hidden Files (⇧⌘.) · Density ▸ · Bigger (⌘+) · Smaller (⌘−) — Show Sidebar (⌃⌘S) · Show Inspector (⌥⌘I) · Show Transfers (⇧⌘J) · Show Terminal (⌃`) · Show Tab Bar (⇧⌘T) — Single Pane (⌃⌘D) · Swap Panes (⌘U) · Equalise Panes — Command Palette… (⇧⌘P) · Customise Toolbar… · Enter Full Screen (fn F) |
 | Go | Back (⌘[) · Forward (⌘]) · Enclosing Folder (⌘↑) · Switch Pane (⇥) · Same Folder in Other Pane (⌥⌘O) — Home (⇧⌘H) · Desktop (⇧⌘D) · Documents (⇧⌘O) · Downloads (⌥⌘L) · Go to Folder… (⇧⌘G) · Recent Folders ▸ — Reload (⌘R) |
-| Server | Connect to Server… (⌘K) · Connections… (⇧⌘K) · Favourite Servers ▸ — Disconnect (⌥⌘K) · Reconnect · Open Terminal Here — Synchronise Folders… (⌃⌘Y) · Sync Presets ▸ — Pause All Transfers · Resume All Transfers · Clear Completed |
+| Server | Connect to Server… (⌘K) · Connections… (⇧⌘K) · Favourite Servers ▸ — Disconnect (⌥⌘K) · Reconnect · Open Terminal Here — Synchronise Folders… (⌃⌘Y) · Sync Presets ▸ — Start Prepared Transfers · Transfer Lists ▸ · Pause All Transfers · Resume All Transfers · Clear Completed |
 | Window | Minimise (⌘M) · Zoom · Fill / tiling items (system) — Show Previous Tab (⌃⇧⇥) · Show Next Tab (⌃⇥) · Move Tab to Other Pane (⇧⌘M) · Move Tab to New Window — Connections · Bring All to Front · window list |
 | Help | Search · Cleaner Help · Keyboard Shortcuts · Welcome to Cleaner · Release Notes |
 
