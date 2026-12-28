@@ -226,7 +226,7 @@ classDiagram
   TabModel "1" *-- "1" Selection
 ```
 
-App-wide models, also in `AppCore`, one instance each: `TransferQueueModel`, `PreparedTransfersModel`, `PromptCoordinator`, `ConnectionListModel`, `RemoteEditRegistry`, `QuickLookCache`, `SettingsModel`, `KeyBindingTable`, `ErrorPresenter`. One `EngineEventRouter` receives every event from `EngineClient` and forwards it to the model that owns that state.
+App-wide models, also in `AppCore`, one instance each: `TransferQueueModel`, `PreparedTransfersModel`, `PromptCoordinator`, `ConnectionListModel`, `RemoteEditRegistry`, `QuickLookCache`, `SettingsModel`, `KeyBindingTable`, `ErrorPresenter`. One `EngineEventRouter` receives every event from `EngineClient` and forwards it to the model that owns that state. Connection states, connection notices and the state of the engine itself are in `ConnectionStates`, from which the panes also learn that they wait for the background service. The router tells the listings of a connection when its state changes. When the engine has gone, it disconnects every open connection and its listings. Listings on the Mac keep their rows; one that failed with the engine is read again when the engine is back.
 
 How views observe: SwiftUI views read `@Observable` models directly. AppKit controllers use `withObservationTracking` for low-volume properties (view mode, sort, density). Listing changes do not go through observation, because the data source needs each insert exactly once and in order: the file view controller consumes `ListingModel.changes` in a task that it owns, that does not keep it alive and that ends with it.
 

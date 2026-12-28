@@ -105,7 +105,8 @@ var targets: [Target] = [
         [
             executable("CleanerFiles", "AppUI"),
             executable("CleanerFilesEngine", "EngineService"),
-            executable("EngineProbe", "EngineClient"),
+            // AppCore, because the crash scenario shows its folder in the real models.
+            executable("EngineProbe", "AppCore"),
             // Runs the scripts and checks the property lists under scripts/.
             .testTarget(name: "ScriptsTests", swiftSettings: swiftSettings),
         ],

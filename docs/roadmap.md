@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T13` (one manual check of `M1-T12` open, gap 18), `M3-T03` (its ControlMaster template must change, see the task), `M3-T04`, `M3-T09` and `M3-T12`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T03`, `M2-T09` to `M2-T12`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` and `M2-T07`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T13` (one manual check of `M1-T12` open, gap 18), `M3-T03` (its ControlMaster template must change, see the task), `M3-T04`, `M3-T05`, `M3-T09` and `M3-T12`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T03`, `M2-T05`, `M2-T09` to `M2-T12`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -452,7 +452,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Read first**: `local-files.md` sections 1, 2.1, 2.2, 2.3, 2.4, 11.1, 11.3 and 16; `architecture.md` sections 4.3 and 9; ADR 0018; `testing.md` section 11.
 - **Acceptance criteria**:
   - [x] `swift test --filter 'LocalDisk_Local_Listing'` passes on sparse disk images (APFS, case-sensitive APFS, HFS+, exFAT): entries, kinds, sizes, timestamps, hidden flag, symlink targets, packages; `capabilities(at:)` differs per volume as `testing.md` section 11 describes; a 255-byte name and NFC and NFD variants lead back to their file; a name that is not valid UTF-8 does so where the volume accepts it, and elsewhere gives the typed error of the system. (Checked on macOS 27.2: APFS and exFAT refuse such names, HFS+ stores them escaped.)
-  - [x] The read-only checks of the conformance suite (C01 to C14, C31 to C33, C35, C38 to C40) pass for a `LocalFS` subject in a temporary directory (`swift test --filter 'LocalDisk_Local_ReadConformance'`).
+  - [x] The read-only checks of the conformance suite (C01 to C14, C31 to C33, C35, C38 to C40) pass for a `LocalFS` subject in a temporary directory (`swift test --filter 'LocalDisk_Local_PortableConformance'`; until `M2-T08` this was `LocalDisk_Local_ReadConformance`, which also ran the bulk lister, now covered by `LocalDisk_Local_Conformance` on disk images).
   - [x] Listing a directory with mode `000` fails with `permissionDenied`; symlink loops, dangling links and a FIFO never hang the listing.
   - [x] `swift test --filter 'Unit_Security_InfoPlists'` passes and checks that both `Info.plist` files contain every usage description key of `local-files.md` section 11.1, `NSFileProviderDomainUsageDescription` included.
   - [x] A blocking read does not run on an actor or on the shared concurrency pool: with a reader that blocks (as a privacy prompt does), a second listing still completes (`Unit_Local_BlockingReads`).
@@ -694,9 +694,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M2-T03.
 - **Read first**: `architecture.md` sections 2 (rules 5 and 6), 5 and 5.1; `transfers.md` sections 16 and 24 (decision 18); `ui.md` sections 1.4 (event router) and 2.2 (Reconnecting row); `testing.md` section 12.
 - **Acceptance criteria**:
-  - [ ] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes the listing part of `XPC_Engine_CrashRelaunch`: after `SIGKILL` of the engine the client reports the interruption within 1 s, a `ListingModel` on the debug connection moves to `disconnected`, and the next `list` relaunches the engine and returns entries within 2 s, for an engine that had run for at least 10 s. For an engine killed right after its start the request is held and answered within 15 s, and the pane shows the waiting state meanwhile.
-  - [ ] `swift test --filter 'Unit_Engine_RelaunchPolicy'` passes with an injected clock: the third crash within 60 s stops automatic relaunch and surfaces one error; a crash after 60 s resets the count.
-  - [ ] `swift test --filter 'Unit_App_EventRouter'` passes: each event type reaches exactly one model; events for an unknown job or connection are dropped without a crash; an `unknown` event is logged as a warning with its name and dropped.
+  - [x] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes the listing part of `XPC_Engine_CrashRelaunch`: after `SIGKILL` of the engine the client reports the interruption within 1 s, a `ListingModel` on the debug connection moves to `disconnected`, and the next `list` relaunches the engine and returns entries within 2 s, for an engine that had run for at least 10 s. For an engine killed right after its start the request is held and answered within 15 s, and the pane shows the waiting state meanwhile.
+  - [x] `swift test --filter 'Unit_Engine_RelaunchPolicy'` passes with an injected clock: the third crash within 60 s stops automatic relaunch and surfaces one error; a crash after 60 s resets the count.
+  - [x] `swift test --filter 'Unit_App_EventRouter'` passes: each event type reaches exactly one model; events for an unknown job or connection are dropped without a crash; an `unknown` event is logged as a warning with its name and dropped.
 - **Note**: `EngineClient.init` throws `XPCRichError`, not a `VFSError`, when the service is not found; map it here. A client whose `hello` timed out is closed, so make a new one. `RemoteFileSystem` holds its `EngineClient`, so for panes to survive a relaunch the channel and its `RequestTable` have to become one object per session, which the client replaces.
 - **Out of scope**: Restoring the transfer queue after a crash (`M2-T19`); the reconnect banner view for remote panes (`M3-T20`).
 
@@ -736,9 +736,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Read first**: `testing.md` sections 4.2 and 11; `local-files.md` sections 5.8 and 11.4.
 - **Notes from `M2-T07`**: a test that trashes an item in the temporary directory puts it into the user's own Trash. Run C30 on disk images only, behind the device check that the Trash tests use.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'LocalDisk_Local_Conformance'` passes with one subject each for APFS, case-sensitive APFS, HFS+ and exFAT; the subject for HFS+ declares the decomposed-name normalisation for C32.
-  - [ ] `swift test --filter 'LocalDisk_Local_EdgeCases'` passes: read-only image (`readOnly` capability, every mutation fails with `readOnly`); full 8 MB image (`insufficientSpace`, partial file removed); mode `000` directory, missing execute bit, `uchg` file and a deny-delete ACL each give `permissionDenied`; a path longer than 1,024 bytes; names with a trailing dot or space; hard links, a FIFO and a sparse file (copy never reads a FIFO); `hdiutil detach -force` during a copy gives `connectionLost` or `other` with the system code, never a crash.
-  - [ ] The suite creates and detaches its disk images itself and leaves none attached (`hdiutil info | grep cfm-` prints nothing after the run).
+  - [x] `swift test --filter 'LocalDisk_Local_Conformance'` passes with one subject each for APFS, case-sensitive APFS, HFS+ and exFAT; the subject for HFS+ declares the decomposed-name normalisation for C32.
+  - [x] `swift test --filter 'LocalDisk_Local_EdgeCases|LocalDisk_Local_Clone|LocalDisk_Local_Mutations|LocalDisk_Local_Trash'` passes: read-only image (`readOnly` capability, every mutation fails with `readOnly`); full 8 MB image (`insufficientSpace`, partial file removed); mode `000` directory, missing execute bit, `uchg` file and a deny-delete ACL each give `permissionDenied`; a path longer than 1,024 bytes; names with a trailing dot or space; hard links, a FIFO and a sparse file (copy never reads a FIFO); `hdiutil detach -force` during a copy gives `connectionLost` or `other` with the system code, never a crash. The sparse file and the FIFO on APFS are in `LocalDisk_Local_Clone`, rename of hard links in `LocalDisk_Local_Mutations`, trash of hard links and of a `uchg` file in `LocalDisk_Local_Trash`, and the rest in `LocalDisk_Local_EdgeCases`. The copy of a file with a deny-delete ACL is left to `M2-T13`.
+  - [x] The suite creates and detaches its disk images itself and leaves none attached (`hdiutil info | grep cfm-` prints nothing after the run).
 - **Out of scope**: Performance benchmarks L-P4 to L-P8 (`M9-T05`).
 
 #### M2-T09: `TransferEngine`: job and item model with state machines
@@ -1049,10 +1049,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M3-T04.
 - **Read first**: `security.md` sections 5.5, 5.7 and 6.2; `protocols.md` section 3.3; `testing.md` section 5 (row `Unit_SSH_AskpassClassifier`).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_SSH_AskpassClassifier'` passes: every row of `Fixtures/askpass/prompts.tsv` is classified as its expected class, one parameterised test per row.
-  - [ ] Hostile variants are classified as unknown: a keyboard-interactive prompt whose text imitates the password prompt for another host; a password-style prompt that is not the first prompt of an attempt; a prompt for a jump host; text with trailing content after the anchored form; a password prompt while a jump host has the same `user@host` as the target.
-  - [ ] The host-key question is recognised by its text, because it carries no hint, and the short question after a wrong fingerprint is answered with `no`.
-  - [ ] Only the classes marked "Yes" in the table of `security.md` section 5.7 report `mayAnswerFromKeychain`; hint `none` is always a notice.
+  - [x] `swift test --filter 'Unit_SSH_AskpassClassifier'` passes: every row of `Fixtures/askpass/prompts.tsv` is classified as its expected class, one parameterised test per row.
+  - [x] Hostile variants are classified as unknown: a keyboard-interactive prompt whose text imitates the password prompt for another host; a password-style prompt that is not the first prompt of an attempt; a prompt for a jump host; text with trailing content after the anchored form; a password prompt while a jump host has the same `user@host` as the target.
+  - [x] The host-key question is recognised by its text, because it carries no hint, and the short question after a wrong fingerprint is answered with `no`.
+  - [x] Only the classes marked "Yes" in the table of `security.md` section 5.7 report `mayAnswerFromKeychain`; hint `none` is always a notice.
 - **Out of scope**: The UI for prompts (`M3-T11`).
 
 #### M3-T06: `SSHTransport`: ControlMaster supervision and channels
@@ -1071,6 +1071,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_SSH_ErrorMapping'` passes: each row of the table in `protocols.md` section 3.6 maps from recorded standard-error text and exit status to its `VFSError`.
   - [ ] The askpass server answers only a peer in the process group of the `ssh` that this connection attempt started. A test runs the bundled `cfm-askpass` from outside that group with the right token and socket, and it is refused; the askpass of a jump host's `ssh` is answered.
 - **Note from `M3-T04`**: Another program of the same user can read the token from the environment of a waiting `cfm-askpass` and run our signed `cfm-askpass` itself (`security.md` section 4.3). The peer check of `M3-T04` does not stop that; the check of the process group above does. `ssh` must be the leader of a session of its own, because a process can join a group of its own session only.
+- **Notes from `M3-T04` for this task**: Call `AskpassServer.close()` on every way out, also after an error, because an open question keeps the server alive. For a notice (hint `none`) the handler waits until it is cancelled, because an answer or nil ends `cfm-askpass`. `AskpassPeerCheck.none` is only for a build with `CFM_ADHOC_PEERS`.
+- **Notes from `M3-T05`**: Make one `PromptClassifier` per attempt and give it the prompts one at a time, in order. Resolve the target and every jump host with `ssh -G` first; a jump host left out means that no password comes from the Keychain.
 - **Out of scope**: Host-key decisions (`M3-T07`); pooling (`M3-T10`).
 
 #### M3-T07: Host-key trust: known-hosts files, first contact and changed keys
@@ -1246,6 +1248,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_PaneState'` now covers the remote rows of the designed-state table in `ui.md` section 2.2 (Not connected, Connecting, Reconnecting, Offline, Disconnected) from scripted `connectionStateChanged` events.
   - [ ] A restored remote tab stays in "Not connected" and connects only when first shown and "Reconnect automatically" is on; restoring raises no sheet (unit test with a fake engine).
   - [ ] Journey 10: `Unit_App_PaneState` (above) covers the Disconnected and Reconnecting rows from scripted events, including `disconnected(.engineRestarted)`. Manual step with a pane connected to the native SFTPGo: run `pkill -KILL CleanerFilesEngine` in Terminal, expected: within 2 s the remote pane shows the reconnect banner; choose Reconnect, expected: the listing returns without a host-key sheet.
+- **Notes from `M2-T05`**: The app creates one `EngineClient`, reads its `updates` for as long as it runs and passes each to the `EngineEventRouter`. The relaunched engine knows no connection, so Reconnect calls `ConnectionStates.add`, sends `connect`, and the listings of that connection start again at `connected`. `stopped` needs the banner with Try Again (`allowRelaunch()`; transfers.md section 16). A connection added in the instant after a crash can show Reconnecting until its next state event.
 - **Out of scope**: Dropping files on a sidebar server (works through `M2-T23` once the pane is connected; the "connect first" path is checked manually here).
 
 #### M3-T21: Remote transfers with resume

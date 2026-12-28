@@ -433,10 +433,12 @@ Error messages shown to users are built in `AppCore` from the case, not from ser
 
 Measured in spike S13 on macOS 27.2.1; details in [ADR 0001](adr/0001-process-model-xpc-engine.md).
 
-- The app keeps **one `XPCSession` for its whole life** and makes a new one only after an interruption. An interrupted session is dead: every later send on it fails.
+- The app keeps **one `XPCSession` for its whole life** and makes a new one only after an interruption. An interrupted session is dead: every later send on it fails. `EngineClient` lives as long as the app and holds the session, a channel with the requests that run on it, as one object that it replaces. So every `RemoteFileSystem`, and the panes on it, survive a relaunch.
+- The first request makes the session, and so does the next one after an interruption. `EngineClient` sends `hello` before it, with the latest `EngineSettings`. The engine then knows no connection any more: the app sends `connect` again before it lists.
+- `EngineClient.updates` reports events and changes of `EngineStatus` in one order: `idle`, `starting`, `waiting` (no answer to `hello` for 1 s), `running`, `interrupted` and `stopped` (three crashes within 60 s: every request fails with `connectionLost` until `allowRelaunch()`, which is Try Again).
 - **One owner type in each process** creates sessions and cancels each one before releasing it. Releasing an active `XPCSession` without `cancel` ends the process with a trap.
-- XPC ends a session only when its outstanding replies have arrived. `EngineClient.close()` therefore sends `cancelRequest` for every running request before it cancels the session; the requests fail with `cancelled`. A listing keeps its client, so the last stream can release the client inside the session's own handler, which is safe (`XPC_Engine_Lifetime`).
-- A `hello` that is not answered within 15 s fails with `timedOut` and closes the client; a new client is needed. A closed or interrupted client fails every later request with `connectionLost`.
+- XPC ends a session only when its outstanding replies have arrived. `EngineClient.close()` therefore sends `cancelRequest` for every running request before it cancels the session; the requests fail with `cancelled`. A listing keeps its session, so the last stream can release the session inside the session's own handler, which is safe (`XPC_Engine_Lifetime`).
+- A `hello` that is not answered within 15 s ends its session, and the requests that waited for it fail with `timedOut`. The next request makes a new session. A client that the app has closed fails every later request with `connectionLost`.
 - The engine exits 2 s after its last session has gone (section 2, rule 5). An engine that cannot create its runtime directory or its listener logs the error and exits with status 1, without a crash report.
 - launchd holds the relaunch of a service that ended less than 10 s after it started, until those 10 s have passed. The request waits; it does not fail. So the recovery limit depends on the age of the engine that ended:
 
