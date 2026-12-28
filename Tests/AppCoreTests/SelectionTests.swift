@@ -11,6 +11,7 @@ private let e = name("e")
 private let gone = name("gone")
 
 private let rows = [a, b, c, d]
+private let fiveRows = [a, b, c, d, e]
 
 @Suite(.tags(.unit, .app))
 struct Unit_App_Selection {
@@ -68,11 +69,44 @@ struct Unit_App_Selection {
         #expect(selection.focusRow == nil)
     }
 
-    @Test("Extend without a listed anchor selects the target", arguments: [nil, gone])
+    @Test(
+        "Extend keeps the other runs and replaces the one that holds the anchor",
+        arguments: [(e, [a, c, d, e]), (b, [a, b, c]), (a, [a, b, c])])
+    func extendKeepsOtherRuns(target: FileName, expected: [FileName]) {
+        var selection = Selection()
+        selection.select(a)
+        selection.toggle(c, in: fiveRows)
+        selection.extend(to: target, in: fiveRows)
+        #expect(selection == Selection(names: Set(expected), anchor: c))
+    }
+
+    @Test("A run that has joined the anchor's run goes with it")
+    func extendReplacesTheJoinedRun() {
+        var selection = Selection(names: [a, b, c], anchor: c)
+        selection.extend(to: e, in: fiveRows)
+        #expect(selection == Selection(names: [c, d, e], anchor: c))
+    }
+
+    @Test(
+        "Without a selected anchor, extend starts at the last selected row", arguments: [nil, gone, d] as [FileName?])
     func extendWithoutAnchor(anchor: FileName?) {
-        var selection = Selection(names: [a], anchor: anchor, focusRow: b)
+        var selection = Selection(names: [a, b], anchor: anchor, focusRow: e)
+        selection.extend(to: c, in: fiveRows)
+        #expect(selection == Selection(names: [b, c], anchor: b))
+    }
+
+    @Test("With no listed row selected, extend starts at the first row", arguments: [[], [gone]] as [Set<FileName>])
+    func extendWithoutSelection(names: Set<FileName>) {
+        var selection = Selection(names: names, anchor: gone)
         selection.extend(to: c, in: rows)
-        #expect(selection == Selection(names: [c], anchor: c))
+        #expect(selection == Selection(names: [a, b, c], anchor: a))
+    }
+
+    @Test("Extend drops the names that are not listed")
+    func extendDropsUnlisted() {
+        var selection = Selection(names: [a, gone], anchor: a)
+        selection.extend(to: c, in: rows)
+        #expect(selection.names == [a, b, c])
     }
 
     @Test("Extend to a name that is not listed does nothing", arguments: [nil, a, gone])
@@ -83,21 +117,38 @@ struct Unit_App_Selection {
         #expect(selection == before)
     }
 
-    @Test("Toggle adds and removes one name, keeps the others and moves the anchor")
+    @Test("Toggle adds and removes one name and keeps the others; adding moves the anchor to it")
     func toggle() {
         var selection = Selection()
         selection.select(a)
-        selection.toggle(c)
+        selection.toggle(c, in: rows)
         #expect(selection == Selection(names: [a, c], anchor: c))
 
-        selection.toggle(a)
-        #expect(selection == Selection(names: [c], anchor: a))
+        selection.toggle(a, in: rows)
+        #expect(selection == Selection(names: [c], anchor: c))
+    }
+
+    @Test(
+        "Switching a row off moves the anchor to the next selected row, else to the one before",
+        arguments: [(a, [c, e], c), (c, [a, e], e), (e, [a, c], c)])
+    func toggleOff(name: FileName, left: [FileName], anchor: FileName) {
+        var selection = Selection(names: [a, c, e], anchor: a)
+        selection.toggle(name, in: fiveRows)
+        #expect(selection == Selection(names: Set(left), anchor: anchor))
+    }
+
+    @Test("Switching the only selected row off leaves no anchor")
+    func toggleOffTheOnlyRow() {
+        var selection = Selection()
+        selection.select(b)
+        selection.toggle(b, in: rows)
+        #expect(selection == Selection())
     }
 
     @Test("Toggle leaves the focus row alone")
     func toggleKeepsFocusRow() {
         var selection = Selection(names: [a], anchor: a, focusRow: c)
-        selection.toggle(b)
+        selection.toggle(b, in: rows)
         #expect(selection == Selection(names: [a, b], anchor: b, focusRow: c))
     }
 
@@ -105,18 +156,18 @@ struct Unit_App_Selection {
     func extendAfterToggle() {
         var selection = Selection()
         selection.select(a)
-        selection.toggle(c)
+        selection.toggle(c, in: rows)
         selection.extend(to: d, in: rows)
-        #expect(selection.names == [c, d])
+        #expect(selection.names == [a, c, d])
     }
 
-    @Test("Extend after toggling a row off starts from that row and selects it again")
+    @Test("Extend after toggling a row off starts from the next selected row")
     func extendAfterToggleOff() {
         var selection = Selection(names: [a, b, d], anchor: d)
-        selection.toggle(b)
-        #expect(selection == Selection(names: [a, d], anchor: b))
+        selection.toggle(b, in: rows)
+        #expect(selection == Selection(names: [a, d], anchor: d))
         selection.extend(to: c, in: rows)
-        #expect(selection == Selection(names: [b, c], anchor: b))
+        #expect(selection == Selection(names: [a, c, d], anchor: d))
     }
 
     @Test("Moving the focus row changes neither names nor anchor, and stops at both ends")
@@ -159,18 +210,18 @@ struct Unit_App_Selection {
         selection.select(a)
         selection.moveFocusRow(.down, in: rows)
         selection.moveFocusRow(.down, in: rows)
-        selection.toggleFocusRow()
+        selection.toggleFocusRow(in: rows)
         #expect(selection == Selection(names: [a, c], anchor: c, focusRow: c))
 
-        selection.toggleFocusRow()
-        #expect(selection == Selection(names: [a], anchor: c, focusRow: c))
+        selection.toggleFocusRow(in: rows)
+        #expect(selection == Selection(names: [a], anchor: a, focusRow: c))
     }
 
     @Test("Toggling an unused focus row does nothing")
     func toggleUnusedFocusRow() {
         var selection = Selection()
         selection.select(a)
-        selection.toggleFocusRow()
+        selection.toggleFocusRow(in: rows)
         #expect(selection == Selection(names: [a], anchor: a))
     }
 

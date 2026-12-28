@@ -1,5 +1,7 @@
 import AppCore
 import Foundation
+import Observation
+import Synchronization
 import TestSupport
 import Testing
 import VFS
@@ -115,6 +117,22 @@ struct Unit_App_NavigationHistory {
             #expect(tab.location == expected)
         }
         #expect(tab.history.forward.isEmpty)
+    }
+
+    @MainActor @Test("Back and Forward with nowhere to go do not tell observers of the history")
+    func tabNowhereToGo() throws {
+        let tab = TabModel(location: try location("only"))
+        let isTold = Mutex(false)
+        withObservationTracking {
+            _ = tab.history
+        } onChange: {
+            isTold.withLock { $0 = true }
+        }
+        tab.goBack()
+        tab.goForward()
+        #expect(!isTold.withLock { $0 })
+        tab.navigate(to: try location("next"))
+        #expect(isTold.withLock { $0 })
     }
 
     @MainActor @Test("Navigation clears the scroll anchor and selection; Back and Forward restore all three")

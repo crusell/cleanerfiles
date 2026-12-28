@@ -10,6 +10,14 @@ public final class WindowModel {
     public let panes: (first: PaneModel, second: PaneModel)
     public var activePane = PaneSide.first
     public var layout = PaneLayout.sideBySide
+    public var density = Density.regular
+    public static let listTextSizes = 10...18
+    /// In points, always within `listTextSizes`.
+    public var listTextSize: Int {
+        get { textSize }
+        set { textSize = min(max(newValue, Self.listTextSizes.lowerBound), Self.listTextSizes.upperBound) }
+    }
+    private var textSize = 13
     /// Asks whoever shows the window to close it, which it may refuse.
     @ObservationIgnored public var onCloseRequest: (() -> Void)?
 
@@ -27,6 +35,21 @@ public final class WindowModel {
 
     public var visiblePanes: [PaneSide] {
         layout == .single ? [activePane] : [.first, .second]
+    }
+
+    /// Held by the listings of all tabs, which are not observable. Setting it changes every tab of the window.
+    public var showsHiddenFiles: Bool {
+        get {
+            access(keyPath: \.showsHiddenFiles)
+            return pane(activePane).currentTab.listing.arrangement.showsHiddenFiles
+        }
+        set {
+            withMutation(keyPath: \.showsHiddenFiles) {
+                for tab in panes.first.tabs + panes.second.tabs {
+                    tab.listing.arrangement.showsHiddenFiles = newValue
+                }
+            }
+        }
     }
 
     public func switchPane() {

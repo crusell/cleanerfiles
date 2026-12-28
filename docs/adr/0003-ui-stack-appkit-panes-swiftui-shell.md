@@ -88,6 +88,8 @@ Consequences:
 
 Open: Reduce Transparency, Increase Contrast and the glass slider; 60 and 120 Hz and Retina displays; an 8 GB Mac; hitches in Instruments; type-select; a fresh account; a Swedish keyboard layout; the look and events of the Quick Look overlay.
 
+`M1-T13` confirmed this with the real view in an off-screen window: batches are applied with `insertRows`, and cells draw themselves and are rewritten in place only for refreshes, settings and icons. A batch takes p95 17 ms and at most 19 ms, a resize step with 100,000 rows at most 38 ms. Select All misses its budget (roadmap section 9, gap 19). The decision is unchanged.
+
 ## Sources
 
 Checked 2026-12-27 unless stated. Further detail in [../research/platform.md](../research/platform.md) sections 1 to 3 and [../design/design-spec.md](../design/design-spec.md) section 0.

@@ -1,0 +1,77 @@
+import VFS
+
+extension WindowModel {
+    private var tab: TabModel { pane(activePane).currentTab }
+
+    /// Does nothing for a disabled command.
+    public func perform(_ command: Command) {
+        guard state(of: command).isEnabled else { return }
+        switch command {
+        case .open: tab.selectedFolder.map(tab.navigate)
+        case .back: tab.goBack()
+        case .forward: tab.goForward()
+        case .enclosingFolder: tab.goToEnclosingFolder()
+        case .go(let location): tab.navigate(to: location)
+        case .reload: tab.listing.reload()
+        case .switchPane: switchPane()
+        case .newTab: pane(activePane).addTab(TabModel(location: tab.location))
+        case .closeTab: closeTab(at: pane(activePane).selectedTab, in: activePane)
+        case .setViewMode(let mode): tab.viewMode = mode
+        case .sortBy(let key): tab.sort.key = key
+        case .setDensity(let density): self.density = density
+        case .setLayout(let layout): self.layout = layout
+        case .showHiddenFiles: showsHiddenFiles.toggle()
+        default: break
+        }
+    }
+
+    /// The only source for enabling, check marks and the reason of a disabled command (ui.md section 1.5).
+    public func state(of command: Command) -> CommandState {
+        let isReadOnly = command.changedPanes(active: activePane).contains {
+            pane($0).currentTab.capabilities?.readOnly == true
+        }
+        if isReadOnly { return .disabled(.readOnly) }
+        switch command {
+        case .reload, .switchPane, .newTab, .closeTab, .go:
+            return .enabled
+        case .setViewMode(let mode):
+            return CommandState(isChecked: tab.viewMode == mode)
+        case .sortBy(let key):
+            return CommandState(isChecked: tab.sort.key == key)
+        case .setDensity(let density):
+            return CommandState(isChecked: self.density == density)
+        case .setLayout(let layout):
+            return CommandState(isChecked: self.layout == layout)
+        case .showHiddenFiles:
+            return CommandState(isChecked: showsHiddenFiles)
+        case .back:
+            return tab.history.back.isEmpty ? .disabled(.noEarlierFolder) : .enabled
+        case .forward:
+            return tab.history.forward.isEmpty ? .disabled(.noLaterFolder) : .enabled
+        case .enclosingFolder:
+            return tab.location.path.parent == nil ? .disabled(.topFolder) : .enabled
+        case .open:
+            // Not from the kind of the item: the listing is not observable, so a menu would not see the item arrive.
+            return tab.selection.names.isEmpty ? .disabled(.nothingSelected) : .enabled
+        default:
+            return .disabled(.notAvailableYet)
+        }
+    }
+}
+
+extension Command {
+    /// The panes in whose folder the command creates, changes or removes something.
+    fileprivate func changedPanes(active: PaneSide) -> [PaneSide] {
+        switch self {
+        case .newFolder, .newFile, .rename, .batchRename, .duplicate, .trashOrDelete, .extractHere, .cut, .paste,
+            .moveItemHere:
+            [active]
+        case .copyToOtherPane, .prepareCopyToOtherPane, .extractToOtherPane:
+            [active.other]
+        case .moveToOtherPane, .prepareMoveToOtherPane:
+            [active, active.other]
+        default:
+            []
+        }
+    }
+}

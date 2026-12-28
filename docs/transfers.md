@@ -906,7 +906,7 @@ The names are those of architecture section 5; `EngineProtocol` defines the payl
 | `syncCompare(SyncSpec)` | request | Starts a comparison; `syncCompareProgress` events, then the `SyncPlan` header. | 18.3 |
 | `syncPlanPage(PlanID, page)` | request | Entries of a plan, in pages of 500. | 18.2 |
 | `discardSyncPlan(PlanID)` | request | Frees a plan the user abandoned. | 18.3 |
-| `cancelRequest(requestID)` | request | Stops a running `list`, `measureTree`, `fetchToCache` or `syncCompare`. | 15, 18.3 |
+| `cancelRequest(requestID)` | request | Stops a running request, in this document `list`, `measureTree`, `fetchToCache` or `syncCompare`. `EngineClient` sends it for every request whose task is cancelled. | 15, 18.3 |
 | `prepareShutdown` | request | Orderly quit. | 16 |
 | `jobProgress`, `jobStateChanged`, `conflictRaised`, `logLine` | event | Section 12. | 12 |
 | `queueProblem` | event | The journal was replaced or is unavailable, or the cache is unavailable. | 13, 14.3, 15 |
