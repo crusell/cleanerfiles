@@ -30,6 +30,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Transfer queue: job and item model, the journal that keeps the queue through a crash, and the expansion of folders into items (nothing is transferred yet) | Done |
 | Reading and changing local files: write, new folder, rename, delete, attributes, tags, checksums (no interface yet) | Done |
 | Copying local files and Move to Trash (no interface yet) | Done |
+| Watching local folders for changes, and the list of mounted volumes with eject (no interface yet) | Done |
 | FTP and FTPS: TLS, reading server replies and folder listings (no connection yet) | Done |
 | Browsing local folders | Next |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |

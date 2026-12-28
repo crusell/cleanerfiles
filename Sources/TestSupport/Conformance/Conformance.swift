@@ -134,31 +134,15 @@ struct ConformanceContext: Sendable {
         try await expect(what, \.isUnsupported, from: operation)
     }
 
-    /// Fails the check when the operation has not returned in time, also when it ignores cancellation (so not a task
-    /// group, which would wait for it).
+    /// Fails the check when the operation has not returned in time, also when it ignores cancellation.
     func within<T: Sendable>(
         _ limit: Duration, _ what: String, _ operation: @escaping @Sendable () async throws -> T
     ) async throws -> T {
-        // The first of the two tasks to finish the stream decides.
-        let (results, continuation) = AsyncThrowingStream<T, any Error>.makeStream()
-        let work = Task {
-            do {
-                continuation.yield(try await operation())
-                continuation.finish()
-            } catch {
-                continuation.finish(throwing: error)
-            }
+        do {
+            return try await withDeadline(limit, operation)
+        } catch is DeadlineError {
+            throw ConformanceFailure(description: "\(what) did not return within \(limit)")
         }
-        let timer = Task {
-            try await Task.sleep(for: limit)
-            continuation.finish(throwing: ConformanceFailure(description: "\(what) did not return within \(limit)"))
-        }
-        defer {
-            work.cancel()
-            timer.cancel()
-        }
-        for try await result in results { return result }
-        throw CancellationError()  // the check itself was cancelled
     }
 }
 
