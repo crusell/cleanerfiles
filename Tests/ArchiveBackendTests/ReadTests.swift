@@ -33,8 +33,10 @@ private final class Passwords: Sendable {
 private final class Gate: Sendable {
     private let semaphore = DispatchSemaphore(value: 0)
     let batches = AsyncStream<Void>.makeStream()
+    let count = Atomic(0)
 
     @Sendable func hold() {
+        count.add(1, ordering: .relaxed)
         batches.continuation.yield()
         semaphore.wait()
     }
@@ -425,7 +427,8 @@ private func text(_ string: String) -> Data { Data(string.utf8) }
         #expect(batches.joined().map(\.name.display) == names)
     }
 
-    /// A second lister sees what is there, and both see the end.
+    /// A second lister sees what is there, and both see the end. On a busy machine the first batch is a small one,
+    /// because the index does not wait for 1,000 entries when they come slowly.
     @Test func severalListersShareOneIndex() async throws {
         let gate = Gate()
         let names = (0..<2500).map { "f\($0)" }
@@ -433,18 +436,16 @@ private func text(_ string: String) -> Data { Data(string.utf8) }
         var first = archive.list(.root).makeAsyncIterator()
         var second = archive.list(.root).makeAsyncIterator()
         var found = (try await first.next() ?? [], try await second.next() ?? [])
-        #expect(found.0.count == 1000 && found.1.count == 1000)
-        #expect(try await archive.stat(path("f999"), followSymlinks: false).name.display == "f999")
+        #expect((1...1000).contains(found.0.count) && (1...1000).contains(found.1.count))
+        let last = "f\(max(found.0.count, 1) - 1)"
+        #expect(try await archive.stat(path(last), followSymlinks: false).name.display == last)
+        // With an index of its own, the second lister would have made a second batch.
+        #expect(gate.count.load(ordering: .relaxed) == 1)
         gate.open()
         while let batch = try await first.next() { found.0 += batch }
         while let batch = try await second.next() { found.1 += batch }
         #expect(found.0.map(\.name.display) == names)
         #expect(found.1.map(\.name.display) == names)
-        // One archive of 2,500 entries has three batches.
-        gate.batches.continuation.finish()
-        var batches = 0
-        for await _ in gate.batches.stream { batches += 1 }
-        #expect(batches == 3)
     }
 
     @Test func everyListerLearnsThatTheIndexFailed() async throws {
