@@ -1,7 +1,9 @@
+import Diagnostics
+
 /// Why and where a replay stopped.
 package struct TranscriptFailure: Error, Equatable, CustomStringConvertible {
     package enum Reason: Sendable, Equatable {
-        /// `received` has no CRLF. A line that ends in a bare LF keeps it, written as a backslash and an n.
+        /// `received` has no CRLF. Other control characters, a bare LF among them, are written as `\u{0A}`.
         case unexpectedLine(expected: String, received: String)
         case timedOut
         case closedByClient
@@ -77,6 +79,8 @@ private struct Replay {
                 line = step.line
                 try play(step, control: connection)
             }
+            data?.close()
+            try expectEnd(of: connection, at: line)
         } catch let failure as LoopbackSocket.Failure {
             let reason: TranscriptFailure.Reason =
                 switch failure {
@@ -104,15 +108,10 @@ private struct Replay {
                 waitOnThisThread(until: .now + step.delay)
                 try connection.write(Array(piece), deadline: deadline)
             }
-        case .close(let channel):
+        case .close(let channel), .abort(let channel):
             let connection = try connection(channel, control: control)
             waitOnThisThread(until: .now + step.delay)
-            connection.close()
-            if channel == .data { data = nil }
-        case .abort(let channel):
-            let connection = try connection(channel, control: control)
-            waitOnThisThread(until: .now + step.delay)
-            connection.abort()
+            if step.action == .close(channel) { connection.close() } else { connection.abort() }
             if channel == .data { data = nil }
         }
     }
@@ -121,15 +120,29 @@ private struct Replay {
         // Compared as bytes: "\r\n" is one `Character`.
         let bytes = try control.readLine(deadline: deadline)
         let isComplete = bytes.suffix(2) == [UInt8(ascii: "\r"), UInt8(ascii: "\n")]
-        let text = String(decoding: bytes.dropLast(isComplete ? 2 : 1), as: UTF8.self)
+        let text = String(decoding: bytes.dropLast(isComplete ? 2 : 0), as: UTF8.self)
         switch isComplete ? Transcript.match(text, pattern: pattern) : .no {
         case .yes: break
         case .dial(let port): dialPort = port
         case .no:
-            throw TranscriptFailure(
-                transcript: transcript.name, line: line,
-                reason: .unexpectedLine(expected: pattern, received: isComplete ? text : text + "\\n"))
+            throw unexpected(text, expected: pattern, at: line)
         }
+    }
+
+    /// After the last step the client must close the connection, unless the script did, and send nothing more.
+    private func expectEnd(of control: LoopbackSocket, at line: Int) throws {
+        do {
+            let bytes = try control.read(deadline: deadline)
+            guard !bytes.isEmpty else { return }
+            let text = String(decoding: bytes, as: UTF8.self)
+            throw unexpected(text, expected: "the end of the connection", at: line)
+        } catch LoopbackSocket.Failure.closed, LoopbackSocket.Failure.reset {}
+    }
+
+    private func unexpected(_ received: String, expected: String, at line: Int) -> TranscriptFailure {
+        TranscriptFailure(
+            transcript: transcript.name, line: line,
+            reason: .unexpectedLine(expected: expected, received: ServerText.cleaned(received)))
     }
 
     /// The connection for a step. Opens the data connection if there is none: after PORT or EPRT the server dials.

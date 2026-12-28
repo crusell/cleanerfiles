@@ -109,15 +109,11 @@ package struct Transcript: Sendable, Equatable {
             for option in rest[..<end].dropFirst().split(separator: ",", omittingEmptySubsequences: false) {
                 let parts = option.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
                 let key = String(Substring(parts[0]))
-                guard key == "delay" || key == "fragment" else { throw Invalid(reason: "unknown option") }
-                guard parts.count == 2, let value = decimal(Substring(parts[1])) else {
-                    throw Invalid(reason: "bad number")
-                }
-                if key == "delay" {
-                    delay = .milliseconds(value)
-                } else {
-                    guard value >= 1 else { throw Invalid(reason: "bad number") }
-                    fragment = value
+                let value = parts.count == 2 ? decimal(Substring(parts[1])) : nil
+                switch (key, value) {
+                case ("delay", let value?): delay = .milliseconds(value)
+                case ("fragment", let value?) where value >= 1: fragment = value
+                default: throw Invalid(reason: "unknown option or bad number")
                 }
             }
             rest = rest[end...].dropFirst()

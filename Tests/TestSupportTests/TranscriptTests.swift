@@ -57,12 +57,6 @@ struct Unit_VFS_Transcript {
         #expect(step.action == .send(text.hasPrefix("D") ? .data : .control, "x"))
     }
 
-    @Test func delayIsAllowedOnCloseAndAbort() throws {
-        let transcript = try Transcript(name: "t", text: "S[delay=5]: close\nD[delay=0]: abort")
-        #expect(transcript.steps.map(\.action) == [.close(.control), .abort(.data)])
-        #expect(transcript.steps.map(\.delay) == [.milliseconds(5), .zero])
-    }
-
     /// A transfer may outlive the control connection.
     @Test func dataStepsMayFollowTheEndOfTheControlConnection() throws {
         let transcript = try Transcript(name: "t", text: "S: abort\nD: hello\nD: close")
@@ -147,23 +141,10 @@ struct Unit_VFS_Transcript {
         #expect(Transcript.fill("{client} plain", dataPort: 1) == "{client} plain")
     }
 
-    @Test func exampleFixtureUsesEveryFeature() throws {
-        let transcript = try Transcript(fixture: "ftp/example.transcript")
-        #expect(transcript.name == "ftp/example.transcript")
-
-        let actions = transcript.steps.map(\.action)
-        #expect(actions.contains { if case .expect = $0 { true } else { false } })
-        #expect(actions.contains { if case .send(.control, _) = $0 { true } else { false } })
-        #expect(actions.contains { if case .send(.data, _) = $0 { true } else { false } })
-        #expect(actions.contains(.close(.data)))
-        #expect(actions.last == .abort(.control))
-        #expect(transcript.steps.contains { $0.delay > .zero && $0.fragment == 1 })
-        #expect(transcript.steps.contains { $0.delay > .zero && $0.fragment == nil })
-
-        #expect(actions.contains(.expect("PASS *")))
-        #expect(actions.contains(.expect("PORT {client}")))
-        #expect(actions.contains { if case .send(_, let text) = $0 { text.contains("{data}") } else { false } })
-        #expect(actions.contains { if case .send(_, let text) = $0 { text.contains("{dataport}") } else { false } })
-        #expect(actions.dropLast().last == .expect("QUIT"))
+    /// The replay of the example proves the rest: it cannot show the options.
+    @Test func exampleFixtureShowsTheOptions() throws {
+        let steps = try Transcript(fixture: "ftp/example.transcript").steps
+        #expect(steps.contains { $0.delay > .zero && $0.fragment == 1 })
+        #expect(steps.contains { $0.delay > .zero && $0.fragment == nil })
     }
 }

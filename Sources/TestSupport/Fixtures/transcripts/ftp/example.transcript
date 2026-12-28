@@ -15,8 +15,8 @@
 # Each wait for the client has a time limit, and running out of it fails the test in the same way.
 # One server plays the script once, for one control connection.
 #
-# The server closes every connection after the last step and does NOT check anything that the client sends
-# after it. A script must therefore include every line that matters, normally up to and including QUIT.
+# After the last step the client must close the control connection, unless the script did. A line that it sends
+# instead is unexpected too, so a script proves that nothing more was sent.
 
 S: 220 Example FTP server ready
 C: USER demo

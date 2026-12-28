@@ -1527,7 +1527,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M5-T06: FTP data connections: passive and active
 
 - **Goal**: Listings and file transfers run over data connections opened in passive or active mode, with the address rules that protect against hostile replies.
-- **Modules and files**: `Sources/FTPBackend/Data/` (`EPSV` then `PASV` with the reply-address rule, active mode with `EPRT` then `PORT` on the control connection's local address, one transfer per connection, waiting for `226`, `abort` by closing the data connection, data-stall time-out); `Tests/FTPBackendTests/`; `Sources/TestSupport/Transcript/` (a placeholder for the data port as `p1,p2` alone, so that a `PASV` reply can name another host).
+- **Modules and files**: `Sources/FTPBackend/Data/` (`EPSV` then `PASV` with the reply-address rule, active mode with `EPRT` then `PORT` on the control connection's local address, one transfer per connection, waiting for `226`, `abort` by closing the data connection, data-stall time-out); `Tests/FTPBackendTests/`; `Sources/TestSupport/Transcript/` (a placeholder for the data port as `p1,p2` alone, so that a `PASV` reply can name another host, and a step that receives data from the client, slowly if asked).
 - **Depends on**: M5-T04.
 - **Read first**: `protocols.md` sections 2.4, 6.3, 6.8 and 14 (decision 13); `security.md` section 15 (FTP data connections row); `testing.md` section 5 (row `Transcript_FTP_Dialects`).
 - **Acceptance criteria**:

@@ -135,7 +135,19 @@ struct Transcript_FTP_Harness {
             _ = try control.ending()
         }
         #expect(failure?.line == 1)
-        #expect(failure?.reason == .unexpectedLine(expected: "USER test", received: #"USER test\n"#))
+        #expect(failure?.reason == .unexpectedLine(expected: "USER test", received: #"USER test\u{0A}"#))
+    }
+
+    @Test func aLineAfterTheLastStepIsUnexpected() async throws {
+        let failure = try await failure(of: inline("C: AUTH TLS\nS: 502 No")) { control in
+            try control.send("AUTH TLS")
+            _ = try control.line()
+            try control.send("USER test")
+        }
+        #expect(failure?.line == 2)
+        #expect(
+            failure?.reason
+                == .unexpectedLine(expected: "the end of the connection", received: #"USER test\u{0D}\u{0A}"#))
     }
 
     // MARK: - Fragments, delays and closes
@@ -161,35 +173,15 @@ struct Transcript_FTP_Harness {
         #expect(elapsed >= .milliseconds(10 * expected.count))
     }
 
-    @Test func delayIsWaitedBeforeTheReply() async throws {
-        let transcript = try inline("C: NOOP\nS[delay=50]: 200 OK")
-        let (reply, elapsed) = try await play(transcript) { control in
-            let start = ContinuousClock.now
-            try control.send("NOOP")
-            return (try control.line(), ContinuousClock.now - start)
-        }
-        #expect(reply == "200 OK")
-        #expect(elapsed >= .milliseconds(50))
-    }
-
-    @Test(arguments: ["close", "abort"])
-    func delayIsWaitedBeforeTheEnd(step: String) async throws {
-        let elapsed = try await play(inline("C: QUIT\nS[delay=50]: \(step)")) { control in
-            let start = ContinuousClock.now
-            try control.send("QUIT")
-            _ = try control.ending()
-            return ContinuousClock.now - start
-        }
-        #expect(elapsed >= .milliseconds(50))
-    }
-
     @Test(arguments: [("abort", Ending.reset), ("close", .orderly)])
     func controlConnectionEndsAsScripted(step: String, expected: Ending) async throws {
-        let ending = try await play(inline("C: QUIT\nS: \(step)")) { control in
+        let (ending, elapsed) = try await play(inline("C: QUIT\nS[delay=50]: \(step)")) { control in
+            let start = ContinuousClock.now
             try control.send("QUIT")
-            return try control.ending()
+            return (try control.ending(), ContinuousClock.now - start)
         }
         #expect(ending == expected)
+        #expect(elapsed >= .milliseconds(50))
     }
 
     @Test func dataAbortIsAReset() async throws {
@@ -210,10 +202,10 @@ struct Transcript_FTP_Harness {
 
     // MARK: - Clients that stop
 
-    // In the next two tests the first step waits for the client, so a time-out while accepting the control connection
+    // In the next two tests the only step waits for the client, or the end does, so a time-out while accepting the control connection
     // and one in the step itself give the same failure, however slow this Mac is.
 
-    @Test(arguments: ["C: USER test", "D: hello"])  // no line, no data connection
+    @Test(arguments: ["C: USER test", "D: hello", "S: 220 Ready"])  // no line, no data connection, no end
     func silentClientTimesOut(step: String) async throws {
         let server = try TranscriptServer(inline("# a comment\n\(step)"), timeout: .milliseconds(100))
         // Refused if the server has already timed out. Otherwise the connection must stay open until the end.
