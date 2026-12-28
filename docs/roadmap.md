@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T13` (one manual check of `M1-T12` open, gap 18), `M3-T03` (its ControlMaster template must change, see the task), `M3-T04`, `M3-T05`, `M3-T09` and `M3-T12`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T03`, `M2-T05`, `M2-T09` to `M2-T12`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T13` (one manual check of `M1-T12` open, gap 18), `M3-T01`, `M3-T03` (its ControlMaster template must change, see the task), `M3-T04`, `M3-T05`, `M3-T09` and `M3-T12`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T03`, `M2-T05`, `M2-T09` to `M2-T12`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -994,18 +994,18 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T07, M0-S1, M0-S8.
 - **Read first**: `testing.md` sections 3.4, 6 (SSH family table and "Other keys"), 7 and 17; ADR 0014.
 - **Acceptance criteria**:
-  - [ ] `scripts/test-servers up` returns within 60 s with cached images and `scripts/test-servers status` lists `sshd-main`, `sshd-totp`, `sshd-chroot`, `sshd-bastion`, `sshd-bastion-noforward`, `ssh-swap` and `sftpgo` as healthy with the ports of `testing.md` section 6.
-  - [ ] `Tests/Servers/.env.generated` contains `CFM_TEST_SSH_MAIN`, `_TOTP`, `_CHROOT`, `_BASTION`, `_BASTION_NOFWD`, `_SWAP`, `_SFTPGO`, `CFM_TEST_TOXIPROXY`, `CFM_TEST_RUNTIME=compose`, `CFM_TEST_USER`, `CFM_TEST_PASSWORD`, `CFM_TEST_TOTP_SECRET`, `CFM_TEST_KEY_DIR` and `CFM_TEST_PKI_DIR`.
-  - [ ] `ssh -p 2201 -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -i "$CFM_TEST_KEY_DIR/id_ed25519" "$CFM_TEST_USER"@127.0.0.1 ls` lists the seed tree; the same through port 2209 works against SFTPGo with `sftp`.
-  - [ ] `scripts/test-servers reset` restores the seed tree and clears all toxics; `scripts/test-servers down` removes every container and `.env.generated`.
-  - [ ] Every upstream image in `compose.yaml` is pinned by tag and digest (`grep -c '@sha256:' Tests/Servers/compose.yaml` equals the number of upstream images).
+  - [x] `scripts/test-servers up` returns within 60 s with cached images and `scripts/test-servers status` lists `sshd-main`, `sshd-totp`, `sshd-chroot`, `sshd-bastion`, `sshd-bastion-noforward`, `ssh-swap` and `sftpgo` as healthy with the ports of `testing.md` section 6.
+  - [x] `Tests/Servers/.env.generated` contains `CFM_TEST_SSH_MAIN`, `_TOTP`, `_CHROOT`, `_BASTION`, `_BASTION_NOFWD`, `_SWAP`, `_SFTPGO`, `CFM_TEST_TOXIPROXY`, `CFM_TEST_RUNTIME=compose`, `CFM_TEST_USER`, `CFM_TEST_PASSWORD`, `CFM_TEST_TOTP_SECRET`, `CFM_TEST_KEY_DIR` and `CFM_TEST_PKI_DIR`.
+  - [x] `ssh -F /dev/null -p 2201 -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -o IdentitiesOnly=yes -o IdentityAgent=none -i "$CFM_TEST_KEY_DIR/id_ed25519" "$CFM_TEST_USER"@127.0.0.1 ls seed` lists the seed tree; the same through port 2209 works against SFTPGo with `sftp`. (The seed tree is in `seed`, not in the login directory itself, because C35 and the full file system need places beside it.)
+  - [x] `scripts/test-servers reset` restores the seed tree and clears all toxics; `scripts/test-servers down` removes every container and `.env.generated`.
+  - [x] Every upstream image in `compose.yaml` is pinned by tag and digest (`grep -c '@sha256:' Tests/Servers/compose.yaml` equals the number of upstream images).
 - **Note**: a container that stores files of 1 GiB needs more than 512 MB of memory (S8). The notes on `httpd` are in `M6-T02`.
 - **Out of scope**: FTP, S3 and WebDAV services (`M5-T07`, `M6-T02`); `sshd-nosftp` and `dropbear` (`M7-T08`); the `record` and `hosts` subcommands (`M5-T07`, `M6-T02`).
 
 #### M3-T02: Native smoke servers, toxiproxy client and `scripts/test-fault`
 
 - **Goal**: The macOS smoke tier runs without containers, and fault tests can drive toxiproxy and the compose stack from Swift.
-- **Modules and files**: `scripts/test-servers` (`up --native`), `Tests/Servers/native/` (`sftpgo.json`, `sshd_config`, `toxiproxy.json`, `versions.txt` with pinned versions and SHA-256); `Sources/TestSupport/` (toxiproxy HTTP client, compose helper for pause, unpause, restart and exec, the fault-tier reset in the scoping trait, injected short time-outs); `scripts/test-fault`.
+- **Modules and files**: `scripts/test-servers` (`up --native`), `Tests/Servers/native/` (`sftpgo.json`, `sshd_config`, `toxiproxy.json`, `versions.txt` with pinned versions and SHA-256); `Sources/TestSupport/` (toxiproxy HTTP client, compose helper for pause, unpause, restart and exec, the fault-tier reset in the scoping trait, injected short time-outs); `scripts/test-fault`. The fault-tier reset must remove netem rules itself (`tc qdisc del`): `scripts/test-servers reset` leaves them.
 - **Depends on**: M3-T01.
 - **Read first**: `testing.md` sections 7 (`up --native` row), 8.1, 17 and 18.
 - **Acceptance criteria**:
