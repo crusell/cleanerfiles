@@ -491,7 +491,7 @@ hdiutil detach -force "$TMPDIR/cfm-apfs.mnt"
 
 - The first access to each mount runs in a child process with a 60 s deadline, because it can wait for a privacy prompt that nobody answers.
 - Clean-up detaches the mount points that the file system shows in the suite's own directory, with `-force` only when a plain detach fails and the volume is still there. `hdiutil info` is used only for images that are attached but not mounted: it lists all images of the Mac, and its entries can be incomplete while another image is being attached or detached.
-- **Open**: `hdiutil` has not been tried on the hosted CI runner, where a plain `swift test` runs these suites.
+- On the hosted CI runner, `hdiutil detach` sometimes reports an error although the volume is gone; the clean-up accepts that.
 
 | Volume | `-fs` value | What is checked there |
 |---|---|---|
