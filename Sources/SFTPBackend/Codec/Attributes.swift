@@ -51,7 +51,10 @@ extension SFTPPacketReader {
         if flags & Flag.extended != 0 {
             // The smallest pair is two empty strings.
             let count = try count(ofEntriesOfAtLeast: 8)
-            attributes.extended = try (0..<count).map { _ in try pair() }
+            // Not `map`, which reserves room for all of them before the first is read.
+            var pairs: [SFTPExtensionPair] = []
+            for _ in 0..<count { pairs.append(try pair()) }
+            attributes.extended = pairs
         }
         return attributes
     }
