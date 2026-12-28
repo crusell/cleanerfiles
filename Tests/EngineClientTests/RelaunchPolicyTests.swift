@@ -7,7 +7,7 @@ import VFS
 
 @Suite(.tags(.unit), .timeLimit(.minutes(1)))
 struct Unit_Engine_RelaunchPolicy {
-    private static let stat = Request.stat(Location(fileSystem: .local, path: .root), followSymlinks: false)
+    private static let stat = Request.stat(.localRoot, followSymlinks: false)
 
     @Test(arguments: [
         ([0, 1, 2], [true, true, false]),
@@ -84,20 +84,5 @@ struct Unit_Engine_RelaunchPolicy {
         let channel = try await engine.next()
         channel.answer(try await channel.nextRequest().id, .done)
         #expect(try await reply == .done)
-    }
-}
-
-extension Location {
-    static let localRoot = Location(fileSystem: .local, path: .root)
-}
-
-extension EngineClient {
-    /// Every status that was reported. For a closed client.
-    func statuses() async -> [EngineStatus] {
-        var statuses: [EngineStatus] = []
-        for await update in updates {
-            if case .status(let status) = update { statuses.append(status) }
-        }
-        return statuses
     }
 }

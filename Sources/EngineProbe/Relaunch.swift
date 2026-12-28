@@ -93,12 +93,8 @@
         }
 
         private func showPane() throws {
-            var condition = PaneCondition(listing: listing.state, fileSystem: .connection(spec.id))
-            condition.isRefreshing = listing.isRefreshing
-            condition.connection = connections.states[spec.id]
-            condition.entryCount = listing.entries.count
-            condition.visibleCount = listing.order.count
-            condition.isWaitingForService = connections.isWaitingForService
+            let condition = PaneCondition(
+                listing: listing, fileSystem: .connection(spec.id), connections: connections)
             guard condition.paneState != shown else { return }
             shown = condition.paneState
             try Reporter.line("pane", ["name": "\(condition.paneState)"])

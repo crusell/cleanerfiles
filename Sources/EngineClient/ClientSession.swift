@@ -15,8 +15,7 @@ final class ClientSession: Sendable {
     /// `onInterruption` is called after all running requests have failed, and not for a `close` of this object.
     init(
         queue: DispatchQueue = DispatchQueue(label: "org.crusell.cleanerfiles.EngineClient"),
-        onEvent: @escaping @Sendable (EngineEvent) -> Void = { _ in },
-        onInterruption: @escaping @Sendable () -> Void = {},
+        onEvent: @escaping @Sendable (EngineEvent) -> Void, onInterruption: @escaping @Sendable () -> Void,
         makeChannel: (
             _ onEvent: @escaping @Sendable (EngineEvent) -> Void, _ onInterruption: @escaping @Sendable () -> Void
         ) throws -> any EngineChannel
@@ -43,7 +42,7 @@ final class ClientSession: Sendable {
     /// called once, from any thread, and not at all when the session is dead already.
     func hello(_ hello: Hello, completion: @escaping @Sendable (Result<HelloReply, VFSError>) -> Void) {
         let id = RequestID()
-        let waiter = PendingRequest.Waiter.callback { result in
+        let waiter = PendingRequest.Waiter.reply { result in
             completion(
                 result.flatMap { reply in
                     if case .hello(let reply) = reply { .success(reply) } else { .failure(.wrongReply) }
@@ -59,7 +58,10 @@ final class ClientSession: Sendable {
         let id = RequestID()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                guard table.register(id, .reply(continuation), enqueue: { enqueue(request, id: id) }) else {
+                let waiter = PendingRequest.Waiter.reply { result in
+                    continuation.resume(with: result.mapError { $0 })
+                }
+                guard table.register(id, waiter, enqueue: { enqueue(request, id: id) }) else {
                     continuation.resume(throwing: VFSError.connectionLost)
                     return
                 }

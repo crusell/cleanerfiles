@@ -6,13 +6,8 @@ import VFS
 /// A model that owns the state behind some of the engine's events.
 @MainActor
 public protocol EngineEventReceiver: AnyObject {
-    func receive(_ event: EngineEvent)
-}
-
-@MainActor
-public protocol JobEventReceiver: EngineEventReceiver {
-    /// Events for any other job are dropped.
-    func hasJob(_ id: JobID) -> Bool
+    /// False when the event is about something that the model does not know, such as another job. It is then dropped.
+    func receive(_ event: EngineEvent) -> Bool
 }
 
 /// Takes everything that `EngineClient` reports and gives each event to the one model that owns that state (ui.md
@@ -22,7 +17,7 @@ public final class EngineEventRouter {
     public let connections: ConnectionStates
 
     /// `jobProgress`, `jobStateChanged`, `conflictRaised` and `queueProblem`.
-    public weak var jobs: (any JobEventReceiver)?
+    public weak var jobs: (any EngineEventReceiver)?
     /// `requestCancelled`.
     public weak var prompts: (any EngineEventReceiver)?
     /// `logLine`.
@@ -47,11 +42,7 @@ public final class EngineEventRouter {
         self.listings = listings
     }
 
-    /// Returns when the client is closed or the task is cancelled.
-    public func run(_ updates: AsyncStream<EngineUpdate>) async {
-        for await update in updates { receive(update) }
-    }
-
+    /// For every element of `EngineClient.updates`, in order.
     public func receive(_ update: EngineUpdate) {
         switch update {
         case .event(let event): route(event)
@@ -83,12 +74,12 @@ public final class EngineEventRouter {
             }
         case .connectionNotice(let notice):
             if !connections.show(notice) { drop("connectionNotice") }
-        case .jobProgress(let progress): route(event, ofJob: progress.jobID, "jobProgress")
-        case .jobStateChanged(let change): route(event, ofJob: change.jobID, "jobStateChanged")
-        case .conflictRaised(let conflict): route(event, ofJob: conflict.jobID, "conflictRaised")
+        case .jobProgress: route(event, to: jobs, "jobProgress")
+        case .jobStateChanged: route(event, to: jobs, "jobStateChanged")
+        case .conflictRaised: route(event, to: jobs, "conflictRaised")
         case .queueProblem: route(event, to: jobs, "queueProblem")
         case .requestCancelled: route(event, to: prompts, "requestCancelled")
-        case .logLine: activityLog?.receive(event)  // logging a dropped line could make another one
+        case .logLine: _ = activityLog?.receive(event)  // logging a dropped line could make another one
         case .measureTreeProgress: route(event, to: folderSizes, "measureTreeProgress")
         case .syncCompareProgress: route(event, to: sync, "syncCompareProgress")
         case .certificatePinIsStale: route(event, to: certificatePins, "certificatePinIsStale")
@@ -98,11 +89,7 @@ public final class EngineEventRouter {
     }
 
     private func route(_ event: EngineEvent, to receiver: (any EngineEventReceiver)?, _ name: String) {
-        if let receiver { receiver.receive(event) } else { drop(name) }
-    }
-
-    private func route(_ event: EngineEvent, ofJob id: JobID, _ name: String) {
-        if let jobs, jobs.hasJob(id) { jobs.receive(event) } else { drop(name) }
+        if receiver?.receive(event) != true { drop(name) }
     }
 
     private func drop(_ name: String) {
@@ -112,7 +99,7 @@ public final class EngineEventRouter {
 
 extension FileSystemID {
     /// The connection this file system needs. An archive needs the one that its file is on.
-    fileprivate var connection: ConnectionID? {
+    var connection: ConnectionID? {
         switch self {
         case .local: nil
         case .connection(let id): id

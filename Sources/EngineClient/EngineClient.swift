@@ -39,7 +39,7 @@ public final class EngineClient: Sendable {
     private struct State {
         var hello: Hello
         var session: ClientSession?
-        /// Of the latest session. What an older one still reports is ignored.
+        /// Of the current session, if there is one. What an older one still reports is ignored.
         var number = 0
         var helloTimer: Task<Void, Never>?
         var status = EngineStatus.idle
@@ -47,7 +47,8 @@ public final class EngineClient: Sendable {
         var isClosed = false
     }
 
-    /// The changes of the status and the events, in order, for one reader.
+    /// The changes of the status and the events, in order, for one reader. Nothing is dropped, so somebody has to read
+    /// them for as long as the client lives.
     public let updates: AsyncStream<EngineUpdate>
     /// Used only under the lock, which keeps the order.
     private let sink: AsyncStream<EngineUpdate>.Continuation
@@ -143,10 +144,12 @@ public final class EngineClient: Sendable {
             change(&state, to: .starting)
             session.hello(state.hello) { [weak self] in self?.answered($0, in: number) }
             state.helloTimer = Task { [weak self, clock] in
-                try? await clock.sleep(for: Self.waitingAfter)
-                self?.isLate(number)
-                try? await clock.sleep(for: Self.timeout - Self.waitingAfter)
-                self?.end(number, failingWith: .timedOut)
+                do {
+                    try await clock.sleep(for: Self.waitingAfter)
+                    self?.isLate(number)
+                    try await clock.sleep(for: Self.timeout - Self.waitingAfter)
+                    self?.end(number, failingWith: .timedOut)
+                } catch {}  // answered in time, or the session is over
             }
             return .success(session)
         }
@@ -155,7 +158,7 @@ public final class EngineClient: Sendable {
 
     private func received(_ event: EngineEvent, in number: Int) {
         state.withLock { state in
-            guard number == state.number, state.session != nil else { return }
+            guard number == state.number else { return }
             sink.yield(.event(event))
         }
     }
@@ -164,7 +167,7 @@ public final class EngineClient: Sendable {
         switch result {
         case .success(let reply):
             state.withLock { state in
-                guard number == state.number, state.session != nil else { return }
+                guard number == state.number else { return }
                 state.helloTimer?.cancel()
                 change(&state, to: .running(reply))
             }
@@ -186,10 +189,8 @@ public final class EngineClient: Sendable {
     private func end(_ number: Int, failingWith error: VFSError) {
         let session: ClientSession? = state.withLock { state in
             guard number == state.number else { return nil }
-            switch state.status {
-            case .starting, .waiting: return end(&state, as: .idle)
-            case .idle, .running, .interrupted, .stopped: return nil
-            }
+            if case .running = state.status { return nil }
+            return end(&state, as: .idle)
         }
         guard let session else { return }
         log.error("The engine did not answer hello: \(.public(String(reflecting: error)))")
@@ -199,7 +200,7 @@ public final class EngineClient: Sendable {
     private func interrupted(_ number: Int) {
         // Released outside the lock.
         _ = state.withLock { state -> ClientSession? in
-            guard number == state.number, state.session != nil else { return nil }
+            guard number == state.number else { return nil }
             let allowsRelaunch = state.policy.allowsRelaunch(afterCrashAt: time())
             if !allowsRelaunch { log.error("The engine crashed three times within 60 s and is not relaunched") }
             return end(&state, as: allowsRelaunch ? .interrupted : .stopped)
@@ -209,6 +210,7 @@ public final class EngineClient: Sendable {
     private func end(_ state: inout State, as status: EngineStatus) -> ClientSession? {
         state.helloTimer?.cancel()
         state.helloTimer = nil
+        state.number += 1
         change(&state, to: status)
         return state.session.take()
     }

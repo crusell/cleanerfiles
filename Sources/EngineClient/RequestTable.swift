@@ -9,8 +9,7 @@ private let log = Log(.engineClient)
 /// finishes twice.
 struct PendingRequest: Sendable {
     enum Waiter: Sendable {
-        case reply(CheckedContinuation<Reply, any Error>)
-        case callback(@Sendable (Result<Reply, VFSError>) -> Void)
+        case reply(@Sendable (Result<Reply, VFSError>) -> Void)
         case listing(AsyncThrowingStream<[Entry], any Error>.Continuation)
     }
 
@@ -21,8 +20,7 @@ struct PendingRequest: Sendable {
     /// Runs the `onTermination` of a listing before it returns.
     func finish(with result: Result<Reply, VFSError>) {
         switch (waiter, result) {
-        case (.reply(let continuation), _): continuation.resume(with: result.mapError { $0 })
-        case (.callback(let callback), _): callback(result)
+        case (.reply(let completion), _): completion(result)
         case (.listing(let continuation), .success(.list)): continuation.finish()
         case (.listing(let continuation), .success): continuation.finish(throwing: VFSError.wrongReply)
         case (.listing(let continuation), .failure(let error)): continuation.finish(throwing: error)

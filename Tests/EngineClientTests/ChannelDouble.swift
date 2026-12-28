@@ -19,8 +19,7 @@ final class ChannelDouble: EngineChannel {
         var duringNextSend: (@Sendable () -> Void)?
     }
 
-    private let log = Recorder<Call>()
-    private let messages = Recorder<RequestMessage>()
+    private let log = Recorder<RequestMessage?>()  // nil for `cancel`
     private let state = Mutex(State())
     private let onEvent: @Sendable (EngineEvent) -> Void
     private let onInterruption: @Sendable () -> Void
@@ -56,8 +55,7 @@ final class ChannelDouble: EngineChannel {
     // MARK: EngineChannel
 
     func send(_ request: Request, id: RequestID, reply: @escaping @Sendable (Result<Reply, any Error>) -> Void) {
-        log.append(.send(request))
-        messages.append(RequestMessage(id: id, request: request))
+        log.append(RequestMessage(id: id, request: request))
         let action = state.withLock { state in
             state.replies[id] = reply
             return state.duringNextSend.take()
@@ -68,7 +66,7 @@ final class ChannelDouble: EngineChannel {
     }
 
     func cancel() {
-        log.append(.cancel)
+        log.append(nil)
     }
 
     // MARK: What the client did
@@ -76,13 +74,13 @@ final class ChannelDouble: EngineChannel {
     /// Waits for what is queued already.
     var calls: [Call] {
         queue.sync {}
-        return log.values
+        return log.values.map { $0.map { .send($0.request) } ?? .cancel }
     }
 
     /// Everything that was sent, also what `nextRequest` has given.
     var requests: [RequestMessage] {
         queue.sync {}
-        return messages.values
+        return log.values.compactMap(\.self)
     }
 
     /// Each request once, in order. Waits for the next one.

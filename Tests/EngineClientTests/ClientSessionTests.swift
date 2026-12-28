@@ -8,11 +8,8 @@ import VFS
 
 @Suite(.tags(.unit), .timeLimit(.minutes(1)))
 struct Unit_Engine_ClientSession {
-    private static let hello = Hello(
-        sshAuthSock: nil, supportDirectory: "/support", cacheDirectory: "/cache", settings: EngineSettings())
-    private static let root = Location(fileSystem: .local, path: .root)
-    private static let stat = Request.stat(root, followSymlinks: false)
-    private static let list = Request.list(root, cursor: nil)
+    private static let stat = Request.stat(.localRoot, followSymlinks: false)
+    private static let list = Request.list(.localRoot, cursor: nil)
 
     // MARK: hello
 
@@ -24,19 +21,19 @@ struct Unit_Engine_ClientSession {
     func helloReportsItsReply(_ reply: Reply, _ expected: Result<HelloReply, VFSError>) async throws {
         let (session, channel) = try ChannelDouble.connect()
         let results = Recorder<Result<HelloReply, VFSError>>()
-        session.hello(Self.hello) { results.append($0) }
+        session.hello(EngineDouble.hello) { results.append($0) }
         let message = try await channel.nextRequest()
-        #expect(message.request == .hello(Self.hello))
+        #expect(message.request == .hello(EngineDouble.hello))
         channel.answer(message.id, reply)
         #expect(results.values == [expected])
-        #expect(channel.calls == [.send(.hello(Self.hello))])
+        #expect(channel.calls == [.send(.hello(EngineDouble.hello))])
     }
 
     @Test func helloIsSentBeforeALaterRequest() async throws {
         let (session, channel) = try ChannelDouble.connect()
-        session.hello(Self.hello) { _ in }
-        _ = session.list(Self.root)
-        #expect(channel.calls.prefix(2) == [.send(.hello(Self.hello)), .send(Self.list)])
+        session.hello(EngineDouble.hello) { _ in }
+        _ = session.list(.localRoot)
+        #expect(channel.calls.prefix(2) == [.send(.hello(EngineDouble.hello)), .send(Self.list)])
     }
 
     // MARK: Cancelling
@@ -45,7 +42,7 @@ struct Unit_Engine_ClientSession {
         let (session, channel) = try ChannelDouble.connect()
         let (arrived, sink) = AsyncStream.makeStream(of: Void.self)
         let task = Task {
-            for try await _ in session.list(Self.root) { sink.yield() }
+            for try await _ in session.list(.localRoot) { sink.yield() }
         }
         let id = try await channel.nextRequest().id
         channel.send(.listingBatch(ListingBatch(requestID: id, entries: [])))
@@ -63,7 +60,7 @@ struct Unit_Engine_ClientSession {
 
     @Test func aStreamThatIsDroppedCancelsItsListing() async throws {
         let (session, channel) = try ChannelDouble.connect()
-        do { _ = session.list(Self.root) }
+        do { _ = session.list(.localRoot) }
         let id = try await channel.nextRequest().id
         #expect(channel.calls == [.send(Self.list), .send(.cancelRequest(id))])
     }
@@ -71,7 +68,7 @@ struct Unit_Engine_ClientSession {
     @Test func aFinishedListingIsNotCancelled() async throws {
         let (session, channel) = try ChannelDouble.connect()
         for outcome in [Reply.list(batchCount: 0), .failure(.notFound(.root))] {
-            let listing = session.list(Self.root)
+            let listing = session.list(.localRoot)
             channel.answer(try await channel.nextRequest().id, outcome)
             _ = try? await drain(listing)
         }
@@ -109,7 +106,7 @@ struct Unit_Engine_ClientSession {
 
     @Test func closeCancelsWhatIsRunningAndThenTheChannel() async throws {
         let (session, channel) = try ChannelDouble.connect()
-        let listing = session.list(Self.root)
+        let listing = session.list(.localRoot)
         let listID = try await channel.nextRequest().id
         let task = Task { try await session.send(Self.stat) }
         let statID = try await channel.nextRequest().id
@@ -126,13 +123,13 @@ struct Unit_Engine_ClientSession {
         #expect(calls.firstIndex(of: .cancel) == 4)
 
         await #expect(throws: VFSError.connectionLost) { try await session.send(Self.stat) }
-        await #expect(throws: VFSError.connectionLost) { try await drain(session.list(Self.root)) }
+        await #expect(throws: VFSError.connectionLost) { try await drain(session.list(.localRoot)) }
         #expect(channel.calls.filter { $0 != .cancel }.count == 4)
     }
 
     @Test func closeCanFailWhatIsRunningWithAnotherError() async throws {
         let (session, channel) = try ChannelDouble.connect()
-        let listing = session.list(Self.root)
+        let listing = session.list(.localRoot)
         _ = try await channel.nextRequest()
         session.close(failingWith: .timedOut)
         await #expect(throws: VFSError.timedOut) { try await drain(listing) }
@@ -142,7 +139,7 @@ struct Unit_Engine_ClientSession {
     @Test func closingWhileARequestIsBeingSentStillCancelsIt() async throws {
         let (session, channel) = try ChannelDouble.connect()
         channel.duringNextSend { session.close() }
-        let listing = session.list(Self.root)
+        let listing = session.list(.localRoot)
         let id = try await channel.nextRequest().id
         await #expect(throws: VFSError.cancelled) { try await drain(listing) }
         #expect(channel.calls == [.send(Self.list), .send(.cancelRequest(id)), .cancel])
@@ -158,7 +155,7 @@ struct Unit_Engine_ClientSession {
 
     @Test func aListingKeepsTheSession() async throws {
         var (session, channel): (ClientSession?, ChannelDouble) = try ChannelDouble.connect()
-        let listing = try #require(session?.list(Self.root))
+        let listing = try #require(session?.list(.localRoot))
         session = nil
         #expect(channel.calls == [.send(Self.list)])
 
@@ -176,7 +173,7 @@ struct Unit_Engine_ClientSession {
         let (session, channel) = try ChannelDouble.connect(onInterruption: {
             interruptions.append(bothFailed.wait(timeout: .now() + 20))
         })
-        let listing = session.list(Self.root)
+        let listing = session.list(.localRoot)
         _ = try await channel.nextRequest()
         let task = Task { try await session.send(Self.stat) }
         _ = try await channel.nextRequest()
@@ -197,7 +194,7 @@ struct Unit_Engine_ClientSession {
         if !failsInline { channel.interrupt() }
 
         await #expect(throws: VFSError.connectionLost) { try await session.send(Self.stat) }
-        await #expect(throws: VFSError.connectionLost) { try await drain(session.list(Self.root)) }
+        await #expect(throws: VFSError.connectionLost) { try await drain(session.list(.localRoot)) }
         #expect(
             channel.calls == (failsInline ? [.send(Self.stat), .send(Self.list)] : []))
     }
@@ -223,11 +220,11 @@ struct Unit_Engine_ClientSession {
 
     @Test func aListingFailsWithTheErrorOfItsReply() async throws {
         let (session, channel) = try ChannelDouble.connect()
-        let failed = session.list(Self.root)
+        let failed = session.list(.localRoot)
         channel.answer(try await channel.nextRequest().id, .failure(.notFound(.root)))
         await #expect(throws: VFSError.notFound(.root)) { try await drain(failed) }
 
-        let wrong = session.list(Self.root)
+        let wrong = session.list(.localRoot)
         channel.answer(try await channel.nextRequest().id, .done)
         do {
             try await drain(wrong)

@@ -10,12 +10,14 @@ import VFS
 @Suite(.tags(.unit), .timeLimit(.minutes(1)))
 @MainActor
 struct Unit_App_EventRouter {
-    private final class Receiver: JobEventReceiver {
+    private final class Receiver: EngineEventReceiver {
         var events: [EngineEvent] = []
-        var jobs: Set<JobID> = []
+        var isKnown = true
 
-        func receive(_ event: EngineEvent) { events.append(event) }
-        func hasJob(_ id: JobID) -> Bool { jobs.contains(id) }
+        func receive(_ event: EngineEvent) -> Bool {
+            events.append(event)
+            return isKnown
+        }
     }
 
     /// What the router must do with an event: the name of the property whose model gets it.
@@ -87,7 +89,6 @@ struct Unit_App_EventRouter {
         router.folderSizes = receivers["folderSizes"]
         router.sync = receivers["sync"]
         router.certificatePins = receivers["certificatePins"]
-        receivers["jobs"]?.jobs = [Self.id]
     }
 
     // MARK: One model for each event
@@ -118,9 +119,10 @@ struct Unit_App_EventRouter {
 
     @Test(arguments: jobRoutes)
     func anEventOfAnUnknownJobIsDropped(_ route: Route) {
-        receivers["jobs"]?.jobs = [UUID()]
+        receivers["jobs"]?.isKnown = false
         router.receive(.event(route.event))
-        #expect(received.isEmpty)
+        #expect(received == [route.event], "No other model gets it")
+        #expect(log.values.map(\.level) == [.debug])
     }
 
     @Test func eventsOfAnUnknownConnectionAreDropped() async throws {
@@ -202,16 +204,6 @@ struct Unit_App_EventRouter {
         #expect(connections.isWaitingForService == (status == .waiting))
     }
 
-    @Test func runReadsUntilTheEndOfTheUpdates() async {
-        let (updates, sink) = AsyncStream.makeStream(of: EngineUpdate.self)
-        sink.yield(.status(.waiting))
-        sink.yield(.event(.requestCancelled(Self.id)))
-        sink.finish()
-        await router.run(updates)
-        #expect(connections.isWaitingForService)
-        #expect(receivers["prompts"]?.events == [.requestCancelled(Self.id)])
-    }
-
     // MARK: Helpers
 
     private var received: [EngineEvent] { receivers.values.flatMap(\.events) }
@@ -227,7 +219,7 @@ struct Unit_App_EventRouter {
         let listing = ListingModel()
         let changes = listing.changes
         listing.list(.root, on: fileSystem)
-        for await update in changes where update.state == .loaded { break }
+        try await shownNames(changes) { $0.state == .loaded }
         tabs.listings.append((id, listing))
         return listing
     }

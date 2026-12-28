@@ -45,3 +45,18 @@ final class EngineDouble: Sendable {
 
     func setMissing(_ value: Bool) { isMissing.store(value, ordering: .relaxed) }
 }
+
+extension Location {
+    static let localRoot = Location(fileSystem: .local, path: .root)
+}
+
+extension EngineClient {
+    /// Every status that was reported. For a closed client.
+    func statuses() async -> [EngineStatus] {
+        var statuses: [EngineStatus] = []
+        for await update in updates {
+            if case .status(let status) = update { statuses.append(status) }
+        }
+        return statuses
+    }
+}

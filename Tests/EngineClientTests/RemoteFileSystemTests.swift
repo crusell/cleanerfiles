@@ -65,9 +65,9 @@ struct Unit_Engine_RemoteFileSystem {
             (.capabilities(location), { _ = try await fileSystem.capabilities(at: path) }),
             (.makeName(fileSystem.id, "a"), { _ = try await fileSystem.makeName("a") }),
         ]
-        for (index, (request, call)) in calls.enumerated() {
+        for (request, call) in calls {
             do {
-                try await answering(.done, to: request, on: index == 0 ? nil : engine.channels[0], call)
+                try await answering(.done, to: request, call)
                 Issue.record("\(request) accepted the reply")
             } catch VFSError.protocolViolation {
             }
@@ -109,11 +109,11 @@ struct Unit_Engine_RemoteFileSystem {
 
     /// Makes `call`, checks that it sends `request` and gives it `reply`.
     private func answering<Value: Sendable>(
-        _ reply: Reply, to request: Request, on session: ChannelDouble? = nil,
-        _ call: @escaping @Sendable () async throws -> Value
+        _ reply: Reply, to request: Request, _ call: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
+        let existing = engine.channels.first  // read before `call` can make one
         let task = Task { try await call() }
-        let channel = if let session { session } else { try await engine.next() }
+        let channel = if let existing { existing } else { try await engine.next() }
         let message = try await channel.nextRequest()
         #expect(message.request == request)
         channel.answer(message.id, reply)
