@@ -107,6 +107,15 @@ public final class ListingModel {
         }
     }
 
+    /// The user's own request: a refresh, which also lists a lost server again.
+    public func reload() {
+        if case .disconnected = state {
+            relist()
+        } else {
+            refresh()
+        }
+    }
+
     /// Cancels the read and goes back to idle, without rows.
     public func stop() {
         guard state != .idle else { return }

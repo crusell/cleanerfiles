@@ -145,7 +145,7 @@ struct HistoryEntry { var location: Location; var scrollAnchor: FileName?; var s
     var arrangement: ListingArrangement
     var changes: AsyncStream<ListingUpdate> { get }    // a new stream on every read
     func list(_ directory: VFSPath, on fileSystem: any FileSystem)
-    func refresh(); func stop()
+    func refresh(); func reload(); func stop()             // reload: the user's own request, also lists a lost server again
     func connectionStateChanged(_ state: ConnectionState)
 }
 enum ListingState { case idle, loading, partial(count: Int), loaded, error(VFSError), disconnected(DisconnectReason) }

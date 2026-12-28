@@ -12,7 +12,7 @@ extension WindowModel {
         case .forward: tab.goForward()
         case .enclosingFolder: tab.goToEnclosingFolder()
         case .go(let location): tab.navigate(to: location)
-        case .reload: tab.listing.refresh()
+        case .reload: tab.listing.reload()
         case .switchPane: switchPane()
         case .newTab: pane(activePane).addTab(TabModel(location: tab.location))
         case .closeTab: closeTab(at: pane(activePane).selectedTab, in: activePane)

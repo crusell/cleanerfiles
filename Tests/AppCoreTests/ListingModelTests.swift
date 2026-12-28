@@ -603,6 +603,19 @@ enum ListingPhase: CaseIterable, Sendable {
         }
     }
 
+    @Test("Reload lists a disconnected server again")
+    func reloadWhenDisconnected() async throws {
+        let files = ListingFileSystem(InMemoryFileSystem(id: .connection(ConnectionID())))
+        let model = ListingModel(clock: ManualClock())
+        let log = ChangeLog(model)
+        model.list(.root, on: files)
+        files.fail(VFSError.connectionLost)
+        _ = try await log.changes(until: .disconnected(.failed(.connectionLost)))
+        model.reload()
+        #expect(model.state == .loading)
+        #expect(files.listCount == 2)
+    }
+
     // MARK: - Stale results
 
     @Test("A batch that was merged under the old sort is merged again under the new one")
