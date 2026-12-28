@@ -240,8 +240,10 @@ struct Unit_App_ListCells {
         let above = drawn.rows.lowerBound
         let below = drawn.height - 1 - drawn.rows.upperBound
         #expect(above > 0 && below > 0)
-        // The line box is centred, as in an AppKit label, which puts capitals in the middle.
-        #expect(abs(above - below) <= 2)
+        // The line box is centred, as in an AppKit label, which puts capitals in the middle. The rows are pixels, of
+        // which a Retina display has two for each point.
+        let scale = Double(drawn.height) / height
+        #expect(Double(abs(above - below)) <= 2 * scale)
     }
 
     @Test("A dimmed cell is drawn at half strength")
