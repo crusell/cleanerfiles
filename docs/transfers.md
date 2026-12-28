@@ -145,6 +145,8 @@ stateDiagram-v2
     paused --> queued: resume
     running --> waitingForConnection: every runnable item needs a connection that is not connected
     waitingForConnection --> running: connection is connected again
+    queued --> paused: pause (user)
+    waitingForConnection --> paused: pause (user)
     queued --> cancelled: cancel
     running --> cancelled: cancel
     paused --> cancelled: cancel
@@ -162,7 +164,7 @@ stateDiagram-v2
 
 Rules:
 
-- A job is `running` while expansion is in progress even if no item is transferring.
+- Once its first item has started, a job is `running` while expansion is in progress even if no item is transferring. Before that it is `queued`, also while it is being listed.
 - A job with items in `needsDecision` stays `running` (or `waitingForConnection`) and cannot reach a terminal state until every decision is made. The UI shows it as "Needs decision".
 - "Skipped by choice" means the user or the conflict policy chose Skip. Such items do not make the job "completed with errors".
 - Terminal jobs stay in the journal until the user clears them (section 14.2).
@@ -173,6 +175,7 @@ Rules:
 stateDiagram-v2
     [*] --> pending: discovered by expansion
     [*] --> failed: top-level source cannot be read
+    [*] --> awaitingChildren: directory of a delete
     pending --> running: slot granted and parent directory exists
     pending --> needsDecision: conflict found, policy is ask
     needsDecision --> pending: decision received
@@ -180,7 +183,8 @@ stateDiagram-v2
     running --> verifying: data written, verification level above none
     verifying --> done: check passed, rename to final name done
     running --> done: no verification needed
-    running --> awaitingChildren: directory created (copy) or listed (delete)
+    running --> awaitingChildren: directory created (copy)
+    running --> pending: stopped to make way for an interactive item, or stopped by a pause that was resumed before the item had ended
     awaitingChildren --> done: all children terminal, directory finalised
     awaitingChildren --> failed: a child failed and the directory cannot be finalised
     running --> paused: job paused
@@ -196,6 +200,12 @@ stateDiagram-v2
     pending --> failed: directory cannot be listed
     pending --> cancelled: job cancelled
     running --> cancelled: job cancelled
+    needsDecision --> cancelled: job cancelled
+    awaitingChildren --> cancelled: job cancelled
+    verifying --> cancelled: job cancelled
+    paused --> cancelled: job cancelled
+    waitingForConnection --> cancelled: job cancelled
+    retryWait --> cancelled: job cancelled
     failed --> pending: retry failed items
     done --> [*]
     skipped --> [*]
@@ -209,18 +219,18 @@ stateDiagram-v2
 
 Recursive operations are not part of `FileSystem` (architecture section 4.3); the engine walks trees itself.
 
-1. For each source the engine calls `stat` (not following symbolic links) and creates a top-level item. A top-level item that cannot be read becomes a `failed` item; the other sources continue. The first source is handed over before the second is read; the others follow in batches of 500. A file system root has no name, so as the target of a delete or trash, or as the source of a copy or move without a new name, it becomes a `failed` item with `nameInvalid`.
+1. For each source the engine calls `stat` (not following symbolic links) and creates a top-level item. A top-level item that cannot be read becomes a `failed` item; the other sources continue. The first source is handed over before the second is read; the others follow in batches of 500. Sources of a batch that follow each other on one file system are asked for at the same time, at most 16 and at most `maxConcurrentOperations` of them. A file system root has no name, so as the target of a delete or trash, or as the source of a copy or move without a new name, it becomes a `failed` item with `nameInvalid`.
 2. Each job has one **lister task**. It lists directories breadth-first: all children of the top-level directories first, then their children, and so on. Listing uses the connection's browse session as a "small operation" and yields to interactive listings from panes.
 3. Items are written to the journal in batches of at most 500 and become eligible to run once the journal holds them. The first children of a directory are saved as soon as the listing delivers them, so a small directory costs two transactions: one for its children and one that records it as listed. **Transfers start while listing continues**; the first file starts as soon as the first batch is journalled.
 4. Directories that have been discovered but not yet listed are kept in the journal table `pending_dirs`, so expansion continues after a crash without relisting finished directories. A directory whose listing was interrupted is listed again, and children that are already recorded are left out by name.
-5. The lister pauses when the job has more than 10,000 `pending` items and continues when the number falls below 5,000. This bounds memory and journal growth for trees with millions of entries. The limit is checked before each batch, so the number can reach 10,500. Directories of a delete start at once and do not count as `pending`, so the limit does not bound a delete of very many directories.
+5. The lister pauses when the job has more than 10,000 `pending` items and continues when the number falls below 5,000. This bounds memory and journal growth for trees with millions of entries. The limit is checked before each batch, so the number can reach 10,500. Directories of a delete are never `pending`, so the limit does not bound a delete of very many directories.
 6. `itemsTotal` and `bytesTotal` grow as items are discovered. `totalsAreEstimates` is true until the last directory is listed. While it is true the UI shows "at least N items" and no time-left figure.
 7. Entries are never followed through symbolic links to directories (section 9.6), so expansion cannot loop.
 8. Exclusions apply only to sync jobs (section 18.4). Ordinary copies copy everything, including hidden files and `.DS_Store`.
-9. A directory that cannot be listed becomes a `failed` item with the listing error and keeps the children that were already saved; its siblings continue. Errors that say nothing about the directory (`connectionLost`, `timedOut`, `serverBusy`, `authenticationFailed`, `hostKeyRejected`, `certificateRejected`, `hostNotFound`, `connectionRefused`, `cancelled`) end the lister instead, and it can run again from the journal. Any other error that ends the lister is final for the job's expansion.
-10. If a directory is skipped, cancelled or failed while it is being listed, no more children are added and it counts as listed. Its known subdirectories are still listed unless they are ended too, so whoever ends a directory also ends its known descendants.
+9. A directory that cannot be listed becomes a `failed` item with the listing error; its siblings continue. The children that were already saved keep their rows, but those that have not ended fail with the error of the directory. A child that is already done stays done, also if its batch has not ended yet. Errors that say nothing about the directory (`connectionLost`, `timedOut`, `serverBusy`, `authenticationFailed`, `hostKeyRejected`, `certificateRejected`, `hostNotFound`, `connectionRefused`, `cancelled`) end the lister instead, and it can run again from the journal. Any other error that ends the lister is final for the job's expansion.
+10. If a directory is skipped, cancelled or failed while it is being listed, no more children are added and it counts as listed. Its known subdirectories are still listed unless they are ended too, so whoever ends a directory also ends its known descendants. The queue does this in the same transaction in which it records the end of the directory.
 
-Order of execution within a job is discovery order, with two constraints: a child item does not start until its parent directory item has created the destination directory, and a directory is finalised only after all of its children are terminal. In a delete, a child does not wait for its parent: the directory goes to `running` and then to `awaitingChildren` at once, and is removed when it is listed and all its children are terminal. If it stayed `pending`, more than 10,000 directories would stop the lister for good.
+Order of execution within a job is discovery order, with two constraints: a child item does not start until its parent directory item has created the destination directory, and a directory is finalised only after all of its children are terminal. In a delete, a child does not wait for its parent: the directory is `awaitingChildren` from the start, and is removed when it is listed and all its children are terminal. If it stayed `pending`, more than 10,000 directories would stop the lister for good.
 
 `trash`, same-file-system `move` without a merge, and `renameBatch` do not expand: they act on the named entries only. Three later cases reopen expansion: Retry of a directory whose listing failed (`M2-T17`), a rename that falls back to copy and remove (`M2-T13`), and a move that merges (`M2-T15`). When keep-both gives a directory a new name, the destinations of its children follow it (`M2-T15`).
 
@@ -238,7 +248,7 @@ Order of execution within a job is discovery order, with two constraints: a chil
 
 The number of running items is part of `EngineSettings` (section 23.1). An item needs one global slot, plus one transfer slot on each remote connection it touches (two for a remote-to-remote item). The engine asks the pool for transfer slots; how slots map to sessions is the pool's concern ([protocols.md](protocols.md)).
 
-Two items never write the same destination path at the same time: the second waits in `pending` until the first is terminal.
+Two items never write the same destination path at the same time: the second waits in `pending` until the first is terminal and its task has returned, because a stopped task can still be deleting its temporary file. A directory in `awaitingChildren` does not hold its destination: it writes nothing until it is finished, and then waits like any other item. Two folders with the same destination can therefore be filled at the same time.
 
 ### 4.2 Priorities
 
@@ -248,7 +258,7 @@ Three classes, highest first:
 2. **User**: copy, move, delete, trash, rename, make directory, create file, create symbolic link, set attributes.
 3. **Sync**: `syncExecution`.
 
-The scheduler always picks the runnable item of the highest class; within a class the job with the lowest `queuePosition`; within a job the item with the lowest `id`. The four ordinary global slots are shared by all classes; the fifth is used only by the interactive class. If an interactive item finds no free transfer slot on its connection, the scheduler pauses the most recently started lower-class item on that connection, provided that item can resume (section 7); the paused item returns to `pending` and continues when a slot is free. If no running item can resume, the interactive item waits.
+The scheduler always picks the runnable item of the highest class; within a class the job with the lowest `queuePosition`; within a job the item with the lowest `id`. The four ordinary global slots are shared by all classes; the fifth is used only by the interactive class. If an interactive item finds no free transfer slot on its connection, the scheduler pauses the most recently started lower-class item on that connection, provided that item can resume (section 7); the paused item returns to `pending` and continues when a slot is free. If no running item can resume, the interactive item waits. The slot that becomes free is kept for the interactive item. An item that needs a slot on two full connections stops a run on both or on none. No run is stopped while a connection is over a limit that was lowered, because one stop would not free a slot.
 
 ### 4.3 Small-file batching
 
@@ -262,13 +272,13 @@ One global limit in bytes per second, default off, part of `EngineSettings` (sec
 
 | Command | Effect on running items | Effect on partial data | Afterwards |
 |---|---|---|---|
-| Pause job | Each stops at the next chunk boundary, within 1 s. The sink is ended with `abort()`, which leaves resumable state where the backend can. | Kept. | Items `paused`, job `paused`. Slots are released. |
+| Pause job | Each stops at the next chunk boundary, within 1 s. The sink is ended with `abort()`, which leaves resumable state where the backend can. If the item does not react within 1 s, its task is cancelled; its partial data is kept all the same. | Kept. | Items `paused`, job `paused`. Slots are released. |
 | Resume job | n/a | Validated and continued under the rules of section 7. | Job `queued`, items `pending`. |
 | Cancel job | Stopped within 1 s through task cancellation (architecture section 9). | Deleted: temporary files are removed and S3 multipart uploads are aborted, best effort. | Items that were already `done` stay done; nothing is rolled back. Job `cancelled`. |
 | Pause All, Resume All | The same for every job that is not terminal. | | |
 | Remove terminal jobs from the queue (`removeJobs([JobID])`): one job, or all of them with Clear Completed | n/a | Partial data of its failed items is deleted, best effort. | Jobs and items leave the journal. A job that is not terminal is not removed; it must be cancelled first. |
 
-Pausing a single item is not offered in v1; the unit of pause is the job. A local-to-local copy that is paused blocks inside the `copyfile` progress callback and continues from the same byte ([local-files.md](local-files.md) section 5.2).
+Pausing a single item is not offered in v1; the unit of pause is the job. A local-to-local copy that is paused blocks inside the `copyfile` progress callback and continues from the same byte ([local-files.md](local-files.md) section 5.2). While it blocks, it gives its global slot to others and takes one again when the job is resumed. Only an item whose source and destination are both local can block like this; an item with a connection always ends its run when it is paused.
 
 A job in `needsDecision` can be paused and cancelled like any other. Cancelling answers all its open conflicts with "stop".
 
@@ -575,7 +585,7 @@ Encoded values are JSON. Times are seconds since 2001-01-01 UTC. An item id is n
 
 Writing rules:
 
-- A change is written before the engine acts on it. The job's row, with its counters, is written in the same transaction as the items that changed. If the write fails, the engine does not act.
+- A change is written before the engine acts on it. The job's row, with its counters, is written in the same transaction as the items that changed. If the write fails, the engine does not act. The queue then halts: it cancels what runs, starts nothing more and answers every command with the error, because memory and journal could otherwise disagree. The app is told with `queueProblem` (journal unavailable), and the halt ends when the journal has been opened again, as after a crash (section 14.3); this is built in `M2-T18` and `M2-T19`.
 - An item's row is written when it is discovered, when it starts, at every change of `step`, and when it reaches a terminal state. `bytes_done` is written at those moments and on pause or failure only; it is not updated during the transfer, because the size of the partial data is the truth on recovery.
 - Small-file batches commit once per batch (section 4.3).
 - Secrets never enter the journal. Locations contain connection ids and paths, not credentials.
@@ -894,7 +904,7 @@ The names are those of architecture section 5; `EngineProtocol` defines the payl
 | `hello`, `updateSettings(EngineSettings)` | request | The application-wide settings: running items, speed limit, resume interrupted transfers, completed transfers, cache size, quarantine, and the three of [protocols.md](protocols.md) section 2.1. `hello` carries them, and `updateSettings` sends all of them again when one changes. | 4.1, 4.4, 14.2, 14.3, 15 |
 | `submit(JobSpec)` | request | Every job. The reply carries the `JobID`. | 2 |
 | `pause(JobID)`, `resume(JobID)`, `cancel(JobID)` | request | Pause, resume and cancel. Pause All and Resume All are the same requests sent for every non-terminal job. | 5 |
-| `reorder(JobID, before:)` | request | Moving a queued job within its priority class; changes `queuePosition`. | 2.2 |
+| `reorder(JobID, before:)` | request | Moving a queued job before another job of its priority class that has not ended, or to the end of the class; changes `queuePosition`. Has no effect on a job that is not `queued`. | 2.2 |
 | `resolveConflict` | request | The answer to `conflictRaised`: job id, item id, decision, "apply to all" flag. | 9 |
 | `retryFailed(JobID)` | request | Retry failed items. | 13 |
 | `removeJobs([JobID])` | request | Removes terminal jobs: Clear Completed, or one job. | 5 |

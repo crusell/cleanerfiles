@@ -90,6 +90,14 @@ struct Unit_Transfer_JobModel {
         #expect(job.rememberedChoices.isEmpty)
     }
 
+    @Test func movingAJobInTheQueueChangesItsPositionOnly() {
+        var job = newJob()
+        var expected = job.job
+        expected.queuePosition = 9
+        job.setQueuePosition(9)
+        #expect(job.job == expected)
+    }
+
     @Test func aRejectedMoveChangesNothing() {
         var job = newJob()
         var item = newItem(1, of: job, size: 10)
