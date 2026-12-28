@@ -241,7 +241,7 @@ enum Command: Hashable, Sendable {
     case go(Location), connect(ConnectionID), runSyncPreset(SyncPresetID)
     var id: String { get }                 // stable identifier, e.g. "file.copyToOtherPane"; used for bindings
 }
-struct CommandState { var disabledReason: String?; var isChecked: Bool; var isEnabled: Bool { get } }
+struct CommandState { var disabledReason: DisabledReason?; var isChecked: Bool; var isEnabled: Bool { get } }
 ```
 
 Dispatch:
@@ -249,7 +249,7 @@ Dispatch:
 1. The source resolves the target window. Menu items and the toolbar read the key main window's `WindowModel` through a SwiftUI focused value; file views and the palette already know their window.
 2. `WindowModel.perform(_:)` handles window-level commands (layout, panels, new tab) and forwards the rest to the active pane's selected tab. Commands that need the other pane (Copy to Other Pane) read it from the window.
 3. The standard Edit actions (`cut:`, `copy:`, `paste:`, `selectAll:`, `delete:`, undo and redo) stay ordinary responder-chain actions so that they keep working in text fields. File views implement them by translating to the matching `Command`. This is the only use of the responder chain for commands.
-4. `WindowModel.state(of:)` is the single source for enabling, check marks and the "why disabled" text. It reads `Capabilities`, the connection state and the selection; it never looks at the backend type (architecture.md section 4.4). Items that do not apply are disabled, not hidden. `perform` does nothing for a disabled command. A command that no task has wired yet is disabled with "Not available yet".
+4. `WindowModel.state(of:)` is the single source for enabling, check marks and the "why disabled" text. It reads `Capabilities`, the connection state and the selection; it never looks at the backend type (architecture.md section 4.4). Items that do not apply are disabled, not hidden. `perform` does nothing for a disabled command. A command that no task has wired yet is disabled as `notAvailableYet`. The reason is a case, not a text: the view that shows it takes the text from its String Catalog.
 5. A command that changes files builds a `JobSpec` and submits it through `EngineClient` (section 9). A command never mutates the file system in the app process.
 
 Undo: each main window has one `UndoManager` (20 levels, not persisted). When an undoable job completes, `AppCore` registers one undo action that submits the reverse job. Which operations are undoable (in v1, on the local file system only: move, rename and batch rename, move to Trash, new folder, new file, new symbolic link and attribute changes) and how the reverse job is built are decided in transfers.md section 17. Undo is disabled, not hidden, when the last job is not undoable.

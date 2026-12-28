@@ -7,7 +7,7 @@ extension WindowModel {
     public func perform(_ command: Command) {
         guard state(of: command).isEnabled else { return }
         switch command {
-        case .open: selectedFolder.map(tab.navigate)
+        case .open: tab.selectedFolder.map(tab.navigate)
         case .back: tab.goBack()
         case .forward: tab.goForward()
         case .enclosingFolder: tab.goToEnclosingFolder()
@@ -26,6 +26,10 @@ extension WindowModel {
 
     /// The only source for enabling, check marks and the reason of a disabled command (ui.md section 1.5).
     public func state(of command: Command) -> CommandState {
+        let isReadOnly = command.changedPanes(active: activePane).contains {
+            pane($0).currentTab.capabilities?.readOnly == true
+        }
+        if isReadOnly { return .disabled(.readOnly) }
         switch command {
         case .reload, .switchPane, .newTab, .closeTab, .go:
             return .enabled
@@ -38,30 +42,17 @@ extension WindowModel {
         case .showHiddenFiles:
             return CommandState(isChecked: showsHiddenFiles)
         case .back:
-            return tab.history.back.isEmpty ? .disabled("There is no earlier folder") : .enabled
+            return tab.history.back.isEmpty ? .disabled(.noEarlierFolder) : .enabled
         case .forward:
-            return tab.history.forward.isEmpty ? .disabled("There is no later folder") : .enabled
+            return tab.history.forward.isEmpty ? .disabled(.noLaterFolder) : .enabled
         case .enclosingFolder:
-            return tab.location.path.parent == nil ? .disabled("This is the top folder") : .enabled
+            return tab.location.path.parent == nil ? .disabled(.topFolder) : .enabled
         case .open:
             // Not from the kind of the item: the listing is not observable, so a menu would not see the item arrive.
-            return tab.selection.names.isEmpty ? .disabled("Nothing is selected") : .enabled
+            return tab.selection.names.isEmpty ? .disabled(.nothingSelected) : .enabled
         default:
-            let isReadOnly = command.changedPanes(active: activePane).contains {
-                pane($0).currentTab.capabilities?.readOnly == true
-            }
-            return isReadOnly ? .disabled("This location is read-only") : .disabled("Not available yet")
+            return .disabled(.notAvailableYet)
         }
-    }
-
-    /// The folder that Open enters: the only selected item, if it is shown and is not a package, which opens like a file.
-    private var selectedFolder: Location? {
-        let rows = tab.listing.rows
-        guard tab.selection.names.count == 1, let name = tab.selection.names.first,
-            let index = rows.indexByName[name], rows.order.contains(index), case let entry = rows.entries[Int(index)],
-            entry.kind == .directory, !entry.isPackage, let path = try? tab.location.path.appending(name)
-        else { return nil }
-        return Location(fileSystem: tab.location.fileSystem, path: path)
     }
 }
 

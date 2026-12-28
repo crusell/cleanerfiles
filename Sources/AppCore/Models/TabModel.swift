@@ -59,6 +59,15 @@ public final class TabModel {
                 selection: Selection(names: [left], anchor: left)))
     }
 
+    /// The folder that Open enters: the only selected item, if it is shown and is a folder.
+    var selectedFolder: Location? {
+        let rows = listing.rows
+        guard selection.names.count == 1, let name = selection.names.first, let index = rows.indexByName[name],
+            rows.order.contains(index), rows.entries[Int(index)].isFolder, let path = try? location.path.appending(name)
+        else { return nil }
+        return Location(fileSystem: location.fileSystem, path: path)
+    }
+
     private func navigate(to entry: HistoryEntry) {
         history.push(current)
         show(entry)

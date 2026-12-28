@@ -65,7 +65,7 @@ struct Unit_App_Commands {
     @Test("Open enters the selected folder")
     func open() async throws {
         try await list()
-        #expect(window.state(of: .open) == .disabled("Nothing is selected"))
+        #expect(window.state(of: .open) == .disabled(.nothingSelected))
 
         tab.selection.select(name("folder"))
         #expect(window.state(of: .open) == .enabled)
@@ -92,8 +92,8 @@ struct Unit_App_Commands {
 
     @Test("Back, Forward and Enclosing Folder")
     func history() throws {
-        #expect(window.state(of: .back) == .disabled("There is no earlier folder"))
-        #expect(window.state(of: .forward) == .disabled("There is no later folder"))
+        #expect(window.state(of: .back) == .disabled(.noEarlierFolder))
+        #expect(window.state(of: .forward) == .disabled(.noLaterFolder))
 
         window.perform(.enclosingFolder)
         #expect(tab.location == (try location("a")))
@@ -105,7 +105,7 @@ struct Unit_App_Commands {
 
         window.perform(.enclosingFolder)
         #expect(tab.location.path == .root)
-        #expect(window.state(of: .enclosingFolder) == .disabled("This is the top folder"))
+        #expect(window.state(of: .enclosingFolder) == .disabled(.topFolder))
     }
 
     @Test("Go navigates the active pane only")
@@ -222,8 +222,8 @@ struct Unit_App_Commands {
         let readOnly = InMemoryFileSystem(capabilities: capabilities)
         let here = window.pane(.first).currentTab
         let there = window.pane(.second).currentTab
-        let reason = CommandState.disabled("This location is read-only")
-        let later = CommandState.disabled("Not available yet")
+        let reason = CommandState.disabled(.readOnly)
+        let later = CommandState.disabled(.notAvailableYet)
 
         here.capabilities = try await readOnly.capabilities(at: here.location.path)
         there.capabilities = try await writable.capabilities(at: there.location.path)
@@ -251,7 +251,7 @@ struct Unit_App_Commands {
         ]
         for (item, commands) in CommandRow.commands where !works.contains(item) {
             for command in commands {
-                #expect(window.state(of: command) == .disabled("Not available yet"), "\(item)")
+                #expect(window.state(of: command) == .disabled(.notAvailableYet), "\(item)")
                 window.perform(command)
             }
         }
