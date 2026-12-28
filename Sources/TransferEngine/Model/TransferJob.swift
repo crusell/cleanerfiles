@@ -29,10 +29,12 @@ package struct TransferItem: Sendable, Equatable {
     package var step: Step
     package var attempts: Int
     package var removeSourceAfter: Bool
+    /// The partial data is under the final name, because the connection writes directly (transfers.md section 6.3).
+    package var isDirectPartial: Bool
 
     package init(
         item: JobItem, parentItemID: JobItemID? = nil, tempName: FileName? = nil, sourceSnapshot: Snapshot? = nil,
-        step: Step = .none, attempts: Int = 0, removeSourceAfter: Bool = false
+        step: Step = .none, attempts: Int = 0, removeSourceAfter: Bool = false, isDirectPartial: Bool = false
     ) {
         self.item = item
         self.parentItemID = parentItemID
@@ -41,6 +43,7 @@ package struct TransferItem: Sendable, Equatable {
         self.step = step
         self.attempts = attempts
         self.removeSourceAfter = removeSourceAfter
+        self.isDirectPartial = isDirectPartial
     }
 }
 
@@ -60,6 +63,12 @@ package struct TransferJob: Sendable, Equatable {
             state: .queued, pauseReason: nil, counters: counters, createdAt: createdAt, startedAt: nil,
             finishedAt: nil, summary: nil)
         rememberedChoices = [:]
+    }
+
+    /// A job as the journal recorded it, with the counters of its items.
+    package init(journalled job: Job, rememberedChoices: [ConflictKind: ConflictDecision]) {
+        self.job = job
+        self.rememberedChoices = rememberedChoices
     }
 
     /// `pauseReason` is used only for a move to `paused`.

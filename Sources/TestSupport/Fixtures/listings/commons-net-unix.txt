@@ -1,0 +1,133 @@
+# Source: Apache Commons Net, commit e1687ec4, src/test/java/org/apache/commons/net/ftp/parser/UnixFTPEntryParserTest.java
+# Licence: Apache-2.0
+# Copyright 2001-2026 The Apache Software Foundation
+# Taken: 2026-12-28
+# Command: LIST
+zrwxr-xr-x   2 root     root         4096 Mar  2 15:13 zxbox
+=> skipped
+dxrwr-xr-x   2 root     root         4096 Aug 24  2001 zxjdbc
+=> skipped
+drwxr-xr-x   2 root     root         4096 Jam  4 00:03 zziplib
+=> skipped
+drwxr-xr-x   2 root     99           4096 Feb 23 30:01 zzplayer
+=> directory	-	-	-	zzplayer
+drwxr-xr-x   2 root     root         4096 Aug 36  2001 zztpp
+=> directory	-	-	-	zztpp
+-rw-r--r--   1 14       staff       80284 Aug 22  zxJDBC-1.2.3.tar.gz
+=> skipped
+-rw-r--r--   1 14       staff      119:26 Aug 22  2000 zxJDBC-1.2.3.zip
+=> skipped
+-rw-r--r--   1ftp       nogroup    126552 Jan 22  2001 zxJDBC-1.2.4.zip
+=> file	126552	2001-01-22	-	zxJDBC-1.2.4.zip
+-rw-r--r--   1 root     root       190144 2001-04-27 zxJDBC-2.0.1b1.zip
+=> skipped
+-rw-r--r--   1 root     root       111325 Apr -7 18:79 zxJDBC-2.0.1b1.tar.gz
+=> skipped
+-rw-r--r--   1 500      500            21 Aug  8 14:14 JB3-TES1.gz
+=> file	21	2016-08-08 14:14	-	JB3-TES1.gz
+-rwxr-xr-x   2 root     root         4096 Mar  2 15:13 zxbox
+=> file	4096	2017-03-02 15:13	-	zxbox
+drwxr-xr-x   2 root     root         4096 Aug 24  2001 zxjdbc
+=> directory	-	2001-08-24	-	zxjdbc
+drwxr-xr-x   2 root     root         4096 Jan  4 00:03 zziplib
+=> directory	-	2017-01-04 00:03	-	zziplib
+drwxr-xr-x   2 root     99           4096 Feb 23  2001 zzplayer
+=> directory	-	2001-02-23	-	zzplayer
+drwxr-xr-x   2 root     root         4096 Aug  6  2001 zztpp
+=> directory	-	2001-08-06	-	zztpp
+drwxr-xr-x 1 usernameftp 512 Jan 29 23:32 prog
+=> directory	-	2017-01-29 23:32	-	prog
+lrw-r--r--   1 14       14          80284 Aug 22  2000 zxJDBC-1.2.3.tar.gz
+=> symlink	80284	2000-08-22	-	zxJDBC-1.2.3.tar.gz
+frw-r--r--   1 14       staff      119926 Aug 22  2000 zxJDBC-1.2.3.zip
+=> file	119926	2000-08-22	-	zxJDBC-1.2.3.zip
+crw-r--r--   1 ftp      nogroup     83853 Jan 22  2001 zxJDBC-1.2.4.tar.gz
+=> other	-	2001-01-22	-	zxJDBC-1.2.4.tar.gz
+brw-r--r--   1 ftp      nogroup    126552 Jan 22  2001 zxJDBC-1.2.4.zip
+=> other	-	2001-01-22	-	zxJDBC-1.2.4.zip
+-rw-r--r--   1 root     root       111325 Apr 27  2001 zxJDBC-2.0.1b1.tar.gz
+=> file	111325	2001-04-27	-	zxJDBC-2.0.1b1.tar.gz
+-rw-r--r--   1 root     root       190144 Apr 27  2001 zxJDBC-2.0.1b1.zip
+=> file	190144	2001-04-27	-	zxJDBC-2.0.1b1.zip
+-rwxr-xr-x   2 500      500           166 Nov  2  2001 73131-testtes1.afp
+=> file	166	2001-11-02	-	73131-testtes1.afp
+-rw-r--r--   1 500      500           166 Nov  9  2001 73131-testtes1.AFP
+=> file	166	2001-11-09	-	73131-testtes1.AFP
+-rw-r--r--   1 500      500           166 Nov 12  2001 73131-testtes2.afp
+=> file	166	2001-11-12	-	73131-testtes2.afp
+-rw-r--r--   1 500      500           166 Nov 12  2001 73131-testtes2.AFP
+=> file	166	2001-11-12	-	73131-testtes2.AFP
+-rw-r--r--   1 500      500       2040000 Aug  5 07:35 testRemoteUPCopyNIX
+=> file	2040000	2016-08-05 07:35	-	testRemoteUPCopyNIX
+-rw-r--r--   1 500      500       2040000 Aug  5 07:31 testRemoteUPDCopyNIX
+=> file	2040000	2016-08-05 07:31	-	testRemoteUPDCopyNIX
+-rw-r--r--   1 500      500       2040000 Aug  5 07:31 testRemoteUPVCopyNIX
+=> file	2040000	2016-08-05 07:31	-	testRemoteUPVCopyNIX
+-rw-r--r-T   1 500      500             0 Mar 25 08:20 testSticky
+=> file	0	2016-03-25 08:20	-	testSticky
+-rwxr-xr-t   1 500      500             0 Mar 25 08:21 testStickyExec
+=> file	0	2016-03-25 08:21	-	testStickyExec
+-rwSr-Sr--   1 500      500             0 Mar 25 08:22 testSuid
+=> file	0	2016-03-25 08:22	-	testSuid
+-rwsr-sr--   1 500      500             0 Mar 25 08:23 testSuidExec
+=> file	0	2016-03-25 08:23	-	testSuidExec
+-rwsr-sr--   1 500      500             0 Mar 25 0:23 testSuidExec2
+=> file	0	2016-03-25 00:23	-	testSuidExec2
+drwxrwx---+ 23 500     500    0 Jan 10 13:09 testACL
+=> directory	-	2017-01-10 13:09	-	testACL
+-rw-r--r--   1 1        3518644 May 25 12:12 std
+=> file	3518644	2016-05-25 12:12	-	std
+lrwxrwxrwx   1 neeme neeme             23 Mar  2 18:06 macros -> ./../../global/macros/.
+=> symlink	23	2017-03-02 18:06	./../../global/macros/.	macros
+-rw-r--r--   1 ftp      group with spaces in it as allowed in cygwin see bug 38634   83853 Jan 22  2001 zxJDBC-1.2.4.tar.gz
+=> file	83853	2001-01-22	-	zxJDBC-1.2.4.tar.gz
+crw-r----- 1 root kmem 0, 27 Jan 30 11:42 kmem
+=> other	-	2017-01-30 11:42	-	kmem
+crw-------   1 root     sys      109,767 Jul  2  2004 pci@1c,600000:devctl
+=> other	-	2004-07-02	-	pci@1c,600000:devctl
+-rwxrwx---   1 ftp      ftp-admin 816026400 Oct  5  2008 bloplab 7 cd1.img
+=> file	816026400	2008-10-05	-	bloplab 7 cd1.img
+-rw-r--r-- 1 1 3518644 May 25 12:12 std
+=> file	3518644	2016-05-25 12:12	-	std
+-rw-rw---- 1 ep1adm sapsys 0 6月 3日 2003年 試験ファイル.csv
+=> file	0	2003-06-03	-	試験ファイル.csv
+-rw-rw---- 1 ep1adm sapsys 0 8月 17日 20:10 caerrinf
+=> file	0	2016-08-17 20:10	-	caerrinf
+-rw-rw---- 1 ep1adm sapsys 0 6月 3 2003 試験ファイル.csv
+=> file	0	2003-06-03	-	試験ファイル.csv
+-rw-rw---- 1 ep1adm sapsys 0 8月 17 20:10 caerrinf
+=> file	0	2016-08-17 20:10	-	caerrinf
+-rw-r--r--   1 ftpuser  ftpusers 12414535 Mar 17 11:07 test 1999 abc.pdf
+=> file	12414535	2016-03-17 11:07	-	test 1999 abc.pdf
+-rw-rw-rw-   1 user group 5840 Mar 19 09:34 123 456 abc.csv
+=> file	5840	2016-03-19 09:34	-	123 456 abc.csv
+drwx------ 4 maxm Domain Users 512 Oct 2 10:59 .metadata
+=> directory	-	2016-10-02 10:59	-	.metadata
+drwxr-xr-x   2 john smith     group         4096 Mar  2 15:13   zxbox
+=> directory	-	2017-03-02 15:13	-	  zxbox
+drwx------ 4 maxm Domain Users 512 Oct 2 10:59 abc(test)123.pdf
+=> directory	-	2016-10-02 10:59	-	abc(test)123.pdf
+drwxr-x---+1464 chrism   chrism     41472 Feb 25 13:17 20090225
+=> directory	-	2017-02-25 13:17	-	20090225
+drwxr-xr-x   2 john smith     test group         4096 Mar  2 15:13 zxbox
+=> directory	-	2017-03-02 15:13	-	zxbox
+drwxr-xr-x   2 john smith     group         4096 Mar  2 15:13 zxbox
+=> directory	-	2017-03-02 15:13	-	zxbox
+drwxr-xr-x   2 user     group         4096 Mar  2 15:13 zxbox
+=> directory	-	2017-03-02 15:13	-	zxbox
+-rwxr-xr-x   2 user     my group 500        5000000000 Mar  2 15:13 zxbox
+=> file	5000000000	2017-03-02 15:13	-	zxbox
+-rwxr-xr-x 2 user group 4096 3月 2 15:13 zxbox
+=> file	4096	2017-03-02 15:13	-	zxbox
+-rwxr-xr-x 2 user group 4096 3月 2 2003 試験ファイル.csv
+=> file	4096	2003-03-02	-	試験ファイル.csv
+-rwxr-xr-x 2 user group 4096 3月 2日 15:13 zxbox
+=> file	4096	2017-03-02 15:13	-	zxbox
+-rwxr-xr-x 2 user group 4096 3月 2日 2003年 試験ファイル.csv
+=> file	4096	2003-03-02	-	試験ファイル.csv
+drwxr-xr-x   2 john smith     group         4096 Mar  2 15:13 zxbox     
+=> directory	-	2017-03-02 15:13	-	zxbox     
+-rw-r-----   1 neeme neeme   346 2005-04-08 11:22 services.vsp
+=> file	346	2005-04-08 11:22	-	services.vsp
+lrwxrwxrwx   1 neeme neeme    23 2005-03-02 18:06 macros -> ./../../global/macros/.
+=> symlink	23	2005-03-02 18:06	./../../global/macros/.	macros

@@ -1,6 +1,7 @@
 #!/bin/sh
-# Builds and signs build/CleanerFiles.app and writes its path to build/bundle.env. Signed with a real identity by
-# default, because ad hoc signing makes macOS forget privacy permissions on every rebuild. Environment:
+# Builds and signs build/CleanerFiles.app and writes its path to bundle.env next to it. Signed with a real identity by
+# default, because ad hoc signing makes macOS forget privacy permissions on every rebuild. A debug bundle signed ad hoc,
+# and no other, is built without the check of XPC peers (docs/security.md section 13.1). Environment:
 #   BUNDLE_CONFIG=debug            bundle the debug products (default: release)
 #   CODESIGN_IDENTITY=<identity>   default "Apple Development"; "-" signs ad hoc
 #   BUNDLE_APP=<output .app>  BUILD_FLAGS=<swift build flags>  SIGN_FLAGS=<codesign flags>
@@ -15,6 +16,13 @@ SIGN_FLAGS="${SIGN_FLAGS:-}"
 case "$APP" in ?*.app) ;; *) echo "BUNDLE_APP must name an .app, because it is replaced" >&2; exit 2 ;; esac
 case "$CONFIG" in debug | release) ;; *) echo "BUNDLE_CONFIG must be debug or release" >&2; exit 2 ;; esac
 
+# XPC refuses every peer that is signed ad hoc, so without this flag such a bundle could not reach its own engine.
+# Package.swift reads it. An inherited value never counts.
+unset CFM_ADHOC_PEERS
+if [ "$CONFIG" = debug ] && [ "$IDENTITY" = "-" ]; then
+    export CFM_ADHOC_PEERS=1
+fi
+
 # EngineProbe, the client of the XPC tests, is in debug bundles only. It is next to the app's executable, because
 # launchd does not find the engine for a process in Contents/Helpers (docs/adr/0001).
 PROBE=
@@ -28,8 +36,9 @@ done
 BIN="$(swift build -c "$CONFIG" $BUILD_FLAGS --show-bin-path)"
 
 ENGINE="$APP/Contents/XPCServices/CleanerFilesEngine.xpc"
-rm -rf "$APP"
-mkdir -p build "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers" "$ENGINE/Contents/MacOS"
+# With the old bundle.env, so that after a failure it does not name a bundle that is not finished.
+rm -rf "$APP" "$(dirname "$APP")/bundle.env"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers" "$ENGINE/Contents/MacOS"
 cp scripts/Info.plist "$APP/Contents/Info.plist"
 cp scripts/Engine-Info.plist "$ENGINE/Contents/Info.plist"
 cp design/icon/AppIcon.icns "$APP/Contents/Resources/"
@@ -41,6 +50,15 @@ if [ "$CONFIG" = release ]; then
     # Local symbols are only for debugging; the dSYM next to the build keeps them.
     strip -x "$APP/Contents/MacOS/CleanerFiles" "$ENGINE/Contents/MacOS/CleanerFilesEngine" \
         "$APP/Contents/Helpers/cfm-askpass"
+fi
+
+# Code built with the flag contains its name. grep exits with 1 when it finds nothing; any other failure ends the script.
+MARKED="$(LC_ALL=C grep -rlaF CFM_ADHOC_PEERS "$APP")" || [ $? -eq 1 ]
+if [ -z "${CFM_ADHOC_PEERS:-}" ] && [ -n "$MARKED" ]; then
+    echo "Built with CFM_ADHOC_PEERS, which only a debug bundle signed ad hoc may be:" >&2
+    echo "$MARKED" >&2
+    rm -rf "$APP"
+    exit 1
 fi
 
 # Inside-out, each item with its own entitlements; the app last. --deep would give them all the same ones.
@@ -55,5 +73,5 @@ sign CleanerFiles "$APP"
 codesign --verify --strict --deep "$APP"
 
 APP="$(cd "$APP" && pwd)"
-echo "CFM_APP_BUNDLE=$APP" > build/bundle.env
+echo "CFM_APP_BUNDLE=$APP" > "$(dirname "$APP")/bundle.env"
 echo "Built $APP"

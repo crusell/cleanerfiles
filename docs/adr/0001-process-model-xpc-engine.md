@@ -82,6 +82,10 @@ Bad:
 | `SIGTERM` | Did not stop the engine within 5 s. |
 | Bundle | Launches directly and through LaunchServices; resource bundle, String Catalog and Sparkle framework load. |
 
+Seen in `M2-T02`: XPC releases the handler of a session after its cancellation, so a handler may hold its session; launchd kills the engine as soon as its only client quits, so the 2 s exit applies only while the client lives; a session ends only when its outstanding replies have arrived.
+
+Seen in `M2-T03`: a session can be cancelled and released inside its own handler without a trap (20 of 20 runs); `XPCSession` throws `XPCRichError` at once when the service is not found.
+
 Open: Developer ID and notarised launch; launch by XCUITest through the bundle identifier; a client signed by another team; idle stop under memory pressure; whether the listener's requirement alone would do; real `ssh` children; a CI machine.
 
 **S5, 2026-12-28: open for its manual steps.** The engine and its child processes are attributed to the app, so the condition for keeping local changes in the engine holds as far as it could be measured. "Local changes run in the engine" stays the working assumption; moving them into an in-app `LocalFS` executor stays the documented fallback if the grant turns out not to cover the engine. Details in [ADR 0018](0018-local-file-operations.md); the manual steps are in roadmap task `M0-S5`.

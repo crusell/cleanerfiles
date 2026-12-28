@@ -1,0 +1,57 @@
+# Source: jlaffaye/ftp, commit 10ceda0b, parse_test.go
+# Licence: ISC
+# Copyright (c) 2011-2013, Julien Laffaye <jlaffaye@FreeBSD.org>
+# Taken: 2026-12-28
+# Command: LIST
+drwxr-xr-x    3 110      1002            3 Dec 02  2009 pub
+=> directory	-	2009-12-02	-	pub
+drwxr-xr-x    3 110      1002            3 Dec 02  2009 p u b
+=> directory	-	2009-12-02	-	p u b
+-rw-r--r--   1 marketwired marketwired    12016 Mar 16  2016 2016031611G087802-001.newsml
+=> file	12016	2016-03-16	-	2016031611G087802-001.newsml
+-rwxr-xr-x    3 110      1002            1234567 Dec 02  2009 fileName
+=> file	1234567	2009-12-02	-	fileName
+lrwxrwxrwx   1 root     other          7 Jan 25 00:17 bin -> usr/bin
+=> symlink	7	2017-01-25 00:17	usr/bin	bin
+drwxr-xr-x               folder        0 Aug 15 05:49 !!!-Tipp des Haus!
+=> directory	-	2016-08-15 05:49	-	!!!-Tipp des Haus!
+-rw-r--r--        0   18446744073709551615 18446744073709551615 Nov 16  2006 VIDEO_TS.VOB
+=> file	18446744073709551615	2006-11-16	-	VIDEO_TS.VOB
+----------   1 owner    group         1803128 Jul 10 10:18 ls-lR.Z
+=> file	1803128	2016-07-10 10:18	-	ls-lR.Z
+d---------   1 owner    group               0 Nov  9 19:45 Softlib
+=> directory	-	2016-11-09 19:45	-	Softlib
+-rwxrwxrwx   1 noone    nogroup      322 Aug 19  1996 message.ftp
+=> file	322	1996-08-19	-	message.ftp
+08-07-15  07:50PM                  718 Post_PRR_20150901_1166_265118_13049.dat
+=> file	718	2015-08-07 19:50	-	Post_PRR_20150901_1166_265118_13049.dat
+08-10-15  02:04PM       <DIR>          Billing
+=> directory	-	2015-08-10 14:04	-	Billing
+08-07-2015  07:50PM                  718 Post_PRR_20150901_1166_265118_13049.dat
+=> file	718	2015-08-07 19:50	-	Post_PRR_20150901_1166_265118_13049.dat
+08-10-2015  02:04PM       <DIR>          Billing
+=> directory	-	2015-08-10 14:04	-	Billing
+drwxr-xr-x    3 110      1002            3 Dec 02  2009 spaces   dir   name
+=> directory	-	2009-12-02	-	spaces   dir   name
+-rwxr-xr-x    3 110      1002            1234567 Dec 02  2009 file   name
+=> file	1234567	2009-12-02	-	file   name
+-rwxr-xr-x    3 110      1002            1234567 Dec 02  2009  foo bar 
+=> file	1234567	2009-12-02	-	 foo bar 
+-r--------   0 user group     65222236 Feb 24 00:39 RegularFile
+=> file	65222236	2017-02-24 00:39	-	RegularFile
+-rwxrw-r--+  1 521      101         2080 May 21 10:53 data.csv
+=> file	2080	2016-05-21 10:53	-	data.csv
+lrwxrwxrwx    1 0        1001           27 Jul 07  2017 R-3.4.0.pkg -> el-capitan/base/R-3.4.0.pkg
+=> symlink	27	2017-07-07	el-capitan/base/R-3.4.0.pkg	R-3.4.0.pkg
+d [R----F--] supervisor            512       Jan 16 18:53 login
+=> skipped
+- [R----F--] rhesus             214059       Oct 20 15:27 cx.exe
+=> skipped
+drwxr-xr-x    3 110      1002            3 Dec 02  209 pub
+=> skipped
+Zrwxrwxrwx   1 root     other          7 Jan 25 00:17 bin -> usr/bin
+=> skipped
+total 1
+=> dropped
+000000000x 
+=> skipped

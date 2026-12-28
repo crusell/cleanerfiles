@@ -316,7 +316,7 @@ Our own implementation of SFTP protocol version 3 (the version OpenSSH speaks), 
 
 Packet framing: a 4-byte big-endian length, a 1-byte type, a 4-byte request id, then the type-specific fields. A packet longer than 256 KiB plus 1 KiB is a `protocolViolation`.
 
-Pipelining: the session keeps at most 64 requests or 8 MiB of payload outstanding, whichever is reached first. The request size for `READ` and `WRITE` is the length from `limits@openssh.com` capped at 256 KiB, or 32 KiB when the extension is absent. A `READ` that returns fewer bytes than requested, but is not at end of file, is followed by a request for the remainder. Replies are matched by request id and may arrive in any order.
+Pipelining: the session keeps at most 64 requests or 8 MiB of payload outstanding, whichever is reached first. The request size for `READ` and `WRITE` is the length from `limits@openssh.com` capped at 256 KiB (OpenSSH gives 261,120 bytes, not 262,144; the backend asks the engine for a chunk of the same size, so that no chunk is split), or 32 KiB when the extension is absent. A `READ` that returns fewer bytes than requested, but is not at end of file, is followed by a request for the remainder. Replies are matched by request id and may arrive in any order.
 
 ### 4.3 Operation mapping
 
@@ -365,8 +365,9 @@ OpenSSH's server reports most errno values as plain `FAILURE` **(unverified**, f
 - Timestamps are whole seconds since the epoch in UTC: precision `.second`, `zoneKnown` true.
 - SFTP version 3 `RENAME` on OpenSSH refuses to replace an existing target; other servers may replace it. The `LSTAT` in the non-overwriting path makes the behaviour uniform.
 - Servers without `limits@openssh.com` get 32 KiB requests, which every server accepts.
-- The SSH channel window is managed by `ssh`, not by us. Whether it limits pipelining is measured in spike S4.
-- Rekeying during long transfers is handled inside `ssh`; spike S4 includes a `RekeyLimit 1M` run with checksum comparison.
+- The SSH channel window is managed by `ssh`, not by us. With 80 ms of latency it is probably what limits one channel: spike S4 reached 20 to 22 MB/s, and so did `/usr/bin/sftp`.
+- Rekeying during long transfers is handled inside `ssh`. In spike S4, 12 transfers of 1 GiB with `RekeyLimit 1M` all kept their checksum.
+- SFTPGo 2.7.6 offers neither `limits@openssh.com` nor `hardlink@openssh.com` nor `copy-data` nor `posix-rename@openssh.com`, and refused `SYMLINK` (spike S4).
 
 ### 4.7 Options the connection editor exposes
 
@@ -492,7 +493,7 @@ Our own client on SwiftNIO. Plain FTP, explicit FTPS (`AUTH TLS` on the normal p
 
 The added surface, as in the patch of spike S3: `NIOSSLClientHandler.configureSessionResumption(offering:onNewSession:)` takes the `NIOSSLClientSession` to offer and reports each session the server issues, and `resumedSession` tells whether the server resumed. Internally these map to BoringSSL's new-session callback and `SSL_set_session`.
 
-A session can only be offered with the `NIOSSLContext` it was received with; any other is a fatal error, because resumption skips certificate verification. The control connection and its data connections therefore share one context, created per server session.
+A session can only be offered with the `NIOSSLContext` it was received with; any other is a fatal error, because resumption skips certificate verification. The control connection and its data connections therefore share one context, created per server session. `TLSSession` in `Sources/FTPBackend/TLS/` keeps to this: it makes the TLS handlers of one control connection and its data connections, offers the newest session of the control connection to each data connection, does not hand the session out, and serves one control connection only.
 
 ### 6.2 Connection and authentication sequence
 
@@ -531,7 +532,7 @@ sequenceDiagram
 
 Details:
 
-- A multi-line reply is read to its last line. `120` at greeting means wait for `220`. `421` at greeting or login is `serverBusy`.
+- A multi-line reply is read to its last line, the first one that starts with the reply's code and a space. Lines may end without a carriage return. A line that breaks a limit of [security.md](security.md) section 4.2, or that is no reply, is `protocolViolation` and ends the session. `120` at greeting means wait for `220`. `421` at greeting or login is `serverBusy`.
 - `ftpsExplicit` requires TLS: if `AUTH TLS` is refused the connection fails with `unsupported(operation: "AUTH TLS")`. There is no silent downgrade to plain FTP. If `PROT P` is refused the connection fails with `unsupported(operation: "PROT P")`.
 - Anonymous login sends user `anonymous` and password `anonymous`. Reply `332` (account required) is `authenticationFailed(reason: "account required")`.
 - `FEAT` is sent once, after login. A server without `FEAT` gets the conservative defaults: `LIST`, no `MLSD`, no `MFMT`, resume attempted with `REST`.
@@ -589,9 +590,10 @@ Each session is its own control connection and logs in with the secret held in e
 
 ### 6.7 Names and timestamps
 
-- **Encoding**: if `FEAT` lists `UTF8`, the client sends `OPTS UTF8 ON` (a failure is ignored) and uses UTF-8. Otherwise it uses `ftp.encoding`. Names are kept as raw bytes and sent back unchanged, so a wrong encoding setting affects display only.
-- **`MLSD` and `MLST`**: the `modify` fact is UTC; precision `.second`, `zoneKnown` true. Facts `type`, `size`, `modify`, `create`, `UNIX.mode`, `UNIX.owner`, `UNIX.group` are read; `cdir` and `pdir` entries are dropped.
-- **`LIST`**: parsed with parsers ported from Apache Commons Net (Apache-2.0): the Unix parser (including numeric owners, a missing group column and the ACL `+` marker), the NT (DOS-style) parser and the timestamp parser. The parser is chosen by the `SYST` reply, with the other tried when the first fails on a line. `LIST` times are server-local with no zone: precision `.minute` for recent files (`Mon DD HH:MM`) and `.day` for older ones (`Mon DD YYYY`), `zoneKnown` false, interpreted with `ftp.serverTimeZone`. The same half-of-lines rule as in section 5.5 decides between skipping lines and `protocolViolation`.
+- **Encoding**: if `FEAT` lists `UTF8`, the client sends `OPTS UTF8 ON` (a failure is ignored) and uses UTF-8. Otherwise it uses `ftp.encoding`. Names are kept as raw bytes and sent back unchanged, so a wrong encoding setting affects display only, except for the dates of a Japanese or Chinese `LIST`, which are in the same encoding.
+- **`MLSD` and `MLST`**: the `modify` fact is UTC; precision `.second`, `zoneKnown` true. Facts `type`, `size`, `modify`, `create`, `UNIX.mode`, `UNIX.owner`, `UNIX.group` are read, and `type=OS.unix=slink:<target>` or `OS.unix=symlink` as a symbolic link; `cdir` and `pdir` entries are dropped. A `modify` that is no valid time leaves the time unknown.
+- **`LIST`**: parsed by our own code with the rules of the Apache Commons Net parsers (Apache-2.0): the Unix parser (including numeric owners, a missing group column and the ACL `+` marker), the NT (DOS-style) parser and the timestamp parser. The first character of a line chooses the parser: a DOS-style line starts with a digit, a Unix line never does, so `SYST` is not needed for it. A symbolic link is split into name and target by the size field as in section 5.5, and at the first ` -> ` if the size fits no target. Month names are English, or numbers in Japanese and Chinese; a line with another month does not parse. `LIST` times are server-local with no zone: precision `.minute` for recent files (`Mon DD HH:MM`) and `.day` for older ones (`Mon DD YYYY`), `zoneKnown` false, interpreted with `ftp.serverTimeZone`. A date without a year is the last such date up to one day from now. The same half-of-lines rule as in section 5.5 decides between skipping lines and `protocolViolation`.
+- **Dropped names**: names that [security.md](security.md) section 4.2 calls unsafe are dropped and counted. A folder `.` or `..` is the normal start of a listing: it is dropped and not counted.
 - **`MDTM`** is UTC by specification; precision `.second`, `zoneKnown` true.
 
 ### 6.8 Known server quirks
@@ -841,21 +843,25 @@ There is no proxy option: WebDAV follows the system proxy settings (section 2.5)
 
 ### 9.1 Scope
 
-A read-only `FileSystem` over one archive file, using libarchive 3.8.x built as a static XCFramework with zlib, bzip2, xz and zstd ([ADR 0010](adr/0010-archives-bundled-libarchive.md)). Formats: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst and 7z; spike S9 extracted all of them byte-identically. Not readable: zip entries compressed with Deflate64, zstd archives made with `--long=31`, and any encrypted 7z. The module contains no archive writer: architecture.md sections 1 and 3 make archives read-only in v1, there is no "compress" `JobSpec` variant ([transfers.md](transfers.md) section 2.1), and the app has no Compress command ([ui.md](ui.md) section 14, D6). Its `FileSystemID` is `.archive(container:)`.
+A read-only `FileSystem` over one archive file, using libarchive 3.8.x built as a static XCFramework with zlib, bzip2, xz and zstd ([ADR 0010](adr/0010-archives-bundled-libarchive.md)). Formats: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst and 7z; spike S9 extracted all of them byte-identically. Also RAR 4 and RAR 5, in one file or in volumes, 7z and zip in numbered parts (section 9.2, "Volumes"), ISO 9660 images and CAB. Not readable: images with UDF only, CAB split over several files, encrypted RAR, solid RAR 4, zip volumes named `.z01`, zip entries compressed with Deflate64, zstd archives made with `--long=31`, and any encrypted 7z. The module contains no archive writer: architecture.md sections 1 and 3 make archives read-only in v1, there is no "compress" `JobSpec` variant ([transfers.md](transfers.md) section 2.1), and the app has no Compress command ([ui.md](ui.md) section 14, D6). Its `FileSystemID` is `.archive(container:)`.
 
 ### 9.2 Opening
 
 The container must be a local file. When the container `Location` is on a remote file system, the engine first downloads it into the remote cache (architecture section 7.4) and opens the cached copy. Opening builds an **index**: one record per entry with path bytes, kind, size, modification time, mode, owner and group, link target and the entry's ordinal position in the archive.
 
 - zip and 7z keep a directory of their contents, so the index is built by reading headers only.
-- tar formats are streams: the index requires decompressing the whole archive once. The index is therefore cached as one file per archive under `~/Library/Caches/org.crusell.cleanerfiles/ArchiveIndex/`, named with the SHA-256 of the container's absolute path, size, modification time and file number. The file is a version number followed by length-prefixed binary records. A cached index is used when its name matches; stale files are removed by the cache size cap.
-- While a streaming index is being built, `list` yields batches as entries are discovered, so the pane fills progressively.
+- tar formats are streams: the index requires decompressing the whole archive once. The index is therefore cached as one file per archive under `~/Library/Caches/org.crusell.cleanerfiles/ArchiveIndex/`, named with the SHA-256 of the container's absolute path, size, modification time and file number. The file is a version number followed by length-prefixed binary records. A cached index is used when its name matches; stale files are removed by the cache size cap. A file that is truncated or damaged is ignored and the index built again, and so is an index with converted local times (from a zip) that was made in another time zone. The index of an archive that changed while it was read is not saved.
+- While a streaming index is being built, `list` yields batches as entries are discovered, so the pane fills progressively: after 1,000 entries, or after 100 ms when they come slowly.
 
 Reaching one member costs time as well: the last member of a 10 GB tar.zst took up to 28 s, of a 2 GB zip 1 to 2 s (spike S9). Opening an archive and opening a member therefore show progress and can be cancelled.
 
 **Locale**: the thread that calls libarchive has a UTF-8 character locale (`newlocale` with `LC_CTYPE_MASK`, then `uselocale`); in the default C locale non-ASCII names come back as `NULL` or damaged. The process locale stays unchanged.
 
-Path handling: a leading `/` and `.` components are removed; an entry with a `..` component is skipped and logged; missing parent folders are synthesised; when a path occurs twice the later entry wins.
+Path handling: a leading `/` and `.` components are removed; an entry with a `..` component, or with a name that libarchive cannot give, is skipped and counted, and the number is logged; missing parent folders are synthesised; when a path occurs twice the later entry wins. A later file or link replaces a folder and what is in it, and an entry below a file or link replaces that by a folder. While the index is being built, `list` can therefore give a name twice, and the later one counts. A hard link is what its target was at that point of the archive, with the same size and content. libarchive gives names as C strings, so a name with a NUL byte is cut there and not skipped. The files in which macOS keeps attributes (`__MACOSX/`, `._name`) are listed like any other; libarchive would hide them.
+
+**Volumes**: opening any file of a set opens the whole set, and its container is the first file. The sets are `name.part1.rar`, `name.part2.rar`… (any number of digits); `name.rar`, `name.r00` to `name.r99`, `name.s00`…; and `name.7z.001` or `name.zip.001`, `.002`…. The files are found by listing the container's folder, ignoring case, and passed to libarchive in order. A gap in the numbers, or a missing first file, gives `notFound` with the name of the missing file; a missing last file shows only when reading reaches it. A remote set is downloaded completely. The name of the cached index covers the size and modification time of every file in the set.
+
+Encrypted RAR gives `unsupported(operation: "encrypted RAR")`. It is recognised from the entry's encryption flag, because an encrypted RAR 4 otherwise looks damaged ([ADR 0010](adr/0010-archives-bundled-libarchive.md)).
 
 Encrypted zip: when libarchive asks for a passphrase the backend sends `needCredential(archivePassword)`, which names the archive's `FileSystemID`: an archive on the Mac has no connection. A wrong password is asked for again up to three times, then `authenticationFailed`. AES zip entries are decrypted with the system's CommonCrypto (spike S9). A wrong password can pass the first check and fail later: about 1 in 256 with ZipCrypto (`ZIP bad CRC`), very rarely with AES (`ZIP bad Authentication code`). On an encrypted entry both texts mean "probably the wrong password", not a damaged archive. The target of an encrypted symbolic link is never used: with ZipCrypto libarchive returns ciphertext for it without an error, and with AES the entry fails. libarchive cannot read encrypted 7z; it gives `unsupported(operation: "encrypted 7z")`, recognised by the message text, because the error number is -1 for every such failure.
 
@@ -887,11 +893,11 @@ Capabilities: section 10. The pool for an archive is one browse session and one 
 | container missing or unreadable | `notFound` / `permissionDenied` |
 | anything else | `other(domain: "libarchive", code: <archive_errno>, message:)` |
 
-Names: entry names are kept as raw bytes. On Apple platforms libarchive converts names declared as Unicode (flagged zip, 7z, pax tar) to decomposed form, and no public option turns this off; the build therefore applies the five-line patch `scripts/keep-names.patch` (from spike S9). Without it `raw` would not be the archive's bytes. A backslash in an ASCII zip name arrives as `/`. Display decoding is UTF-8 when the zip entry has the UTF-8 flag or the bytes are valid UTF-8; otherwise CP437 for zip and ISO 8859-1 for other formats. Timestamps: zip stores local time with 2-second resolution and no zone (precision `.second`, `zoneKnown` false) unless an extended timestamp field is present; tar and 7z give `.second`, `zoneKnown` true.
+Names: entry names are kept as raw bytes. On Apple platforms libarchive converts names declared as Unicode (flagged zip, 7z, pax tar) to decomposed form, and no public option turns this off; the build therefore applies the five-line patch `scripts/keep-names.patch` (from spike S9). Without it `raw` would not be the archive's bytes. A backslash in an ASCII zip name arrives as `/`. Display decoding is UTF-8 when the zip entry has the UTF-8 flag or the bytes are valid UTF-8; otherwise CP437 for zip and ISO 8859-1 for other formats. Timestamps: zip stores local time with 2-second resolution and no zone (precision `.second`, `zoneKnown` false) unless an extended timestamp field is present; tar and 7z give `.second`, `zoneKnown` true. libarchive does not say which of the two times of a zip entry it returns, so the index reads the extra fields of the zip's directory itself: the NTFS field first, else the last of the extended timestamp and the older Unix field, as libarchive does. A backslash is only turned into `/` in a zip name without `/`. A zip without owners has none in the index, although libarchive gives 0.
 
 ### 9.5 Options and out of scope
 
-No connection editor options. Out of scope: creating archives in any format; writing into or modifying archives; nested archives; RAR, ISO, CAB, XAR and other formats libarchive can read; encrypted 7z; choosing the name encoding by hand; parallel extraction.
+No connection editor options. Out of scope: creating archives in any format; writing into or modifying archives; nested archives; XAR and other formats libarchive can read; encrypted 7z and encrypted RAR; choosing the name encoding by hand; parallel extraction.
 
 ## 10. Capabilities matrix
 

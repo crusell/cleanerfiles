@@ -87,7 +87,8 @@ public struct Job: Codable, Sendable, Equatable {
 }
 
 // Fields of transfers.md section 2.3 that stay in the engine's journal, because only the engine acts on them:
-// `tempName`, `step`, `attempts`, `sourceSnapshot`, `parentItemID` and the `removeSourceAfter` flag of a copy item.
+// `tempName`, `step`, `attempts`, `sourceSnapshot`, `parentItemID`, `isDirectPartial` and the `removeSourceAfter` flag
+// of a copy item.
 public struct JobItem: Codable, Sendable, Equatable {
     public enum Kind: String, Codable, Sendable {
         case file, directory, symlink

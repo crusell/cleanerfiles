@@ -1,0 +1,112 @@
+import Foundation
+import TestSupport
+
+/// One run of the bundle's `EngineProbe` (docs/testing.md section 12).
+struct ProbeRun: Sendable {
+    /// One JSON object of the probe's output. Which values are there depends on `kind`.
+    struct Line: Decodable, Equatable {
+        var kind: String
+        var processID: pid_t?
+        var time: Double?
+        var name: String?
+        var entries: Int?
+        var first: String?
+        var batchCount: Int?
+        var message: String?
+        var milliseconds: Double?
+        var counter: Int?
+        var counterLater: Int?
+    }
+
+    struct DeadlineExceeded: Error {
+        let lines: [Line]
+    }
+
+    let processID: pid_t
+    /// 133 means a trap, as when an active session is released or cancelled wrongly (ADR 0001).
+    let status: Int32
+    let lines: [Line]
+    /// Not before the probe has quit.
+    let quit: Date
+
+    func lines(_ kind: String) -> [Line] { lines.filter { $0.kind == kind } }
+
+    /// Runs the probe until it has quit. After `deadline` it throws. `onEngine` gets the process id of the first hello
+    /// line at once.
+    ///
+    /// Works on a thread of its own, because the other tests can keep all threads of the concurrency pool busy.
+    static func run(
+        _ arguments: [String], in bundle: URL, deadline: Duration = .seconds(60),
+        onEngine: @escaping @Sendable (pid_t) -> Void = { _ in }
+    ) async throws -> ProbeRun {
+        try await onDedicatedThread { try runBlocking(arguments, bundle, .now + deadline, onEngine: onEngine) }
+    }
+
+    private static func runBlocking(
+        _ arguments: [String], _ bundle: URL, _ deadline: ContinuousClock.Instant, onEngine: (pid_t) -> Void
+    ) throws -> ProbeRun {
+        var lines: [Line] = []
+        do {
+            let (processID, status) = try ProbeProcess.run(arguments, in: bundle, until: deadline) { data in
+                let line = try JSONDecoder().decode(Line.self, from: data)
+                if let engine = line.processID, !lines.contains(where: { $0.processID != nil }) { onEngine(engine) }
+                lines.append(line)
+            }
+            return ProbeRun(processID: processID, status: status, lines: lines, quit: Date())
+        } catch is ProbeProcess.DeadlineExceeded {
+            throw DeadlineExceeded(lines: lines)
+        }
+    }
+}
+
+enum ProbeProcess {
+    struct DeadlineExceeded: Error {}
+
+    /// Starts the probe, with its support and cache paths in a temporary folder, and gives each line of its output to
+    /// `onLine`. Blocks its thread until the probe has quit. The probe never outlives the call, also when it throws.
+    static func run(
+        _ arguments: [String], in bundle: URL, until deadline: ContinuousClock.Instant, input: Pipe? = nil,
+        onLine: (Data) throws -> Void
+    ) throws -> (processID: pid_t, status: Int32) {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "cfm-probe-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let process = Process()
+        let pipe = Pipe()
+        process.executableURL = bundle.appending(path: "Contents/MacOS/EngineProbe")
+        process.arguments =
+            arguments + [
+                "--support", folder.appending(path: "support").path, "--cache", folder.appending(path: "cache").path,
+            ]
+        if let input { process.standardInput = input }
+        process.standardOutput = pipe
+        try process.run()
+        defer {
+            if process.isRunning {
+                process.terminate()
+                process.waitUntilExit()
+            }
+        }
+
+        let output = pipe.fileHandleForReading
+        var rest = Data()
+        while true {
+            let milliseconds = (deadline - .now) / .milliseconds(1)
+            var descriptor = pollfd(fd: output.fileDescriptor, events: Int16(POLLIN), revents: 0)
+            guard milliseconds > 0 else { throw DeadlineExceeded() }
+            // No result: the time is up, or a signal interrupted the call.
+            guard poll(&descriptor, 1, Int32(milliseconds)) > 0 else { continue }
+            let data = output.availableData
+            if data.isEmpty { break }
+            rest += data
+            while let end = rest.firstIndex(of: UInt8(ascii: "\n")) {
+                let line = Data(rest[..<end])
+                rest = Data(rest[(end + 1)...])
+                try onLine(line)
+            }
+        }
+        process.waitUntilExit()
+        return (process.processIdentifier, process.terminationStatus)
+    }
+}

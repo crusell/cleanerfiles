@@ -123,6 +123,7 @@ The priority class of a job is derived from its operation and is not chosen by t
 | `state` | see 2.5 | |
 | `step` | none, replacing, copied, renamedToTemp | Sub-step of a multi-step action, so recovery knows where it stopped (sections 6.3, 6.5, 20). |
 | `attempts` | integer | Attempts made so far (section 8). |
+| `isDirectPartial` | Bool | The partial data is under the final name (direct mode, section 6.3). |
 | `lastError` | `VFSError`, optional | The error of the last failed attempt. |
 | `conflict` | kind and chosen resolution, optional | Section 9. |
 | `resultPath` | `VFSPath`, optional | Where the item ended up when that differs from `destination` (keep-both name, Trash location). Needed for undo. |
@@ -132,7 +133,7 @@ The priority class of a job is derived from its operation and is not chosen by t
 | `previousAttributes` | `AttributeChanges`, optional | For a `setAttributes` item on the local file system: the old values of exactly the fields being changed, read with `stat` before the change. Needed for undo (section 17). |
 | `resultSnapshot` | `Snapshot`, optional | For an `uploadEditedFile` item: the remote file after the upload, which is the app's next baseline (section 19). |
 
-`parentItemID`, `tempName`, `sourceSnapshot`, `step`, `attempts` and the `removeSourceAfter` flag exist only in the engine's journal; `JobItem` in `EngineProtocol` does not carry them.
+`parentItemID`, `tempName`, `sourceSnapshot`, `step`, `attempts`, `isDirectPartial` and the `removeSourceAfter` flag exist only in the engine's journal; `JobItem` in `EngineProtocol` does not carry them.
 
 ### 2.4 Job state machine
 
@@ -192,6 +193,7 @@ stateDiagram-v2
     running --> failed: non-retryable error or attempts exhausted
     verifying --> failed: verification mismatch, second time
     pending --> skipped: policy says skip
+    pending --> failed: directory cannot be listed
     pending --> cancelled: job cancelled
     running --> cancelled: job cancelled
     failed --> pending: retry failed items
@@ -207,19 +209,20 @@ stateDiagram-v2
 
 Recursive operations are not part of `FileSystem` (architecture section 4.3); the engine walks trees itself.
 
-1. For each source the engine calls `stat` (not following symbolic links) and creates a top-level item. A top-level item that cannot be read becomes a `failed` item; the other sources continue.
+1. For each source the engine calls `stat` (not following symbolic links) and creates a top-level item. A top-level item that cannot be read becomes a `failed` item; the other sources continue. The first source is handed over before the second is read; the others follow in batches of 500. A file system root has no name, so as the target of a delete or trash, or as the source of a copy or move without a new name, it becomes a `failed` item with `nameInvalid`.
 2. Each job has one **lister task**. It lists directories breadth-first: all children of the top-level directories first, then their children, and so on. Listing uses the connection's browse session as a "small operation" and yields to interactive listings from panes.
-3. Items are written to the journal in batches of 500 and become eligible to run at once. **Transfers start while listing continues**; the first file starts as soon as the first batch is journalled.
-4. Directories that have been discovered but not yet listed are kept in the journal table `pending_dirs`, so expansion continues after a crash without relisting finished directories.
-5. The lister pauses when the job has more than 10,000 `pending` items and continues when the number falls below 5,000. This bounds memory and journal growth for trees with millions of entries.
+3. Items are written to the journal in batches of at most 500 and become eligible to run once the journal holds them. The first children of a directory are saved as soon as the listing delivers them, so a small directory costs two transactions: one for its children and one that records it as listed. **Transfers start while listing continues**; the first file starts as soon as the first batch is journalled.
+4. Directories that have been discovered but not yet listed are kept in the journal table `pending_dirs`, so expansion continues after a crash without relisting finished directories. A directory whose listing was interrupted is listed again, and children that are already recorded are left out by name.
+5. The lister pauses when the job has more than 10,000 `pending` items and continues when the number falls below 5,000. This bounds memory and journal growth for trees with millions of entries. The limit is checked before each batch, so the number can reach 10,500. Directories of a delete start at once and do not count as `pending`, so the limit does not bound a delete of very many directories.
 6. `itemsTotal` and `bytesTotal` grow as items are discovered. `totalsAreEstimates` is true until the last directory is listed. While it is true the UI shows "at least N items" and no time-left figure.
 7. Entries are never followed through symbolic links to directories (section 9.6), so expansion cannot loop.
 8. Exclusions apply only to sync jobs (section 18.4). Ordinary copies copy everything, including hidden files and `.DS_Store`.
-9. A directory that cannot be listed becomes a `failed` item with the listing error; its siblings continue.
+9. A directory that cannot be listed becomes a `failed` item with the listing error and keeps the children that were already saved; its siblings continue. Errors that say nothing about the directory (`connectionLost`, `timedOut`, `serverBusy`, `authenticationFailed`, `hostKeyRejected`, `certificateRejected`, `hostNotFound`, `connectionRefused`, `cancelled`) end the lister instead, and it can run again from the journal. Any other error that ends the lister is final for the job's expansion.
+10. If a directory is skipped, cancelled or failed while it is being listed, no more children are added and it counts as listed. Its known subdirectories are still listed unless they are ended too, so whoever ends a directory also ends its known descendants.
 
-Order of execution within a job is discovery order, with two constraints: a child item does not start until its parent directory item has created the destination directory, and a directory is finalised only after all of its children are terminal.
+Order of execution within a job is discovery order, with two constraints: a child item does not start until its parent directory item has created the destination directory, and a directory is finalised only after all of its children are terminal. In a delete, a child does not wait for its parent: the directory goes to `running` and then to `awaitingChildren` at once, and is removed when it is listed and all its children are terminal. If it stayed `pending`, more than 10,000 directories would stop the lister for good.
 
-`trash`, same-file-system `move` without a merge, and `renameBatch` do not expand: they act on the named entries only.
+`trash`, same-file-system `move` without a merge, and `renameBatch` do not expand: they act on the named entries only. Three later cases reopen expansion: Retry of a directory whose listing failed (`M2-T17`), a rename that falls back to copy and remove (`M2-T13`), and a move that merges (`M2-T15`). When keep-both gives a directory a new name, the destinations of its children follow it (`M2-T15`).
 
 ## 4. Scheduling and concurrency
 
@@ -269,13 +272,24 @@ Pausing a single item is not offered in v1; the unit of pause is the job. A loca
 
 A job in `needsDecision` can be paused and cancelled like any other. Cancelling answers all its open conflicts with "stop".
 
+### 5.1 Prepared transfers and saved lists
+
+The user can collect transfers to any number of folders and start them together. This is a matter of the app alone: the engine does not know prepared transfers, and nothing is copied, reserved or locked before Go.
+
+- **Entry.** An operation (copy or move), one source `Location` and one destination folder `Location`. Adding the same entry again changes nothing. A folder is one entry; what it contains is read when the job runs.
+- **Go.** `AppCore` first asks `stat` for each source. Entries whose source is missing, or whose connection was deleted, stay in the section with the reason. The others are submitted as one `JobSpec` per operation and destination folder, with the chosen conflict policy. An entry leaves the section when the engine has accepted its job; if `submit` fails, it stays. From then on they are ordinary jobs.
+- **Current contents.** An entry refers to a file, it does not contain it. Go transfers the file as it is at that moment.
+- **Saved list.** A name, a conflict policy and entries. Opening a list adds its entries to the Prepared section for review and applies its policy; the list itself stays and can be opened again, so files that are updated often can be sent again with "Replace" or "Replace if newer". Saving under an existing name asks before it replaces that list. A saved list holds copies only: Save as List… is disabled, with a reason, while a move is prepared, because its sources would be gone the next time.
+- **Storage.** The prepared entries and the saved lists are in `Store/transfer-lists.json` (architecture section 8), so they survive quitting. They hold `Location`s and names only, never credentials, and do not sync with iCloud in v1.
+- **Not in v1.** Starting at a set time, starting a list without the Prepared section, and folder comparison (that is folder sync, section 18).
+
 ## 6. Data path
 
 ### 6.1 Streaming
 
 Both ends of every transfer are in the engine (architecture section 2, rule 1). Bytes never cross XPC.
 
-For an item that needs bytes moved, the engine opens a `ByteSource` on the source and a `ByteSink` on the destination and copies in a loop: read up to one chunk, write it, repeat. The chunk is 256 KiB by default; a backend may ask for another size (architecture section 9). There is exactly one chunk in flight per item: the next `read` is not issued until `write` has returned, which is the back-pressure. Buffering and pipelining inside a backend (for example 64 outstanding SFTP requests of 32 KiB, [research/ssh.md](research/ssh.md) section 10) are the backend's business and must themselves be bounded. Whether the 256 KiB chunk over our SFTP codec reaches the target throughput is spike S4.
+For an item that needs bytes moved, the engine opens a `ByteSource` on the source and a `ByteSink` on the destination and copies in a loop: read up to one chunk, write it, repeat. The chunk is 256 KiB by default; a backend may ask for another size (architecture section 9). There is exactly one chunk in flight per item: the next `read` is not issued until `write` has returned, which is the back-pressure. Buffering and pipelining inside a backend (for example 64 outstanding SFTP requests of 32 KiB, [research/ssh.md](research/ssh.md) section 10) are the backend's business and must themselves be bounded. Spike S4 showed that this loop over our SFTP codec keeps up with `/usr/bin/sftp` at 80 ms of latency; without latency the comparison is open. The SFTP backend asks for a chunk equal to its request size ([protocols.md](protocols.md) section 4.2).
 
 Remote-to-remote items stream through the Mac in the same loop. Server-to-server transfer (FXP) is not used in v1.
 
@@ -438,7 +452,7 @@ While items wait for a decision the rest of the job and the rest of the queue co
 Whether names that differ only by case are the same name comes from `Capabilities.caseSensitive`, which the engine asks for with `capabilities(at:)` for the destination directory (architecture section 4.3). Local volumes differ, so the engine caches the answer per volume; remote backends give one answer per connection.
 
 - **Incoming name matches an existing entry except for case** (copying `Readme.md` where `README.md` exists, case-insensitive destination): this is an ordinary `fileExists` conflict; the sheet shows the existing spelling. On Replace the result carries the incoming spelling; if the file system kept the old spelling the engine follows with a case-only rename.
-- **Two sources in one directory differ only by case and the destination is case-insensitive**: found during expansion by grouping siblings by their case-folded, NFC-normalised name. The first is transferred; each later one raises `caseCollision`. A policy of `overwrite` never resolves this kind, because it would silently lose a file.
+- **Two sources in one directory differ only by case and the destination is case-insensitive**: found by conflict detection, not by the lister, by grouping siblings by their case-folded, NFC-normalised name. The first is transferred; each later one raises `caseCollision`. A policy of `overwrite` never resolves this kind, because it would silently lose a file.
 
 ### 9.6 Symbolic links
 
@@ -545,23 +559,27 @@ Throughput:
 
 ### 14.1 Storage
 
-`~/Library/Application Support/org.crusell.cleanerfiles/Transfers/journal.sqlite`, opened only by the engine, through the system SQLite library (architecture section 8). Write-ahead logging is on and `synchronous` is `NORMAL`. All writes go through the queue actor. The directory has mode 0700.
+`~/Library/Application Support/org.crusell.cleanerfiles/Transfers/journal.sqlite`, opened only by the engine, through the system SQLite library (architecture section 8). Write-ahead logging is on and `synchronous` is `NORMAL`, except for the write that sets `clean_shutdown` to 0: it waits until the disk has it, so a power loss cannot make an unclean end look clean. A lock held by an engine that is just ending is waited for, for up to 5 s. All writes go through the queue actor. The directory has mode 0700.
 
 ### 14.2 Tables
 
 | Table | Columns | Purpose |
 |---|---|---|
 | `meta` | `schema_version`, `engine_build`, `clean_shutdown` (0 or 1), `last_opened_at` | Schema migration and crash detection. `clean_shutdown` is set to 0 on open and to 1 on orderly shutdown. |
-| `jobs` | `id`, `spec` (encoded `JobSpec`), `priority_class`, `queue_position`, `group_id`, `state`, `pause_reason`, `expansion_complete`, `items_total`, `items_done`, `items_failed`, `items_skipped`, `bytes_total`, `bytes_done`, `remembered_choices` (encoded), `summary` (encoded, terminal jobs), `created_at`, `started_at`, `finished_at` | One row per job (section 2.2). |
-| `items` | `id`, `job_id`, `parent_item_id`, `kind`, `action`, `source` and `destination` (encoded `Location`), `temp_name`, `source_snapshot` (encoded), `size`, `bytes_done`, `state`, `step`, `attempts`, `last_error` (encoded `VFSError`), `conflict` (encoded), `result_path`, `was_server_side`, `verification`, `warnings`, `previous_attributes` (encoded), `result_snapshot` (encoded), `direct_partial`, `updated_at` | One row per item (section 2.3). Indexed by (`job_id`, `state`) and by `parent_item_id`. |
+| `jobs` | `id`, `priority_class`, `queue_position`, `group_id`, `state`, `pause_reason`, `expansion_complete`, `items_total`, `items_done`, `items_failed`, `items_skipped`, `bytes_total`, `bytes_done`, `pending_decisions`, `remembered_choices` (encoded), `summary` (encoded, terminal jobs), `created_at`, `started_at`, `finished_at` | One row per job (section 2.2). |
+| `job_specs` | `job_id`, `spec` (encoded `JobSpec`) | The spec of each job. Not in `jobs`, because it can name thousands of files and the row of a job is written again each time an item changes. |
+| `items` | `id`, `job_id`, `parent_item_id`, `kind`, `action`, `source` and `destination` (encoded `Location`), `temp_name`, `source_snapshot` (encoded), `size`, `bytes_done`, `state`, `step`, `attempts`, `remove_source_after`, `last_error` (encoded `VFSError`), `conflict` (encoded), `result_path`, `was_server_side`, `verification`, `warnings`, `previous_attributes` (encoded), `result_snapshot` (encoded), `direct_partial`, `updated_at` | One row per item (section 2.3). Indexed by (`job_id`, `state`) and by `parent_item_id`. |
 | `pending_dirs` | `job_id`, `item_id`, `source` (encoded `Location`), `depth` | Directories discovered but not yet listed (section 3). A row is deleted in the same transaction that inserts the directory's children. |
+
+Encoded values are JSON. Times are seconds since 2001-01-01 UTC. An item id is never used again, even when its row is gone.
 
 Writing rules:
 
+- A change is written before the engine acts on it. The job's row, with its counters, is written in the same transaction as the items that changed. If the write fails, the engine does not act.
 - An item's row is written when it is discovered, when it starts, at every change of `step`, and when it reaches a terminal state. `bytes_done` is written at those moments and on pause or failure only; it is not updated during the transfer, because the size of the partial data is the truth on recovery.
 - Small-file batches commit once per batch (section 4.3).
 - Secrets never enter the journal. Locations contain connection ids and paths, not credentials.
-- Terminal jobs stay until the user clears them. The setting "Remove completed transfers" (manually, on quit, after 1 hour; default manually) is part of `EngineSettings` and is applied by the engine. Independently, the item rows of a terminal job are reduced to its failed items after 7 days, and at most 1,000 terminal jobs are kept (oldest removed first).
+- Terminal jobs stay until the user clears them. The setting "Remove completed transfers" (manually, on quit, after 1 hour; default manually) is part of `EngineSettings` and is applied by the engine. Independently, the item rows of a terminal job are reduced to its failed items after 7 days, and at most 1,000 terminal jobs are kept (oldest removed first). The engine applies these two limits when it starts and each time a job ends. Before it removes a job, it deletes the partial data of the job's failed items, as for `removeJobs` (section 5).
 
 ### 14.3 Recovery after a crash
 
@@ -823,8 +841,8 @@ Each target is measured on a current Apple silicon Mac with an internal SSD; rem
 | # | Target | How it is measured |
 |---|---|---|
 | P1 | Time from `submit` to the first byte written is at most 200 ms for a local job, whatever the size of the tree. | 500,000-file tree; timestamp of the first `jobProgress` with bytes |
-| P2 | SFTP: one 5 GB file on a LAN, and the same with 80 ms of added latency, is within 10% of `/usr/bin/sftp`. | Spike S4, then a benchmark test |
-| P3 | SFTP: 20,000 files of 4 KiB are within 20% of `/usr/bin/sftp`. | Spike S4, then a benchmark test |
+| P2 | SFTP: one 5 GB file on a LAN, and the same with 80 ms of added latency, is within 10% of `/usr/bin/sftp`. | In spike S4 met with latency, open without it; then a benchmark test |
+| P3 | SFTP: 20,000 files of 4 KiB are within 20% of `/usr/bin/sftp`, with the default number of running items. | Met in spike S4 with 4 at a time; one at a time took 1.6 times as long for uploads. Then a benchmark test |
 | P4 | Local copy across volumes (no clone) is within 10% of `/bin/cp` for one 10 GB file. | Benchmark test |
 | P5 | Local clone copy of 10,000 files of 1 MiB on one APFS volume completes in at most 10 s. | Benchmark test |
 | P6 | The journal sustains at least 5,000 item state changes per second. | Unit benchmark on `TransferEngine` with the in-memory `FileSystem` |
@@ -888,7 +906,7 @@ The names are those of architecture section 5; `EngineProtocol` defines the payl
 | `syncCompare(SyncSpec)` | request | Starts a comparison; `syncCompareProgress` events, then the `SyncPlan` header. | 18.3 |
 | `syncPlanPage(PlanID, page)` | request | Entries of a plan, in pages of 500. | 18.2 |
 | `discardSyncPlan(PlanID)` | request | Frees a plan the user abandoned. | 18.3 |
-| `cancelRequest(requestID)` | request | Stops a running `list`, `measureTree`, `fetchToCache` or `syncCompare`. | 15, 18.3 |
+| `cancelRequest(requestID)` | request | Stops a running request, in this document `list`, `measureTree`, `fetchToCache` or `syncCompare`. `EngineClient` sends it for every request whose task is cancelled. | 15, 18.3 |
 | `prepareShutdown` | request | Orderly quit. | 16 |
 | `jobProgress`, `jobStateChanged`, `conflictRaised`, `logLine` | event | Section 12. | 12 |
 | `queueProblem` | event | The journal was replaced or is unavailable, or the cache is unavailable. | 13, 14.3, 15 |
@@ -927,3 +945,4 @@ These were not settled by the approved decisions; the simplest option was chosen
 24. A job is refused in a pre-flight check, before any bytes move, when the destination's capabilities or the backend rule out the operation.
 25. `removeMany` is called with at most 1,000 paths; `jobItems` pages hold 200 items and `syncPlanPage` pages 500 entries.
 26. Quit When Transfers Finish keeps the app running without windows until every job is terminal or needs the user, then shuts the engine down with `prepareShutdown`.
+27. Prepared transfers and saved lists live in the app and become ordinary jobs at Go; the engine and the journal do not know them. Saved lists hold copies only (section 5.1).

@@ -13,9 +13,13 @@ import VFS
 
 @Suite(.tags(.localDisk, .local), ConformanceTreeTrait())
 struct LocalDisk_Local_ReadConformance {
+    /// The permissions of a file keep root from nothing, and a container runs the tests as root.
+    static let isRoot = geteuid() == 0
+
     /// The checks that need no write by the file system under test.
     static let ids =
-        (1...14).map { String(format: "C%02d", $0) } + ["C31", "C32", "C33", "C35", "C38", "C39", "C40"]
+        (1...14).map { String(format: "C%02d", $0) } + ["C31", "C32", "C33", "C38", "C39", "C40"]
+        + (isRoot ? [] : ["C35"])
 
     @Test(arguments: ListingMethod.allCases, ids)
     func check(_ method: ListingMethod, _ id: String) async throws {
@@ -25,7 +29,7 @@ struct LocalDisk_Local_ReadConformance {
     }
 
     @Test func everyCheckExists() {
-        #expect(Self.ids.count == 21)
+        #expect(Self.ids.count == (Self.isRoot ? 20 : 21))
         #expect(Set(Self.ids).subtracting(Conformance.checks.map(\.id)).isEmpty)
     }
 
@@ -55,7 +59,7 @@ struct LocalDisk_Local_ReadConformance {
     }
 
     /// The names of such a folder can be read, but nothing can be asked about its items.
-    @Test(arguments: ListingMethod.allCases)
+    @Test(.enabled(if: !isRoot), arguments: ListingMethod.allCases)
     func itemsThatCannotBeAskedAboutAreListed(_ method: ListingMethod) async throws {
         let disk = DiskFileSystem()
         let directory = try #require(ConformanceTree.current).directory.appending("names-only-\(method)")
@@ -134,7 +138,7 @@ private struct ConformanceTreeTrait: SuiteTrait, TestScoping {
         try await withCleanup {
             try await tree.build()
             try await ConformanceTree.$current.withValue(tree) { try await function() }
-            // LocalFS cannot remove anything, so the writer has to clean up after the checks.
+            // The checks clean up with the writer, so that this suite depends on nothing but reading.
             let left = try await DiskFileSystem().entries(tree.directory.appending("scratch"))
             #expect(left.map(\.name.display) == [])
         } cleanup: {

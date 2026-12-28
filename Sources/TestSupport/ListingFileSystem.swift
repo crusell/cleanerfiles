@@ -178,11 +178,17 @@ public final class ListingFileSystem: FileSystem {
             remaining = batches
         }
 
+        /// The wrapped file system has no packages.
+        private static func markPackage(_ entry: Entry) -> Entry {
+            guard entry.name.display.hasSuffix(".app") else { return entry }
+            return Entry(name: entry.name, kind: entry.kind, isHidden: false, backendSpecific: Entry.packageAttribute)
+        }
+
         func next() async throws -> [Entry]? {
             if remaining == nil {
                 var batches: [[Entry]] = []
                 for try await batch in base.list(directory) {
-                    batches.append(batch)
+                    batches.append(batch.map(Self.markPackage))
                 }
                 remaining = batches
             }

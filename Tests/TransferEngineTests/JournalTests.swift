@@ -1,0 +1,547 @@
+import EngineProtocol
+import Foundation
+import Synchronization
+import TestSupport
+import Testing
+import TransferEngine
+import VFS
+
+private let day: TimeInterval = 24 * 60 * 60
+
+private func date(_ seconds: TimeInterval) -> Date {
+    Date(timeIntervalSinceReferenceDate: seconds)
+}
+
+private func location(_ names: String...) throws -> Location {
+    Location(
+        fileSystem: .connection(UUID()), path: try names.reduce(VFSPath.root) { try $0.appending($1) })
+}
+
+/// Runs `body` with a directory that does not exist yet, and deletes it afterwards.
+func withDirectory(_ body: (URL) throws -> Void) throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("journal-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try body(directory)
+}
+
+private func open(_ directory: URL, at now: @escaping () -> Date = { date(0) }) throws -> Journal {
+    try Journal(directory: directory, engineBuild: "1", now: now)
+}
+
+/// A second connection, which sees only what has been committed.
+private func observer(_ directory: URL) throws -> Database {
+    try Database(path: directory.appendingPathComponent(Journal.fileName).path)
+}
+
+private func newJob(
+    state: JobState = .queued, position: Int = 1, finishedAt: Date? = nil
+) throws -> TransferJob {
+    let spec = JobSpec(
+        operation: .copy(sources: [SourceRef(location: try location("a"))], destinationDirectory: try location("b")))
+    let none = JobCounters(
+        expansionComplete: false, itemsTotal: 0, itemsDone: 0, itemsFailed: 0, itemsSkipped: 0, bytesTotal: 0,
+        bytesDone: 0, pendingDecisions: 0)
+    return TransferJob(
+        journalled: Job(
+            id: JobID(), spec: spec, priorityClass: .user, queuePosition: position, groupID: nil, state: state,
+            pauseReason: nil, counters: none, createdAt: date(0), startedAt: nil, finishedAt: finishedAt,
+            summary: nil),
+        rememberedChoices: [:])
+}
+
+private func newItem(
+    _ id: JobItemID, of job: TransferJob, state: JobItem.State = .pending, size: UInt64 = 10
+) throws -> TransferItem {
+    TransferItem(
+        item: JobItem(
+            id: id, jobID: job.job.id, kind: .file, action: .copy, source: try location("a", "file \(id)"),
+            destination: try location("b", "file \(id)"), size: size, bytesDone: 0, state: state, lastError: nil,
+            conflict: nil, resultPath: nil, resultSnapshot: nil, wasServerSide: false, verification: .notRun,
+            warnings: [], previousAttributes: nil))
+}
+
+/// What a journal holds.
+private struct Contents: Equatable {
+    var jobs: [TransferJob]
+    var items: [TransferItem]
+    var directories: [PendingDirectory]
+}
+
+extension Contents {
+    init(of journal: Journal) throws {
+        jobs = try journal.jobs()
+        items = try jobs.flatMap { try journal.items(of: $0.job.id) }
+        directories = try jobs.flatMap { try journal.pendingDirectories(of: $0.job.id) }
+    }
+}
+
+@Suite(.tags(.unit))
+struct Unit_Transfer_Journal {
+    // MARK: Written before it is acted on
+
+    @Test func everyItemTransitionIsInTheFileBeforeTheCallerActs() throws {
+        try withDirectory { directory in
+            let journal = try open(directory)
+            let observer = try observer(directory)
+            for arrow in drawnItemArrows {
+                var job = try newJob()
+                try journal.add(job)
+                var item = try newItem(journal.makeItemID(), of: job, state: arrow.from)
+                job.add(item)
+                try journal.save(job, items: [item])
+
+                try job.update(&item) { $0.state = arrow.to }
+                var log: [String] = []
+                journal.afterWrite = {
+                    let state = try? observer.run("SELECT state FROM items WHERE id = ?", [.integer(item.item.id)])
+                    log.append("written \(state ?? [])")
+                }
+                try journal.save(job, items: [item])
+                log.append("act")
+                journal.afterWrite = {}
+                #expect(log == ["written \([[Database.Value.text(arrow.to.rawValue)]])", "act"], "\(arrow)")
+            }
+        }
+    }
+
+    @Test func everyJobTransitionIsInTheFileBeforeTheCallerActs() throws {
+        try withDirectory { directory in
+            let journal = try open(directory)
+            let observer = try observer(directory)
+            for (position, arrow) in drawnJobArrows.enumerated() {
+                var job = try newJob(state: arrow.from, position: position)
+                try journal.add(job)
+
+                try job.move(to: arrow.to, at: date(1))
+                var log: [String] = []
+                journal.afterWrite = {
+                    let state = try? observer.run(
+                        "SELECT state FROM jobs WHERE queue_position = ?", [.integer(Int64(position))])
+                    log.append("written \(state ?? [])")
+                }
+                try journal.save(job)
+                log.append("act")
+                journal.afterWrite = {}
+                #expect(log == ["written \([[Database.Value.text(arrow.to.rawValue)]])", "act"], "\(arrow)")
+            }
+        }
+    }
+
+    @Test func aWriteThatFailsThrowsAndLeavesNothingBehind() throws {
+        try withDirectory { directory in
+            let journal = try open(directory)
+            var job = try newJob()
+            try journal.add(job)
+            let before = job
+            let item = try newItem(journal.makeItemID(), of: job)
+            job.add(item)
+            var written = false
+            journal.afterWrite = { written = true }
+
+            // Fails at its last statement: the directory's item does not exist.
+            let unknown = PendingDirectory(itemID: 99, source: try location("a"), depth: 0)
+            #expect(throws: DatabaseError.self) { try journal.save(job, items: [item], discovered: [unknown]) }
+
+            #expect(!written)
+            #expect(try journal.jobs() == [before])
+            #expect(try journal.items(of: job.job.id).isEmpty)
+
+            // The journal still works.
+            try journal.save(job, items: [item])
+            #expect(try journal.items(of: job.job.id) == [item])
+        }
+    }
+
+    @Test func aJobThatWasNotAddedCannotBeSaved() throws {
+        try withDirectory { directory in
+            let job = try newJob()
+            #expect(throws: JournalError.unknownJob(job.job.id)) { try open(directory).save(job) }
+        }
+    }
+
+    // MARK: Reload
+
+    @Test func everyFieldSurvivesAReload() throws {
+        try withDirectory { directory in
+            let undecodable = FileName(raw: Data([0x61, 0xFF]))
+            let path = try VFSPath.root.appending(undecodable)
+            let archive = Location(fileSystem: .archive(container: try location("z.zip")), path: path)
+            let changes = AttributeChanges(
+                modified: Timestamp(seconds: -1, nanoseconds: 999_999_999, precision: .nanosecond, zoneKnown: true),
+                permissions: 0o644, locked: true, tags: ["Röd"])
+            let snapshot = Snapshot(size: .max, modified: changes.modified, etag: "\"e\"")
+
+            let full = TransferJob(
+                journalled: Job(
+                    id: JobID(), spec: JobSpec(operation: .setAttributes(targets: [archive], changes: changes)),
+                    priorityClass: .sync, queuePosition: 2, groupID: UUID(), state: .paused,
+                    pauseReason: .destinationFull,
+                    counters: JobCounters(
+                        expansionComplete: true, itemsTotal: 1, itemsDone: 2, itemsFailed: 3, itemsSkipped: 4,
+                        bytesTotal: .max, bytesDone: UInt64(Int64.max) + 1, pendingDecisions: 5),
+                    createdAt: date(0.1), startedAt: date(1.7), finishedAt: date(1e9 / 3),
+                    summary: JobSummary(
+                        warned: 1, frequentErrors: [.init(error: .notFound(path), count: 2)], warnings: ["w"])),
+                rememberedChoices: [.fileExists: .keepBoth, .typeMismatch: .stop])
+            let plain = try newJob(position: 1)
+
+            let journal = try open(directory)
+            try journal.add(full)
+            try journal.add(plain)
+            let fullItem = TransferItem(
+                item: JobItem(
+                    id: journal.makeItemID(), jobID: full.job.id, kind: .symlink, action: .setAttributes,
+                    source: archive, destination: archive, size: .max, bytesDone: UInt64(Int64.max) + 1,
+                    state: .retryWait, lastError: .other(domain: "d", code: -1, message: "m"),
+                    conflict: .init(kind: .remoteChanged, decision: .startOver), resultPath: path,
+                    resultSnapshot: snapshot, wasServerSide: true, verification: .downgraded(reason: "r"),
+                    warnings: ["a", "b"], previousAttributes: changes),
+                parentItemID: 7, tempName: undecodable, sourceSnapshot: snapshot, step: .renamedToTemp, attempts: 3,
+                removeSourceAfter: true, isDirectPartial: true)
+            var bare = try newItem(journal.makeItemID(), of: plain).item
+            bare.source = nil
+            bare.destination = nil
+            let bareItem = TransferItem(item: bare)
+            let directories = [
+                PendingDirectory(itemID: fullItem.item.id, source: archive, depth: 1)
+            ]
+            try journal.save(full, items: [fullItem], discovered: directories)
+            try journal.save(plain, items: [bareItem])
+
+            let reloaded = try open(directory)
+            #expect(try reloaded.jobs() == [plain, full])
+            #expect(try reloaded.items(of: full.job.id) == [fullItem])
+            #expect(try reloaded.items(of: plain.job.id) == [bareItem])
+            #expect(try reloaded.pendingDirectories(of: full.job.id) == directories)
+            #expect(try reloaded.pendingDirectories(of: plain.job.id).isEmpty)
+
+            // Names compare by their bytes only.
+            let name = try #require(try reloaded.items(of: full.job.id).first?.tempName)
+            #expect(name.display == undecodable.display)
+        }
+    }
+
+    @Test func savingAJobAgainKeepsWhatChanged() throws {
+        try withDirectory { directory in
+            let journal = try open(directory)
+            var job = try newJob()
+            try journal.add(job)
+            var item = try newItem(journal.makeItemID(), of: job)
+            job.add(item)
+            try journal.save(job, items: [item])
+
+            try job.move(to: .running, at: date(5))
+            job.rememberedChoices[.fileExists] = .skip
+            try job.update(&item) { $0.state = .running }
+            item.step = .replacing
+            item.attempts = 1
+            try job.update(&item) {
+                $0.state = .failed
+                $0.lastError = .timedOut
+            }
+            job.finishExpansion()
+            try journal.save(job, items: [item])
+
+            #expect(try journal.jobs() == [job])
+            #expect(try journal.items(of: job.job.id) == [item])
+        }
+    }
+
+    @Test func aListedDirectoryIsReplacedByItsChildren() throws {
+        try withDirectory { directory in
+            let journal = try open(directory)
+            var job = try newJob()
+            try journal.add(job)
+            func discover() throws -> (TransferItem, PendingDirectory) {
+                let item = try newItem(journal.makeItemID(), of: job)
+                job.add(item)
+                return (item, PendingDirectory(itemID: item.item.id, source: try location("d"), depth: 0))
+            }
+            let (top, topDirectory) = try discover()
+            let (other, otherDirectory) = try discover()
+            try journal.save(job, items: [top, other], discovered: [topDirectory, otherDirectory])
+            var (child, childDirectory) = try discover()
+            child.parentItemID = top.item.id
+            childDirectory.depth = 1
+            try journal.save(job, items: [child], listed: top.item.id, discovered: [childDirectory])
+
+            #expect(try journal.pendingDirectories(of: job.job.id) == [otherDirectory, childDirectory])
+            #expect(try journal.items(of: job.job.id) == [top, other, child])
+        }
+    }
+
+    @Test func topLevelItemsAreCountedForTheirJobOnly() throws {
+        try withDirectory { directory in
+            let journal = try open(directory)
+            var job = try newJob()
+            let other = try newJob(position: 2)
+            try journal.add(job)
+            try journal.add(other)
+            #expect(try journal.topLevelItemCount(of: job.job.id) == 0)
+
+            let top = try newItem(journal.makeItemID(), of: job)
+            let second = try newItem(journal.makeItemID(), of: job, state: .failed)
+            var child = try newItem(journal.makeItemID(), of: job)
+            child.parentItemID = top.item.id
+            for item in [top, second, child] { job.add(item) }
+            try journal.save(job, items: [top, second, child])
+            try journal.save(other, items: [try newItem(journal.makeItemID(), of: other)])
+
+            #expect(try journal.topLevelItemCount(of: job.job.id) == 2)
+            #expect(try journal.topLevelItemCount(of: other.job.id) == 1)
+        }
+    }
+
+    @Test func theNamesOfTheRecordedChildrenOfADirectoryAreKnown() throws {
+        try withDirectory { directory in
+            let journal = try open(directory)
+            let job = try newJob()
+            let other = try newJob(position: 2)
+            try journal.add(job)
+            try journal.add(other)
+            let top = try newItem(journal.makeItemID(), of: job)
+            #expect(try journal.childNames(of: top.item.id).isEmpty)
+
+            func child(of parent: TransferItem, in job: TransferJob) throws -> TransferItem {
+                var item = try newItem(journal.makeItemID(), of: job)
+                item.parentItemID = parent.item.id
+                return item
+            }
+            let children = [try child(of: top, in: job), try child(of: top, in: job)]
+            let grandchild = try child(of: children[0], in: job)
+            let otherTop = try newItem(journal.makeItemID(), of: other)
+            try journal.save(job, items: [top] + children + [grandchild])
+            try journal.save(other, items: [otherTop, try child(of: otherTop, in: other)])
+
+            let names = children.map { FileName(raw: Data("file \($0.item.id)".utf8)) }
+            #expect(try journal.childNames(of: top.item.id) == Set(names))
+        }
+    }
+
+    @Test func itemIDsIncreaseAndAreNotUsedAgain() throws {
+        try withDirectory { directory in
+            let journal = try open(directory)
+            #expect(journal.makeItemID() == 1)
+            #expect(journal.makeItemID() == 2)
+            let job = try newJob(state: .completed, finishedAt: date(0))
+            try journal.add(job)
+            try journal.save(job, items: [try newItem(2, of: job, state: .done)])
+
+            let later = try open(directory) { date(8 * day) }
+            #expect(later.makeItemID() == 3)
+            try later.removeOldItems()
+            try #require(try later.items(of: job.job.id).isEmpty)
+            #expect(try open(directory).makeItemID() == 3)
+        }
+    }
+
+    // MARK: Opening
+
+    @Test func thePreviousRunIsKnown() throws {
+        try withDirectory { directory in
+            // One clock: with a closure inside `#expect`, Swift 6.4.2 mixes up the closures of a test.
+            var now = date(1)
+            let first = try Journal(directory: directory, engineBuild: "1") { now }
+            #expect(first.previousRun == nil)
+            now = date(2)
+            let second = try Journal(directory: directory, engineBuild: "2") { now }
+            #expect(second.previousRun?.openedAt == date(1))
+            #expect(second.previousRun?.endedCleanly == false)
+            try second.markCleanShutdown()
+            now = date(3)
+            let third = try Journal(directory: directory, engineBuild: "2") { now }
+            #expect(third.previousRun?.openedAt == date(2))
+            #expect(third.previousRun?.endedCleanly == true)
+            // Opening alone makes it unclean again.
+            #expect(try open(directory).previousRun?.endedCleanly == false)
+        }
+    }
+
+    @Test func aJournalOfANewerEngineIsRefusedAndLeftAsItWas() throws {
+        try withDirectory { directory in
+            _ = try open(directory)
+            let observer = try observer(directory)
+            try observer.execute("UPDATE meta SET schema_version = 2, clean_shutdown = 1, last_opened_at = 5.0")
+            let before = try observer.run("SELECT * FROM meta")
+            #expect(throws: JournalError.unknownSchema(version: 2)) { try open(directory) }
+            #expect(try observer.run("SELECT * FROM meta") == before)
+        }
+    }
+
+    @Test func theDirectoryIsForTheUserOnly() throws {
+        try withDirectory { directory in
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
+            let journal = try open(directory)
+            let mode = try FileManager.default.attributesOfItem(atPath: directory.path)[.posixPermissions] as? Int
+            #expect(mode == 0o700)
+            #expect(try journal.jobs().isEmpty)
+        }
+    }
+
+    @Test func writesAreAheadOfTheFile() throws {
+        try withDirectory { directory in
+            _ = try open(directory)
+            #expect(try observer(directory).run("PRAGMA journal_mode") == [[.text("wal")]])
+        }
+    }
+
+    @Test func aLockOfAnEngineThatIsJustEndingIsWaitedFor() throws {
+        try withDirectory { directory in
+            _ = try open(directory)
+            #expect(try observer(directory).run("PRAGMA busy_timeout") == [[.integer(5000)]])
+        }
+    }
+
+    // MARK: Cut off
+
+    /// What a crash during a write leaves: the write-ahead log up to some byte of the last transaction.
+    @Test func aJournalCutOffAtAnyByteOfItsLastTransactionOpens() async throws {
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent("cut-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: source) }
+        // Small pages: the transaction has fewer bytes to cut at, and more of its frames end inside a value.
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try observer(source).execute("PRAGMA page_size = 1024; VACUUM")
+        let journal = try open(source)
+        let file = source.appendingPathComponent(Journal.fileName)
+        let log = source.appendingPathComponent(Journal.fileName + "-wal")
+
+        var job = try newJob()
+        try journal.add(job)
+        try job.move(to: .running, at: date(1))
+        var items: [TransferItem] = []
+        for _ in 0..<3 {
+            let item = try newItem(journal.makeItemID(), of: job)
+            job.add(item)
+            items.append(item)
+        }
+        let top = PendingDirectory(itemID: 1, source: try location("a"), depth: 0)
+        try journal.save(job, items: items, discovered: [top])
+        let before = Contents(jobs: [job], items: items, directories: [top])
+        let start = try Data(contentsOf: log).count
+
+        // One transaction that changes an item and the job, adds a child and replaces a directory.
+        try job.update(&items[1]) { $0.state = .running }
+        try job.update(&items[1]) {
+            $0.state = .done
+            $0.bytesDone = 10
+        }
+        let child = try newItem(journal.makeItemID(), of: job)
+        job.add(child)
+        items.append(child)
+        let below = PendingDirectory(itemID: child.item.id, source: try location("a", "b"), depth: 1)
+        try journal.save(job, items: [items[1], child], listed: top.itemID, discovered: [below])
+        let after = Contents(jobs: [job], items: items, directories: [below])
+
+        let database = try Data(contentsOf: file)
+        let whole = try Data(contentsOf: log)
+        try #require(start < whole.count)
+        let next = Atomic(start)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<ProcessInfo.processInfo.activeProcessorCount {
+                group.addTask {
+                    // One directory for all, because making and deleting one takes longer than the check.
+                    try withDirectory { directory in
+                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                        let copy = directory.appendingPathComponent(Journal.fileName)
+                        let copiedLog = directory.appendingPathComponent(Journal.fileName + "-wal")
+                        while true {
+                            let length = next.wrappingAdd(1, ordering: .relaxed).oldValue
+                            guard length <= whole.count else { return }
+                            try database.write(to: copy)
+                            try whole.prefix(length).write(to: copiedLog)
+                            let contents = try Contents(of: open(directory))
+                            try #require(contents == (length == whole.count ? after : before), "cut at byte \(length)")
+                        }
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+    }
+
+    // MARK: Retention
+
+    @Test func onlyTheNewestThousandTerminalJobsAreKept() throws {
+        try withDirectory { directory in
+            let journal = try open(directory) { date(2000) }
+            let terminal = JobState.allCases.filter(\.isTerminal)
+            // Finished in another order than added.
+            let jobs = try (0..<1003).map { index in
+                try newJob(
+                    state: terminal[index % terminal.count], position: index,
+                    finishedAt: date(TimeInterval((index * 7) % 1003)))
+            }
+            for job in jobs { try journal.add(job) }
+            let open = try JobState.allCases.filter { !$0.isTerminal }.map { try newJob(state: $0, position: 2000) }
+            for job in open { try journal.add(job) }
+            let oldest = jobs.filter { try! #require($0.job.finishedAt) < date(3) }
+            for job in oldest {
+                let item = try newItem(journal.makeItemID(), of: job, state: .failed)
+                try journal.save(
+                    job, items: [item],
+                    discovered: [PendingDirectory(itemID: item.item.id, source: try location("a"), depth: 0)])
+            }
+
+            let removed = try journal.jobsOverLimit()
+            #expect(Set(removed) == Set(oldest.map(\.job.id)))
+            #expect(removed.count == 3)
+            // Until they are removed, the caller can still find their partial data.
+            for job in oldest { #expect(try journal.items(of: job.job.id).count == 1) }
+            try journal.remove(removed)
+            let kept = try journal.jobs()
+            #expect(kept.count { $0.job.state.isTerminal } == 1000)
+            #expect(Set(kept.map(\.job.id)) == Set((jobs + open).map(\.job.id)).subtracting(removed))
+            for job in oldest {
+                #expect(try journal.items(of: job.job.id).isEmpty)
+                #expect(try journal.pendingDirectories(of: job.job.id).isEmpty)
+            }
+            #expect(try journal.jobsOverLimit().isEmpty)
+        }
+    }
+
+    @Test func afterSevenDaysOnlyFailedItemsOfATerminalJobAreKept() throws {
+        try withDirectory { directory in
+            var now = date(0)
+            let journal = try open(directory) { now }
+            var jobs: [TransferJob] = []
+            for state in JobState.allCases {
+                let job = try newJob(state: state, finishedAt: state.isTerminal ? date(0) : nil)
+                try journal.add(job)
+                try journal.save(
+                    job, items: try JobItem.State.allCases.map { try newItem(journal.makeItemID(), of: job, state: $0) }
+                )
+                jobs.append(job)
+            }
+            func states(of job: TransferJob) throws -> [JobItem.State] {
+                try journal.items(of: job.job.id).map(\.item.state)
+            }
+
+            now = date(7 * day)
+            try journal.removeOldItems()
+            for job in jobs { #expect(try states(of: job) == JobItem.State.allCases) }
+
+            now = date(7 * day + 1)
+            try journal.removeOldItems()
+            for job in jobs {
+                #expect(try states(of: job) == (job.job.state.isTerminal ? [.failed] : JobItem.State.allCases))
+            }
+            #expect(try journal.jobs() == jobs)
+        }
+    }
+
+    // MARK: Secrets
+
+    /// The words of security.md section 11.1.
+    @Test(.tags(.security)) func noColumnIsForASecret() throws {
+        let schema = (Journal.metaSchema + Journal.schema).lowercased()
+        #expect(schema.contains("create table items"))
+        for word in [
+            "password", "passphrase", "one-time", "otp", "code", "keyboard", "interactive", "answer", "secret",
+            "access_key", "session", "token", "signing", "signature", "presigned", "url", "authorization", "cookie",
+            "askpass", "private", "credential", "header", "payload", "content",
+        ] {
+            #expect(!schema.contains(word), "\(word)")
+        }
+    }
+}

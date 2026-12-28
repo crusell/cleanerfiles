@@ -1,0 +1,53 @@
+# Source: FluentFTP, commit a21d1a3a, FluentFTP.Tests/Unit/ParserTests.cs, Unix samples
+# Licence: MIT
+# Copyright (c) 2015 Robin Rodricks and FluentFTP Contributors
+# Taken: 2026-12-28
+# Command: LIST
+drwxr-xr-x   7  user1 user1       512 Sep 27  2011 .
+=> dropped
+drwxr-xr-x  31 user1  user1      1024 Sep 27  2011 ..
+=> dropped
+lrwxrwxrwx   1 user1  user1      9 Sep 27  2011 data.0000 -> data.6460
+=> symlink	9	2011-09-27	data.6460	data.0000
+drwxr-xr-x  10 user1  user1      512 Jun 29  2012 data.6460
+=> directory	-	2012-06-29	-	data.6460
+lrwxrwxrwx   1 user1 user1       8 Sep 27  2011 sys.0000 -> sys.6460
+=> symlink	8	2011-09-27	sys.6460	sys.0000
+drwxr-xr-x 133 user1  user1     4096 Jun 25 16:26 sys.6460
+=> directory	-	2016-06-25 16:26	-	sys.6460
+dr-xr-xr-x   2 root     other        512 Apr  8  1994 File001.xml dir
+=> directory	-	1994-04-08	-	File001.xml dir
+dr-xr-xr-x   2 root                  512 Apr  8  1994 File003.xml dir
+=> directory	-	1994-04-08	-	File003.xml dir
+-------r--         326  1391972  1392298 Nov 22  1995 File-3.txt file
+=> file	1392298	1995-11-22	-	File-3.txt file
+drwxrwxr-x               folder        2 May 10  1996 Folder-Audio dir
+=> directory	-	1996-05-10	-	Folder-Audio dir
+-rw-r--r--   1 group domain user 531 Jan 29 03:26 File-9.txt file
+=> file	531	2017-01-29 03:26	-	File-9.txt file
+-rw-r--r--   1 root     other        531 3 29 03:26 File002.xml file
+=> skipped
+-rw-r--r--   1 root     other        531 09-26 2000 File005.xml file
+=> skipped
+-rw-r--r--   1 root     other        531 09-26 13:45 File006.xml file
+=> skipped
+-rw-r--r--   1 root     other        531 2005-06-07 21:22 File007.xml file
+=> file	531	2005-06-07 21:22	-	File007.xml file
+-rw-r--r--   1 root     other  33.5k Oct 5 21:22 File-8.txt file
+=> skipped
++i8388621.48594,m825718503,r,s280,up755	File-10.txt file
+=> skipped
++i8388621.50690,m824255907,/,	File-11.txt dir
+=> skipped
+dr-xr-xr-x   2 root     other      2235 26. Juli, 20:10 NonEnglish-1.mp4 dir
+=> skipped
+dr-xr-xr-x   2 root     other      2235 szept 26 20:10 NonEnglish-2.mp4 dir
+=> skipped
+-r-xr-xr-x   2 root     other      2235 2.   Okt.  2003 NonEnglish-3.mp4 file
+=> skipped
+-r-xr-xr-x   2 root     other      2235 1999/10/12 17:12 NonEnglish-4.mp4 file
+=> file	2235	1999-10-12 17:12	-	NonEnglish-4.mp4 file
+-r-xr-xr-x   2 root     other      2235 24-04-2003 17:12 NonEnglish-5.mp4 file
+=> skipped
+-r-xr-xr-x   2 root  root  96 2004.07.15   NonEnglish-9.mp4 file
+=> skipped
