@@ -27,7 +27,7 @@ public struct ConformanceCheck: Sendable, CustomTestStringConvertible {
         do {
             let fileSystem = try await subject.connect()
             context = ConformanceContext(
-                subject: subject, fileSystem: fileSystem,
+                subject: subject, fileSystem: fileSystem, writer: try await subject.writer?() ?? fileSystem,
                 capabilities: try await fileSystem.capabilities(at: subject.scratch))
         } catch {
             return failed(subject, error)
@@ -83,13 +83,14 @@ struct ConformanceContext: Sendable {
 
     let subject: ConformanceSubject
     let fileSystem: any FileSystem
+    let writer: any FileSystem  // prepares and removes files; the file system under test unless the subject says
     let capabilities: Capabilities  // of the scratch directory
     private let directories = Directories()
 
     /// A new empty directory under scratch, removed after the check.
     func directory() async throws -> VFSPath {
         let path = try subject.scratch.appending("conformance-\(UUID().uuidString)")
-        try await fileSystem.createDirectory(path)
+        try await writer.createDirectory(path)
         await directories.add(path)
         return path
     }
@@ -97,9 +98,9 @@ struct ConformanceContext: Sendable {
     /// Best effort: a backend that fails here fails the checks of `remove` and `list`, and must not fail all others.
     /// The limit is for a check that left a call hanging on the session.
     fileprivate func removeDirectories() async {
-        let fileSystem = fileSystem
+        let writer = writer
         for path in await directories.paths {
-            try? await within(.seconds(60), "removing \(path)") { try await fileSystem.removeTree(path) }
+            try? await within(.seconds(60), "removing \(path)") { try await writer.removeTree(path) }
         }
     }
 

@@ -36,12 +36,16 @@ public struct ConformanceSubject: Sendable, CustomTestStringConvertible {
     public var normalise: @Sendable (FileName) -> FileName
     /// `nil` when there is nothing to connect to.
     public var connectErrors: ConnectErrors?
+    /// A file system over the same storage that prepares and removes the checks' files, for one that cannot write;
+    /// nil means the file system under test does it.
+    public var writer: (@Sendable () async throws -> any FileSystem)?
     public var connect: @Sendable () async throws -> any FileSystem
 
     public init(
         name: String, id: FileSystemID, scratch: VFSPath, seed: VFSPath, deniedFile: VFSPath? = nil,
         deniedDirectory: VFSPath? = nil, partSize: Int? = nil, unrepresentableName: String? = nil,
         normalise: @escaping @Sendable (FileName) -> FileName = { $0 }, connectErrors: ConnectErrors? = nil,
+        writer: (@Sendable () async throws -> any FileSystem)? = nil,
         connect: @escaping @Sendable () async throws -> any FileSystem
     ) {
         self.name = name
@@ -54,6 +58,7 @@ public struct ConformanceSubject: Sendable, CustomTestStringConvertible {
         self.unrepresentableName = unrepresentableName
         self.normalise = normalise
         self.connectErrors = connectErrors
+        self.writer = writer
         self.connect = connect
     }
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-28, amended the same day after spike S1 (passed with changes). S2 (agent sockets) is open, and S4 (SFTP codec throughput) is pending.
+Accepted, 2026-12-28, amended the same day after spikes S1 and S8 (both passed with changes). S2 (agent sockets) is open, and S4 (SFTP codec throughput) is pending.
 
 ## Context
 
@@ -23,7 +23,7 @@ Throughput depends mostly on pipelining, which means keeping many read or write 
 
 ## Decision
 
-1. **Transport**: the engine starts the system `/usr/bin/ssh`. One ControlMaster process per connection holds the authenticated link; its ControlPath socket lives in an app-owned directory with mode 0700 and a short path. Sessions and the terminal are further `ssh` processes that open channels through that socket without authenticating again. Each of them gets `ProxyCommand=/usr/bin/false`, so that it cannot log in by itself when the master has gone.
+1. **Transport**: the engine starts the system `/usr/bin/ssh`. One ControlMaster process per connection holds the authenticated link. It is not started with `-N`: it carries one idle channel on a pipe of the engine, so that it ends when the engine dies; its ControlPath socket lives in an app-owned directory with mode 0700 and a short path. Sessions and the terminal are further `ssh` processes that open channels through that socket without authenticating again. Each of them gets `ProxyCommand=/usr/bin/false`, so that it cannot log in by itself when the master has gone.
 2. **Prompts**: every `ssh` process runs with `SSH_ASKPASS` pointing to the bundled `cfm-askpass` and `SSH_ASKPASS_REQUIRE=force`. `ssh` is started with a generated `-F` file, because options on the command line do not reach a jump host's `ssh`. The helper forwards each prompt to the engine over a Unix socket; the engine turns it into a credential or host-key request to the app.
 3. **SFTP**: our own SFTP version 3 codec in Swift speaks over the standard input and output of `ssh -s <host> sftp`. It pipelines reads and writes and uses the OpenSSH extensions `posix-rename`, `statvfs`, `fsync`, `hardlink`, `limits` and `copy-data` where the server offers them.
 4. **Configuration**: `~/.ssh/config` is honoured by default because `ssh` reads it. The generated file includes it after our forced options; a per-connection option leaves it out.
@@ -81,7 +81,7 @@ Details: [protocols.md](../protocols.md) section 13.
 - Command-line options do not reach the jump host's `ssh`. Hence the generated `-F` file, with `ControlMaster no` and `ControlPath none` in it and the system-wide file included last.
 - Mux clients log in by themselves when the master has gone or refuses a session, also with `BatchMode=yes`; `ProxyCommand=/usr/bin/false` stops this.
 - `IdentityFile` adds to the user's list, so "SSH Key" is not "only that key" while `~/.ssh/config` applies.
-- Cancelling must signal the process group. A master survives a killed engine and ends on `ssh -O exit`.
+- Cancelling must signal the process group. A master started with `-N` survives a killed engine and ends on `ssh -O exit`; S8 changed how it is started.
 - The control socket appears only after authentication; a ControlPath of 86 bytes works and 87 fails.
 - `ControlMaster=ask` costs 2 to 41 ms per session.
 - The peer check on the askpass socket rejects impostors with a valid token.
@@ -89,6 +89,14 @@ Details: [protocols.md](../protocols.md) section 13.
 Open: FIDO keys, directly and as a jump hop, and the `none` hint; Developer ID and notarised build; sleep and wake; macOS 27.0; a real `~/.ssh/config`; the forced values of `PasswordAuthentication` and `KbdInteractiveAuthentication`. The fixture file of prompts, the container images and the test suite were not moved into the repository; roadmap tasks `M3-T01`, `M3-T05` and `M3-T06` create them.
 
 **S2, 2026-12-28: open.** From the engine, the 1Password agent accepted a connection and listed two identities. No signature was requested, so a login with a 1Password key is **not shown**, nor is it shown that no grant is needed. Secretive was not installed; the system agent and Full Disk Access on and off were not tested. An unreachable agent and "no key accepted" look the same in `ssh`'s output; the engine tells them apart by connecting to the socket first.
+
+**S8, 2026-12-28: two changes to the transport.** macOS with `OpenSSH_10.5p1` and Linux with `OpenSSH_9.6p1`. Report: `spikes/S08-linux-portability/RESULT.md`; the rest is in [ADR 0014](0014-test-infrastructure.md).
+
+- `ssh -M -N` outlives an engine that exits or is killed, on both platforms. A master that carries `sftp` or `cat` on an engine pipe was gone within 15 ms. It still stays while another channel is open whose remote command ignores end of input, so exec channels need a kill path.
+- Foundation `Process` cannot supervise a ControlMaster on Linux; `posix_spawn` works on both platforms and is used on both.
+- Prompts, SFTP and exec channels, cancelling and the removal of the control socket work with such a master as with `-N`. On `SIGTERM` it ends with status 255 instead of 0.
+
+Open: servers that refuse SFTP or `cat` on the master's channel, a network that is blackholed when the engine dies, and the real XPC engine.
 
 ## Sources
 

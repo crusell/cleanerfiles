@@ -7,7 +7,7 @@
 ## What it will do
 
 - Show two panes side by side, with tabs and a keyboard shortcut for everything.
-- Browse local folders, SFTP, SCP, FTP and FTPS, S3 and WebDAV servers, and look inside archives.
+- Browse local folders, SFTP, SCP, FTP and FTPS, S3 and WebDAV servers and SMB shares, and look inside archives.
 - Copy and move through a queue that resumes after an interruption and asks before it replaces a file.
 - Synchronise folders, edit remote files in your own editor, rename in batches and open an SSH terminal.
 
@@ -24,6 +24,8 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Saved connections: storage, import and export (no interface yet) | Done |
 | Messages between the app and its background engine (the engine itself is not built yet) | Done |
 | Window, pane, tab, history and selection logic (no interface yet) | Done |
+| Transfer queue: job and item model (nothing is transferred yet) | Done |
+| Reading local folders (no interface yet) | Done |
 | Browsing local folders | Next |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
 

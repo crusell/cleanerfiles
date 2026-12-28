@@ -27,7 +27,7 @@ Durations are targets for a complete run of the tier on the named machine, not m
 |---|---|---|---|---|---|---|
 | L0 | Unit | `Unit_` | Parsers, codecs, signers, state machines and engine logic are correct for given bytes and given in-memory file systems. No sockets, no disk outside the temporary directory. | macOS and Linux arm64 | every push | 30 s |
 | L1 | Transcript | `Transcript_` | Protocol clients behave correctly against scripted dialogues that real servers will not produce on demand (odd FTP dialects, active mode, HTTP error replies). Loopback sockets only. | macOS and Linux arm64 | every push | 90 s |
-| L2 | Local disk | `LocalDisk_` | `LocalFS` is correct on real volumes: APFS, case-sensitive APFS, HFS+, exFAT, read-only volumes, permissions, clones, FSEvents. On Linux, the portable core of `LocalFS` (architecture.md section 3) passes the conformance suite on a temporary directory (`LocalDisk_Local_PortableConformance`). | macOS for the volume suites; Linux arm64 for the portable-core suite | every push | 2 min |
+| L2 | Local disk | `LocalDisk_` | `LocalFS` is correct on real volumes: APFS, case-sensitive APFS, HFS+, exFAT, read-only volumes, permissions, clones, FSEvents. On Linux, the portable core of `LocalFS` (architecture.md section 3) passes the conformance suite on a temporary directory (`LocalDisk_Local_PortableConformance`). Neither full conformance suite exists yet; until `M2-T08`, `LocalDisk_Local_ReadConformance` runs the read-only checks instead (section 4.2). | macOS for the volume suites; Linux arm64 for the portable-core suite | every push | 2 min |
 | L3 | Integration | `Integration_` | Each backend passes the conformance suite and its protocol-specific checks against real servers in the compose stack. | Linux arm64 in CI; a developer Mac with Colima | every pull request | 6 min |
 | L3m | macOS smoke | `Integration_` (same suites, fewer endpoints) | The macOS build of each backend works against real servers. Servers are native binaries because hosted macOS runners cannot run containers. | macOS | every pull request | 4 min |
 | L4 | Fault | `Fault_` | Clients and the transfer engine behave as specified when the network or the server fails (section 8). | Linux arm64 in CI; a developer Mac with Colima | every pull request | 10 min |
@@ -67,7 +67,7 @@ The UI smoke tier (section 13) is XCUITest, not Swift Testing, and is outside th
 
 Constraints: a tier word followed by an underscore appears nowhere except at the start of a suite name. Suites may contain nested suites, but the top-level name carries the tier and area. Each module has one test target named `<Module>Tests` in `Tests/<Module>Tests/`; a test target may contain suites of several tiers.
 
-Suites that exist (2026-12-28): `Unit_VFS_Types`, `Unit_VFS_Errors`, `Unit_VFS_ConnectionSpec`, `Unit_VFS_ConnectionValidation`; in `Tests/TestSupportTests/` `Unit_VFS_InMemoryFileSystem`, `Unit_VFS_InMemoryConformance`, `Unit_VFS_ConformanceProof`, `Unit_VFS_ConformanceContext`, `Unit_VFS_SyntheticFileSystem`, `Unit_VFS_SeededContent`, `Unit_VFS_TreeBuilder`, `Unit_VFS_FaultyFileSystem`, `Unit_VFS_TestEndpoints`, `Unit_VFS_ScratchDirectory`, `Unit_VFS_Fixtures` and `Unit_VFS_Digest`; `Unit_Engine_Messages`; `Unit_SSH_Arguments`, `Unit_SSH_ConfigHosts`; `Unit_Archive_Link`; `Unit_App_ConnectionStoreLibrary`, `Unit_App_ConnectionStoreContents`, `Unit_App_ConnectionStoreExchange`, `Unit_App_ConnectionStoreFile`, `Unit_App_ConnectionStoreSecrets` and `Unit_App_ConnectionStoreIntegration`; `Unit_App_WindowModel`, `Unit_App_NavigationHistory`, `Unit_App_Selection` and `Unit_App_Entitlements`; `Unit_Security_Redaction`, `Unit_Security_CheckEntitlements`, `Unit_Security_BundleScript`, `Unit_Security_InfoPlists`, `Unit_Security_CommittedLibarchive` (the last four in `Tests/ScriptsTests/`), `XPC_Engine_BundleLayout`, and one placeholder suite `Unit_<Area>_<Module>Placeholder` for each other module, which the module's first real suite replaces.
+Suites that exist (2026-12-28): `Unit_VFS_Types`, `Unit_VFS_Errors`, `Unit_VFS_ConnectionSpec`, `Unit_VFS_ConnectionValidation`; in `Tests/TestSupportTests/` `Unit_VFS_InMemoryFileSystem`, `Unit_VFS_InMemoryConformance`, `Unit_VFS_ConformanceProof`, `Unit_VFS_ConformanceContext`, `Unit_VFS_SyntheticFileSystem`, `Unit_VFS_SeededContent`, `Unit_VFS_TreeBuilder`, `Unit_VFS_FaultyFileSystem`, `Unit_VFS_TestEndpoints`, `Unit_VFS_ScratchDirectory`, `Unit_VFS_Fixtures`, `Unit_VFS_Digest`, `Unit_VFS_DiskFileSystem`, `Unit_VFS_Transcript` and `Transcript_FTP_Harness`; `LocalDisk_Local_DiskImages`, `LocalDisk_Local_Listing`, `LocalDisk_Local_ReadConformance`, `LocalDisk_Local_Attributes`, `Unit_Local_BlockingReads`, `Unit_Local_BulkRecords`, `Unit_Local_EntryMaker`, `Unit_Local_ErrorMapping`, `Unit_Local_MakeName` and `Unit_Local_PrivacyDenial`; `Unit_Engine_Messages`; `Unit_Transfer_StateMachine` and `Unit_Transfer_JobModel`; `Unit_SSH_Arguments`, `Unit_SSH_ConfigHosts`; `Unit_Archive_Link`; `Unit_App_ConnectionStoreLibrary`, `Unit_App_ConnectionStoreContents`, `Unit_App_ConnectionStoreExchange`, `Unit_App_ConnectionStoreFile`, `Unit_App_ConnectionStoreSecrets` and `Unit_App_ConnectionStoreIntegration`; `Unit_App_WindowModel`, `Unit_App_NavigationHistory`, `Unit_App_Selection` and `Unit_App_Entitlements`; `Unit_Security_Redaction`, `Unit_Security_CheckEntitlements`, `Unit_Security_BundleScript`, `Unit_Security_InfoPlists`, `Unit_Security_CommittedLibarchive` (the last four in `Tests/ScriptsTests/`), `XPC_Engine_BundleLayout`, and one placeholder suite `Unit_<Area>_<Module>Placeholder` for each other module, which the module's first real suite replaces.
 
 **Tags** that more than one test target uses are declared once, in `Sources/TestSupport/Tags.swift`. The test target of every module depends on `TestSupport`, so each can use them. A second `extension Tag` with the same name in a test target is a mistake: the two are different tags, so a selection by tag misses one of them.
 
@@ -111,6 +111,8 @@ A second small implementation, `SyntheticFileSystem`, serves files whose content
 ### 4.2 `FileSystem` conformance suite
 
 The conformance suite is the main guarantee that panes, the transfer queue and sync never need to know which backend they talk to. Each backend test target declares one suite (`Integration_SFTP_Conformance`, `Integration_FTP_Conformance`, `LocalDisk_Local_Conformance`, `Unit_VFS_InMemoryConformance` and so on) that hands the suite a **subject**: a factory for a connected `any FileSystem`, a scratch directory path, and the path of the seed tree. The suite reads `capabilities(at:)` for the scratch directory and chooses, for each optional behaviour, between the "supported" check and the "must throw `VFSError.unsupported`" check. A backend can therefore not pass by claiming a capability it lacks, nor by silently ignoring an operation.
+
+A subject may also supply a **writer**: a file system over the same storage that prepares and removes the files of the checks, for a file system under test that cannot write. C31 to C33 and the scratch directory of each check use it. `DiskFileSystem` in `TestSupport` is such a writer for the local disk. Until `M2-T08`, `LocalDisk_Local_ReadConformance` uses it to run the read-only checks (C01 to C14, C31 to C33, C35, C38 to C40) in place of `LocalDisk_Local_Conformance` and `LocalDisk_Local_PortableConformance`.
 
 Every server configuration in section 6 that offers a full file system is a separate subject. The suite runs once per subject.
 
@@ -196,7 +198,7 @@ D: close
 S: 226 Transfer complete.
 ```
 
-`C:` is an expected client line (`*` matches any argument), `S:` is sent on the control connection, `D:` on the data connection, and `{data}` is replaced by the data listener's address. Hostile-server cases from security.md (traversal names, oversized messages, a disconnect in the middle of a transfer) are transcripts too. A wrong certificate and a changed host key or pin are simulated in two ways, and [security.md](security.md) section 16 says the same. For integration tests, the dedicated containers of section 6 are used: `vsftpd-selfsigned`, `vsftpd-wronghost`, `vsftpd-expired`, the `CFM_TEST_TLS_*` endpoints and the `ssh-swap` proxy (faults F13 and F14). For unit tests, where no real TLS or SSH handshake is needed, a scripted fake is used: the certificate decision logic in `EngineService` is fed scripted chain summaries and pins, and the host-key path is fed recorded askpass prompts and `ssh` error output from `Fixtures/askpass/` through a scripted `SSHChannelProvider`. The transcript server itself carries plain TCP only and never terminates TLS or SSH. An HTTP mode with the same expect and send steps serves S3 and WebDAV error cases (for example `503 SlowDown` with `Retry-After`, or an S3 multipart error document with status 200).
+`C:` is an expected client line, compared byte for byte, so NFC and NFD names differ. `*` at the end of the line matches any argument that is not empty; elsewhere it is an ordinary character. `S:` is sent on the control connection and `D:` on the data connection. `{data}` is replaced by the data listener's address in `PASV` form and `{dataport}` by its port number. `{client}` at the end of a `PORT` or `EPRT` line makes the server dial the client for the next data connection, until a later reply with `{data}` or `{dataport}` cancels it. After `S: close` or `S: abort` only `D:` steps may follow. The full format, with the options `delay` and `fragment`, is documented in `Fixtures/transcripts/ftp/example.transcript`. After the last step the client must close the connection and send nothing more. A suite always awaits `finish()`, also when its client failed: only `finish()` reports an unexpected line and its position. Hostile-server cases from security.md (traversal names, oversized messages, a disconnect in the middle of a transfer) are transcripts too. A wrong certificate and a changed host key or pin are simulated in two ways, and [security.md](security.md) section 16 says the same. For integration tests, the dedicated containers of section 6 are used: `vsftpd-selfsigned`, `vsftpd-wronghost`, `vsftpd-expired`, the `CFM_TEST_TLS_*` endpoints and the `ssh-swap` proxy (faults F13 and F14). For unit tests, where no real TLS or SSH handshake is needed, a scripted fake is used: the certificate decision logic in `EngineService` is fed scripted chain summaries and pins, and the host-key path is fed recorded askpass prompts and `ssh` error output from `Fixtures/askpass/` through a scripted `SSHChannelProvider`. The transcript server itself carries plain TCP only and never terminates TLS or SSH. An HTTP mode with the same expect and send steps, added by `M6-T01`, will serve S3 and WebDAV error cases (for example `503 SlowDown` with `Retry-After`, or an S3 multipart error document with status 200).
 
 ### 4.4 Fault-injecting `FileSystem` wrapper
 
@@ -223,6 +225,7 @@ S: 226 Transfer complete.
 | `Unit_SSH_Arguments` | The argument lists, environment and generated `-F` file for `/usr/bin/ssh` (section 15). On macOS also what `ssh -G` makes of them, on temporary files only. | Inline vectors. |
 | `Unit_SSH_ConfigHosts` | Alias discovery from `~/.ssh/config`: `Include` with globs, nesting and loops, `Match`, wildcards and negations left out. | Fixture files in a temporary home directory. |
 | `Unit_SCP_ShellListing` | Parsing of the listing variants of protocols.md section 5.5 from GNU coreutils, BusyBox, a FreeBSD userland and macOS, and of the `scp -t`/`-f` control lines. | `Fixtures/shell-ls/`, copied from spike S12 by `M7-T08`. |
+| `Transcript_FTP_Harness` | The transcript server itself, with a plain socket client: replay in order, the position of an unexpected line, fragments, delays, orderly and abrupt closes, passive and active data connections, time-outs. | `Fixtures/transcripts/ftp/example.transcript` |
 | `Transcript_FTP_Dialects` | A whole session against each recorded dialect: servers without `FEAT`, `MLSD`, `SIZE` or `REST`, IIS in MS-DOS and UNIX listing style, a PASV reply with an unroutable address, `421` in the middle of a transfer, `332` account request, active mode with `PORT` and `EPRT`. | `Fixtures/transcripts/ftp/` |
 | `Transcript_HTTP_Errors` | S3 and WebDAV clients against `503 SlowDown`, `Retry-After`, a redirect to another region, `507 Insufficient Storage`, a truncated body, and a server without a `DAV:` header. | `Fixtures/transcripts/http/` |
 
@@ -297,8 +300,8 @@ WebDAV and HTTPS:
 
 | Service | Port | Env key | Profile | Configurations exercised |
 |---|---|---|---|---|
-| `httpd` (official image 2.4, `mod_dav`) | 8081 | `CFM_TEST_DAV_APACHE` | core | No authentication and Basic authentication over HTTP; class 2 (locking). |
-| | 8082 | `CFM_TEST_DAV_APACHE_DIGEST` | core | Digest authentication. |
+| `httpd` (official image 2.4, `mod_dav`) | 8081 | `CFM_TEST_DAV_APACHE` | core | No authentication and Basic authentication over HTTP; class 2 (locking). The Debian image `httpd:2.4`: with `httpd:2.4-alpine`, `PUT` and `COPY` answered `500` (spike S8). |
+| | 8082 | `CFM_TEST_DAV_APACHE_DIGEST` | core | Digest authentication; used on macOS only (section 20, S8). |
 | | 8443 | `CFM_TEST_DAV_APACHE_TLS` | core | HTTPS, Basic, good certificate, TLS 1.2 and 1.3. |
 | | 8444 to 8446 | `CFM_TEST_TLS_SELFSIGNED`, `_WRONGHOST`, `_EXPIRED` | core | Self-signed, wrong-host and expired certificates. |
 | | 8447, 8448 | `CFM_TEST_TLS_12ONLY`, `CFM_TEST_TLS_13ONLY` | core | TLS 1.2 only; TLS 1.3 only. |
@@ -307,13 +310,25 @@ WebDAV and HTTPS:
 | `sftpgo` | 8086 | `CFM_TEST_DAV_SFTPGO` | core | WebDAV on the multi-protocol server; Basic. |
 | `nextcloud` (official image, with its database) | 8085 | `CFM_TEST_DAV_NEXTCLOUD` | nightly | App passwords, `oc:` properties, quota, chunked upload version 2. Needs about 1 minute to initialise. |
 
+SMB (own image `images/samba`: Alpine with the `samba` package; its name and set-up are unverified):
+
+| Service | Port | Env key | Profile | Configurations exercised |
+|---|---|---|---|---|
+| `samba` | 4450, direct (server port 445) | `CFM_TEST_SMB_MAIN` | core | SMB 2 and 3; share `cfmtest` with the seed tree, for the test user; share `cfm share` (a space in the name). Used by `Integration_Local_SMBMount`, on macOS only. |
+
+It is direct, because no fault test uses it: a stalled mount can block system calls of the whole Mac.
+
+Trust in the test CA differs by platform. On macOS `HTTPTransport` decides through its server-trust hook. FoundationNetworking on Linux has no such hook, and `URLSessionCertificateAuthorityInfoFile`, `SSL_CERT_FILE` and `CURL_CA_BUNDLE` have no effect there, so the test CA must be installed system-wide: copy its certificate to `/usr/local/share/ca-certificates/` with the extension `.crt` and run `update-ca-certificates` as root (spike S8). Without this every HTTPS test on Linux fails with "self-signed certificate".
+
+A container that stores files of 1 GiB needs more than 512 MB of memory; 1,500 MB was enough for `httpd` (spike S8).
+
 Other keys in `.env.generated`: `CFM_TEST_TOXIPROXY=http://127.0.0.1:8474`, `CFM_TEST_RUNTIME` (`compose` or `native`), `CFM_TEST_COMPOSE_PROJECT=cfmtest`, `CFM_TEST_USER`, `CFM_TEST_PASSWORD` (random per `up`), `CFM_TEST_TOTP_SECRET`, `CFM_TEST_KEY_DIR` and `CFM_TEST_PKI_DIR` (both under `Tests/Servers/.generated/`), `CFM_TEST_S3_ACCESS_KEY`, `CFM_TEST_S3_SECRET_KEY`.
 
-Port ranges in short: 2201 to 2210 SSH, 2121 to 2131 and 2990 to 2991 FTP control, 21100 to 21213 FTP passive, 8081 to 8087 HTTP, 8443 to 8448 HTTPS, 8474 toxiproxy API, 9001 to 9002 S3.
+Port ranges in short: 2201 to 2210 SSH, 2121 to 2131 and 2990 to 2991 FTP control, 21100 to 21213 FTP passive, 8081 to 8087 HTTP, 8443 to 8448 HTTPS, 8474 toxiproxy API, 9001 to 9002 S3, 4450 SMB.
 
 Not used: MinIO (its repository is archived and no images are published) and LocalStack (its repository is archived). Public images `atmoz/sftp`, `fauria/vsftpd`, `stilliard/pure-ftpd` and `bytemark/webdav` are amd64-only or stale, which is why the sshd, vsftpd and ProFTPD images are our own.
 
-Licence note: SFTPGo (AGPL-3.0) and Garage (AGPL-3.0) run as unmodified upstream images, as separate processes, in development and CI only. They are never linked into, bundled with or shipped with the app, so the dependency policy in ADR 0016, which governs shipped dependencies, is not affected. Their source is never copied into this repository.
+Licence note: SFTPGo (AGPL-3.0) and Garage (AGPL-3.0) run as unmodified upstream images, and Samba (GPL-3.0) as Alpine's package, as separate processes, in development and CI only. They are never linked into, bundled with or shipped with the app, so the dependency policy in ADR 0016, which governs shipped dependencies, is not affected. Their source is never copied into this repository.
 
 ## 7. Compose layout and the `test-servers` script
 
@@ -328,6 +343,7 @@ Tests/Servers/
     dropbear/               Dockerfile
     vsftpd/                 Dockerfile, conf/{tls12,tls13,noreuse,implicit,legacy,badpasv,active,selfsigned,wronghost,expired}.conf
     proftpd/                Dockerfile, conf/{explicit,implicit,sftp}.conf
+    samba/                  Dockerfile, smb.conf
     pki/                    Dockerfile, make-pki.sh (one-shot service that writes the test CA, certificates and SSH keys)
   config/                   httpd/, nginx/, hacdias/, sftpgo/, seaweedfs/, garage/, nextcloud/
   seed/                     the seed tree and seed.sh, which each server runs or mounts at start; also makes the
@@ -419,7 +435,7 @@ The fault tier runs with `swift test --no-parallel` (unverified flag behaviour f
 | F10 | True half-open | `netem loss 100%` | Idle browse session; middle of a transfer | Loss is detected by the mechanism of protocols.md section 2.3 within 5 s at test values; state becomes `reconnecting(attempt)` and, after the configured attempts, `disconnected`; no call hangs longer than 5 s. |
 | F11 | Server restart in the middle of a transfer | `docker compose restart <service>` when progress reaches 50% | SFTP, FTP, S3 multipart, WebDAV | Reconnect and resume; `createDirectory` and `rename` steps that were already done are not reported as errors; the S3 upload id is reused when the server still knows it and the upload is restarted when it does not. |
 | F12 | TLS failure on the FTP data connection | Client test hook that disables session reuse against `vsftpd-tls12`; `reset_peer` on the data proxy directly after connect | FTPS `LIST`, `RETR`, `STOR` | For a refused session: exactly one new control connection and one repeat, then the typed error of protocols.md section 6.2. For the reset: `connectionLost`. The session stays usable; nothing is left under the final name. The reverse case passes: reuse enabled against `vsftpd-tls12` and `vsftpd-tls13`. |
-| F13 | Certificate problems | Endpoints `*_SELFSIGNED`, `*_WRONGHOST`, `*_EXPIRED`, `CFM_TEST_TLS_12ONLY`, `_13ONLY` | FTPS control; HTTPS | The engine raises `confirmCertificate` with the right reason; refusal gives `certificateRejected`; no credential is sent before the decision (checked in the server log). |
+| F13 | Certificate problems | Endpoints `*_SELFSIGNED`, `*_WRONGHOST`, `*_EXPIRED`, `CFM_TEST_TLS_12ONLY`, `_13ONLY` | FTPS control; HTTPS | The engine raises `confirmCertificate` with the right reason; refusal gives `certificateRejected`; no credential is sent before the decision (checked in the server log). The HTTPS part (`Fault_WebDAV_Certificates`) runs on macOS only (section 20, S8). |
 | F14 | Host key changes between two connections | Switch the upstream of proxy `ssh-swap` | SSH connect | The second connection raises `confirmHostKey` with state "changed"; refusal gives `hostKeyRejected`; no authentication attempt reaches the server (checked in the `sshd` log). |
 | F15 | Authentication expiry | Change the password or disable the user through the SFTPGo REST API during a session, then drop the connection; revoke the S3 key; sign S3 requests with a clock 20 minutes off | Reconnect on SFTP and FTP; next request on WebDAV and S3 | `authenticationFailed` with a reason. Reconnection stops at once and raises no prompt (protocols.md section 2.3, rules 4 and 5); the connection becomes `disconnected`, and the prompt appears only when the user reconnects. The clock-offset case follows the S3 clock-skew rule of protocols.md. |
 | F16 | Disk full on the server | Upload 32 MiB into the 16 MB tmpfs; SFTPGo user quota of 16 MB | SFTP, FTP, WebDAV upload | `insufficientSpace` or `quotaExceeded` where the protocol reports the cause (FTP `452`/`552`, WebDAV `507`); for SFTP version 3, which reports only a generic failure, the mapping specified in protocols.md. Not retried. The temporary file is removed. |
@@ -463,7 +479,7 @@ Explicit cases:
 
 ## 11. Local file system tests (L2)
 
-These run only on macOS. Each suite creates sparse disk images in a suite-level fixture and detaches them afterwards. No root access is needed. The `hdiutil` usage below comes from manual pages and experience (unverified against current documentation).
+These run only on macOS. Each suite creates sparse disk images in a suite-level fixture, `DiskImageTrait` in `Tests/LocalFSTests/DiskImages.swift`, and detaches them afterwards. No root access is needed. The `hdiutil` usage below works on macOS 27.2, which prints deprecation warnings for it in favour of `diskutil`.
 
 ```sh
 hdiutil create -size 64m -fs APFS -volname CFMT -type SPARSE -nospotlight "$TMPDIR/cfm-apfs"
@@ -471,12 +487,16 @@ hdiutil attach -nobrowse -mountpoint "$TMPDIR/cfm-apfs.mnt" "$TMPDIR/cfm-apfs.sp
 hdiutil detach -force "$TMPDIR/cfm-apfs.mnt"
 ```
 
+- The first access to each mount runs in a child process with a 60 s deadline, because it can wait for a privacy prompt that nobody answers.
+- Clean-up detaches the mount points that the file system shows in the suite's own directory, with `-force` only when a plain detach fails. `hdiutil info` is used only for images that are attached but not mounted: it lists all images of the Mac, and its entries can be incomplete while another image is being attached or detached.
+- **Open**: `hdiutil` has not been tried on the hosted CI runner, where a plain `swift test` runs these suites.
+
 | Volume | `-fs` value | What is checked there |
 |---|---|---|
 | APFS | `APFS` | Conformance suite; clone verification; extended attributes and Finder tags preserved; trash. |
 | APFS, case-sensitive | `Case-sensitive APFS` | Conformance suite with `caseSensitive` true; copying `a.txt` and `A.txt` to the case-insensitive volume raises a conflict. |
-| HFS+ | `HFS+J` | Names are stored decomposed (NFD): a name written as NFC is found again; no clone support, so copy falls back to a byte copy. |
-| exFAT | `ExFAT` | No POSIX permissions, no symlinks; extended attributes become `._` files and are not shown as separate entries; timestamp granularity. |
+| HFS+ | `HFS+J` | Names are stored decomposed (NFD): a name written as NFC is found again. A byte that is not UTF-8 is stored as `%XX`. No clone support, so copy falls back to a byte copy. |
+| exFAT | `ExFAT` | No POSIX permissions, no symlinks; extended attributes become `._` files, which are listed as hidden entries; names are listed decomposed (seen on macOS 27.2, not asserted by a test); timestamp granularity. |
 
 Further cases:
 
@@ -484,10 +504,11 @@ Further cases:
 - **Read-only volume.** An image attached with `-readonly`: `capabilities.readOnly` is true and every mutation fails with `readOnly`.
 - **Full volume.** An 8 MB image filled to the last megabyte: a copy fails with `insufficientSpace` and the partial file is removed.
 - **Permission denied.** A directory with mode `000`, a directory without the execute bit, a file with the user-immutable flag (`chflags uchg`), and an access-control entry that denies delete. Each gives `permissionDenied`; tests run as a normal user.
-- **Names.** A 255-byte name, a path longer than 1,024 bytes, names in NFC and NFD that differ only in normalisation, names with a trailing dot or space, and names that are not valid UTF-8 where the volume allows them. `FileName.raw` round-trips.
+- **Names.** A 255-byte name, a path longer than 1,024 bytes, names in NFC and NFD that differ only in normalisation, names with a trailing dot or space, and names that are not valid UTF-8 where the volume allows them. `FileName.raw` round-trips. On macOS 27.2 APFS (`EILSEQ`) and exFAT (`EINVAL`) refuse names that are not valid UTF-8 and HFS+ escapes them, so `Unit_Local_EntryMaker` and `Unit_Local_BulkRecords` cover the raw round trip.
 - **Special files.** Symlink loops, dangling symlinks, hard links, a FIFO and a sparse file: listing never hangs and copying never reads a FIFO.
 - **Disappearing volume.** `hdiutil detach -force` during a copy gives `connectionLost` or an `other` error with the system code, not a crash.
 - **FSEvents.** The watched folder is on a mounted image. Tests assert the eventual directory state after a flush, not an exact event sequence, and are `.serialized`.
+- **SMB mounts** (`Integration_Local_SMBMount`, needs the `samba` service, so a developer Mac with Colima; hosted macOS runners have no containers). The test passes the test user's password to `NetworkShareMounter` and forbids the sign-in window. Only tests may do that. It mounts, finds the mounted share again, maps errors and ejects. Whether this runs unattended is unverified; if not, the manual item "SMB share" is the only check.
 - **Large directory.** Creating and listing 100,000 entries is a performance test (section 14), not part of every push.
 
 ## 12. XPC tests (L5)
@@ -591,6 +612,7 @@ The product owner provides everything these rows need (decided 2026-12-28; [road
 | Privacy prompts | First access to Desktop, Documents, Downloads, a removable volume and a network volume: one system prompt each, attributed to the app. A folder that a cloud service manages has a prompt of its own. |
 | iCloud sync | Two Macs on one Apple Account: create, edit and delete a connection on one; it appears on the other within 1 minute, with its password when "Sync with iCloud" is on and without it when off. Edit on both while one is offline: after both are online again, both show the edit made later (the conflict rule of [security.md](security.md) section 12.1). Sign out of iCloud on one Mac: its connections stay and are marked as not synced. |
 | Real providers | Connect, list, upload 100 MiB (multipart), download, server-side copy and delete on AWS S3 and on each of Cloudflare R2 and Backblaze B2 for which the product owner has provided an account (at least one of the two), and there also a full and a ranged read of an object stored with `Content-Encoding: gzip`; one hosted WebDAV provider; one shared-hosting FTP server. |
+| SMB share | With `scripts/test-servers up`, and once with a NAS, a Windows PC or another Mac: open `smb://<user>@127.0.0.1:4450/cfmtest` from Connect to Server. The macOS sign-in window appears; the pane opens the share and the volume is in Locations. Copy a file each way. Disconnect: the volume disappears. Connect again: note whether macOS asks again. Connect without a share name: the macOS share picker appears. Cancel the sign-in window: the pane keeps its folder and shows no error. |
 | Finder Sync and Share extensions | Context menu item appears in Finder; "Open in CleanerFiles" works; "Send to CleanerFiles" in the share sheet opens the app's Send sheet, and Send uploads the file. |
 | Drag and drop, context menus | Between panes, to and from Finder, and file promises from a remote pane to the Desktop. |
 | Visual review | Light and dark appearance, increased contrast, reduced transparency and both ends of the glass slider against the mockups; a Retina display and a 60 Hz or 120 Hz display; VoiceOver reads pane rows and transfer state. |
@@ -699,13 +721,25 @@ There is no release workflow. Releases are made on the product owner's Mac with 
 | Workflow and job | Runner | Trigger | Steps |
 |---|---|---|---|
 | `ci.yml` / `lint` | `ubuntu-24.04-arm` | push, pull request | Install Swift 6.4; `swift format lint --strict ...`; check that `Package.resolved` is unchanged after `swift package resolve`. |
-| `ci.yml` / `linux-portable` | `ubuntu-24.04-arm` | push, pull request | Install Swift 6.4 on the runner host (not in a container, so that published ports on `127.0.0.1` are reachable); `CFM_WARNINGS_AS_ERRORS=1 swift build --explicit-target-dependency-import-check error`; `swift test --filter 'Unit_|Transcript_'`; restore the image cache; `scripts/test-servers up`; `CFM_TEST_REQUIRE_SERVERS=1 swift test --filter 'Integration_'`; `scripts/test-fault`; upload attachments and server logs on failure; `scripts/test-servers down`. Only portable modules build here; the package manifest excludes macOS-only targets on Linux. |
-| `ci.yml` / `macos` | `xcode-27` | push, pull request | `CFM_WARNINGS_AS_ERRORS=1 swift build --explicit-target-dependency-import-check error`; `swift test --filter 'Unit_|Transcript_|LocalDisk_'`; `scripts/test-servers up --native`; `swift test --filter 'Integration_'`; `BUNDLE_CONFIG=debug CODESIGN_IDENTITY=- scripts/bundle.sh`; `CFM_TEST_REQUIRE_BUNDLE=1 swift test --filter 'XPC_'`; `scripts/check-entitlements build/CleanerFiles.app`; on merge to main, from milestone 8, also the UI smoke command. No containers: hosted arm64 macOS runners do not support nested virtualisation. The bundle is ad hoc signed, because CI has no signing identity, so it must be a debug bundle: a release bundle signed ad hoc keeps the peer requirement and cannot reach its own engine. |
+| `ci.yml` / `linux-portable` | `ubuntu-24.04-arm` | push, pull request | Install Swift 6.4 on the runner host (not in a container, so that published ports on `127.0.0.1` are reachable); `CFM_WARNINGS_AS_ERRORS=1 swift build` (the import check has no effect on Linux); `swift test --filter 'Unit_|Transcript_'`; restore the image cache; `scripts/test-servers up`; install the test CA (section 6); `CFM_TEST_REQUIRE_SERVERS=1 swift test --filter 'Integration_'`; `scripts/test-fault`; upload attachments and server logs on failure; `scripts/test-servers down`. Only portable modules build here; the package manifest excludes macOS-only targets on Linux. |
+| `ci.yml` / `macos` | `xcode-27` | push, pull request | `CFM_WARNINGS_AS_ERRORS=1 swift build --explicit-target-dependency-import-check error` as a clean full build, the only step that enforces the module boundaries; `swift test --filter 'Unit_|Transcript_|LocalDisk_'`; `scripts/test-servers up --native`; `swift test --filter 'Integration_'`; `BUNDLE_CONFIG=debug CODESIGN_IDENTITY=- scripts/bundle.sh`; `CFM_TEST_REQUIRE_BUNDLE=1 swift test --filter 'XPC_'`; `scripts/check-entitlements build/CleanerFiles.app`; on merge to main, from milestone 8, also the UI smoke command. No containers: hosted arm64 macOS runners do not support nested virtualisation. The bundle is ad hoc signed, because CI has no signing identity, so it must be a debug bundle: a release bundle signed ad hoc keeps the peer requirement and cannot reach its own engine. |
 | `nightly.yml` / `matrix` | `ubuntu-24.04-arm` | 02:00 UTC daily | `scripts/test-servers up --profile nightly`; the two L7 commands; open or update one issue listing failures and flaky tests. |
 | `nightly.yml` / `perf-report` | `xcode-27` | 02:00 UTC daily | `CFM_PERF=1 swift test -c release --filter 'Perf_'` without the strict flag; upload the JSON. |
 | `cloud-weekly.yml` / `aws` | `ubuntu-24.04-arm` | Monday 03:00 UTC, and manually | The L9 command with credentials from repository secrets, limited to the one test bucket the product owner provides, which has a 1-day lifecycle rule. Never runs for pull requests from forks. |
 
-Notes on runners: `xcode-27` is the only hosted image with macOS 27 and Xcode 27; there is no `macos-27` label according to [research/testing.md](research/testing.md). The first run of `ci.yml` (2026-12-28) confirmed that `xcode-27` works. That image is on macOS 27.0.1, so tests built with a deployment target above 27.0 cannot run there; the deployment target is 27.0 (ADR 0016). How Swift 6.4 is installed on `ubuntu-24.04-arm` is settled by spike S8.
+Notes on runners: `xcode-27` is the only hosted image with macOS 27 and Xcode 27; there is no `macos-27` label according to [research/testing.md](research/testing.md). The first run of `ci.yml` (2026-12-28) confirmed that `xcode-27` works. That image is on macOS 27.0.1, so tests built with a deployment target above 27.0 cannot run there; the deployment target is 27.0 (ADR 0016).
+
+Swift on `ubuntu-24.04-arm`: Linux jobs install the pinned toolchain 6.4.4 with swiftly, and the packages `libsqlite3-dev` and `pkg-config`:
+
+```sh
+curl -fsSLO "https://download.swift.org/swiftly/linux/swiftly-$(uname -m).tar.gz"
+tar zxf swiftly-*.tar.gz
+./swiftly init --assume-yes --skip-install --quiet-shell-followup
+. "$HOME/.local/share/swiftly/env.sh"
+swiftly install --assume-yes --use 6.4.4 --post-install-file=post-install.sh   # then run post-install.sh as root, if it exists
+```
+
+Only the toolchain version is pinned. The address of swiftly has no version (it gave 1.2.0 on 2026-12-28), and these commands do not check its signature. The signed tarball `swift-6.4.4-RELEASE-ubuntu24.04-aarch64.tar.gz`, checked with `gpg`, also works and pins everything. The complete commands for both, with all packages, are in `spikes/S08-linux-portability/linux/install-swift.sh`. They were run as root in an `ubuntu:24.04` arm64 container, not on a runner, where jobs are not root (spike S8). GitHub's image list also names a preinstalled Swift (6.4.3 in image 20261213.212.1), but that version changes with the image.
 
 ## 20. Test-related spikes
 
@@ -715,8 +749,21 @@ A spike is a short experiment that answers one question before the design depend
 
 - **Question.** Do the two riskiest building blocks of the portable modules work on Linux arm64 with Swift 6.4: (a) `URLSession` from FoundationNetworking for streamed uploads and downloads, which `HTTPTransport` needs, and (b) launching and supervising OpenSSH with Foundation `Process`, which `SSHTransport` needs? And how is Swift 6.4 installed on `ubuntu-24.04-arm`?
 - **Method.** protocols.md lists the features to exercise (module list, authentication challenges including NTLM, the XML parser; no proxy configuration is exercised, because HTTP backends follow the system proxy settings only); this section adds the measurable part. A skeleton package with `VFS`, a minimal `HTTPTransport` and a minimal `SSHTransport`, built on macOS and on Linux arm64 (a `ubuntu-24.04-arm` runner, or a Linux virtual machine under Colima). Against `httpd` from the compose stack: upload a 1 GiB body from a stream that produces data on demand, download 1 GiB, cancel each halfway, and answer a Basic and a Digest challenge through the challenge hook. Against `sshd-main`: start a ControlMaster with `Process`, open the SFTP subsystem with standard input and output as pipes, answer a password prompt through `SSH_ASKPASS` with `SSH_ASKPASS_REQUIRE=force`, read 1 GiB through the pipe, cancel, and terminate the child. Build the forked swift-nio-ssl on Linux.
-- **Pass criteria.** Everything builds with zero warnings in Swift 6 language mode on both platforms. Upload and download: peak resident memory within 64 MiB of baseline, at least 50 MiB/s on loopback, and the body stream is read no more than 1 MiB ahead of what was sent. Cancellation closes the socket or kills the child within 1 s. The askpass round trip works with the Ubuntu 24.04 OpenSSH client. No child process is left after the parent exits.
+- **Pass criteria.** Everything builds with zero warnings in Swift 6 language mode on both platforms. Upload and download: peak resident memory within 64 MiB of baseline, at least 50 MiB/s on loopback, and with a stalled receiver the body stream is read no more than 1 MiB ahead. (Changed after the run; the criterion used to compare with `didSendBodyData`, which lags on both platforms.) Cancellation closes the socket or kills the child within 1 s. The askpass round trip works with the Ubuntu 24.04 OpenSSH client. No child process is left after the parent exits.
 - **Fallback.** As in protocols.md: a single feature that fails on Linux is marked macOS-only behind `#if`, its tests run only on Macs, and the gap is listed in this section. If `Process` fails: use `posix_spawn` directly behind the `SSHChannelProvider` seam. If streaming itself fails in `URLSession` on Linux, S3 and WebDAV integration tests run only on Macs. If both building blocks fail: drop the Linux tier; the compose stack then runs only on developer Macs with Colima and on a self-hosted Mac runner, and CI on hosted runners is limited to L0 to L2, L3m, L5 and L6.
+- **Result (2026-12-28).** Passed with changes: the Linux tier stays. `Process` failed on Linux, so `ssh` is started with `posix_spawn`; no `ssh` is left after the parent exits only if the ControlMaster carries a channel instead of `-N`, and no other channel is still busy (protocols.md section 3.2). Memory was within 64 MiB in every round in which the reader kept up. The speed criterion is not established, because the Mac was under heavy load. The source ran 448 KiB (Linux) and 768 KiB (macOS) ahead of a stalled server; against `didSendBodyData` the check failed on macOS and was intermittent on Linux. swift-nio-ssl 2.39.1 with the S3 patch was built on Linux, not the fork. Details in [ADR 0014](adr/0014-test-infrastructure.md), [ADR 0016](adr/0016-toolchain-and-dependency-policy.md), [ADR 0009](adr/0009-webdav-handwritten-urlsession.md) and [ADR 0005](adr/0005-ssh-system-openssh-own-sftp-codec.md), "Spike result".
+- **Tested on macOS only.** These features of `HTTPTransport` fail on Linux. The suites do not exist yet; the named task writes each one behind `#if canImport(Darwin)`. Suites that need the compose stack run only on a developer Mac with Colima, because hosted macOS runners have no containers.
+
+  | Feature | On Linux | Suite | Task |
+  |---|---|---|---|
+  | Digest challenge | The hook is never called; the `401` is delivered. | `Transcript_HTTP_DigestChallenge`; `Integration_WebDAV_DigestAuth` against `httpd` | `M6-T01`; `M6-T10` |
+  | NTLM challenge | As Digest. | `Transcript_HTTP_NTLMChallenge` | `M6-T01` |
+  | Server-trust hook | It does not exist (section 6). | `Fault_WebDAV_Certificates` | `M6-T13` |
+  | Back-pressure of a single full-speed `GET` | Neither `suspend()` nor a blocked delegate callback bounds memory. | `Transcript_HTTP_DownloadBackPressure` | `M6-T01` |
+  | Cancelling a single full-speed `GET` | The cancel can be lost entirely; the task then completes without an error. | `Transcript_HTTP_DownloadCancel` | `M6-T01` |
+  | Relay from one HTTP session to another with a slow source | All sessions of a process share one queue, so a waiting body stream stops them all and the relay hangs. | `Transcript_HTTP_SlowSourceRelay` | `M6-T01` |
+
+  With `Range` requests of 8 MiB, slow readers and cancelling work on Linux too, and the ordinary suites cover them there.
 
 ### S13: XPCSession requests in both directions, event throughput, crash recovery
 

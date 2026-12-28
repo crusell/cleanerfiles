@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M3-T03` and `M3-T09`; `M7-T01`; `M2-T01` except its Linux build. Spikes S1, S2, S3, S5, S9, S10, S12, S13 and S14 have results (milestone 0); S4, S8 and S11 are running.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M1-T08`, `M2-T01`, `M2-T09` and `M5-T02` except their Linux builds. Spikes S1, S2, S3, S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S4 and S11 are running.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -30,7 +30,7 @@ One task is sized for one implementation session: one module slice with its test
 
 Every task must satisfy all of the following in addition to its own acceptance criteria. All commands run from the repository root and are defined in `testing.md` section 18.
 
-- [ ] `CFM_WARNINGS_AS_ERRORS=1 swift build --explicit-target-dependency-import-check error` succeeds with no warning. When the task touches an executable target, `scripts/` or anything `scripts/bundle.sh` packages, `CODESIGN_IDENTITY=- scripts/bundle.sh` also succeeds.
+- [ ] `CFM_WARNINGS_AS_ERRORS=1 swift build --explicit-target-dependency-import-check error` succeeds with no warning. If imports or `Package.swift` changed, build on macOS from a clean `.build`: an incremental build can miss an undeclared import, and Linux never reports one (spike S8). When the task touches an executable target, `scripts/` or anything `scripts/bundle.sh` packages, `CODESIGN_IDENTITY=- scripts/bundle.sh` also succeeds.
 - [ ] `swift format lint --strict --recursive Sources Tests Package.swift` reports nothing.
 - [ ] `swift test` (the plain command, no filter) passes.
 - [ ] Every new top-level suite is named `<Tier>_<Area>_<Subject>` (`testing.md` section 3.2) and carries the matching tags; a suite that needs a server declares it with the `.requires(...)` trait.
@@ -59,14 +59,14 @@ If a spike fails, the fallback named in the task is taken, the owning document i
 | M0 Spikes | Fourteen recorded answers to the open technical questions; every affected ADR has a "Spike result" section. | 14 |
 | M1 Foundation and local browsing | The app launches with two panes, lists local folders (100,000 entries without stalls), navigates by keyboard, restores its windows and previews local files with Quick Look. | 20 |
 | M2 Engine and local operations | Copy, move, trash, delete, rename, new folder, new file and attribute changes run as journalled jobs in `CleanerFilesEngine.xpc`, with a transfer panel, a conflict sheet, drag and drop, the pasteboard and undo. | 24 |
-| M3 SSH and SFTP | A user saves an SFTP connection, connects with password, key, agent or one-time code, accepts a host key, browses, transfers with resume, previews remote files and drags them to Finder. | 25 |
+| M3 SSH and SFTP | A user saves an SFTP connection, connects with password, key, agent or one-time code, accepts a host key, browses, transfers with resume, previews remote files and drags them to Finder. SMB shares open through the macOS mount. | 27 |
 | M4 Productivity features | Folder sync, remote editing, batch rename, column and icon views, inspector, command palette, settings and shortcut presets work on local and SFTP locations. | 15 |
 | M5 FTP and FTPS | FTP, explicit FTPS and implicit FTPS connections browse and transfer, with TLS session reuse on data connections and the certificate trust sheet. | 13 |
 | M6 S3 and WebDAV | S3 (AWS and compatibles) and WebDAV connections browse and transfer; S3 multipart uploads resume. | 14 |
 | M7 Archives, terminal, legacy SCP | Archives open as read-only folders; an SSH terminal opens in the bottom panel; servers without SFTP work in limited SCP mode. | 11 |
 | M8 iCloud sync and extensions | Connections and their secrets sync between two Macs; the Share extension and the Finder Sync extension hand work to the app; the ten UI smoke tests run. | 9 |
 | M9 Hardening and release | A signed, notarised zip and disk image made by `scripts/release.sh` on the product owner's Mac pass the release checklist, the benchmarks and the per-backend security checklist, and the app updates itself from a signed appcast. | 12 |
-| Total | | 157 |
+| Total | | 159 |
 
 ```mermaid
 flowchart TD
@@ -100,7 +100,7 @@ Which spike gates what (a gated task lists the spike under "Depends on"):
 | Spike | Gates | May run while | State on 2026-12-28 |
 |---|---|---|---|
 | S14 | M1 from `M1-T13` (the pane UI) | `M1-T01` to `M1-T12` are built | Failed against its criteria, changes decided; `M1-T13` may start |
-| S8 | `M1-T01` (Linux handling in the package manifest) and `M3-T01` (the Linux tier) | nothing; it is first | Running |
+| S8 | `M1-T01` (Linux handling in the package manifest) and `M3-T01` (the Linux tier) | nothing; it is first | Passed with changes: the Linux tier stays; `M3-T01` may start |
 | S13 | `M1-T02` (the bundle script) and M2 from `M2-T02` (XPC) | `M1-T01` and `M1-T03` to `M1-T15` are built | Passed with changes; `M2-T02` may start |
 | S5 | `M2-T07` (trash), `M9-T01` (Full Disk Access guide) | milestone 1 is built | Open for manual steps. `M2-T07` may start on the working assumption that local changes run in the engine; `M9-T01` waits |
 | S1, S2, S4 | M3 from `M3-T03` | milestones 1 and 2 are built | S1 passed with changes; S2 open, needed by `M3-T18` only; S4 running |
@@ -249,10 +249,11 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: none.
 - **Read first**: `testing.md` sections 19 and 20 (S8); `protocols.md` sections 2.5 and 13 (row S8); ADR 0014; ADR 0016; `architecture.md` section 3 (dependency rules).
 - **Acceptance criteria**:
-  - [ ] `spikes/S08-linux-portability/run.sh` builds the skeleton with zero warnings in Swift 6 language mode on macOS and on Linux arm64, and builds the forked swift-nio-ssl on Linux.
-  - [ ] It prints `PASS` or `FAIL` for each pass criterion of `testing.md` section 20 (S8): 1 GiB streamed upload and download with peak memory within 64 MiB of baseline and at least 50 MiB/s on loopback; body read at most 1 MiB ahead; cancellation within 1 s; Basic and Digest challenges answered; ControlMaster, SFTP subsystem over pipes and askpass round trip with the Ubuntu 24.04 OpenSSH client; no child left after the parent exits.
-  - [ ] It prints the result for NTLM challenges and the XML parser on Linux (no proxy configuration is exercised, `testing.md` section 20); each failing feature is recorded as a named macOS-only test.
-  - [ ] ADR 0014 and ADR 0016 have "Spike result" sections; `testing.md` section 19 states how Swift 6.4 is installed on the runner.
+  - [ ] `spikes/S08-linux-portability/run.sh` builds the skeleton with zero warnings in Swift 6 language mode on macOS and on Linux arm64, and builds the forked swift-nio-ssl on Linux. Partly met: the skeleton passes on both. Release 2.39.1 was built with and without the S3 patch, not the fork `crusell/swift-nio-ssl` itself; `M5-T01` builds that on Linux.
+  - [x] It prints `PASS` or `FAIL` for each pass criterion of `testing.md` section 20 (S8): 1 GiB streamed upload and download with peak memory within 64 MiB of baseline and at least 50 MiB/s on loopback; body read at most 1 MiB ahead; cancellation within 1 s; Basic and Digest challenges answered; ControlMaster, SFTP subsystem over pipes and askpass round trip with the Ubuntu 24.04 OpenSSH client; no child left after the parent exits. (Printed, not all `PASS`: `testing.md` section 20 has the result. The speed figures were taken under heavy load and establish nothing.)
+  - [x] It prints the result for NTLM challenges and the XML parser on Linux (no proxy configuration is exercised, `testing.md` section 20); each failing feature is recorded as a named macOS-only test. (Names and tasks are in `testing.md` section 20; the suites are not written yet.)
+  - [x] ADR 0014 and ADR 0016 have "Spike result" sections; `testing.md` section 19 states how Swift 6.4 is installed on the runner.
+- **Still open**: nothing ran on a real `ubuntu-24.04-arm` runner (`M9-T09`), and speed and memory were not measured at a load below 6.
 - **Out of scope**: Real modules. Fallbacks: a failing feature becomes macOS-only behind `#if`; if `Process` fails, use `posix_spawn` behind `SSHChannelProvider`; if both building blocks fail, the Linux tier is dropped and `M1-T01` omits the Linux conditions in `Package.swift`.
 
 #### M0-S9: libarchive XCFramework build, notarisation and large archives
@@ -296,7 +297,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `spikes/S11-webdav-fixtures/run.sh` prints `PASS` when one parser turns all fixture sets into the same entries, and lists the quirks found per server.
   - [ ] It prints, per server, whether a 5 GB streamed `PUT` succeeded, whether `Content-Length` was sent and the peak memory; and the results for Nextcloud chunked upload v2, `X-OC-Mtime`, profile detection, and Digest and NTLM challenges from inside an XPC service.
   - [ ] ADR 0009 has a "Spike result" section; `protocols.md` section 8.5 detection rules are confirmed or corrected.
-- **Out of scope**: `WebDAVBackend`. Fallback: if streamed bodies cannot carry `Content-Length`, uploads are spooled to a temporary file in the engine cache and sent with a file upload task.
+- **Out of scope**: `WebDAVBackend`. Fallback: if a server does not accept a streamed body with `Content-Length` (`URLSession` can send one, S8), uploads are spooled to a temporary file in the engine cache and sent with a file upload task.
 
 #### M0-S12: Legacy SCP `ls` parsing against BusyBox and Dropbear
 
@@ -449,13 +450,14 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T06.
 - **Read first**: `local-files.md` sections 1, 2.1, 2.2, 2.3, 2.4, 11.1, 11.3 and 16; `architecture.md` sections 4.3 and 9; ADR 0018; `testing.md` section 11.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'LocalDisk_Local_Listing'` passes on sparse disk images (APFS, case-sensitive APFS, HFS+, exFAT): entries, kinds, sizes, timestamps, hidden flag, symlink targets, packages; `capabilities(at:)` differs per volume as `testing.md` section 11 describes; names that are not valid UTF-8, a 255-byte name and NFC and NFD variants round-trip by `raw`.
-  - [ ] The read-only checks of the conformance suite (C01 to C14, C31 to C33, C35, C38 to C40) pass for a `LocalFS` subject in a temporary directory (`swift test --filter 'LocalDisk_Local_ReadConformance'`).
-  - [ ] Listing a directory with mode `000` fails with `permissionDenied`; symlink loops, dangling links and a FIFO never hang the listing.
-  - [ ] `swift test --filter 'Unit_Security_InfoPlists'` passes and checks that both `Info.plist` files contain every usage description key of `local-files.md` section 11.1, `NSFileProviderDomainUsageDescription` included.
-  - [ ] A blocking read does not run on an actor or on the shared concurrency pool: with a reader that blocks (as a privacy prompt does), a second listing still completes (`Unit_Local_BlockingReads`).
-  - [ ] `swift test --filter 'Unit_Local_ErrorMapping'` passes: each POSIX error maps as `local-files.md` section 5.1 lists.
+  - [x] `swift test --filter 'LocalDisk_Local_Listing'` passes on sparse disk images (APFS, case-sensitive APFS, HFS+, exFAT): entries, kinds, sizes, timestamps, hidden flag, symlink targets, packages; `capabilities(at:)` differs per volume as `testing.md` section 11 describes; a 255-byte name and NFC and NFD variants lead back to their file; a name that is not valid UTF-8 does so where the volume accepts it, and elsewhere gives the typed error of the system. (Checked on macOS 27.2: APFS and exFAT refuse such names, HFS+ stores them escaped.)
+  - [x] The read-only checks of the conformance suite (C01 to C14, C31 to C33, C35, C38 to C40) pass for a `LocalFS` subject in a temporary directory (`swift test --filter 'LocalDisk_Local_ReadConformance'`).
+  - [x] Listing a directory with mode `000` fails with `permissionDenied`; symlink loops, dangling links and a FIFO never hang the listing.
+  - [x] `swift test --filter 'Unit_Security_InfoPlists'` passes and checks that both `Info.plist` files contain every usage description key of `local-files.md` section 11.1, `NSFileProviderDomainUsageDescription` included.
+  - [x] A blocking read does not run on an actor or on the shared concurrency pool: with a reader that blocks (as a privacy prompt does), a second listing still completes (`Unit_Local_BlockingReads`).
+  - [x] `swift test --filter 'Unit_Local_ErrorMapping'` passes: each POSIX error maps as `local-files.md` section 5.1 lists.
 - **Note**: `LocalFS` cannot write yet, but C31 to C33 prepare their files through the file system under test. Let the conformance subject supply that preparation first.
+- **Still open**: the Linux build of the portable core has not been done; the code was checked for Linux by reading only. Smaller open points are in `local-files.md` sections 11.3 and 12 and `testing.md` section 11.
 - **Out of scope**: Mutations (`M2-T06`, `M2-T07`); FSEvents (`M1-T09`); search (`M4-T14`); the performance benchmark (`M1-T19`).
 
 #### M1-T09: `LocalFS`: file system events and the volume list
@@ -636,7 +638,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] `swift test --filter 'Unit_Engine_Messages'` passes: every message type round-trips through the encoder used on the wire; a message with a different `protocolVersion` is rejected with a typed error; unknown enum cases in events decode to a typed "unknown" value instead of throwing, so that a stale engine during development cannot crash the app.
   - [x] The suite contains one test per row of the three message-family tables in `architecture.md` section 5 (a list of names in the test is compared with the cases of the request, event and engine-request enums).
   - [x] No type in the module can carry a `Secret` except the dedicated credential reply (checked by a test that walks the request and event enums with `Mirror`).
-  - [ ] The module builds on Linux (`swift build --target EngineProtocol` in the Linux environment of `M0-S8`, or recorded as not applicable if S8 took the "drop Linux" fallback). (Open: not built on Linux yet; it waits for `M0-S8`.)
+  - [ ] The module builds on Linux (`swift build --target EngineProtocol` in the Linux environment of `M0-S8`, or recorded as not applicable if S8 took the "drop Linux" fallback). (Open: `M0-S8` built only the placeholder of this module on Linux.)
 - **Out of scope**: Transport (`M2-T02`, `M2-T03`); the payloads of sync messages beyond placeholders that `M4-T01` and `M4-T03` fill in.
 
 #### M2-T02: `EngineService` skeleton and the XPC service bundle
@@ -702,6 +704,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] A write through a symbolic link that was swapped in for a directory component is refused (the no-follow rule; test in the same suite).
   - [ ] `swift test --filter 'Unit_Local_Checksum'` passes for SHA-256, SHA-1, MD5 and CRC-32 against known values.
   - [ ] The portable core passes the write checks of the conformance suite in a temporary directory on Linux, or the gap is recorded as S8 decided.
+  - [ ] Every capability that `LocalFS` has claimed since `M1-T08` for the operations of this task now holds (`local-files.md` section 12).
 - **Out of scope**: `copyWithinFileSystem` and `trash` (`M2-T07`); ACL editing and owner changes (deferred).
 
 #### M2-T07: `LocalFS`: copy with clone and progress, and Move to Trash
@@ -714,6 +717,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'LocalDisk_Local_Clone'` passes: copying a 32 MiB file within the APFS image changes free space by less than 1 MiB and the files share content; copying to a second image lowers free space there by about 32 MiB and reports increasing progress; changing the copy leaves the source unchanged; on HFS+ the copy falls back to a byte copy; extended attributes and Finder tags are preserved.
   - [ ] Cancelling the task during a cross-volume copy returns within 1 s with `cancelled` and leaves no destination file.
   - [ ] `swift test --filter 'LocalDisk_Local_Trash'` passes: a trashed item is gone from its directory and exists at the returned path; a volume without a Trash yields `unsupported(operation: "trash")`; a locked item yields `permissionDenied`.
+  - [ ] Every capability that `LocalFS` has claimed since `M1-T08` for the operations of this task now holds (`local-files.md` section 12).
 - **Out of scope**: The job-level rules (temporary names, conflict handling, undo) that the transfer engine applies (`M2-T13`, `M2-T24`).
 
 #### M2-T08: `LocalFS` passes the `FileSystem` conformance suite; edge cases
@@ -731,13 +735,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M2-T09: `TransferEngine`: job and item model with state machines
 
 - **Goal**: Jobs and items exist as value types with the documented fields and legal state transitions.
-- **Modules and files**: `Sources/TransferEngine/Model/` (`Job`, `Item`, `Snapshot`, job and item state machines, priority class derivation, counters, `totalsAreEstimates`); `Tests/TransferEngineTests/`.
+- **Modules and files**: `Sources/TransferEngine/Model/` (`TransferJob` and `TransferItem`, which wrap `Job` and `JobItem` of `EngineProtocol` and add the engine-only fields; job and item state machines, priority class derivation, counters). `Snapshot`, the state enums and `JobCounters` with `totalsAreEstimates` are re-used, not defined here; `Tests/TransferEngineTests/`.
 - **Depends on**: M2-T01.
 - **Read first**: `transfers.md` sections 1, 2.1, 2.2, 2.3, 2.4 and 2.5; ADR 0013; `architecture.md` section 3 (rules for `TransferEngine`).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_Transfer_StateMachine'` passes: every transition drawn in `transfers.md` sections 2.4 and 2.5 is accepted; every other pair of states is rejected with a typed error (the test enumerates all pairs); terminal states have no exits.
-  - [ ] `swift test --filter 'Unit_Transfer_JobModel'` passes: the priority class is derived from operation and origin as `transfers.md` section 2.1 states; counters stay consistent under any accepted transition sequence generated from 500 seeds.
-  - [ ] The module imports only Foundation, `VFS`, `Diagnostics`, `EngineProtocol` types it re-uses, and SQLite (checked by `swift package describe`); it builds on Linux.
+  - [x] `swift test --filter 'Unit_Transfer_StateMachine'` passes: every transition drawn in `transfers.md` sections 2.4 and 2.5 is accepted; every other pair of states is rejected with a typed error (the test enumerates all pairs); terminal states have no exits except the drawn Retry arrows.
+  - [x] `swift test --filter 'Unit_Transfer_JobModel'` passes: the priority class is derived from the operation as `transfers.md` section 2.1 states; counters stay consistent under any accepted transition sequence generated from 500 seeds.
+  - [ ] The module imports only Foundation, `VFS`, `Diagnostics`, `EngineProtocol` types it re-uses, and SQLite (checked by `swift package describe`); it builds on Linux. The dependencies are checked; the Linux build is outstanding.
 - **Out of scope**: Persistence (`M2-T10`); execution.
 
 #### M2-T10: `TransferEngine`: the journal
@@ -750,6 +754,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_Transfer_Journal'` passes: every state transition is written before the caller is told to act on it (a hook between write and act is used); a journal file cut off at every byte position of its last transaction opens without error and yields a consistent queue; retention keeps at most 1,000 terminal jobs and reduces item rows to failures after 7 days (injected clock).
   - [ ] No column can hold a secret: the schema stores `ConnectionID`s and `Location`s only (a test greps the schema text for the words of `security.md` section 11.1).
   - [ ] `CFM_PERF=1 swift test -c release --filter 'Perf_Transfer_Journal'` reports at least 5,000 item state changes per second (target P6).
+- **Note**: a journalled job needs its own initialiser of `TransferJob`, and recovery (`M2-T18`) rewrites the loaded `Job` and `JobItem` before they are wrapped, not as transitions.
 - **Out of scope**: Recovery procedure after a crash (`M2-T18`).
 
 #### M2-T11: `TransferEngine`: expansion of directory trees
@@ -834,6 +839,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_Transfer_Retry'` passes with an injected clock: a retryable error is retried 5 times with the stated delays; the counter resets after 8 MiB of progress; a non-retryable error is not retried; waiting for a connection consumes no attempt; `insufficientSpace` pauses the job with `pauseReason` `destinationFull`.
   - [ ] `swift test --filter 'Unit_Engine_EventCoalescer'` passes: 1,000 progress updates per second for 3 s yield at most 10 `jobProgress` events in any 1 s window and the last event carries the final byte count; with 50 jobs the limit holds for each job, and there is no event for the aggregate; `jobStateChanged` events are never dropped or reordered.
   - [ ] `swift test --filter 'Unit_Transfer_Summary'` passes: failed, skipped and warned items are grouped as `transfers.md` section 13 describes, and `retryFailed` re-queues only failed items.
+- **Note**: `TransferJob.move` must take the `JobSummary` together with the terminal state and clear it on Retry, as it does with `pauseReason` and `finishedAt`; Retry also sets `attempts` to 0.
 - **Out of scope**: Pool-level reconnection (`M3-T10`).
 
 #### M2-T18: `TransferEngine`: recovery after a crash
@@ -929,7 +935,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 ## Milestone 3: SSH and SFTP
 
-**Goal.** Add the first remote protocol end to end: the test server stack, `SSHTransport` over system OpenSSH with `cfm-askpass`, credential and host-key prompts through `Credentials` and the prompt sheets, the SFTP codec and `SFTPBackend`, the connection pool with keep-alive and reconnection, `ConnectionStore` with the connection manager and editor, quick connect, the fault tier, resume, remote Quick Look, file promises and remote-to-remote transfers.
+**Goal.** Add the first remote protocol end to end: the test server stack, `SSHTransport` over system OpenSSH with `cfm-askpass`, credential and host-key prompts through `Credentials` and the prompt sheets, the SFTP codec and `SFTPBackend`, the connection pool with keep-alive and reconnection, `ConnectionStore` with the connection manager and editor, quick connect, the fault tier, resume, remote Quick Look, file promises and remote-to-remote transfers. SMB shares are here too, although macOS does the protocol work, because they need the connection editor and quick connect and nothing from later milestones.
 
 **Exit criteria.**
 
@@ -937,6 +943,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - [ ] `scripts/test-fault` passes every `Fault_SFTP_` and `Fault_Transfer_` suite.
 - [ ] `swift test --filter 'Unit_(SSH|SFTP)_|Unit_Security_AskpassSocket'` passes on macOS and on Linux.
 - [ ] `swift test --filter 'Unit_App_(CredentialPrompts|TrustPrompts|PaneState)'` passes, and after `scripts/test-servers up --native` the manual steps for journeys 6, 7 and 10 in `M3-T11`, `M3-T20` and `M3-T21` pass on the debug bundle. (All ten journeys become XCUITests in `M8-T09`.)
+- [ ] The manual checks of `M3-T27` pass: an SMB share opens from a saved connection and from `smb://`, and is ejected.
 
 #### M3-T01: Test server stack: compose file, PKI, SSH servers, toxiproxy and `scripts/test-servers`
 
@@ -950,6 +957,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `ssh -p 2201 -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -i "$CFM_TEST_KEY_DIR/id_ed25519" "$CFM_TEST_USER"@127.0.0.1 ls` lists the seed tree; the same through port 2209 works against SFTPGo with `sftp`.
   - [ ] `scripts/test-servers reset` restores the seed tree and clears all toxics; `scripts/test-servers down` removes every container and `.env.generated`.
   - [ ] Every upstream image in `compose.yaml` is pinned by tag and digest (`grep -c '@sha256:' Tests/Servers/compose.yaml` equals the number of upstream images).
+- **Note**: a container that stores files of 1 GiB needs more than 512 MB of memory (S8). The notes on `httpd` are in `M6-T02`.
 - **Out of scope**: FTP, S3 and WebDAV services (`M5-T07`, `M6-T02`); `sshd-nosftp` and `dropbear` (`M7-T08`); the `record` and `hosts` subcommands (`M5-T07`, `M6-T02`).
 
 #### M3-T02: Native smoke servers, toxiproxy client and `scripts/test-fault`
@@ -973,9 +981,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Read first**: `protocols.md` sections 3.1, 3.2, 3.4, 3.7 and 14 (decisions 1, 2); `security.md` sections 4.5, 5.6 (environment), 6.1 and 8; ADR 0005 (including "Spike result"); `testing.md` section 15 (row `Unit_SSH_Arguments`).
 - **Acceptance criteria**:
   - [x] `swift test --filter 'Unit_SSH_Arguments'` passes: for a host, user, port, jump host, identity path or remote path that starts with `-`, contains spaces, `%` tokens, quotes, a newline or `ProxyCommand=`, either the specification is rejected with `nameInvalid` or the value appears as one element: after `--`, as the value of an explicit `-o Key=value`, or as the argument of `-l`, `-p` or `-J`.
-  - [x] The same suite compares the ControlMaster invocation, the SFTP channel invocation and the terminal invocation (with `BatchMode=yes` and `StrictHostKeyChecking=yes`) with the templates of `protocols.md` section 3.2 for each authentication choice of section 3.4, and `ssh -G` with the generated file shows every forced option winning over a conflicting user config, for the target and for a jump host.
+  - [ ] The same suite compares the ControlMaster invocation, the SFTP channel invocation and the terminal invocation (with `BatchMode=yes` and `StrictHostKeyChecking=yes`) with the templates of `protocols.md` section 3.2 for each authentication choice of section 3.4, and `ssh -G` with the generated file shows every forced option winning over a conflicting user config, for the target and for a jump host. (Was met; open again for the ControlMaster since S8 changed its template, see the note.)
   - [x] The environment contains exactly the variables of `security.md` section 5.6 and nothing inherited.
   - [x] `swift test --filter 'Unit_SSH_ConfigHosts'` passes on fixture config files: aliases from the main file and from included files are returned; patterns with `*` or `?` and negations are left out.
+- **Note**: the code still builds the old template, `-M -N`: `controlMaster()` in `Sources/SSHTransport/Arguments/SSHInvocation.swift`, lines 66 to 69. It must build the template of `protocols.md` section 3.2: no `-N`; `-T`, `RemoteCommand=none` and `StdinNull=no`; and a channel, `-s -- <host> sftp` or `-o SessionType=default -- <host> cat`, chosen by a parameter. The tests that expect the old form are `Tests/SSHTransportTests/ArgumentsTests.swift`, lines 48 and 61, and the parser in `HostileArgumentsTests.swift`, line 43. `M3-T06` makes this change first.
 - **Out of scope**: Spawning processes (`M3-T06`); the askpass server (`M3-T04`).
 
 #### M3-T04: Runtime sockets, the askpass server and `cfm-askpass`
@@ -1007,13 +1016,16 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M3-T06: `SSHTransport`: ControlMaster supervision and channels
 
 - **Goal**: The engine can open an authenticated ControlMaster for a `ConnectionSpec`, open subsystem and exec channels over it as child processes, map failures, and shut everything down within 1 s.
-- **Modules and files**: `Sources/SSHTransport/` (`SSHChannelProvider` and `SSHChannel` as in `protocols.md` section 3.1, the subprocess provider, readiness polling and `-O check`, standard-error capture and the error table, `SIGTERM` then `SIGKILL` after 500 ms to the process group, `connectionNotice` for notices, loss detection); `Tests/SSHTransportTests/` (`Integration_SSH_Auth`; the spike `M0-S1` left scripts, not a suite).
+- **Modules and files**: `Sources/SSHTransport/` (the new ControlMaster template, see the note in `M3-T03`; `SSHChannelProvider` and `SSHChannel` as in `protocols.md` section 3.1, the subprocess provider on `posix_spawn` as in section 3.2, the master's idle channel, the kill path for exec channels, readiness polling and `-O check`, standard-error capture and the error table, `SIGTERM` then `SIGKILL` after 500 ms to the process group, `connectionNotice` for notices, loss detection); `Tests/SSHTransportTests/` (`Integration_SSH_Auth`; the spike `M0-S1` left scripts, not a suite; `Unit_SSH_ChildProcess`, `Integration_SSH_MasterLifetime`).
 - **Depends on**: M3-T05, M3-T01.
-- **Read first**: `protocols.md` sections 2.3, 2.4, 3.2, 3.3, 3.5 and 3.6; `architecture.md` sections 6 and 9; ADR 0005.
+- **Read first**: `protocols.md` sections 2.3, 2.4, 3.2, 3.3, 3.5 and 3.6; `architecture.md` sections 6 and 9; ADR 0005 (including "Spike result", S1 and S8).
 - **Acceptance criteria**:
+  - [ ] `swift test --filter 'Unit_SSH_Arguments'` passes with the new ControlMaster template for both channels, `sftp` and `cat`.
+  - [ ] `swift test --filter 'Unit_SSH_ChildProcess'` passes on macOS and Linux: the end of a child is reported while another child that has closed all its descriptors still runs; `SIGTERM` ends a child that does not handle it; a child inherits no descriptor above 2.
   - [ ] `swift test --filter 'Integration_SSH_Auth'` passes against `sshd-main` with a scripted prompt handler: password; ed25519, ECDSA and RSA keys; the same keys with a passphrase; a wrong password gives `authenticationFailed`; an unreachable port gives `connectionRefused`; an unknown name gives `hostNotFound`.
   - [ ] The same suite opens the `sftp` subsystem and an exec channel, exchanges 1 GiB over the exec channel (`cat`) with matching SHA-256, and reads the remote exit status.
-  - [ ] Cancelling during connect, during authentication and during a read terminates the `ssh` children within 1 s (`kill -0` fails), and no child remains after `disconnect` or after the test process exits, a jump host's `ssh` included. A ControlMaster that outlived a killed engine is ended with `ssh -O exit` at the next start.
+  - [ ] Cancelling during connect, during authentication and during a read terminates the `ssh` children within 1 s (`kill -0` fails), and no child remains after `disconnect` or after the test process exits, a jump host's `ssh` included. Closing an exec channel whose remote command ignores end of input (`sleep 60`) ends its `ssh` within 1 s.
+  - [ ] `swift test --filter 'Integration_SSH_MasterLifetime'` passes on macOS and Linux: after `SIGKILL` of a process that holds a connection with an open SFTP channel, no `ssh` is left within 1 s, a jump host's included. With an exec channel that runs `sleep 60` the master stays, and the next start ends it with `ssh -O exit`.
   - [ ] `swift test --filter 'Unit_SSH_ErrorMapping'` passes: each row of the table in `protocols.md` section 3.6 maps from recorded standard-error text and exit status to its `VFSError`.
 - **Out of scope**: Host-key decisions (`M3-T07`); pooling (`M3-T10`).
 
@@ -1054,7 +1066,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] No secret can be stored: `ConnectionSpec` has no field for one, and an export file contains none (the test greps the export for a planted marker). There is no editor draft yet, so the marker is planted under unknown keys of the stored record; `M3-T19` repeats the test through the draft.
   - [x] Duplicate creates a new `ConnectionID` with " copy" appended and the same non-secret fields; an imported file with an unknown protocol or a malformed record skips that record and reports it.
   - [x] `ConnectionSpec` validation rejects the hostile values of `testing.md` section 15 (`Unit_SSH_Arguments` row) before they reach a backend (`Unit_VFS_ConnectionValidation`).
-- **Out of scope**: CloudKit (`M8-T01`); sync presets (`M4-T04`); option records for FTP, S3 and WebDAV (added by `M5-T13` and `M6-T14`).
+- **Out of scope**: CloudKit (`M8-T01`); sync presets (`M4-T04`); option records for FTP, S3 and WebDAV (added by `M5-T13` and `M6-T14`); the SMB type (`M3-T26`).
 
 #### M3-T10: Connection pool, `connect` and `disconnect` in the engine
 
@@ -1177,7 +1189,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_ConnectionEditor'` passes: every common field and every SFTP option of `protocols.md` sections 2.1, 3.7 and 4.7 has a control of the mapped type with the documented default; the "Local Folder" field is stored as `ConnectionSpec.localFolder` (`protocols.md` section 2.1) and the other pane navigates to it on connect, or stays unchanged when the folder is missing; an invalid value is not saved and reports its message; changing Protocol keeps values whose option exists in both; a typed secret goes to `Credentials` and is not present in the draft afterwards; a marker typed as a secret in the draft is absent from the store files and from an export.
   - [ ] `swift test --filter 'Unit_App_TestConnection'` passes against a fake engine: the sequence `connect`, `stat`, `disconnect`; cancellation by an edit; failure after 30 s (injected clock); the result never navigates a pane.
   - [ ] Manual check against `scripts/test-servers up --native`: create an SFTP connection to `127.0.0.1:2201`, press Test Connection, accept the host key in the sheet attached to the Connections window, see "Connection succeeded"; Export, delete, Import restores the connection without a password.
-- **Out of scope**: Editor forms for other protocols (`M5-T13`, `M6-T14`); the iCloud section (`M8-T04`).
+- **Out of scope**: Editor forms for other protocols (`M3-T27`, `M5-T13`, `M6-T14`); the iCloud section (`M8-T04`).
 
 #### M3-T20: Quick connect, remote pane states and sidebar servers
 
@@ -1186,7 +1198,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M3-T19.
 - **Read first**: `ui.md` sections 1.6 (remote tabs), 2.2, 5, 7 (Quick connect) and 8; `protocols.md` section 2.2 (URL scheme table); `architecture.md` sections 6 and 7.1; DS 9.2 and 2.2; mockup `03-pane-states.html`.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_QuickConnect'` passes: one case per row of the URL scheme table in `protocols.md` section 2.2; user, port and path are taken from the URL; a password inside a typed URL is discarded; text that is not a URL filters saved connections.
+  - [ ] `swift test --filter 'Unit_App_QuickConnect'` passes: one case per row of the URL scheme table in `protocols.md` section 2.2 (the `smb://` row is added by `M3-T27`); user, port and path are taken from the URL; a password inside a typed URL is discarded; text that is not a URL filters saved connections.
   - [ ] `swift test --filter 'Unit_App_PaneState'` now covers the remote rows of the designed-state table in `ui.md` section 2.2 (Not connected, Connecting, Reconnecting, Offline, Disconnected) from scripted `connectionStateChanged` events.
   - [ ] A restored remote tab stays in "Not connected" and connects only when first shown and "Reconnect automatically" is on; restoring raises no sheet (unit test with a fake engine).
   - [ ] Journey 10: `Unit_App_PaneState` (above) covers the Disconnected and Reconnecting rows from scripted events, including `disconnected(.engineRestarted)`. Manual step with a pane connected to the native SFTPGo: run `pkill -KILL CleanerFilesEngine` in Terminal, expected: within 2 s the remote pane shows the reconnect banner; choose Reconnect, expected: the listing returns without a host-key sheet.
@@ -1253,6 +1265,33 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Integration_Transfer_CrashRecovery'` passes on Linux: the exit test kills the child engine after 20 MiB of a 64 MiB upload to `sshd-main`; a new engine instance on the same journal finishes the job once, byte-exact, with no temporary file left on the server.
   - [ ] Manual check with two SFTP connections in the two panes: F5 copies a folder from one server to the other and the transfer panel shows one job whose source and destination are both remote.
 - **Out of scope**: Server-to-server transfers that bypass the Mac (deferred).
+
+#### M3-T26: SMB connection type and mounting
+
+- **Goal**: `ConnectionSpec` can describe an SMB share, and the app process can mount it, find it again and report errors; the open questions of ADR 0020 are answered.
+- **Modules and files**: `Sources/VFS/` (`ConnectionProtocol.smb`, `isMountedBySystem`, the option record with `smb.share`, validation); `Sources/LocalFS/` (`NetworkShareMounter` behind a protocol, so that `AppCore` can be tested with a fake; address building, matching of mounted volumes, error mapping); `Sources/EngineService/` (`connect` refuses SMB with `unsupported`, if `M3-T10` is done, otherwise `M3-T10` does it); `Tests/Servers/` (service `samba`, `CFM_TEST_SMB_MAIN`) and `scripts/test-servers`; `Tests/VFSTests/`, `Tests/ConnectionStoreTests/`, `Tests/LocalFSTests/`.
+- **Depends on**: M1-T09, M3-T01, M3-T09.
+- **Read first**: ADR 0020; `local-files.md` sections 12 and 12.1; `protocols.md` section 2.1; `architecture.md` sections 3 and 6; `testing.md` sections 6 (SMB table), 7 and 11; `NetFS.h` in the macOS SDK.
+- **Acceptance criteria**:
+  - [ ] `swift test --filter 'Unit_VFS_Connection|Unit_App_ConnectionStore'` passes on macOS, and the `Unit_VFS_` part on Linux: an SMB connection round-trips through the store and an export; a share name with `/`, a control character, `.` or `..` is refused; an empty share name is accepted; the default port is nil.
+  - [ ] `swift test --filter 'Unit_Local_ShareMounter'` passes with a fake NetFS: the address is right for a port, an IPv6 literal and a share name with a space and `%`, and never holds a user name or password; a mounted volume is matched by host, port, share and user as in `local-files.md` section 12.1; every row of its error table is mapped; cancelling ends the wait once with `cancelled`, also when the completion arrives at the same time; the call does not run on the main thread.
+  - [ ] `scripts/test-servers up`, then `swift test --filter 'Integration_Local_SMBMount'` passes on a Mac: mount, list the seed tree, mount again without a second volume, wrong password, missing share, eject. If ADR 0020 records that a mount cannot run unattended, the suite is removed and the manual step below replaces it.
+  - [ ] Manual step, with a small signed test app or the debug bundle: mount `smb://127.0.0.1:4450/cfmtest` without a password. ADR 0020 has a section "Measured results" with an answer to each of its eight questions and the macOS version. `local-files.md` section 12.1 has no **[unverified]** mark left, and `NSLocalNetworkUsageDescription` is in `scripts/Info.plist` if question 3 needs it.
+  - [ ] `grep -rln 'import NetFS' Sources` lists files of `Sources/LocalFS/` only.
+- **Out of scope**: Anything the user sees (`M3-T27`); a password field or Keychain item for SMB; mount options; NFS, AFP and Bonjour (deferred).
+
+#### M3-T27: SMB in the editor, quick connect and the sidebar
+
+- **Goal**: The user saves an SMB connection or types an `smb://` address, and the pane opens the share.
+- **Modules and files**: `Sources/AppCore/Connections/` (the `smb://` address, opening through the mounter, state of a server row from the mounted volumes, Disconnect as Eject); `Sources/AppUI/Connections/` (the SMB fields and info banner); `Sources/AppUI/` (server row in the sidebar); the String Catalogs; the Help topic on connections; `Tests/AppCoreTests/`.
+- **Depends on**: M3-T26, M3-T20, M1-T17.
+- **Read first**: `ui.md` sections 2.2 and 7 (the SMB item); `local-files.md` sections 10, 12 and 12.1; `protocols.md` sections 2.1 (SMB) and 2.2; `security.md` section 7.5; DS 10.2 (row SMB).
+- **Acceptance criteria**:
+  - [ ] `swift test --filter 'Unit_App_QuickConnect'` covers `smb://`: host only, with share, with share and folder, with user and port, with percent-encoding; a typed password is discarded.
+  - [ ] `swift test --filter 'Unit_App_ConnectionEditor'` covers the SMB fields: Share and User are optional; the controls that `ui.md` section 7 hides are absent; changing Protocol to SMB and back keeps Server and User.
+  - [ ] `swift test --filter 'Unit_App_SMBConnection'` passes with a fake mounter and a fake engine: the pane goes to the initial folder in the mount, or to the top of the share when it is missing; the other pane goes to Local Folder; a cancelled sign-in keeps the location and shows no error; another error shows its message; a restored tab and a launch never call the mounter; the engine receives no `connect`; the row's state follows mount and unmount events; Disconnect uses the eject path with its queue check.
+  - [ ] Manual check: the item "SMB share" of `testing.md` section 16 on the debug bundle, with the `samba` service.
+- **Out of scope**: Bonjour browsing of servers; automatic reconnection of a share; Test Connection for SMB.
 
 ## Milestone 4: Productivity features
 
@@ -1464,13 +1503,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Goal**: `FTPBackend` builds against pinned SwiftNIO and our swift-nio-ssl fork, and the fork's session API works.
 - **Modules and files**: `Package.swift` (apple/swift-nio pinned with `exact:`, the fork pinned to a revision; both used by `FTPBackend` only); `Package.resolved`; `Sources/FTPBackend/TLS/` (a thin wrapper around `configureSessionResumption(offering:onNewSession:)` and `resumedSession`); `Tests/FTPBackendTests/`.
 - **Depends on**: M0-S3 (the fork), M1-T01.
-- **Read first**: ADR 0007 (including "Spike result"); ADR 0016 (decision 9); `protocols.md` section 6.1; `architecture.md` section 3 (third-party dependencies).
+- **Read first**: ADR 0007 (including "Spike result"); ADR 0016 (decision 9 and the result of S8); `protocols.md` section 6.1; `architecture.md` section 3 (third-party dependencies).
 - **Acceptance criteria**:
   - [ ] `swift package show-dependencies` lists exactly swift-nio, the fork and their transitive packages; `git diff --exit-code Package.resolved` is clean after `swift package resolve`.
   - [ ] `swift test --filter 'Unit_FTP_TLSSession'` passes: two in-process NIO TLS connections to a local NIO TLS server, the second offering the first one's session, complete with an abbreviated handshake (TLS 1.2) and with a resumed session (TLS 1.3).
   - [ ] The same suite checks the in-process TLS server: its context keeps the default server caching, and the resumptions above work in that mode.
   - [ ] No module other than `FTPBackend` imports NIO (`grep -rln 'import NIO' Sources | grep -v '^Sources/FTPBackend/'` prints nothing).
-  - [ ] The package builds on Linux arm64.
+  - [ ] The package builds on Linux arm64. This is the first Linux build of the fork; S8 built only release 2.39.1 with the S3 patch.
 - **Out of scope**: Any FTP logic. If S3 chose another stack, this task is rewritten from the new ADR before it starts.
 
 #### M5-T02: `TestSupport`: scripted transcript server
@@ -1480,9 +1519,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T07.
 - **Read first**: `testing.md` sections 4.3 and 5 (rows `Transcript_FTP_Dialects`, `Transcript_HTTP_Errors`).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Transcript_FTP_Harness'` passes with a plain socket client: a transcript is replayed in order; an unexpected client line fails with the transcript position; fragmentation into 1-byte pieces, a delay step and an abrupt close behave as scripted; the data listener serves one passive transfer and dials out for one active transfer.
+  - [x] `swift test --filter 'Transcript_FTP_Harness'` passes with a plain socket client: a transcript is replayed in order; an unexpected client line fails with the transcript position; fragmentation into 1-byte pieces, a delay step and an abrupt close behave as scripted; the data listener serves one passive transfer and dials out for one active transfer.
   - [ ] The server uses no third-party package and builds on Linux.
-  - [ ] The transcript format is documented by one annotated example file, `Fixtures/transcripts/ftp/example.transcript`.
+  - [x] The transcript format is documented by one annotated example file, `Fixtures/transcripts/ftp/example.transcript`.
 - **Out of scope**: TLS in the transcript server (it carries plain TCP only).
 
 #### M5-T03: FTP reply parser
@@ -1525,7 +1564,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M5-T06: FTP data connections: passive and active
 
 - **Goal**: Listings and file transfers run over data connections opened in passive or active mode, with the address rules that protect against hostile replies.
-- **Modules and files**: `Sources/FTPBackend/Data/` (`EPSV` then `PASV` with the reply-address rule, active mode with `EPRT` then `PORT` on the control connection's local address, one transfer per connection, waiting for `226`, `abort` by closing the data connection, data-stall time-out); `Tests/FTPBackendTests/`.
+- **Modules and files**: `Sources/FTPBackend/Data/` (`EPSV` then `PASV` with the reply-address rule, active mode with `EPRT` then `PORT` on the control connection's local address, one transfer per connection, waiting for `226`, `abort` by closing the data connection, data-stall time-out); `Tests/FTPBackendTests/`; `Sources/TestSupport/Transcript/` (a placeholder for the data port as `p1,p2` alone, so that a `PASV` reply can name another host, and a step that receives data from the client, slowly if asked).
 - **Depends on**: M5-T04.
 - **Read first**: `protocols.md` sections 2.4, 6.3, 6.8 and 14 (decision 13); `security.md` section 15 (FTP data connections row); `testing.md` section 5 (row `Transcript_FTP_Dialects`).
 - **Acceptance criteria**:
@@ -1632,7 +1671,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 **Exit criteria.**
 
-- [ ] `swift test --filter 'Unit_(HTTP|S3|WebDAV)_|Transcript_HTTP_'` passes on macOS and Linux.
+- [ ] `swift test --filter 'Unit_(HTTP|S3|WebDAV)_|Transcript_HTTP_'` passes on macOS and Linux (on Linux without the macOS-only suites of `testing.md` section 20).
 - [ ] `scripts/test-servers up` then `swift test --filter 'Integration_(S3|WebDAV)_'` passes, including both conformance suites and `Integration_S3_Multipart`.
 - [ ] `CFM_TEST_FAULT=1 swift test --no-parallel --filter 'Fault_(S3|WebDAV)_'` passes.
 - [ ] With AWS test credentials in the environment, `CFM_TEST_AWS_BUCKET=<bucket> CFM_TEST_AWS_REGION=<region> swift test --filter 'Cloud_'` passes.
@@ -1640,14 +1679,16 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M6-T01: `HTTPTransport`
 
 - **Goal**: A small async HTTP client over `URLSession` with streamed request and response bodies, an authentication hook, a server-trust hook and strict redirect rules.
-- **Modules and files**: `Sources/HTTPTransport/` (request and response types, streamed upload from a `ByteSource`-like producer with back-pressure and optional `Content-Length`, streamed download, ephemeral session configuration with no credential storage, cookies or disk cache, the challenge hook, the server-trust hook that reports to the shared trust logic of `M5-T10`, same-origin redirect rule, no proxy configuration of its own (the system proxy settings apply, `protocols.md` section 2.5), TLS 1.2 minimum, `URLError` mapping, header CR and LF rejection, time-outs, `#if canImport(FoundationNetworking)`); `Tests/HTTPTransportTests/`.
+- **Modules and files**: `Sources/HTTPTransport/` (request and response types, streamed upload from a `ByteSource`-like producer with back-pressure and optional `Content-Length`, streamed download with back-pressure (see the note), ephemeral session configuration with no credential storage, cookies or disk cache, the challenge hook, the server-trust hook that reports to the shared trust logic of `M5-T10`, same-origin redirect rule, no proxy configuration of its own (the system proxy settings apply, `protocols.md` section 2.5), TLS 1.2 minimum, `URLError` mapping, header CR and LF rejection, time-outs, `#if canImport(FoundationNetworking)`); `Tests/HTTPTransportTests/`; `Sources/TestSupport/Transcript/` (the HTTP mode of the transcript server, `testing.md` section 4.3).
 - **Depends on**: M5-T02, M5-T10, M0-S8.
 - **Read first**: `architecture.md` sections 3 (`HTTPTransport` row) and 8 (App Transport Security note); `protocols.md` sections 2.4, 2.5 and 7.5; `security.md` sections 5.5 (WebDAV row), 7.1, 7.3 and 16; ADR 0008; ADR 0009; `testing.md` section 20 (S8 result).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_HTTP_Transport'` passes against the transcript server: a 64 MiB streamed upload reads the producer no more than 1 MiB ahead of what was sent; a streamed download delivers chunks as they arrive; cancellation closes the socket within 1 s; a redirect to another scheme, host or port is refused; header values with CR or LF are rejected; each `URLError` code of the table in `protocols.md` section 7.5 maps to its `VFSError`.
-  - [ ] The challenge hook is called for Basic and Digest challenges and its credential is used with persistence `none` (a second request triggers the hook again).
+  - [ ] `swift test --filter 'Unit_HTTP_Transport'` passes against the transcript server: a 64 MiB streamed upload to a server that stops reading takes no more than 1 MiB from the producer beyond what the server has read; a streamed download delivers chunks as they arrive; cancellation closes the socket within 1 s; a redirect to another scheme, host or port is refused; header values with CR or LF are rejected; each `URLError` code of the table in `protocols.md` section 7.5 maps to its `VFSError`.
+  - [ ] On macOS `swift test --filter 'Transcript_HTTP_(DigestChallenge|NTLMChallenge|DownloadBackPressure|DownloadCancel|SlowSourceRelay)'` passes (`testing.md` section 20). `DownloadBackPressure` also shows that one slow reader does not stall another request of the same session.
+  - [ ] The challenge hook is called for Basic challenges, and on macOS for Digest challenges, and its credential is used with persistence `none` (a second request triggers the hook again).
   - [ ] A body shorter than `Content-Length` is reported as `connectionLost` (`Transcript_HTTP_Errors`, truncated-body case).
-  - [ ] The module builds and the suite passes on Linux, with any macOS-only feature recorded as S8 decided.
+  - [ ] The module builds and `Unit_HTTP_Transport` passes on Linux, where downloads use bounded `Range` requests. The macOS-only features are those of `testing.md` section 20.
+- **Note** (spike S8): download back-pressure must not use `URLSessionTask.suspend()`. On macOS block the delegate callback; on Linux use bounded `Range` requests (8 MiB was tested). S8 blocked the callback with one download per session only. Upload progress counts the bytes taken from the source, not `didSendBodyData`, which lags. On Linux: set `Transfer-Encoding` to a single blank for a streamed upload with `Content-Length`, ignore interim 1xx responses, and hold back a `401` until the challenge is decided.
 - **Note**: S3 needs three things from this module (`protocols.md` sections 2.4 and 7.3): a URL built from an already encoded path without a second encoding, a per-request switch that refuses every redirect, and a per-request reply time-out. `URLSession` decompresses gzip-encoded responses; section 9, item 13, is open on whether downloads need another client.
 - **Out of scope**: S3 and WebDAV logic; any per-connection proxy setting (deferred).
 
@@ -1662,7 +1703,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `scripts/test-servers status` prints, for each new endpoint, the result of one request made by the script itself (an S3 ListBuckets signed with the generated key; a `PROPFIND` depth 0), all successful.
   - [ ] `scripts/test-servers hosts` checks whether `s3.localhost` and `<bucket>.s3.localhost` resolve to `127.0.0.1`, prints the two `/etc/hosts` lines when they do not, and otherwise states that none are needed.
   - [ ] `scripts/test-servers up --profile nightly` additionally starts `garage` and `nextcloud` and writes `CFM_TEST_S3_SECOND` and `CFM_TEST_DAV_NEXTCLOUD`.
-- **Note**: start from `config/` and `up.sh` in `spikes/S10-s3-signer/`; the server options are in `testing.md` section 6.
+- **Note**: start from `config/` and `up.sh` in `spikes/S10-s3-signer/`; the server options are in `testing.md` section 6. Use the Debian image `httpd:2.4`: `httpd:2.4-alpine` answered `PUT` and `COPY` with `500` under `mod_dav`. Give `httpd` 1,500 MB of memory if it stores files of 1 GiB; with 512 MB it was killed (S8). HTTPS tests on Linux need the test CA installed (`testing.md` section 6).
 - **Out of scope**: A native S3 server for the macOS smoke tier (none exists in v1).
 
 #### M6-T03: S3 SigV4 signer
@@ -1751,7 +1792,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_WebDAV_Multistatus'` passes with one parameterised test per directory under `Fixtures/webdav/`: differing namespace prefixes, absolute and relative `href` values, percent-encoding, missing `getcontentlength`, each server's date format and Nextcloud `oc:` properties all yield the expected entries; the quirk list from `M0-S11` is asserted.
   - [ ] `swift test --filter 'Unit_Security_ListingTraversal'` passes for WebDAV: an `href` on another host, with `..`, or outside the requested collection is dropped and counted.
-  - [ ] Malformed XML yields `protocolViolation`; a fuzz test mutates the fixtures 100,000 times from a fixed seed without a crash.
+  - [ ] Malformed XML yields `protocolViolation`, and so does a multistatus cut off at any byte before the end of its root element, on macOS and Linux. `parse()` returns `true` for a truncated document on Linux, so the parser fails on `parseErrorOccurred` or a non-nil `parserError` (S8); a fuzz test mutates the fixtures 100,000 times from a fixed seed without a crash.
 - **Out of scope**: Requests (`M6-T10`).
 
 #### M6-T10: `WebDAVBackend`: operations and authentication
@@ -1762,9 +1803,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Read first**: `protocols.md` sections 8.1, 8.2, 8.3, 8.4, 8.6, 10 and 14 (decisions 8, 12); `security.md` sections 5.5, 7.3 and 16.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Transcript_WebDAV_Operations'` passes: each row of the operation table in `protocols.md` section 8.3 sends the listed requests with the listed headers; each row of the response table in section 8.4 maps as listed, including `207` on `DELETE`, `405` on `MKCOL` and `409`; a `200` reply to a ranged `GET` yields `unsupported(operation: "resume")`; a server without `PROPFIND` fails with `unsupported(operation: "PROPFIND")`.
-  - [ ] `swift test --filter 'Integration_WebDAV_Auth'` passes against `httpd`: no authentication, Basic over HTTP and HTTPS, and Digest; a wrong password gives `authenticationFailed` after one challenge round.
+  - [ ] `swift test --filter 'Integration_WebDAV_Auth'` passes against `httpd`: no authentication, and Basic over HTTP and HTTPS; a wrong password gives `authenticationFailed` after one challenge round. On macOS `Integration_WebDAV_DigestAuth` does the same with Digest (`testing.md` section 20).
   - [ ] A redirect to another origin fails and the credential is not sent to the new origin (transcript test).
-- **Out of scope**: Quirk profiles and Nextcloud chunking (`M6-T11`); NTLM beyond a transcript test if S8 or S11 recorded it as unsupported in the engine.
+- **Out of scope**: Quirk profiles and Nextcloud chunking (`M6-T11`); NTLM beyond the macOS-only transcript test of `M6-T01` if S11 records it as unsupported in the engine.
 
 #### M6-T11: WebDAV quirk profiles and Nextcloud chunked upload
 
@@ -1797,7 +1838,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M6-T12, M6-T08.
 - **Read first**: `testing.md` sections 5 (row `Transcript_HTTP_Errors`), 8.1 and 8.2 (F04, F05, F06, F07, F08, F11, F13, F15, F16, F17); `protocols.md` sections 7.5 and 8.4.
 - **Acceptance criteria**:
-  - [ ] `CFM_TEST_FAULT=1 swift test --no-parallel --filter 'Fault_WebDAV_'` passes: F04 on `GET` resumes with `Range`; F05 on `PUT` restarts from byte 0 under the retry policy and the result is byte-exact; F07 reports completion only after the HTTP response; F08 detects a short body; F13 against the `*_SELFSIGNED`, `*_WRONGHOST`, `*_EXPIRED`, `CFM_TEST_TLS_12ONLY` and `_13ONLY` endpoints raises `confirmCertificate` with the right reason and sends no credential before the decision; F16 maps `507`.
+  - [ ] `CFM_TEST_FAULT=1 swift test --no-parallel --filter 'Fault_WebDAV_'` passes: F04 on `GET` resumes with `Range`; F05 on `PUT` restarts from byte 0 under the retry policy and the result is byte-exact; F07 reports completion only after the HTTP response; F08 detects a short body; F13 against the `*_SELFSIGNED`, `*_WRONGHOST`, `*_EXPIRED`, `CFM_TEST_TLS_12ONLY` and `_13ONLY` endpoints raises `confirmCertificate` with the right reason and sends no credential before the decision (`Fault_WebDAV_Certificates`, on macOS only, because Linux has no server-trust hook; S8); F16 maps `507`.
   - [ ] `swift test --filter 'Transcript_HTTP_Errors'` passes for both backends: `503 SlowDown`, `Retry-After`, a redirect to another region, `507 Insufficient Storage`, a truncated body, and a server without a `DAV:` header.
   - [ ] A TLS 1.1-only listener (transcript-independent local server) is refused by `HTTPTransport`.
 - **Out of scope**: Nextcloud-specific faults (nightly).
@@ -1953,7 +1994,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_SCP_Capabilities'` passes: the capability set equals the Legacy SCP column of `protocols.md` section 10 as a fixed expected value.
   - [ ] `swift test --filter 'Integration_SCP_Conformance'` passes against `sshd-nosftp` and `dropbear` for the checks the capabilities allow.
   - [ ] `swift test --filter 'Integration_SCP_ShellInjection'` passes against both servers, with login shells bash, fish and tcsh and with a user whose start-up file prints text: after listing, uploading, downloading and deleting the names of `testing.md` section 15, no file named `pwned` exists on the server and each file round-trips or is rejected with `nameInvalid`.
-  - [ ] `swift test --filter 'Integration_SCP_Fallback'` passes: an SFTP connection to `sshd-nosftp` with `ssh.fallBackToSCP` true becomes a limited-mode session, detected as `protocols.md` section 4.2 step 1 says; with it false the connection fails with `unsupported`.
+  - [ ] `swift test --filter 'Integration_SCP_Fallback'` passes: an SFTP connection to `sshd-nosftp` with `ssh.fallBackToSCP` true becomes a limited-mode session, detected as `protocols.md` section 4.2 step 1 says (section 9, item 14, is settled here); with it false the connection fails with `unsupported`.
   - [ ] An overwriting rename onto a symbolic link to a folder fails and moves nothing into that folder.
   - [ ] Manual check: the SCP part of the milestone's exit check.
 - **Out of scope**: Resume, a `cat` fallback, servers without POSIX `sh` (deferred).
@@ -2140,7 +2181,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M9-T03: Localisation audit
 
 - **Goal**: Every user-visible string comes from a String Catalog in British English, with stable keys, comments and plural variants.
-- **Modules and files**: `Sources/AppCore/Resources/Localizable.xcstrings`, and the catalogues of `PaneUI`, `AppUI`, `TerminalUI` and each extension; `scripts/lint-strings` (fails on string literals passed to UI text APIs outside catalogues, on keys without a comment, and on keys that do not match `area.element.purpose`); fixes across UI modules.
+- **Modules and files**: `Sources/AppCore/Resources/Localizable.xcstrings`, and the catalogues of `PaneUI`, `AppUI`, `TerminalUI` and each extension; `scripts/lint-strings` (fails on string literals passed to UI text APIs outside catalogues, on keys without a comment, and on keys that do not match `area.element.purpose`); the six usage descriptions in `scripts/Info.plist` and `scripts/Engine-Info.plist`, which are plain values until then, moved into a String Catalog; fixes across UI modules.
 - **Depends on**: M9-T02. The base language is British English (`en-GB`), confirmed by the product owner on 2026-12-28 (section 6, Q1).
 - **Read first**: `ui.md` section 11.2; `architecture.md` section 1 (Language row); DS 24.
 - **Acceptance criteria**:
@@ -2222,9 +2263,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Goal**: The GitHub Actions test workflows of `testing.md` section 19 exist in full and call only the documented commands. They run tests only; no workflow signs, notarises or publishes.
 - **Modules and files**: `.github/workflows/ci.yml` (jobs `lint`, `linux-portable`, `macos`), `nightly.yml` (jobs `matrix`, `perf-report`), `cloud-weekly.yml` (job `aws`); image caching for the compose stack. `ci.yml` already exists from `M1-T02` in the siblings' one-job shape; this task extends it to the three jobs first, alone; the other two files are added only after the extended `ci.yml` is green on the main branch. Every workflow keeps `permissions: contents: read`.
 - **Depends on**: M9-T05, M8-T09 (the UI smoke command on merge to main). The GitHub repository is `crusell/cleanerfiles`; the product owner stores the AWS test variables as repository secrets (section 6, Q3 and Q8).
-- **Read first**: `testing.md` sections 18, 19 and 17; ADR 0014; ADR 0016; `testing.md` section 20 (S8 result on installing Swift on the Linux runner).
+- **Read first**: `testing.md` sections 18, 19 and 17; ADR 0014; ADR 0016; `testing.md` section 20 (S8 result). The commands that install Swift on the Linux runner are in section 19; S8 did not try them on a real runner.
 - **Acceptance criteria**:
-  - [ ] Every `run:` step in the three workflow files is a command that appears in `testing.md` section 18 or a script under `scripts/` (checked by reading; the pull request lists each step with its source line).
+  - [ ] Every `run:` step in the three workflow files is a command that appears in `testing.md` section 6, 18 or 19 or a script under `scripts/` (checked by reading; the pull request lists each step with its source line).
   - [ ] A pull request that breaks a unit test turns `ci.yml` red in `linux-portable` and `macos`; reverting turns it green (shown by two workflow runs linked in the pull request).
   - [ ] `cloud-weekly.yml` has no `pull_request` trigger and reads the AWS variables from repository secrets only.
   - [ ] `ci.yml` was merged and green on the main branch before `nightly.yml` and `cloud-weekly.yml` were added (shown by the linked workflow runs).
@@ -2288,7 +2329,7 @@ Nothing in this section is built by any task. An implementer who finds that a ta
 - A Mac App Store build, the App Sandbox for the main app, and an Intel build.
 - For the updater (ADR 0019): delta updates, beta channels, phased roll-outs and a custom update interface. Automatic updates themselves are in v1 (`M9-T11`, `M9-T12`).
 - Additional languages. v1 ships British English only.
-- More backends: Google Drive, Azure Blob, SMB browsing, Backblaze B2 native API. B2 is reachable through its S3-compatible endpoint.
+- More backends: Google Drive, Azure Blob, Backblaze B2 native API. B2 is reachable through its S3-compatible endpoint.
 
 **SSH, SFTP and SCP** (`protocols.md` sections 3.8, 4.8 and 5.7; `security.md` section 8)
 
@@ -2335,7 +2376,7 @@ Nothing in this section is built by any task. An implementer who finds that a ta
 
 - Operations that need administrator rights; editing ACLs, owner or group; applying permissions to enclosed items.
 - Content search, "This Mac" scope, attribute searches, saved searches; recursive search on remote servers.
-- Emptying or browsing the Trash, secure erase, force eject, mounting disk images or network shares from the app, Time Machine and snapshot browsing, localised folder names, automatic folder sizes in the list.
+- Emptying or browsing the Trash, secure erase, force eject, mounting disk images from the app, NFS and AFP shares, finding servers with Bonjour, Time Machine and snapshot browsing, localised folder names, automatic folder sizes in the list.
 
 **User interface** (`ui.md` section 16 and section 13, questions 4, 5 and 9)
 
@@ -2356,7 +2397,7 @@ Nothing in this section is built by any task. An implementer who finds that a ta
 
 ## 6. Questions for the product owner: decided and still open
 
-The product owner answered these questions on 2026-12-28. Q12 was added after spike S3. All are decided. Q3, Q4 and Q9 were revised later the same day, when the product owner chose to follow the sibling apps CleanerBar and CleanerSnapTool. The question numbers are kept because tasks and other documents cite them.
+The product owner answered these questions on 2026-12-28. Q12 was added after spike S3, Q13 at the product owner's request. All are decided. Q3, Q4 and Q9 were revised later the same day, when the product owner chose to follow the sibling apps CleanerBar and CleanerSnapTool. The question numbers are kept because tasks and other documents cite them.
 
 ### 6.1 Decided
 
@@ -2374,6 +2415,7 @@ The product owner answered these questions on 2026-12-28. Q12 was added after sp
 | Q10 | The "Decisions made while writing" lists in `protocols.md` section 14, `transfers.md` section 24, `local-files.md` section 16, `ui.md` section 17, `security.md` section 19 and `testing.md` section 21. | Approved as written. | 2026-12-28 | Each list carries the approval line. All milestones implement them. |
 | Q11 | Three product choices made while filling the gaps of section 9. | (a) "Sync with iCloud" is off by default and is a switch on each connection. (b) Favourite folders on local volumes and sync presets between two local folders do not sync. (c) The Activity log is a separate window. | 2026-12-28 | `security.md` section 12.1; `ui.md` sections 7 and 9.11. `M8-T01`, `M8-T02`, `M8-T04`, `M9-T04`. |
 | Q12 | May a second public repository be created for the fork of swift-nio-ssl (Apache-2.0) with our session patch (ADR 0007)? | Yes: `crusell/swift-nio-ssl`. | 2026-12-28 | ADR 0007. `M0-S3`, `M5-T01`. |
+| Q13 | Is SMB in v1? | Yes, as a saved connection type that macOS mounts; no SMB code of our own. | 2026-12-28 | ADR 0020; `local-files.md` section 12.1. New tasks `M3-T26` and `M3-T27`. |
 
 ### 6.2 Still open
 
@@ -2392,9 +2434,9 @@ Likelihood and impact are High, Medium or Low. "Retired by" names the spike or t
 | R5 | TCC attributes the engine's file access unexpectedly, so a Full Disk Access grant to the app does not cover the engine; "Put Back" from the Trash does not work. | Medium | Medium: protected folders fail in copy jobs; onboarding text is wrong. | `M0-S5`, `M2-T07`, `M9-T01` | Onboarding directs the user to a grant that covers the engine, or local mutations move into the app process, which reopens ADR 0001 before `M2-T06`; "Put Back" stays without a guarantee (ADR 0018). **State:** attribution goes to the app; the effect of a grant is open (`M0-S5`, manual steps). |
 | R6 | CloudKit, `CKSyncEngine` or synchronizable Keychain items are unavailable to a Developer ID build. | Medium | Medium: iCloud sync is cut or reduced. | `M0-S6`, `M8-T01`, `M8-T03` | The operation-based CloudKit API if only `CKSyncEngine` fails; metadata-only sync with local secrets, or export and import only (`security.md` section 17, S6). Milestone 8 shrinks to T05 to T07. |
 | R7 | Finder Sync extensions do not load reliably on macOS 27. | High | Low: one convenience entry point. | `M0-S7`, `M8-T07` | A Services menu item declared by the app (`ui.md` section 15, S7). |
-| R8 | The portable modules do not build or test on Linux arm64, or the compose stack is unreliable on the Mac container runtime. | Medium | Medium: integration and fault tiers cannot run where planned. | `M0-S8`, `M3-T01`, `M3-T02` | A failing feature becomes macOS-only behind `#if`; if both building blocks fail the Linux tier is dropped and integration runs on macOS against the native servers, with `testing.md` sections 6 and 18 amended. |
+| R8 | The portable modules do not build or test on Linux arm64, or the compose stack is unreliable on the Mac container runtime. | Medium | Medium: integration and fault tiers cannot run where planned. | `M0-S8`, `M3-T01`, `M3-T02` | A failing feature becomes macOS-only behind `#if`; if both building blocks fail the Linux tier is dropped and integration runs on macOS against the native servers, with `testing.md` sections 6 and 18 amended. **State:** S8 passed with changes; the Linux tier stays and some HTTP suites are macOS-only. The modules that were placeholders and a real runner are still untested. |
 | R9 | libarchive cannot be built, signed and notarised as a static XCFramework, or large streaming archives index too slowly or use too much memory. | Low | Medium | `M0-S9`, `M7-T01`, `M7-T02` | A SQLite-backed index; a pinned third-party XCFramework if our build fails; encrypted zip documented as unsupported if AES is unavailable (ADR 0010). **State:** build, formats and index confirmed by S9; notarisation open. |
-| R10 | S3-compatible providers and WebDAV servers differ from the documented behaviour (addressing, multipart limits, date formats, chunking). | High | Low to Medium per provider | `M0-S10`, `M0-S11`, `M6-T07`, `M6-T11`, `M6-T12`, `M9-T10` (real providers) | Provider presets and quirk profiles absorb differences; spooled uploads if streamed bodies cannot carry `Content-Length`; Soto by a new ADR if the signer proves a lasting burden. **State:** S10 passed on SeaweedFS and Garage; no real provider was contacted. |
+| R10 | S3-compatible providers and WebDAV servers differ from the documented behaviour (addressing, multipart limits, date formats, chunking). | High | Low to Medium per provider | `M0-S10`, `M0-S11`, `M6-T07`, `M6-T11`, `M6-T12`, `M9-T10` (real providers) | Provider presets and quirk profiles absorb differences; spooled uploads if a server refuses streamed bodies with `Content-Length`; Soto by a new ADR if the signer proves a lasting burden. **State:** S10 passed on SeaweedFS and Garage; no real provider was contacted. |
 | R11 | SwiftTerm on a pty over the ControlMaster does not behave acceptably (resize, performance, escape handling). | Low | Medium | `M0-S1` (terminal part, recorded in ADR 0011), `M7-T06` | The terminal runs its own `ssh` process with its own authentication through `cfm-askpass`, and ADR 0011 is revised. **State:** pty, resize and end confirmed by S1; SwiftTerm itself not tried. |
 | R12 | Legacy SCP shell commands can be injected through hostile file names, or `ls` output cannot be parsed on common systems. | Medium | High if wrong (remote command execution on the user's server) | `M0-S12`, `M7-T08` to `M7-T10` | Narrow the mode to servers whose probe passes, or move legacy SCP out of v1 (`M7-T08` to `M7-T11` move to section 5). **State:** S12 found an injection through fish and closed it with a second quoting rule; no injection since on the tested servers. |
 | R13 | XPC throughput or the low-level session API cannot carry 100,000-entry listings and progress events without stalling the main actor. | Low | High: the process model depends on it. | `M0-S13`, `M2-T02`, `M2-T03`, `M9-T05` | A second reverse session through an anonymous endpoint; a lower event rate; `NSXPCConnection` carrying the same messages as encoded data. **State:** retired by S13 for throughput; new limit: up to about 11 s until a young engine is back. |
@@ -2405,6 +2447,7 @@ Likelihood and impact are High, Medium or Low. "Retired by" names the spike or t
 | R21 | The update channel itself fails or is abused: Sparkle without its XPC services does not install on macOS 27, Sparkle's helpers fail notarisation, the EdDSA private key is lost or leaked, or Sparkle does not accept the signed feed through the redirect of `releases/latest/download/appcast.xml`. The key, the Developer ID certificate and the notarisation profile are all in one login keychain on one Mac. | Low | High: a broken channel strands users on an old version; an abused one installs hostile code. | `M9-T11`, `M9-T12`, manual checklist item "Automatic update" in `M9-T10` | Keep the XPC services and sign them, as the siblings do; rotate the key as ADR 0019 describes, from the offline backup if the keychain is lost; if the redirect fails, host `appcast.xml` at a fixed address (for example GitHub Pages of the same repository) and change `SUFeedURL` before the first release tag, because the address is built into the app. |
 | R22 | The sibling-style build setup does not carry this app: a script-assembled bundle of SwiftPM executables fails to host the XPC service, the helper-based XPC test tier cannot reach the service, compiled String Catalogs or resource bundles are not found, script-embedded extensions do not load, or an embedded provisioning profile is not honoured. | Medium | Medium: the build setup of ADR 0016 changes, not the product. | `M0-S13` (service, helper, resources, XCUITest launch), `M0-S7` (extensions), `M0-S6` (provisioning profile), then `M1-T02`, `M8-T04`, `M8-T08` | The probe becomes a mode of the app executable; the engine or the extensions get a minimal Xcode host target; in the worst case ADR 0016 returns to a thin Xcode project for the bundle targets and `M1-T02` is rewritten. **State:** service, resources and Sparkle confirmed by S13; the probe had to move to `Contents/MacOS/`; XCUITest launch, extensions and profile open. |
 | R23 | A release depends on one Mac and one person: the login keychain with the three keys is lost, or the Mac is unavailable when a security fix must ship. | Low | Medium: updates are delayed; with a lost EdDSA key by up to 20 days (ADR 0019). | `M9-T08`, `M9-T12` (`docs/RELEASING.md` with the one-time setup; the offline key backup) | Re-create the certificate and the notarisation profile on another Mac from the Apple developer account; restore the EdDSA key from the backup, or rotate it. |
+| R24 | Mounting through NetFS behaves differently from its header: the sign-in window is lost behind the app, macOS asks at every mount, or the Local Network permission blocks it. | Medium | Low: SMB is awkward, nothing else is affected. | `M3-T26` | Our own password sheet and Keychain item, passed to NetFS (ADR 0020). |
 | R18 | The other design documents are still being edited while tasks are implemented, so a "Read first" reference no longer says what the task assumed. | Medium | Low | Each task's first step (section 1.1) | The implementer follows `architecture.md`, then the owning document, and records the mismatch in section 9. |
 | R19 | Fault-tier tests are flaky (toxiproxy timing, FTP passive ports shared between suites). | Medium | Low: slows work, hides real failures. | `M3-T02`, `M3-T22`, `M5-T12` | The flakiness policy of `testing.md` section 17: serialised suites, one rerun, flaky tests reported and fixed within the milestone. |
 | R20 | Small facts that the documents mark as unverified and that are too small for a spike turn out to be wrong: (a) the argument order of the SFTP symbolic-link request on OpenSSH and on other servers (`protocols.md` section 4.3); (b) that `swift test --no-parallel` serialises Swift Testing suites (`testing.md` section 8.1); (c) that XCUITest drives the AppKit panes of the script-built app reliably enough for the ten smoke tests on the hosted `xcode-27` image, and that drag and drop, context menus and extensions cannot be automated (`testing.md` section 13). | Medium | Low: each has a stated fallback and is found by the first task that relies on it. | (a) `M3-T17`, conformance check C42 on every SFTP server; (b) `M3-T02`; (c) `M8-T09` | (a) Choose the order per server family from the test results and correct `protocols.md` section 4.3. (b) Nest all `Fault_` suites under one `.serialized` parent and correct `testing.md` section 8.1. (c) A smoke test that cannot be made stable keeps the `Unit_App_` suite and the manual step it had before milestone 8, and `testing.md` section 13 is corrected. |
@@ -2422,6 +2465,7 @@ Every v1 backend and feature of `architecture.md` section 1, and the supporting 
 | FTPS explicit and implicit | `M5-T01`, `M5-T04`, `M5-T08`, `M5-T10` | `M5-T08` (session reuse), `M5-T11`, `M5-T12` |
 | S3 and compatibles | `M6-T01`, `M6-T03` to `M6-T06`, `M6-T14` | `M6-T07` (conformance, real AWS), `M6-T08` (fault) |
 | WebDAV | `M6-T01`, `M6-T09`, `M6-T10`, `M6-T11`, `M6-T14` | `M6-T12` (conformance), `M6-T13` (fault) |
+| SMB (mounted by macOS) | `M3-T26`, `M3-T27` | `M3-T26` (`Integration_Local_SMBMount`), `M9-T10` (manual checklist item "SMB share") |
 | Archives (read-only) and archive browsing | `M7-T01`, `M7-T02`, `M7-T03`, `M7-T05` | `M7-T04` (conformance, hostile archives), `M7-T11` (damaged archives) |
 | Dual-pane browsing, tabs, navigation, sidebar, window restoration | `M1-T10` to `M1-T18`, `M4-T08`, `M4-T09` | `M1-T16`, `M1-T19` (unit suites and manual journey steps), `M8-T09` (smoke tests 1, 2 and 8), `M9-T02` |
 | Engine process and XPC protocol | `M2-T01` to `M2-T05` | `M0-S13`, `M2-T02` to `M2-T05` (`XPC_` suites through `EngineProbe`), `M3-T20` (journey 10), `M8-T09` (smoke test 10) |
@@ -2429,7 +2473,7 @@ Every v1 backend and feature of `architecture.md` section 1, and the supporting 
 | File operations: copy, move, trash, delete, rename, new folder, new file, attributes, undo | `M2-T06`, `M2-T07`, `M2-T22`, `M2-T24`, `M4-T10` | `M2-T08`, `M2-T22`, `M2-T24` |
 | Conflict handling | `M2-T15`, `M2-T21` | `M2-T15` |
 | Drag and drop, pasteboard, file promises | `M2-T23`, `M3-T24` | `M2-T23`, `M3-T24`, `M9-T10` (manual checklist) |
-| Connection manager, editor, quick connect | `M3-T09`, `M3-T19`, `M3-T20`, `M5-T13`, `M6-T14` | `M3-T19`, `M3-T20` |
+| Connection manager, editor, quick connect | `M3-T09`, `M3-T19`, `M3-T20`, `M3-T27`, `M5-T13`, `M6-T14` | `M3-T19`, `M3-T20`, `M3-T27` |
 | Connection pool, keep-alive, reconnection | `M3-T10`, `M5-T13` | `M3-T10`, `M3-T22`, `M5-T12`, `M6-T08` |
 | Credentials in the Keychain; credential prompts | `M3-T08`, `M3-T11`, `M6-T14`, `M8-T03` | `M3-T08`, `M3-T11`, `M9-T06` |
 | Host-key trust and certificate trust | `M3-T07`, `M3-T11`, `M5-T10` | `M3-T07`, `M3-T22` (F14), `M5-T12` and `M6-T13` (F13) |
@@ -2468,4 +2512,6 @@ This section records places where the documents were silent or contradicted each
 | 10 | A UI smoke tier cannot exist before the only Xcode project does, so milestones 1 to 7 have no automated end-to-end UI check. | Accepted: `testing.md` section 13 and the "Journey n" notation at the top of this file; `M8-T09` automates all ten journeys; risk R22 covers the build setup. |
 | 11 | Resizing a window with 100,000 rows loaded blocks the main thread for 115 to 134 ms (S14), above the limit of 100 ms in `testing.md` section 14. | Open: `M1-T13` measures it with the real view; the limit or the view is changed then. |
 | 12 | An ad hoc release bundle cannot talk to its engine, so a rehearsal without a certificate cannot exercise it (`security.md` section 13.1). | Accepted: engine tests use the ad hoc debug bundle, and engine measurements a bundle with a real identity. |
+| 13 | The state diagrams of `transfers.md` sections 2.4 and 2.5 lack transitions that other sections need. Jobs: `queued > paused` and `waitingForConnection > paused` (section 5, Pause All; section 14.3 step 2), `running > queued` and `waitingForConnection > queued` (section 14.3 step 2). Items: `pending > failed` (section 3 step 9, a directory that cannot be listed; section 20, an item blocked by an earlier failure); `needsDecision`, `awaitingChildren`, `verifying`, `paused`, `waitingForConnection` and `retryWait > cancelled` (section 5, Cancel job); `running > pending` and `verifying > pending` (section 14.3 step 1). To be decided: `waitingForConnection > retryWait` and `pending > waitingForConnection` (section 8), `verifying > paused` (section 5), and `running > needsDecision` for `partialExists` and `remoteChanged` (sections 7.2 and 19), unless those checks run while the item is still `pending`. | Open: `M2-T09` accepts only the drawn arrows; `M2-T10` and the scheduler task extend the diagrams, the model and its tests together. |
 | 13 | `URLSession` decompresses files sent with `Content-Encoding: gzip` and fails ranged reads of them (S10). For S3 the fallback reads from 0 and discards the bytes before the offset, which for a large offset can outlast the stall watchdog of 120 s (`transfers.md` section 8). WebDAV has no way to prevent the decoding. | Open: until then S3 follows `protocols.md` section 7.3. `M0-S11` measures WebDAV, `M6-T05` checks the watchdog and `M6-T07` checks AWS. If the fallback is not good enough, downloads need an HTTP client that does not decode, which changes the `HTTPTransport` row in `architecture.md` section 3 and ADRs 0008 and 0009. |
+| 14 | The ControlMaster carries an `sftp` or `cat` channel instead of `-N` (S8). A server without SFTP, or one that refuses `cat`, ends that channel and with it the master. `protocols.md` section 4.2 then starts a second master, which means a second login, and a second one-time code where the server asks for one. A server with `MaxSessions 1` has no session left for the engine. | Open: `M7-T10` measures the servers without SFTP (`sshd-nosftp`, `dropbear`) and decides whether the second login can be avoided. Until then the tasks follow `protocols.md` sections 3.2 and 4.2. |

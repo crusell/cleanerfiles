@@ -61,6 +61,7 @@ flowchart TB
   CK[("CloudKit private database and iCloud Keychain")]
   NET["Remote servers: SSH, FTP, S3, WebDAV"]
   UPD["Appcast host (static files over HTTPS)"]
+  SMB["macOS SMB client: NetAuth agent and kernel"]
 
   APP <-- "B1: XPC, same-team check" --> ENG
   ENG -- "B2: spawn, argv and environment" --> SSH
@@ -70,6 +71,8 @@ flowchart TB
   APP <-- "B5: iCloud account" --> CK
   ENG <-- "B6: TLS or plain TCP" --> NET
   SSH <-- "B6: SSH" --> NET
+  APP -- "B12: share address and user name" --> SMB
+  SMB <-- "SMB" --> NET
   SSH -- "B7: agent socket" --> AG
   ENG -- "B8: user privileges, TCC" --> FS
   APP -- "read-only browsing, cache reads" --> FS
@@ -92,6 +95,7 @@ flowchart TB
 | B9 | Extensions and app | File URLs and command names | Extensions hold no secrets and no network access. The app validates what they send and never treats it as a confirmed user decision for a destructive action. |
 | B10 | Other local processes | Nothing by design | They run as the same user, so file permissions do not stop them. Section 4.3 lists what they can and cannot do. |
 | B11 | App (the Sparkle framework inside it) and the appcast host (GitHub release assets) | The appcast and the update archive (a zip) in; HTTPS requests with a User-Agent header out | Everything that arrives is hostile until its EdDSA signature and its code signature have been verified (section 4.7). The engine does not take part. |
+| B12 | App and the macOS SMB client | Server address, share and user name out; mount point or error code in | The app never sees the password ([ADR 0020](adr/0020-smb-system-mount.md)). SMB traffic is parsed by macOS, not by us. File names and contents on the share are as untrusted as on any volume. |
 
 ## 4. Threat model
 
@@ -143,7 +147,7 @@ These run as the same user without our team's signature. Malware with the user's
 |---|---|---|---|
 | XPC connection spoofing | A process connects to the engine and submits jobs, or poses as the engine to the app. | A bundled XPC service is reachable only through the app bundle that contains it. The engine requires `XPCPeerRequirement.isFromSameTeam` on its `XPCListener` and again on every accepted session, because an accepted session does not inherit the listener's requirement; the app's `XPCSession` sets the same requirement on the engine. Spike S13 saw ad hoc signed peers refused in both directions; a client signed by another team was not tried. One debug-only exception is in section 13.1. Release builds carry no entitlement that allows code injection (section 13). | Other software signed by our own team is trusted. An ad hoc debug bundle has no peer check at all (section 13.1). |
 | Askpass socket abuse | A process connects to the askpass socket and asks for a password, or answers a prompt. | Section 5.6: socket in the 0700 runtime directory; 256-bit per-connection token compared in constant time; the peer's code signature must be `cfm-askpass` from our team; a request is accepted only while that connection is waiting in authentication. The socket only receives prompts; it never hands out a stored secret to a prompt that fails the match in section 5.7. | A same-user process can read the token from the ssh child's environment, but fails the code-signature check. |
-| ControlMaster socket access | A process runs `ssh -S <control socket>` and gets a shell without authenticating. | Control sockets live in the runtime directory with random names. `ControlPersist=no`: the master exits when the connection is closed or the engine exits in an orderly way. A master survives a killed engine (spike S1); the next engine stops it with `ssh -O exit` ([protocols.md](protocols.md) section 3.2). OpenSSH checks that the peer has the same user id. | A same-user process that finds the socket can use the session while it is live. This equals the exposure of any user who enables ControlMaster in a terminal. See section 18, item 5. |
+| ControlMaster socket access | A process runs `ssh -S <control socket>` and gets a shell without authenticating. | Control sockets live in the runtime directory with random names. `ControlPersist=no`: the master exits when the connection is closed. It carries a channel on a pipe of the engine, so it also ends when the engine exits or is killed (spike S8), unless another channel is still open, for example an exec channel whose command ignores end of input. The next engine stops such a master with `ssh -O exit` ([protocols.md](protocols.md) section 3.2). OpenSSH checks that the peer has the same user id. | A same-user process that finds the socket can use the session while it is live. This equals the exposure of any user who enables ControlMaster in a terminal. See section 18, item 5. |
 | Cache directory snooping | A process reads previewed or edited remote files from `~/Library/Caches/org.crusell.cleanerfiles/Remote/`. | Directories are 0700 and files 0600. Preview and edit files are deleted (`removeFromCache`) when the preview closes, the edit session ends or the app quits, and leftovers are removed at next launch, except files with edits not yet uploaded. Sandboxed apps cannot read the directory at all. | Non-sandboxed processes of the same user can read files while they exist. |
 | Temporary file races | A process pre-creates or swaps a temporary file so data lands in the wrong place or with loose permissions. | Temporary files are created next to the final file under the name `.<name>.cfmpart` ([transfers.md](transfers.md) section 6.3; the name is fixed, not random, because resume must find it again), with `O_CREAT | O_EXCL | O_NOFOLLOW` and mode 0600, and renamed into place on success. An existing `.cfmpart` file is continued only when the journal has a matching item and is opened with `O_NOFOLLOW`; one that belongs to no journalled item is never written to or deleted silently, it raises the `partialExists` conflict. The engine never uses `/tmp`. | A same-user process can pre-create the name and so force a conflict prompt; it cannot make data land elsewhere. |
 | Tampering with trust or connection files | A process edits the app-owned `known_hosts`, the pins or the connection JSON. | Files are 0600 in a 0700 directory. No stronger protection exists against the same user. | Accepted; such a process could also edit `~/.ssh/known_hosts`. |
@@ -155,7 +159,7 @@ These run as the same user without our team's signature. Malware with the user's
 | Threat | Attack path | Mitigation | Residual risk |
 |---|---|---|---|
 | Quick Look of untrusted content | A remote file exploits a preview generator. | The preview runs in the system's Quick Look service, outside our processes; the file is fetched to the cache, quarantined (below), and deleted with `removeFromCache` when the panel closes. Files above the preview size limit in [ui.md](ui.md) are not fetched automatically. | Bugs in Apple's preview generators. Whether an HTML preview can load remote resources is **[UNVERIFIED]**. |
-| Executing downloaded content without Gatekeeper checks | A downloaded app or script runs on double-click with no warning. | **Decision: every file written to the local disk from a remote backend gets `com.apple.quarantine`**, as a browser download would. The engine sets it through the URL resource value `quarantinePropertiesKey` with the app as the agent, type "other download", and an origin of scheme and host only (no user name, no path). Files extracted from a local archive inherit the archive's own quarantine attribute, if it has one. Local-to-local copies keep whatever attribute the source has. Settings has one switch, "Mark downloaded files as downloaded from the internet", on by default; it does not apply to the preview and edit cache, which is always quarantined. | Users who turn the switch off. Reason for the default: a file manager is a common path for moving executables, and the cost is one system prompt on first open. |
+| Executing downloaded content without Gatekeeper checks | A downloaded app or script runs on double-click with no warning. | **Decision: every file written to the local disk from a remote backend gets `com.apple.quarantine`**, as a browser download would. The engine sets it through the URL resource value `quarantinePropertiesKey` with the app as the agent, type "other download", and an origin of scheme and host only (no user name, no path). Files extracted from a local archive inherit the archive's own quarantine attribute, if it has one. Local-to-local copies keep whatever attribute the source has; a mounted SMB share counts as local. Settings has one switch, "Mark downloaded files as downloaded from the internet", on by default; it does not apply to the preview and edit cache, which is always quarantined. | Users who turn the switch off. Reason for the default: a file manager is a common path for moving executables, and the cost is one system prompt on first open. |
 | Archive content | See section 4.2 (traversal, symlinks, zip bombs). | | |
 
 ### 4.5 Injection through our own command construction
@@ -223,7 +227,7 @@ All items are generic password items (`kSecClassGenericPassword`) in the data pr
 | `kSecAttrSynchronizable` | `true` when the connection has "Sync with iCloud" on, otherwise `false`. Always `false` for `key-passphrase`, because the key file it unlocks is never synced. |
 | `kSecAttrAccessible` | `kSecAttrAccessibleWhenUnlocked` for synchronizable items; `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` for local items. How macOS enforces this class is **[UNVERIFIED]** (spike S6). |
 
-Passwords cover SFTP, legacy SCP, FTP, FTPS and WebDAV. No item carries a user-presence (Touch ID) requirement in v1, because background reconnection would prompt repeatedly (section 18, item 4).
+Passwords cover SFTP, legacy SCP, FTP, FTPS and WebDAV. SMB passwords are not ours: macOS asks for them and keeps them, if it keeps them ([ADR 0020](adr/0020-smb-system-mount.md)), so they never sync through us and "Forget Password" is not offered. No item carries a user-presence (Touch ID) requirement in v1, because background reconnection would prompt repeatedly (section 18, item 4).
 
 Queries always state `kSecAttrSynchronizable` explicitly: `true` or `false` when writing, `kSecAttrSynchronizableAny` when reading or deleting. A query that omits it silently ignores synchronizable items.
 
@@ -385,6 +389,10 @@ When evaluation fails, the engine sends `confirmCertificate(chain summary)` and 
 - A "Not encrypted" indicator (open-lock symbol and text) is always visible in the pane's path bar and in the connection editor for these connections. It cannot be dismissed.
 - Before the first password is sent, a warning sheet explains that the password and all files travel unencrypted, with **Cancel** as the default and **Connect Anyway**. For a saved connection the acknowledgement is stored with the connection on this Mac only, is not synced, and is forgotten when the protocol, host or port of the connection changes; for an ad-hoc connection the warning appears every time. The setting "warn before unencrypted FTP and HTTP" is on by default.
 - An anonymous FTP login sends no secret, so only the indicator applies.
+
+### 7.5 SMB
+
+macOS decides sign-in, signing and encryption for SMB; the app sets no option that weakens them. By default macOS accepts NTLMv2 or better and requires signing for SMB 2 and 3, but does not force encryption (`nsmb.conf` manual page). The app cannot tell whether a mounted share is encrypted, so it claims neither. There is no trust prompt as for SSH or TLS: a user who connects to a hostile address gives that server a sign-in attempt. A mount therefore starts only from a user action, and an SMB connection changed through iCloud is flagged like any other (section 4.6).
 
 ## 8. SSH agents and keys
 
@@ -579,6 +587,7 @@ The reason for a compile-time flag is that nothing at run time, such as an envir
 | TLS certificate validation | System trust with host-name check | Per-connection pin only (section 7.2) |
 | Explicit FTPS | `AUTH TLS` and `PROT P` required; fail closed | No |
 | Plain FTP, HTTP WebDAV, HTTP S3-compatible | Allowed with permanent indicator and warning before the first password | The warning can be turned off in Settings; the indicator cannot |
+| SMB sign-in, signing and encryption | The macOS settings (section 7.5) | Only through the system's own `nsmb.conf` |
 | XPC peer requirement (same team) | On in every build except an ad hoc debug bundle (section 13.1) | No |
 | Unknown SSH host keys | Always ask | No ("Always ask" is the only option, shown for transparency) |
 | Changed SSH host keys | Refuse; Return disconnects | No |

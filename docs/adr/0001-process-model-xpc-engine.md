@@ -78,7 +78,7 @@ Bad:
 | Helper executable reaches the service | Not from `Contents/Helpers/` ("No such process"); works from `Contents/MacOS/`. `EngineProbe` moves there, in debug bundles only. |
 | `isFromSameTeam` | Team-signed peers accepted; ad hoc peers refused in every combination. |
 | Engine exit in the cancellation handler | Immediate, but four sessions opened in a row then took 31.6 s instead of 1.4 s; hence the 2 s grace. |
-| Child processes | A child of a killed engine lives on; a ControlMaster is stopped with `ssh -O exit` (S1). |
+| Child processes | A child of a killed engine lives on; a ControlMaster started with `-N` had to be stopped with `ssh -O exit` (S1). Since spike S8 the master carries a channel on an engine pipe and normally ends with the engine ([ADR 0005](0005-ssh-system-openssh-own-sftp-codec.md)). |
 | `SIGTERM` | Did not stop the engine within 5 s. |
 | Bundle | Launches directly and through LaunchServices; resource bundle, String Catalog and Sparkle framework load. |
 

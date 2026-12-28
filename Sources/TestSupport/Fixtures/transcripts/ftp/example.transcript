@@ -1,0 +1,67 @@
+# ftp/example.transcript: the annotated example of the transcript format (testing.md section 4.3).
+#
+# A transcript is one scripted dialogue, played from top to bottom. The file is UTF-8 with LF line ends.
+# Blank lines and lines that start with '#' are comments.
+#
+# Every other line is a step with one of three prefixes:
+#   C: text    a line that the client must send
+#   S: text    a line that the server sends on the control connection
+#   D: text    a line that the server sends on the data connection
+# One space after the colon is removed; everything after it is kept as written, further spaces included.
+# The server adds CRLF to each S and D line. The client must end each line with CRLF too.
+#
+# An unexpected line from the client fails the test with this file's name and the line number of the step.
+# Lines are compared byte for byte, so a name in NFD does not match the same name in NFC.
+# Each wait for the client has a time limit, and running out of it fails the test in the same way.
+# One server plays the script once, for one control connection.
+#
+# After the last step the client must close the control connection, unless the script did. A line that it sends
+# instead is unexpected too, so a script proves that nothing more was sent.
+
+S: 220 Example FTP server ready
+C: USER demo
+S: 331 Password required
+
+# '*' at the end of an expected line matches any argument that is not empty.
+C: PASS *
+
+# Options go in square brackets before the colon, on S and D only, separated by commas.
+#   fragment=N   send the line in pieces of N bytes (N >= 1); not allowed on close or abort
+#   delay=N      wait N milliseconds before every piece, or before a close or abort
+S[fragment=1,delay=2]: 230 User logged in
+
+C: PASV
+# {data} becomes the data listener's address in PASV form: 127,0,0,1,p1,p2
+S: 227 Entering Passive Mode ({data})
+C: LIST
+S: 150 Here comes the directory listing
+# A D: step opens the data connection if none is open: after a matched {client} line (see below) the server
+# dials the client, otherwise it accepts on the data listener. A reply with {data} or {dataport} cancels an
+# earlier {client} line.
+D: -rw-r--r--    1 demo     demo            7 Dec 28 09:15 hello.txt
+D: drwxr-xr-x    2 demo     demo         4096 Dec 27 16:02 reports
+# 'close' as the whole text closes that connection in order.
+D: close
+S: 226 Transfer complete
+
+C: EPSV
+# {dataport} becomes the data listener's port number.
+S: 229 Entering Extended Passive Mode (|||{dataport}|)
+
+# {client} at the end of an expected line matches a PORT argument (127,0,0,1,p1,p2) or an EPRT argument
+# (|1|127.0.0.1|port|) and tells the server where to dial. Any address other than 127.0.0.1 does not match.
+C: PORT {client}
+S: 200 PORT command successful
+C: RETR hello.txt
+S: 150 Opening data connection
+D: hello
+D: close
+S: 226 Transfer complete
+
+C: NOOP
+S[delay=20]: 200 NOOP ok
+
+C: QUIT
+# 'abort' as the whole text drops that connection abruptly (a reset). After S: close or S: abort only D: steps
+# may follow.
+S: abort

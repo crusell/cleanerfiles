@@ -346,7 +346,7 @@ extension Conformance {
             // A directory each: a server that normalises names may give two of them one name.
             let directory = try await context.directory()
             let path = try directory.appending(file.name)
-            try await context.fileSystem.writeFile(path, file.content)
+            try await context.writer.writeFile(path, file.content)
             let listed = try await context.fileSystem.entries(directory).map(\.name)
             let expected = subject.normalise(file.name)
             try context.require(
@@ -357,18 +357,18 @@ extension Conformance {
     }
 
     @Sendable private static func c33(_ context: ConformanceContext) async throws {
-        let fileSystem = context.fileSystem
+        let writer = context.writer
         let directory = try await context.directory()
         let lower = try directory.appending("a.txt")
         let upper = try directory.appending("A.txt")
-        try await fileSystem.writeFile(lower, bytes(1, 10))
+        try await writer.writeFile(lower, bytes(1, 10))
         guard context.capabilities.caseSensitive else {
             try await context.expect("creating a name that differs in case only", \.isAlreadyExists) {
-                try await fileSystem.writeFile(upper, bytes(2, 20))
+                try await writer.writeFile(upper, bytes(2, 20))
             }
             return try await context.requireContent(lower, bytes(1, 10))
         }
-        try await fileSystem.writeFile(upper, bytes(2, 20))
+        try await writer.writeFile(upper, bytes(2, 20))
         try await context.requireContent(lower, bytes(1, 10))
         try await context.requireContent(upper, bytes(2, 20))
     }

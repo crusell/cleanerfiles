@@ -23,7 +23,7 @@ A file manager also needs a session-oriented client: a persistent control connec
 ## Decision
 
 1. `FTPBackend` is our own FTP client, built on SwiftNIO.
-2. TLS comes from a fork of swift-nio-ssl (planned location `crusell/swift-nio-ssl`) that adds reading a client session and setting it on a new connection. Every data connection offers the session of its own control connection; sessions are never shared between control connections. swift-nio-ssl bundles BoringSSL, where the needed functions already exist.
+2. TLS comes from a fork of swift-nio-ssl (`crusell/swift-nio-ssl`, branch `session-resumption`) that adds reading a client session and setting it on a new connection. Every data connection offers the session of its own control connection; sessions are never shared between control connections. swift-nio-ssl bundles BoringSSL, where the needed functions already exist.
 3. Explicit FTPS (`AUTH TLS`) and implicit FTPS (port 990) are both supported, with `PBSZ 0` and `PROT P`.
 4. Passive mode first: `EPSV`, then `PASV`; the address in a `PASV` reply is always ignored and the control connection's peer address is used, which covers servers behind NAT and removes PASV redirection ([security.md](../security.md) section 4.2). Active mode (`EPRT`, then `PORT`) is a per-connection option.
 5. `MLSD` is preferred for listings. The fallback is `LIST`, parsed with parsers ported from Apache Commons Net (Apache-2.0).
@@ -94,7 +94,7 @@ Consequences:
 
 Open:
 
-- The fork, the vsftpd test image and the `Integration_FTP_SessionReuse` suite (roadmap task `M0-S3`).
+- The vsftpd test image and the `Integration_FTP_SessionReuse` suite (roadmap task `M0-S3`).
 - Untested: implicit FTPS, active mode, `PASV`; FileZilla Server and IIS; real networks and NAT; sessions older than 330 s and expired ones; several control connections transferring at once; `require_ssl_reuse=NO`, toxiproxy and fault F12; the curl failure with Apple trust verification itself.
 
 ## Sources

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-28, pending spike S8 (Linux portability of the portable modules). If S8 fails, the Linux tier described here is replaced by the fallback in the "Spikes" section; the rest of the decision stands.
+Accepted, 2026-12-28. Spike S8 passed with changes the same day: the Linux tier stays, and some HTTP features are tested on macOS only ("Spike result").
 
 ## Context
 
@@ -56,7 +56,7 @@ Choice of the second S3 server. The purpose of a second implementation is to cat
 | macOS `pfctl`/`dnctl` or Network Link Conditioner | They need root, are machine-wide and handle loopback poorly. Manual exploration only. |
 | Containers on hosted macOS runners | Impossible: no nested virtualisation. |
 | A Linux job hosting servers for a macOS job through a tunnel | Separate virtual machines with no shared network; a tunnel makes fault injection non-deterministic and FTP data connections fragile. |
-| A self-hosted Mac runner as the baseline | It costs hardware and upkeep that hosted GitHub Actions runners avoid. It stays the fallback if spike S8 fails. |
+| A self-hosted Mac runner as the baseline | It costs hardware and upkeep that hosted GitHub Actions runners avoid. Spike S8 passed, so this fallback is not needed. |
 | Snapshot tests of the UI | New dependency and unstable reference images; see testing.md section 13. |
 
 ## Consequences
@@ -75,6 +75,20 @@ Choice of the second S3 server. The purpose of a second implementation is to cat
 - **S13, XPCSession.** Decides how the XPC test tier is built; see testing.md section 20.
 - **S3, FTPS session reuse.** Was also meant to prove the FTP proxy pattern (passive range, advertised address, same-numbered proxies) on Colima. It ran on 2026-12-28 without toxiproxy and on Docker Desktop, so that part is **untested** and falls to roadmap task `M5-T07`.
 - Smaller checks done while building the stack, each with a stated fallback in testing.md: `netem` in the runtime's kernel, the `--no-parallel` flag with Swift Testing, resolution of `*.localhost`, native macOS binaries of SFTPGo, the system `sshd` on a high port, the PAM module for TOTP.
+
+## Spike result
+
+**S8, 2026-12-28: passed with changes; the Linux tier stays.** Swift 6.4.4 in Ubuntu 24.04 arm64 containers on a Mac, not on a real `ubuntu-24.04-arm` runner. An independent check repeated the main results. Report: `spikes/S08-linux-portability/RESULT.md`; the macOS-only suites are listed in [testing.md](../testing.md) section 20.
+
+- **Modules.** All 14 portable modules and `cfm-askpass` build without warnings and pass their tests. Only `VFS` and `Diagnostics` had real content; the others were placeholders.
+- **Uploads** stream on Linux with flat memory and `Content-Length`. The source ran 448 to 768 KiB ahead of a stalled server on the two platforms. `didSendBodyData` lags on both platforms, so it is no measure of progress or read-ahead.
+- **Downloads.** `URLSessionTask.suspend()` bounds memory on neither platform and corrupts data on Linux. Blocking the delegate callback works on macOS only; 8 MiB `Range` requests work on both.
+- **Cancelling** a fast single `GET` on Linux can be lost entirely: the whole file arrives and the task ends without an error. With ranges it takes 1 to 15 ms.
+- **macOS only**: Digest, NTLM, the server-trust hook, back-pressure and cancelling of a single full-speed `GET`, and a relay between two HTTP sessions with a slow source.
+- **ssh** must be supervised with `posix_spawn` on Linux, and the ControlMaster no longer uses `-N` ([ADR 0005](0005-ssh-system-openssh-own-sftp-codec.md)).
+- **Speed is not established.** The Mac was under heavy load (9 to 53). The first run met 50 MiB/s everywhere; the check missed it several times on macOS and once on Linux. Memory stayed within 64 MiB in every round in which the reader kept up.
+
+Open: a real runner, load below 6, NTLM against a real server, HTTP/2, proxies, S3, and the modules that are still placeholders.
 
 ## Sources
 
