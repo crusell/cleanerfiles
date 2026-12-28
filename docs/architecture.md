@@ -16,10 +16,10 @@ Fixed product decisions (made by the product owner):
 | Minimum OS | macOS 27. Apple silicon (arm64) only. |
 | Distribution | Developer ID with notarization and hardened runtime. No Mac App Store build, no App Sandbox for the main app. |
 | UI stack | AppKit file panes (`NSTableView`/`NSOutlineView`/`NSCollectionView`) inside a SwiftUI shell. |
-| Backends in v1 | Local, SFTP, SCP (legacy mode), FTP, FTPS explicit and implicit, S3 and compatibles, WebDAV, archives (read-only: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst, unencrypted 7z; creating archives is deferred). |
+| Backends in v1 | Local, SFTP, SCP (legacy mode), FTP, FTPS explicit and implicit, S3 and compatibles, WebDAV, SMB (mounted by macOS, no backend of our own; [ADR 0020](adr/0020-smb-system-mount.md)), archives (read-only: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst, unencrypted 7z; creating archives is deferred). |
 | Features in v1 | Transfer queue, folder sync, remote editing, batch rename, archive browsing, built-in SSH terminal, Quick Look, Finder Sync and Share extensions, iCloud sync of connections. |
 | Out of scope for v1 | Mounting remotes in Finder (FSKit/File Provider), licensing/trial, Mac App Store, Intel, local shell in the terminal, PuTTY PPK keys. See [roadmap.md](roadmap.md) "Deferred". |
-| Licences | MIT, BSD, Apache-2.0, ISC, zlib, curl licence, public domain; LGPL only when dynamically linked. No GPL/AGPL in the shipped app (AGPL test servers that are never shipped are fine). |
+| Licences | MIT, BSD (including 0BSD), Apache-2.0, ISC, zlib, curl licence, bzip2 licence, Unicode-3.0, CC0, public domain; LGPL only when dynamically linked. No GPL/AGPL in the shipped app (AGPL test servers that are never shipped are fine). |
 | Language | English (British spelling in UI copy), all strings in String Catalogs. |
 | Toolchain | Xcode 27 (toolchain and SDK), Swift 6.4, Swift 6 language mode with strict concurrency, one SwiftPM package for all modules and executables, Swift Testing. No Xcode project for the app; `scripts/bundle.sh` assembles it ([ADR 0016](adr/0016-toolchain-and-dependency-policy.md)). |
 | Source and licence of the app | Public GitHub repository `crusell/cleanerfiles`, MIT licence. |
@@ -86,7 +86,7 @@ flowchart LR
 
 Rules:
 
-1. **The engine owns all network I/O and all mutating file operations** (copy, move, delete, trash, rename, mkdir, chmod), local ones included. Both ends of any transfer live in the engine process, so data never crosses XPC.
+1. **The engine owns all network I/O and all mutating file operations** (copy, move, delete, trash, rename, mkdir, chmod), local ones included. Both ends of any transfer live in the engine process, so data never crosses XPC. One thing looks like an exception and is not: for an SMB connection the app asks macOS to mount the share (section 6). The app opens no socket for it; the system's NetAuth agent and the kernel carry the SMB traffic, and changes to files on the share still run in the engine.
 2. **The app browses local folders directly** (listing, stat, FSEvents) through `LocalFS` for latency. It never mutates the file system itself; it submits jobs to the engine.
 3. **The app is the only process that touches the Keychain, CloudKit and UI.** When the engine needs a password, passphrase, one-time code or a host-key decision, it sends a request to the app over XPC; the app answers from the Keychain or by prompting. Secrets live in engine memory only for the life of the connection.
 4. **XPC carries control messages and small payloads only** (listings in batches, progress, errors). Bulk bytes for Quick Look and remote editing are written by the engine into a cache directory that the app reads (section 8).
@@ -142,12 +142,12 @@ flowchart TD
 |---|---|---|---|
 | `VFS` | Core types and the `FileSystem` protocol (section 4); `ConnectionSpec` with its options and validation, which the app stores, the engine receives and the backends read ([protocols.md](protocols.md) section 2.1); the trust prompts and credential requests that a backend raises. No I/O. | portable | Foundation |
 | `Diagnostics` | Logging facade (`os.Logger` on macOS, stderr on Linux) and the redacting wrapper type every module uses for values from the network or the user. | portable | Foundation, os (macOS only) |
-| `LocalFS` | `FileSystem` for local volumes. Portable core (list, stat, read, write, rename, remove through POSIX/Foundation) so Linux tests have an on-disk file system; Darwin-only extras behind `#if canImport(Darwin)`: `copyfile` with clone, trash, tags, xattrs, ACLs, FSEvents. | portable core, macOS extras | Foundation, Darwin, CoreServices |
-| `SSHTransport` | Spawns and supervises `/usr/bin/ssh` ControlMasters, opens subsystem/exec channels as child processes, askpass socket server, `ssh_config` discovery. | portable (needs OpenSSH) | Foundation |
+| `LocalFS` | `FileSystem` for local volumes. Portable core (list, stat, read, write, rename, remove through POSIX/Foundation) so Linux tests have an on-disk file system; Darwin-only extras behind `#if canImport(Darwin)`: `copyfile` with clone, trash, tags, xattrs, ACLs, FSEvents. `NetworkShareMounter` mounts SMB shares through NetFS; only the app calls it. | portable core, macOS extras | Foundation, Darwin, CoreServices, NetFS |
+| `SSHTransport` | Spawns and supervises `/usr/bin/ssh` ControlMasters, opens subsystem/exec channels as child processes, askpass socket server, `ssh_config` discovery. Children are started with `posix_spawn`, because Foundation `Process` cannot supervise a ControlMaster on Linux ([protocols.md](protocols.md) section 3.2). | portable (needs OpenSSH) | Foundation, Darwin or Glibc |
 | `SFTPBackend` | SFTP v3 codec with pipelining and OpenSSH extensions; `FileSystem` over an `SSHTransport` channel. | portable | Foundation |
 | `SCPBackend` | Legacy `scp -t/-f` plus shell listing for servers without an SFTP subsystem. Reduced capabilities. | portable | Foundation |
 | `FTPBackend` | FTP/FTPS client: control connection state machine, data connections, listing parsers, TLS session reuse. | portable | SwiftNIO, forked swift-nio-ssl |
-| `HTTPTransport` | Small async wrapper over `URLSession` (request, streamed body up/down, auth challenge hook). Follows the system proxy settings; there is no per-connection proxy for HTTP backends in v1. | portable via FoundationNetworking | Foundation |
+| `HTTPTransport` | Small async wrapper over `URLSession` (request, streamed body up/down, auth challenge hook). Follows the system proxy settings; there is no per-connection proxy for HTTP backends in v1. A slow reader is never held back with `URLSessionTask.suspend()`, which bounds no memory and corrupts data on Linux: macOS blocks the delegate callback, Linux reads in bounded `Range` requests (spike S8). | portable via FoundationNetworking, with the macOS-only features listed in [testing.md](testing.md) section 20 (S8) | Foundation |
 | `S3Backend` | SigV4 signing, bucket/object operations, multipart. | portable | Foundation, CryptoKit/swift-crypto |
 | `WebDAVBackend` | PROPFIND/MKCOL/MOVE/COPY/PUT/DELETE, server quirk profiles. | portable | Foundation (XMLParser) |
 | `ArchiveBackend` | Read-only `FileSystem` over an archive file via bundled libarchive; index cache. | macOS | `CArchive` (static XCFramework) |
@@ -158,13 +158,13 @@ flowchart TD
 | `EngineClient` | App side: `XPCSession` wrapper with async API; `RemoteFileSystem` proxy that implements `FileSystem`. | macOS | XPC |
 | `ConnectionStore` | Stores connections (`ConnectionSpec` of `VFS`), groups, favourites, sync presets and TLS exceptions; import and export; CloudKit sync. | macOS | CloudKit |
 | `Credentials` | Keychain wrapper (local and synchronizable items). | macOS | Security |
-| `AppCore` | UI-independent state: window, pane, tab, selection, commands, settings, remote-edit sessions, Quick Look cache. `@MainActor`. | macOS | Observation |
+| `AppCore` | UI-independent state: window, pane, tab, selection, commands, settings, remote-edit sessions, Quick Look cache. Its observable model classes are `@MainActor` (section 9). | macOS | Observation |
 | `PaneUI` | AppKit file views (list, column, icon), the transfers table, path bar, drag and drop, inline rename. | macOS | AppKit |
 | `TerminalUI` | SwiftTerm view wrapper and pty management. | macOS | AppKit, SwiftTerm |
 | `AppUI` | SwiftUI shell: window scenes, toolbar, sidebar, inspector, transfer panel, sheets, settings, command palette. | macOS | SwiftUI, AppKit (hosting glue only) |
-| `TestSupport` | In-memory `FileSystem`, the `FileSystem` conformance suite, scripted transcript server, fault-injecting `FileSystem` wrapper, fixtures, the shared test tags. | portable | Foundation, Synchronization, Testing, CryptoKit where it exists (`canImport`), `VFS` |
+| `TestSupport` | In-memory `FileSystem`, the `FileSystem` conformance suite, scripted transcript server, fault-injecting `FileSystem` wrapper, fixtures, the shared test tags. | portable | Foundation, Synchronization, Testing, Darwin or Glibc (`canImport`, POSIX sockets of the transcript server), CryptoKit where it exists (`canImport`), `VFS` |
 
-Dependency rules. They follow from the package graph, but a plain `swift build` only warns when a module imports one it does not declare. They are **enforced only by building with `--explicit-target-dependency-import-check error`**, as CI does ([testing.md](testing.md) section 18):
+Dependency rules. They follow from the package graph, but a plain `swift build` only warns when a module imports one it does not declare. They are **enforced only by building with `--explicit-target-dependency-import-check error`**, as CI does ([testing.md](testing.md) section 18). The check works only on macOS, so the `macos` job enforces the rules: on Linux the default build system accepts an undeclared import. It needs a clean full build; a `--target` build, and an incremental build after one, can miss an undeclared import (spike S8):
 
 - `PaneUI`, `AppUI` and `AppCore` never import a backend module. They see `any FileSystem`.
 - `TransferEngine` and `SyncEngine` never import a backend module or XPC. They may import `EngineProtocol`, for the job and sync types; it contains no XPC.
@@ -177,9 +177,9 @@ Third-party dependencies (complete list for v1; adding one needs an ADR):
 | Dependency | Licence | Used by | Form |
 |---|---|---|---|
 | apple/swift-nio | Apache-2.0 | `FTPBackend` | SwiftPM |
-| swift-nio-ssl (our fork, session get/set patch) | Apache-2.0 | `FTPBackend` | SwiftPM, fork planned at `crusell/swift-nio-ssl`, pinned to a revision |
+| swift-nio-ssl (our fork, session get/set patch) | Apache-2.0 | `FTPBackend` | SwiftPM, fork at `crusell/swift-nio-ssl`, pinned to a revision |
 | apple/swift-crypto | Apache-2.0 | `S3Backend` on Linux only | SwiftPM |
-| libarchive 3.8.x with xz, zstd, zlib, bz2 | BSD-2 (deps BSD/PD/zlib) | `ArchiveBackend` | static XCFramework built by `scripts/build-libarchive.sh` |
+| libarchive 3.8.x with xz, zstd, zlib, bz2 | BSD-2 (zlib: Zlib; bzip2: bzip2-1.0.6; xz, liblzma only: 0BSD; zstd: BSD-3; some libarchive files: BSD-3, CC0, Unicode-3.0 or public domain) | `ArchiveBackend` | static XCFramework in `Vendor/`, built by `scripts/build-libarchive.sh`; licence texts in `Vendor/CArchive-LICENCES.txt` |
 | migueldeicaza/SwiftTerm | MIT | `TerminalUI` | SwiftPM |
 | sparkle-project/Sparkle 2 | MIT (bundled bsdiff: BSD-2; bundled ed25519: zlib) | the `CleanerFiles` executable target only; no library module imports it ([ADR 0019](adr/0019-auto-update-sparkle.md)) | SwiftPM binary package (prebuilt framework with a checksum) in the root `Package.swift`, pinned with `exact:`, declared only when the manifest is evaluated on macOS; `scripts/bundle.sh` embeds the framework |
 | System OpenSSH (`/usr/bin/ssh`) | n/a, ships with macOS | `SSHTransport`, `TerminalUI` | executed, not linked |
@@ -222,6 +222,7 @@ public struct Location: Hashable, Codable, Sendable {
 }
 ```
 
+- A mounted SMB share is `FileSystemID.local`, with the path of its mount point. `.connection` is never used with the ID of an SMB connection.
 - `VFSPath.init(components:)` throws `VFSError.nameInvalid` for a component that is empty, is `.` or `..`, or contains `/` or a NUL byte. Decoding makes the same check, so a path that arrives over XPC or from a file is checked too. It always rejects and never normalises.
 
 - Paths are always absolute and contain no `.` or `..`. Backends map them to their native form (S3: first component is the bucket; WebDAV: percent-encoded URL path; FTP: bytes in the negotiated encoding).
@@ -443,9 +444,11 @@ Measured in spike S13 on macOS 27.2.1; details in [ADR 0001](adr/0001-process-mo
 A **connection** is a saved or ad-hoc description (`ConnectionSpec`: protocol, host, port, user, auth method, options). A **session** is a live, authenticated link owned by the engine.
 
 - The engine keeps a pool per `ConnectionID`: one **browse session** used for listings and small operations, plus up to N **transfer sessions** (default 4, per-connection setting 1 to 8) opened on demand and closed after 60 s idle.
-- For SSH, all sessions multiplex over one ControlMaster process, so extra sessions cost no re-authentication. For FTP each session is a separate control connection and re-authenticates with the secret held in engine memory; its TLS session is used for its own data connections only.
+- For SSH, all sessions multiplex over one ControlMaster process, so extra sessions cost no re-authentication. The master carries one idle channel on a pipe of the engine, so that it ends when the engine dies ([protocols.md](protocols.md) section 3.2). For FTP each session is a separate control connection and re-authenticates with the secret held in engine memory; its TLS session is used for its own data connections only.
 - Keep-alive, reconnection and back-off are specified per protocol in [protocols.md](protocols.md). The pool exposes one state per connection to the UI: `connecting`, `connected`, `reconnecting(attempt)`, `disconnected(reason)`.
 - Panes hold a `Location`, not a session. A pane on a disconnected connection shows its last listing dimmed with a reconnect banner.
+
+- **SMB connections have no session.** Opening one mounts the share through NetFS in the app process, and the pane then navigates to a `.local` location inside the mount ([ADR 0020](adr/0020-smb-system-mount.md); [local-files.md](local-files.md) section 12.1). The app never sends an SMB connection to the engine; if `connect` receives one, it fails with `unsupported`. The choice between mounting and connecting is made in one place, `ConnectionProtocol.isMountedBySystem`, which only `AppCore`'s connection commands and models read. After that nothing depends on the protocol.
 
 ## 7. Key flows
 
@@ -516,7 +519,7 @@ The engine's `Info.plist` carries an App Transport Security exception allowing p
 
 ## 9. Concurrency and performance rules
 
-- `AppCore`, `PaneUI`, `AppUI`, `TerminalUI` are `@MainActor`. Nothing on the main actor performs file or network I/O.
+- `PaneUI`, `AppUI`, `TerminalUI` and the observable model classes of `AppCore` are `@MainActor`. Value types and protocols in `AppCore` that carry no UI state of their own are nonisolated and `Sendable`, so that they can be compared, and used for sorting, off the main actor. Nothing on the main actor performs file or network I/O.
 - Each backend session is an `actor`. Each transfer job runs as a child task of the queue actor. Cancellation is Swift task cancellation end to end and must reach the socket or child process within 1 s.
 - Listings are streamed in batches; a 100,000-entry local folder must show its first rows within 100 ms and finish within 2 s on an internal SSD; sorting happens off the main actor.
 - Progress events are coalesced in the engine (10 Hz per job). The app adds them up for the whole queue.
@@ -532,8 +535,8 @@ All modules log through the `Diagnostics` facade, never `os.Logger` or `print` d
 |---|---|
 | Finder mounting (FSKit or File Provider) | `FileSystem` plus `EngineClient` are usable from an extension process; engine already separate. [ADR 0015](adr/0015-finder-mounting-deferred-extensions-scope.md). |
 | Transfers that outlive the app | `EngineService` has no dependency on being an XPC service; it can be hosted by an `SMAppService` agent. |
-| Licensing/trial | `AppCore.Entitlements` protocol with a single always-allowed implementation. |
-| More backends (Google Drive, Azure, SMB browsing) | Implement `FileSystem`, register in `EngineService` backend registry, add an editor form. |
+| Licensing/trial | `AppCore.Entitlements` protocol (`isAllowed`) with a single implementation, `AlwaysAllowedEntitlements`. |
+| More backends (Google Drive, Azure) | Implement `FileSystem`, register in `EngineService` backend registry, add an editor form. |
 | libssh fallback | `SSHTransport` exposes a `SSHChannelProvider` protocol; the subprocess provider is one implementation. |
 
 ## 12. Decision records
@@ -559,6 +562,7 @@ All modules log through the `Diagnostics` facade, never `os.Logger` or `print` d
 | [0017](adr/0017-host-key-and-certificate-trust.md) | Host-key and TLS certificate trust model |
 | [0018](adr/0018-local-file-operations.md) | Local file operations: copyfile with clone, trash, permissions |
 | [0019](adr/0019-auto-update-sparkle.md) | Automatic updates with Sparkle 2 and EdDSA-signed archives |
+| [0020](adr/0020-smb-system-mount.md) | SMB shares through the system mount, no SMB code of our own |
 
 ## 13. Glossary
 

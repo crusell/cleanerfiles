@@ -114,7 +114,7 @@ From [research/ftp-s3-webdav-archives.md](../research/ftp-s3-webdav-archives.md)
 - SabreDAV partial update with `PATCH`: https://sabre.io/dav/http-patch/
 - Nextcloud chunked upload v2: https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/chunking.html
 - Apache mod_dav 2.4: https://httpd.apache.org/docs/2.4/mod/mod_dav.html . That it accepts `Content-Range` on `PUT` is from general knowledge in the research note, **unverified**.
-- S3 multipart resume through `ListParts`: described in the research note from general knowledge, **unverified**; flagged there as a risk needing a spike. Reference implementation consulted: Soto, https://github.com/soto-project/soto/blob/main/Sources/Soto/Extensions/S3/S3%2Bmultipart.swift
+- S3 multipart resume through `ListParts`: confirmed by spike S10 on SeaweedFS; not run on AWS, R2 or B2 ([ADR 0008](0008-s3-handwritten-sigv4.md)). Reference implementation consulted: Soto, https://github.com/soto-project/soto/blob/main/Sources/Soto/Extensions/S3/S3%2Bmultipart.swift
 - OpenSSH 9.0 release notes (`scp` uses the SFTP protocol by default; legacy protocol has no offsets): https://www.openssh.com/txt/release-9.0
 - SFTP pipelining and request sizes (64 requests of 32 KiB in OpenSSH's client; effect of pipelining): https://daniel.haxx.se/blog/2010/12/08 . Protocol details beyond this URL are from memory in the research note, **unverified**.
 - XPC services, `XPCSession` and `XPCListener` (macOS 14+; macOS 27 SDK, Xcode 27.1): https://developer.apple.com/documentation/xpc/creating-xpc-services

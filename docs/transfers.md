@@ -68,7 +68,7 @@ struct SyncOverride { var entryIndex: Int; var action: SyncPlanEntry.Action }   
 
 This list is the complete and authoritative set of `JobSpec` operations for v1. [ui.md](ui.md), [local-files.md](local-files.md) and architecture section 7.2 rely on these variants and on no other; a UI command that changes files maps to exactly one of them. `AttributeChanges` is defined in architecture section 4.3. Names typed by the user (new folder, new file, new link, rename) are turned into a `FileName` by the app with `makeName` on the pane's file system before the `JobSpec` is built, so a name the backend cannot represent is rejected with `nameInvalid` before anything is submitted.
 
-The priority class of a job is derived from its operation and origin and is not chosen by the UI: `fetchToCache` and `uploadEditedFile` are **interactive**, `syncExecution` is **sync**, everything else is **user**.
+The priority class of a job is derived from its operation and is not chosen by the UI; the origin does not change it: `fetchToCache` and `uploadEditedFile` are **interactive**, `syncExecution` is **sync**, everything else is **user**.
 
 | Variant | Expands into | Notes |
 |---|---|---|
@@ -102,7 +102,7 @@ The priority class of a job is derived from its operation and origin and is not 
 | `totalsAreEstimates` | Bool | True until `expansionComplete`. The UI must show totals as estimates while it is true. |
 | `pendingDecisions` | integer | Number of items in `needsDecision`. Shown as "Needs decision". |
 | `rememberedChoices` | map from conflict kind to choice | "Apply to all" answers (section 9.3). |
-| `createdAt`, `startedAt`, `finishedAt` | timestamps | |
+| `createdAt`, `startedAt`, `finishedAt` | timestamps | `startedAt` is the first start and is kept by Retry. `finishedAt` is set when the job becomes terminal and is cleared by Retry. |
 | `summary` | `JobSummary`, optional | Set once the job is terminal (section 13). |
 
 `rememberedChoices` stays in the engine and is not part of the `Job` sent to the app.
@@ -118,7 +118,7 @@ The priority class of a job is derived from its operation and origin and is not 
 | `action` | copy, moveByRename, removeSource, delete, trash, rename, makeDirectory, createFile, createSymlink, setAttributes | What the item does. A cross-file-system move produces a `copy` item whose `removeSourceAfter` flag is set. |
 | `source`, `destination` | `Location`, optional | `destination` is the final name, never the temporary one. Delete and trash items have no destination. |
 | `tempName` | `FileName`, optional | The temporary name in use (section 6.2). |
-| `sourceSnapshot` | `Snapshot` | Taken when the item is discovered. |
+| `sourceSnapshot` | `Snapshot`, optional | Taken when the item is discovered. Nil if the item has no source (`makeDirectory`, for example) or its source could not be read (section 3, step 1). |
 | `size`, `bytesDone` | `UInt64` | Both are 0 for directories and symbolic links. |
 | `state` | see 2.5 | |
 | `step` | none, replacing, copied, renamedToTemp | Sub-step of a multi-step action, so recovery knows where it stopped (sections 6.3, 6.5, 20). |
@@ -171,6 +171,7 @@ Rules:
 ```mermaid
 stateDiagram-v2
     [*] --> pending: discovered by expansion
+    [*] --> failed: top-level source cannot be read
     pending --> running: slot granted and parent directory exists
     pending --> needsDecision: conflict found, policy is ask
     needsDecision --> pending: decision received
@@ -344,7 +345,7 @@ An interrupted item can continue from the middle only if the backend can read fr
 | SFTP | Yes | Yes, opens without truncation and writes at the offset | |
 | SCP (limited mode) | No | No | The `scp -f`/`-t` protocol has no offset. Always restarts. |
 | FTP, FTPS | Yes if the server advertises `REST STREAM` | Yes with `REST` + `STOR`, or `APPE` where `REST STOR` is refused; the remote size is read with `SIZE` first | Binary type only. Source: RFC 3659, RFC 959. |
-| S3 | Yes (`Range` on `GetObject`) | Yes for multipart uploads: `ListParts`, skip parts already stored. A single `PUT` restarts. | Correctness of multipart resume is an open research risk ([research/ftp-s3-webdav-archives.md](research/ftp-s3-webdav-archives.md) section E, S3 risk R2). |
+| S3 | Yes (`Range` on `GetObject`) | Yes for multipart uploads: `ListParts`, skip parts already stored. A single `PUT` restarts. | Multipart resume gave an identical 2 GiB object on SeaweedFS (spike S10); AWS, R2 and B2 are not tested. An object stored with a content coding may have to be read again from the start ([protocols.md](protocols.md) section 7.3). |
 | WebDAV | Yes if the server answers `Range` requests with 206 | No. The baseline is to restart the `PUT`. | Server-specific upload resume (Apache `Content-Range`, SabreDAV `PATCH`, Nextcloud chunking) exists but is not relied on in v1. |
 | Archive | Yes for zip members; for compressed tar streams the backend must decompress from the start | n/a (read-only) | |
 

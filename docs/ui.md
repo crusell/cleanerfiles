@@ -92,33 +92,50 @@ Only one of the three file view controllers exists per pane at a time. Each brin
 
 ### 1.4 State ownership
 
-All UI state lives in `@MainActor @Observable` classes in `AppCore`. Views and controllers hold no state that must survive their own destruction. Type sketch (not production code):
+All UI state lives in `@MainActor @Observable` classes in `AppCore`. Views and controllers hold no state that must survive their own destruction. Type sketch (not production code; a comment that starts with a roadmap task marks what that task still has to build):
 
 ```swift
 @MainActor @Observable final class WindowModel {       // one per main window
     let id: WindowID
-    var panes: (first: PaneModel, second: PaneModel)
+    let panes: (first: PaneModel, second: PaneModel)
     var activePane: PaneSide                           // .first or .second
     var layout: PaneLayout                             // .sideBySide (default), .stacked, .single
-    var showsHiddenFiles: Bool; var density: Density; var listTextSize: Int
-    var bottomPanel: BottomPanelState                  // hidden, or .transfers / .terminal, plus height
-    var sidebarVisible: Bool; var inspectorVisible: Bool
-    func perform(_ command: Command); func state(of command: Command) -> CommandState
+    var onCloseRequest: (() -> Void)?                  // asks the window to close, which it may refuse
+    var visiblePanes: [PaneSide] { get }
+    func switchPane()
+    func closeTab(at index: Int, in side: PaneSide)
+    func moveTabToOtherPane(at index: Int, from side: PaneSide)
+    var showsHiddenFiles: Bool                         // M1-T12
+    var density: Density; var listTextSize: Int        // M1-T13
+    var bottomPanel: BottomPanelState                  // M2-T20: hidden, or .transfers / .terminal, plus height
+    var sidebarVisible: Bool                           // M1-T16
+    var inspectorVisible: Bool                         // M4-T10
+    func perform(_ command: Command)                   // M1-T12
+    func state(of command: Command) -> CommandState    // M1-T12
 }
 @MainActor @Observable final class PaneModel {
-    var tabs: [TabModel]; var selectedTab: Int
+    private(set) var tabs: [TabModel]                  // never empty
+    private(set) var selectedTab: Int
+    func addTab(_ tab: TabModel)                       // at the end, and selects it
+    func selectTab(at index: Int)
+    func moveTab(from source: Int, to destination: Int)
 }
 @MainActor @Observable final class TabModel {
-    var location: Location                             // from VFS
-    var history: NavigationHistory                     // back and forward stacks, 100 entries each
+    private(set) var location: Location                // from VFS
+    private(set) var history: NavigationHistory        // back and forward stacks, 100 entries each
     var viewMode: ViewMode                             // .list (default), .columns, .icons
-    var sort: SortDescriptor; var foldersFirst: Bool; var columns: [ColumnSpec]
-    var filter: String?                                // Filter in Pane text
-    let listing: ListingModel
+    var sort: SortDescriptor; var columns: [ColumnSpec]
+    var foldersFirst: Bool                             // M1-T11
+    var filter: String?                                // M1-T11: Filter in Pane text
+    let listing: ListingModel                          // M1-T11
     var selection: Selection
+    var scrollAnchor: FileName?                        // name of the top visible row
+    func navigate(to location: Location)
+    func goBack(); func goForward(); func goToEnclosingFolder()
 }
 struct Selection { var names: Set<FileName>; var anchor: FileName?; var focusRow: FileName? }
-@MainActor final class ListingModel {                  // not @Observable: see below
+struct HistoryEntry { var location: Location; var scrollAnchor: FileName?; var selection: Selection }
+@MainActor final class ListingModel {                  // M1-T11; not @Observable: see below
     private(set) var state: ListingState
     private(set) var entries: [Entry]                  // storage, arrival order
     private(set) var order: [Int32]                    // display order after sort and filter
@@ -145,10 +162,16 @@ classDiagram
     sort
     columns
     filter
+    scrollAnchor
   }
   class NavigationHistory {
     back
     forward
+  }
+  class HistoryEntry {
+    location
+    scrollAnchor
+    selection
   }
   class Location {
     fileSystem
@@ -177,7 +200,8 @@ classDiagram
   PaneModel "1" *-- "1..*" TabModel
   TabModel "1" --> "1" Location : current
   TabModel "1" *-- "1" NavigationHistory
-  NavigationHistory "1" --> "*" Location
+  NavigationHistory "1" *-- "*" HistoryEntry
+  HistoryEntry "1" --> "1" Location
   TabModel "1" *-- "1" ListingModel
   ListingModel "1" --> "1" ListingState
   TabModel "1" *-- "1" Selection
@@ -228,8 +252,8 @@ Undo: each main window has one `UndoManager` (20 levels, not persisted). When an
 - Layouts: side by side (default), stacked (first pane above second), and single (only the active pane is visible; the other keeps its state). View › Pane Layout has the three items; Single Pane has a shortcut (section 3.1). In single layout, Switch Pane shows the hidden pane instead.
 - Divider behaviour, minimum widths and the collapse order at narrow widths are in DS 2 and DS 21. In stacked layout the minimum pane height is 160 pt.
 - Active versus inactive: visual treatment is DS 7. The active pane is defined in section 3.4.
-- Each pane has one or more tabs. A tab owns its location, history, view mode, sort, columns, filter, listing and selection. The tab strip is hidden while a pane has one tab unless View › Show Tab Bar is on. Closing the last tab of a pane closes the window. Tabs can be reordered, moved to the other pane, and dragged out to a new window (DS 6.2).
-- History: `navigate(to:)` cancels any listing in flight, pushes the current location with its scroll anchor and selection onto the back stack and clears the forward stack. Back and Forward restore location, scroll anchor and selection. Going to the enclosing folder selects the folder just left. Each stack is capped at 100 entries.
+- Each pane has one or more tabs. A tab owns its location, history, view mode, sort, columns, filter, listing and selection. The tab strip is hidden while a pane has one tab unless View › Show Tab Bar is on. Closing the only tab of a pane asks the window to close and keeps the tab, because the window may refuse. After another tab is closed or moved away, the selected tab stays selected; if it was the one removed, the tab that takes its place is selected, or the last tab. A tab moved to the other pane is added at the end and selected there, and the active pane does not change. A pane's only tab cannot be moved to the other pane. Tabs can be reordered, moved to the other pane, and dragged out to a new window (DS 6.2).
+- History: `navigate(to:)` cancels any listing in flight, pushes the current location with its scroll anchor and selection onto the back stack and clears the forward stack. Back and Forward restore location, scroll anchor and selection. Going to the enclosing folder selects the folder just left. Each stack is capped at 100 entries. At the root of a file system, Enclosing Folder does nothing. Navigating to the current location also adds an entry.
 
 ### 2.2 Listing lifecycle
 
@@ -249,7 +273,7 @@ The designed pane state (DS 9.2, mockup [03-pane-states.html](design/mockups/03-
 | Designed state | Condition |
 |---|---|
 | Not connected (restored tab) | `idle` and the tab's connection has no session. |
-| Connecting | `loading` and connection state `connecting`. |
+| Connecting | `loading` and connection state `connecting`; or an SMB share is being mounted for this pane (section 7). |
 | Loading | `loading` and the connection is `connected` or the location is local. Skeleton rows appear after 150 ms. |
 | Content, with "Loading… N items so far" in the status bar | `partial(count)`. Rows are usable: selection, type-select and commands work. |
 | Content | `loaded`, visible entry count above 0. |
@@ -287,6 +311,7 @@ All three share one data source object per listing (`ListingDataSource`), the se
 
 - Selection is Finder-style (section 13, question 2; visuals in DS 8.1): the selection is the cursor. The model stores selected names, not row indexes, so selection survives sorting, batches and refresh. The table view owns interaction; the controller copies the table's selection into `Selection.names` in `tableViewSelectionDidChange`, and re-applies names to row indexes after `.reset`.
 - Focus row: a separate keyboard position that moves without changing the selection, for non-contiguous keyboard selection (keys in section 3.1). It is drawn only in the active pane after it has been used.
+- Model rules (`Selection`): selecting a row makes it the anchor. Toggling any row, by ⌘-click or through the focus row, makes that row the anchor, also when it is switched off, and leaves the focus row where it is. Extend replaces the selection with the run from the anchor to the target in display order; without a listed anchor it selects the target alone. Selecting and extending clear the focus row. An unused or no longer listed focus row starts one row beyond the edge of the selection in the direction of movement, or at the first row (down) or last row (up) when no selected row is listed. It stops at both ends of the list. Mouse and arrow-key selection still belongs to the table view, whose result is copied into `Selection.names`; `M1-T13` checks that the table's Shift-click agrees with Extend and settles any difference here.
 - Type-select is implemented by `PaneUI`, not by `NSTableView`'s built-in type select. Typed characters collect in a buffer that resets after 1 s without a key. The first entry in display order whose folded name (case and diacritics removed, computed with the sort keys) starts with the buffer becomes the selection and is scrolled into view. It works in every view mode and during `partial`.
 - Inline rename: Rename on one selected item starts editing in the name cell with the name without its extension selected. Return commits, Esc cancels, and clicking elsewhere commits. Before submitting, `AppCore` rejects an empty name, a name containing `/` or NUL, and a name that already exists in the listing (compared using `Capabilities.caseSensitive`), and then calls `makeName` on the pane's file system (architecture.md section 4.3) to turn the typed text into a `FileName`; if that throws `nameInvalid` the name is rejected too. In each case the field stays in edit mode with an inline message. New Folder, New File and every other place where the user types a name use the same checks and `makeName`. Commit submits a `JobSpec` with the `renameBatch` operation and one pair. The row keeps the old name with a spinner accessory until the job finishes; on success the selection follows the new name; on failure the error is presented (section 11.3). Changing the extension is not confirmed.
 
@@ -518,6 +543,7 @@ Design: DS 10, mockup [04-connections.html](design/mockups/04-connections.html).
 - Import and export: Export writes the selected connections, or all, to a JSON file with the extension `.cfmconnections` in the format `ConnectionStore` persists, without secrets and in the order of the list, which an import keeps. Import reads that format, or hosts from `~/.ssh/config`. The host list comes from the `ssh_config` discovery in `SSHTransport`, which `AppCore` cannot import; the app gets it with the engine request `listSSHConfigHosts` (architecture.md section 5; what it returns is in protocols.md). The Import sheet lists the host aliases with check boxes, and the same list completes the Host field of an SFTP or SCP connection as the user types. Imported connections with a name that already exists get a numeric suffix. A file without a list of connections is refused as not an export. A record with an unknown protocol, a malformed record or an invalid field is skipped and listed in the sheet with its reason. An imported connection gets a new identity, goes last in its group and has "Sync with iCloud" off; its star and its Local Folder are kept from the file, so the sheet shows them. A group is matched by name or created.
 - iCloud sync: one "Sync with iCloud" toggle per connection in the iCloud section (architecture.md section 8). It is off for a new connection, and there is no application-wide switch (decided by the product owner on 2026-12-28). Favourite folders on local volumes and sync presets between two local folders have no such toggle and never sync (same decision; security.md section 12.1). It is disabled with an explanation when `ConnectionStore` reports an iCloud account state other than `available`. What syncs, the conflict rule and what happens when the account changes are in [security.md](security.md) section 12.1.
 - Quick connect: the Connect to Server sheet has one field. Text that parses as a URL (`scheme://user@host:port/path`, for example `sftp://deploy@example.com:2222/var/www`) becomes an ad-hoc `ConnectionSpec`; the scheme-to-protocol mapping and defaults are in protocols.md. Other text filters saved connections. Return connects in the active pane. A password inside a typed URL is removed from the field and discarded, and the normal credential prompt follows. "Save to Connections" stores the ad-hoc connection after it first connects.
+- SMB ([ADR 0020](adr/0020-smb-system-mount.md); mechanics in [local-files.md](local-files.md) section 12.1): Connect mounts the share and the pane then shows a local folder. The path bar therefore has no connection badge, and the volume also appears in Locations. macOS shows its own sign-in window and share picker, so none of the sheets of section 8 is used. The editor hides Authentication, Password, "Reconnect automatically", the session count and Test Connection, because a test would mount the share. The row in the Servers section and the Connections window shows Connected while a matching volume is mounted, Connecting during the mount and Disconnected otherwise. Disconnect, on that row or in a pane that shows the share, is Eject.
 
 ## 8. Trust and credential prompts
 
@@ -703,7 +729,7 @@ Requirements are in DS 23; this is how they are met.
 - Keys are stable symbolic identifiers of the form `area.element.purpose` (for example `pane.state.empty.title`), each with a translator comment.
 - No string concatenation and no sentence assembled from fragments. A sentence with variable parts is one catalogue entry with placeholders, and names, counts and hosts are passed as arguments.
 - Plurals use the catalogue's plural variations ("%lld items"); nothing tests for a count of one in code.
-- Numbers, byte sizes, dates, durations and lists use Foundation format styles in the user's locale. Protocol names (SFTP, SCP, FTP, FTPS, S3, WebDAV) and file names are never localised.
+- Numbers, byte sizes, dates, durations and lists use Foundation format styles in the user's locale. Protocol names (SFTP, SCP, FTP, FTPS, S3, WebDAV, SMB) and file names are never localised.
 - Layouts must not depend on English string lengths.
 
 ### 11.3 Error presentation
@@ -838,7 +864,7 @@ Nothing in the inputs settled these; the simplest option was chosen.
 1. Pane chrome that is SwiftUI (banner, state view, bottom panel) is injected into `PaneUI` through the `PaneChromeProvider` protocol, so `PaneUI` stays AppKit-only. The tab strip, path bar and status bar are AppKit.
 2. Manual table data source with an index permutation; batches applied at most every 50 ms; listing changes delivered through an `AsyncStream`, not observation.
 3. Window state is a Codable snapshot in `UserDefaults` keyed by the scene's `WindowID`; history is capped at 100 entries and 20 are persisted.
-4. Stacked layout is a View › Pane Layout item with no default shortcut; closing a pane's last tab closes the window.
+4. Stacked layout is a View › Pane Layout item with no default shortcut; closing a pane's only tab asks the window to close (section 2.1).
 5. Shortcut fixes and the two focus-region commands of section 3.2; preset contents of section 3.3; bindings stored as preset plus overrides.
 6. Type-select is implemented by `PaneUI` with a 1 s buffer; inline rename is not optimistic and does not confirm extension changes.
 7. Promised drops are staged in the cache and moved by one job; remote entries are not promised on the general pasteboard; the sidebar does not accept promised files; ⌃⌥-drag makes a symbolic link, not an alias, where the file system has symbolic links.

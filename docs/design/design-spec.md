@@ -2,7 +2,7 @@
 
 Status: design proposal, v1 scope. Target: macOS 27, Developer ID distribution. Audience: an implementer who has seen none of the planning conversation.
 
-Cleaner File Manager ("Cleaner"; name: OQ-16) is a dual-pane file manager for local files and remote servers (SFTP, SCP, FTP, FTPS explicit and implicit, S3, WebDAV). File panes are AppKit (`NSTableView`, `NSOutlineView`, `NSBrowser`, `NSCollectionView`) hosted in a SwiftUI shell. This document defines how it looks and behaves. It contains no production code. Decisions still open are in [open-questions.md](open-questions.md); where this spec depends on one, it says "OQ-n" and states the assumed answer.
+Cleaner File Manager ("Cleaner"; name: OQ-16) is a dual-pane file manager for local files and remote servers (SFTP, SCP, FTP, FTPS explicit and implicit, S3, WebDAV, SMB). File panes are AppKit (`NSTableView`, `NSOutlineView`, `NSBrowser`, `NSCollectionView`) hosted in a SwiftUI shell. This document defines how it looks and behaves. It contains no production code. Decisions still open are in [open-questions.md](open-questions.md); where this spec depends on one, it says "OQ-n" and states the assumed answer.
 
 Conventions: sizes are in points. "Glass" means Liquid Glass, regular variant, unless stated. "Custom" marks anything that needs more than a standard control with light configuration; section 20 collects them all.
 
@@ -240,7 +240,7 @@ Monochrome rendering, regular weight, medium scale in the toolbar and sidebar; h
 | New Folder / New Tab | `folder.badge.plus` / `plus` |
 | Synchronise | `arrow.triangle.2.circlepath` |
 | Share / More | `square.and.arrow.up` / `ellipsis` |
-| Connect, server (SFTP, SCP, FTP, FTPS) | `server.rack` |
+| Connect, server (SFTP, SCP, FTP, FTPS, SMB) | `server.rack` |
 | S3 / WebDAV | `cloud` / `globe` |
 | Transfers / upload / download | `arrow.up.arrow.down` / `arrow.up` / `arrow.down` |
 | Terminal | `apple.terminal` |
@@ -282,7 +282,7 @@ Mockup: [14-appearances-and-states.html](mockups/14-appearances-and-states.html)
 
 ### 8.1 Selection and keyboard focus
 
-Finder model (OQ-2): the selection is the cursor. Arrow keys move the selection; ⇧-arrows extend; ⌘-click toggles; ⇧-click extends; ⌘A selects all; type-to-select jumps by prefix. ⌃↑ / ⌃↓ move a keyboard focus row without changing the selection, and ⌃Space toggles the focused row, so non-contiguous selection works from the keyboard. The focus row is drawn as a 2 pt inner ring in the focus colour, only in the active pane and only after ⌃-arrow has been used.
+Finder model (OQ-2): the selection is the cursor. Arrow keys move the selection; ⇧-arrows extend; ⌘-click toggles; ⇧-click extends; ⌘A selects all; type-to-select jumps by prefix. ⌥↑ / ⌥↓ move a keyboard focus row without changing the selection, and ⌥↩ toggles the focused row, so non-contiguous selection works from the keyboard. The focus row is drawn as a 2 pt inner ring in the focus colour, only in the active pane and only after the focus row has been used.
 
 Rename in place: Return on one selected item edits its name (name without extension pre-selected). With several items selected, Return opens Batch Rename (section 14). Esc cancels.
 
@@ -368,7 +368,7 @@ Mockup: [04-connections.html](mockups/04-connections.html).
 
 Two entry points:
 
-- **Connect to Server sheet (⌘K)**: for speed. One text field that accepts a URL (`sftp://user@host:port/path`, `s3://bucket`, `https://…` for WebDAV) or filters saved connections by name as you type; results list below; Return connects in the active pane. A "Save to Connections" checkbox applies to typed URLs. If the URL lacks what the protocol needs, the credential prompt follows (section 11).
+- **Connect to Server sheet (⌘K)**: for speed. One text field that accepts a URL (`sftp://user@host:port/path`, `s3://bucket`, `smb://host/share`, `https://…` for WebDAV) or filters saved connections by name as you type; results list below; Return connects in the active pane. A "Save to Connections" checkbox applies to typed URLs. If the URL lacks what the protocol needs, the credential prompt follows (section 11).
 - **Connections window (⇧⌘K)**: for management. A standard window (900 × 640, resizable), not a sheet, so it can stay open beside the main window.
 
 ### 10.1 Connections window
@@ -389,6 +389,7 @@ Common to all: Name, Protocol (pop-up; changing it swaps the field set and keeps
 | FTPS | As FTP, plus Protocol variant (Explicit TLS, port 21 / Implicit TLS, port 990) and Encryption (Require TLS 1.2 or later / Allow older) | Explicit and implicit are separate entries in the Protocol pop-up; choosing one sets the default port. Certificate problems appear at connect time (section 11.3). |
 | S3 | Provider (Amazon S3 / S3-compatible), Endpoint, Region, Access Key ID, Secret Key, Bucket (optional; empty lists all buckets), "Path-style addressing" | For Amazon S3, Endpoint is derived from Region and read-only. |
 | WebDAV | URL (https or http), User, Password, Authentication (Automatic / Basic / Digest) | `http://` shows the same unencrypted warning as FTP. |
+| SMB | Server, Port (445), Share (optional; empty shows the shares of the server), User (optional) | No password field and no Test Connection. Neutral info banner: "macOS connects to the server and asks for the password." No encryption symbol, because the app cannot tell. Not drawn in the mockup. |
 
 Field rules: validation on commit, never while typing. An invalid field gets the standard red focus ring replacement (a red hairline) and an 11 pt message below it ("Port must be between 1 and 65535"). Secrets are stored in the Keychain and shown as bullets with "Stored in Keychain" beside them; they are never revealed, only replaced. Paths use SF Mono.
 
@@ -681,7 +682,7 @@ Menus: **Cleaner**, **File**, **Edit**, **View**, **Go**, **Server**, **Window**
 | View | as Icons (⌘1) · as List (⌘2) · as Columns (⌘3) — Sort By ▸ · Show Hidden Files (⇧⌘.) · Density ▸ · Bigger (⌘+) · Smaller (⌘−) — Show Sidebar (⌃⌘S) · Show Inspector (⌥⌘I) · Show Transfers (⇧⌘J) · Show Terminal (⌃`) · Show Tab Bar (⇧⌘T) — Single Pane (⌃⌘D) · Swap Panes (⌘U) · Equalise Panes — Command Palette… (⇧⌘P) · Customise Toolbar… · Enter Full Screen (fn F) |
 | Go | Back (⌘[) · Forward (⌘]) · Enclosing Folder (⌘↑) · Switch Pane (⇥) · Same Folder in Other Pane (⌥⌘O) — Home (⇧⌘H) · Desktop (⇧⌘D) · Documents (⇧⌘O) · Downloads (⌥⌘L) · Go to Folder… (⇧⌘G) · Recent Folders ▸ — Reload (⌘R) |
 | Server | Connect to Server… (⌘K) · Connections… (⇧⌘K) · Favourite Servers ▸ — Disconnect (⌥⌘K) · Reconnect · Open Terminal Here — Synchronise Folders… (⌃⌘Y) · Sync Presets ▸ — Pause All Transfers · Resume All Transfers · Clear Completed |
-| Window | Minimise (⌘M) · Zoom · Fill / tiling items (system) — Show Previous Tab (⌃⇧⇥) · Show Next Tab (⌃⇥) · Move Tab to Other Pane (⌥⌘M) · Move Tab to New Window — Connections · Bring All to Front · window list |
+| Window | Minimise (⌘M) · Zoom · Fill / tiling items (system) — Show Previous Tab (⌃⇧⇥) · Show Next Tab (⌃⇥) · Move Tab to Other Pane (⇧⌘M) · Move Tab to New Window — Connections · Bring All to Front · window list |
 | Help | Search · Cleaner Help · Keyboard Shortcuts · Welcome to Cleaner · Release Notes |
 
 Function keys follow the dual-pane convention and also work with fn held on keyboards where F-keys are media keys: F2 Rename, F3 Quick Look, F4 Edit, F5 Copy, F6 Move, F7 New Folder, F8 Trash or Delete. Each has a ⌘-based equivalent or a menu item, so F-keys are never the only way.
@@ -812,7 +813,7 @@ Use system animations wherever a system component provides one. Custom motion is
 - Errors say what happened, then why in plain words, then what to do. Technical detail (status codes, raw server text) goes behind Show Details or in the status bar.
 - No exclamation marks. No blame ("That password wasn't accepted", not "You entered a wrong password").
 - Local items "Move to Trash"; remote items "Delete…" (remote deletion is permanent, so it always confirms).
-- Protocol names are written SFTP, SCP, FTP, FTPS, S3, WebDAV everywhere.
+- Protocol names are written SFTP, SCP, FTP, FTPS, S3, WebDAV, SMB everywhere.
 - Counts are always exact and use the locale's number formatting.
 
 ## 25. Mockup index

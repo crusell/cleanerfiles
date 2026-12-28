@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-28, amended the same day after spike S9 (build, formats and index done; notarisation, Developer ID and linking into the engine open).
+Accepted, 2026-12-28, amended the same day after spike S9 and after `M7-T01` (library in the repository and linked into the engine; notarisation and Developer ID open).
 
 ## Context
 
@@ -26,7 +26,7 @@ Its README describes it as "heavily stream-oriented", without random access to c
 
 ## Decision
 
-1. Bundle libarchive 3.8.x as a static XCFramework, built by our own script (`scripts/build-libarchive.sh`) with zlib, bzip2, xz and zstd, and pinned by version.
+1. Bundle libarchive 3.8.x as a static XCFramework, built by our own script (`scripts/build-libarchive.sh`) with zlib, bzip2, xz and zstd, and pinned by version. The result is committed in `Vendor/` with its licence texts and `CArchive.sha256`. That file records the SHA-256 of every file of the result, of the script and of `scripts/keep-names.patch`, and the minimum macOS version from `scripts/Info.plist`. `scripts/build-libarchive.sh --verify` compares them, so it also fails when one of these inputs changed without a new build. The script removes the objects that can start programs, so a call that needs them, such as `archive_read_support_filter_all`, fails to link.
 2. `ArchiveBackend` is a read-only `FileSystem` over it.
 3. Formats in v1: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst and 7z.
 4. The module contains no archive writer in v1. (This point used to say that zip creation also uses libarchive; that contradicted [architecture.md](../architecture.md) section 1. libarchive can still do it if creation is added later.)
@@ -78,14 +78,14 @@ Details: [protocols.md](../protocols.md) section 13.
 
 **S9, 2026-12-28: partly done.** The build, the formats, encrypted zip and the 10 GB index passed. Notarisation, a Developer ID signature and linking into the real engine were **not run**. Report: `spikes/S09-libarchive/RESULT.md`.
 
-- **Build.** libarchive 3.8.12, zlib 1.4, bzip2 1.0.8, xz 5.8.5 and zstd 1.6.0, each with a recorded SHA-256; no cmake or autoconf. Two builds on the same Mac and Xcode were byte-identical. It links into a Swift 6.4 package; the only extra dynamic library is the system's `libiconv`. No program-running filter is linked.
+- **Build.** libarchive 3.8.12, zlib 1.4, bzip2 1.0.8, xz 5.8.5 and zstd 1.6.0, each with a recorded SHA-256; no cmake or autoconf. Two builds on the same Mac and Xcode were byte-identical. It links into a Swift 6.4 package; the only extra dynamic library is the system's `libiconv`. No program-running filter is linked into the test program; since `M7-T01` the library does not contain one.
 - **Formats.** Everything in decision 3 extracts byte-identically. AES-128, AES-256 (CommonCrypto only) and ZipCrypto zip open with a password.
-- **Names.** Without a UTF-8 locale on the thread, non-ASCII names are `NULL` or damaged. On Apple platforms libarchive decomposes Unicode names; the recommended `keep-names.patch` returned the stored bytes, and the checker extracted 13 archives with the patched library.
+- **Names.** Without a UTF-8 locale on the thread, non-ASCII names are `NULL` or damaged. On Apple platforms libarchive decomposes Unicode names; the patch `scripts/keep-names.patch`, adopted in `M7-T01`, returned the stored bytes, and the checker extracted 13 archives with the patched library.
 - **Passwords.** A wrong ZipCrypto password passes the first check about once in 256 tries and fails later with `ZIP bad CRC`; AES did so in 2 of 250,000. The target of an encrypted symbolic link is ciphertext (ZipCrypto) or an error (AES) and is never used.
 - **Index.** 10 GB tar.zst, half of it random data: 12 to 27 s and 39 MB. An 11 GB archive of 30 GB of compressible data took 36 to 57 s and 69 MB, close to the limit of 60 s, so the benchmark uses compressible data and its budget is set per gigabyte of uncompressed data. Reload under 0.02 s. The 100,000-entry zip took 0.6 to 1.06 s against a limit of 1 s, on a busy Mac.
 - **One member.** The last member of a 10 GB tar.zst took up to 28 s, of a 2 GB zip 1.1 to 2.1 s; the UI shows progress and offers Cancel.
 
-Open: notarisation, Developer ID, the link into the engine, a cold file cache, a build on another Mac or Xcode, and the script with `--verify` and the fixtures in the repository (`M7-T01`).
+Open: notarisation and Developer ID (`M9-T08`), a cold file cache, a build on another Mac or Xcode, and the fixtures in the repository (`M7-T02`). Closed by `M7-T01`: the script with `--verify`, and the link into the engine.
 
 ## Sources
 

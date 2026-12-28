@@ -7,8 +7,16 @@ public enum JobPriorityClass: String, Codable, Sendable {
     case interactive, user, sync
 }
 
-public enum JobState: String, Codable, Sendable {
+public enum JobState: String, Codable, Sendable, CaseIterable {
     case queued, running, paused, waitingForConnection, completed, completedWithErrors, failed, cancelled
+
+    /// The job has an outcome, although a failed one can still be retried.
+    public var isTerminal: Bool {
+        switch self {
+        case .completed, .completedWithErrors, .failed, .cancelled: true
+        case .queued, .running, .paused, .waitingForConnection: false
+        }
+    }
 }
 
 public enum JobPauseReason: String, Codable, Sendable {
@@ -90,7 +98,7 @@ public struct JobItem: Codable, Sendable, Equatable {
         case setAttributes
     }
 
-    public enum State: String, Codable, Sendable {
+    public enum State: String, Codable, Sendable, CaseIterable {
         case pending, running, needsDecision, awaitingChildren, verifying, paused, waitingForConnection, retryWait
         case done, skipped, failed, cancelled
     }

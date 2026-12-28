@@ -1,0 +1,45 @@
+import Observation
+
+/// One of the two panes of a window: its tabs and which of them shows.
+@MainActor @Observable
+public final class PaneModel {
+    /// Never empty.
+    public private(set) var tabs: [TabModel]
+    /// Always one of `tabs`.
+    public private(set) var currentTab: TabModel
+
+    public var selectedTab: Int { tabs.firstIndex { $0 === currentTab }! }
+
+    public init(tab: TabModel) {
+        tabs = [tab]
+        currentTab = tab
+    }
+
+    /// Appends `tab` and selects it.
+    public func addTab(_ tab: TabModel) {
+        tabs.append(tab)
+        currentTab = tab
+    }
+
+    public func selectTab(at index: Int) {
+        currentTab = tabs[index]
+    }
+
+    /// `destination` is the index the tab has afterwards. The same tab stays selected.
+    public func moveTab(from source: Int, to destination: Int) {
+        // One assignment, so that no observer sees `tabs` without the current tab.
+        var reordered = tabs
+        reordered.insert(reordered.remove(at: source), at: destination)
+        tabs = reordered
+    }
+
+    /// `nil`, and nothing changes, for the only tab. The same tab stays selected; if it is the removed one, the tab
+    /// that takes its index, or the last.
+    func removeTab(at index: Int) -> TabModel? {
+        guard tabs.count > 1 else { return nil }
+        if tabs[index] === currentTab {
+            currentTab = tabs[index + 1 < tabs.count ? index + 1 : index - 1]
+        }
+        return tabs.remove(at: index)
+    }
+}
