@@ -841,7 +841,7 @@ There is no proxy option: WebDAV follows the system proxy settings (section 2.5)
 
 ### 9.1 Scope
 
-A read-only `FileSystem` over one archive file, using libarchive 3.8.x built as a static XCFramework with zlib, bzip2, xz and zstd ([ADR 0010](adr/0010-archives-bundled-libarchive.md)). Formats: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst and 7z; spike S9 extracted all of them byte-identically. Also RAR 4 and RAR 5, in one file or in volumes, and 7z and zip in numbered parts (section 9.2, "Volumes"). Not readable: encrypted RAR, solid RAR 4, zip volumes named `.z01`, zip entries compressed with Deflate64, zstd archives made with `--long=31`, and any encrypted 7z. The module contains no archive writer: architecture.md sections 1 and 3 make archives read-only in v1, there is no "compress" `JobSpec` variant ([transfers.md](transfers.md) section 2.1), and the app has no Compress command ([ui.md](ui.md) section 14, D6). Its `FileSystemID` is `.archive(container:)`.
+A read-only `FileSystem` over one archive file, using libarchive 3.8.x built as a static XCFramework with zlib, bzip2, xz and zstd ([ADR 0010](adr/0010-archives-bundled-libarchive.md)). Formats: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst and 7z; spike S9 extracted all of them byte-identically. Also RAR 4 and RAR 5, in one file or in volumes, 7z and zip in numbered parts (section 9.2, "Volumes"), ISO 9660 images and CAB. Not readable: images with UDF only, CAB split over several files, encrypted RAR, solid RAR 4, zip volumes named `.z01`, zip entries compressed with Deflate64, zstd archives made with `--long=31`, and any encrypted 7z. The module contains no archive writer: architecture.md sections 1 and 3 make archives read-only in v1, there is no "compress" `JobSpec` variant ([transfers.md](transfers.md) section 2.1), and the app has no Compress command ([ui.md](ui.md) section 14, D6). Its `FileSystemID` is `.archive(container:)`.
 
 ### 9.2 Opening
 
@@ -895,7 +895,7 @@ Names: entry names are kept as raw bytes. On Apple platforms libarchive converts
 
 ### 9.5 Options and out of scope
 
-No connection editor options. Out of scope: creating archives in any format; writing into or modifying archives; nested archives; ISO, CAB, XAR and other formats libarchive can read; encrypted 7z and encrypted RAR; choosing the name encoding by hand; parallel extraction.
+No connection editor options. Out of scope: creating archives in any format; writing into or modifying archives; nested archives; XAR and other formats libarchive can read; encrypted 7z and encrypted RAR; choosing the name encoding by hand; parallel extraction.
 
 ## 10. Capabilities matrix
 

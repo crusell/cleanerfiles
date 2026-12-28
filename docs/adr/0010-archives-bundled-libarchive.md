@@ -28,7 +28,7 @@ Its README describes it as "heavily stream-oriented", without random access to c
 
 1. Bundle libarchive 3.8.x as a static XCFramework, built by our own script (`scripts/build-libarchive.sh`) with zlib, bzip2, xz and zstd, and pinned by version. The result is committed in `Vendor/` with its licence texts and `CArchive.sha256`. That file records the SHA-256 of every file of the result, of the script and of `scripts/keep-names.patch`, and the minimum macOS version from `scripts/Info.plist`. `scripts/build-libarchive.sh --verify` compares them, so it also fails when one of these inputs changed without a new build. The script removes the objects that can start programs, so a call that needs them, such as `archive_read_support_filter_all`, fails to link.
 2. `ArchiveBackend` is a read-only `FileSystem` over it.
-3. Formats in v1: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst and 7z. Added on 2026-12-28 at the product owner's request: RAR (versions 4 and 5) with its volumes, and 7z and zip files cut into numbered parts.
+3. Formats in v1: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst and 7z. Added on 2026-12-28 at the product owner's request: RAR (versions 4 and 5) with its volumes, and 7z and zip files cut into numbered parts; later that day also ISO 9660 images and CAB.
 4. The module contains no archive writer in v1. (This point used to say that zip creation also uses libarchive; that contradicted [architecture.md](../architecture.md) section 1. libarchive can still do it if creation is added later.)
 5. For streaming formats the backend builds an index of entries on first open and caches it, so that later opens and folder navigation do not decompress again.
 6. The thread that calls libarchive has a UTF-8 character locale, and the build applies a five-line patch that keeps entry names as stored ("Spike result"). An encrypted zip prompts for a password through the engine's credential request.
@@ -92,6 +92,8 @@ Details: [protocols.md](../protocols.md) section 13.
 - With a volume missing, reading fails with "Truncated RAR file data" or "Truncated RAR5 archive…" after the entries before it; a set that starts at `.r00` gives a CRC error, so the first volume has to be found.
 - Encrypted RAR 5 fails with "Reading encrypted data is not currently supported". Encrypted RAR 4 returned a few bytes and then "Invalid PPMd sequence", as if it were damaged: encryption must be recognised from the entry's flag, not from the error.
 - Not tested: solid RAR 4 without encryption (the source reports "RAR solid archive support unavailable"), large archives and speed. `M7-T12` covers them.
+
+**ISO and CAB, 2026-12-28.** Both readers are in the committed library too. ISO images with Joliet, Rock Ridge and zisofs, among them one made by `hdiutil`, and CAB files with no compression, MSZIP and LZX read completely. Three limits: an image with UDF only is "Unrecognized archive format" (one with UDF and ISO 9660 opens); a CAB split over several files gives "Cannot restore this file split in multivolume"; CAB names in an old Windows code page are not decoded.
 
 Open: notarisation and Developer ID (`M9-T08`), a cold file cache, a build on another Mac or Xcode, and the fixtures in the repository (`M7-T02`). Closed by `M7-T01`: the script with `--verify`, and the link into the engine.
 

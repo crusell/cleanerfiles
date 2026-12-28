@@ -1931,7 +1931,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_Archive_Read'` passes: entries read byte-exact in and out of archive order; a non-zero `offset` returns the exact remainder; an entry whose data exceeds its declared size fails instead of delivering extra bytes; an AES zip opens after a correct password, asks again up to three times, then fails with `authenticationFailed`; a wrong password that is only found out at the end (`ZIP bad CRC` for ZipCrypto, `ZIP bad Authentication code` for AES) counts as a wrong password, not as damage; the target of an encrypted symbolic link is never used; an encrypted 7z yields `unsupported(operation: "encrypted 7z")`; a damaged archive yields `protocolViolation`.
   - [ ] Every mutating call fails with `readOnly`; `copyWithinFileSystem`, `checksum`, `freeSpace` and `trash` fail with `unsupported`.
   - [ ] Cancelling a read of a large entry returns within 1 s.
-- **Out of scope**: RAR and volumes (`M7-T12`); nested archives, ISO and other formats, writing (deferred).
+- **Out of scope**: RAR, volumes, ISO and CAB (`M7-T12`); nested archives, other formats, writing (deferred).
 
 #### M7-T04: `ArchiveBackend` passes the conformance suite; hostile archives
 
@@ -2034,16 +2034,17 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] A copy job out of a truncated archive reports the failed items and leaves no partial file under a final name.
 - **Out of scope**: Sandboxing the archive parser in a helper process (`security.md` section 18, item 6: decided, not in v1).
 
-#### M7-T12: `ArchiveBackend`: RAR and archives in volumes
+#### M7-T12: `ArchiveBackend`: RAR, volumes, ISO and CAB
 
-- **Goal**: RAR archives open like zip archives, and any file of a set of volumes opens the whole set.
-- **Modules and files**: `Sources/ArchiveBackend/` (RAR readers, `VolumeSet`, index name over all volumes, encryption from the entry's flag); `Sources/EngineService/` (download of every file of a remote set); `Sources/AppCore/` (which files open as archives, messages for a missing volume and for encrypted RAR); `Tests/ArchiveBackendTests/`; `Sources/TestSupport/Fixtures/archives/` (RAR files from libarchive's test suite, with its licence, because no free program writes RAR); the app's Help.
+- **Goal**: RAR archives, ISO images and CAB files open like zip archives, and any file of a set of volumes opens the whole set.
+- **Modules and files**: `Sources/ArchiveBackend/` (RAR, ISO 9660 and CAB readers, `VolumeSet`, index name over all volumes, encryption from the entry's flag); `Sources/EngineService/` (download of every file of a remote set); `Sources/AppCore/` (which files open as archives, messages for a missing volume and for encrypted RAR); `Tests/ArchiveBackendTests/`; `Sources/TestSupport/Fixtures/archives/` (RAR files from libarchive's test suite, with its licence, because no free program writes RAR); the app's Help.
 - **Depends on**: M7-T04, M7-T05.
-- **Read first**: `protocols.md` sections 9.1, 9.2 and 9.4; ADR 0010 ("RAR and split archives"); `security.md` section 4.4.
+- **Read first**: `protocols.md` sections 9.1, 9.2 and 9.4; ADR 0010 ("RAR and split archives", "ISO and CAB"); `security.md` section 4.4.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_Archive_Volumes'` passes: the set and its first file are found from any member for `.partN.rar`, `.rar` with `.r00`, `.7z.001` and `.zip.001`, in mixed case and with unrelated files beside them; a gap or a missing first file names the missing file.
   - [ ] `swift test --filter 'Unit_Archive_RAR'` passes: RAR 4, RAR 5, RAR 5 solid and the volumes of both read with the expected names, sizes and content; encrypted RAR 4 and 5, with and without encrypted names, give `unsupported(operation: "encrypted RAR")` and never "damaged"; solid RAR 4 gives `unsupported`; a missing last volume fails with a typed error after the entries before it.
-  - [ ] The damaged and hostile RAR files of libarchive's test suite neither crash nor hang the reader (run once with `--sanitize=address`), and `Integration_Archive_Conformance` has a subject for RAR 5.
+  - [ ] `swift test --filter 'Unit_Archive_ISOAndCAB'` passes: images with Joliet, Rock Ridge and both give the long names, sizes and content; CAB files without compression, with MSZIP and with LZX read byte-exact; a UDF-only image and a CAB split over several files give `unsupported`, not "damaged"; an entry without a usable name is skipped and counted.
+  - [ ] The damaged and hostile RAR, ISO and CAB files of libarchive's test suite neither crash nor hang the reader (run once with `--sanitize=address`), and `Integration_Archive_Conformance` has subjects for RAR 5, ISO and CAB.
   - [ ] Changing any file of a set makes the cached index invalid.
   - [ ] Manual check: open the `.r00` file of a set, copy one file out of it, and compare it with the original.
 - **Out of scope**: Encrypted RAR and 7z, zip volumes named `.z01`, creating archives.
@@ -2396,7 +2397,7 @@ Nothing in this section is built by any task. An implementer who finds that a ta
 
 **Archives** (`architecture.md` section 1; `protocols.md` section 9.5; `ui.md` section 14, D6)
 
-- Creating archives in any format (including zip), writing into archives, nested archives, ISO and other formats, encrypted 7z, encrypted RAR.
+- Creating archives in any format (including zip), writing into archives, nested archives, other formats, encrypted 7z, encrypted RAR.
 - Running the archive parser in a sandboxed helper (`security.md` section 18, question 6).
 
 **Transfers and sync** (`transfers.md` section 22)
@@ -2454,7 +2455,7 @@ The product owner answered these questions on 2026-12-28. Q12 was added after sp
 | Q12 | May a second public repository be created for the fork of swift-nio-ssl (Apache-2.0) with our session patch (ADR 0007)? | Yes: `crusell/swift-nio-ssl`. | 2026-12-28 | ADR 0007. `M0-S3`, `M5-T01`. |
 | Q13 | Is SMB in v1? | Yes, as a saved connection type that macOS mounts; no SMB code of our own. | 2026-12-28 | ADR 0020; `local-files.md` section 12.1. New tasks `M3-T26` and `M3-T27`. |
 | Q14 | Can transfers to many folders be prepared, started together and saved for later? | Yes, in v1. | 2026-12-28 | `transfers.md` section 5.1; DS 12.2. New tasks `M2-T25` and `M2-T26`. |
-| Q15 | Can RAR archives, `.r00` volumes and split 7z be opened? | Yes, read-only, in v1. Not encrypted RAR or 7z: libarchive cannot read them. | 2026-12-28 | ADR 0010; `protocols.md` sections 9.1 and 9.2. New task `M7-T12`. |
+| Q15 | Can RAR archives, `.r00` volumes, split 7z, ISO and CAB be opened? | Yes, read-only, in v1. Not encrypted RAR or 7z: libarchive cannot read them. | 2026-12-28 | ADR 0010; `protocols.md` sections 9.1 and 9.2. New task `M7-T12`. |
 
 ### 6.2 Still open
 

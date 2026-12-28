@@ -550,7 +550,7 @@ Undo: one ⌘Z undoes the whole batch (local and remote, as far as the server pe
 
 Mockup: [09-terminal-archive-remote-edit.html](mockups/09-terminal-archive-remote-edit.html) (left pane).
 
-Zip, 7z, RAR and tar archives (including `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz`, and sets of volumes such as `.part1.rar`, `.r00` or `.7z.001`) open as folders: Return or double-click enters the archive in the same pane; ⌘↓ does the same; ⌥-double-click or Open With opens it in the default app instead (OQ-8 covers which is the default).
+Zip, 7z, RAR, ISO, CAB and tar archives (including `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz`, and sets of volumes such as `.part1.rar`, `.r00` or `.7z.001`) open as folders: Return or double-click enters the archive in the same pane; ⌘↓ does the same; ⌥-double-click or Open With opens it in the default app instead (OQ-8 covers which is the default).
 
 Inside an archive:
 
