@@ -2,19 +2,33 @@ import Observation
 import VFS
 
 /// One tab of a pane: where it is, how it shows it and what is selected (ui.md section 1.4).
+///
+/// A change of location leaves `listing` idle and without rows. Whoever shows the tab then calls
+/// `listing.list(location.path, on:)`, because the tab does not know the file system behind its location.
 @MainActor @Observable
 public final class TabModel {
     public private(set) var location: Location
     public private(set) var history = NavigationHistory()
+    public let listing: ListingModel
     public var viewMode = ViewMode.list
-    public var sort = SortDescriptor()
+    public var sort = SortDescriptor() {
+        didSet { listing.arrangement.sort = sort }
+    }
+    public var foldersFirst = true {
+        didSet { listing.arrangement.foldersFirst = foldersFirst }
+    }
+    /// The text of Filter in Pane.
+    public var filter: String? {
+        didSet { listing.arrangement.filter = filter }
+    }
     public var columns = ColumnSpec.defaults
     public var selection = Selection()
     /// The name of the top visible row.
     public var scrollAnchor: FileName?
 
-    public init(location: Location) {
+    public init(location: Location, listing: ListingModel = ListingModel()) {
         self.location = location
+        self.listing = listing
     }
 
     /// Always adds a history entry, also when `location` is the current one.
@@ -53,6 +67,9 @@ public final class TabModel {
     }
 
     private func show(_ entry: HistoryEntry) {
+        // Observers are called at each change, so the old folder's rows have to be gone before the location changes.
+        listing.stop()
+        filter = nil
         location = entry.location
         scrollAnchor = entry.scrollAnchor
         selection = entry.selection
