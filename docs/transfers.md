@@ -103,6 +103,9 @@ The priority class of a job is derived from its operation and origin and is not 
 | `pendingDecisions` | integer | Number of items in `needsDecision`. Shown as "Needs decision". |
 | `rememberedChoices` | map from conflict kind to choice | "Apply to all" answers (section 9.3). |
 | `createdAt`, `startedAt`, `finishedAt` | timestamps | |
+| `summary` | `JobSummary`, optional | Set once the job is terminal (section 13). |
+
+`rememberedChoices` stays in the engine and is not part of the `Job` sent to the app.
 
 ### 2.3 Item fields
 
@@ -127,6 +130,9 @@ The priority class of a job is derived from its operation and origin and is not 
 | `verification` | notRun, passed, downgraded(reason), failed | Section 10. |
 | `warnings` | list of short codes | For example `attributesDropped`, `symlinkSkipped`. Collected into the job summary (section 13). |
 | `previousAttributes` | `AttributeChanges`, optional | For a `setAttributes` item on the local file system: the old values of exactly the fields being changed, read with `stat` before the change. Needed for undo (section 17). |
+| `resultSnapshot` | `Snapshot`, optional | For an `uploadEditedFile` item: the remote file after the upload, which is the app's next baseline (section 19). |
+
+`parentItemID`, `tempName`, `sourceSnapshot`, `step`, `attempts` and the `removeSourceAfter` flag exist only in the engine's journal; `JobItem` in `EngineProtocol` does not carry them.
 
 ### 2.4 Job state machine
 
@@ -226,7 +232,7 @@ Order of execution within a job is discovery order, with two constraints: a chil
 | Concurrent items reading one archive | `maxConcurrentOperations` of that archive | n/a | From `Capabilities` |
 | Local file system | no own limit | n/a | Only the global limit applies |
 
-An item needs one global slot, plus one transfer slot on each remote connection it touches (two for a remote-to-remote item). The engine asks the pool for transfer slots; how slots map to sessions is the pool's concern ([protocols.md](protocols.md)).
+The number of running items is part of `EngineSettings` (section 23.1). An item needs one global slot, plus one transfer slot on each remote connection it touches (two for a remote-to-remote item). The engine asks the pool for transfer slots; how slots map to sessions is the pool's concern ([protocols.md](protocols.md)).
 
 Two items never write the same destination path at the same time: the second waits in `pending` until the first is terminal.
 
@@ -246,7 +252,7 @@ A **small file** is a file of at most 256 KiB (one chunk). Consecutive small-fil
 
 ### 4.4 Speed limit
 
-One global limit in bytes per second, default off. It is a token bucket (capacity one second of tokens) consulted before each chunk write and shared by all running items. Server-side copies and local-to-local copies are exempt.
+One global limit in bytes per second, default off, part of `EngineSettings` (section 23.1). It is a token bucket (capacity one second of tokens) consulted before each chunk write and shared by all running items. Server-side copies and local-to-local copies are exempt.
 
 ## 5. Pause, resume, cancel
 
@@ -256,7 +262,7 @@ One global limit in bytes per second, default off. It is a token bucket (capacit
 | Resume job | n/a | Validated and continued under the rules of section 7. | Job `queued`, items `pending`. |
 | Cancel job | Stopped within 1 s through task cancellation (architecture section 9). | Deleted: temporary files are removed and S3 multipart uploads are aborted, best effort. | Items that were already `done` stay done; nothing is rolled back. Job `cancelled`. |
 | Pause All, Resume All | The same for every job that is not terminal. | | |
-| Remove a terminal job from the queue | n/a | Partial data of its failed items is deleted, best effort. | Job and items leave the journal. |
+| Remove terminal jobs from the queue (`removeJobs([JobID])`): one job, or all of them with Clear Completed | n/a | Partial data of its failed items is deleted, best effort. | Jobs and items leave the journal. A job that is not terminal is not removed; it must be cancelled first. |
 
 Pausing a single item is not offered in v1; the unit of pause is the job. A local-to-local copy that is paused blocks inside the `copyfile` progress callback and continues from the same byte ([local-files.md](local-files.md) section 5.2).
 
@@ -338,7 +344,7 @@ An interrupted item can continue from the middle only if the backend can read fr
 | SFTP | Yes | Yes, opens without truncation and writes at the offset | |
 | SCP (limited mode) | No | No | The `scp -f`/`-t` protocol has no offset. Always restarts. |
 | FTP, FTPS | Yes if the server advertises `REST STREAM` | Yes with `REST` + `STOR`, or `APPE` where `REST STOR` is refused; the remote size is read with `SIZE` first | Binary type only. Source: RFC 3659, RFC 959. |
-| S3 | Yes (`Range` on `GetObject`) | Yes for multipart uploads: `ListParts`, skip parts already stored. A single `PUT` restarts. | Correctness of multipart resume is an open research risk ([research/ftp-s3-webdav-archives.md](research/ftp-s3-webdav-archives.md) section E, S3 risk R2). |
+| S3 | Yes (`Range` on `GetObject`) | Yes for multipart uploads: `ListParts`, skip parts already stored. A single `PUT` restarts. | Multipart resume gave an identical 2 GiB object on SeaweedFS (spike S10); AWS, R2 and B2 are not tested. An object stored with a content coding may have to be read again from the start ([protocols.md](protocols.md) section 7.3). |
 | WebDAV | Yes if the server answers `Range` requests with 206 | No. The baseline is to restart the `PUT`. | Server-specific upload resume (Apache `Content-Range`, SabreDAV `PATCH`, Nextcloud chunking) exists but is not relied on in v1. |
 | Archive | Yes for zip members; for compressed tar streams the backend must decompress from the start | n/a (read-only) | |
 
@@ -398,7 +404,7 @@ A **conflict** is found when an item is about to start and its destination name 
 | `keepBoth` | The incoming item gets a new name. | Keep both |
 | `resume` | If the existing destination is smaller than the source and the backends can resume, the transfer continues at the end of the existing file; otherwise as `ask`. Chosen per conflict from the Resume sheet; not a job default in the settings. | Resume |
 
-A decision for one conflict is one of: skip, replace, replace if newer, keep both, merge, replace folder, resume, start over, stop. "Stop" cancels the job.
+A decision for one conflict is one of: skip, replace, replace if newer, keep both, merge, replace folder, resume, start over, stop. "Stop" cancels the job. On the wire these are the cases of `ConflictDecision`. For `remoteChanged`, Overwrite is sent as `replace` and Discard Mine as `skip`. `replaceIfNewer` is a valid decision, but no sheet of section 9.2 offers it.
 
 **Keep both** names the incoming item `name 2.ext`, then `name 3.ext`, up to 9,999. The extension is the text after the last dot, except that `.tar.gz`, `.tar.bz2`, `.tar.xz` and `.tar.zst` count as one extension. The chosen name is recorded in `resultPath`.
 
@@ -413,7 +419,7 @@ While items wait for a decision the rest of the job and the rest of the queue co
 | `typeMismatch` | File onto a directory, or directory onto a file or symbolic link | Skip, Keep Both, Replace, Stop. Never decided by `overwrite` or `overwriteIfNewer`; under those policies the item is asked about. |
 | `caseCollision` | Section 9.5 | Skip, Keep Both, Stop |
 | `partialExists` | Section 7.2 | Skip, Start Over, Resume (when valid) |
-| `remoteChanged` | Remote editing, section 19 | Overwrite, Discard Mine |
+| `remoteChanged` | Remote editing, section 19 | Overwrite (`replace`), Discard Mine (`skip`) |
 
 ### 9.3 Apply to all
 
@@ -508,9 +514,11 @@ Events are defined in architecture section 5; this section says what they carry.
 |---|---|---|
 | `jobStateChanged` | Every job state change, and when `expansionComplete` or `pendingDecisions` changes | Job id, state, pause reason, counters; the directories whose contents the job changed since its previous event, so panes showing them can refresh. While a job runs, this list is also sent at most once per second. |
 | `jobProgress` | At most 10 per second per job, only while something changed | Job id; `bytesDone`, `bytesTotal`, `itemsDone`, `itemsTotal`, `totalsAreEstimates`; speed; time left; the running items (at most 5) each with name, `bytesDone`, `size` and state |
-| Aggregate progress | At most 4 per second | Totals over all non-terminal jobs, total speed, time left. Drives the toolbar ring and the Dock icon. |
 | `conflictRaised` | An item enters `needsDecision` | Job id, item id, kind, both entries (source and destination `Entry`), remaining-conflict count |
-| `logLine` | Warnings and errors | Redacted text for the Activity log |
+| `logLine` | Warnings and errors | Date, level, module and the line as literal text plus classed `LogValue`s, never rendered text ([security.md](security.md) section 11.2) |
+| `queueProblem` | A problem of the whole queue (section 13) | Which problem; the path of the journal that was set aside, or the `VFSError` |
+
+**Aggregate progress** has no event of its own. The app adds up the latest `jobProgress` of each non-terminal job (totals, speed, time left) for the toolbar ring and the Dock icon.
 
 Item rows beneath a job row are not pushed. The app asks for them page by page with `jobItems(JobID, page)` when the user opens the group (section 23.1).
 
@@ -528,9 +536,9 @@ Throughput:
 
 - A failed item never stops its job. The job continues with the other items and ends as `completedWithErrors` (or `failed` if nothing succeeded).
 - Every failed item keeps its `lastError` (a `VFSError`) in the journal. User-facing text is built in `AppCore` from the case (architecture section 4.5).
-- The job's terminal `jobStateChanged` event carries a summary: counts of done, skipped, failed and warned items; the five most frequent error cases with counts; the list of warning codes.
+- The job's terminal `jobStateChanged` event carries a summary, and so does the `Job` itself from then on, so that `listJobs` returns it after a restart: counts of done, skipped, failed and warned items; the five most frequent error cases with counts; the list of warning codes.
 - **Retry failed items** (`completedWithErrors` or `failed` job; the app sends `retryFailed(JobID)`): every `failed` item returns to `pending` with `attempts` 0, directory items that failed because of a child are re-evaluated, and the job returns to `queued`. Partial data is reused under section 7.
-- Errors that concern the whole queue (journal cannot be opened, cache directory not writable) are reported as an engine-level error; the UI shows the banner described in design-spec section 12.2.
+- Errors that concern the whole queue (journal replaced, journal unavailable, cache unavailable) are reported with the event `queueProblem`; the UI shows the banner described in design-spec section 12.2.
 
 ## 14. Journal
 
@@ -544,7 +552,7 @@ Throughput:
 |---|---|---|
 | `meta` | `schema_version`, `engine_build`, `clean_shutdown` (0 or 1), `last_opened_at` | Schema migration and crash detection. `clean_shutdown` is set to 0 on open and to 1 on orderly shutdown. |
 | `jobs` | `id`, `spec` (encoded `JobSpec`), `priority_class`, `queue_position`, `group_id`, `state`, `pause_reason`, `expansion_complete`, `items_total`, `items_done`, `items_failed`, `items_skipped`, `bytes_total`, `bytes_done`, `remembered_choices` (encoded), `summary` (encoded, terminal jobs), `created_at`, `started_at`, `finished_at` | One row per job (section 2.2). |
-| `items` | `id`, `job_id`, `parent_item_id`, `kind`, `action`, `source` and `destination` (encoded `Location`), `temp_name`, `source_snapshot` (encoded), `size`, `bytes_done`, `state`, `step`, `attempts`, `last_error` (encoded `VFSError`), `conflict` (encoded), `result_path`, `was_server_side`, `verification`, `warnings`, `previous_attributes` (encoded), `direct_partial`, `updated_at` | One row per item (section 2.3). Indexed by (`job_id`, `state`) and by `parent_item_id`. |
+| `items` | `id`, `job_id`, `parent_item_id`, `kind`, `action`, `source` and `destination` (encoded `Location`), `temp_name`, `source_snapshot` (encoded), `size`, `bytes_done`, `state`, `step`, `attempts`, `last_error` (encoded `VFSError`), `conflict` (encoded), `result_path`, `was_server_side`, `verification`, `warnings`, `previous_attributes` (encoded), `result_snapshot` (encoded), `direct_partial`, `updated_at` | One row per item (section 2.3). Indexed by (`job_id`, `state`) and by `parent_item_id`. |
 | `pending_dirs` | `job_id`, `item_id`, `source` (encoded `Location`), `depth` | Directories discovered but not yet listed (section 3). A row is deleted in the same transaction that inserts the directory's children. |
 
 Writing rules:
@@ -552,16 +560,16 @@ Writing rules:
 - An item's row is written when it is discovered, when it starts, at every change of `step`, and when it reaches a terminal state. `bytes_done` is written at those moments and on pause or failure only; it is not updated during the transfer, because the size of the partial data is the truth on recovery.
 - Small-file batches commit once per batch (section 4.3).
 - Secrets never enter the journal. Locations contain connection ids and paths, not credentials.
-- Terminal jobs stay until the user clears them. The setting "Remove completed transfers" (manually, on quit, after 1 hour; default manually) is applied by the engine. Independently, the item rows of a terminal job are reduced to its failed items after 7 days, and at most 1,000 terminal jobs are kept (oldest removed first).
+- Terminal jobs stay until the user clears them. The setting "Remove completed transfers" (manually, on quit, after 1 hour; default manually) is part of `EngineSettings` and is applied by the engine. Independently, the item rows of a terminal job are reduced to its failed items after 7 days, and at most 1,000 terminal jobs are kept (oldest removed first).
 
 ### 14.3 Recovery after a crash
 
-On start the engine opens the journal. If the file cannot be opened, the schema is newer than the engine, or `PRAGMA quick_check` fails, the engine renames it to `journal-corrupt-<timestamp>.sqlite`, starts with an empty journal and reports a queue-level error; the UI offers Discard Queue and Show Details.
+On start the engine opens the journal. If the file cannot be opened, the schema is newer than the engine, or `PRAGMA quick_check` fails, the engine renames it to `journal-corrupt-<timestamp>.sqlite`, starts with an empty journal and sends `queueProblem` (journal replaced) with the path of the old file; the UI offers Discard Queue and Show Details. If no journal can be opened at all, it sends `queueProblem` (journal unavailable) with the error.
 
 If `clean_shutdown` is 0, the previous engine did not shut down in order. Then:
 
 1. Every item in `running`, `verifying`, `retryWait`, `paused` or `waitingForConnection` is set to `pending` and flagged as interrupted. `awaitingChildren` and `needsDecision` are kept.
-2. Every job that was `running` or `waitingForConnection` is set to `queued`. If "Resume interrupted transfers automatically" is off it is set to `paused` with reason `restoredPaused` instead. Jobs that were `paused` stay paused.
+2. Every job that was `running` or `waitingForConnection` is set to `queued`. If "Resume interrupted transfers automatically" (part of `EngineSettings`, so it arrives with `hello`) is off, it is set to `paused` with reason `restoredPaused` instead. Jobs that were `paused` stay paused.
 3. Expansion continues from `pending_dirs`.
 4. When an interrupted item is next scheduled, the engine first finds out what actually happened, because the journal may be one step behind reality:
 
@@ -592,11 +600,12 @@ The path layout is fixed by architecture section 7.4: `~/Library/Caches/org.crus
 - Directories have mode 0700 and files 0600.
 - A cached file is reused without a download when a fresh `stat` of the remote file equals the recorded snapshot.
 - Downloads into the cache use a `.cfmpart` temporary name like any other download, so the app never opens a half-written file.
-- **Size cap**: 2 GiB by default (setting, 256 MiB to 50 GiB). When a fetch would exceed it, the engine evicts entries by least recent use first. Entries that belong to an active edit session, that are being fetched, or that back an archive currently open in a pane are never evicted. A single file larger than the cap is still fetched if the volume has that much free space plus 1 GiB.
-- **Cleanup on request**: the app can ask the engine to delete an entry at any time; [ui.md](ui.md) does so for a preview when the Quick Look panel closes.
-- **Cleanup on app quit** (the app asks the engine before it exits): remaining preview entries are deleted; edit entries are deleted unless they hold changes not yet uploaded (architecture section 8).
+- **Size cap**: 2 GiB by default (setting, 256 MiB to 50 GiB, part of `EngineSettings`). When a fetch would exceed it, the engine evicts entries by least recent use first. Entries that belong to an active edit session, that are being fetched, or that back an archive currently open in a pane are never evicted. A single file larger than the cap is still fetched if the volume has that much free space plus 1 GiB.
+- **Cleanup on request**: the app sends `removeFromCache(Location)` to delete an entry: for a preview when the Quick Look panel closes ([ui.md](ui.md) section 6), and for an edit copy when its session ends (section 19).
+- **Cleanup on app quit** (the app sends `removeFromCache` before `prepareShutdown`): remaining preview entries are deleted; edit entries are deleted unless they hold changes not yet uploaded (architecture section 8).
 - **Cleanup on engine start**: leftover `.cfmpart` files in the cache and entries unused for 7 days are deleted, except edit entries with changes not yet uploaded.
 - The system may empty a caches directory at any time. An edit entry that has vanished ends its edit session with an error that says the local copy was removed.
+- A cache directory that cannot be written is reported with `queueProblem` (cache unavailable).
 
 ## 16. Engine crash and app quit
 
@@ -692,7 +701,7 @@ Saved presets are `SyncSpec` values with a name, stored by `ConnectionStore` (ar
 | Type mismatch | Conflict | Conflict | Delete destination item, then copy |
 | Case collision, unreadable | Conflict (skip) | Conflict (skip) | Conflict (skip) |
 
-8. The plan is complete only when both trees are fully walked. The app receives progress (items compared, current path) while comparing and the plan afterwards; a half-built plan is never exposed.
+8. The plan is complete only when both trees are fully walked. While comparing, the app receives `syncCompareProgress` events (request id, items compared, current path below both roots), and the plan afterwards; it stops a comparison with `cancelRequest`; a half-built plan is never exposed.
 9. If a connection drops, comparison pauses and continues with the directory pair it was on once the pool reports `connected`. The pool's reconnect attempts decide when it gives up. The plan records that a reconnect happened.
 10. Comparison runs at most 2 directory pairs at a time per connection and holds the plan in engine memory, about 300 bytes per entry. A plan is discarded when the sync window closes (the app sends `discardSyncPlan(PlanID)`), when it has been executed, or when the engine exits.
 
@@ -742,12 +751,12 @@ struct EditSession {
 
 Flow:
 
-1. **Open.** `AppCore` calls `fetchToCache(location)` with purpose `edit`. The engine runs an interactive-class job that downloads the file into the cache (section 15) and returns the local path and the remote snapshot, which becomes the `baseline`.
+1. **Open.** `AppCore` sends `fetchToCache(location, purpose: .edit)`. The engine runs an interactive-class job that downloads the file into the cache (section 15) and returns the local path and the remote snapshot, which becomes the `baseline`.
 2. **Launch.** The app opens the local file in the chosen editor and starts watching.
 3. **Watch.** The app watches the directory that contains the cached file, not only the file, because many editors save by writing a new file and renaming it over the old one. After the last change event it waits 500 ms; if the file's size or modification time then differs from `lastUploaded` (or from the downloaded state when nothing was uploaded yet), it submits an upload. A save that arrives while an upload is running marks the session dirty; one further upload follows when the current one ends. At most one upload per session runs at a time.
 4. **Upload.** The job is `uploadEditedFile(cachedFile, destination, baseline, ifRemoteChanged: .ask)`. The engine takes a fresh `stat` of the remote file and compares it with `baseline` (size, modification time within its precision, ETag where both have one).
-   - Unchanged: the engine uploads with the temporary-name rule and the job's verification level, then takes a new `stat` and returns it. The app stores it as the new `baseline`.
-   - Changed, or the remote file is gone: the item enters `needsDecision` with kind `remoteChanged` and nothing is uploaded. The choices are **Overwrite** (the upload runs with `.overwrite`) and **Discard Mine** (the app fetches the remote file again over the local copy and takes a new baseline). Compare is a UI action on the two files and changes nothing.
+   - Unchanged: the engine uploads with the temporary-name rule and the job's verification level, then takes a new `stat` and returns it as the item's `resultSnapshot`. The app stores it as the new `baseline`.
+   - Changed, or the remote file is gone: the item enters `needsDecision` with kind `remoteChanged` and nothing is uploaded. The choices are **Overwrite** (the upload runs with `.overwrite`; decision `replace`) and **Discard Mine** (decision `skip`: the item is skipped and the app fetches the remote file again over the local copy and takes a new baseline). Compare is a UI action on the two files and changes nothing.
 5. **Failure.** A failed upload follows the retry policy. After the attempts are used up the session is `failed`; the local copy is untouched and the app retries when the connection returns or the user chooses Retry Now. After a reconnect the check of step 4 runs again.
 
 The check and the upload are not one atomic step: another client can change the remote file between them. v1 accepts that window for every backend. Conditional writes (WebDAV `If-Match`, [research/ftp-s3-webdav-archives.md](research/ftp-s3-webdav-archives.md) section C) are not part of the `FileSystem` contract.
@@ -758,7 +767,7 @@ The check and the upload are not one atomic step: another client can change the 
 - the editor application quits (this is the only form of "the editor closed the file" that the app can observe reliably; closing one document inside a running editor cannot be detected in general);
 - the user disconnects the connection or quits the app.
 
-In each case, if the local copy has changes that are not uploaded, the app asks Upload, Discard or Cancel first; quitting waits for the uploads the user chose. Then the cache entry is deleted (section 15). Sessions are also written to `Remote/edit-sessions.json` in the cache directory after every state change, so that after a crash of the app the next launch can offer, for each session with changes not uploaded: Upload, Discard, Show Local Copy.
+In each case, if the local copy has changes that are not uploaded, the app asks Upload, Discard or Cancel first; quitting waits for the uploads the user chose. Then the cache entry is deleted with `removeFromCache` (section 15). Sessions are also written to `Remote/edit-sessions.json` in the cache directory after every state change, so that after a crash of the app the next launch can offer, for each session with changes not uploaded: Upload, Discard, Show Local Copy.
 
 ## 20. Batch rename
 
@@ -822,7 +831,7 @@ Each target is measured on a current Apple silicon Mac with an internal SSD; rem
 | P8 | A job of 1,000,000 items keeps engine memory under 300 MB. | Memory high-water mark during the benchmark |
 | P9 | Pause and cancel take effect within 1 s on every backend. | Fault-injection tests with a stalled server (toxiproxy) |
 | P10 | After a killed engine, a queue of 100,000 pending items is scheduling again within 2 s of relaunch, for an engine that ran for at least 10 s (otherwise about 11 s, architecture section 5.1). | Indicated by S13 with a cut-down journal; integration test in `M2-T18` |
-| P11 | Event traffic stays within 10 `jobProgress` per second per job and 4 aggregate events per second, with 20 jobs active, without the app's main thread exceeding 5% CPU for event handling. | Met in S13 (at most 2.3%); `XPC_Engine_EventCoalescing` |
+| P11 | Event traffic stays within 10 `jobProgress` per second per job, with 20 jobs active, without the app's main thread exceeding 5% CPU for event handling. | Met in S13 (at most 2.3%); `XPC_Engine_EventCoalescing` |
 | P12 | Sync comparison of two local trees of 100,000 files each completes in at most 10 s by size and modification time. | Benchmark test |
 
 ## 22. Out of scope for v1
@@ -863,20 +872,25 @@ The names are those of architecture section 5; `EngineProtocol` defines the payl
 
 | Message | Kind | Used for | Section |
 |---|---|---|---|
+| `hello`, `updateSettings(EngineSettings)` | request | The application-wide settings: running items, speed limit, resume interrupted transfers, completed transfers, cache size, quarantine, and the three of [protocols.md](protocols.md) section 2.1. `hello` carries them, and `updateSettings` sends all of them again when one changes. | 4.1, 4.4, 14.2, 14.3, 15 |
 | `submit(JobSpec)` | request | Every job. The reply carries the `JobID`. | 2 |
 | `pause(JobID)`, `resume(JobID)`, `cancel(JobID)` | request | Pause, resume and cancel. Pause All and Resume All are the same requests sent for every non-terminal job. | 5 |
 | `reorder(JobID, before:)` | request | Moving a queued job within its priority class; changes `queuePosition`. | 2.2 |
 | `resolveConflict` | request | The answer to `conflictRaised`: job id, item id, decision, "apply to all" flag. | 9 |
 | `retryFailed(JobID)` | request | Retry failed items. | 13 |
-| `listJobs` | request | Queue restore at launch and after an engine restart; returns every job in the journal with its counters. | 16 |
+| `removeJobs([JobID])` | request | Removes terminal jobs: Clear Completed, or one job. | 5 |
+| `listJobs` | request | Queue restore at launch and after an engine restart; returns every job in the journal with its full `JobSpec`, its counters and, once it is terminal, its summary. | 16 |
 | `jobItems(JobID, page)` | request | Item rows beneath a job row, in pages of 200. | 12 |
-| `fetchToCache(Location)` | request | Quick Look, remote editing, opening a remote archive. The engine runs it as a `fetchToCache` job and replies with the local URL and the remote snapshot. | 15, 19 |
-| `measureTree(Location)` | request | Recursive size and item count for the inspector and Calculate Size. It is not a job and does not appear in the queue: the engine walks the tree with the lister of section 3 on the browse session, never follows symbolic links, sends running totals at most 4 times per second and then the total, and stops when the app cancels the request. Unreadable directories are counted and reported with the total. | 3 |
-| `syncCompare(SyncSpec)` | request | Starts a comparison; progress events, then the `SyncPlan` header. | 18.3 |
+| `fetchToCache(Location, purpose)` | request | Quick Look, remote editing, opening a remote archive. The engine runs it as a `fetchToCache` job and replies with the local path and the remote snapshot. The `JobID` of that job is the id of the request, so the app can follow its `jobProgress`; it is stopped with `cancelRequest`, not with `cancel(JobID)`. | 15, 19 |
+| `removeFromCache(Location)` | request | Deletes a cache entry: when the Quick Look panel closes, when an edit session ends, and at quit. | 15, 19 |
+| `measureTree(Location)` | request | Recursive size and item count for the inspector and Calculate Size. It is not a job and does not appear in the queue: the engine walks the tree with the lister of section 3 on the browse session, never follows symbolic links, sends running totals as `measureTreeProgress` events at most 4 times per second and then the total, and stops when the app sends `cancelRequest(requestID)`. Unreadable directories are counted and reported with the total. | 3 |
+| `syncCompare(SyncSpec)` | request | Starts a comparison; `syncCompareProgress` events, then the `SyncPlan` header. | 18.3 |
 | `syncPlanPage(PlanID, page)` | request | Entries of a plan, in pages of 500. | 18.2 |
 | `discardSyncPlan(PlanID)` | request | Frees a plan the user abandoned. | 18.3 |
+| `cancelRequest(requestID)` | request | Stops a running `list`, `measureTree`, `fetchToCache` or `syncCompare`. | 15, 18.3 |
 | `prepareShutdown` | request | Orderly quit. | 16 |
 | `jobProgress`, `jobStateChanged`, `conflictRaised`, `logLine` | event | Section 12. | 12 |
+| `queueProblem` | event | The journal was replaced or is unavailable, or the cache is unavailable. | 13, 14.3, 15 |
 
 The other requests of architecture section 5 are not used by this document and are specified elsewhere, under exactly these names: `connect`, `disconnect`, `list`, `stat`, `capabilities` and `listSSHConfigHosts` in [protocols.md](protocols.md); `makeName(FileSystemID, String)`, which is how the app's `RemoteFileSystem` proxy implements `FileSystem.makeName` for a name the user typed (new folder, new file, rename, batch rename) before the name is put into a `JobSpec`, in [ui.md](ui.md) section 2.5; `openTerminalInfo(ConnectionID)`, `terminalOpened(ConnectionID)` and `terminalClosed(ConnectionID)` in ui.md section 9.7; `probeFullDiskAccess` in [local-files.md](local-files.md) section 11.2; `listKnownHosts` and `forgetKnownHost(entry)` in [security.md](security.md) section 6.3; `recentLog(limit)` in security.md section 11.2.
 

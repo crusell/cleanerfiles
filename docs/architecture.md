@@ -122,8 +122,8 @@ flowchart TD
   S3Backend --> HTTPTransport
   WebDAVBackend --> HTTPTransport
   ArchiveBackend --> VFS
-  TransferEngine --> VFS
-  SyncEngine --> TransferEngine
+  TransferEngine --> VFS & EngineProtocol
+  SyncEngine --> TransferEngine & EngineProtocol
   EngineProtocol --> VFS
   EngineService --> EngineProtocol
   EngineService --> TransferEngine
@@ -140,7 +140,7 @@ flowchart TD
 
 | Module | Responsibility | Platform | May import |
 |---|---|---|---|
-| `VFS` | Core types and the `FileSystem` protocol (section 4). No I/O. | portable | Foundation |
+| `VFS` | Core types and the `FileSystem` protocol (section 4); `ConnectionSpec` with its options and validation, which the app stores, the engine receives and the backends read ([protocols.md](protocols.md) section 2.1); the trust prompts and credential requests that a backend raises. No I/O. | portable | Foundation |
 | `Diagnostics` | Logging facade (`os.Logger` on macOS, stderr on Linux) and the redacting wrapper type every module uses for values from the network or the user. | portable | Foundation, os (macOS only) |
 | `LocalFS` | `FileSystem` for local volumes. Portable core (list, stat, read, write, rename, remove through POSIX/Foundation) so Linux tests have an on-disk file system; Darwin-only extras behind `#if canImport(Darwin)`: `copyfile` with clone, trash, tags, xattrs, ACLs, FSEvents. | portable core, macOS extras | Foundation, Darwin, CoreServices |
 | `SSHTransport` | Spawns and supervises `/usr/bin/ssh` ControlMasters, opens subsystem/exec channels as child processes, askpass socket server, `ssh_config` discovery. | portable (needs OpenSSH) | Foundation |
@@ -151,23 +151,23 @@ flowchart TD
 | `S3Backend` | SigV4 signing, bucket/object operations, multipart. | portable | Foundation, CryptoKit/swift-crypto |
 | `WebDAVBackend` | PROPFIND/MKCOL/MOVE/COPY/PUT/DELETE, server quirk profiles. | portable | Foundation (XMLParser) |
 | `ArchiveBackend` | Read-only `FileSystem` over an archive file via bundled libarchive; index cache. | macOS | `CArchive` (static XCFramework) |
-| `TransferEngine` | Job queue, scheduling, conflict policy, resume, retries, verification, journal. Knows only `FileSystem`. | portable | Foundation, SQLite3 (the system module on macOS; a `CSQLite` system-library target on Linux) |
-| `SyncEngine` | Compare two trees, produce a plan, execute it through `TransferEngine`. | portable | Foundation |
-| `EngineProtocol` | Codable request/reply/event types shared by app and engine; versioned. | portable | Foundation |
+| `TransferEngine` | Job queue, scheduling, conflict policy, resume, retries, verification, journal. Knows only `FileSystem`. | portable | `EngineProtocol`, Foundation, SQLite3 (the system module on macOS; a `CSQLite` system-library target on Linux) |
+| `SyncEngine` | Compare two trees, produce a plan, execute it through `TransferEngine`. | portable | `EngineProtocol`, Foundation |
+| `EngineProtocol` | Codable request/reply/event types shared by app and engine, among them `JobSpec` and `SyncSpec`; versioned. Messages only, no XPC. | portable | Foundation |
 | `EngineService` | Engine side: session registry, connection pool, routes messages to backends and engines, raises credential/trust requests. | macOS | XPC |
 | `EngineClient` | App side: `XPCSession` wrapper with async API; `RemoteFileSystem` proxy that implements `FileSystem`. | macOS | XPC |
-| `ConnectionStore` | Connection, favourite and sync-preset models; local persistence; CloudKit sync. | macOS | CloudKit |
+| `ConnectionStore` | Stores connections (`ConnectionSpec` of `VFS`), groups, favourites, sync presets and TLS exceptions; import and export; CloudKit sync. | macOS | CloudKit |
 | `Credentials` | Keychain wrapper (local and synchronizable items). | macOS | Security |
 | `AppCore` | UI-independent state: window, pane, tab, selection, commands, settings, remote-edit sessions, Quick Look cache. `@MainActor`. | macOS | Observation |
 | `PaneUI` | AppKit file views (list, column, icon), the transfers table, path bar, drag and drop, inline rename. | macOS | AppKit |
 | `TerminalUI` | SwiftTerm view wrapper and pty management. | macOS | AppKit, SwiftTerm |
 | `AppUI` | SwiftUI shell: window scenes, toolbar, sidebar, inspector, transfer panel, sheets, settings, command palette. | macOS | SwiftUI, AppKit (hosting glue only) |
-| `TestSupport` | In-memory `FileSystem`, the `FileSystem` conformance suite, scripted transcript server, fault-injecting `FileSystem` wrapper, fixtures. | portable | Foundation, Testing, `VFS` |
+| `TestSupport` | In-memory `FileSystem`, the `FileSystem` conformance suite, scripted transcript server, fault-injecting `FileSystem` wrapper, fixtures, the shared test tags. | portable | Foundation, Synchronization, Testing, CryptoKit where it exists (`canImport`), `VFS` |
 
 Dependency rules. They follow from the package graph, but a plain `swift build` only warns when a module imports one it does not declare. They are **enforced only by building with `--explicit-target-dependency-import-check error`**, as CI does ([testing.md](testing.md) section 18):
 
 - `PaneUI`, `AppUI` and `AppCore` never import a backend module. They see `any FileSystem`.
-- `TransferEngine` and `SyncEngine` never import a backend module or XPC.
+- `TransferEngine` and `SyncEngine` never import a backend module or XPC. They may import `EngineProtocol`, for the job and sync types; it contains no XPC.
 - Backends never import each other (except through `SSHTransport`/`HTTPTransport`), UI, or XPC.
 - Every module may import `Diagnostics`; it is omitted from the graph above for clarity.
 - "Portable" modules must build and pass unit tests on Linux arm64 (Swift 6.4), so protocol tests can run against containers in CI ([testing.md](testing.md)). They must not import AppKit, Network.framework, Security or XPC. Use `#if canImport(FoundationNetworking)` for `URLSession` on Linux and swift-crypto where CryptoKit is absent.
@@ -335,12 +335,14 @@ public struct AttributeChanges: Equatable, Codable, Sendable {
     public var modified: Timestamp?
     public var created: Timestamp?          // local only
     public var permissions: UInt16?         // POSIX mode bits
-    public var owner: String?               // local only, needs privilege: out of scope in v1 UI
-    public var group: String?
+    public var owner: String?               // read-only in v1: no backend sets it
+    public var group: String?               // read-only in v1: no backend sets it
     public var locked: Bool?                // local: the user immutable flag
     public var tags: [String]?              // local: Finder tags
 }
 ```
+
+Owner and group are read-only in v1 ([ui.md](ui.md) section 9.8): they are shown from `Entry.permissions`, and every backend throws `unsupported` when `owner` or `group` is set.
 
 `Entry.backendSpecific` is display-only for remote backends. `LocalFS` additionally uses three well-known keys that `AppCore` and `PaneUI` may read: `isPackage`, `isLocked` and `isDataless` (values `"1"`); the engines never depend on them ([local-files.md](local-files.md)).
 
@@ -403,17 +405,20 @@ Error messages shown to users are built in `AppCore` from the case, not from ser
 ## 5. Engine protocol (XPC)
 
 - Transport: Swift `XPCSession`/`XPCListener` with Codable messages. Both sides require `XPCPeerRequirement.isFromSameTeam`: the app on its session, the engine on its listener and again on each accepted session, because an accepted session does not inherit the listener's requirement. The low-level API has completion handlers only; `EngineClient` wraps them in async functions.
-- The first message on a session is `hello`: protocol version, the app's `SSH_AUTH_SOCK` value, and the support and cache directory paths. The engine does inherit the app's environment (spike S13), but the message is kept so that a later launch-agent host works the same way ([ADR 0001](adr/0001-process-model-xpc-engine.md)). The timeout for `hello` is 15 s, because launchd can hold the engine's launch for up to 10 s; while it waits, the UI shows a waiting state, not an error. After an engine restart the client replays `hello` and the engine reloads the transfer journal.
-- Every message carries `protocolVersion`. App and engine ship in one bundle, so a mismatch is a build error; the check guards against a stale engine during development.
+- The first message on a session is `hello`: protocol version, the app's `SSH_AUTH_SOCK` value, the support and cache directory paths, and the application-wide settings that the engine applies (`EngineSettings`). The reply carries the engine's process identifier, which the crash tests use ([testing.md](testing.md) section 12). The engine does inherit the app's environment (spike S13), but the message is kept so that a later launch-agent host works the same way ([ADR 0001](adr/0001-process-model-xpc-engine.md)). The timeout for `hello` is 15 s, because launchd can hold the engine's launch for up to 10 s; while it waits, the UI shows a waiting state, not an error. After an engine restart the client replays `hello` and the engine reloads the transfer journal.
+- **Settings.** The app owns the settings. `EngineSettings` holds the number of running items, the speed limit, whether interrupted transfers resume, what happens to completed transfers, the cache size and the quarantine switch ([transfers.md](transfers.md) sections 4.1, 4.4, 14.2, 14.3 and 15; [security.md](security.md) section 15), and keep-alive, reconnect attempts and idle disconnect ([protocols.md](protocols.md) section 2.1). When one of them changes, the app sends all of them again with `updateSettings`.
+- Every message carries `protocolVersion`. App and engine ship in one bundle, so a mismatch is a build error; the check guards against a stale engine during development. A message of another version is rejected with `ProtocolVersionMismatch` before its body is read. An event that the receiver cannot read, also because of an unknown value inside it, decodes to `unknown(name)`; requests and replies are strict.
 - Three message families, all defined in `EngineProtocol`:
 
 | Family | Direction | Examples |
 |---|---|---|
-| Request/reply | app to engine | `connect(ConnectionSpec)`, `disconnect`, `list(Location, cursor)`, `stat`, `capabilities`, `submit(JobSpec)`, `pause/resume/cancel(JobID)`, `resolveConflict`, `syncCompare(SyncSpec)`, `fetchToCache(Location)`, `openTerminalInfo(ConnectionID)`, `measureTree(Location)` (recursive size and item count for the inspector and "Calculate folder sizes", streamed as progress then a total), `listSSHConfigHosts` (host aliases from `~/.ssh/config` for the connection editor), `listJobs` (queue restore at launch), `jobItems(JobID, page)`, `retryFailed(JobID)`, `reorder(JobID, before:)`, `syncPlanPage(PlanID, page)`, `discardSyncPlan(PlanID)`, `probeFullDiskAccess`, `makeName(FileSystemID, String)` (the proxy's implementation of `FileSystem.makeName`), `listKnownHosts`/`forgetKnownHost(entry)` (the app-owned known-hosts file, for Settings > Manage Known Hosts), `recentLog(limit)` (fills the Activity log after the app or engine restarts), `terminalOpened/terminalClosed(ConnectionID)` (a connection with an open terminal is exempt from idle disconnect), `prepareShutdown` (pause jobs, flush the journal, close sessions) |
-| Events | engine to app | `listingBatch`, `jobProgress` (coalesced to at most 10 per second per job), `jobStateChanged`, `connectionStateChanged`, `conflictRaised`, `logLine`, `connectionNotice` (informational text from a session that needs no reply, for example "Touch your security key") |
-| Engine-initiated requests | engine to app, app must reply | `needCredential(kind, connection, prompt)`, `confirmHostKey(fingerprint, state)`, `confirmCertificate(chain summary)`. The engine sends the event `requestCancelled(requestID)` when a pending request is void (connection dropped, attempt timed out); the app then dismisses the prompt. |
+| Request/reply | app to engine | `hello`, `updateSettings(EngineSettings)`, `connect(ConnectionSpec, certificatePin)` (the pin is the stored SHA-256 of an accepted certificate, [security.md](security.md) section 7.2), `disconnect`, `list(Location, cursor)`, `stat`, `capabilities`, `submit(JobSpec)`, `pause/resume/cancel(JobID)`, `resolveConflict`, `syncCompare(SyncSpec)`, `fetchToCache(Location, purpose)`, `removeFromCache(Location)`, `openTerminalInfo(ConnectionID)`, `measureTree(Location)` (recursive size and item count for the inspector and "Calculate folder sizes", streamed as progress then a total), `listSSHConfigHosts` (host aliases from `~/.ssh/config` for the connection editor), `listJobs` (queue restore at launch), `jobItems(JobID, page)`, `retryFailed(JobID)`, `removeJobs([JobID])` (terminal jobs only), `reorder(JobID, before:)`, `syncPlanPage(PlanID, page)`, `discardSyncPlan(PlanID)`, `probeFullDiskAccess`, `makeName(FileSystemID, String)` (the proxy's implementation of `FileSystem.makeName`), `listKnownHosts`/`forgetKnownHost(entry)` (the app-owned known-hosts file, for Settings > Manage Known Hosts), `recentLog(limit)` (fills the Activity log after the app or engine restarts), `terminalOpened/terminalClosed(ConnectionID)` (a connection with an open terminal is exempt from idle disconnect), `cancelRequest(requestID)` (stops a running `list`, `measureTree`, `fetchToCache` or `syncCompare`), `prepareShutdown` (pause jobs, flush the journal, close sessions) |
+| Events | engine to app | `listingBatch`, `jobProgress` (coalesced to at most 10 per second per job), `jobStateChanged`, `connectionStateChanged`, `conflictRaised`, `logLine`, `connectionNotice` (informational text from a session that needs no reply, for example "Touch your security key"), `requestCancelled` (next row), `measureTreeProgress` and `syncCompareProgress` (both name the request they belong to), `queueProblem` (the journal was replaced or is unavailable, or the cache is unavailable), `certificatePinIsStale(ConnectionID)` (the certificate is valid again, so the app deletes the pin) |
+| Engine-initiated requests | engine to app, app must reply | `needCredential(kind, fileSystem, prompt)`, `confirmHostKey(fingerprint, state)`, `confirmCertificate(chain summary)`. The engine sends the event `requestCancelled(requestID)` when a pending request is void (connection dropped, attempt timed out); the app then dismisses the prompt. |
 
 - `RemoteFileSystem` in `EngineClient` implements `FileSystem` by sending these messages, so `AppCore` holds `any FileSystem` for every pane. `openRead`/`openWrite` on the proxy are deliberately unsupported: the app never streams bytes; it submits jobs or calls `fetchToCache`.
+- `fetchToCache` runs as a job whose `JobID` is the id of the request, so the app can follow its `jobProgress` before the reply arrives. It is stopped with `cancelRequest`, not with `cancel(JobID)`.
+- There is no event for the progress of the whole queue. The app adds up the `jobProgress` of each job.
 - Listings: `list` returns batches of up to 1,000 entries as `listingBatch` events tied to a request id; the proxy turns them into the `AsyncThrowingStream`. A reply can overtake events that were sent before it, so the final `list` reply carries the number of batches, and the proxy ends the stream only when it has received that many.
 - `send` returns at once and gives no backpressure: events that the app does not take pile up in the engine's memory. The engine therefore coalesces events before it sends them, never after.
 
@@ -484,11 +489,11 @@ sequenceDiagram
   A-->>S: prints answer, exit 0 (or exit 1 to refuse)
 ```
 
-Other backends raise the same engine-initiated requests directly, without askpass.
+Other backends raise the same engine-initiated requests directly, without askpass. The request types are in `VFS`, so that a backend can use them without importing `EngineProtocol`. `needCredential` names a `FileSystemID`, not a connection, because an encrypted archive on the Mac has no connection. The reply, the only message that can carry a secret, is in `EngineProtocol`.
 
 ### 7.4 Quick Look and remote editing
 
-The engine downloads into `~/Library/Caches/org.crusell.cleanerfiles/Remote/<ConnectionID>/<hash of path>/<filename>` via a normal (high-priority) job and returns the local URL. The app hands that URL to `QLPreviewPanel` or the chosen editor. For editing, `AppCore` watches the cached file and submits an upload job on each save. Rules, limits and cleanup are in [ui.md](ui.md) and [transfers.md](transfers.md).
+The engine downloads into `~/Library/Caches/org.crusell.cleanerfiles/Remote/<ConnectionID>/<hash of path>/<filename>` via a normal (high-priority) job and returns the local URL. The app hands that URL to `QLPreviewPanel` or the chosen editor. For editing, `AppCore` watches the cached file and submits an upload job on each save. The app deletes a cached file with `removeFromCache` when it no longer needs it. Rules, limits and cleanup are in [ui.md](ui.md) and [transfers.md](transfers.md).
 
 ### 7.5 Terminal
 
@@ -498,10 +503,10 @@ The engine downloads into `~/Library/Caches/org.crusell.cleanerfiles/Remote/<Con
 
 | Data | Where | Notes |
 |---|---|---|
-| Connections, favourites, sync presets | `~/Library/Application Support/org.crusell.cleanerfiles/Store/*.json` through `ConnectionStore`; mirrored to the CloudKit private database | No secrets in these records. |
+| Connections, favourites, sync presets | `~/Library/Application Support/org.crusell.cleanerfiles/Store/*.json` through `ConnectionStore`; mirrored to the CloudKit private database | No secrets in these records. Files: `connections.json` (connections and groups) and `favourites.json`. `ConnectionLibrary` reads them synchronously when it is created, so `AppCore` creates it off the main actor. |
 | Secrets (passwords, passphrases, S3 secret keys) | Keychain, via `Credentials` | Synchronizable when the connection has "Sync with iCloud" on. See [security.md](security.md). |
 | Known SSH host keys | `~/Library/Application Support/org.crusell.cleanerfiles/known_hosts` (app-owned file passed to ssh), read-only fallback to `~/.ssh/known_hosts` | See [security.md](security.md). |
-| TLS certificate exceptions | `ConnectionStore`, per connection, by SHA-256 of the leaf certificate | Not synced. |
+| TLS certificate exceptions and the acknowledgement of an unencrypted connection | `ConnectionStore`, `Store/trust.json`, per connection; exceptions by SHA-256 of the leaf certificate | Not synced, exported or duplicated. Forgotten when the protocol, host or port changes. |
 | Transfer journal | `~/Library/Application Support/org.crusell.cleanerfiles/Transfers/journal.sqlite` (SQLite through the system library), owned by the engine | Survives crashes and relaunch. |
 | Settings, window state | `UserDefaults`, AppKit state restoration | |
 | Runtime sockets (ssh ControlPath sockets, askpass socket) | A directory the engine creates with mode 0700 under the per-user temporary directory (`confstr(_CS_DARWIN_USER_TEMP_DIR)`), removed on engine exit | Kept there, not in Application Support, because Unix socket paths are limited to 104 bytes. See [security.md](security.md). |
@@ -514,7 +519,7 @@ The engine's `Info.plist` carries an App Transport Security exception allowing p
 - `AppCore`, `PaneUI`, `AppUI`, `TerminalUI` are `@MainActor`. Nothing on the main actor performs file or network I/O.
 - Each backend session is an `actor`. Each transfer job runs as a child task of the queue actor. Cancellation is Swift task cancellation end to end and must reach the socket or child process within 1 s.
 - Listings are streamed in batches; a 100,000-entry local folder must show its first rows within 100 ms and finish within 2 s on an internal SSD; sorting happens off the main actor.
-- Progress events are coalesced in the engine (10 Hz per job, 4 Hz for aggregate).
+- Progress events are coalesced in the engine (10 Hz per job). The app adds them up for the whole queue.
 - No unbounded buffers: `ByteSource` to `ByteSink` copy uses a fixed chunk (default 256 KiB, backend may ask for another) with back-pressure from `write`.
 
 ## 10. Logging and diagnostics

@@ -1,0 +1,102 @@
+import VFS
+
+/// Every `ssh` command line of one connection. This is the only place that builds one, and nothing gets in
+/// without a check: `ssh` would read a value that begins with `-` as an option.
+public struct SSHInvocation: Sendable {
+    private let host: String
+    private let port: [String]
+    private let user: [String]
+    private let jumpHost: [String]
+    private let agent: [String]
+    private let authentication: [String]
+    private let paths: SSHRuntimePaths
+    private let homeDirectory: String
+    private let useUserConfig: Bool
+
+    /// Throws `VFSError.nameInvalid` with the name of the field that is not acceptable, never with its value, which
+    /// may be a pasted secret. The same holds for the methods below.
+    public init(spec: ConnectionSpec, paths: SSHRuntimePaths, homeDirectory: String) throws(VFSError) {
+        try spec.validate()
+        guard let options = spec.options.ssh else { throw .nameInvalid(ConnectionField.options.rawValue) }
+        guard homeDirectory.isAbsoluteSSHPath else { throw .nameInvalid("homeDirectory") }
+
+        func pathValue(_ path: String) -> String {
+            // By bytes, as in `validate()`: to `hasPrefix`, a combining mark after the "/" would hide the "~/", and
+            // ssh would then expand it.
+            let isInHome = path.utf8.starts(with: "~/".utf8)
+            return SSHQuoting.optionValue(path: isInHome ? homeDirectory + path.dropFirst() : path)
+        }
+
+        host = spec.host
+        port = spec.port.map { ["-p", String($0)] } ?? []
+        user = spec.user.map { ["-l", $0] } ?? []
+        jumpHost = options.jumpHost.isEmpty ? [] : ["-J", options.jumpHost]
+        agent = options.agentSocketPath.isEmpty ? [] : ["-o", "IdentityAgent=\(pathValue(options.agentSocketPath))"]
+        switch options.authentication {
+        case .agent:
+            authentication = []
+        case .key:
+            guard let path = options.privateKeyPath else {
+                throw .nameInvalid(ConnectionField.privateKeyPath.rawValue)
+            }
+            authentication = [
+                "-o", "IdentityFile=\(pathValue(path))", "-o", "IdentitiesOnly=yes",
+                // A user's config may turn public keys off.
+                "-o", "PubkeyAuthentication=yes",
+                "-o", "PreferredAuthentications=publickey,keyboard-interactive,password",
+            ]
+        case .password, .askEachTime:
+            authentication = [
+                "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=keyboard-interactive,password",
+                "-o", "PasswordAuthentication=yes", "-o", "KbdInteractiveAuthentication=yes",
+            ]
+        }
+        self.paths = paths
+        self.homeDirectory = homeDirectory
+        useUserConfig = options.useUserConfig
+    }
+
+    /// The file that must exist at `SSHRuntimePaths.configFile` before any of the command lines runs.
+    public func configFile(knownHostsFile: String) throws(VFSError) -> SSHConfigFile {
+        guard knownHostsFile.isAbsoluteSSHPath else { throw .nameInvalid("knownHostsFile") }
+        return SSHConfigFile(
+            knownHostsFile: knownHostsFile, homeDirectory: homeDirectory, useUserConfig: useUserConfig)
+    }
+
+    public func controlMaster() -> [String] {
+        ["/usr/bin/ssh", "-M", "-N", "-S", paths.controlPath, "-F", paths.configFile]
+            + port + user + jumpHost + agent + authentication + ["--", host]
+    }
+
+    public func subsystem(_ name: String) throws(VFSError) -> [String] {
+        guard name[...].isWord(allowing: "._@-") else { throw .nameInvalid("subsystem") }
+        return channel + ["-s", "--", host, name]
+    }
+
+    /// `command` is a script for the remote shell. Quoting inside it is the caller's work.
+    public func exec(_ command: String) throws(VFSError) -> [String] {
+        // Without `--`, ssh also takes options from after the host. `--` stops that; the check is a second barrier.
+        guard !command.isEmpty, command.utf8.first != UInt8(ascii: "-"), !command.utf8.contains(0) else {
+            throw .nameInvalid("command")
+        }
+        return channel + ["-o", "SessionType=default", "--", host, command]
+    }
+
+    public func terminal() -> [String] {
+        [
+            "/usr/bin/ssh", "-tt", "-F", paths.configFile, "-o", "ControlPath=\(paths.controlPath)",
+            "-o", "ControlMaster=no", "-o", "ProxyCommand=/usr/bin/false", "-o", "BatchMode=yes",
+            "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no",
+        ] + port + user + ["--", host]
+    }
+
+    /// `ProxyCommand=/usr/bin/false` stops a channel from logging in by itself when the master has gone. The other
+    /// options keep a user's config from putting a terminal, `/dev/null` or no session at all between our pipes and
+    /// the server.
+    private var channel: [String] {
+        [
+            "/usr/bin/ssh", "-T", "-S", paths.controlPath, "-F", paths.configFile, "-o", "ControlMaster=no",
+            "-o", "RemoteCommand=none", "-o", "StdinNull=no", "-o", "ProxyCommand=/usr/bin/false",
+        ]
+    }
+}

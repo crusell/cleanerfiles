@@ -1,0 +1,10 @@
+import Testing
+
+/// The tags that more than one test target uses (testing.md section 3.2).
+extension Tag {
+    @Tag public static var unit: Self
+    @Tag public static var app: Self
+    @Tag public static var security: Self
+    @Tag public static var ssh: Self
+    @Tag public static var vfs: Self
+}

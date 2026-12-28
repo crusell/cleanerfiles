@@ -1,6 +1,6 @@
 # CleanerFiles: Test Strategy
 
-Status: approved design, 2026-12-28, amended the same day after spikes S1, S2, S3, S5, S9, S12, S13 and S14. The suites that exist are listed in section 3.2.
+Status: approved design, 2026-12-28, amended the same day after spikes S1, S2, S3, S5, S9, S10, S12, S13 and S14. The suites that exist are listed in section 3.2.
 Audience: an engineer or agent who implements the tests and the test infrastructure and has seen no other project material. Read [architecture.md](architecture.md) sections 2 to 5 first.
 
 This document builds on [architecture.md](architecture.md), which defines the process model, the module list and the `FileSystem` protocol. Where the two disagree, architecture.md wins and this document has a bug. The decisions behind this document are recorded in [ADR 0014](adr/0014-test-infrastructure.md) (test infrastructure) and [ADR 0016](adr/0016-toolchain-and-dependency-policy.md) (toolchain). Facts about third-party tools come from [research/testing.md](research/testing.md). A fact followed by "(unverified)" was not checked against a primary source and must be checked before anyone relies on it.
@@ -57,7 +57,7 @@ Every top-level suite type is named `<Tier>_<Area>_<Subject>`.
 
 - `<Tier>` is one of `Unit`, `Transcript`, `LocalDisk`, `Integration`, `Fault`, `XPC`, `Nightly`, `Perf`, `Cloud`.
 - `<Area>` is one of `VFS`, `SSH`, `SFTP`, `SCP`, `FTP`, `HTTP`, `S3`, `WebDAV`, `Archive`, `Local`, `Transfer`, `Sync`, `Engine`, `Security`, `App`.
-  - `App` covers the app-side modules `AppCore`, `ConnectionStore`, `Credentials`, `PaneUI`, `AppUI` and `TerminalUI`; their unit suites are named `Unit_App_<Subject>`, for example `Unit_App_ConnectionStore`.
+  - `App` covers the app-side modules `AppCore`, `ConnectionStore`, `Credentials`, `PaneUI`, `AppUI` and `TerminalUI`; their unit suites are named `Unit_App_<Subject>`, for example `Unit_App_ConnectionStoreLibrary`. The connection types themselves are in `VFS`, so their suites are `Unit_VFS_ConnectionSpec` and `Unit_VFS_ConnectionValidation`.
   - `Engine` covers `EngineProtocol`, `EngineService` and `EngineClient`. `SSH` covers `SSHTransport`, `HTTP` covers `HTTPTransport`, `Local` covers `LocalFS`, `VFS` covers `VFS`, `Diagnostics` and `TestSupport`, and `Security` is for the cross-cutting suites of section 15, whichever test target holds them.
 - `<Subject>` is free text in UpperCamelCase, for example `Codec`, `ListParser`, `Conformance`, `Resume`.
 
@@ -67,9 +67,9 @@ The UI smoke tier (section 13) is XCUITest, not Swift Testing, and is outside th
 
 Constraints: a tier word followed by an underscore appears nowhere except at the start of a suite name. Suites may contain nested suites, but the top-level name carries the tier and area. Each module has one test target named `<Module>Tests` in `Tests/<Module>Tests/`; a test target may contain suites of several tiers.
 
-Suites that exist (2026-12-28): `Unit_VFS_Types`, `Unit_VFS_Errors`, `Unit_Security_Redaction`, `Unit_Security_CheckEntitlements`, `Unit_Security_BundleScript`, `Unit_Security_InfoPlists` (the last three in `Tests/ScriptsTests/`), `XPC_Engine_BundleLayout`, and one placeholder suite `Unit_<Area>_<Module>Placeholder` for each other module, which the module's first real suite replaces.
+Suites that exist (2026-12-28): `Unit_VFS_Types`, `Unit_VFS_Errors`, `Unit_VFS_ConnectionSpec`, `Unit_VFS_ConnectionValidation`; in `Tests/TestSupportTests/` `Unit_VFS_InMemoryFileSystem`, `Unit_VFS_InMemoryConformance`, `Unit_VFS_ConformanceProof`, `Unit_VFS_ConformanceContext`, `Unit_VFS_SyntheticFileSystem`, `Unit_VFS_SeededContent`, `Unit_VFS_TreeBuilder`, `Unit_VFS_FaultyFileSystem`, `Unit_VFS_TestEndpoints`, `Unit_VFS_ScratchDirectory`, `Unit_VFS_Fixtures` and `Unit_VFS_Digest`; `Unit_Engine_Messages`; `Unit_SSH_Arguments`, `Unit_SSH_ConfigHosts`; `Unit_App_ConnectionStoreLibrary`, `Unit_App_ConnectionStoreContents`, `Unit_App_ConnectionStoreExchange`, `Unit_App_ConnectionStoreFile`, `Unit_App_ConnectionStoreSecrets` and `Unit_App_ConnectionStoreIntegration`; `Unit_Security_Redaction`, `Unit_Security_CheckEntitlements`, `Unit_Security_BundleScript`, `Unit_Security_InfoPlists` (the last three in `Tests/ScriptsTests/`), `XPC_Engine_BundleLayout`, and one placeholder suite `Unit_<Area>_<Module>Placeholder` for each other module, which the module's first real suite replaces.
 
-**Tags** that more than one test target uses are declared once, in `TestSupport`. A second `extension Tag` with the same name in a test target is a mistake: the two are different tags, so a selection by tag misses one of them.
+**Tags** that more than one test target uses are declared once, in `Sources/TestSupport/Tags.swift`. The test target of every module depends on `TestSupport`, so each can use them. A second `extension Tag` with the same name in a test target is a mistake: the two are different tags, so a selection by tag misses one of them.
 
 ### 3.3 Filter commands and opt-in variables
 
@@ -88,10 +88,11 @@ swift test --filter 'Unit_FTP_ListParser'       # one suite
 | `CFM_TEST_NIGHTLY` | Enables `Nightly_` suites (soak and large-file runs). |
 | `CFM_PERF` | Enables `Perf_` suites. `CFM_PERF_STRICT=1` additionally turns the targets into hard failures (section 14). |
 | `CFM_TEST_AWS_BUCKET`, `CFM_TEST_AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | All four present: enables `Cloud_` suites. |
+| `CFM_TEST_REQUIRE_SERVERS` | A missing endpoint fails the suites that require it instead of skipping them (section 3.4). |
 
 ### 3.4 Server discovery
 
-`scripts/test-servers up` writes `Tests/Servers/.env.generated`, a file of `KEY=value` lines. It is listed in `.gitignore`. The keys are in section 6. `TestSupport.TestEndpoints` reads each key first from the process environment and, when it is not set there, from that file, which it locates relative to the package root. A plain `swift test` and a test run inside Xcode therefore find the servers without a wrapper script, and CI can override single values through the environment.
+`scripts/test-servers up` writes `Tests/Servers/.env.generated`, a file of `KEY=value` lines. It is listed in `.gitignore`. The keys are in section 6. `TestSupport.TestEndpoints` reads each key first from the process environment and, when it is not set there, from that file, which it locates relative to the package root. An empty value counts as no server, so the environment can also switch off a server that the file lists. A plain `swift test` and a test run inside Xcode therefore find the servers without a wrapper script, and CI can override single values through the environment.
 
 Every suite that needs a server declares it with a trait, for example `.requires(.sshMain)`. The trait expands to `.enabled(if: TestEndpoints.sshMain != nil, "server sshMain not running")`. When a server is listed but stops answering during a run, the test calls `Test.cancel()` (Swift 6.3 and later) with the reason, so an absent server never shows up as a failure. In CI the variable `CFM_TEST_REQUIRE_SERVERS=1` reverses this: a missing endpoint that the started profile should provide is a failure, so a broken stack cannot produce a green run of skipped tests.
 
@@ -105,7 +106,7 @@ A scoping trait from `TestSupport` (Swift Testing `TestScoping`, Swift 6.1 and l
 
 `InMemoryFileSystem` implements the whole `FileSystem` protocol in memory, including `makeName`, `createSymlink`, `removeMany`, `resumableWriteOffset`, `copyWithinFileSystem` with its `progress` closure, and `trash` returning the path in an in-memory Trash directory. Its `Capabilities` value is a constructor argument (optionally a function of the path, to imitate local volumes that differ, since `capabilities(at:)` is asked per path), so one implementation can imitate a case-insensitive backend, a backend without resume, a read-only backend or a backend with day-precision timestamps. It is the reference implementation of the conformance suite: the suite is first run against it for every capability combination used by a real backend. Panes, the transfer engine and the sync engine are unit tested against it.
 
-A second small implementation, `SyntheticFileSystem`, serves files whose content is computed from a seed and the byte offset, and accepts writes by hashing and counting the bytes without storing them. It makes 5 GB transfers possible without 5 GB of memory or disk.
+A second small implementation, `SyntheticFileSystem`, serves files whose content is computed from a seed and the byte offset, and accepts writes by hashing and counting the bytes without storing them. It makes 5 GB transfers possible without 5 GB of memory or disk. On platforms without CryptoKit the hashes are pure Swift and slow in a debug build, so the 5 GiB write test uses 32 MiB there.
 
 ### 4.2 `FileSystem` conformance suite
 
@@ -133,7 +134,7 @@ Behaviours checked (IDs are stable; a failing check is reported by ID):
 | C14 | `close` on a source that was read only partly returns within 1 s, and the session is usable afterwards. |
 | C15 | `openWrite` with mode `.create` creates a file that is visible to `stat` after `finish`, with the exact bytes. On an existing path it fails with `alreadyExists` and leaves the existing file unchanged. |
 | C16 | `openWrite` with mode `.truncate` replaces an existing file completely, including when the new content is shorter. |
-| C17 | With `resumeWrite` true: mode `.resume(at: n)` on a file of length n appends; the result is byte-exact. `.resume(at:)` with an offset that differs from the current length fails and does not corrupt the file. With `resumeWrite` false it fails with `unsupported`. |
+| C17 | With `resumeWrite` true: mode `.resume(at: n)` on a file of length n appends; the result is byte-exact. `.resume(at:)` with an offset that differs from the current length fails and does not corrupt the file. With `resumeWrite` false, or with `sinkPublishesAtomically` true (only an interrupted write can be continued there, C44), it fails with `unsupported` and the file stays as it is. |
 | C18 | `abort` instead of `finish` leaves no complete file under the target name. A later `.create` on the same path succeeds or, where the backend keeps resumable state, `.resume` succeeds. |
 | C19 | A zero-byte write (`openWrite` then `finish`) creates an empty file. |
 | C20 | `WriteOptions.modified` is applied when `setModifiedOnWrite` is true: `stat` returns the timestamp to the precision the backend reports. When `setModifiedOnWrite` is false the option is ignored without error. |
@@ -151,9 +152,9 @@ Behaviours checked (IDs are stable; a failing check is reported by ID):
 | C32 | Names round-trip by `raw` bytes: create, list and open files named with spaces, a leading dash, a leading dot, `#`, `%`, `?`, `&`, `+`, a backslash, a single quote, a double quote, a 200-byte name, composed Unicode (NFC "é"), decomposed Unicode (NFD "é") and a four-byte emoji. The listed `raw` equals the `raw` that was written, or the subject declares the server's documented normalisation and the suite checks exactly that. |
 | C33 | Case: when `caseSensitive` is true, `a.txt` and `A.txt` coexist with different content. When false, creating the second with `.create` fails with `alreadyExists`. |
 | C34 | With `readOnly` true: every mutating call fails with `readOnly` and the seed tree is unchanged afterwards. |
-| C35 | Permission errors: reading and listing the seed entries that the test user may not access fails with `permissionDenied` (skipped for backends without permissions). |
+| C35 | Permission errors: reading a file and listing a directory, both outside the seed tree, that the test user may not access fails with `permissionDenied` (skipped for backends without permissions). |
 | C36 | Concurrency: `maxConcurrentOperations` operations (mixed `stat`, `list`, read and write) run at the same time on one session without error, and one more is queued or rejected with `serverBusy`, never deadlocked. |
-| C37 | Cancellation: cancelling a task blocked in `read` or `write` returns within 1 s with `cancelled`, and the next call on the session succeeds or fails with `connectionLost` (which the pool handles), never hangs. |
+| C37 | Cancellation (the first call may take up to 10 s): cancelling a task blocked in `read` or `write` returns within 1 s with `cancelled`, and the next call on the session succeeds or fails with `connectionLost` (which the pool handles), never hangs. |
 | C38 | Error typing: no check above may be satisfied by `VFSError.other`. `isRetryable` is true exactly for `connectionLost`, `timedOut` and `serverBusy`. |
 | C39 | Hidden files: `isHidden` is true for the dot-file in the seed tree; hidden entries are listed, not dropped. |
 | C40 | A path component that contains `/` or a zero byte is rejected with `nameInvalid` before anything is sent to the server. |
@@ -166,7 +167,7 @@ Behaviours checked (IDs are stable; a failing check is reported by ID):
 
 Special subjects:
 
-- `ArchiveBackend` is read-only. Its subject is a fixture archive that contains the seed tree, so C02 to C14, C31 to C35, C38 and C39 run and the write checks, C41 to C45 included, are replaced by C34.
+- `ArchiveBackend` is read-only. Its subject is a fixture archive that contains the seed tree, so C01 to C14, C31, C32, C34, C35, C38, C39 and C46 run and the write checks, C33 and C41 to C45 included, are replaced by C34. The backend must override the optional operations to throw `readOnly`, because the protocol defaults throw `unsupported` and C34 expects `readOnly`.
 - `RemoteFileSystem` (the XPC proxy) is run with an `InMemoryFileSystem` behind a real engine process. architecture.md section 5 makes `openRead` and `openWrite` deliberately unsupported on the proxy, so C10 to C22 are replaced by a check that both calls fail with `unsupported`.
 - Legacy SCP declares `limited: true`. The suite runs the checks its capabilities allow; the capability set itself is asserted against a fixed expected value in `Unit_SCP_Capabilities`, so a regression cannot hide behind a capability that was switched off.
 
@@ -204,7 +205,7 @@ S: 226 Transfer complete.
 ### 4.5 Fixture builders and fixtures
 
 - `TreeBuilder` creates a directory tree on any `FileSystem` from a compact description (names, sizes, timestamps, content seed) and can generate random trees from a seed for property-style tests.
-- `Fixtures` gives access to the files under `Sources/TestSupport/Fixtures/`: `listings/` (FTP), `transcripts/`, `sftp/` (packet captures), `sigv4/`, `webdav/`, `askpass/`, `archives/`, `shell-ls/` (legacy SCP).
+- `Fixtures` gives access to the files under `Sources/TestSupport/Fixtures/`: `listings/` (FTP), `transcripts/`, `sftp/` (packet captures), `sigv4/`, `s3/` (recorded XML), `webdav/`, `askpass/`, `archives/`, `shell-ls/` (legacy SCP).
 - `TestEndpoints`, the `.requires(...)` trait, the scoping trait, a toxiproxy HTTP client of about 100 lines, and a helper that runs `docker compose` commands (pause, unpause, restart, exec) for the fault tier.
 
 ## 5. Protocol unit tests (L0 and L1)
@@ -215,11 +216,12 @@ S: 226 Transfer complete.
 | `Unit_SFTP_DecoderFuzz` | The decoder never crashes, never reads out of bounds, never allocates more than the codec's maximum packet size and reports malformed input as `protocolViolation`. Each run mutates the captured packets 100,000 times (bit flips, truncation, length-field changes, random insertions) from a fixed seed. The nightly tier runs 10,000,000 mutations from a random seed that is printed, so a failure is reproducible. | `Fixtures/sftp/` |
 | `Unit_FTP_ReplyParser` | Single-line and multi-line replies, replies split across reads, a `226` that arrives before the `150`, `227` and `229` (PASV and EPSV) parsing including IPv6, `FEAT` and `MLST` fact lists, over-long lines rejected. | Inline vectors. |
 | `Unit_FTP_ListParser` | Every line in the corpus parses to the expected `Entry` (name bytes, kind, size, timestamp with its precision, symlink target). One parameterised test per corpus file. | `Fixtures/listings/`, see below. |
-| `Unit_S3_SigV4` | Canonical request, string to sign and signature equal the published values for every vector, plus the header-signing examples from the S3 documentation; chunked payload signing; presigned URLs; a clock offset produces the expected signature. | The AWS Signature Version 4 test suite (unverified: the research notes give no URL; the copy in `awslabs/aws-c-auth` is believed to be Apache-2.0 and must be checked before the files are copied). |
+| `Unit_S3_SigV4` | Canonical request, string to sign and signature equal the published values for every vector, plus the header-signing examples from the S3 documentation; a clock offset produces the expected signature. Only the header form of the vectors is used: v1 has no presigned URLs and no chunked payload signing. | The 38 AWS Signature Version 4 vectors from `awslabs/aws-c-auth`, directory `tests/aws-signing-test-suite/v4`, commit `24bae874`, Apache-2.0. The files stay unmodified, with `LICENSE`, `NOTICE` and a `README.md` that names source and licence beside them. The signatures of the documentation examples were typed from memory in spike S10 and must be compared with the AWS page before they become fixtures. |
 | `Unit_S3_XML` | Parsing of list, error and multipart documents, including an error body delivered with status 200 and continuation tokens. | Fixtures recorded from SeaweedFS and the second S3 server. |
 | `Unit_WebDAV_Multistatus` | `PROPFIND` responses parse to the expected entries: namespace prefixes that differ per server, absolute and relative `href` values, percent-encoding, missing `getcontentlength`, dates in each server's format, Nextcloud `oc:` properties. | One directory per server and version under `Fixtures/webdav/`, recorded from Apache httpd, nginx, `hacdias/webdav`, SFTPGo and Nextcloud by `scripts/test-servers record`. |
 | `Unit_SSH_AskpassClassifier` | Each prompt text that `/usr/bin/ssh` passes to `cfm-askpass` is classified as password, key passphrase, one-time code, host-key confirmation, security-key PIN, security-key touch notice or unknown. Unknown prompts are never answered automatically. | `Fixtures/askpass/prompts.tsv`: OpenSSH version, prompt text, expected class; filled by spike S1. |
-| `Unit_SSH_Arguments` | The argument list built for `/usr/bin/ssh` (section 15). | Inline vectors. |
+| `Unit_SSH_Arguments` | The argument lists, environment and generated `-F` file for `/usr/bin/ssh` (section 15). On macOS also what `ssh -G` makes of them, on temporary files only. | Inline vectors. |
+| `Unit_SSH_ConfigHosts` | Alias discovery from `~/.ssh/config`: `Include` with globs, nesting and loops, `Match`, wildcards and negations left out. | Fixture files in a temporary home directory. |
 | `Unit_SCP_ShellListing` | Parsing of the listing variants of protocols.md section 5.5 from GNU coreutils, BusyBox, a FreeBSD userland and macOS, and of the `scp -t`/`-f` control lines. | `Fixtures/shell-ls/`, copied from spike S12 by `M7-T08`. |
 | `Transcript_FTP_Dialects` | A whole session against each recorded dialect: servers without `FEAT`, `MLSD`, `SIZE` or `REST`, IIS in MS-DOS and UNIX listing style, a PASV reply with an unroutable address, `421` in the middle of a transfer, `332` account request, active mode with `PORT` and `EPRT`. | `Fixtures/transcripts/ftp/` |
 | `Transcript_HTTP_Errors` | S3 and WebDAV clients against `503 SlowDown`, `Retry-After`, a redirect to another region, `507 Insufficient Storage`, a truncated body, and a server without a `DAV:` header. | `Fixtures/transcripts/http/` |
@@ -264,7 +266,7 @@ FTP family (own images `images/vsftpd` and `images/proftpd`, Alpine based). Each
 | `vsftpd-tls13` | 2122 | 21110 to 21113 | `CFM_TEST_FTP_TLS13` | core | Explicit TLS, `require_ssl_reuse=YES`, TLS 1.3 only. Session reuse works differently in TLS 1.3, so this is a separate case. |
 | `vsftpd-noreuse` | 2123 | 21120 to 21123 | `CFM_TEST_FTP_NOREUSE` | core | Explicit TLS, `require_ssl_reuse=NO`. |
 | `vsftpd-implicit` | 2990 (server port 990) | 21130 to 21133 | `CFM_TEST_FTPS_IMPLICIT` | core | `implicit_ssl=YES`. |
-| `vsftpd-legacy` | 2124 | 21140 to 21143 | `CFM_TEST_FTP_LEGACY` | core | Plain FTP, UTF-8 off; the seed tree has names in ISO-8859-1, Windows-1251 and Shift_JIS bytes. |
+| `vsftpd-legacy` | 2124 | 21140 to 21143 | `CFM_TEST_FTP_LEGACY` | core | Plain FTP, UTF-8 off. The names in ISO-8859-1, Windows-1251 and Shift_JIS bytes are in a directory of their own, next to the seed directory that C03 lists. |
 | `vsftpd-badpasv` | 2125, direct | 21150 to 21153, direct | `CFM_TEST_FTP_BADPASV` | core | `pasv_address=10.0.0.1`: the client must fall back to the control host. |
 | `vsftpd-active` | 2126 | none | `CFM_TEST_FTP_ACTIVE` | core, Linux hosts only | `port_enable=YES`, `pasv_enable=NO`. The server dials the test process at the compose network's gateway address (`CFM_TEST_FTP_ACTIVE_ADDRESS`, `172.30.0.1`). The script writes these keys only on Linux; on macOS the virtual machine's address translation makes this unreliable, and active mode is covered by `Transcript_FTP_Dialects`. (Unverified until first run; if it fails on Linux too, the transcript test is the only active-mode test.) |
 | `vsftpd-selfsigned` | 2127 | 21160 to 21163 | `CFM_TEST_FTP_SELFSIGNED` | core | Explicit TLS with a self-signed certificate. |
@@ -279,10 +281,17 @@ S3:
 
 | Service | Port | Env key | Profile | Configurations exercised |
 |---|---|---|---|---|
-| `seaweedfs` (`weed mini`, upstream image 4.59) | 9001 | `CFM_TEST_S3_MAIN` | core | Primary S3 server: path-style addressing (`http://127.0.0.1:9001/<bucket>/<key>`); virtual-hosted addressing (`http://<bucket>.s3.localhost:9001/<key>`); list pagination; multipart upload with 3 parts of 5 MiB plus a short last part, abort, and resume by listing parts; server-side copy; batch delete. |
-| `garage` (upstream image v2.6.0) | 9002 | `CFM_TEST_S3_SECOND` | nightly | Second implementation, same suites. Garage has no bucket versioning and no access-control-list endpoints; v1 uses neither. |
+| `seaweedfs` (`weed mini`, upstream image 4.59) | 9001 | `CFM_TEST_S3_MAIN` | core | Primary S3 server: path-style addressing (`http://127.0.0.1:9001/<bucket>/<key>`); virtual-hosted addressing (`http://<bucket>.s3.localhost:9001/<key>`); list pagination; multipart upload with 3 parts of 5 MiB plus a short last part, abort, and resume by listing parts; server-side copy; batch delete. Image `chrislusf/seaweedfs:4.59`. Options: `-s3.domainName=s3.localhost` for virtual-hosted addressing, `-s3.allowBackslashInKey` (otherwise `\` in a key becomes `/`) and `-master.telemetry=false` (telemetry is on by default). Session tokens need `-s3.iam.config` with `sts` and `policies`, and `policyNames` on the identity. |
+| `garage` (upstream image v2.6.0) | 9002 | `CFM_TEST_S3_SECOND` | nightly | Second implementation, same suites. Garage has no bucket versioning and no access-control-list endpoints; v1 uses neither. Virtual-hosted addressing: `root_domain = ".s3.localhost"`. |
 
-Virtual-hosted addressing needs `<bucket>.s3.localhost` to resolve to `127.0.0.1`. Whether macOS 27 and Ubuntu 24.04 resolve subdomains of `localhost` without configuration is unverified and is checked in spike S10. If they do not, `scripts/test-servers hosts` prints the two lines to add to `/etc/hosts` and the virtual-hosted suite is skipped until they are present. The server options that enable virtual-hosted addressing (a domain name option in SeaweedFS, `root_domain` in Garage) are also unverified.
+The two servers differ (spike S10), and the suites allow for it:
+
+- Every test uses a new key prefix. No test asserts on SeaweedFS that a folder without a marker disappears after its last object is deleted, because it can stay listed for minutes.
+- SeaweedFS lists `a//b` as `a/b` and refuses key components over 255 bytes. Tests of empty components and long keys use Garage or a transcript.
+- The wrong-region test uses Garage and so runs in the nightly tier, because SeaweedFS accepts any region. The clock-skew and wrong `Content-MD5` tests use SeaweedFS, because Garage accepts both.
+- Names are compared as bytes. Swift `String` equality treats the NFC and NFD forms of a name as equal.
+
+Virtual-hosted addressing needs `<bucket>.s3.localhost` to resolve to `127.0.0.1`. macOS 27.2 does this without configuration, and so does Ubuntu 24.04 when `systemd-resolved` answers; an Ubuntu container that uses Docker's DNS does not (spike S10). A GitHub runner was not tested. `scripts/test-servers hosts` checks the resolution and prints the two lines to add to `/etc/hosts` only when it fails; the virtual-hosted suite is skipped until the names resolve.
 
 WebDAV and HTTPS:
 
@@ -321,7 +330,8 @@ Tests/Servers/
     proftpd/                Dockerfile, conf/{explicit,implicit,sftp}.conf
     pki/                    Dockerfile, make-pki.sh (one-shot service that writes the test CA, certificates and SSH keys)
   config/                   httpd/, nginx/, hacdias/, sftpgo/, seaweedfs/, garage/, nextcloud/
-  seed/                     the seed tree and seed.sh, which each server runs or mounts at start
+  seed/                     the seed tree and seed.sh, which each server runs or mounts at start; also makes the
+                            file and directory of C35, which the test user may not access, outside the seed tree
   native/                   sftpgo.json, sshd_config, toxiproxy.json, versions.txt (pinned versions and SHA-256 of native binaries)
   .generated/               keys, certificates, downloaded native binaries; in .gitignore
   .env.generated            in .gitignore
@@ -358,7 +368,7 @@ services:
     profiles: [nightly]
 ```
 
-The toxiproxy command-line options and the Garage image name in this sketch are from general knowledge (unverified) and must be checked when the file is written.
+The toxiproxy command-line options in this sketch are from general knowledge (unverified) and must be checked when the file is written.
 
 Rules for the file: every upstream image is pinned by tag and digest; our own images are built by `docker compose build` from a pinned Alpine base; every service has a health check so that `docker compose up --wait` returns only when the stack is usable; no `network_mode: host`, no `extends`, no long-form ports, so that Colima, Docker Desktop, OrbStack and Docker on Linux all accept the file. Apple's `container` tool cannot consume it: it has no compose support and no service-name DNS on custom networks.
 
@@ -374,7 +384,7 @@ Runtime on a developer Mac: Colima (MIT licence) with the standard `docker` comm
 | `reset` | Sends `POST /reset` to toxiproxy and restores the seed tree. |
 | `status` | Lists services, health and endpoints. |
 | `record` | Captures `LIST`, `MLSD`, `FEAT`, `SYST`, `PROPFIND` and S3 XML responses from every running server into `Sources/TestSupport/Fixtures/`, named by server and version. |
-| `hosts` | Prints the `/etc/hosts` lines for virtual-hosted S3. |
+| `hosts` | Checks that the virtual-hosted S3 names resolve; if not, prints the `/etc/hosts` lines they need. |
 
 ## 8. Fault injection
 
@@ -500,7 +510,7 @@ Pure logic that does not need a second process (message encoding, protocol versi
 | `XPC_Engine_RoundTrip` | `connect`, `list`, `stat` and `submit` through `EngineClient` against the real `CleanerFilesEngine.xpc`, with an `InMemoryFileSystem` registered in the engine through a test-only connection type that exists only in debug builds. The `RemoteFileSystem` proxy passes its conformance profile (section 4.2). A listing of 100,000 entries arrives as 100 batches of 1,000 in order, and is complete also when the final reply overtakes the last batch: the reply carries the batch count and the proxy waits for that many. |
 | `XPC_Engine_EngineRequests` | The engine sends `needCredential`, `confirmHostKey` and `confirmCertificate`; the app replies; the engine continues. A reply that never comes times out in the engine and fails the connection with `authenticationFailed`. An engine-initiated request works while an app request is still outstanding. |
 | `XPC_Engine_CrashRelaunch` | The test kills the engine process with `SIGKILL` during an active transfer, once the engine has run for at least 10 s. Within 1 s every connection reports `disconnected`; the next request makes a new session, relaunches the engine and is answered within 2 s; the transfer queue is restored from the journal and the transfer completes byte-exact. Repeated 20 times in the nightly tier. A second case kills an engine right after its start: the request is held, not failed, and is answered within 15 s. |
-| `XPC_Engine_EventCoalescing` | A job that produces 1,000 progress updates per second for 3 s delivers at most 10 `jobProgress` events in any window of 1 s, and the last event carries the final byte count. With 50 jobs the aggregate progress arrives at 4 events per second or fewer. `jobStateChanged` events are never dropped or reordered. |
+| `XPC_Engine_EventCoalescing` | A job that produces 1,000 progress updates per second for 3 s delivers at most 10 `jobProgress` events in any window of 1 s, and the last event carries the final byte count. With 50 jobs the limit holds for each job; there is no event for the aggregate, which the app adds up. `jobStateChanged` events are never dropped or reordered. |
 | `XPC_Engine_PeerRequirement` | A copy of `EngineProbe` re-signed by the test with a different identity (ad hoc, when the bundle is signed with a real identity) is refused. The requirement is set on the listener and on each accepted session. The test is skipped, with that reason, when the bundle itself is ad hoc signed, as in CI, because such a bundle is built without the requirement ([security.md](security.md) section 13.1); it then runs only on a developer Mac. The same holds for the peer check of the askpass socket. |
 
 ## 13. UI tests (L6)
@@ -543,7 +553,7 @@ Snapshot testing (comparing rendered views with stored images) is not used in v1
 | One update of the transfers table | 8 ms | [ui.md](ui.md) section 2.7; 5.9 to 7.4 ms in S14, thin margin | Main-thread time of an in-place update of the visible rows, 5,000 rows, 10 updates per second. |
 | Archive index of a compressed tar | set by `M7-T02` per gigabyte of uncompressed data | spike S9: 1.2 to 1.9 s per gigabyte on an M1 | Compressible data, as in real archives. |
 | Cancellation latency | 1 s | architecture.md section 9 | As in section 9; the maximum of 20 runs is reported. |
-| Progress event rate | 10 per second per job, 4 per second aggregate | architecture.md sections 5 and 9 | Counted in the XPC tier. |
+| Progress event rate | 10 per second per job | architecture.md sections 5 and 9 | Counted in the XPC tier. |
 | Memory during a 5 GiB transfer | Peak within 64 MiB of baseline | chosen here | Section 9. |
 | Remote listing of 100,000 entries through XPC | 1 s on top of the backend's time | chosen here; 0.38 to 0.67 s in spike S13 | `InMemoryFileSystem` behind the engine. |
 | XPC event throughput | 5,000 small events per second without a main-thread stall | ADR 0001; met in spike S13 | XPC tier. |
@@ -559,7 +569,7 @@ Tracking: each run writes `.build/perf/<date>-<commit>.json` with the machine mo
 | `Unit_Security_ListingTraversal` | A server listing (FTP `LIST` and `MLSD`, SFTP `READDIR`, WebDAV `href`, S3 key, legacy SCP `ls`) that contains `..`, `.`, an absolute path, a name with `/`, an empty name, a zero byte or an `href` on another host never produces a `VFSPath` outside the listed directory. As [security.md](security.md) specifies, the backend drops such an entry and counts it; the test asserts the remaining entries and the count for every backend. |
 | `Unit_Security_ArchiveTraversal` | Fixture archives (zip, tar, 7z) with entries named `../../evil`, `/etc/evil`, a symlink that points outside followed by a file written through it, a hard link to an outside path, duplicate names and a 4 GiB entry that claims to be 1 KiB. Browsing shows them as specified, and copying the archive's content to a local folder never writes outside that folder. |
 | `Unit_Security_HostileNames` | Names with control characters, a newline, the right-to-left override character, terminal escape sequences, a leading dash, 255 bytes and invalid UTF-8. `display` is safe to show (control characters replaced), `raw` is unchanged, and log output contains only the redacted or escaped form. |
-| `Unit_SSH_Arguments` | For a host, user, port, jump host, identity path or remote path that starts with `-`, contains spaces, `%` tokens, quotes, a newline or `ProxyCommand=`: either the specification is rejected with `nameInvalid`, or the value appears in the argument list as one element after `--` or as the value of an explicit `-o Key=value`. No element that begins with `-` is ever derived from user input. |
+| `Unit_SSH_Arguments` | For a host, user, port, jump host, identity path or remote path that starts with `-`, contains spaces, `%` tokens, quotes, a newline, shell characters (`` ` $ ; & \| < > ( ) { } # ``), a trailing backslash or `ProxyCommand=`: either the specification is rejected with `nameInvalid`, which carries the field name and never the value, or the value appears in the argument list as one element: after `--`, as the value of an explicit `-o Key=value`, or as the argument of `-l`, `-p` or `-J`. No element that begins with `-` is ever derived from user input. |
 | `Integration_SCP_ShellInjection` | Against `sshd-nosftp` and `dropbear`: listing, uploading, downloading and deleting files named `$(touch pwned)`, `` `touch pwned` ``, `a; touch pwned`, `a b`, `a'b`, `a"b`, `a!b`, `a\b`, `-rf` and a name with a newline, each with bash, fish and tcsh as the login shell. Afterwards no file named `pwned` exists anywhere on the server and each file round-trips or is rejected with `nameInvalid`. |
 | `Integration_Security_LogRedaction` | The test plants unique secrets (`CFM-SECRET-<uuid>`) as the password, the key passphrase, the TOTP secret and code, the S3 secret key and an HTTP `Authorization` value. It runs connect, list, upload and download on every protocol with logging at debug level, with `ssh -vvv` output captured and with one forced failure per protocol. It then searches everything that was captured: the output of the redacting log wrapper through an injected sink, the `logLine` events, the unified log of the process on macOS (`OSLogStore`), the "Details" text attached to errors, and the transfer journal file. The secrets must not appear in plain form, base64 form or percent-encoded form. Zero matches is the only passing result. |
 | `Unit_Security_AskpassSocket` | A prompt with a wrong or missing per-connection token is refused; the socket file has mode `0600`. |
@@ -580,7 +590,7 @@ The product owner provides everything these rows need (decided 2026-12-28; [road
 | Full Disk Access | Without the grant, open `~/Library/Mail`: the app explains how to grant access. After granting, the folder lists and a copy out of it (done by the engine) succeeds. Revoke and repeat. |
 | Privacy prompts | First access to Desktop, Documents, Downloads, a removable volume and a network volume: one system prompt each, attributed to the app. A folder that a cloud service manages has a prompt of its own. |
 | iCloud sync | Two Macs on one Apple Account: create, edit and delete a connection on one; it appears on the other within 1 minute, with its password when "Sync with iCloud" is on and without it when off. Edit on both while one is offline: after both are online again, both show the edit made later (the conflict rule of [security.md](security.md) section 12.1). Sign out of iCloud on one Mac: its connections stay and are marked as not synced. |
-| Real providers | Connect, list, upload 100 MiB (multipart), download, server-side copy and delete on AWS S3 and on each of Cloudflare R2 and Backblaze B2 for which the product owner has provided an account (at least one of the two); one hosted WebDAV provider; one shared-hosting FTP server. |
+| Real providers | Connect, list, upload 100 MiB (multipart), download, server-side copy and delete on AWS S3 and on each of Cloudflare R2 and Backblaze B2 for which the product owner has provided an account (at least one of the two), and there also a full and a ranged read of an object stored with `Content-Encoding: gzip`; one hosted WebDAV provider; one shared-hosting FTP server. |
 | Finder Sync and Share extensions | Context menu item appears in Finder; "Open in CleanerFiles" works; "Send to CleanerFiles" in the share sheet opens the app's Send sheet, and Send uploads the file. |
 | Drag and drop, context menus | Between panes, to and from Finder, and file promises from a remote pane to the Desktop. |
 | Visual review | Light and dark appearance, increased contrast, reduced transparency and both ends of the glass slider against the mockups; a Retina display and a 60 Hz or 120 Hz display; VoiceOver reads pane rows and transfer state. |
@@ -718,7 +728,7 @@ A spike is a short experiment that answers one question before the design depend
 
 ### What every other spike leaves behind
 
-A spike is complete only when its listed artefact is checked in. For S1, S2, S9, S12 and S14 the artefacts are still in the spike folders. S3 left only its patch, scripts and Debian-based server set-up there: its test image, suite and fault test are not written. The task named in [roadmap.md](roadmap.md) moves each one.
+A spike is complete only when its listed artefact is checked in. For S1, S2, S9, S12 and S14 the artefacts are still in the spike folders. So are the vectors, the recorded XML of SeaweedFS and Garage, and the server configurations of S10; its AWS recordings and its test suite do not exist. S3 left only its patch, scripts and Debian-based server set-up there: its test image, suite and fault test are not written. The task named in [roadmap.md](roadmap.md) moves each one.
 
 | Spike | Subject | Reusable test or fixture it must leave |
 |---|---|---|
@@ -730,7 +740,7 @@ A spike is complete only when its listed artefact is checked in. For S1, S2, S9,
 | S6 | CloudKit and synchronizable Keychain under Developer ID | A `ConnectionStore` sync test against an in-memory fake of the CloudKit interface; the iCloud item of the manual checklist; a signing checklist. |
 | S7 | Finder Sync reliability | The Finder Sync item of the manual checklist with the observed failure cases; a launch-argument hook the UI smoke tier can use to check that the extension is registered. |
 | S9 | libarchive XCFramework | `scripts/build-libarchive.sh`; fixture archives for every supported format built from the seed tree; the hostile archives of `Unit_Security_ArchiveTraversal`; the `ArchiveBackend` conformance subject. |
-| S10 | S3 signer and multipart resume | The SigV4 vector files with their licence header; recorded XML from SeaweedFS, Garage and AWS; `Integration_S3_Multipart`; the answer on `*.localhost` name resolution. |
+| S10 | S3 signer and multipart resume | The SigV4 vector files with their licence files beside them; recorded XML from SeaweedFS, Garage and AWS; the `seaweedfs` and `garage` configurations; the answer on `*.localhost` name resolution (section 6). `M6-T06` writes `Integration_S3_Multipart`. |
 | S11 | WebDAV fixtures | `Fixtures/webdav/<server>-<version>/` for all five servers; the `httpd`, `nginx-dav` and `hacdias` configurations; the quirk list that `Unit_WebDAV_Multistatus` asserts. |
 | S12 | Legacy SCP `ls` parsing | `Fixtures/shell-ls/` from GNU coreutils (also in other locales), BusyBox, a FreeBSD userland and macOS; the `sshd-nosftp` and `dropbear` images; `Integration_SCP_ShellInjection`. |
 | S14 | AppKit table performance at 100,000 rows | The generator for a 100,000-entry folder; the pane benchmark with signposts and a first baseline value. |
