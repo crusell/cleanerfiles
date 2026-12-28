@@ -27,7 +27,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Background engine: starts, checks who connects, lists local folders, and the app-side client for it (no interface uses it yet) | Done |
 | Window, pane, tab, history, selection, folder listing, sorting, filtering, commands and keyboard shortcuts: the logic (no interface yet) | Done |
 | File list of a pane: columns, sorting, selection and icons for up to 100,000 files (not in the app window yet) | Done |
-| Transfer queue: job and item model, the journal that keeps the queue through a crash, and the expansion of folders into items (nothing is transferred yet) | Done |
+| Transfer queue: job and item model, the journal that keeps the queue through a crash, the expansion of folders into items, and the scheduler with priorities, pause, resume, cancel, reordering and the speed limit (nothing is transferred yet) | Done |
 | Reading and changing local files: write, new folder, rename, delete, attributes, tags, checksums (no interface yet) | Done |
 | Copying local files and Move to Trash (no interface yet) | Done |
 | Watching local folders for changes, and the list of mounted volumes with eject (no interface yet) | Done |

@@ -43,6 +43,8 @@ package final class Journal {
     package let previousRun: PreviousRun?
     /// Called after each write, before the call that made it returns. For tests.
     package var afterWrite: () -> Void = {}
+    /// Called before each write; if it throws, nothing is written. For tests.
+    package var beforeWrite: () throws -> Void = {}
 
     private let database: Database
     private let now: () -> Date
@@ -105,7 +107,8 @@ package final class Journal {
 
     // MARK: Writing
 
-    package func add(_ job: TransferJob) throws {
+    /// Records a new job and the items that it has already, in one transaction.
+    package func add(_ job: TransferJob, items: [TransferItem] = []) throws {
         let fixed: [(String, Value)] = [
             ("id", Value(job.job.id)),
             ("priority_class", .text(job.job.priorityClass.rawValue)),
@@ -114,9 +117,23 @@ package final class Journal {
         ]
         let fields = try fixed + changingFields(of: job)
         let spec = try encode(job.job.spec)
+        let updatedAt = Value(now())
         try write {
             try database.run(Self.insert(into: "jobs", fields.map(\.0)), fields.map(\.1))
             try database.run("INSERT INTO job_specs (job_id, spec) VALUES (?, ?)", [Value(job.job.id), spec])
+            try save(items, updatedAt: updatedAt)
+        }
+    }
+
+    /// Records where each of `jobs` stands in the queue, and nothing else of them, in one transaction.
+    package func reposition(_ jobs: [TransferJob]) throws {
+        try write {
+            for job in jobs {
+                try database.run(
+                    "UPDATE jobs SET queue_position = ? WHERE id = ?",
+                    [Value(job.job.queuePosition), Value(job.job.id)])
+                guard database.changes == 1 else { throw JournalError.unknownJob(job.job.id) }
+            }
         }
     }
 
@@ -132,9 +149,7 @@ package final class Journal {
             let assignments = fields.map { "\($0.0) = ?" }.joined(separator: ", ")
             try database.run("UPDATE jobs SET \(assignments) WHERE id = ?", fields.map(\.1) + [id])
             guard database.changes == 1 else { throw JournalError.unknownJob(job.job.id) }
-            for item in items {
-                try database.run(Self.saveItem, try values(of: item) + [updatedAt])
-            }
+            try save(items, updatedAt: updatedAt)
             if let listed {
                 try database.run("DELETE FROM pending_dirs WHERE item_id = ?", [.integer(listed)])
             }
@@ -196,6 +211,16 @@ package final class Journal {
             read: Self.job)
     }
 
+    package func contains(_ job: JobID) throws -> Bool {
+        try !select(["id"], "FROM jobs WHERE id = ?", [Value(job)]) { try $0.uuid("id") }.isEmpty
+    }
+
+    /// Nil without jobs.
+    package func lastQueuePosition() throws -> Int? {
+        let last = "MAX(queue_position)"
+        return try select([last], "FROM jobs") { try $0.optional(last, $0.int) }.first ?? nil
+    }
+
     /// The items of a job, in discovery order.
     package func items(of job: JobID) throws -> [TransferItem] {
         try select(Self.itemColumns, "FROM items WHERE job_id = ? ORDER BY id", [Value(job)], read: Self.item)
@@ -234,8 +259,16 @@ package final class Journal {
     private typealias Value = Database.Value
 
     private func write(_ body: () throws -> Void) throws {
+        try beforeWrite()
         try database.transaction(body)
         afterWrite()
+    }
+
+    /// Inserts the items, or updates those that are there. Only inside a transaction.
+    private func save(_ items: [TransferItem], updatedAt: Value) throws {
+        for item in items {
+            try database.run(Self.saveItem, try values(of: item) + [updatedAt])
+        }
     }
 
     /// Reads `columns` of the rows that `clauses` selects.
