@@ -13,34 +13,33 @@ public struct SSHInvocation: Sendable {
     private let homeDirectory: String
     private let useUserConfig: Bool
 
-    /// Throws `VFSError.nameInvalid` with the value that is not acceptable.
-    public init(target: SSHTarget, paths: SSHRuntimePaths, homeDirectory: String) throws(VFSError) {
-        guard SSHValidation.isFilePath(homeDirectory) else { throw .nameInvalid(homeDirectory) }
-        guard SSHValidation.isHost(target.host) else { throw .nameInvalid(target.host) }
-        if let port = target.port, !SSHValidation.isPort(port) { throw .nameInvalid(String(port)) }
-        if let user = target.user, !SSHValidation.isUser(user) { throw .nameInvalid(user) }
-        if let jumpHost = target.jumpHost, !SSHValidation.isJumpHost(jumpHost) { throw .nameInvalid(jumpHost) }
+    /// Throws `VFSError.nameInvalid` with the name of the field that is not acceptable, never with its value, which
+    /// may be a pasted secret. The same holds for the methods below.
+    public init(spec: ConnectionSpec, paths: SSHRuntimePaths, homeDirectory: String) throws(VFSError) {
+        try spec.validate()
+        guard let options = spec.options.ssh else { throw .nameInvalid(ConnectionField.options.rawValue) }
+        guard homeDirectory.isAbsoluteSSHPath else { throw .nameInvalid("homeDirectory") }
 
-        func pathValue(_ path: String) throws(VFSError) -> String {
-            let full = path.hasPrefix("~/") ? homeDirectory + path.dropFirst() : path
-            guard SSHValidation.isFilePath(full) else { throw .nameInvalid(path) }
-            return SSHValidation.optionValue(path: full)
+        func pathValue(_ path: String) -> String {
+            // By bytes, as in `validate()`: to `hasPrefix`, a combining mark after the "/" would hide the "~/", and
+            // ssh would then expand it.
+            let isInHome = path.utf8.starts(with: "~/".utf8)
+            return SSHValidation.optionValue(path: isInHome ? homeDirectory + path.dropFirst() : path)
         }
 
-        host = target.host
-        port = target.port.map { ["-p", String($0)] } ?? []
-        user = target.user.map { ["-l", $0] } ?? []
-        jumpHost = target.jumpHost.map { ["-J", $0] } ?? []
-        if let path = target.agentSocketPath {
-            agent = ["-o", "IdentityAgent=\(try pathValue(path))"]
-        } else {
-            agent = []
-        }
-        switch target.authentication {
+        host = spec.host
+        port = spec.port.map { ["-p", String($0)] } ?? []
+        user = spec.user.map { ["-l", $0] } ?? []
+        jumpHost = options.jumpHost.isEmpty ? [] : ["-J", options.jumpHost]
+        agent = options.agentSocketPath.isEmpty ? [] : ["-o", "IdentityAgent=\(pathValue(options.agentSocketPath))"]
+        switch options.authentication {
         case .agent:
             authentication = []
-        case .key(let path):
-            authentication = ["-o", "IdentityFile=\(try pathValue(path))", "-o", "IdentitiesOnly=yes"]
+        case .key:
+            guard let path = options.privateKeyPath else {
+                throw .nameInvalid(ConnectionField.privateKeyPath.rawValue)
+            }
+            authentication = ["-o", "IdentityFile=\(pathValue(path))", "-o", "IdentitiesOnly=yes"]
         case .password, .askEachTime:
             authentication = [
                 "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=keyboard-interactive,password",
@@ -49,12 +48,12 @@ public struct SSHInvocation: Sendable {
         }
         self.paths = paths
         self.homeDirectory = homeDirectory
-        useUserConfig = target.useUserConfig
+        useUserConfig = options.useUserConfig
     }
 
     /// The file that must exist at `SSHRuntimePaths.configFile` before any of the command lines runs.
     public func configFile(knownHostsFile: String) throws(VFSError) -> SSHConfigFile {
-        guard SSHValidation.isFilePath(knownHostsFile) else { throw .nameInvalid(knownHostsFile) }
+        guard knownHostsFile.isAbsoluteSSHPath else { throw .nameInvalid("knownHostsFile") }
         return SSHConfigFile(
             knownHostsFile: knownHostsFile, homeDirectory: homeDirectory, useUserConfig: useUserConfig)
     }
@@ -65,7 +64,7 @@ public struct SSHInvocation: Sendable {
     }
 
     public func subsystem(_ name: String) throws(VFSError) -> [String] {
-        guard SSHValidation.isWord(name, ofLettersDigitsAnd: "._@-") else { throw .nameInvalid(name) }
+        guard SSHValidation.isWord(name, ofLettersDigitsAnd: "._@-") else { throw .nameInvalid("subsystem") }
         return channel + ["-s", "--", host, name]
     }
 
@@ -73,7 +72,7 @@ public struct SSHInvocation: Sendable {
     public func exec(_ command: String) throws(VFSError) -> [String] {
         // Without `--`, ssh also takes options from after the host. `--` stops that; the check is a second barrier.
         guard !command.isEmpty, !SSHValidation.looksLikeOption(command), !command.utf8.contains(0) else {
-            throw .nameInvalid(command)
+            throw .nameInvalid("command")
         }
         return channel + ["--", host, command]
     }

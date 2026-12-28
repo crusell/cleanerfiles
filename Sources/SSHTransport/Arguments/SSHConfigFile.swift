@@ -12,7 +12,7 @@ import VFS
 public struct SSHConfigFile: Sendable {
     public let contents: String
 
-    /// The paths must have passed `SSHValidation.isFilePath`.
+    /// The paths must have passed `String.isAbsoluteSSHPath`.
     init(knownHostsFile: String, homeDirectory: String, useUserConfig: Bool) {
         // Never `~`: ssh takes it from the password database, not from HOME.
         let userKnownHosts = SSHValidation.optionValue(path: "\(homeDirectory)/.ssh/known_hosts")

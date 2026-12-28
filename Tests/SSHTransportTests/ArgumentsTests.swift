@@ -1,5 +1,6 @@
 import Foundation
 import SSHTransport
+import TestSupport
 import Testing
 import VFS
 
@@ -9,16 +10,14 @@ import VFS
     private static let home = "/Users/anna"
     private static let knownHosts =
         "/Users/anna/Library/Application Support/org.crusell.cleanerfiles/known_hosts"
+    private static let key = "/Users/anna/.ssh/id_work"
     private static let passwordOptions = [
         "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=keyboard-interactive,password",
         "-o", "PasswordAuthentication=yes", "-o", "KbdInteractiveAuthentication=yes",
     ]
     private static let authentications: [(SSHAuthentication, [String])] = [
         (.agent, []),
-        (
-            .key(path: "/Users/anna/.ssh/id_work"),
-            ["-o", "IdentityFile=/Users/anna/.ssh/id_work", "-o", "IdentitiesOnly=yes"]
-        ),
+        (.key, ["-o", "IdentityFile=\(key)", "-o", "IdentitiesOnly=yes"]),
         (.password, passwordOptions),
         (.askEachTime, passwordOptions),
     ]
@@ -34,8 +33,8 @@ import VFS
         return try SSHRuntimePaths(runtimeDirectory: directory, connection: id)
     }
 
-    private static func invocation(_ target: SSHTarget, home: String = home) throws -> SSHInvocation {
-        try SSHInvocation(target: target, paths: paths(), homeDirectory: home)
+    private static func invocation(_ spec: ConnectionSpec, home: String = home) throws -> SSHInvocation {
+        try SSHInvocation(spec: spec, paths: paths(), homeDirectory: home)
     }
 
     // MARK: Templates
@@ -43,9 +42,9 @@ import VFS
     @Test(arguments: authentications)
     func argumentListsEqualTheTemplates(authentication: SSHAuthentication, options: [String]) throws {
         let ssh = try Self.invocation(
-            SSHTarget(
+            .ssh(
                 host: "files.example.com", port: 2222, user: "anna", jumpHost: "ops@jump.example.com:2200",
-                authentication: authentication, agentSocketPath: "/Users/anna/agent.sock"))
+                authentication: authentication, keyPath: Self.key, agentSocketPath: "/Users/anna/agent.sock"))
         #expect(
             ssh.controlMaster() == [
                 "/usr/bin/ssh", "-M", "-N", "-S", Self.control, "-F", Self.config, "-p", "2222", "-l", "anna",
@@ -73,7 +72,7 @@ import VFS
 
     @Test(arguments: authentications)
     func unsetValuesAreLeftOut(authentication: SSHAuthentication, options: [String]) throws {
-        let ssh = try Self.invocation(SSHTarget(host: "work", authentication: authentication))
+        let ssh = try Self.invocation(.ssh(host: "work", authentication: authentication, keyPath: Self.key))
         #expect(
             ssh.controlMaster()
                 == ["/usr/bin/ssh", "-M", "-N", "-S", Self.control, "-F", Self.config] + options + ["--", "work"])
@@ -85,45 +84,74 @@ import VFS
             ])
     }
 
+    @Test func emptyJumpHostAndAgentPathAddNoArgument() throws {
+        #expect(
+            try Self.invocation(.ssh(host: "h", jumpHost: "", agentSocketPath: "")).controlMaster()
+                == ["/usr/bin/ssh", "-M", "-N", "-S", Self.control, "-F", Self.config, "--", "h"])
+    }
+
+    @Test func scpUsesTheSameArguments() throws {
+        let lists = try [ConnectionProtocol.sftp, .scp].map { proto in
+            let ssh = try Self.invocation(
+                .ssh(
+                    proto, host: "h", port: 2222, user: "anna", jumpHost: "jump", authentication: .key,
+                    keyPath: Self.key, agentSocketPath: "/a", useUserConfig: false))
+            return [
+                ssh.controlMaster(), try ssh.exec("true"), ssh.terminal(),
+                [try ssh.configFile(knownHostsFile: Self.knownHosts).contents],
+            ]
+        }
+        #expect(lists[0] == lists[1])
+    }
+
+    // MARK: Specifications without a usable ssh configuration
+
+    @Test(arguments: ConnectionProtocol.allCases.filter { $0 != .sftp && $0 != .scp })
+    func otherProtocolsAreRejected(proto: ConnectionProtocol) {
+        let spec = ConnectionSpec(protocol: proto, host: "h")
+        #expect(throws: VFSError.nameInvalid("options")) { try Self.invocation(spec) }
+    }
+
+    @Test(arguments: [ConnectionProtocol.sftp, .scp])
+    func keyWithoutAPathIsRejected(proto: ConnectionProtocol) {
+        #expect(throws: VFSError.nameInvalid("privateKeyPath")) {
+            try Self.invocation(.ssh(proto, host: "h", authentication: .key))
+        }
+    }
+
     // MARK: Hostile values
 
     @Test(arguments: hostile)
     func hostileNamesAreRejected(value: String) throws {
-        #expect(throws: VFSError.nameInvalid(value)) { try Self.invocation(SSHTarget(host: value)) }
-        #expect(throws: VFSError.nameInvalid(value)) { try Self.invocation(SSHTarget(host: "h", user: value)) }
-        #expect(throws: VFSError.nameInvalid(value)) { try Self.invocation(SSHTarget(host: "h", jumpHost: value)) }
-        let jumpUser = "\(value)@jump"
-        #expect(throws: VFSError.nameInvalid(jumpUser)) {
-            try Self.invocation(SSHTarget(host: "h", jumpHost: jumpUser))
+        #expect(throws: VFSError.nameInvalid("host")) { try Self.invocation(.ssh(host: value)) }
+        #expect(throws: VFSError.nameInvalid("user")) { try Self.invocation(.ssh(host: "h", user: value)) }
+        // An empty jump host means none.
+        for jump in [value, "\(value)@jump"] where !jump.isEmpty {
+            #expect(throws: VFSError.nameInvalid("jumpHost")) { try Self.invocation(.ssh(host: "h", jumpHost: jump)) }
         }
     }
 
     @Test(arguments: ["fe80::1%en0", "::1\0", "[::1]", "1:2", "host:22", "anna@host", "a/b", "ssh://h", "h\u{E4}st"])
     func otherHostsAreRejected(host: String) {
-        #expect(throws: VFSError.nameInvalid(host)) { try Self.invocation(SSHTarget(host: host)) }
+        #expect(throws: VFSError.nameInvalid("host")) { try Self.invocation(.ssh(host: host)) }
     }
 
     @Test(arguments: ["h", "my_host-1.example.com", "192.0.2.7", "::1", "2001:db8::7", "::ffff:192.0.2.7"])
     func ordinaryHostsFollowTheSeparator(host: String) throws {
-        #expect(try Self.invocation(SSHTarget(host: host)).controlMaster().suffix(2) == ["--", host])
-    }
-
-    @Test(arguments: [-22, -1, 0, 65536, Int.max])
-    func portsOutOfRangeAreRejected(port: Int) {
-        #expect(throws: VFSError.nameInvalid(String(port))) { try Self.invocation(SSHTarget(host: "h", port: port)) }
+        #expect(try Self.invocation(.ssh(host: host)).controlMaster().suffix(2) == ["--", host])
     }
 
     @Test(arguments: [1, 65535])
-    func portLimitsAreAccepted(port: Int) throws {
+    func portLimitsAreAccepted(port: UInt16) throws {
         #expect(
-            try Self.invocation(SSHTarget(host: "h", port: port)).controlMaster().suffix(4)
+            try Self.invocation(.ssh(host: "h", port: port)).controlMaster().suffix(4)
                 == ["-p", String(port), "--", "h"])
     }
 
     @Test(arguments: ["anna", "DOMAIN\\anna", "anna@example.com", "\u{E5}sa", "a-b_c.d+e"])
     func ordinaryUsersAreOneElement(user: String) throws {
         #expect(
-            try Self.invocation(SSHTarget(host: "h", user: user)).controlMaster().suffix(4) == ["-l", user, "--", "h"])
+            try Self.invocation(.ssh(host: "h", user: user)).controlMaster().suffix(4) == ["-l", user, "--", "h"])
     }
 
     @Test(arguments: [
@@ -133,13 +161,13 @@ import VFS
         "a:b@jump", "ssh://jump",
     ])
     func otherJumpHostsAreRejected(jump: String) {
-        #expect(throws: VFSError.nameInvalid(jump)) { try Self.invocation(SSHTarget(host: "h", jumpHost: jump)) }
+        #expect(throws: VFSError.nameInvalid("jumpHost")) { try Self.invocation(.ssh(host: "h", jumpHost: jump)) }
     }
 
     @Test(arguments: ["jump", "jump:22", "a@jump", "a@corp.example@jump:22", "[::1]", "a@[2001:db8::7]:2200"])
     func ordinaryJumpHostsAreOneElement(jump: String) throws {
         #expect(
-            try Self.invocation(SSHTarget(host: "h", jumpHost: jump)).controlMaster().suffix(4)
+            try Self.invocation(.ssh(host: "h", jumpHost: jump)).controlMaster().suffix(4)
                 == ["-J", jump, "--", "h"])
     }
 
@@ -148,10 +176,14 @@ import VFS
         "/a\0b", "/a\u{7F}", "/${HOME}/id", "~/a\nb", "/${\u{301}HOME}",
     ])
     func hostilePathsAreRejected(path: String) {
-        #expect(throws: VFSError.nameInvalid(path)) {
-            try Self.invocation(SSHTarget(host: "h", authentication: .key(path: path)))
+        #expect(throws: VFSError.nameInvalid("privateKeyPath")) {
+            try Self.invocation(.ssh(host: "h", authentication: .key, keyPath: path))
         }
-        #expect(throws: VFSError.nameInvalid(path)) { try Self.invocation(SSHTarget(host: "h", agentSocketPath: path)) }
+        // An empty agent path means none.
+        if path.isEmpty { return }
+        #expect(throws: VFSError.nameInvalid("agentSocketPath")) {
+            try Self.invocation(.ssh(host: "h", agentSocketPath: path))
+        }
     }
 
     @Test(arguments: [
@@ -159,11 +191,12 @@ import VFS
         ("/k/a'b", "\"/k/a'b\""), ("/k/a\"b", "\"/k/a\\\"b\""), ("/k/a\\b", "\"/k/a\\\\b\""),
         ("/k/ProxyCommand=x", "\"/k/ProxyCommand=x\""), ("/k/$HOME #1", "\"/k/$HOME #1\""),
         // A combining mark must not hide the character before it.
+        ("~/\u{301}id", "\"/Users/anna/\u{301}id\""),
         ("/k/\"\u{301}\\\u{301}%\u{301}", "\"/k/\\\"\u{301}\\\\\u{301}%%\u{301}\""),
     ])
     func ordinaryPathsAreTheValueOfAnOption(path: String, value: String) throws {
         let ssh = try Self.invocation(
-            SSHTarget(host: "h", authentication: .key(path: path), agentSocketPath: path))
+            .ssh(host: "h", authentication: .key, keyPath: path, agentSocketPath: path))
         #expect(
             ssh.controlMaster().dropFirst(7) == [
                 "-o", "IdentityAgent=\(value)", "-o", "IdentityFile=\(value)", "-o", "IdentitiesOnly=yes", "--", "h",
@@ -172,28 +205,28 @@ import VFS
 
     @Test(arguments: ["", "-", "-oProxyCommand=touch x", "--", "ls\0", "-\u{301}x"])
     func hostileCommandsAreRejected(command: String) throws {
-        let ssh = try Self.invocation(SSHTarget(host: "h"))
-        #expect(throws: VFSError.nameInvalid(command)) { try ssh.exec(command) }
+        let ssh = try Self.invocation(.ssh(host: "h"))
+        #expect(throws: VFSError.nameInvalid("command")) { try ssh.exec(command) }
     }
 
     @Test(arguments: [
         "ls -- '-rf'", "ls '/a b'", "ls %h", "ls \"a\"", "ls 'a\nb'", "ProxyCommand=touch x", "$(touch x)", " -x",
     ])
     func otherCommandsAreOneElement(command: String) throws {
-        #expect(try Self.invocation(SSHTarget(host: "h")).exec(command).suffix(3) == ["--", "h", command])
+        #expect(try Self.invocation(.ssh(host: "h")).exec(command).suffix(3) == ["--", "h", command])
     }
 
     @Test(arguments: ["", "-s", "a b", "sftp\n", "a%h", "a'b", "ProxyCommand=x", "a/b"])
     func hostileSubsystemsAreRejected(name: String) throws {
-        let ssh = try Self.invocation(SSHTarget(host: "h"))
-        #expect(throws: VFSError.nameInvalid(name)) { try ssh.subsystem(name) }
+        let ssh = try Self.invocation(.ssh(host: "h"))
+        #expect(throws: VFSError.nameInvalid("subsystem")) { try ssh.subsystem(name) }
     }
 
     @Test(arguments: ["", "Users/anna", "~", "-x", "/Users/a\nProxyCommand x", "/Users/a\0", "/${HOME}"])
     func hostileFilePathsAreRejected(path: String) throws {
-        #expect(throws: VFSError.nameInvalid(path)) { try Self.invocation(SSHTarget(host: "h"), home: path) }
-        let ssh = try Self.invocation(SSHTarget(host: "h"))
-        #expect(throws: VFSError.nameInvalid(path)) { try ssh.configFile(knownHostsFile: path) }
+        #expect(throws: VFSError.nameInvalid("homeDirectory")) { try Self.invocation(.ssh(host: "h"), home: path) }
+        let ssh = try Self.invocation(.ssh(host: "h"))
+        #expect(throws: VFSError.nameInvalid("knownHostsFile")) { try ssh.configFile(knownHostsFile: path) }
     }
 
     // MARK: Runtime paths
@@ -292,14 +325,14 @@ import VFS
         """
 
     @Test func generatedFileHoldsTheForcedOptionsFirst() throws {
-        let file = try Self.invocation(SSHTarget(host: "h")).configFile(knownHostsFile: Self.knownHosts)
+        let file = try Self.invocation(.ssh(host: "h")).configFile(knownHostsFile: Self.knownHosts)
         #expect(
             file.contents == Self.forcedLines + "Include /Users/anna/.ssh/config\nInclude /etc/ssh/ssh_config\n")
         #expect(!file.contents.contains("~"))
     }
 
     @Test func turningTheUserConfigOffDropsOnlyItsInclude() throws {
-        let ssh = try Self.invocation(SSHTarget(host: "h", useUserConfig: false))
+        let ssh = try Self.invocation(.ssh(host: "h", useUserConfig: false))
         let file = try ssh.configFile(knownHostsFile: Self.knownHosts)
         #expect(file.contents == Self.forcedLines + "Include /etc/ssh/ssh_config\n")
         #expect(!file.contents.contains("~"))
@@ -310,7 +343,7 @@ import VFS
         let directory = manager.temporaryDirectory.appending(path: UUID().uuidString).path(percentEncoded: false)
         try manager.createDirectory(atPath: directory, withIntermediateDirectories: false)
         defer { try? manager.removeItem(atPath: directory) }
-        let file = try Self.invocation(SSHTarget(host: "h")).configFile(knownHostsFile: Self.knownHosts)
+        let file = try Self.invocation(.ssh(host: "h")).configFile(knownHostsFile: Self.knownHosts)
         let mode = { (path: String) in try manager.attributesOfItem(atPath: path)[.posixPermissions] as? Int }
 
         try file.write(to: "\(directory)/new")
@@ -376,11 +409,11 @@ import VFS
             ]
         }
 
-        private static func prepare(_ probe: SSHGProbe, _ target: SSHTarget) throws -> (
+        private static func prepare(_ probe: SSHGProbe, _ spec: ConnectionSpec) throws -> (
             SSHInvocation, SSHConfigFile, String
         ) {
             let paths = try paths(probe.root)
-            let ssh = try SSHInvocation(target: target, paths: paths, homeDirectory: probe.home)
+            let ssh = try SSHInvocation(spec: spec, paths: paths, homeDirectory: probe.home)
             let file = try ssh.configFile(knownHostsFile: "\(probe.root)/App Data/known %h")
             try file.write(to: paths.configFile)
             return (ssh, file, paths.configFile)
@@ -392,7 +425,7 @@ import VFS
                 try probe.writeUserConfig(
                     "Host *\n" + conflicts.map { "\($0.option) \($0.userValue)\n" }.joined() + "User from-config\n")
                 let (ssh, file, path) = try Self.prepare(
-                    probe, SSHTarget(host: "files.example.com", jumpHost: "ops@jump.example.com:2200"))
+                    probe, .ssh(host: "files.example.com", jumpHost: "ops@jump.example.com:2200"))
                 let lines = file.contents.split(separator: "\n").map(String.init)
                 let forced = lines.filter { !$0.hasPrefix("Include ") }
                 #expect(forced.map { $0.prefix { $0 != " " } } == conflicts.map { $0.option[...] })
@@ -443,7 +476,7 @@ import VFS
 
                     """)
                 func values(_ authentication: SSHAuthentication) throws -> [[String]?] {
-                    let (ssh, _, _) = try Self.prepare(probe, SSHTarget(host: "h", authentication: authentication))
+                    let (ssh, _, _) = try Self.prepare(probe, .ssh(host: "h", authentication: authentication))
                     let options = try probe.read(ssh.controlMaster()).options
                     return [
                         options["pubkeyauthentication"], options["preferredauthentications"],
@@ -461,7 +494,7 @@ import VFS
         @Test func terminalOptionsWinOverTheFileAndTheUserConfig() throws {
             try SSHGProbe.run { probe in
                 try probe.writeUserConfig("ProxyCommand /usr/bin/true\nForwardAgent yes\n")
-                let (ssh, _, path) = try Self.prepare(probe, SSHTarget(host: "h"))
+                let (ssh, _, path) = try Self.prepare(probe, .ssh(host: "h"))
                 let file = try probe.read(["/usr/bin/ssh", "-F", path, "--", "h"]).options
                 #expect(file["batchmode"] == ["no"])
                 #expect(file["stricthostkeychecking"] == ["ask"])
@@ -481,7 +514,7 @@ import VFS
             try SSHGProbe.run { probe in
                 let path = "\(probe.root)/my \"k\"\\%h"
                 let (ssh, _, _) = try Self.prepare(
-                    probe, SSHTarget(host: "h", authentication: .key(path: path), agentSocketPath: path))
+                    probe, .ssh(host: "h", authentication: .key, keyPath: path, agentSocketPath: path))
                 let options = try probe.read(ssh.controlMaster()).options
                 // ssh -G prints this one before it expands tokens, and the agent's path afterwards.
                 #expect(options["identityfile"] == [path.replacing("%", with: "%%")])
@@ -496,13 +529,13 @@ import VFS
                 try probe.writeUserConfig("Port 2201\n")
                 let arguments = { (path: String) in ["/usr/bin/ssh", "-F", path, "--", "h"] }
 
-                let on = try probe.read(arguments(try Self.prepare(probe, SSHTarget(host: "h")).2))
+                let on = try probe.read(arguments(try Self.prepare(probe, .ssh(host: "h")).2))
                 #expect(on.options["port"] == ["2201"])
                 #expect(on.configurationFiles.contains("\(probe.home)/.ssh/config"))
                 #expect(on.configurationFiles.contains("/etc/ssh/ssh_config"))
 
                 let off = try probe.read(
-                    arguments(try Self.prepare(probe, SSHTarget(host: "h", useUserConfig: false)).2))
+                    arguments(try Self.prepare(probe, .ssh(host: "h", useUserConfig: false)).2))
                 #expect(off.options["port"] == ["22"])
                 #expect(!off.configurationFiles.contains("\(probe.home)/.ssh/config"))
                 #expect(off.configurationFiles.contains("/etc/ssh/ssh_config"))

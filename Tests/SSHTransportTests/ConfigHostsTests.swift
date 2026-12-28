@@ -1,6 +1,7 @@
 import Foundation
 import SSHTransport
 import Synchronization
+import TestSupport
 import Testing
 
 #if canImport(Darwin)

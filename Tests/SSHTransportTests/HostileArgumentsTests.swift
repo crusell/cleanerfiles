@@ -1,5 +1,6 @@
 import Foundation
 import SSHTransport
+import TestSupport
 import Testing
 import VFS
 
@@ -8,10 +9,10 @@ import VFS
 extension Unit_SSH_Arguments {
     private enum Hostile {
         /// Values that `ssh` accepts in a user name. They may appear only as the argument of `-l`.
-        static let acceptedUsers = ["#", "*", "[x]", ",", "\u{E9}"]
+        static let acceptedUsers = ["*", "[x]", ",", "\u{E9}"]
         static let otherValues = [
             "", "-", "-x", "-oProxyCommand=x", "ProxyCommand=x", "a b", "a\tb", "a\nb", "a\rb", "a\0b", "%h", "%%",
-            "${HOME}", "$(x)", "`x`", "'", "\"", "a\\", ";",
+            "${HOME}", "$(x)", "`x`", "'", "\"", "a\\", ";", "#",
         ]
         static let all = otherValues + acceptedUsers
         static let rejectedCommands = ["", "-", "-x", "-oProxyCommand=x", "a\0b"]
@@ -33,14 +34,14 @@ extension Unit_SSH_Arguments {
             return try SSHRuntimePaths(runtimeDirectory: directory, connection: id)
         }
 
-        static func invocation(_ target: SSHTarget, directory: String = directory, home: String = home) throws
+        static func invocation(_ spec: ConnectionSpec, directory: String = directory, home: String = home) throws
             -> SSHInvocation
         {
-            try SSHInvocation(target: target, paths: paths(directory), homeDirectory: home)
+            try SSHInvocation(spec: spec, paths: paths(directory), homeDirectory: home)
         }
 
-        static func expectRejected(_ target: SSHTarget, _ value: String) {
-            #expect(throws: VFSError.nameInvalid(value)) { try invocation(target) }
+        static func expectRejected(_ spec: ConnectionSpec, _ field: String) {
+            #expect(throws: VFSError.nameInvalid(field)) { try invocation(spec) }
         }
 
         /// The whole master command line for a target without authentication options.
@@ -131,30 +132,30 @@ extension Unit_SSH_Arguments {
 
     @Test(arguments: Hostile.all)
     func hostileHostsAndJumpHostsAreAllRejected(value: String) {
-        Hostile.expectRejected(SSHTarget(host: value), value)
-        for jump in [value, "me@\(value)", "\(value)@jump", "\(value):22"] {
-            Hostile.expectRejected(SSHTarget(host: "h", jumpHost: jump), jump)
+        Hostile.expectRejected(.ssh(host: value), "host")
+        // An empty jump host means none.
+        for jump in [value, "me@\(value)", "\(value)@jump", "\(value):22"] where !jump.isEmpty {
+            Hostile.expectRejected(.ssh(host: "h", jumpHost: jump), "jumpHost")
         }
     }
 
-    @Test(arguments: [-1, 0, 65536])
-    func hostilePortsAreRejected(port: Int) {
-        Hostile.expectRejected(SSHTarget(host: "h", port: port), String(port))
+    @Test func portZeroIsRejected() {
+        Hostile.expectRejected(.ssh(host: "h", port: 0), "port")
     }
 
     @Test(arguments: [":0", ":65536", ":-1", ":22x", ": 22", ":"], ["jump", "me@jump", "[2001:db8::1]"])
     func hostileJumpPortsAreRejected(port: String, jump: String) {
-        Hostile.expectRejected(SSHTarget(host: "h", jumpHost: jump + port), jump + port)
+        Hostile.expectRejected(.ssh(host: "h", jumpHost: jump + port), "jumpHost")
     }
 
     @Test(arguments: Hostile.otherValues)
     func hostileUsersAreRejected(user: String) {
-        Hostile.expectRejected(SSHTarget(host: "h", user: user), user)
+        Hostile.expectRejected(.ssh(host: "h", user: user), "user")
     }
 
     @Test(arguments: Hostile.acceptedUsers + ["DOMAIN\\user", "user@domain", "first.last"])
     func acceptedUsersAreOnlyTheArgumentOfTheLoginOption(user: String) throws {
-        let ssh = try Hostile.invocation(SSHTarget(host: "h", user: user))
+        let ssh = try Hostile.invocation(.ssh(host: "h", user: user))
         #expect(try ssh.controlMaster() == Hostile.master(["-l", user], host: "h"))
         #expect(ssh.terminal().suffix(4) == ["-l", user, "--", "h"])
         #expect(ssh.terminal().filter { $0.contains(user) }.count == 1)
@@ -163,7 +164,7 @@ extension Unit_SSH_Arguments {
         }
         #if os(macOS)
             try SSHGProbe.run { probe in
-                let ssh = try Self.prepared(probe, SSHTarget(host: "h", user: user))
+                let ssh = try Self.prepared(probe, .ssh(host: "h", user: user))
                 #expect(try probe.read(ssh.controlMaster()).options["user"] == [user])
             }
         #endif
@@ -171,28 +172,28 @@ extension Unit_SSH_Arguments {
 
     @Test(arguments: ["example.com", "my_alias-1", "192.0.2.1", "2001:db8::1"])
     func ordinaryHostsGiveTheExactArguments(host: String) throws {
-        #expect(try Hostile.invocation(SSHTarget(host: host)).controlMaster() == Hostile.master([], host: host))
+        #expect(try Hostile.invocation(.ssh(host: host)).controlMaster() == Hostile.master([], host: host))
     }
 
     @Test(arguments: ["jump", "me@jump:2222", "me@[2001:db8::1]:2222"])
     func ordinaryJumpHostsGiveTheExactArguments(jump: String) throws {
         #expect(
-            try Hostile.invocation(SSHTarget(host: "h", jumpHost: jump)).controlMaster()
+            try Hostile.invocation(.ssh(host: "h", jumpHost: jump)).controlMaster()
                 == Hostile.master(["-J", jump], host: "h"))
     }
 
     @Test(arguments: [1, 65535])
-    func portLimitsGiveTheExactArguments(port: Int) throws {
+    func portLimitsGiveTheExactArguments(port: UInt16) throws {
         #expect(
-            try Hostile.invocation(SSHTarget(host: "h", port: port)).controlMaster()
+            try Hostile.invocation(.ssh(host: "h", port: port)).controlMaster()
                 == Hostile.master(["-p", String(port)], host: "h"))
     }
 
     @Test(arguments: Hostile.all)
     func hostileCommandsAreRejectedOrOneElement(command: String) throws {
-        let ssh = try Hostile.invocation(SSHTarget(host: "h"))
+        let ssh = try Hostile.invocation(.ssh(host: "h"))
         if Hostile.rejectedCommands.contains(command) {
-            #expect(throws: VFSError.nameInvalid(command)) { try ssh.exec(command) }
+            #expect(throws: VFSError.nameInvalid("command")) { try ssh.exec(command) }
             return
         }
         let arguments = try ssh.exec(command)
@@ -205,12 +206,13 @@ extension Unit_SSH_Arguments {
     @Test(arguments: Hostile.all)
     func pathsThatStartWithAHostileValueAreRejected(value: String) throws {
         for path in [value, "\(value)/k/id"] where !path.hasPrefix("/") {
-            Hostile.expectRejected(SSHTarget(host: "h", authentication: .key(path: path)), path)
-            Hostile.expectRejected(SSHTarget(host: "h", agentSocketPath: path), path)
-            let target = SSHTarget(host: "h")
-            #expect(throws: VFSError.nameInvalid(path)) { try Hostile.invocation(target, home: path) }
+            Hostile.expectRejected(.ssh(host: "h", authentication: .key, keyPath: path), "privateKeyPath")
+            // An empty agent path means none.
+            if !path.isEmpty { Hostile.expectRejected(.ssh(host: "h", agentSocketPath: path), "agentSocketPath") }
+            let target = ConnectionSpec.ssh(host: "h")
+            #expect(throws: VFSError.nameInvalid("homeDirectory")) { try Hostile.invocation(target, home: path) }
             let ssh = try Hostile.invocation(target)
-            #expect(throws: VFSError.nameInvalid(path)) { try ssh.configFile(knownHostsFile: path) }
+            #expect(throws: VFSError.nameInvalid("knownHostsFile")) { try ssh.configFile(knownHostsFile: path) }
         }
     }
 
@@ -221,12 +223,12 @@ extension Unit_SSH_Arguments {
             Hostile.pathForms(value, below: "/k") + Hostile.pathForms(value, below: Hostile.home))
         {
             if Hostile.rejectedInPaths.contains(value) {
-                Hostile.expectRejected(SSHTarget(host: "h", authentication: .key(path: path)), path)
-                Hostile.expectRejected(SSHTarget(host: "h", agentSocketPath: path), path)
+                Hostile.expectRejected(.ssh(host: "h", authentication: .key, keyPath: path), "privateKeyPath")
+                Hostile.expectRejected(.ssh(host: "h", agentSocketPath: path), "agentSocketPath")
                 continue
             }
             let target = { (path: String) in
-                SSHTarget(host: "h", authentication: .key(path: path), agentSocketPath: path)
+                ConnectionSpec.ssh(host: "h", authentication: .key, keyPath: path, agentSocketPath: path)
             }
             let ssh = try Hostile.invocation(target(path))
             let line = try CommandLine(ssh.controlMaster())
@@ -249,11 +251,13 @@ extension Unit_SSH_Arguments {
     @Test(arguments: Hostile.all)
     func hostileFilePathsAddNoLineToTheGeneratedFile(value: String) throws {
         for path in Hostile.pathForms(value, below: "/k") {
-            let target = SSHTarget(host: "h")
+            let target = ConnectionSpec.ssh(host: "h")
             let ordinary = try Hostile.invocation(target)
             if Hostile.rejectedInPaths.contains(value) {
-                #expect(throws: VFSError.nameInvalid(path)) { try Hostile.invocation(target, home: path) }
-                #expect(throws: VFSError.nameInvalid(path)) { try ordinary.configFile(knownHostsFile: path) }
+                #expect(throws: VFSError.nameInvalid("homeDirectory")) { try Hostile.invocation(target, home: path) }
+                #expect(throws: VFSError.nameInvalid("knownHostsFile")) {
+                    try ordinary.configFile(knownHostsFile: path)
+                }
                 continue
             }
             let ssh = try Hostile.invocation(target, home: path)
@@ -270,7 +274,7 @@ extension Unit_SSH_Arguments {
             #expect(values[19] == "/etc/ssh/ssh_config")
 
             // Turning the user's config off leaves out its Include and nothing else.
-            let off = try Hostile.invocation(SSHTarget(host: "h", useUserConfig: false), home: path)
+            let off = try Hostile.invocation(.ssh(host: "h", useUserConfig: false), home: path)
             var remaining = lines
             remaining.remove(at: 18)
             #expect(
@@ -284,12 +288,12 @@ extension Unit_SSH_Arguments {
         private static let watched = ["proxycommand", "localcommand", "forwardagent", "stricthostkeychecking"]
 
         /// Writes a user config that sets some of the watched options, and the generated file.
-        private static func prepared(_ probe: SSHGProbe, _ target: SSHTarget, knownHosts: String? = nil) throws
+        private static func prepared(_ probe: SSHGProbe, _ spec: ConnectionSpec, knownHosts: String? = nil) throws
             -> SSHInvocation
         {
             try probe.writeUserConfig(
                 "Port 2201\nLocalCommand from-config\nForwardAgent yes\nStrictHostKeyChecking no\n")
-            let ssh = try Hostile.invocation(target, directory: probe.root, home: probe.home)
+            let ssh = try Hostile.invocation(spec, directory: probe.root, home: probe.home)
             try ssh.configFile(knownHostsFile: knownHosts ?? "\(probe.root)/known_hosts")
                 .write(to: Hostile.paths(probe.root).configFile)
             return ssh
@@ -309,8 +313,8 @@ extension Unit_SSH_Arguments {
             for homeName in ["\(value)b", "a\(value)b"] {
                 try SSHGProbe.run(homeName: homeName) { probe in
                     for path in Hostile.pathForms(value, below: probe.root) {
-                        let target = SSHTarget(
-                            host: "target.example.com", authentication: .key(path: path), agentSocketPath: path)
+                        let target = ConnectionSpec.ssh(
+                            host: "target.example.com", authentication: .key, keyPath: path, agentSocketPath: path)
                         let ssh = try Self.prepared(probe, target, knownHosts: path)
                         let result = try probe.read(ssh.controlMaster())
                         Self.expectWatchedOptions(result, proxyCommand: nil)
@@ -326,7 +330,7 @@ extension Unit_SSH_Arguments {
         @Test(arguments: Hostile.all.filter { !Hostile.rejectedCommands.contains($0) })
         func acceptedCommandsLeaveTheHostAlone(command: String) throws {
             try SSHGProbe.run { probe in
-                let ssh = try Self.prepared(probe, SSHTarget(host: "target.example.com"))
+                let ssh = try Self.prepared(probe, .ssh(host: "target.example.com"))
                 for arguments in [try ssh.exec(command), try ssh.subsystem("sftp")] {
                     Self.expectWatchedOptions(try probe.read(arguments), proxyCommand: ["/usr/bin/false"])
                 }
