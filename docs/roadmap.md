@@ -1938,7 +1938,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Read first**: `protocols.md` sections 9.3, 9.4, 9.5 and 10; `security.md` sections 4.4 and 16 (declared sizes); `architecture.md` section 4.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_Archive_Read'` passes: entries read byte-exact in and out of archive order; a non-zero `offset` returns the exact remainder; an entry whose data exceeds its declared size fails instead of delivering extra bytes; an AES zip opens after a correct password, asks again up to three times, then fails with `authenticationFailed`; a wrong password that is only found out at the end (`ZIP bad CRC` for ZipCrypto, `ZIP bad Authentication code` for AES) counts as a wrong password, not as damage; the target of an encrypted symbolic link is never used; an encrypted 7z yields `unsupported(operation: "encrypted 7z")`; a damaged archive yields `protocolViolation`.
-  - [ ] Every mutating call fails with `readOnly`; `copyWithinFileSystem`, `checksum`, `freeSpace` and `trash` fail with `unsupported`.
+  - [ ] Every mutating call fails with `readOnly`, `copyWithinFileSystem` and `trash` included; `checksum`, `freeSpace` and `resumableWriteOffset` fail with `unsupported`.
   - [ ] Cancelling a read of a large entry returns within 1 s.
 - **Out of scope**: RAR, volumes, ISO and CAB (`M7-T12`); nested archives, other formats, writing (deferred).
 

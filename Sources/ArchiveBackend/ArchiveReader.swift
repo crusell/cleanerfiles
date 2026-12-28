@@ -1,5 +1,6 @@
 import CArchive
 import Darwin
+import Diagnostics
 import VFS
 
 /// The bytes of an archive.
@@ -7,7 +8,12 @@ struct ArchiveInput {
     let size: UInt64
     /// Fills the buffer from an offset and returns the number of bytes, 0 at the end.
     let read: (_ offset: UInt64, _ buffer: UnsafeMutableRawBufferPointer) throws -> Int
+    /// Throws when the work is to stop. Called again and again while little input unpacks to much.
+    var checkCancellation: () throws -> Void = {}
 }
+
+/// An encrypted entry could not be read with the password, or there was none.
+struct WrongPassword: Error {}
 
 /// Goes through the entries of an archive. Every call is made inside `LibArchive.withUTF8Locale`, on any one thread.
 final class ArchiveReader {
@@ -22,9 +28,12 @@ final class ArchiveReader {
 
     private let archive: OpaquePointer
     private let source: Source
-    private var nextOrdinal: UInt32 = 0
+    /// The entry of the last header; nil before the first.
+    private(set) var ordinal: UInt32?
+    /// Whether the content of that entry is encrypted.
+    private var isEncrypted = false
 
-    init(_ input: ArchiveInput) throws {
+    init(_ input: ArchiveInput, password: Secret? = nil) throws {
         guard let archive = archive_read_new() else {
             throw VFSError.other(domain: "libarchive", code: Int(ENOMEM), message: "No reader")
         }
@@ -40,6 +49,15 @@ final class ArchiveReader {
         archive_read_set_seek_callback(archive) { _, source, offset, whence in
             Source.from(source).seek(offset, whence)
         }
+        password?.withUnsafeBytes { bytes in
+            // libarchive takes a C string, and keeps a copy until the reader is closed.
+            withUnsafeTemporaryAllocation(of: CChar.self, capacity: bytes.count + 1) { text in
+                UnsafeMutableRawBufferPointer(text).copyBytes(from: bytes)
+                text[bytes.count] = 0
+                archive_read_add_passphrase(archive, text.baseAddress)
+                memset_s(text.baseAddress, text.count, 0, text.count)
+            }
+        }
         guard archive_read_open1(archive) == ARCHIVE_OK else { throw failure() }
     }
 
@@ -51,6 +69,8 @@ final class ArchiveReader {
 
     /// nil at the end of the archive.
     func next() throws -> Header? {
+        try skipContent()
+        isEncrypted = false
         var entry: OpaquePointer?
         let status = archive_read_next_header(archive, &entry)
         switch status {
@@ -61,27 +81,59 @@ final class ArchiveReader {
         case ARCHIVE_OK, ARCHIVE_WARN, ARCHIVE_FAILED:
             // An error of the input can look like a failure of one entry.
             guard let entry, source.error == nil else { throw failure() }
-            defer { nextOrdinal += 1 }
-            return Header(entry: entry, ordinal: nextOrdinal, isReadable: status != ARCHIVE_FAILED)
+            isEncrypted = archive_entry_is_data_encrypted(entry) != 0
+            let ordinal = ordinal.map { $0 + 1 } ?? 0
+            self.ordinal = ordinal
+            return Header(entry: entry, ordinal: ordinal, isReadable: status != ARCHIVE_FAILED)
         default: throw failure()
         }
     }
 
-    private func failure() -> any Error {
+    /// libarchive would skip the content of an entry in one call, which can take many seconds: 5 KB of bzip2 can unpack
+    /// to 6 GB. Without a filter it seeks, and so it does in the other formats.
+    private func skipContent() throws {
+        guard ordinal != nil, archive_filter_count(archive) > 1 else { return }
+        var status = ARCHIVE_OK
+        while status == ARCHIVE_OK {
+            try source.input.checkCancellation()
+            var block: UnsafeRawPointer?
+            var count = 0
+            var offset: Int64 = 0
+            status = archive_read_data_block(archive, &block, &count, &offset)
+        }
+        guard status == ARCHIVE_EOF, source.error == nil else { throw failure() }
+    }
+
+    /// Fills the buffer from the content of the entry. Returns less only at its end.
+    func read(into buffer: UnsafeMutableRawBufferPointer) throws -> Int {
+        let count = archive_read_data(archive, buffer.baseAddress, buffer.count)
+        guard count >= 0, source.error == nil else { throw failure() }
+        return count
+    }
+
+    /// What went wrong in the last call, or `problem` with the entry.
+    func failure(_ problem: String? = nil) -> any Error {
         if let error = source.error { return error }
-        let message = archive_error_string(archive).map { String(cString: $0) } ?? "Unreadable archive"
+        let message =
+            problem ?? archive_error_string(archive).map { String(cString: $0) } ?? "Unreadable archive"
+        func says(_ words: String...) -> Bool { words.contains { message.contains($0) } }
+        // The error number is the same for all of these.
         let isSevenZip = archive_format(archive) & ARCHIVE_FORMAT_BASE_MASK == ARCHIVE_FORMAT_7ZIP
-        // The error number is the same for every such failure.
-        if isSevenZip, message.contains("encrypted") { return VFSError.unsupported(operation: "encrypted 7z") }
-        if archive_errno(archive) == ENOMEM {
+        if isSevenZip, says("encrypted") { return VFSError.unsupported(operation: "encrypted 7z") }
+        if problem == nil, archive_errno(archive) == ENOMEM {
             return VFSError.other(domain: "libarchive", code: Int(ENOMEM), message: message)
         }
+        if says("nsupported", "not supported") {
+            return VFSError.unsupported(operation: "this compression or encryption method")
+        }
+        // A wrong password can pass the first check. What it decrypts to then fails in one way or another.
+        if isEncrypted, !says("Truncated") { return WrongPassword() }
         return VFSError.protocolViolation(detail: message)
     }
 
     /// What libarchive reads from. It keeps the block of the last read, because libarchive uses it until the next one.
     private final class Source {
-        private let input: ArchiveInput
+        let input: ArchiveInput
         private let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 64 * 1024, alignment: 16)
         private var offset: UInt64 = 0
         private var blockSize = Source.firstBlock
