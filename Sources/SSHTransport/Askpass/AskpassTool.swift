@@ -6,7 +6,7 @@ public enum AskpassTool {
     public static func run() -> Int32 {
         // The C strings, because Swift's would replace what is not UTF-8.
         guard let socketPath = getenv("CFM_ASKPASS_SOCKET"), let token = getenv("CFM_ASKPASS_TOKEN"),
-            CommandLine.argc > 1, let text = CommandLine.unsafeArgv[1]
+            let text = CommandLine.unsafeArgv[1]
         else { return 1 }
         let prompt = AskpassPrompt(text: bytes(text), hint: getenv("SSH_ASKPASS_PROMPT").map(bytes))
         guard let answer = ask(prompt, socketPath: String(cString: socketPath), token: bytes(token)) else { return 1 }
@@ -16,9 +16,8 @@ public enum AskpassTool {
     }
 
     private static func ask(_ prompt: AskpassPrompt, socketPath: String, token: Data) -> Data? {
-        // A shorter prompt could be taken for another question, so a long one is not cut but refused.
         let request = AskpassWire.request(token: token, prompt: prompt)
-        guard request.count <= AskpassWire.longestRequest, let socket = AskpassSocket.make(),
+        guard let socket = AskpassSocket.make(),
             AskpassSocket.withAddress(socketPath, { connect(socket.descriptor, $0, $1) }) == 0,
             request.withUnsafeBytes(socket.send)
         else { return nil }

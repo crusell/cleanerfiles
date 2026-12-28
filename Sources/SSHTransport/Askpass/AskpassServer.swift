@@ -132,11 +132,7 @@ public final class AskpassServer: Sendable {
     /// Not inlined and not async, so that the secret is released, and so erased, before the connection ends.
     @inline(never)
     private static func reply(_ answer: consuming Secret?, on socket: AskpassSocket) {
-        guard let answer else { return }
-        answer.withUnsafeBytes { bytes in
-            guard bytes.count <= AskpassWire.longestReply else { return }
-            _ = socket.send(bytes)
-        }
+        _ = answer?.withUnsafeBytes(socket.send)
     }
 
     /// Takes the same time wherever the first difference is.

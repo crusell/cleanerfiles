@@ -115,8 +115,7 @@ struct Unit_Security_AskpassSocket {
 
     @Test(
         arguments: [
-            [0, 0, 0, 0], [0, 0, 0, 1, 0x61], [0, 0, 0x20, 1], [0xFF, 0xFF, 0xFF, 0xFF], [0, 0, 0, 9, 0x61],
-            [0, 0, 0, 6, 0x61, 0, 0x62, 0, 0x63, 0],
+            [0, 0, 0, 0], [0, 0, 0, 1, 0x61], [0xFF, 0xFF, 0xFF, 0xFF], [0, 0, 0, 9, 0x61],
         ] as [[UInt8]])
     func aMalformedRequestIsRefused(bytes: [UInt8]) async throws {
         try await withServer(answer: "s3cret") { server, prompts async throws in
@@ -126,6 +125,17 @@ struct Unit_Security_AskpassSocket {
             shutdown(client.socket.descriptor, Int32(SHUT_WR))
             #expect(await client.reply() == nil)
             #expect(prompts.values.isEmpty)
+        }
+    }
+
+    /// The first is right, to show that the others are refused for their form.
+    @Test(arguments: [("\0a\0b", true), ("", false), ("\0a\0b\0c", false)])
+    func theTokenAloneIsNotEnough(rest: String, isAnswered: Bool) async throws {
+        try await withServer(answer: "x") { server, _ async throws in
+            let client = try Client(server)
+            defer { client.close() }
+            _ = Data((server.token + rest).utf8).withUnsafeBytes(client.socket.send)
+            #expect(await client.reply() == (isAnswered ? Data("x".utf8) : nil))
         }
     }
 

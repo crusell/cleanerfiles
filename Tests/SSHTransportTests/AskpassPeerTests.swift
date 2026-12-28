@@ -57,6 +57,10 @@
                 SecStaticCodeCheckValidity(try staticCode(program), [], requirement.value) == errSecSuccess
             }
             #expect(try meets(helper))
+            // Without the anchor, anybody could make a certificate that names our team.
+            var text: CFString?
+            #expect(SecRequirementCopyString(requirement.value, [], &text) == errSecSuccess)
+            #expect((text as String?)?.contains("anchor apple generic") == true)
             for name in ["CleanerFiles", "EngineProbe"] {
                 let program = contents.appending(path: "MacOS/\(name)")
                 #expect(try self.team(of: program) == team)
