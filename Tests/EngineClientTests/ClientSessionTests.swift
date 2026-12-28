@@ -166,28 +166,47 @@ struct Unit_Engine_ClientSession {
 
     // MARK: Failures
 
-    @Test func anInterruptionFailsEverythingAndIsReportedLast() async throws {
-        // The callback does not return before both failures have reached their callers.
-        let bothFailed = DispatchSemaphore(value: 0)
-        let interruptions = Recorder<DispatchTimeoutResult>()
+    @Test func anInterruptionIsReportedOnceAndThenFailsEverything() async throws {
+        let failed = Recorder<String>()
+        let failedBefore = Recorder<[String]>()
         let (session, channel) = try ChannelDouble.connect(onInterruption: {
-            interruptions.append(bothFailed.wait(timeout: .now() + 20))
+            usleep(100_000)  // time for a failure that comes too early
+            failedBefore.append(failed.values)
         })
-        let listing = session.list(.localRoot)
+        let listing = Task {
+            defer { failed.append("list") }
+            try await drain(session.list(.localRoot))
+        }
         _ = try await channel.nextRequest()
-        let task = Task { try await session.send(Self.stat) }
+        let task = Task {
+            defer { failed.append("stat") }
+            return try await session.send(Self.stat)
+        }
         _ = try await channel.nextRequest()
 
-        async let interruption: Void = onDedicatedThread { channel.interrupt() }
+        try await onDedicatedThread {
+            channel.interrupt()
+            channel.interrupt()
+        }
         await #expect(throws: VFSError.connectionLost) { try await task.value }
-        await #expect(throws: VFSError.connectionLost) { try await drain(listing) }
-        bothFailed.signal()
-        try await interruption
-        #expect(interruptions.values == [.success])
+        await #expect(throws: VFSError.connectionLost) { try await listing.value }
+        #expect(failedBefore.values == [[]])
         #expect(channel.calls == [.send(Self.list), .send(Self.stat)])
     }
 
-    /// `failsInline`: the channel is dead, but the session has not been told yet.
+    @Test func closingIsNoInterruption() async throws {
+        let interruptions = Recorder<Void>()
+        let (session, channel) = try ChannelDouble.connect(onInterruption: { interruptions.append(()) })
+        let task = Task { try await session.send(Self.stat) }
+        let message = try await channel.nextRequest()
+        session.close()
+        channel.answer(message.id, with: .failure(ChannelDouble.Broken()))
+        channel.interrupt()
+        await #expect(throws: VFSError.cancelled) { try await task.value }
+        #expect(interruptions.values.isEmpty)
+    }
+
+    /// `failsInline`: the channel is dead, and the session learns it from the first request.
     @Test(arguments: [false, true])
     func aDeadConnectionFailsEachRequest(failsInline: Bool) async throws {
         let (session, channel) = try ChannelDouble.connect(failsInline: failsInline)
@@ -195,8 +214,7 @@ struct Unit_Engine_ClientSession {
 
         await #expect(throws: VFSError.connectionLost) { try await session.send(Self.stat) }
         await #expect(throws: VFSError.connectionLost) { try await drain(session.list(.localRoot)) }
-        #expect(
-            channel.calls == (failsInline ? [.send(Self.stat), .send(Self.list)] : []))
+        #expect(channel.calls == (failsInline ? [.send(Self.stat)] : []))
     }
 
     @Test func aFailureReplyIsThrownAsItIs() async throws {

@@ -108,7 +108,7 @@ public final class EngineClient: Sendable {
         state.withLock { state in
             guard state.status == .stopped else { return }
             state.policy = RelaunchPolicy()
-            change(&state, to: .interrupted)
+            change(&state, to: .idle)  // not `interrupted`, which reports a crash
         }
     }
 

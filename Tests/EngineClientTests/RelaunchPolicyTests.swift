@@ -60,7 +60,7 @@ struct Unit_Engine_RelaunchPolicy {
             if crash == 4 {
                 #expect(client.status == .stopped)
                 client.allowRelaunch()
-                #expect(client.status == .interrupted)
+                #expect(client.status == .idle, "It is no crash")
             }
             try await answer(client, engine)
             engine.channels[crash - 1].interrupt()

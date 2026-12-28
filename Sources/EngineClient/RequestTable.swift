@@ -103,14 +103,20 @@ final class RequestTable: Sendable {
         complete?.finish(with: Self.outcome(result))
     }
 
-    /// The connection is dead: fails everything, now and later.
-    func interrupt() {
-        let requests = state.withLock { state in
+    /// The connection is dead: refuses new requests and takes out the running ones. nil when it was dead or closed
+    /// already.
+    func interrupt() -> [PendingRequest]? {
+        state.withLock { state in
+            guard !state.isInterrupted, !state.isClosed else { return nil }
             state.isInterrupted = true
             defer { state.requests = [:] }
-            return state.requests
+            return Array(state.requests.values)
         }
-        for request in requests.values { request.finish(with: .failure(.connectionLost)) }
+    }
+
+    /// Whether a request failed because the connection is dead, and not because a message could not be read or written.
+    static func isDead(_ error: any Error) -> Bool {
+        !(error is VFSError || error is DecodingError || error is EncodingError || error is ProtocolVersionMismatch)
     }
 
     private static func outcome(_ result: Result<Reply, any Error>) -> Result<Reply, VFSError> {
@@ -120,7 +126,7 @@ final class RequestTable: Sendable {
         case .failure(let error as VFSError): return .failure(error)
         case .failure(let error):
             log.warning("A request failed with an error of type \(.public(String(reflecting: type(of: error))))")
-            guard error is DecodingError || error is ProtocolVersionMismatch else { return .failure(.connectionLost) }
+            if isDead(error) { return .failure(.connectionLost) }
             return .failure(.protocolViolation(detail: "The app cannot read a reply of the engine."))
         }
     }

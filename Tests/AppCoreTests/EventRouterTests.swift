@@ -178,10 +178,11 @@ struct Unit_App_EventRouter {
     }
 
     @Test(arguments: [EngineStatus.interrupted, .stopped])
-    func theEndOfTheEngineDisconnectsEverythingButLocalFolders(_ status: EngineStatus) async throws {
-        let container = Location(fileSystem: .local, path: .root)
+    func theEndOfTheEngineDisconnectsEverythingWithAConnection(_ status: EngineStatus) async throws {
+        let container = Location(fileSystem: .connection(Self.id), path: .root)
         let remote = try await loadedListing(on: .connection(Self.id))
         let archive = try await loadedListing(on: .archive(container: container))
+        let localArchive = try await loadedListing(on: .archive(container: Location(fileSystem: .local, path: .root)))
         let local = try await loadedListing(on: .local)
         connections.add(Self.id)
         router.receive(change(Self.id, to: .connected))
@@ -191,8 +192,35 @@ struct Unit_App_EventRouter {
         #expect(connections.states == [Self.id: .disconnected(.engineRestarted)])
         #expect(remote.state == .disconnected(.engineRestarted))
         #expect(archive.state == .disconnected(.engineRestarted))
+        #expect(localArchive.state == .loaded)
         #expect(local.state == .loaded)
         #expect(remote.entries.count == 1, "The rows stay")
+    }
+
+    @Test(arguments: [DisconnectReason.requested, .idle, .failed(.hostKeyRejected)])
+    func aConnectionThatWasDisconnectedBeforeKeepsItsReason(_ reason: DisconnectReason) async throws {
+        let listing = try await loadedListing(on: .connection(Self.id))
+        connections.add(Self.id)
+        router.receive(change(Self.id, to: .disconnected(reason)))
+        router.receive(.status(.interrupted))
+        #expect(connections.states == [Self.id: .disconnected(reason)])
+        #expect(listing.state == .disconnected(reason))
+    }
+
+    /// A listing that was under way fails with the engine. Nothing else would start it again.
+    @Test func aFailedListingOnTheMacStartsAgainWithTheEngine() async throws {
+        let archive = FileSystemID.archive(container: Location(fileSystem: .local, path: .root))
+        let failed = try await loadedListing(on: archive)
+        let loaded = try await loadedListing(on: .local)
+        let remote = try await loadedListing(on: .connection(Self.id))
+        for listing in [failed, remote] { listing.connectionStateChanged(.disconnected(.failed(.connectionLost))) }
+
+        router.receive(.status(.interrupted))
+        #expect(failed.state == .disconnected(.failed(.connectionLost)))
+        router.receive(.status(.running(HelloReply(processID: 1))))
+        #expect(failed.state == .loading)
+        #expect(loaded.state == .loaded && !loaded.isRefreshing)
+        #expect(remote.state == .disconnected(.failed(.connectionLost)))
     }
 
     @Test(arguments: [EngineStatus.idle, .starting, .waiting, .running(HelloReply(processID: 1))])

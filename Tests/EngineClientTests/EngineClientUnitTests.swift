@@ -57,6 +57,27 @@ struct Unit_Engine_Client {
             ])
     }
 
+    /// With `channelIsFirst` false the reply fails before the channel reports its end.
+    @Test(arguments: [true, false])
+    func whoeverTriesAgainAtOnceGetsANewSession(channelIsFirst: Bool) async throws {
+        let retry = Task { [client] in
+            do {
+                return try await client.send(Self.stat)
+            } catch VFSError.connectionLost {
+                return try await client.send(Self.stat)
+            }
+        }
+        let first = try await engine.next()
+        let message = try await first.nextRequest()
+        if !channelIsFirst { first.answer(message.id, with: .failure(ChannelDouble.Broken())) }
+        first.interrupt()
+        let second = try await engine.next(processID: 2)
+        second.answer(try await second.nextRequest().id, .done)
+        #expect(try await retry.value == .done)
+        client.close()
+        #expect(await client.statuses().filter { $0 == .interrupted }.count == 1)
+    }
+
     @Test func theNewSessionGetsTheLatestSettings() async throws {
         var settings = EngineSettings()
         settings.resumesInterruptedTransfers.toggle()

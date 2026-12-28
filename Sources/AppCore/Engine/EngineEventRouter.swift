@@ -50,17 +50,29 @@ public final class EngineEventRouter {
             connections.engineChanged(to: status)
             switch status {
             case .interrupted, .stopped: engineHasGone()
-            case .idle, .starting, .waiting, .running: break
+            case .running: relistWithoutConnection()
+            case .idle, .starting, .waiting: break
             }
         }
     }
 
-    /// Every session of the engine has gone with it. A folder of the Mac needs none.
+    /// Every session of the engine has gone with it. A connection that was disconnected before keeps its reason. What is
+    /// on the Mac has no session: its rows stay, and only a listing that was under way fails.
     private func engineHasGone() {
         let state = ConnectionState.disconnected(.engineRestarted)
-        for connection in connections.states.keys { _ = connections.change(connection, to: state) }
-        for (fileSystem, listing) in listings() where fileSystem != .local {
-            listing.connectionStateChanged(state)
+        let lost = connections.states.filter { !$0.value.isDisconnected }.keys
+        for connection in lost { _ = connections.change(connection, to: state) }
+        for (fileSystem, listing) in listings() {
+            if let connection = fileSystem.connection, lost.contains(connection) {
+                listing.connectionStateChanged(state)
+            }
+        }
+    }
+
+    /// No connection reports the return of the engine to a listing on the Mac that failed with it.
+    private func relistWithoutConnection() {
+        for (fileSystem, listing) in listings() where fileSystem.connection == nil {
+            if case .disconnected = listing.state { listing.reload() }
         }
     }
 
@@ -94,6 +106,12 @@ public final class EngineEventRouter {
 
     private func drop(_ name: String) {
         log.debug("Dropped the event \(.public(name)), which belongs to no open model")
+    }
+}
+
+extension ConnectionState {
+    fileprivate var isDisconnected: Bool {
+        if case .disconnected = self { true } else { false }
     }
 }
 

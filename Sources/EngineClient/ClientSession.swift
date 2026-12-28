@@ -7,12 +7,13 @@ import VFS
 final class ClientSession: Sendable {
     private let table: RequestTable
     private let channel: any EngineChannel
+    private let interrupt: @Sendable () -> Void
     /// Everything for the channel goes through here in order, so a `cancelRequest` cannot overtake its request, nor the
     /// end of the channel a message.
     private let queue: DispatchQueue
 
-    /// Both closures are called on the channel's queue. `onEvent` gets every event except the batches of listings.
-    /// `onInterruption` is called after all running requests have failed, and not for a `close` of this object.
+    /// `onEvent` gets every event except the batches of listings. `onInterruption` is called once, and not for a `close`
+    /// of this object. The running requests fail after it, so that whoever tries again at once gets a new session.
     init(
         queue: DispatchQueue = DispatchQueue(label: "org.crusell.cleanerfiles.EngineClient"),
         onEvent: @escaping @Sendable (EngineEvent) -> Void, onInterruption: @escaping @Sendable () -> Void,
@@ -24,14 +25,17 @@ final class ClientSession: Sendable {
         let table = RequestTable()
         self.table = table
         self.queue = queue
+        let interrupt: @Sendable () -> Void = {
+            guard let requests = table.interrupt() else { return }
+            onInterruption()
+            for request in requests { request.finish(with: .failure(.connectionLost)) }
+        }
+        self.interrupt = interrupt
         channel = try makeChannel(
             { event in
                 if case .listingBatch(let batch) = event { table.receive(batch) } else { onEvent(event) }
             },
-            {
-                table.interrupt()
-                onInterruption()
-            })
+            interrupt)
     }
 
     deinit {
@@ -102,8 +106,12 @@ final class ClientSession: Sendable {
     }
 
     private func enqueue(_ request: Request, id: RequestID = RequestID()) {
-        queue.async { [channel, table] in
-            channel.send(request, id: id) { table.receive($0, for: id) }
+        queue.async { [channel, table, interrupt] in
+            channel.send(request, id: id) { result in
+                // The replies can fail before the channel reports its end.
+                if case .failure(let error) = result, RequestTable.isDead(error) { interrupt() }
+                table.receive(result, for: id)
+            }
         }
     }
 }
