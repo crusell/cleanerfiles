@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M1-T11`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M2-T01`, `M2-T02`, `M2-T09` to `M2-T11`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M1-T08` and `M2-T06`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1, S2, S3, S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S4 and S11 are running.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M1-T11`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M2-T01`, `M2-T02`, `M2-T09` to `M2-T11`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M1-T08` and `M2-T06`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S11 is running, and one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -103,7 +103,7 @@ Which spike gates what (a gated task lists the spike under "Depends on"):
 | S8 | `M1-T01` (Linux handling in the package manifest) and `M3-T01` (the Linux tier) | nothing; it is first | Passed with changes: the Linux tier stays; `M3-T01` may start |
 | S13 | `M1-T02` (the bundle script) and M2 from `M2-T02` (XPC) | `M1-T01` and `M1-T03` to `M1-T15` are built | Passed with changes; `M2-T02` may start |
 | S5 | `M2-T07` (trash), `M9-T01` (Full Disk Access guide) | milestone 1 is built | Open for manual steps. `M2-T07` may start on the working assumption that local changes run in the engine; `M9-T01` waits |
-| S1, S2, S4 | M3 from `M3-T03` | milestones 1 and 2 are built | S1 passed with changes; S2 open, needed by `M3-T18` only; S4 running |
+| S1, S2, S4 | M3 from `M3-T03` | milestones 1 and 2 are built | S1 passed with changes; S2 open, needed by `M3-T18` only; S4 passed except for large files without latency |
 | S3 | M5 | milestones 1 to 3 are built | TLS stack confirmed; the fork exists; open for the vsftpd image and the reuse suite |
 | S10, S11 | M6 | milestones 1 to 3 are built | S10 passed on SeaweedFS and Garage; open for AWS, R2 and B2, which does not block the S3 tasks before `M6-T07`. S11 running |
 | S9, S12 | M7 (archive tasks and SCP tasks respectively) | milestones 1 to 3 are built | S9 partly done (notarisation open); S12 passed with changes. Neither blocks milestone 7 |
@@ -186,10 +186,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: none.
 - **Read first**: `protocols.md` sections 4.2 and 13 (row S4); `transfers.md` sections 6.1 and 21 (P2, P3); ADR 0005; ADR 0013 (its Spikes section); `testing.md` sections 14 and 20.
 - **Acceptance criteria**:
-  - [ ] `spikes/S04-sftp-throughput/run.sh` prints the throughput of the spike codec and of `/usr/bin/sftp` for: one 5 GB file on a LAN; the same with 80 ms added latency; 20,000 files of 4 KiB; and one run with server `RekeyLimit 1M`.
-  - [ ] The two large-file runs are within 10% of `/usr/bin/sftp` and the rekey run's SHA-256 matches (`PASS` lines), or the tuning that was needed is recorded.
-  - [ ] An in-memory encode and decode of data packets reaches at least 1 GiB/s (`testing.md` section 14).
-  - [ ] ADR 0005 and ADR 0013 have "Spike result" sections with the chosen request size and outstanding window.
+  - [ ] `spikes/S04-sftp-throughput/run.sh` prints the throughput of the spike codec and of `/usr/bin/sftp` for: one 5 GB file on a LAN; the same with 80 ms added latency; 20,000 files of 4 KiB; and one run with server `RekeyLimit 1M`. Partly met: the server was a container on the same Mac, not on a LAN. `M9-T05` repeats the runs against the finished backend.
+  - [ ] (With latency met and the checksums match; without latency open, see ADR 0005.) The two large-file runs are within 10% of `/usr/bin/sftp` and the rekey run's SHA-256 matches (`PASS` lines), or the tuning that was needed is recorded.
+  - [x] An in-memory encode and decode of data packets reaches at least 1 GiB/s (`testing.md` section 14).
+  - [x] ADR 0005 and ADR 0013 have "Spike result" sections with the chosen request size and outstanding window.
 - **Out of scope**: A complete codec. Fallback: tune request size and window, move pipe I/O off actors; if the pipe or channel window is the limit, open several channels per file or take the libssh fallback of ADR 0005.
 
 #### M0-S5: TCC attribution, Full Disk Access and Trash "Put Back" for the engine
