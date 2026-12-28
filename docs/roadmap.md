@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M2-T01` and `M2-T09` except their Linux builds. Spikes S1, S2, S3, S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S4 and S11 are running.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M2-T01`, `M2-T09` and `M5-T02` except their Linux builds. Spikes S1, S2, S3, S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S4 and S11 are running.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -1516,9 +1516,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T07.
 - **Read first**: `testing.md` sections 4.3 and 5 (rows `Transcript_FTP_Dialects`, `Transcript_HTTP_Errors`).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Transcript_FTP_Harness'` passes with a plain socket client: a transcript is replayed in order; an unexpected client line fails with the transcript position; fragmentation into 1-byte pieces, a delay step and an abrupt close behave as scripted; the data listener serves one passive transfer and dials out for one active transfer.
+  - [x] `swift test --filter 'Transcript_FTP_Harness'` passes with a plain socket client: a transcript is replayed in order; an unexpected client line fails with the transcript position; fragmentation into 1-byte pieces, a delay step and an abrupt close behave as scripted; the data listener serves one passive transfer and dials out for one active transfer.
   - [ ] The server uses no third-party package and builds on Linux.
-  - [ ] The transcript format is documented by one annotated example file, `Fixtures/transcripts/ftp/example.transcript`.
+  - [x] The transcript format is documented by one annotated example file, `Fixtures/transcripts/ftp/example.transcript`.
 - **Out of scope**: TLS in the transcript server (it carries plain TCP only).
 
 #### M5-T03: FTP reply parser
@@ -1561,7 +1561,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M5-T06: FTP data connections: passive and active
 
 - **Goal**: Listings and file transfers run over data connections opened in passive or active mode, with the address rules that protect against hostile replies.
-- **Modules and files**: `Sources/FTPBackend/Data/` (`EPSV` then `PASV` with the reply-address rule, active mode with `EPRT` then `PORT` on the control connection's local address, one transfer per connection, waiting for `226`, `abort` by closing the data connection, data-stall time-out); `Tests/FTPBackendTests/`.
+- **Modules and files**: `Sources/FTPBackend/Data/` (`EPSV` then `PASV` with the reply-address rule, active mode with `EPRT` then `PORT` on the control connection's local address, one transfer per connection, waiting for `226`, `abort` by closing the data connection, data-stall time-out); `Tests/FTPBackendTests/`; `Sources/TestSupport/Transcript/` (a placeholder for the data port as `p1,p2` alone, so that a `PASV` reply can name another host, and a step that receives data from the client, slowly if asked).
 - **Depends on**: M5-T04.
 - **Read first**: `protocols.md` sections 2.4, 6.3, 6.8 and 14 (decision 13); `security.md` section 15 (FTP data connections row); `testing.md` section 5 (row `Transcript_FTP_Dialects`).
 - **Acceptance criteria**:
@@ -1676,7 +1676,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M6-T01: `HTTPTransport`
 
 - **Goal**: A small async HTTP client over `URLSession` with streamed request and response bodies, an authentication hook, a server-trust hook and strict redirect rules.
-- **Modules and files**: `Sources/HTTPTransport/` (request and response types, streamed upload from a `ByteSource`-like producer with back-pressure and optional `Content-Length`, streamed download with back-pressure (see the note), ephemeral session configuration with no credential storage, cookies or disk cache, the challenge hook, the server-trust hook that reports to the shared trust logic of `M5-T10`, same-origin redirect rule, no proxy configuration of its own (the system proxy settings apply, `protocols.md` section 2.5), TLS 1.2 minimum, `URLError` mapping, header CR and LF rejection, time-outs, `#if canImport(FoundationNetworking)`); `Tests/HTTPTransportTests/`.
+- **Modules and files**: `Sources/HTTPTransport/` (request and response types, streamed upload from a `ByteSource`-like producer with back-pressure and optional `Content-Length`, streamed download with back-pressure (see the note), ephemeral session configuration with no credential storage, cookies or disk cache, the challenge hook, the server-trust hook that reports to the shared trust logic of `M5-T10`, same-origin redirect rule, no proxy configuration of its own (the system proxy settings apply, `protocols.md` section 2.5), TLS 1.2 minimum, `URLError` mapping, header CR and LF rejection, time-outs, `#if canImport(FoundationNetworking)`); `Tests/HTTPTransportTests/`; `Sources/TestSupport/Transcript/` (the HTTP mode of the transcript server, `testing.md` section 4.3).
 - **Depends on**: M5-T02, M5-T10, M0-S8.
 - **Read first**: `architecture.md` sections 3 (`HTTPTransport` row) and 8 (App Transport Security note); `protocols.md` sections 2.4, 2.5 and 7.5; `security.md` sections 5.5 (WebDAV row), 7.1, 7.3 and 16; ADR 0008; ADR 0009; `testing.md` section 20 (S8 result).
 - **Acceptance criteria**:
