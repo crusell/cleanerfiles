@@ -7,7 +7,8 @@ import VFS
     import Glibc
 #endif
 
-/// `local-files.md` section 5.1. A link loop is `notFound`, because nothing can be reached through it.
+/// `local-files.md` section 5.1. A link loop is `notFound`, because nothing can be reached through it. exFAT refuses a
+/// name that is not valid UTF-8 with EINVAL, where APFS gives EILSEQ.
 func posixError(_ code: Int32, _ path: VFSPath) -> VFSError {
     switch code {
     case ENOENT, ELOOP: .notFound(path)
@@ -17,6 +18,8 @@ func posixError(_ code: Int32, _ path: VFSPath) -> VFSError {
     case EDQUOT: .quotaExceeded
     case EROFS: .readOnly
     case ENAMETOOLONG, EILSEQ: .nameInvalid(path.components.last?.display ?? "")
+    case EINVAL where path.components.last.map({ String(validating: $0.raw, as: UTF8.self) == nil }) ?? false:
+        .nameInvalid(path.components.last?.display ?? "")
     case ENOTEMPTY: .directoryNotEmpty(path)
     case ENOTDIR: .notADirectory(path)
     case EISDIR: .isADirectory(path)

@@ -23,4 +23,14 @@ struct Unit_Local_ErrorMapping {
         #expect(
             posixError(EIO, Self.path) == .other(domain: "POSIX", code: Int(EIO), message: "Input/output error"))
     }
+
+    /// What exFAT answers for a name that is not valid UTF-8.
+    @Test func anInvalidArgument() throws {
+        let invalid = try VFSPath.root.appending(FileName(raw: Data([0x61, 0xFF])))
+        #expect(posixError(EINVAL, invalid) == .nameInvalid("a\u{FFFD}"))
+        let other = VFSError.other(domain: "POSIX", code: Int(EINVAL), message: "Invalid argument")
+        #expect(posixError(EINVAL, Self.path) == other)
+        #expect(posixError(EINVAL, .root) == other)
+        #expect(try posixError(EINVAL, invalid.appending("name")) == other, "Only the last component counts")
+    }
 }
