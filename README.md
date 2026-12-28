@@ -32,6 +32,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Copying local files and Move to Trash (no interface yet) | Done |
 | Watching local folders for changes, and the list of mounted volumes with eject (no interface yet) | Done |
 | FTP and FTPS: TLS, reading server replies and folder listings (no connection yet) | Done |
+| SFTP: reading and writing the protocol's packets (no connection yet) | Done |
 | Browsing local folders | Next |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
 
