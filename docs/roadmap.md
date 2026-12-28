@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M1-T11`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M2-T02` except its first CI run; `M1-T08`, `M2-T01`, `M2-T06`, `M2-T09`, `M2-T10`, `M5-T01`, `M5-T02` and `M5-T03` except their Linux builds. Spikes S1, S2, S3, S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S4 and S11 are running.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M1-T11`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M2-T02` except its first CI run; `M1-T08`, `M2-T01`, `M2-T06`, `M2-T09` to `M2-T11`, `M5-T01`, `M5-T02` and `M5-T03` except their Linux builds. Spikes S1, S2, S3, S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S4 and S11 are running.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -766,9 +766,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M2-T10.
 - **Read first**: `transfers.md` sections 3, 9.6 and 24 (decisions 3, 12); `architecture.md` section 4.3 (the paragraph on recursive operations).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_Transfer_Expansion'` passes against `InMemoryFileSystem`: one item per file, directory and symbolic link; links are never followed; the lister stops at 10,000 pending items and continues below 5,000 (injected consumer); `expansionComplete` and `totalsAreEstimates` flip when listing ends; a directory that disappears during expansion fails only its own subtree.
-  - [ ] For a 500,000-file synthetic tree, the first item is available to the scheduler within 200 ms of `submit` (target P1, measured in `Perf_Transfer_FirstByte` with `CFM_PERF=1`).
-  - [ ] Delete jobs order a directory after its children.
+  - [x] `swift test --filter 'Unit_Transfer_Expansion'` passes against `InMemoryFileSystem`: one item per file, directory and symbolic link; links are never followed; the lister stops at 10,000 pending items and continues below 5,000 (injected consumer); `expansionComplete` and `totalsAreEstimates` flip when listing ends; a directory that disappears during expansion fails only its own subtree.
+  - [x] For a 500,000-file synthetic tree, the first item is available to the scheduler within 200 ms of `submit` (target P1, measured in `Perf_Transfer_FirstByte` with `CFM_PERF=1 CFM_PERF_STRICT=1`; without the second variable the suite reports only). 15.8 ms to the first file in a release build.
+  - [x] Delete jobs order a directory after its children. (Shown with a test consumer; `M2-T12` enforces it in the queue.)
 - **Out of scope**: Scheduling (`M2-T12`); conflict detection (`M2-T15`).
 
 #### M2-T12: `TransferEngine`: scheduler, priorities, pause, resume and cancel
@@ -781,6 +781,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_Transfer_Scheduler'` passes with an injected clock and a fake `SessionProvider`: never more than the allowed slots globally or per connection; interactive jobs use the reserved slot and may pre-empt a resumable item on their connection; queue order within a class follows `queuePosition` and `reorder`; small files are batched at most 64 items or 16 MiB.
   - [ ] Pause, resume and cancel are honoured in every job state (one test per state of `transfers.md` section 2.4), and a cancelled running item's task is cancelled within 1 s.
   - [ ] The speed limit holds measured throughput within 10% of the configured value over 5 s of injected time.
+- **Notes from `M2-T11`**: The queue actor implements `ExpansionOwner`, owns the journal, keeps `Expansion.pendingItems` current and uses `mayStart(under:)` and `DirectoryOrder`. It runs `Expansion.run` again after a retryable, connection-level or cancellation error; any other error ends the job's expansion. A directory can arrive as `failed` while it is `running` or `awaitingChildren`: cancel its work and ignore a late result. When a directory is ended, end its known descendants too.
 - **Out of scope**: The byte copy itself (`M2-T13`); retries (`M2-T17`).
 
 #### M2-T13: `TransferEngine`: data path for copy, move, delete, trash and single-entry jobs
@@ -793,6 +794,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_Transfer_DataPath'` passes: byte-exact copies for sizes 0, 1, 256 KiB minus 1, 256 KiB, 256 KiB plus 1 and 10 MiB plus 3 between in-memory file systems; with `FaultyFileSystem` failing at every chunk boundary, the final name holds either the complete old file or the complete new file at every failure point; no `.cfmpart` or `.cfmold` name remains after success.
   - [ ] The same suite covers: move on one file system is one `rename`; a `rename` that throws `unsupported` becomes copy, verify, remove; a sink with `sinkPublishesAtomically` gets no temporary name; delete uses `removeMany` when `bulkRemove` is true and per-path failures are reported per item; `makeDirectory` on an existing name fails with `alreadyExists`; `createFile`, `createSymlink` and `setAttributes` items run and report `unsupported` naming the field when the backend refuses.
   - [ ] Memory ceiling: a 5 GiB copy from `SyntheticFileSystem` to a sink that delays each write by 1 ms keeps peak resident memory within 64 MiB of the baseline (`swift test --filter 'Unit_Transfer_BackPressure'`).
+- **Notes from `M2-T11`**: `Expansion` refuses the single-entry operations and `renameBatch`; they need their own way to make items. A rename that falls back to copy and remove needs its directory expanded, for which `expansionComplete` must be set back. Refuse a copy or move of a folder into itself or its own subfolder before expansion starts (`local-files.md` the row on copying a directory into itself, `nameInvalid`): the lister would find the new copies and never end.
 - **Out of scope**: Resume (`M2-T14`); conflicts (`M2-T15`); verification and attributes (`M2-T16`).
 
 #### M2-T14: `TransferEngine`: resume and its validation
@@ -817,6 +819,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] "Apply to all" is remembered per job and per conflict kind; type mismatches and case collisions are never resolved by an overwrite policy; keep-both produces `name 2.ext`, `name 3.ext` and keeps the listed double extensions together.
   - [ ] An unknown time zone makes differences up to 14 hours undetermined, and undetermined counts as "not newer".
   - [ ] A job with a pending decision keeps running its other items (asserted with the scheduler).
+- **Notes from `M2-T11`**: A merging move must expand its directory. The destinations of children are fixed when they are found and must follow a keep-both name of their directory. The lister does not detect `caseCollision`.
 - **Out of scope**: The conflict sheet (`M2-T21`); sync-specific comparison (`M4-T01`).
 
 #### M2-T16: `TransferEngine`: verification and attribute preservation
@@ -841,7 +844,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_Transfer_Retry'` passes with an injected clock: a retryable error is retried 5 times with the stated delays; the counter resets after 8 MiB of progress; a non-retryable error is not retried; waiting for a connection consumes no attempt; `insufficientSpace` pauses the job with `pauseReason` `destinationFull`.
   - [ ] `swift test --filter 'Unit_Engine_EventCoalescer'` passes: 1,000 progress updates per second for 3 s yield at most 10 `jobProgress` events in any 1 s window and the last event carries the final byte count; with 50 jobs the limit holds for each job, and there is no event for the aggregate; `jobStateChanged` events are never dropped or reordered.
   - [ ] `swift test --filter 'Unit_Transfer_Summary'` passes: failed, skipped and warned items are grouped as `transfers.md` section 13 describes, and `retryFailed` re-queues only failed items.
-- **Note**: `TransferJob.move` must take the `JobSummary` together with the terminal state and clear it on Retry, as it does with `pauseReason` and `finishedAt`; Retry also sets `attempts` to 0.
+- **Note**: `TransferJob.move` must take the `JobSummary` together with the terminal state and clear it on Retry, as it does with `pauseReason` and `finishedAt`; Retry also sets `attempts` to 0. Retry of a directory whose listing failed puts it back in `pending_dirs`, sets `expansionComplete` back to false and rebuilds `DirectoryOrder`, which forgets a directory that has ended.
 - **Out of scope**: Pool-level reconnection (`M3-T10`).
 
 #### M2-T18: `TransferEngine`: recovery after a crash
