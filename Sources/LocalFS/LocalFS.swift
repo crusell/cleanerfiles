@@ -110,6 +110,6 @@ enum ListingMethod: Sendable, CaseIterable {
     }
 }
 
-private final class StopFlag: Sendable {
+final class StopFlag: Sendable {
     let isSet = Atomic(false)
 }

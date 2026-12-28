@@ -70,7 +70,7 @@
             await #expect(throws: VFSError.notFound(missing)) {
                 try await LocalFS().openWrite(missing, options: WriteOptions(mode: .resume(at: 0)))
             }
-            #expect(!exists(missing))
+            #expect(!itemExists(missing))
             try await LocalFS().writeFile(missing, Data("data".utf8), options: WriteOptions(mode: .truncate))
             #expect(try text(missing) == "data")
         }
@@ -183,10 +183,10 @@
             try await sink.write(content.prefix(100_001))
             await sink.abort()
             await sink.abort()
-            #expect(try data(path) == content.prefix(100_001))
+            #expect(try fileContent(of: path) == content.prefix(100_001))
             await #expect(throws: VFSError.unsupported(operation: "write")) { try await sink.write(content) }
             await #expect(throws: VFSError.unsupported(operation: "finish")) { try await sink.finish() }
-            #expect(try data(path) == content.prefix(100_001))
+            #expect(try fileContent(of: path) == content.prefix(100_001))
 
             let second = try await LocalFS().openWrite(path, options: WriteOptions(mode: .resume(at: 100_001)))
             // A slice, whose indices do not start at 0.
@@ -196,7 +196,7 @@
             await second.abort()
             await #expect(throws: VFSError.unsupported(operation: "write")) { try await second.write(content) }
             await #expect(throws: VFSError.unsupported(operation: "finish")) { try await second.finish() }
-            #expect(try data(path) == content)
+            #expect(try fileContent(of: path) == content)
         }
 
         // MARK: - Mode bits, dates and flags
@@ -375,7 +375,7 @@
                 #expect(try itemStatus(link).st_mode & S_IFMT == S_IFLNK)
             }
             #expect(try text(file) == "original")
-            #expect(!exists(try sibling(of: file, "missing")))
+            #expect(!itemExists(try sibling(of: file, "missing")))
         }
 
         // MARK: - The sink
@@ -460,7 +460,7 @@
                 try await group.waitForAll()
             }
             try await sink.finish()
-            let bytes = [UInt8](try data(file))
+            let bytes = [UInt8](try fileContent(of: file))
             #expect(bytes.count == 8000)
             let runs = stride(from: 0, to: bytes.count, by: 1000).map { Set(bytes[$0..<min($0 + 1000, bytes.count)]) }
             #expect(runs.allSatisfy { $0.count == 1 })
@@ -508,15 +508,8 @@
             try #require(path.parent).appending(name)
         }
 
-        private func data(_ path: VFSPath) throws -> Data {
-            try Data(contentsOf: URL(filePath: DiskFileSystem.filePath(path)))
-        }
-
-        private func text(_ path: VFSPath) throws -> String { String(decoding: try data(path), as: UTF8.self) }
-
-        private func exists(_ path: VFSPath) -> Bool {
-            var info = stat()
-            return lstat(DiskFileSystem.filePath(path), &info) == 0
+        private func text(_ path: VFSPath) throws -> String {
+            String(decoding: try fileContent(of: path), as: UTF8.self)
         }
 
         /// The descriptors of this process that refer to the file.

@@ -82,12 +82,7 @@ private func apply(_ changes: AttributeChanges, to item: borrowing OpenItem, bef
             try setAttribute(ATTR_CMN_CRTIME, of: item, to: timespecOf(created))
         } else if changes.modified != nil {
             // APFS moves the creation date back to an earlier modification date.
-            // Nobody asked for this field, so a volume that cannot store it does not make the call fail.
-            let now = try item.status().st_birthtimespec
-            let old = before.st_birthtimespec
-            if (now.tv_sec, now.tv_nsec) != (old.tv_sec, old.tv_nsec) {
-                try? setAttribute(ATTR_CMN_CRTIME, of: item, to: old)
-            }
+            keepCreationDate(of: item, try item.status(), as: before)
         }
         // Last, because nothing can be changed once the item is locked.
         if changes.locked == true { try setLocked(true, item) }
@@ -117,7 +112,16 @@ private func timespecOf(_ time: Timestamp) -> timespec {
         if wanted != flags { try setAttribute(ATTR_CMN_FLAGS, of: item, to: wanted) }
     }
 
-    private func setAttribute(_ attribute: Int32, of item: borrowing OpenItem, to value: some BitwiseCopyable) throws {
+    /// Gives the item the creation date of `original` when it has another. A volume that cannot store it does not make
+    /// the operation fail, because nobody asked for this field.
+    func keepCreationDate(of item: borrowing OpenItem, _ status: stat, as original: stat) {
+        let (now, wanted) = (status.st_birthtimespec, original.st_birthtimespec)
+        if (now.tv_sec, now.tv_nsec) != (wanted.tv_sec, wanted.tv_nsec) {
+            try? setAttribute(ATTR_CMN_CRTIME, of: item, to: wanted)
+        }
+    }
+
+    func setAttribute(_ attribute: Int32, of item: borrowing OpenItem, to value: some BitwiseCopyable) throws {
         var list = attrlist()
         list.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
         list.commonattr = attrgroup_t(attribute)
@@ -134,37 +138,19 @@ private func timespecOf(_ time: Timestamp) -> timespec {
     /// between the two checks that is undone again goes unnoticed; no call of Foundation closes that gap.
     func setTags(_ tags: [String], _ item: borrowing OpenItem) throws {
         let itemPath = item.path
-        let flags = try item.withVolume {
-            var volume = statfs()
-            try check(fstatfs($0, &volume), itemPath)
-            return Int32(bitPattern: volume.f_flags)
-        }
+        let namedByNumbers = try item.withVolume { try isNamedByNumbers($0, itemPath) }
         // Of the item that the numbers name, because `/.vol` follows a symlink too.
         let status = try item.status()
         guard status.st_mode & S_IFMT != S_IFLNK else { throw VFSError.unsupported(operation: "tags") }
-        if flags & MNT_DOVOLFS != 0 {
+        if namedByNumbers {
             try writeTags(tags, to: URL(filePath: "/.vol/\(status.st_dev)/\(status.st_ino)"), of: item.path)
         } else {
-            // Where the directory is now, also when it has been moved since it was opened.
-            var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
-            let result = buffer.withUnsafeMutableBytes { fcntl(item.directory, F_GETPATH, $0.baseAddress!) }
-            try check(result, item.path)
-            var path = try vfsPath(buffer.prefix { $0 != 0 })
-            if let name = item.path.components.last { path = try path.appending(name) }
+            let path = try item.currentPath()
             guard let url = fileURL(path), leads(path, to: item) else { throw VFSError.notFound(item.path) }
             try writeTags(tags, to: url, of: item.path)
             // A part of the path was replaced while the tags were written, so they may be on another item.
             guard leads(path, to: item) else { throw VFSError.notFound(item.path) }
         }
-    }
-
-    /// Whether the path still leads to the item of that name in the opened directory, and that is no symlink. Device
-    /// and inode are read anew, because exFAT gives an empty file another number whenever it changes.
-    func leads(_ path: VFSPath, to item: borrowing OpenItem) -> Bool {
-        guard let status = try? item.status(), status.st_mode & S_IFMT != S_IFLNK else { return false }
-        var found = stat()
-        guard withFilePath(path, { lstat($0, &found) }) == 0 else { return false }
-        return found.st_dev == status.st_dev && found.st_ino == status.st_ino
     }
 
     private func writeTags(_ tags: [String], to url: URL, of path: VFSPath) throws {
