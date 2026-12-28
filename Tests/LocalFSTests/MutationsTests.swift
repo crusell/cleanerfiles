@@ -83,7 +83,7 @@
             // trash
             let trashed = try #require(try await fileSystem.trash(copy))
             #expect(try contents(of: directory)["copy"] == nil)
-            #expect(try Data(contentsOf: URL(filePath: DiskFileSystem.filePath(trashed))) == Data("original".utf8))
+            #expect(try fileContent(of: trashed) == Data("original".utf8))
 
             // atomicRename: C27 reads the target while it is replaced, because the capability is claimed. C30 asks
             // for copyWithinFileSystem, checksum, freeSpace and trash as every backend is asked.
@@ -520,6 +520,15 @@
             }
         }
         return contents
+    }
+
+    func fileContent(of file: VFSPath) throws -> Data {
+        try Data(contentsOf: URL(filePath: DiskFileSystem.filePath(file)))
+    }
+
+    func itemExists(_ path: VFSPath) -> Bool {
+        var info = stat()
+        return lstat(DiskFileSystem.filePath(path), &info) == 0
     }
 
     /// Of the item itself, also when it is a symlink.

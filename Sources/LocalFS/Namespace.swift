@@ -38,7 +38,6 @@ extension LocalFS {
 
     /// Between volumes this throws `unsupported`, which tells the engine to copy, verify and delete.
     public func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
-        guard from != .root, to != .root else { throw VFSError.permissionDenied(.root) }
         try await withItems(.move(from, to: to)) { source, target in
             try renameItem(source, to: target, overwrite: overwrite)
         }
@@ -46,7 +45,7 @@ extension LocalFS {
 
     private func renameItem(_ source: borrowing OpenItem, to target: borrowing OpenItem, overwrite: Bool) throws {
         let (from, to) = (source.path, target.path)
-        // Not the root, which `rename` refuses.
+        // Not the root, which `withItems` refuses.
         guard let fromName = from.components.last, let toName = to.components.last else {
             throw VFSError.permissionDenied(.root)
         }

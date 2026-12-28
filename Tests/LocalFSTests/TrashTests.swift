@@ -11,15 +11,14 @@
     /// Files are prepared and checked with `DiskFileSystem` and direct system calls, never with `LocalFS`.
     @Suite(.tags(.localDisk, .local), DiskImageTrait([.apfs, .hfsPlus, .exFAT]))
     struct LocalDisk_Local_Trash {
+        private static let formats: [VolumeFormat] = [.apfs, .hfsPlus, .exFAT]
         private let disk = DiskFileSystem()
 
         // MARK: - Where the item goes
 
-        @Test(arguments: [VolumeFormat.apfs, .hfsPlus, .exFAT])
+        @Test(arguments: formats)
         func aTrashedItemIsGoneAndExistsAtTheReturnedPath(_ format: VolumeFormat) async throws {
-            let directory = try await LocalDisk_Local_Mutations.directory(format)
-            let file = try directory.appending("file")
-            try await disk.writeFile(file, Data("content".utf8))
+            let (directory, file) = try await makeFile(format)
             // exFAT items cannot be named by their numbers, so both ways to the system are run.
             let item = try OpenItem(file, method: .bulk)
             let byNumbers = try isNamedByNumbers(item.directory, file)
@@ -31,7 +30,7 @@
             #expect(try isOnVolume(of: directory, trashed))
         }
 
-        @Test(arguments: [VolumeFormat.apfs, .hfsPlus, .exFAT])
+        @Test(arguments: formats)
         func anItemInTheRootOfTheVolumeIsTrashed(_ format: VolumeFormat) async throws {
             let mountPoint = try #require(DiskImages.current?.mountPoints[format])
             let root = try DiskFileSystem.path(mountPoint)
@@ -39,12 +38,12 @@
             try await disk.writeFile(file, Data("content".utf8))
 
             let trashed = try #require(try await trash(file))
-            #expect(!exists(file))
+            #expect(!itemExists(file))
             #expect(try text(at: trashed) == "content")
             #expect(try isOnVolume(of: root, trashed))
         }
 
-        @Test(arguments: [VolumeFormat.apfs, .hfsPlus, .exFAT])
+        @Test(arguments: formats)
         func twoItemsOfOneNameBothArrive(_ format: VolumeFormat) async throws {
             let directory = try await LocalDisk_Local_Mutations.directory(format)
             var trashed: [VFSPath] = []
@@ -59,7 +58,7 @@
             #expect(try contents(of: directory) == ["first": "directory", "second": "directory"])
         }
 
-        @Test(arguments: [VolumeFormat.apfs, .hfsPlus, .exFAT])
+        @Test(arguments: formats)
         func aFolderGoesWithItsContent(_ format: VolumeFormat) async throws {
             let directory = try await LocalDisk_Local_Mutations.directory(format)
             let folder = try directory.appending("folder")
@@ -73,16 +72,14 @@
             #expect(try isOnVolume(of: directory, trashed))
         }
 
-        @Test(arguments: [VolumeFormat.apfs, .hfsPlus, .exFAT])
+        @Test(arguments: formats)
         func theReturnedPathBringsTheItemBack(_ format: VolumeFormat) async throws {
-            let directory = try await LocalDisk_Local_Mutations.directory(format)
-            let file = try directory.appending("file")
-            try await disk.writeFile(file, Data("content".utf8))
+            let (directory, file) = try await makeFile(format)
 
             let trashed = try #require(try await trash(file))
             try await LocalFS().rename(trashed, to: file, overwrite: false)
             #expect(try contents(of: directory) == ["file": "content"])
-            #expect(!exists(trashed))
+            #expect(!itemExists(trashed))
         }
 
         // MARK: - Links
@@ -110,7 +107,7 @@
             let link = try directory.appending("link")
             try await disk.createSymlink(at: link, target: "nowhere")
             try #require(try target(of: link) == "nowhere")
-            try #require(!exists(try directory.appending("nowhere")))
+            try #require(!itemExists(try directory.appending("nowhere")))
 
             let trashed = try #require(try await trash(link))
             #expect(try contents(of: directory) == [:])
@@ -173,11 +170,9 @@
             }
         }
 
-        @Test(arguments: [VolumeFormat.apfs, .hfsPlus, .exFAT])
+        @Test(arguments: formats)
         func aLockedItemStaysAndStaysLocked(_ format: VolumeFormat) async throws {
-            let directory = try await LocalDisk_Local_Mutations.directory(format)
-            let file = try directory.appending("file")
-            try await disk.writeFile(file, Data("content".utf8))
+            let (directory, file) = try await makeFile(format)
             try #require(chflags(DiskFileSystem.filePath(file), UInt32(UF_IMMUTABLE)) == 0)
             try #require(try itemStatus(file).st_flags & UInt32(UF_IMMUTABLE) != 0)
 
@@ -186,7 +181,7 @@
             #expect(try itemStatus(file).st_flags & UInt32(UF_IMMUTABLE) != 0)
         }
 
-        @Test(arguments: [VolumeFormat.apfs, .hfsPlus, .exFAT])
+        @Test(arguments: formats)
         func aMissingItemIsNotFound(_ format: VolumeFormat) async throws {
             let directory = try await LocalDisk_Local_Mutations.directory(format)
             let missing = try directory.appending("missing")
@@ -196,9 +191,7 @@
         /// exFAT has no permissions.
         @Test(arguments: [VolumeFormat.apfs, .hfsPlus])
         func anItemInAFolderWithoutWritePermissionStays(_ format: VolumeFormat) async throws {
-            let directory = try await LocalDisk_Local_Mutations.directory(format)
-            let file = try directory.appending("file")
-            try await disk.writeFile(file, Data("content".utf8))
+            let (directory, file) = try await makeFile(format)
             try #require(chmod(DiskFileSystem.filePath(directory), 0o555) == 0)
             defer { chmod(DiskFileSystem.filePath(directory), 0o755) }
             try #require(try itemStatus(directory).st_mode & 0o7777 == 0o555)
@@ -341,11 +334,9 @@
             #expect(try text(at: trashed) == "granted")
         }
 
-        @Test(.timeLimit(.minutes(1)), arguments: [VolumeFormat.apfs, .hfsPlus, .exFAT])
+        @Test(.timeLimit(.minutes(1)), arguments: formats)
         func theSystemCoordinates(_ format: VolumeFormat) async throws {
-            let directory = try await LocalDisk_Local_Mutations.directory(format)
-            let file = try directory.appending("file")
-            try await disk.writeFile(file, Data("content".utf8))
+            let (directory, file) = try await makeFile(format)
             let system = LocalFS(
                 listing: .bulk,
                 coordination: FileCoordination(
@@ -357,6 +348,14 @@
         }
 
         // MARK: - Helpers
+
+        /// A new directory with one item, `file`, that holds "content".
+        private func makeFile(_ format: VolumeFormat) async throws -> (directory: VFSPath, file: VFSPath) {
+            let directory = try await LocalDisk_Local_Mutations.directory(format)
+            let file = try directory.appending("file")
+            try await disk.writeFile(file, Data("content".utf8))
+            return (directory, file)
+        }
 
         /// The only call of `trash` in this suite.
         private func trash(_ path: VFSPath, on fileSystem: LocalFS = LocalFS()) async throws -> VFSPath? {
@@ -384,13 +383,8 @@
             return try !isByNumbers && itemStatus(path).st_dev == itemStatus(other).st_dev
         }
 
-        private func exists(_ path: VFSPath) -> Bool {
-            var status = stat()
-            return lstat(DiskFileSystem.filePath(path), &status) == 0
-        }
-
         private func text(at path: VFSPath) throws -> String {
-            String(decoding: try Data(contentsOf: URL(filePath: DiskFileSystem.filePath(path))), as: UTF8.self)
+            String(decoding: try fileContent(of: path), as: UTF8.self)
         }
 
         private func target(of link: VFSPath) throws -> String {

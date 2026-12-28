@@ -11,7 +11,6 @@
         public func copyWithinFileSystem(
             _ from: VFSPath, to: VFSPath, progress: (@Sendable (_ bytesDone: UInt64) -> Void)?
         ) async throws {
-            guard from != .root, to != .root else { throw VFSError.permissionDenied(.root) }
             let stop = StopFlag()
             try await withTaskCancellationHandler {
                 try await withItems(.copy(from, to: to)) { source, target in
@@ -64,7 +63,7 @@
             throw VFSError.alreadyExists(path)
         } catch {
             // Whatever the reason, the byte copy reports its own error.
-            return try copyBytes(input, original, to: target, report)
+            return try copyBytes(input, original, source.path, to: target, report)
         }
         // At once, because a clone has no descriptor that would tell it from another item later.
         let made = try target.status()
@@ -77,8 +76,10 @@
     }
 
     private func copyBytes(
-        _ input: Int32, _ original: stat, to target: borrowing OpenItem, _ report: consuming CopyReport
+        _ input: Int32, _ original: stat, _ path: VFSPath, to target: borrowing OpenItem,
+        _ report: consuming CopyReport
     ) throws {
+        try check(fcntl(input, F_SETFL, 0), path)  // so that a read waits for its data
         let output = try target.call {
             openat($0, $1, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         }
@@ -126,7 +127,6 @@
             var status = stat()
             try check(fstat(descriptor, &status), source.path)
             try checkRegularFile(status, source.path)
-            try check(fcntl(descriptor, F_SETFL, 0), source.path)  // so that a read waits for its data
             return (descriptor, status)
         } catch {
             close(descriptor)
@@ -142,27 +142,24 @@
         }
     }
 
-    private let locks = UInt32(UF_IMMUTABLE | UF_APPEND)
+    private func unlock(_ item: borrowing OpenItem, _ status: stat) throws {
+        let locks = UInt32(UF_IMMUTABLE | UF_APPEND)
+        if status.st_flags & locks != 0 { try setAttribute(ATTR_CMN_FLAGS, of: item, to: status.st_flags & ~locks) }
+    }
 
     /// Unlocks the copy and gives it the creation date of the source. `made` is the copy: another program can have put
     /// its own item in this place meanwhile.
     private func finish(_ target: borrowing OpenItem, _ made: stat, _ original: stat) throws {
         let copy = try target.status()
         guard isSameItem(copy, made) else { throw VFSError.notFound(target.path) }
-        if copy.st_flags & locks != 0 { try setAttribute(ATTR_CMN_FLAGS, of: target, to: copy.st_flags & ~locks) }
-        let (now, wanted) = (copy.st_birthtimespec, original.st_birthtimespec)
-        if (now.tv_sec, now.tv_nsec) != (wanted.tv_sec, wanted.tv_nsec) {
-            // A volume that cannot store it does not make the copy fail.
-            try? setAttribute(ATTR_CMN_CRTIME, of: target, to: wanted)
-        }
+        try unlock(target, copy)
+        keepCreationDate(of: target, copy, as: original)
     }
 
     /// Of an unfinished copy, which can be locked already, unless another item took its place.
     private func remove(_ target: borrowing OpenItem, ifStill made: stat) {
         guard let found = try? target.status(), isSameItem(found, made) else { return }
-        if found.st_flags & locks != 0 {
-            try? setAttribute(ATTR_CMN_FLAGS, of: target, to: found.st_flags & ~locks)
-        }
+        try? unlock(target, found)
         _ = try? target.call { unlinkat($0, $1, 0) }
     }
 #endif

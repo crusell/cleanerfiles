@@ -59,19 +59,22 @@ struct OpenItem: ~Copyable {
 
 extension LocalFS {
     /// Asks for the access, opens the item and runs `body`, all on a worker thread.
-    func withItem(
-        _ access: FileCoordination.Access, _ body: @escaping @Sendable (borrowing OpenItem) throws -> Void
-    ) async throws {
+    @discardableResult
+    func withItem<T: Sendable>(
+        _ access: FileCoordination.Access, _ body: @escaping @Sendable (borrowing OpenItem) throws -> T
+    ) async throws -> T {
         try await queue.run {
             try coordinated(access) { try body(openItem($0.paths[0])) }
         }
     }
 
-    /// `withItem` for an access to two items. Both parents are open before anything is done with either item.
+    /// `withItem` for an access to two items, neither of them the root. Both parents are open before anything is done
+    /// with either item.
     func withItems(
         _ access: FileCoordination.Access,
         _ body: @escaping @Sendable (borrowing OpenItem, borrowing OpenItem) throws -> Void
     ) async throws {
+        guard !access.paths.contains(.root) else { throw VFSError.permissionDenied(.root) }
         try await queue.run {
             try coordinated(access) { granted in
                 let (first, second) = (granted.paths[0], granted.paths[1])

@@ -82,12 +82,7 @@ private func apply(_ changes: AttributeChanges, to item: borrowing OpenItem, bef
             try setAttribute(ATTR_CMN_CRTIME, of: item, to: timespecOf(created))
         } else if changes.modified != nil {
             // APFS moves the creation date back to an earlier modification date.
-            // Nobody asked for this field, so a volume that cannot store it does not make the call fail.
-            let now = try item.status().st_birthtimespec
-            let old = before.st_birthtimespec
-            if (now.tv_sec, now.tv_nsec) != (old.tv_sec, old.tv_nsec) {
-                try? setAttribute(ATTR_CMN_CRTIME, of: item, to: old)
-            }
+            keepCreationDate(of: item, try item.status(), as: before)
         }
         // Last, because nothing can be changed once the item is locked.
         if changes.locked == true { try setLocked(true, item) }
@@ -105,7 +100,7 @@ func times(settingModified modified: Timestamp) -> [timespec] {
 }
 
 /// The nanoseconds are kept in range, because -1 and -2 mean "now" and "leave it" to the system.
-func timespecOf(_ time: Timestamp) -> timespec {
+private func timespecOf(_ time: Timestamp) -> timespec {
     timespec(tv_sec: .init(time.seconds), tv_nsec: Int(min(max(time.nanoseconds, 0), 999_999_999)))
 }
 
@@ -115,6 +110,15 @@ func timespecOf(_ time: Timestamp) -> timespec {
         let flags = try item.status().st_flags
         let wanted = locked ? flags | UInt32(UF_IMMUTABLE) : flags & ~UInt32(UF_IMMUTABLE)
         if wanted != flags { try setAttribute(ATTR_CMN_FLAGS, of: item, to: wanted) }
+    }
+
+    /// Gives the item the creation date of `original` when it has another. A volume that cannot store it does not make
+    /// the operation fail, because nobody asked for this field.
+    func keepCreationDate(of item: borrowing OpenItem, _ status: stat, as original: stat) {
+        let (now, wanted) = (status.st_birthtimespec, original.st_birthtimespec)
+        if (now.tv_sec, now.tv_nsec) != (wanted.tv_sec, wanted.tv_nsec) {
+            try? setAttribute(ATTR_CMN_CRTIME, of: item, to: wanted)
+        }
     }
 
     func setAttribute(_ attribute: Int32, of item: borrowing OpenItem, to value: some BitwiseCopyable) throws {

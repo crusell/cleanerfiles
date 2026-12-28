@@ -56,9 +56,13 @@ struct FileCoordination: Sendable {
 
 extension LocalFS {
     /// For a change that is complete when `body` returns. Call on a worker thread, which waits for the access.
-    func coordinated(_ access: FileCoordination.Access, _ body: (FileCoordination.Access) throws -> Void) throws {
+    func coordinated<T>(
+        _ access: FileCoordination.Access, _ body: (FileCoordination.Access) throws -> T
+    ) throws -> T {
         guard coordination.isNeeded(access.paths) else { return try body(access) }
-        try coordination.coordinate(access, body)
+        var result: T?
+        try coordination.coordinate(access) { result = try body($0) }
+        return result!  // `coordinate` has called the accessor, or has thrown
     }
 
     /// For opening a file, whose access lasts until the result of `open` releases it. When `open` throws, the access is

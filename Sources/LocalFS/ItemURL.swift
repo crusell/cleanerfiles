@@ -34,6 +34,6 @@
         }
         var found = stat()
         guard withFilePath(path, { lstat($0, &found) }) == 0 else { return false }
-        return found.st_dev == status.st_dev && found.st_ino == status.st_ino
+        return isSameItem(found, status)
     }
 #endif

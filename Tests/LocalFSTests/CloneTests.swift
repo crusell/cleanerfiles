@@ -41,7 +41,7 @@
             try await expectByteCopy(of: 16 << 20, from: format, to: format)
         }
 
-        @Test(arguments: [VolumeFormat.apfs, .apfsCaseSensitive, .hfsPlus, .exFAT])
+        @Test(arguments: VolumeFormat.allCases)
         func anEmptyFileIsCopied(_ format: VolumeFormat) async throws {
             try await withDirectories(.apfs, format) { source, target in
                 let file = try source.appending("file")
@@ -86,7 +86,7 @@
                 #expect(start.duration(to: .now) < .seconds(1))
                 #expect(throws: VFSError.cancelled) { try result.get() }
                 #expect(copy.progress.values.count == 1)
-                #expect(try rawNames(in: target) == [])
+                #expect(try await rawNames(in: target) == [])
             }
         }
 
@@ -103,7 +103,7 @@
                 task.cancel()
                 let result = await task.result
                 #expect(throws: VFSError.cancelled) { try result.get() }
-                #expect(try rawNames(in: target) == [])
+                #expect(try await rawNames(in: target) == [])
             }
         }
 
@@ -141,7 +141,7 @@
                 copy.goOn()
                 let result = await copy.task.result
                 #expect(throws: VFSError.notFound(target)) { try result.get() }
-                #expect(try Data(contentsOf: URL(filePath: DiskFileSystem.filePath(target))) == Data("other".utf8))
+                #expect(try fileContent(of: target) == Data("other".utf8))
                 let after = try itemStatus(target)
                 #expect(after.st_ino == before.st_ino)
                 #expect(after.st_flags & UInt32(UF_IMMUTABLE) != 0)
@@ -171,7 +171,7 @@
         /// The names as they are stored, so that the test does not depend on the way in which tags are read.
         private static let tagsAttribute = "com.apple.metadata:_kMDItemUserTags"
 
-        @Test(arguments: [VolumeFormat.apfs, .apfsCaseSensitive, .hfsPlus, .exFAT])
+        @Test(arguments: VolumeFormat.allCases)
         func extendedAttributesTagsAndDatesAreKept(_ format: VolumeFormat) async throws {
             try await withDirectories(.apfs, format) { source, target in
                 let file = try source.appending("file")
@@ -205,7 +205,7 @@
         }
 
         /// As a downloaded file can have it. APFS moves the creation date back to an earlier modification date.
-        @Test(arguments: [VolumeFormat.apfs, .apfsCaseSensitive, .hfsPlus, .exFAT])
+        @Test(arguments: VolumeFormat.allCases)
         func aCreationDateAfterTheModificationDateIsKept(_ format: VolumeFormat) async throws {
             try await withDirectories(.apfs, format) { source, target in
                 let file = try source.appending("file")
@@ -220,7 +220,7 @@
         }
 
         /// exFAT has neither.
-        @Test(arguments: [VolumeFormat.apfs, .apfsCaseSensitive, .hfsPlus, .exFAT])
+        @Test(arguments: VolumeFormat.allCases)
         func theACLAndTheModeAreKept(_ format: VolumeFormat) async throws {
             try await withDirectories(.apfs, format) { source, target in
                 let file = try source.appending("file")
@@ -256,7 +256,7 @@
 
         /// The engine renames the copy, which a lock would prevent.
         @Test(
-            arguments: [VolumeFormat.apfs, .apfsCaseSensitive, .hfsPlus, .exFAT], [UF_IMMUTABLE, UF_APPEND])
+            arguments: VolumeFormat.allCases, [UF_IMMUTABLE, UF_APPEND])
         func theCopyOfALockedFileIsNotLocked(_ format: VolumeFormat, _ lock: Int32) async throws {
             try await withDirectories(.apfs, format) { source, target in
                 let file = try source.appending("file")
@@ -278,7 +278,7 @@
 
         /// The two ways of the system to store a compressed file. The program `ditto --hfsCompression` no longer
         /// compresses anything (macOS 27.2).
-        @Test(arguments: [VolumeFormat.apfs, .apfsCaseSensitive, .hfsPlus, .exFAT], [500, 200_000])
+        @Test(arguments: VolumeFormat.allCases, [500, 200_000])
         func aCompressedFileIsCopied(_ format: VolumeFormat, _ size: Int) async throws {
             try await withDirectories(.apfs, format) { source, target in
                 let plain = try source.appending("plain")
@@ -286,7 +286,7 @@
                 let copy = try target.appending("copy")
                 try await writeRandom(size, to: plain)
                 try await disk.writeFile(file, Data())
-                try compress(try Data(contentsOf: URL(filePath: DiskFileSystem.filePath(plain))), into: file)
+                try compress(try fileContent(of: plain), into: file)
                 try #require(try itemStatus(file).st_flags & UInt32(UF_COMPRESSED) != 0)
                 try #require(try haveSameContent(plain, file))
 
@@ -298,7 +298,7 @@
         }
 
         /// A byte copy stays quarantined, but the system writes the time of the copy and no program into the attribute.
-        @Test(arguments: [VolumeFormat.apfs, .apfsCaseSensitive, .hfsPlus, .exFAT])
+        @Test(arguments: VolumeFormat.allCases)
         func aQuarantinedFileIsCopied(_ format: VolumeFormat) async throws {
             try await withDirectories(.apfs, format) { source, target in
                 let file = try source.appending("file")
@@ -370,7 +370,7 @@
                         try await LocalFS().copyWithinFileSystem(from, to: to, progress: nil)
                     }
                 }
-                #expect(try rawNames(in: target) == [])
+                #expect(try await rawNames(in: target) == [])
             }
         }
 
@@ -382,7 +382,7 @@
                 await #expect(throws: VFSError.permissionDenied(file)) {
                     try await LocalFS().copyWithinFileSystem(file, to: target.appending("copy"), progress: nil)
                 }
-                #expect(try rawNames(in: target) == [])
+                #expect(try await rawNames(in: target) == [])
             }
         }
 
@@ -406,7 +406,7 @@
                         try await LocalFS().copyWithinFileSystem(path, to: target.appending("copy"), progress: nil)
                     }
                 }
-                #expect(try rawNames(in: target) == [])
+                #expect(try await rawNames(in: target) == [])
             }
         }
 
@@ -421,7 +421,7 @@
                 await #expect(throws: VFSError.insufficientSpace) {
                     try await LocalFS().copyWithinFileSystem(file, to: directory.appending("copy"), progress: nil)
                 }
-                #expect(try rawNames(in: directory) == ["file"])
+                #expect(try await rawNames(in: directory) == ["file"])
             }
         }
 
@@ -440,7 +440,7 @@
                     Issue.record("\(String(describing: error))")
                     return
                 }
-                #expect(try rawNames(in: target) == [])
+                #expect(try await rawNames(in: target) == [])
             }
         }
 
@@ -579,12 +579,12 @@
         /// Both have the same content, and changing the copy leaves the source as it was.
         private func expectIndependentCopies(_ file: VFSPath, _ copy: VFSPath) throws {
             #expect(try haveSameContent(file, copy))
-            let original = try Data(contentsOf: URL(filePath: DiskFileSystem.filePath(file)))
+            let original = try fileContent(of: file)
             let handle = try FileHandle(forUpdating: URL(filePath: DiskFileSystem.filePath(copy)))
             try handle.write(contentsOf: Data(repeating: original[0] ^ 0xFF, count: 5000))
             try handle.close()
             #expect(try !haveSameContent(file, copy))
-            let now = try Data(contentsOf: URL(filePath: DiskFileSystem.filePath(file)))
+            let now = try fileContent(of: file)
             #expect((now == original) as Bool)
         }
 
@@ -634,20 +634,13 @@
     }
 
     /// Every name in the directory, also the `._` files, which `contents(of:)` leaves out.
-    private func rawNames(in directory: VFSPath) throws -> [String] {
-        let stream = try #require(opendir(DiskFileSystem.filePath(directory)))
-        defer { closedir(stream) }
-        var names: [String] = []
-        while let entry = readdir(stream) {
-            names.append(
-                withUnsafeBytes(of: entry.pointee.d_name) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) })
-        }
-        return names.filter { $0 != "." && $0 != ".." }.sorted()
+    private func rawNames(in directory: VFSPath) async throws -> [String] {
+        try await DiskFileSystem().entries(directory).map(\.name.display).sorted()
     }
 
     /// Not `==` on the data in a test, which would print all of it.
     private func haveSameContent(_ first: VFSPath, _ second: VFSPath) throws -> Bool {
-        let data = try [first, second].map { try Data(contentsOf: URL(filePath: DiskFileSystem.filePath($0))) }
+        let data = try [first, second].map { try fileContent(of: $0) }
         return data[0] == data[1]
     }
 

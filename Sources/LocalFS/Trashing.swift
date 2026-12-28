@@ -9,13 +9,7 @@
         /// `unsupported`; nothing is ever deleted instead.
         public func trash(_ path: VFSPath) async throws -> VFSPath? {
             guard path != .root else { throw VFSError.permissionDenied(.root) }
-            return try await queue.run {
-                var trashed: VFSPath?
-                try coordinated(.delete(path)) { granted in
-                    trashed = try trashItem(openItem(granted.paths[0]))
-                }
-                return trashed
-            }
+            return try await withItem(.delete(path)) { try trashItem($0) }
         }
 
         /// The call of Foundation takes no descriptor. Where the volume allows it, the URL names the opened directory by
@@ -40,7 +34,7 @@
             guard leads(path, to: item, allowingSymlink: true) else { throw VFSError.notFound(item.path) }
             let trashed = try moveToTrash(path, item)
             // The item is still there, so a part of the path was replaced and something else was moved.
-            if let now = try? item.status(), now.st_dev == status.st_dev, now.st_ino == status.st_ino {
+            if let now = try? item.status(), isSameItem(now, status) {
                 throw VFSError.notFound(item.path)
             }
             return trashed
