@@ -29,7 +29,7 @@ struct LocalDisk_Local_ReadConformance {
     }
 
     @Test func everyCheckExists() {
-        #expect(Self.ids.count == 21)
+        #expect(Self.ids.count == (Self.isRoot ? 20 : 21))
         #expect(Set(Self.ids).subtracting(Conformance.checks.map(\.id)).isEmpty)
     }
 
