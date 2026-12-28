@@ -1,0 +1,95 @@
+# The test servers of docs/testing.md sections 6 and 7. Start them with scripts/test-servers, which sets CFM_TEST_USER
+# and CFM_TEST_PASSWORD, makes the keys first and seeds the servers afterwards. Every port is on 127.0.0.1.
+name: cfmtest
+
+networks:
+  default:
+    ipam: { config: [{ subnet: 172.30.0.0/24, gateway: 172.30.0.1 }] }
+  inner: { internal: true }
+
+# Every second until the first success, then rarely: each check leaves lines in the log of its server. start_interval
+# needs Docker Engine 25.
+x-health: &health { start_period: 30s, start_interval: 1s, interval: 30s, retries: 3 }
+
+# Only sshd-main builds the image; the others use what it built.
+x-sshd: &sshd
+  image: cfmtest-sshd
+  pull_policy: never
+  volumes: ["./.generated:/generated:ro", "./seed:/seed:ro"]
+  healthcheck: { test: ["CMD", "nc", "-z", "127.0.0.1", "22"], <<: *health }
+
+x-sshd-environment: &sshd-environment
+  CFM_TEST_USER: ${CFM_TEST_USER:-}
+  CFM_TEST_PASSWORD: ${CFM_TEST_PASSWORD:-}
+
+services:
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.13.0@sha256:5d3dae09bc185dcc5ff6cf43abf6062a4a720aff0c4306a471e773acdcd107aa
+    command: ["-host=0.0.0.0", "-config=/config/toxiproxy.json"]
+    volumes: ["./toxiproxy.json:/config/toxiproxy.json:ro"]
+    ports:
+      - "127.0.0.1:8474:8474"
+      - "127.0.0.1:2201:2201"
+      - "127.0.0.1:2202:2202"
+      - "127.0.0.1:2203:2203"
+      - "127.0.0.1:2205:2205"
+      - "127.0.0.1:2206:2206"
+      - "127.0.0.1:2207:2207"
+      - "127.0.0.1:2209:2209"
+    # The image has no shell.
+    healthcheck: { test: ["CMD", "/toxiproxy-cli", "list"], <<: *health }
+
+  sshd-main:
+    <<: *sshd
+    build: ./images/sshd
+    environment: { <<: *sshd-environment, SSHD_CONF: main }
+    tmpfs: ["/home/test/full:size=16m"]
+    cap_add: [NET_ADMIN] # for netem in the fault tier
+
+  sshd-totp:
+    <<: *sshd
+    environment: { <<: *sshd-environment, SSHD_CONF: totp }
+
+  sshd-chroot:
+    <<: *sshd
+    environment: { <<: *sshd-environment, SSHD_CONF: chroot }
+
+  sshd-bastion:
+    <<: *sshd
+    environment: { <<: *sshd-environment, SSHD_CONF: bastion }
+    networks: [default, inner]
+
+  sshd-bastion-noforward:
+    <<: *sshd
+    environment: { <<: *sshd-environment, SSHD_CONF: bastion-noforward }
+    networks: [default, inner]
+
+  # Reached only through a bastion.
+  sshd-inner:
+    <<: *sshd
+    environment: { <<: *sshd-environment, SSHD_CONF: inner }
+    networks: [inner]
+
+  # Reached only when a test switches the proxy ssh-swap to it.
+  sshd-altkey:
+    <<: *sshd
+    environment: { <<: *sshd-environment, SSHD_CONF: altkey }
+
+  # Runs as uid 1000. The login directory is /srv/sftpgo/data.
+  sftpgo:
+    image: drakkan/sftpgo:v2.8.0@sha256:0696fa76dce518256ab2defbe64be3a2cc8ec3c64e419069ba35a877cc3f236a
+    environment:
+      SFTPGO_DEFAULT_ADMIN_USERNAME: admin
+      SFTPGO_DEFAULT_ADMIN_PASSWORD: ${CFM_TEST_PASSWORD:-}
+    volumes: ["./config/sftpgo/sftpgo.json:/etc/sftpgo/sftpgo.json:ro", "./seed:/seed:ro"]
+    ports: ["127.0.0.1:8087:8080"]
+    healthcheck: { test: ["CMD", "sftpgo", "ping"], <<: *health }
+
+  # One-shot, started only with `docker compose run`.
+  pki:
+    build: ./images/pki
+    image: cfmtest-pki
+    profiles: [tools]
+    network_mode: none
+    environment: { CFM_TEST_USER: "${CFM_TEST_USER:-}" }
+    volumes: ["./.generated:/generated"]

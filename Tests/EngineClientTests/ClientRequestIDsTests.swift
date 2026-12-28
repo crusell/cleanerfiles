@@ -8,19 +8,19 @@ import VFS
 
 @Suite(.tags(.unit), .timeLimit(.minutes(1)))
 struct Unit_Engine_ClientRequestIDs {
-    private let client: EngineClient
+    private let session: ClientSession
     private let channel: ChannelDouble
     private let events = Recorder<EngineEvent>()
 
     init() throws {
-        (client, channel) = try ChannelDouble.connect(onEvent: { [events] in events.append($0) })
+        (session, channel) = try ChannelDouble.connect(onEvent: { [events] in events.append($0) })
     }
 
     @Test func repliesReachTheirCallersInAnyOrder() async throws {
         let locations = try (0..<3).map { try location("folder \($0)") }
         try await withThrowingTaskGroup(of: (Location, Reply).self) { group in
             for location in locations {
-                group.addTask { [client] in (location, try await client.send(.capabilities(location))) }
+                group.addTask { [session] in (location, try await session.send(.capabilities(location))) }
             }
             var requests: [RequestMessage] = []
             for _ in locations { requests.append(try await channel.nextRequest()) }
@@ -94,7 +94,7 @@ struct Unit_Engine_ClientRequestIDs {
 
     private func list(_ name: String) async throws -> (AsyncThrowingStream<[Entry], any Error>, RequestID) {
         let directory = try location(name)
-        let listing = client.list(directory)
+        let listing = session.list(directory)
         let message = try await channel.nextRequest()
         #expect(message.request == .list(directory, cursor: nil))
         return (listing, message.id)

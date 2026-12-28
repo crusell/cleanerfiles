@@ -34,6 +34,8 @@ public struct ConformanceSubject: Sendable, CustomTestStringConvertible {
     public var unrepresentableName: String?
     /// The server's documented normalisation of names.
     public var normalise: @Sendable (FileName) -> FileName
+    /// Files that the volume itself adds beside others, such as "._name" on exFAT. The checks leave them out of listings.
+    public var isCompanion: @Sendable (Entry) -> Bool
     /// `nil` when there is nothing to connect to.
     public var connectErrors: ConnectErrors?
     /// A file system over the same storage that prepares and removes the checks' files, for one that cannot write;
@@ -44,7 +46,8 @@ public struct ConformanceSubject: Sendable, CustomTestStringConvertible {
     public init(
         name: String, id: FileSystemID, scratch: VFSPath, seed: VFSPath, deniedFile: VFSPath? = nil,
         deniedDirectory: VFSPath? = nil, partSize: Int? = nil, unrepresentableName: String? = nil,
-        normalise: @escaping @Sendable (FileName) -> FileName = { $0 }, connectErrors: ConnectErrors? = nil,
+        normalise: @escaping @Sendable (FileName) -> FileName = { $0 },
+        isCompanion: @escaping @Sendable (Entry) -> Bool = { _ in false }, connectErrors: ConnectErrors? = nil,
         writer: (@Sendable () async throws -> any FileSystem)? = nil,
         connect: @escaping @Sendable () async throws -> any FileSystem
     ) {
@@ -57,6 +60,7 @@ public struct ConformanceSubject: Sendable, CustomTestStringConvertible {
         self.partSize = partSize
         self.unrepresentableName = unrepresentableName
         self.normalise = normalise
+        self.isCompanion = isCompanion
         self.connectErrors = connectErrors
         self.writer = writer
         self.connect = connect

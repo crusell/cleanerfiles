@@ -146,7 +146,7 @@ flowchart TD
 | `VFS` | Core types and the `FileSystem` protocol (section 4); `ConnectionSpec` with its options and validation, which the app stores, the engine receives and the backends read ([protocols.md](protocols.md) section 2.1); the trust prompts and credential requests that a backend raises. No I/O. | portable | Foundation |
 | `Diagnostics` | Logging facade (`os.Logger` on macOS, stderr on Linux) and the redacting wrapper type every module uses for values from the network or the user. | portable | Foundation, os (macOS only) |
 | `LocalFS` | `FileSystem` for local volumes. Portable core (list, stat, read, write, rename, remove through POSIX/Foundation) so Linux tests have an on-disk file system; Darwin-only extras behind `#if canImport(Darwin)`: `copyfile` with clone, trash, tags, xattrs, ACLs, `DirectoryWatcher` (FSEvents) and `VolumeList` (mounted volumes, DiskArbitration notifications, eject). `NetworkShareMounter` mounts SMB shares through NetFS. Only the app calls `NetworkShareMounter` and `VolumeList.eject`. | portable core, macOS extras | Foundation, Dispatch, Synchronization, Darwin, UniformTypeIdentifiers, CoreServices, DiskArbitration, NetFS (the last not used yet) |
-| `SSHTransport` | Spawns and supervises `/usr/bin/ssh` ControlMasters, opens subsystem/exec channels as child processes, askpass socket server, `ssh_config` discovery. Children are started with `posix_spawn`, because Foundation `Process` cannot supervise a ControlMaster on Linux ([protocols.md](protocols.md) section 3.2). | portable (needs OpenSSH) | Foundation, Darwin or Glibc |
+| `SSHTransport` | Spawns and supervises `/usr/bin/ssh` ControlMasters, opens subsystem/exec channels as child processes, askpass socket server, `ssh_config` discovery. Children are started with `posix_spawn`, because Foundation `Process` cannot supervise a ControlMaster on Linux ([protocols.md](protocols.md) section 3.2). | portable (needs OpenSSH) | Foundation, Darwin or Glibc; Security for the peer check of the askpass socket, on macOS only |
 | `SFTPBackend` | SFTP v3 codec with pipelining and OpenSSH extensions; `FileSystem` over an `SSHTransport` channel. | portable | Foundation |
 | `SCPBackend` | Legacy `scp -t/-f` plus shell listing for servers without an SFTP subsystem. Reduced capabilities. | portable | Foundation |
 | `FTPBackend` | FTP/FTPS client: control connection state machine, data connections, listing parsers, TLS session reuse. | portable | SwiftNIO, forked swift-nio-ssl |
@@ -174,7 +174,7 @@ Dependency rules. They follow from the package graph, but a plain `swift build` 
 - `TransferEngine` and `SyncEngine` never import a backend module or XPC. They may import `EngineProtocol`, for the job and sync types; it contains no XPC.
 - Backends never import each other (except through `SSHTransport`/`HTTPTransport`), UI, or XPC.
 - Every module may import `Diagnostics`; it is omitted from the graph above for clarity.
-- "Portable" modules must build and pass unit tests on Linux arm64 (Swift 6.4), so protocol tests can run against containers in CI ([testing.md](testing.md)). They must not import AppKit, Network.framework, Security or XPC. Use `#if canImport(FoundationNetworking)` for `URLSession` on Linux and swift-crypto where CryptoKit is absent.
+- "Portable" modules must build and pass unit tests on Linux arm64 (Swift 6.4), so protocol tests can run against containers in CI ([testing.md](testing.md)). They must not import AppKit, Network.framework, Security or XPC, except behind `#if os(macOS)` where the table names it. Use `#if canImport(FoundationNetworking)` for `URLSession` on Linux and swift-crypto where CryptoKit is absent.
 
 Third-party dependencies (complete list for v1; adding one needs an ADR):
 
@@ -200,6 +200,7 @@ public enum FileSystemID: Hashable, Codable, Sendable {
     case local
     case connection(ConnectionID)                  // a saved or ad-hoc connection
     indirect case archive(container: Location)     // an archive file opened as a folder
+    public var connectionID: ConnectionID? { get } // the one it needs: an archive needs that of its file
 }
 
 public typealias ConnectionID = UUID
@@ -433,10 +434,12 @@ Error messages shown to users are built in `AppCore` from the case, not from ser
 
 Measured in spike S13 on macOS 27.2.1; details in [ADR 0001](adr/0001-process-model-xpc-engine.md).
 
-- The app keeps **one `XPCSession` for its whole life** and makes a new one only after an interruption. An interrupted session is dead: every later send on it fails.
+- The app keeps **one `XPCSession` for its whole life** and makes a new one only after an interruption. An interrupted session is dead: every later send on it fails. `EngineClient` lives as long as the app and holds the session, a channel with the requests that run on it, as one object that it replaces. So every `RemoteFileSystem`, and the panes on it, survive a relaunch.
+- The first request makes the session, and so does the next one after an interruption. `EngineClient` sends `hello` before it, with the latest `EngineSettings`. The engine then knows no connection any more: the app sends `connect` again before it lists.
+- `EngineClient.updates` reports events and changes of `EngineStatus` in one order: `idle`, `starting`, `waiting` (no answer to `hello` for 1 s), `running`, `interrupted` and `stopped` (three crashes within 60 s: every request fails with `connectionLost` until `allowRelaunch()`, which is Try Again).
 - **One owner type in each process** creates sessions and cancels each one before releasing it. Releasing an active `XPCSession` without `cancel` ends the process with a trap.
-- XPC ends a session only when its outstanding replies have arrived. `EngineClient.close()` therefore sends `cancelRequest` for every running request before it cancels the session; the requests fail with `cancelled`. A listing keeps its client, so the last stream can release the client inside the session's own handler, which is safe (`XPC_Engine_Lifetime`).
-- A `hello` that is not answered within 15 s fails with `timedOut` and closes the client; a new client is needed. A closed or interrupted client fails every later request with `connectionLost`.
+- XPC ends a session only when its outstanding replies have arrived. `EngineClient.close()` therefore sends `cancelRequest` for every running request before it cancels the session; the requests fail with `cancelled`. A listing keeps its session, so the last stream can release the session inside the session's own handler, which is safe (`XPC_Engine_Lifetime`).
+- A `hello` that is not answered within 15 s ends its session, and the requests that waited for it fail with `timedOut`. The next request makes a new session. A client that the app has closed fails every later request with `connectionLost`.
 - The engine exits 2 s after its last session has gone (section 2, rule 5). An engine that cannot create its runtime directory or its listener logs the error and exits with status 1, without a crash report.
 - launchd holds the relaunch of a service that ended less than 10 s after it started, until those 10 s have passed. The request waits; it does not fail. So the recovery limit depends on the age of the engine that ended:
 
@@ -529,7 +532,7 @@ The engine's `Info.plist` carries an App Transport Security exception allowing p
 ## 9. Concurrency and performance rules
 
 - `PaneUI`, `AppUI`, `TerminalUI` and the observable model classes of `AppCore` are `@MainActor`. Value types and protocols in `AppCore` that carry no UI state of their own are nonisolated and `Sendable`, so that they can be compared, and used for sorting, off the main actor. Nothing on the main actor performs file or network I/O.
-- Each backend session is an `actor`. Each transfer job runs as a child task of the queue actor. Cancellation is Swift task cancellation end to end and must reach the socket or child process within 1 s.
+- Each backend session is an `actor`. The queue actor starts one task for each run (one item, or one batch of small files) and one lister task for each job that is being expanded. It keeps these tasks and cancels them itself; they are not child tasks. Cancellation is Swift task cancellation end to end and must reach the socket or child process within 1 s.
 - Listings are streamed in batches; a 100,000-entry local folder must show its first rows within 100 ms and finish within 2 s on an internal SSD; sorting happens off the main actor.
 - Progress events are coalesced in the engine (10 Hz per job). The app adds them up for the whole queue.
 - No unbounded buffers: `ByteSource` to `ByteSink` copy uses a fixed chunk (default 256 KiB, backend may ask for another) with back-pressure from `write`.

@@ -1,0 +1,5 @@
+PROPFIND / -> HTTP 207
+Date: Mon, 28 Dec 2026 20:06:30 GMT
+Server: Apache/2.4.72 (Unix)
+Content-Length: 705
+Content-Type: text/xml; charset="utf-8"

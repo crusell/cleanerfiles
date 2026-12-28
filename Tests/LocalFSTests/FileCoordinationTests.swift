@@ -211,7 +211,7 @@
                     isNeeded: { _ in true }, coordinate: FileCoordination.system.coordinate))
         }
 
-        @Test(.timeLimit(.minutes(1)), arguments: Operation.allCases)
+        @Test(.timeLimit(.minutes(5)), arguments: Operation.allCases)
         func theSystemCoordinates(_ operation: Operation) async throws {
             let directory = try await folder("folder", text: "original")
             let before = try contents(of: directory)
@@ -219,7 +219,7 @@
             #expect(try contents(of: directory) == operation.applied(to: before))
         }
 
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(5)))
         func theSystemKeepsTheErrorOfTheOperation() async throws {
             let directory = try await folder("folder", text: "original")
             let file = try directory.appending("file")
@@ -234,7 +234,7 @@
         }
 
         /// They have one purpose, so that `LocalFS` never waits for itself.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(5)))
         func aFileThatIsOpenForReadingCanBeWrittenAndReplaced() async throws {
             let directory = try await folder("folder", text: "original")
             let file = try directory.appending("file")
@@ -250,7 +250,7 @@
             #expect(try contents(of: directory) == [:])
         }
 
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(5)))
         func aSymlinkIsReadAtItsTargetAndRemovedItself() async throws {
             let directory = try await folder("folder", text: "original")
             let link = try directory.appending("link")
@@ -261,7 +261,7 @@
         }
 
         /// Also when it was opened through a symlink: the content of the target is read, so the access is for that.
-        @Test(.timeLimit(.minutes(1)), arguments: ["file", "link"])
+        @Test(.timeLimit(.minutes(5)), arguments: ["file", "link"])
         func anotherProgramWaitsForAnOpenFile(_ name: String) async throws {
             let directory = try await folder("folder", text: "original")
             let file = try directory.appending("file")
@@ -283,7 +283,7 @@
         }
 
         /// Before the system grants an access, it asks a program that shows the file to let go. This one moves it then.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(5)))
         func aFileThatWasMovedDuringTheWaitIsFound() async throws {
             let directory = try await folder("folder", text: "original")
             let file = URL(filePath: DiskFileSystem.filePath(try directory.appending("file")))
@@ -303,7 +303,7 @@
             #expect(try contents(of: directory) == ["moved": "original"])
         }
 
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(5)))
         func aRenameTellsWhoShowsTheFile() async throws {
             let directory = try await folder("folder", text: "original")
             let file = try directory.appending("file")

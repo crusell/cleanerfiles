@@ -213,5 +213,24 @@ extension Unit_Archive_Index {
             for _ in 0..<100 { gate.signal() }
             await #expect(throws: VFSError.cancelled) { try await task.value }
         }
+
+        /// Little of a tar.bz2 unpacks to 6 GB of one entry: a header, and one part of 128 MiB again and again.
+        @Test func cancellingStopsTheUnpacking() throws {
+            let header = decoded(
+                "QlpoOTFBWSZTWalch5AAAB7bgMGCQABHAAAIYgCeEAgAIABUUwmmgNMQaGqemp6nqHoRi4BQCbxDuihRLAMoSoIMlqanKjO+7zreonPxdyRT"
+                    + "hQkKlch5AA==")
+            let zeros = decoded(
+                "QlpoOTFBWSZTWQ4J4t8BX45AAMAAAAggADCATUZCoCWpCoCXMUFZJlNZDgni3wFfjkAAwAAACCAAMIBNRkKgJakKgJcxQVkmU1mB85rjAUTn"
+                    + "QADEAAAIIAAwzAUpplRUQmxVFRCeLuSKcKEhS4+oQg==")
+            var input = ArchiveInput(header + Array(repeating: zeros, count: 48).joined())
+            var questions = 0
+            input.checkCancellation = {
+                questions += 1
+                if questions == 100 { throw VFSError.cancelled }
+            }
+            let reader = try ArchiveReader(input)
+            #expect(try reader.next() != nil)
+            #expect(throws: VFSError.cancelled) { try reader.next() }
+        }
     }
 }

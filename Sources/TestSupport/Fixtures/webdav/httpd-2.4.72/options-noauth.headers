@@ -1,0 +1,6 @@
+OPTIONS / -> HTTP 401
+Date: Mon, 28 Dec 2026 20:06:30 GMT
+Server: Apache/2.4.72 (Unix)
+WWW-Authenticate: Basic realm="dav"
+Content-Length: 421
+Content-Type: text/html; charset=iso-8859-1

@@ -19,7 +19,7 @@ public final class ManualClock: Clock {
         var now = Instant()
         var lastID = 0
         var sleepers: [Int: Sleeper] = [:]
-        var waiters: [CheckedContinuation<Void, Never>] = []
+        var waiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
     }
 
     private let state = Mutex(State())
@@ -45,10 +45,11 @@ public final class ManualClock: Clock {
                         continuation.resume()
                     } else {
                         state.sleepers[id] = Sleeper(deadline: deadline, continuation: continuation)
-                        for waiter in state.waiters {
-                            waiter.resume()
+                        let count = state.sleepers.count
+                        for waiter in state.waiters where waiter.count <= count {
+                            waiter.continuation.resume()
                         }
-                        state.waiters = []
+                        state.waiters.removeAll { $0.count <= count }
                     }
                 }
             }
@@ -60,29 +61,43 @@ public final class ManualClock: Clock {
 
     /// Wakes every sleeper whose time has come, before it returns.
     public func advance(by duration: Duration) {
+        wake { $0.now.advanced(by: duration) }
+    }
+
+    /// Advances to the earliest deadline and wakes every sleeper that has it. Does nothing if none sleeps.
+    public func advanceToNextSleeper() {
+        wake { state in state.sleepers.values.map(\.deadline).min() ?? state.now }
+    }
+
+    private func wake(at time: (State) -> Instant) {
         let due = state.withLock { state in
-            state.now = state.now.advanced(by: duration)
+            state.now = time(state)
             let due = state.sleepers.filter { $0.value.deadline <= state.now }
             for id in due.keys {
                 state.sleepers[id] = nil
             }
-            return due.values.sorted { $0.deadline < $1.deadline }
+            // Those with the same deadline in the order in which they fell asleep.
+            return due.sorted { ($0.value.deadline, $0.key) < ($1.value.deadline, $1.key) }
         }
-        for sleeper in due {
+        for (_, sleeper) in due {
             sleeper.continuation.resume()
         }
     }
 
     /// Returns once at least one task sleeps.
     public func waitForSleeper() async {
+        await waitForSleepers(1)
+    }
+
+    /// Returns once at least `count` tasks sleep.
+    public func waitForSleepers(_ count: Int) async {
         await withCheckedContinuation { continuation in
-            let isSleeping = state.withLock { state in
-                if state.sleepers.isEmpty {
-                    state.waiters.append(continuation)
-                }
-                return !state.sleepers.isEmpty
+            let areSleeping = state.withLock { state in
+                if state.sleepers.count >= count { return true }
+                state.waiters.append((count, continuation))
+                return false
             }
-            if isSleeping {
+            if areSleeping {
                 continuation.resume()
             }
         }

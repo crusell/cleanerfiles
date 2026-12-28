@@ -8,6 +8,16 @@ public enum FileSystemID: Hashable, Codable, Sendable {
     case local
     case connection(ConnectionID)  // UUID of a saved or ad-hoc connection
     indirect case archive(container: Location)  // an archive file opened as a folder
+
+    /// The connection that this file system needs. An archive needs the one that its file is on, also when that file is
+    /// in another archive.
+    public var connectionID: ConnectionID? {
+        switch self {
+        case .local: nil
+        case .connection(let id): id
+        case .archive(let container): container.fileSystem.connectionID
+        }
+    }
 }
 
 /// A name as the server gave it. Remote names are bytes, not always valid UTF-8.

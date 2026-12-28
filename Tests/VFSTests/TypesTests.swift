@@ -98,6 +98,15 @@ struct Unit_VFS_Types {
         }
     }
 
+    @Test func anArchiveNeedsTheConnectionOfItsFile() throws {
+        let id = ConnectionID()
+        for (outermost, connection) in [(FileSystemID.connection(id), id), (.local, nil)] {
+            let archive = FileSystemID.archive(container: Location(fileSystem: outermost, path: try path()))
+            let nested = FileSystemID.archive(container: Location(fileSystem: archive, path: try path()))
+            #expect([outermost, archive, nested].map(\.connectionID) == [connection, connection, connection])
+        }
+    }
+
     @Test func valueTypesRoundTrip() throws {
         for value in [stamp, coarseStamp] {
             #expect(try roundTrips(value) == [value, value])

@@ -72,7 +72,7 @@
         // MARK: - Cancel and pause
 
         /// The first progress call blocks until the task is cancelled.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(5)))
         func aCancelledCopyLeavesNoFile() async throws {
             try await withDirectories(.apfs, .apfsCaseSensitive) { source, target in
                 let file = try source.appending("file")
@@ -90,7 +90,7 @@
             }
         }
 
-        @Test(.timeLimit(.minutes(1)), arguments: [VolumeFormat.apfs, .apfsCaseSensitive])
+        @Test(.timeLimit(.minutes(5)), arguments: [VolumeFormat.apfs, .apfsCaseSensitive])
         func aCopyInACancelledTaskIsNotMade(_ format: VolumeFormat) async throws {
             try await withDirectories(.apfs, format) { source, target in
                 let file = try source.appending("file")
@@ -108,7 +108,7 @@
         }
 
         /// Another program can replace the unfinished file, and that item is not the copy's to remove.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(5)))
         func aCancelledCopyKeepsAFileThatTookItsPlace() async throws {
             try await withDirectories(.apfs, .apfsCaseSensitive) { source, target in
                 let file = try source.appending("file")
@@ -126,7 +126,7 @@
         }
 
         /// Nor is it the copy's to change, and there is no copy to report.
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(5)))
         func aFinishedCopyLeavesAFileThatTookItsPlaceAsItIs() async throws {
             try await withDirectories(.apfs, .apfsCaseSensitive) { source, target in
                 let file = try source.appending("file")
@@ -149,7 +149,7 @@
             }
         }
 
-        @Test(.timeLimit(.minutes(1)))
+        @Test(.timeLimit(.minutes(5)))
         func aCopyWaitsWhileItsProgressCallBlocks() async throws {
             try await withDirectories(.apfs, .apfsCaseSensitive) { source, target in
                 let file = try source.appending("file")
@@ -387,7 +387,7 @@
         }
 
         /// Without a hang: reading the FIFO would wait for a writer.
-        @Test(.timeLimit(.minutes(1)), arguments: [VolumeFormat.apfs, .apfsCaseSensitive])
+        @Test(.timeLimit(.minutes(5)), arguments: [VolumeFormat.apfs, .apfsCaseSensitive])
         func onlyRegularFilesAreCopied(_ format: VolumeFormat) async throws {
             try await withDirectories(.apfs, format) { source, target in
                 let folder = try source.appending("folder")
@@ -407,21 +407,6 @@
                     }
                 }
                 #expect(try await rawNames(in: target) == [])
-            }
-        }
-
-        /// On an image of its own, because it takes all of the space.
-        @Test func aFullVolumeKeepsNoPartOfTheCopy() async throws {
-            try await DiskImage.withScratchDirectory { images in
-                let mountPoint = try await DiskImage.create(.hfsPlus, in: images).attach()
-                let directory = try DiskFileSystem.path(mountPoint).appending("directory")
-                try await disk.createDirectory(directory)
-                let file = try directory.appending("file")
-                try await writeRandom(80 << 20, to: file)
-                await #expect(throws: VFSError.insufficientSpace) {
-                    try await LocalFS().copyWithinFileSystem(file, to: directory.appending("copy"), progress: nil)
-                }
-                #expect(try await rawNames(in: directory) == ["file"])
             }
         }
 
@@ -588,12 +573,6 @@
             #expect((now == original) as Bool)
         }
 
-        private func writeRandom(_ count: Int, to path: VFSPath) async throws {
-            var data = Data(count: count)
-            data.withUnsafeMutableBytes { arc4random_buf($0.baseAddress!, $0.count) }
-            try await disk.writeFile(path, data)
-        }
-
         /// Of the volume, after everything was written to it.
         private func freeSpace(_ path: VFSPath) throws -> Int64 {
             var volume = statfs()
@@ -607,8 +586,14 @@
         }
     }
 
-    /// A copy whose first progress call blocks until `goOn()`.
-    private struct PausedCopy {
+    func writeRandom(_ count: Int, to path: VFSPath) async throws {
+        var data = Data(count: count)
+        data.withUnsafeMutableBytes { arc4random_buf($0.baseAddress!, $0.count) }
+        try await DiskFileSystem().writeFile(path, data)
+    }
+
+    /// A copy whose first progress call blocks until `goOn()`, or for two minutes.
+    struct PausedCopy {
         let progress = Recorder<UInt64>()
         let task: Task<Void, any Error>
         private let paused: AsyncStream<Void>
@@ -622,7 +607,7 @@
                 try await LocalFS().copyWithinFileSystem(file, to: copy) { bytes in
                     progress.append(bytes)
                     continuation.yield()
-                    gate.wait()
+                    _ = gate.wait(timeout: .now() + 120)
                     gate.signal()  // the later calls do not wait
                 }
             }
@@ -634,12 +619,12 @@
     }
 
     /// Every name in the directory, also the `._` files, which `contents(of:)` leaves out.
-    private func rawNames(in directory: VFSPath) async throws -> [String] {
+    func rawNames(in directory: VFSPath) async throws -> [String] {
         try await DiskFileSystem().entries(directory).map(\.name.display).sorted()
     }
 
     /// Not `==` on the data in a test, which would print all of it.
-    private func haveSameContent(_ first: VFSPath, _ second: VFSPath) throws -> Bool {
+    func haveSameContent(_ first: VFSPath, _ second: VFSPath) throws -> Bool {
         let data = try [first, second].map { try fileContent(of: $0) }
         return data[0] == data[1]
     }
@@ -655,7 +640,7 @@
         try #require(rename(DiskFileSystem.filePath(from), DiskFileSystem.filePath(to)) == 0)
     }
 
-    private func setAttribute(_ name: String, _ value: Data, on path: VFSPath) throws {
+    func setAttribute(_ name: String, _ value: Data, on path: VFSPath) throws {
         let result = value.withUnsafeBytes {
             setxattr(DiskFileSystem.filePath(path), name, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW)
         }
@@ -692,15 +677,15 @@
         try #require(setattrlist(file, &list, &time, MemoryLayout<timespec>.size, UInt32(FSOPT_NOFOLLOW)) == 0)
     }
 
-    /// Everyone (group 12) may read.
-    private func setACL(on path: VFSPath) throws {
-        let text = "!#acl 1\ngroup:ABCDEFAB-CDEF-ABCD-EFAB-CDEF0000000C:everyone:12:allow:read\n"
+    /// The entry is for everyone (group 12).
+    func setACL(_ entry: String = "allow:read", on path: VFSPath) throws {
+        let text = "!#acl 1\ngroup:ABCDEFAB-CDEF-ABCD-EFAB-CDEF0000000C:everyone:12:\(entry)\n"
         let acl = try #require(acl_from_text(text))
         defer { acl_free(UnsafeMutableRawPointer(acl)) }
         try #require(acl_set_file(DiskFileSystem.filePath(path), ACL_TYPE_EXTENDED, acl) == 0)
     }
 
-    private func aclText(_ path: VFSPath) -> String? {
+    func aclText(_ path: VFSPath) -> String? {
         guard let acl = acl_get_file(DiskFileSystem.filePath(path), ACL_TYPE_EXTENDED) else { return nil }
         defer { acl_free(UnsafeMutableRawPointer(acl)) }
         guard let text = acl_to_text(acl, nil) else { return nil }

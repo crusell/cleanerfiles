@@ -19,7 +19,7 @@ final class ChannelDouble: EngineChannel {
         var duringNextSend: (@Sendable () -> Void)?
     }
 
-    private let log = Recorder<Call>()
+    private let log = Recorder<RequestMessage?>()  // nil for `cancel`
     private let state = Mutex(State())
     private let onEvent: @Sendable (EngineEvent) -> Void
     private let onInterruption: @Sendable () -> Void
@@ -40,26 +40,22 @@ final class ChannelDouble: EngineChannel {
 
     /// With `failsInline` each send calls `reply` with a failure before it returns, as a dead session does.
     static func connect(
-        failsInline: Bool = false, helloTimeout: Duration = .seconds(600),
-        onEvent: @escaping @Sendable (EngineEvent) -> Void = { _ in },
+        failsInline: Bool = false, onEvent: @escaping @Sendable (EngineEvent) -> Void = { _ in },
         onInterruption: @escaping @Sendable () -> Void = {}
-    ) throws -> (client: EngineClient, channel: ChannelDouble) {
+    ) throws -> (session: ClientSession, channel: ChannelDouble) {
         var channel: ChannelDouble!
         let queue = DispatchQueue(label: "ChannelDouble")
-        let client = try EngineClient(
-            helloTimeout: helloTimeout, queue: queue, onEvent: onEvent, onInterruption: onInterruption,
-            makeChannel: { onEvent, onInterruption in
-                channel = ChannelDouble(
-                    failsInline: failsInline, queue: queue, onEvent: onEvent, onInterruption: onInterruption)
-                return channel
-            })
-        return (client, channel)
+        let session = try ClientSession(queue: queue, onEvent: onEvent, onInterruption: onInterruption) {
+            channel = ChannelDouble(failsInline: failsInline, queue: queue, onEvent: $0, onInterruption: $1)
+            return channel
+        }
+        return (session, channel)
     }
 
     // MARK: EngineChannel
 
     func send(_ request: Request, id: RequestID, reply: @escaping @Sendable (Result<Reply, any Error>) -> Void) {
-        log.append(.send(request))
+        log.append(RequestMessage(id: id, request: request))
         let action = state.withLock { state in
             state.replies[id] = reply
             return state.duringNextSend.take()
@@ -70,7 +66,7 @@ final class ChannelDouble: EngineChannel {
     }
 
     func cancel() {
-        log.append(.cancel)
+        log.append(nil)
     }
 
     // MARK: What the client did
@@ -78,7 +74,13 @@ final class ChannelDouble: EngineChannel {
     /// Waits for what is queued already.
     var calls: [Call] {
         queue.sync {}
-        return log.values
+        return log.values.map { $0.map { .send($0.request) } ?? .cancel }
+    }
+
+    /// Everything that was sent, also what `nextRequest` has given.
+    var requests: [RequestMessage] {
+        queue.sync {}
+        return log.values.compactMap(\.self)
     }
 
     /// Each request once, in order. Waits for the next one.

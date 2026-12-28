@@ -129,6 +129,25 @@ struct Unit_VFS_ConformanceProof {
         }
     }
 
+    @Test func companionFiles() async throws {
+        let companion = TreeNode("._size-1", .file(size: 1, seed: 0))
+        var subject = try await InMemorySubjects.fresh(
+            name: "companions", capabilities: .inMemoryDefault,
+            nodes: SeedTree.nodes(symlinks: true) + [companion])
+        let c03 = try check("C03")
+
+        let undeclared = await c03.run(subject)
+        #expect(undeclared.isFailed, "\(undeclared)")
+
+        subject.isCompanion = { $0.name.display.hasPrefix("._") }
+        let declared = await c03.run(subject)
+        #expect(declared == .passed)
+
+        subject.isCompanion = { $0.name.display.hasPrefix("._other") }
+        let other = await c03.run(subject)
+        #expect(other.isFailed, "\(other)")
+    }
+
     @Test func unrepresentableName() async throws {
         let text = "snowman \u{2603}"
         var subject = try await InMemorySubjects.fresh(name: "narrow", capabilities: .inMemoryDefault)
