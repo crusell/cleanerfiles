@@ -331,6 +331,11 @@ struct Unit_VFS_InMemoryFileSystem {
         await #expect(throws: VFSError.self) { try await write(fs, file, Data(), .resume(at: 6)) }
         try await write(fs, file, Data("qr".utf8), .resume(at: 4))
         #expect(try await fs.readAll(file) == Data("klmnqr".utf8))
+        // As on S3, only an interrupted write can be continued, not a finished file.
+        await #expect(throws: VFSError.unsupported(operation: "resume")) {
+            try await write(fs, file, Data("s".utf8), .resume(at: 6))
+        }
+        #expect(try await fs.readAll(file) == Data("klmnqr".utf8))
         #expect(try await fs.resumableWriteOffset(file) == nil)
 
         let sink = try await fs.openWrite(path("g"), options: WriteOptions(mode: .create))

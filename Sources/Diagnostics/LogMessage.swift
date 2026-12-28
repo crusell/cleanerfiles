@@ -1,6 +1,6 @@
 /// The argument of a log call: literal text and `LogValue`s. A `String` is neither, so it does not compile.
 public struct LogMessage: ExpressibleByStringInterpolation, Sendable {
-    package enum Segment: Sendable {
+    public enum Segment: Sendable {
         case literal(String)
         case value(LogValue)
     }

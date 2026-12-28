@@ -22,6 +22,27 @@ extension Unit_VFS_InMemoryConformance {
         }
         #expect(failed == ["C26"])
     }
+
+    /// The limit of C37 for a call that ignores cancellation is 2 s and does not cover the first call.
+    @Test func aSlowFirstReadPassesC37() async throws {
+        let subject = try await InMemorySubjects.fresh(
+            name: "slow", capabilities: .inMemoryDefault,
+            nodes: SeedTree.nodes(symlinks: false).filter { $0.name == SeedTree.largeFile.name })
+        let opened = Recorder<VFSPath>()
+        let slow = InMemorySubjects.wrapping(subject) { base in
+            var fileSystem = ForwardingFileSystem(base)
+            fileSystem.openReadOverride = { base, path, offset in
+                if opened.values.isEmpty {
+                    opened.append(path)
+                    try await Task.sleep(for: .milliseconds(2200))
+                }
+                return try await base.openRead(path, offset: offset)
+            }
+            return fileSystem
+        }
+        let check = try #require(Conformance.checks.first { $0.id == "C37" })
+        #expect(await check.run(slow) == .passed)
+    }
 }
 
 /// That the suite catches bad backends, and that every option of a subject works. Each test has a tree of its own.

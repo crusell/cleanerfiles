@@ -36,6 +36,7 @@ extension Conformance {
         try await requireFile(context, path, shorter)
     }
 
+    /// A sink that publishes atomically continues an interrupted write only (C44), never a finished file.
     @Sendable private static func c17(_ context: ConformanceContext) async throws {
         let path = try await context.directory().appending("file")
         let content = bytes(1, 150_000)
@@ -45,7 +46,7 @@ extension Conformance {
             try await context.fileSystem.writeFile(
                 path, data, options: WriteOptions(mode: .resume(at: UInt64(offset))))
         }
-        guard context.capabilities.resumeWrite else {
+        guard context.capabilities.resumeWrite, !context.capabilities.sinkPublishesAtomically else {
             try await context.expectUnsupported("openWrite with mode resume") {
                 try await resume(head.count, Data(content.dropFirst(head.count)))
             }
@@ -133,8 +134,21 @@ extension Conformance {
 
     // MARK: - Cancellation
 
-    /// How long a looping call runs before it gives up on being cancelled.
-    private static let loopLimit = Duration.seconds(2)
+    /// Ends a looping call that ignores cancellation. The first call may be slow, so it has a limit of its own.
+    private struct LoopLimit {
+        static let firstCall = Duration.seconds(10)
+        private var hasStarted = false
+        private var deadline = ContinuousClock.now + firstCall
+
+        var isReached: Bool { ContinuousClock.now >= deadline }
+
+        mutating func callSucceeded() {
+            if hasStarted { return }
+            hasStarted = true
+            deadline = .now + .seconds(2)
+        }
+    }
+
     private static let chunkSize = 64 * 1024
 
     @Sendable private static func c37(_ context: ConformanceContext) async throws {
@@ -160,7 +174,7 @@ extension Conformance {
             try await loop { continuation.yield() }
         }
         defer { task.cancel() }
-        try await context.within(.seconds(10), "the first \(what)") {
+        try await context.within(LoopLimit.firstCall, "the first \(what)") {
             for await _ in started { return }
         }
         task.cancel()
@@ -181,15 +195,16 @@ extension Conformance {
     private static func readRepeatedly(
         _ context: ConformanceContext, _ path: VFSPath, _ signal: @Sendable () -> Void
     ) async throws {
-        let deadline = ContinuousClock.now + loopLimit
+        var limit = LoopLimit()
         while true {
             try await context.withSource(path) { source in
                 while try await source.read(upTo: chunkSize) != nil {
                     signal()
-                    try context.require(ContinuousClock.now < deadline, "read ignored cancellation")
+                    limit.callSucceeded()
+                    try context.require(!limit.isReached, "read ignored cancellation")
                 }
             }
-            try context.require(ContinuousClock.now < deadline, "read ignored cancellation")
+            try context.require(!limit.isReached, "read ignored cancellation")
         }
     }
 
@@ -197,7 +212,7 @@ extension Conformance {
     private static func writeRepeatedly(
         _ context: ConformanceContext, _ path: VFSPath, _ signal: @Sendable () -> Void
     ) async throws {
-        let deadline = ContinuousClock.now + loopLimit
+        var limit = LoopLimit()
         let chunk = bytes(1, chunkSize)
         var mode = WriteOptions.Mode.create
         while true {
@@ -207,7 +222,8 @@ extension Conformance {
                 for _ in 0..<256 {
                     try await sink.write(chunk)
                     signal()
-                    try context.require(ContinuousClock.now < deadline, "write ignored cancellation")
+                    limit.callSucceeded()
+                    try context.require(!limit.isReached, "write ignored cancellation")
                 }
             } catch {
                 await sink.abort()
