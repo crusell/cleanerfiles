@@ -43,10 +43,8 @@ public final class ListingModel {
     private var reader: Task<Void, Never>?
     private var worker: Task<Void, Never>?
     private var cooldown: Task<Void, Never>?
-    /// Entries that have been read and are not in `contents` yet.
+    /// Entries that have been read and are not in `contents` yet. A refresh collects the whole folder here.
     private var pending: [Entry] = []
-    /// What a refresh has read so far.
-    private var shadow: [Entry] = []
     /// The stream has ended, and what it delivered is not completely in `contents` yet.
     private var hasEnded = false
     private var needsRefresh = false
@@ -161,7 +159,6 @@ public final class ListingModel {
         cooldown?.cancel()
         cooldown = nil
         pending = []
-        shadow = []
         hasEnded = false
         needsRefresh = false
         isRefreshing = false
@@ -186,10 +183,8 @@ public final class ListingModel {
 
     private func received(_ batch: [Entry], in generation: Int) {
         guard generation == self.generation, !batch.isEmpty else { return }
-        if isRefreshing {
-            shadow += batch
-        } else {
-            pending += batch
+        pending += batch
+        if !isRefreshing {
             kick()
         }
     }
@@ -245,9 +240,9 @@ public final class ListingModel {
             return (.arrange(arrangement), contents)
         }
         if isRefreshing, hasEnded {
-            return (.refresh(shadow), contents)
+            return (.refresh(pending), contents)
         }
-        if !pending.isEmpty, cooldown == nil {
+        if !isRefreshing, !pending.isEmpty, cooldown == nil {
             return (.append(pending), contents)
         }
         if hasEnded, pending.isEmpty {
@@ -267,22 +262,14 @@ public final class ListingModel {
         case .arrange(let arrangement):
             return (await contents.arranged(by: arrangement), .reset)
         case .refresh(let entries):
-            let (contents, changes) = await contents.refreshed(with: entries)
-            guard let changes else { return (contents, .reset) }
-            let isUnchanged = changes.removed.isEmpty && changes.inserted.isEmpty && changes.updated.isEmpty
-            return (
-                contents,
-                isUnchanged
-                    ? .stateChanged
-                    : .refreshed(removed: changes.removed, inserted: changes.inserted, updated: changes.updated)
-            )
+            return await contents.refreshed(with: entries)
         case .append(let batch):
             let (contents, inserted) = await contents.appending(batch)
             return (contents, inserted.isEmpty ? .stateChanged : .inserted(inserted))
         }
     }
 
-    /// A dropped result loses nothing: its entries are still in `pending` or `shadow`.
+    /// A dropped result loses nothing: its entries are still in `pending`.
     private func commit(_ contents: ListingContents, _ change: ListingChange, of job: Job, in generation: Int) {
         guard generation == self.generation, contents.arrangement == arrangement else { return }
         self.contents = contents
@@ -290,7 +277,7 @@ public final class ListingModel {
         case .arrange:
             publish(change)
         case .refresh:
-            shadow = []
+            pending = []
             hasEnded = false
             isRefreshing = false
             publish(change)

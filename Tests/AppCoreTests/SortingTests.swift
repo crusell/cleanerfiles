@@ -16,7 +16,7 @@ private func entry(
         name: raw.map { FileName(raw: Data($0), display: text) } ?? name(text), kind: kind, size: size,
         modified: time(modified, nanoseconds), created: time(created, 0),
         permissions: mode.map { POSIXPermissions(mode: $0) }, isHidden: isHidden,
-        backendSpecific: isPackage ? ["isPackage": "1"] : [:])
+        backendSpecific: isPackage ? Entry.packageAttribute : [:])
 }
 
 private func arrangement(
@@ -29,7 +29,7 @@ private func arrangement(
 }
 
 private func displayed(_ contents: ListingContents) -> [String] {
-    contents.rows.order.map { contents.rows.entries[Int($0)].name.display }
+    contents.rows.names
 }
 
 private func sorted(_ entries: [Entry], _ how: ListingArrangement = arrangement()) async -> [String] {
@@ -288,7 +288,7 @@ struct Unit_App_Sorting {
         let arranged = await appended.contents.arranged(by: arrangement(ascending: false))
         let refreshed = await arranged.refreshed(with: [entry("c")])
         #expect(displayed(refreshed.contents) == ["c"])
-        #expect(refreshed.changes == RowChanges(removed: [0, 1], inserted: [0], updated: []))
+        #expect(refreshed.change == .refreshed(removed: [0, 1], inserted: [0], updated: []))
     }
 
     @Test("Appending batch by batch equals sorting at once, and each inserted set rebuilds the rows", arguments: 0..<40)
@@ -341,9 +341,12 @@ struct Unit_App_Sorting {
 
         var mirror = ListingMirror(contents.rows)
         let step = await contents.refreshed(with: new)
-        let changes = try #require(step.changes)
+        guard case .refreshed(let removed, let inserted, let updated) = step.change else {
+            Issue.record("\(step.change)")
+            return
+        }
         let isExact = mirror.refresh(
-            removed: changes.removed, inserted: changes.inserted, updated: changes.updated, from: step.contents.rows)
+            removed: removed, inserted: inserted, updated: updated, from: step.contents.rows)
         #expect(isExact)
         #expect(mirror.matches(step.contents.rows))
         let atOnce = await ListingContents(arrangement: how).appending(new).contents
@@ -357,8 +360,7 @@ struct Unit_App_Sorting {
             guard let previous = before[entry.name], isShown(entry, in: how) else { return false }
             return previous != entry && position(of: previous, in: how) == position(of: entry, in: how)
         }
-        let updated = changes.updated.map { mirror.entries[$0].name }
-        #expect(Set(updated) == Set(expected.map(\.name)))
+        #expect(Set(updated.map { mirror.entries[$0].name }) == Set(expected.map(\.name)))
     }
 
     @Test(
@@ -372,12 +374,14 @@ struct Unit_App_Sorting {
         let contents = await ListingContents().appending(old).contents
         let step = await contents.refreshed(with: new)
         #expect(step.contents.rows.order.count == new.count)
-        if removed + added + updated > 5_000 {
-            #expect(step.changes == nil)
+        if case .refreshed(let removedRows, let inserted, let updatedRows) = step.change {
+            #expect(removed + added + updated <= 5_000)
+            #expect(removedRows.count == removed)
+            #expect(inserted.count == added)
+            #expect(updatedRows.count == updated)
         } else {
-            #expect(step.changes?.removed.count == removed)
-            #expect(step.changes?.inserted.count == added)
-            #expect(step.changes?.updated.count == updated)
+            #expect(removed + added + updated > 5_000)
+            #expect(step.change == .reset)
         }
     }
 
@@ -394,6 +398,6 @@ struct Unit_App_Sorting {
 
         let third = await second.contents.refreshed(with: [entry("a", size: 9), entry("a", size: 1), entry("b")])
         #expect(third.contents.rows.entries == [entry("a", size: 9), entry("b")])
-        #expect(third.changes == RowChanges(removed: [2], inserted: [], updated: [0]))
+        #expect(third.change == .refreshed(removed: [2], inserted: [], updated: [0]))
     }
 }

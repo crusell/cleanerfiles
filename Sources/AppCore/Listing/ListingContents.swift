@@ -2,19 +2,6 @@ import Dispatch
 import Foundation
 import VFS
 
-/// The rows that a refresh changes. `removed` are display indexes in the old order, `inserted` and `updated` in the new.
-package struct RowChanges: Equatable, Sendable {
-    package let removed: IndexSet
-    package let inserted: IndexSet
-    package let updated: IndexSet
-
-    package init(removed: IndexSet, inserted: IndexSet, updated: IndexSet) {
-        self.removed = removed
-        self.inserted = inserted
-        self.updated = updated
-    }
-}
-
 /// A listing's rows together with how they are arranged. A value: each change makes a new one off the main actor.
 package struct ListingContents: Sendable {
     /// Above this many changed rows a refresh reloads the view (ui.md section 2.6).
@@ -22,24 +9,33 @@ package struct ListingContents: Sendable {
 
     package let rows: ListingRows
     package let arrangement: ListingArrangement
-    private let keys: [NameKey]  // one per entry, computed when the entry arrives
+    // One per entry, computed when the entry arrives; the values also when the arrangement changes.
+    private let keys: [NameKey]
+    private let values: [SortValue]
 
     package init(arrangement: ListingArrangement = ListingArrangement()) {
-        self.init(entries: [], order: [], indexByName: [:], keys: [], arrangement: arrangement)
+        self.init(entries: [], order: [], indexByName: [:], keys: [], values: [], arrangement: arrangement)
     }
 
     private init(
         entries: [Entry], order: [Int32], indexByName: [FileName: Int32], keys: [NameKey],
-        arrangement: ListingArrangement
+        values: [SortValue], arrangement: ListingArrangement
     ) {
         rows = ListingRows(entries: entries, order: order, indexByName: indexByName)
         self.keys = keys
+        self.values = values
         self.arrangement = arrangement
     }
 
     /// The same entries, sorted and filtered another way.
     @concurrent package func arranged(by arrangement: ListingArrangement) async -> ListingContents {
-        rearrange(by: arrangement)
+        dispatchPrecondition(condition: .notOnQueue(.main))
+        var kinds = KindText()
+        let values = rows.entries.map { SortValue(of: $0, in: arrangement, &kinds) }
+        let order = Sorter(rows.entries, keys, values, arrangement).order(of: rows.entries.indices)
+        return ListingContents(
+            entries: rows.entries, order: order, indexByName: rows.indexByName, keys: keys, values: values,
+            arrangement: arrangement)
     }
 
     /// One more batch. `inserted` holds the new rows' display indexes in the new order.
@@ -47,18 +43,43 @@ package struct ListingContents: Sendable {
         merge(batch)
     }
 
-    /// A new listing of the same folder. `changes` is nil when too many rows changed to say which.
-    @concurrent package func refreshed(with entries: [Entry]) async -> (
-        contents: ListingContents, changes: RowChanges?
-    ) {
-        diff(entries)
-    }
+    /// A new listing of the same folder. The change is a reset when too many rows changed to say which.
+    @concurrent package func refreshed(
+        with listing: [Entry]
+    ) async -> (contents: ListingContents, change: ListingChange) {
+        if listing == rows.entries { return (self, .stateChanged) }
+        let contents = ListingContents(arrangement: arrangement).merge(listing).contents
 
-    private func rearrange(by arrangement: ListingArrangement) -> ListingContents {
-        dispatchPrecondition(condition: .notOnQueue(.main))
-        let order = Sorter(rows.entries, keys, arrangement).order(of: rows.entries.indices)
-        return ListingContents(
-            entries: rows.entries, order: order, indexByName: rows.indexByName, keys: keys, arrangement: arrangement)
+        var oldRow = [Int?](repeating: nil, count: rows.entries.count)  // by storage index
+        for (row, index) in rows.order.enumerated() {
+            oldRow[Int(index)] = row
+        }
+        var removed = IndexSet(integersIn: 0..<rows.order.count)
+        var inserted = IndexSet()
+        var updated = IndexSet()
+        for (row, index) in contents.rows.order.enumerated() {
+            let new = contents.rows.entries[Int(index)]
+            guard let storage = rows.indexByName[new.name], let previousRow = oldRow[Int(storage)] else {
+                inserted.insert(row)
+                continue
+            }
+            // A row stays where it is among the others that stay when nothing that orders it has changed.
+            let old = rows.entries[Int(storage)]
+            guard old.name.display == new.name.display, values[Int(storage)] == contents.values[Int(index)] else {
+                inserted.insert(row)
+                continue
+            }
+            removed.remove(previousRow)
+            if old != new {
+                updated.insert(row)
+            }
+        }
+        switch removed.count + inserted.count + updated.count {
+        case 0: return (contents, .stateChanged)
+        case ...Self.changeLimit:
+            return (contents, .refreshed(removed: removed, inserted: inserted, updated: updated))
+        default: return (contents, .reset)
+        }
     }
 
     private func merge(_ batch: [Entry]) -> (contents: ListingContents, inserted: IndexSet) {
@@ -66,9 +87,17 @@ package struct ListingContents: Sendable {
         var entries = rows.entries
         var indexByName = rows.indexByName
         var keys = keys
-        Self.add(batch, to: &entries, &indexByName, &keys)
+        var values = values
+        var kinds = KindText()
+        // Names come from servers and may repeat: the first one wins.
+        for entry in batch where indexByName[entry.name] == nil {
+            indexByName[entry.name] = Int32(entries.count)
+            entries.append(entry)
+            keys.append(NameKey(entry.name.display))
+            values.append(SortValue(of: entry, in: arrangement, &kinds))
+        }
 
-        let sorter = Sorter(entries, keys, arrangement)
+        let sorter = Sorter(entries, keys, values, arrangement)
         let old = rows.order
         let new = sorter.order(of: rows.entries.count..<entries.count)
         // A linear merge of two sorted runs.
@@ -89,63 +118,11 @@ package struct ListingContents: Sendable {
         }
         order.append(contentsOf: old[oldIndex...])
         let contents = ListingContents(
-            entries: entries, order: order, indexByName: indexByName, keys: keys, arrangement: arrangement)
+            entries: entries, order: order, indexByName: indexByName, keys: keys, values: values,
+            arrangement: arrangement)
         return (contents, inserted)
     }
 
-    private func diff(_ listing: [Entry]) -> (contents: ListingContents, changes: RowChanges?) {
-        dispatchPrecondition(condition: .notOnQueue(.main))
-        var entries: [Entry] = []
-        var indexByName: [FileName: Int32] = [:]
-        var keys: [NameKey] = []
-        Self.add(listing, to: &entries, &indexByName, &keys)
-        let order = Sorter(entries, keys, arrangement).order(of: entries.indices)
-        let contents = ListingContents(
-            entries: entries, order: order, indexByName: indexByName, keys: keys, arrangement: arrangement)
-
-        var oldRow = [Int?](repeating: nil, count: rows.entries.count)  // by storage index
-        for (row, index) in rows.order.enumerated() {
-            oldRow[Int(index)] = row
-        }
-        var removed = IndexSet(integersIn: 0..<rows.order.count)
-        var inserted = IndexSet()
-        var updated = IndexSet()
-        var kinds = KindText()
-        for (row, index) in order.enumerated() {
-            let new = entries[Int(index)]
-            guard let storage = rows.indexByName[new.name], let previousRow = oldRow[Int(storage)] else {
-                inserted.insert(row)
-                continue
-            }
-            // A row stays where it is among the others that stay when nothing that orders it has changed.
-            let old = rows.entries[Int(storage)]
-            guard old.name.display == new.name.display,
-                SortValue(of: old, in: arrangement, &kinds) == SortValue(of: new, in: arrangement, &kinds)
-            else {
-                inserted.insert(row)
-                continue
-            }
-            removed.remove(previousRow)
-            if old != new {
-                updated.insert(row)
-            }
-        }
-        guard removed.count + inserted.count + updated.count <= Self.changeLimit else {
-            return (contents, nil)
-        }
-        return (contents, RowChanges(removed: removed, inserted: inserted, updated: updated))
-    }
-
-    /// Appends the entries whose name is new. Names come from servers and may repeat: the first one wins.
-    private static func add(
-        _ batch: [Entry], to entries: inout [Entry], _ indexByName: inout [FileName: Int32], _ keys: inout [NameKey]
-    ) {
-        for entry in batch where indexByName[entry.name] == nil {
-            indexByName[entry.name] = Int32(entries.count)
-            entries.append(entry)
-            keys.append(NameKey(entry.name.display))
-        }
-    }
 }
 
 /// The folder group of an entry and its value for the sort key: what orders it before its name does.
@@ -200,11 +177,10 @@ private struct Sorter {
     private let values: [SortValue]
     private let arrangement: ListingArrangement
 
-    init(_ entries: [Entry], _ keys: [NameKey], _ arrangement: ListingArrangement) {
-        var kinds = KindText()
-        values = entries.map { SortValue(of: $0, in: arrangement, &kinds) }
+    init(_ entries: [Entry], _ keys: [NameKey], _ values: [SortValue], _ arrangement: ListingArrangement) {
         self.entries = entries
         self.keys = keys
+        self.values = values
         self.arrangement = arrangement
     }
 

@@ -13,7 +13,7 @@ struct ListingMirror {
     }
 
     mutating func reload(_ rows: ListingRows) {
-        entries = rows.order.map { rows.entries[Int($0)] }
+        entries = rows.shown
     }
 
     /// Inserts at each ascending index the entry that the new rows show there.
@@ -42,6 +42,6 @@ struct ListingMirror {
 
     /// Compares entries, not names, so that a missing `updated` index shows.
     func matches(_ rows: ListingRows) -> Bool {
-        entries == rows.order.map { rows.entries[Int($0)] }
+        entries == rows.shown
     }
 }

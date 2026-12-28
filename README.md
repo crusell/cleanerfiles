@@ -23,7 +23,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Library for reading archives (libarchive) | Built in; opening archives comes later |
 | Saved connections: storage, import and export (no interface yet) | Done |
 | Messages between the app and its background engine (the engine itself is not built yet) | Done |
-| Window, pane, tab, history and selection logic (no interface yet) | Done |
+| Window, pane, tab, history, selection, folder listing, sorting and filtering logic (no interface yet) | Done |
 | Transfer queue: job and item model (nothing is transferred yet) | Done |
 | Reading local folders (no interface yet) | Done |
 | Browsing local folders | Next |

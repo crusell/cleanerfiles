@@ -54,8 +54,7 @@ extension TabModel {
         match = update
         break
     }
-    let rows = try #require(match, "The stream has ended").rows
-    return rows.order.map { rows.entries[Int($0)].name.display }
+    return try #require(match, "The stream has ended").rows.names
 }
 
 /// A tab in /a/b with /a behind it and /c ahead of it, in the middle of listing its folder: one of two files is shown and

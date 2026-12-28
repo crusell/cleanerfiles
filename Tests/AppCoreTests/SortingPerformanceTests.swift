@@ -37,7 +37,7 @@ struct Perf_Local_Sorting {
             let ascii = number % 8 != 0
             let stem = stems[Int.random(in: ascii ? 0..<8 : 8..<10, using: &generator)]
             return Entry(
-                name: FileName(raw: Data("\(stem)\(number).jpg".utf8)),
+                name: name("\(stem)\(number).jpg"),
                 kind: number % 20 == 0 ? .directory : .file, size: UInt64(number), isHidden: false,
                 backendSpecific: [:])
         }

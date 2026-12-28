@@ -97,10 +97,6 @@ import VFS
     }
 }
 
-extension ListingRows {
-    fileprivate var names: [String] { order.map { entries[Int($0)].name.display } }
-}
-
 private typealias Sort = AppCore.SortDescriptor  // Foundation has one too
 
 private let descending = Sort(key: .name, ascending: false)
@@ -227,16 +223,21 @@ enum ListingPhase: CaseIterable, Sendable {
         #expect(try await log.changes(until: failed) == [.stateChanged, .stateChanged])
     }
 
-    @Test("A failure keeps the rows that are shown", arguments: ListingPhase.allCases)
-    func failure(in phase: ListingPhase) async throws {
+    @Test(
+        "A failure keeps the rows that are shown", arguments: ListingPhase.allCases,
+        [
+            (VFSError.timedOut, ListingState.error(.timedOut)),
+            (.connectionLost, .disconnected(.failed(.connectionLost))),
+        ])
+    func failure(in phase: ListingPhase, _ failure: (error: VFSError, state: ListingState)) async throws {
         let (model, log, files, list, names) = try await listing(in: phase)
-        files.fail(VFSError.timedOut, list: list)
+        files.fail(failure.error, list: list)
         let update = try await log.next()
         #expect(update.change == .stateChanged)
-        #expect(update.state == .error(.timedOut))
+        #expect(update.state == failure.state)
         #expect(!update.isRefreshing)
         #expect(update.rows.names == names)
-        #expect(model.state == .error(.timedOut))
+        #expect(model.state == failure.state)
     }
 
     @Test("An error of another type becomes VFSError.other with cleaned text")
@@ -249,17 +250,6 @@ enum ListingPhase: CaseIterable, Sendable {
     }
 
     // MARK: - Connection
-
-    @Test("A stream that loses its connection disconnects and keeps the rows", arguments: ListingPhase.allCases)
-    func connectionLostByStream(in phase: ListingPhase) async throws {
-        let (_, log, files, list, names) = try await listing(in: phase)
-        files.fail(VFSError.connectionLost, list: list)
-        let update = try await log.next()
-        #expect(update.change == .stateChanged)
-        #expect(update.state == .disconnected(.failed(.connectionLost)))
-        #expect(!update.isRefreshing)
-        #expect(update.rows.names == names)
-    }
 
     @Test("A lost connection stops the read, and once it is back the folder is listed from scratch")
     func reconnection() async throws {
