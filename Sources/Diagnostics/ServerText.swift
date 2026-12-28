@@ -9,6 +9,8 @@ public enum ServerText {
 /// Replaces each control, line separator and bidirectional formatting scalar by the visible text `\u{XX}`.
 /// The result has at most `limit` UTF-8 bytes and never ends inside a scalar or an escape.
 func escaped(_ text: String, limit: Int = .max) -> String {
+    // Nearly every value is printable ASCII that fits.
+    if text.utf8.count <= limit, text.utf8.allSatisfy({ (0x20...0x7E).contains($0) }) { return text }
     var result = String.UnicodeScalarView()
     var length = 0
     for scalar in text.unicodeScalars {

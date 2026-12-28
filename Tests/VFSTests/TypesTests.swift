@@ -53,11 +53,7 @@ struct Unit_VFS_Types {
     @Test(arguments: badComponents)
     func pathRejectsComponent(raw: Data) {
         let name = FileName(raw: raw, display: "shown")
-        #expect {
-            try VFSPath(components: [longName, name])
-        } throws: { error in
-            if case VFSError.nameInvalid("shown") = error { true } else { false }
-        }
+        #expect(throws: VFSError.nameInvalid("shown")) { try VFSPath(components: [longName, name]) }
     }
 
     @Test(arguments: badComponents)
@@ -85,7 +81,7 @@ struct Unit_VFS_Types {
         for value in [VFSPath.root, try path()] {
             for decoded in try roundTrips(value) {
                 #expect(decoded == value)
-                #expect(same(decoded, value))
+                #expect(decoded.components.map(\.display) == value.components.map(\.display))
             }
         }
         let location = Location(fileSystem: .connection(ConnectionID()), path: try path())
@@ -98,7 +94,6 @@ struct Unit_VFS_Types {
         }
         for decoded in try roundTrips(nested) {
             #expect(decoded == nested)
-            #expect(same(decoded.path, nested.path))
         }
     }
 
@@ -131,7 +126,7 @@ struct Unit_VFS_Types {
         #expect(full.id.raw == brokenName.raw)
         for entry in [full, empty] {
             for decoded in try roundTrips(entry) {
-                #expect(same(decoded, entry))
+                #expect(decoded == entry)
             }
         }
     }
@@ -146,7 +141,7 @@ struct Unit_VFS_Types {
                 posixPermissions: !flag, symlinks: flag, trash: !flag, freeSpace: flag,
                 maxConcurrentOperations: 7, readOnly: !flag, limited: flag)
             for decoded in try roundTrips(value) {
-                #expect(same(decoded, value))
+                #expect(decoded == value)
             }
         }
     }
@@ -154,12 +149,12 @@ struct Unit_VFS_Types {
     @Test func writeOptionsRoundTrip() throws {
         for mode in [WriteOptions.Mode.create, .truncate, .resume(at: 0), .resume(at: 1 << 40)] {
             for decoded in try roundTrips(mode) {
-                #expect(same(decoded, mode))
+                #expect(decoded == mode)
             }
             let full = WriteOptions(mode: mode, expectedSize: 12, modified: stamp, permissions: 0o600)
             for value in [full, WriteOptions(mode: mode)] {
                 for decoded in try roundTrips(value) {
-                    #expect(same(decoded, value))
+                    #expect(decoded == value)
                 }
             }
         }
@@ -171,7 +166,7 @@ struct Unit_VFS_Types {
             tags: ["Red", ""])
         for value in [full, AttributeChanges()] {
             for decoded in try roundTrips(value) {
-                #expect(same(decoded, value))
+                #expect(decoded == value)
             }
         }
     }

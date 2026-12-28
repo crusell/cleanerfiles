@@ -1,6 +1,6 @@
 import Diagnostics
 
-public enum VFSError: Error, Codable, Sendable {
+public enum VFSError: Error, Equatable, Codable, Sendable {
     case notFound(VFSPath)
     case alreadyExists(VFSPath)
     case permissionDenied(VFSPath)
@@ -34,8 +34,7 @@ public enum VFSError: Error, Codable, Sendable {
 
     /// Text is cleaned here too, because the app does not trust the engine to have done it.
     public init(from decoder: any Decoder) throws {
-        let received = VFSError(try CodableForm(from: decoder))
-        self.init(CodableForm(received))
+        self.init(try CodableForm(from: decoder))
     }
 
     /// Text is cleaned here, so nothing a server sent leaves the process as it came.
@@ -53,25 +52,42 @@ public enum VFSError: Error, Codable, Sendable {
         case .directoryNotEmpty(let path): self = .directoryNotEmpty(path)
         case .insufficientSpace: self = .insufficientSpace
         case .quotaExceeded: self = .quotaExceeded
-        case .nameInvalid(let text): self = .nameInvalid(text)
+        case .nameInvalid(let text): self = .nameInvalid(text.text)
         case .readOnly: self = .readOnly
-        case .unsupported(let operation): self = .unsupported(operation: operation)
-        case .authenticationFailed(let reason): self = .authenticationFailed(reason: reason)
+        case .unsupported(let operation): self = .unsupported(operation: operation.text)
+        case .authenticationFailed(let reason): self = .authenticationFailed(reason: reason.text)
         case .hostKeyRejected: self = .hostKeyRejected
-        case .certificateRejected(let reason): self = .certificateRejected(reason: reason)
+        case .certificateRejected(let reason): self = .certificateRejected(reason: reason.text)
         case .connectionLost: self = .connectionLost
         case .timedOut: self = .timedOut
         case .serverBusy: self = .serverBusy
-        case .hostNotFound(let text): self = .hostNotFound(text)
+        case .hostNotFound(let text): self = .hostNotFound(text.text)
         case .connectionRefused: self = .connectionRefused
         case .cancelled: self = .cancelled
-        case .protocolViolation(let detail): self = .protocolViolation(detail: detail)
-        case .other(let domain, let code, let message): self = .other(domain: domain, code: code, message: message)
+        case .protocolViolation(let detail): self = .protocolViolation(detail: detail.text)
+        case .other(let domain, let code, let message):
+            self = .other(domain: domain.text, code: code, message: message.text)
         }
     }
 }
 
-/// The same cases with synthesised Codable.
+/// Text that is cleaned however it is made, so no case of `CodableForm` can carry raw server text.
+private struct CleanText: Codable {
+    let text: String
+
+    init(_ raw: String) { text = ServerText.cleaned(raw) }
+
+    init(from decoder: any Decoder) throws {
+        self.init(try decoder.singleValueContainer().decode(String.self))
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(text)
+    }
+}
+
+/// The same cases with synthesised Codable. Paths stay as they are, because they must keep their exact raw bytes.
 private enum CodableForm: Codable {
     case notFound(VFSPath)
     case alreadyExists(VFSPath)
@@ -81,22 +97,21 @@ private enum CodableForm: Codable {
     case directoryNotEmpty(VFSPath)
     case insufficientSpace
     case quotaExceeded
-    case nameInvalid(String)
+    case nameInvalid(CleanText)
     case readOnly
-    case unsupported(operation: String)
-    case authenticationFailed(reason: String)
+    case unsupported(operation: CleanText)
+    case authenticationFailed(reason: CleanText)
     case hostKeyRejected
-    case certificateRejected(reason: String)
+    case certificateRejected(reason: CleanText)
     case connectionLost
     case timedOut
     case serverBusy
-    case hostNotFound(String)
+    case hostNotFound(CleanText)
     case connectionRefused
     case cancelled
-    case protocolViolation(detail: String)
-    case other(domain: String, code: Int, message: String)
+    case protocolViolation(detail: CleanText)
+    case other(domain: CleanText, code: Int, message: CleanText)
 
-    /// Cleans every text. Paths stay as they are, because they must keep their exact raw bytes.
     init(_ error: VFSError) {
         switch error {
         case .notFound(let path): self = .notFound(path)
@@ -107,21 +122,21 @@ private enum CodableForm: Codable {
         case .directoryNotEmpty(let path): self = .directoryNotEmpty(path)
         case .insufficientSpace: self = .insufficientSpace
         case .quotaExceeded: self = .quotaExceeded
-        case .nameInvalid(let text): self = .nameInvalid(ServerText.cleaned(text))
+        case .nameInvalid(let text): self = .nameInvalid(CleanText(text))
         case .readOnly: self = .readOnly
-        case .unsupported(let operation): self = .unsupported(operation: ServerText.cleaned(operation))
-        case .authenticationFailed(let reason): self = .authenticationFailed(reason: ServerText.cleaned(reason))
+        case .unsupported(let operation): self = .unsupported(operation: CleanText(operation))
+        case .authenticationFailed(let reason): self = .authenticationFailed(reason: CleanText(reason))
         case .hostKeyRejected: self = .hostKeyRejected
-        case .certificateRejected(let reason): self = .certificateRejected(reason: ServerText.cleaned(reason))
+        case .certificateRejected(let reason): self = .certificateRejected(reason: CleanText(reason))
         case .connectionLost: self = .connectionLost
         case .timedOut: self = .timedOut
         case .serverBusy: self = .serverBusy
-        case .hostNotFound(let text): self = .hostNotFound(ServerText.cleaned(text))
+        case .hostNotFound(let text): self = .hostNotFound(CleanText(text))
         case .connectionRefused: self = .connectionRefused
         case .cancelled: self = .cancelled
-        case .protocolViolation(let detail): self = .protocolViolation(detail: ServerText.cleaned(detail))
+        case .protocolViolation(let detail): self = .protocolViolation(detail: CleanText(detail))
         case .other(let domain, let code, let message):
-            self = .other(domain: ServerText.cleaned(domain), code: code, message: ServerText.cleaned(message))
+            self = .other(domain: CleanText(domain), code: code, message: CleanText(message))
         }
     }
 }

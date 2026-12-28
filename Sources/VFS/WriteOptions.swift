@@ -1,5 +1,5 @@
-public struct WriteOptions: Codable, Sendable {
-    public enum Mode: Codable, Sendable {
+public struct WriteOptions: Equatable, Codable, Sendable {
+    public enum Mode: Equatable, Codable, Sendable {
         case create  // fail if exists
         case truncate
         case resume(at: UInt64)
@@ -19,7 +19,7 @@ public struct WriteOptions: Codable, Sendable {
 }
 
 /// Only non-nil fields are applied. A backend throws `VFSError.unsupported` naming the first field it cannot set.
-public struct AttributeChanges: Codable, Sendable {
+public struct AttributeChanges: Equatable, Codable, Sendable {
     public var modified: Timestamp?
     public var created: Timestamp?  // local only
     public var permissions: UInt16?  // POSIX mode bits

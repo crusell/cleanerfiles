@@ -78,11 +78,7 @@ private struct MinimalFileSystem: FileSystem {
 }
 
 private func expectUnsupported(_ name: String, _ operation: () async throws -> Void) async {
-    await #expect {
-        try await operation()
-    } throws: { error in
-        if case VFSError.unsupported(operation: name) = error { true } else { false }
-    }
+    await #expect(throws: VFSError.unsupported(operation: name)) { try await operation() }
 }
 
 @Suite(.tags(.unit, .vfs))
@@ -99,7 +95,7 @@ struct Unit_VFS_Errors {
     @Test func everyCaseRoundTrips() throws {
         for error in try allCases() {
             for decoded in try roundTrips(error) {
-                #expect(same(decoded, error), "\(caseName(error))")
+                #expect(decoded == error, "\(caseName(error))")
             }
         }
     }
@@ -112,7 +108,7 @@ struct Unit_VFS_Errors {
     func everyTextIsCleanedInBothDirections(input: String, expected: String) throws {
         for (error, cleaned) in zip(errorsWithText(input), errorsWithText(expected)) {
             for decoded in try roundTrips(error) {
-                #expect(same(decoded, cleaned), "\(caseName(error))")
+                #expect(decoded == cleaned, "\(caseName(error))")
             }
         }
 
@@ -122,14 +118,14 @@ struct Unit_VFS_Errors {
             let json = String(decoding: try JSONEncoder().encode(template), as: UTF8.self)
                 .replacingOccurrences(of: "\"TEXT\"", with: rawText)
             let decoded = try JSONDecoder().decode(VFSError.self, from: Data(json.utf8))
-            #expect(same(decoded, cleaned), "\(caseName(template))")
+            #expect(decoded == cleaned, "\(caseName(template))")
         }
     }
 
     @Test func pathsKeepTheirRawBytes() throws {
         let path = try VFSPath(components: [FileName(raw: Data("a\u{1B}\r\n".utf8))])
         for decoded in try roundTrips(VFSError.notFound(path)) {
-            #expect(same(decoded, .notFound(path)))
+            #expect(decoded == .notFound(path))
         }
     }
 

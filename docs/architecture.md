@@ -219,7 +219,7 @@ public struct Location: Hashable, Codable, Sendable {
 ### 4.2 Entries
 
 ```swift
-public struct Entry: Codable, Sendable, Identifiable {
+public struct Entry: Equatable, Codable, Sendable, Identifiable {
     public let name: FileName
     public let kind: Kind                 // file, directory, symlink, other
     public let size: UInt64?              // nil when unknown (directories, some FTP listings)
@@ -281,7 +281,7 @@ public protocol ByteSink: Sendable {
     func abort() async                   // discards; leaves resumable state if the backend can
 }
 
-public struct WriteOptions: Codable, Sendable {
+public struct WriteOptions: Equatable, Codable, Sendable {
     public var mode: Mode                // .create (fail if exists), .truncate, .resume(at: UInt64)
     public var expectedSize: UInt64?     // lets S3 choose part size, FTP send ALLO
     public var modified: Timestamp?      // applied on finish when the backend can
@@ -294,7 +294,7 @@ Recursive operations (delete a tree, copy a tree) are not in the protocol: `Tran
 `AttributeChanges` is a set of optional fields; only non-nil fields are applied, and a backend throws `VFSError.unsupported` naming the first field it cannot set:
 
 ```swift
-public struct AttributeChanges: Codable, Sendable {
+public struct AttributeChanges: Equatable, Codable, Sendable {
     public var modified: Timestamp?
     public var created: Timestamp?          // local only
     public var permissions: UInt16?         // POSIX mode bits
@@ -310,7 +310,7 @@ public struct AttributeChanges: Codable, Sendable {
 ### 4.4 Capabilities
 
 ```swift
-public struct Capabilities: Codable, Sendable {
+public struct Capabilities: Equatable, Codable, Sendable {
     public var caseSensitive: Bool
     public var resumeRead: Bool            // openRead with offset > 0
     public var resumeWrite: Bool           // WriteOptions.mode == .resume
@@ -342,7 +342,7 @@ Single-entry mutations the UI needs beyond copy and move (new empty file, new sy
 Every backend maps its failures to `VFSError` (Codable, crosses XPC). Engines decide retry behaviour from `isRetryable`, never from backend-specific codes.
 
 ```swift
-public enum VFSError: Error, Codable, Sendable {
+public enum VFSError: Error, Equatable, Codable, Sendable {
     case notFound(VFSPath), alreadyExists(VFSPath), permissionDenied(VFSPath)
     case notADirectory(VFSPath), isADirectory(VFSPath), directoryNotEmpty(VFSPath)
     case insufficientSpace, quotaExceeded, nameInvalid(String), readOnly

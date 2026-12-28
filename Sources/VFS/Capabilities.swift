@@ -1,4 +1,4 @@
-public struct Capabilities: Codable, Sendable {
+public struct Capabilities: Equatable, Codable, Sendable {
     public var caseSensitive: Bool
     public var resumeRead: Bool  // openRead with offset > 0
     public var resumeWrite: Bool  // WriteOptions.mode == .resume

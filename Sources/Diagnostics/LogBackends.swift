@@ -64,18 +64,22 @@ extension Log.Line {
 #if canImport(os)
     extension Log {
         static func platformSink(for category: Category) -> @Sendable (Line) -> Void {
-            let logger = Logger(subsystem: "org.crusell.cleanerfiles", category: category.rawValue)
-            return { write($0, to: logger) }
+            let log = OSLog(subsystem: "org.crusell.cleanerfiles", category: category.rawValue)
+            let logger = Logger(log)
+            return { line in
+                let type: OSLogType =
+                    switch line.level {
+                    case .debug: .debug
+                    case .info: .info
+                    case .warning: .default
+                    case .error: .error
+                    }
+                // Debug lines are normally discarded, so do not format them first.
+                if log.isEnabled(type: type) { write(line, as: type, to: logger) }
+            }
         }
 
-        private static func write(_ line: Line, to logger: Logger) {
-            let type: OSLogType =
-                switch line.level {
-                case .debug: .debug
-                case .info: .info
-                case .warning: .default
-                case .error: .error
-                }
+        private static func write(_ line: Line, as type: OSLogType, to logger: Logger) {
             let arguments = OSLogArguments(line)
             let template = arguments.template
             let h = arguments.hashed

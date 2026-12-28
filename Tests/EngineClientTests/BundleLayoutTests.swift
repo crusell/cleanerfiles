@@ -38,12 +38,11 @@ struct XPC_Engine_BundleLayout {
     }
 
     @Test(arguments: [
-        ("Contents/Info.plist", "org.crusell.cleanerfiles"),
-        ("\(engine)/Contents/Info.plist", "org.crusell.cleanerfiles.Engine"),
+        ("", "org.crusell.cleanerfiles"),
+        (engine, "org.crusell.cleanerfiles.Engine"),
     ])
     func identifier(path: String, identifier: String) throws {
-        let data = try Data(contentsOf: #require(DebugBundle.url).appending(path: path))
-        let plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
-        #expect(plist?["CFBundleIdentifier"] as? String == identifier)
+        let url = try #require(DebugBundle.url).appending(path: path)
+        #expect(Bundle(url: url)?.bundleIdentifier == identifier)
     }
 }

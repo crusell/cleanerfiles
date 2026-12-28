@@ -1,4 +1,4 @@
-public struct Entry: Codable, Sendable, Identifiable {
+public struct Entry: Equatable, Codable, Sendable, Identifiable {
     public enum Kind: String, Codable, Sendable {
         case file, directory, symlink, other
     }
