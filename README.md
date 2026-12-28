@@ -27,6 +27,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Window, pane, tab, history, selection, folder listing, sorting and filtering logic (no interface yet) | Done |
 | Transfer queue: job and item model, and the journal that keeps the queue through a crash (nothing is transferred yet) | Done |
 | Reading local folders (no interface yet) | Done |
+| TLS for FTPS (no FTP yet) | Done |
 | Browsing local folders | Next |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
 
@@ -54,4 +55,4 @@ scripts/bundle.sh && open build/CleanerFiles.app
 
 [MIT](LICENSE) © 2026 Cristoffer Crusell
 
-The app includes libarchive, zlib, bzip2, liblzma and zstd. Their licences are in [Vendor/CArchive-LICENCES.txt](Vendor/CArchive-LICENCES.txt).
+The app includes libarchive, zlib, bzip2, liblzma and zstd. Their licences are in [Vendor/CArchive-LICENCES.txt](Vendor/CArchive-LICENCES.txt). It also includes [SwiftNIO](https://github.com/apple/swift-nio) and [our fork of swift-nio-ssl](https://github.com/crusell/swift-nio-ssl), which contains BoringSSL; their licences are in those repositories.

@@ -176,7 +176,7 @@ Third-party dependencies (complete list for v1; adding one needs an ADR):
 
 | Dependency | Licence | Used by | Form |
 |---|---|---|---|
-| apple/swift-nio | Apache-2.0 | `FTPBackend` | SwiftPM |
+| apple/swift-nio, with its own dependencies apple/swift-atomics, swift-collections and swift-system | Apache-2.0 | `FTPBackend` | SwiftPM, swift-nio pinned with `exact:` |
 | swift-nio-ssl (our fork, session get/set patch) | Apache-2.0 | `FTPBackend` | SwiftPM, fork at `crusell/swift-nio-ssl`, pinned to a revision |
 | apple/swift-crypto | Apache-2.0 | `S3Backend` on Linux only | SwiftPM |
 | libarchive 3.8.x with xz, zstd, zlib, bz2 | BSD-2 (zlib: Zlib; bzip2: bzip2-1.0.6; xz, liblzma only: 0BSD; zstd: BSD-3; some libarchive files: BSD-3, CC0, Unicode-3.0 or public domain) | `ArchiveBackend` | static XCFramework in `Vendor/`, built by `scripts/build-libarchive.sh`; licence texts in `Vendor/CArchive-LICENCES.txt` |

@@ -492,7 +492,7 @@ Our own client on SwiftNIO. Plain FTP, explicit FTPS (`AUTH TLS` on the normal p
 
 The added surface, as in the patch of spike S3: `NIOSSLClientHandler.configureSessionResumption(offering:onNewSession:)` takes the `NIOSSLClientSession` to offer and reports each session the server issues, and `resumedSession` tells whether the server resumed. Internally these map to BoringSSL's new-session callback and `SSL_set_session`.
 
-A session can only be offered with the `NIOSSLContext` it was received with; any other is a fatal error, because resumption skips certificate verification. The control connection and its data connections therefore share one context, created per server session.
+A session can only be offered with the `NIOSSLContext` it was received with; any other is a fatal error, because resumption skips certificate verification. The control connection and its data connections therefore share one context, created per server session. `TLSSession` in `Sources/FTPBackend/TLS/` keeps to this: it makes the TLS handlers of one control connection and its data connections, offers the newest session of the control connection to each data connection, does not hand the session out, and serves one control connection only.
 
 ### 6.2 Connection and authentication sequence
 
