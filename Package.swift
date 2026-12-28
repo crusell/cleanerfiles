@@ -16,7 +16,10 @@ func module(
     return [
         .target(
             name: name, dependencies: dependencies + diagnostics, resources: resources, swiftSettings: swiftSettings),
-        .testTarget(name: "\(name)Tests", dependencies: [.byName(name: name)], swiftSettings: swiftSettings),
+        .testTarget(
+            name: "\(name)Tests",
+            dependencies: name == "TestSupport" ? ["TestSupport"] : [.byName(name: name), "TestSupport"],
+            swiftSettings: swiftSettings),
     ]
 }
 

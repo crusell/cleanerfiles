@@ -1,5 +1,4 @@
 import Foundation
-import VFS
 
 /// A saved or ad-hoc connection (protocols.md section 2.1). It has no field for a secret: passwords, passphrases
 /// and keys belong to the Keychain.

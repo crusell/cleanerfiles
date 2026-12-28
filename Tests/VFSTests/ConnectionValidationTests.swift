@@ -1,10 +1,10 @@
-import ConnectionStore
 import Foundation
+import TestSupport
 import Testing
 import VFS
 
-@Suite(.tags(.unit, .app))
-struct Unit_App_ConnectionStoreValidation {
+@Suite(.tags(.unit, .vfs))
+struct Unit_VFS_ConnectionValidation {
     /// One value in one field, and whether it may be stored.
     struct Vector: Sendable, CustomTestStringConvertible {
         let field: ConnectionField

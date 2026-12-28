@@ -1,34 +1,10 @@
-import ConnectionStore
 import Foundation
+import TestSupport
 import Testing
+import VFS
 
-@Suite(.tags(.unit, .app))
-struct Unit_App_ConnectionStoreSpec {
-    /// Every field away from its default.
-    static func populated(id: UUID = UUID(), groupID: UUID = UUID()) -> ConnectionSpec {
-        var options = SFTPOptions()
-        options.ssh.authentication = .key
-        options.ssh.privateKeyPath = "~/.ssh/id_ed25519"
-        options.ssh.useUserConfig = false
-        options.ssh.agentSocketPath = "~/agent.sock"
-        options.ssh.jumpHost = "ops@bastion:2222"
-        options.fallBackToSCP = false
-        options.fsyncAfterUpload = true
-        var spec = ConnectionSpec(id: id, name: "Web", protocol: .sftp, host: "web.example.com")
-        spec.port = 2201
-        spec.user = "deploy"
-        spec.initialPath = "/srv/www"
-        spec.reconnectAutomatically = false
-        spec.maxTransferSessions = 2
-        spec.options = .sftp(options)
-        spec.groupID = groupID
-        spec.sortIndex = 7
-        spec.isFavourite = true
-        spec.localFolder = "~/Sites"
-        spec.syncWithICloud = true
-        return spec
-    }
-
+@Suite(.tags(.unit, .vfs))
+struct Unit_VFS_ConnectionSpec {
     static func object(_ value: some Encodable) throws -> [String: Any] {
         try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any])
     }
@@ -78,7 +54,7 @@ struct Unit_App_ConnectionStoreSpec {
 
     @Test("A populated record has exactly the documented keys, none of which can hold a secret")
     func documentedKeys() throws {
-        let record = try Self.object(Self.populated())
+        let record = try Self.object(ConnectionSpec.populated())
         #expect(
             Set(record.keys) == [
                 "id", "name", "protocol", "host", "port", "user", "initialPath", "reconnectAutomatically",
@@ -95,7 +71,7 @@ struct Unit_App_ConnectionStoreSpec {
 
     @Test("The stored properties are the encoded ones, so no unlisted field exists")
     func storedProperties() throws {
-        let spec = Self.populated()
+        let spec = ConnectionSpec.populated()
         #expect(Set(Mirror(reflecting: spec).children.compactMap(\.label)) == Set(try Self.object(spec).keys))
         #expect(
             Mirror(reflecting: SSHOptions()).children.compactMap(\.label) == [
@@ -125,7 +101,7 @@ struct Unit_App_ConnectionStoreSpec {
         var ssh = SSHOptions()
         ssh.authentication = .password
         scp.options = .scp(ssh)
-        for spec in [Self.populated(), scp, ConnectionSpec(protocol: .webdav, host: "")] {
+        for spec in [ConnectionSpec.populated(), scp, ConnectionSpec(protocol: .webdav, host: "")] {
             #expect(try JSONDecoder().decode(ConnectionSpec.self, from: JSONEncoder().encode(spec)) == spec)
         }
     }
@@ -149,7 +125,7 @@ struct Unit_App_ConnectionStoreSpec {
 
     @Test("Required keys", arguments: ["id", "name", "protocol", "host"])
     func requiredKeys(key: String) throws {
-        var record = try Self.object(Self.populated())
+        var record = try Self.object(ConnectionSpec.populated())
         record[key] = nil
         let data = try JSONSerialization.data(withJSONObject: record)
         #expect(throws: DecodingError.self) { try JSONDecoder().decode(ConnectionSpec.self, from: data) }
@@ -176,8 +152,8 @@ struct Unit_App_ConnectionStoreSpec {
     func withID() throws {
         let group = UUID()
         let copyID = UUID()
-        let copy = Self.populated(groupID: group).withID(copyID)
-        #expect(copy == Self.populated(id: copyID, groupID: group))
+        let copy = ConnectionSpec.populated(groupID: group).withID(copyID)
+        #expect(copy == ConnectionSpec.populated(id: copyID, groupID: group))
     }
 
     @Test(

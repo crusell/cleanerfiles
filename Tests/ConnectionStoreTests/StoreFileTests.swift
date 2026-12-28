@@ -1,5 +1,6 @@
 import ConnectionStore
 import Foundation
+import TestSupport
 import Testing
 
 @Suite(.tags(.unit, .app))

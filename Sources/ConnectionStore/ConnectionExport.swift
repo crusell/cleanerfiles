@@ -1,4 +1,5 @@
 import Foundation
+import VFS
 
 /// The `.cfmconnections` file: the format of connections.json (ui.md section 7). It holds no secrets, because
 /// the models have no field for one.

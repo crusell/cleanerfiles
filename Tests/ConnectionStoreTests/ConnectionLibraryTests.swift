@@ -1,6 +1,7 @@
 import ConnectionStore
 import Foundation
 import Synchronization
+import TestSupport
 import Testing
 import VFS
 

@@ -1,6 +1,7 @@
 import ConnectionStore
 import Foundation
 import Synchronization
+import TestSupport
 import Testing
 import VFS
 
@@ -60,16 +61,17 @@ private func object(_ value: some Encodable) throws -> [String: Any] {
     try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any])
 }
 
-/// The dotted paths of every stored property, descending only into types declared in ConnectionStore.
-private func properties(of value: Any, prefix: String = "") -> [String] {
+/// The dotted paths of every stored property, descending only into types of the module that declares the outermost one.
+private func properties(of value: Any, module: Substring? = nil, prefix: String = "") -> [String] {
     let mirror = Mirror(reflecting: value)
     if mirror.displayStyle == .optional {
-        return mirror.children.first.map { properties(of: $0.value, prefix: prefix) } ?? []
+        return mirror.children.first.map { properties(of: $0.value, module: module, prefix: prefix) } ?? []
     }
-    guard String(reflecting: type(of: value)).hasPrefix("ConnectionStore.") else { return [] }
+    let own = String(reflecting: type(of: value)).prefix { $0 != "." }
+    guard own == module ?? own else { return [] }
     return mirror.children.flatMap { child in
         let path = prefix + (child.label ?? "?")
-        return [path] + properties(of: child.value, prefix: path + ".")
+        return [path] + properties(of: child.value, module: own, prefix: path + ".")
     }
 }
 

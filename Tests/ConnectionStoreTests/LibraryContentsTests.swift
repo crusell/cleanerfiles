@@ -1,5 +1,6 @@
 import ConnectionStore
 import Foundation
+import TestSupport
 import Testing
 import VFS
 
@@ -121,7 +122,7 @@ struct Unit_App_ConnectionStoreContents {
     @Test("The file record and a favourite with its bookmark survive coding")
     func coding() throws {
         let file = ConnectionsFile(
-            connections: [Unit_App_ConnectionStoreSpec.populated()], groups: [ConnectionGroup(name: "g", sortIndex: 1)])
+            connections: [.populated()], groups: [ConnectionGroup(name: "g", sortIndex: 1)])
         #expect(try JSONDecoder().decode(ConnectionsFile.self, from: JSONEncoder().encode(file)) == file)
         var favourite = Self.favourite("f", on: .local)
         favourite.bookmark = Data([1, 2, 3])

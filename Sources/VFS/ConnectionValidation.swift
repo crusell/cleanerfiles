@@ -1,5 +1,4 @@
 import Foundation
-import VFS
 
 public enum ConnectionField: String, CaseIterable, Sendable {
     case name, host, port, user, initialPath, maxTransferSessions, options, localFolder
@@ -63,7 +62,7 @@ extension String {
     }
 
     /// The rule for the name of a connection or a group.
-    var isDisplayName: Bool {
+    package var isDisplayName: Bool {
         !unicodeScalars.allSatisfy(\.properties.isWhitespace) && !hasControlCharacter
     }
 
