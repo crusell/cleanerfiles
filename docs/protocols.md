@@ -101,7 +101,7 @@ Rules:
 |---|---|---|
 | Connect | 20 s | TCP connect plus protocol greeting (SSH banner, FTP `220`, TLS handshake, first HTTP response headers). |
 | Authentication | 30 s, not counting time during which a prompt is waiting for the user | From greeting to authenticated session. |
-| Reply | 30 s | One control request without its reply: an SFTP request, an FTP command, HTTP response headers, a shell command in SCP mode. |
+| Reply | 30 s | One control request without its reply: an SFTP request, an FTP command, HTTP response headers, a shell command in SCP mode. Exception: the S3 requests CopyObject, UploadPartCopy and CompleteMultipartUpload may take 120 s, the limit of the engine's stall watchdog ([transfers.md](transfers.md) section 8), and the data-stall limit does not apply while they wait. The server does the work before it answers; one 512 MiB UploadPartCopy range took up to 10.6 s on a loaded Mac (spike S10). This is a precaution: no request was seen to exceed 30 s. |
 | Data stall | 60 s | A transfer or listing during which no byte moved in either direction. |
 | Cancellation | 1 s | Architecture section 9: a cancelled task must reach the socket or child process within 1 s. Child processes get `SIGTERM`, then `SIGKILL` after 500 ms. |
 
@@ -629,14 +629,14 @@ Path model (architecture section 4.1): `/` lists buckets; the first path compone
 
 There is no login. A connection is ready after one signed request succeeds: ListBuckets, or ListObjectsV2 with `max-keys=1` on `s3.bucket` when that option is set (keys restricted to one bucket are often denied ListBuckets). Credentials are an access key id (in `ConnectionSpec.user`), a secret key (`needCredential(s3SecretKey)`) and, when `s3.useSessionToken` is on, a session token (`needCredential(s3SessionToken)`) entered in the same credential sheet and never stored ([security.md](security.md) section 9).
 
-Signing, per request: the canonical request is built from the method, the path with each key segment percent-encoded exactly once, the sorted query, and the signed headers `host`, `x-amz-content-sha256`, `x-amz-date` and, when present, `x-amz-security-token` and `content-md5`. The payload hash is the SHA-256 of the body; bodies are always buffered (section 7.3), so `UNSIGNED-PAYLOAD` and streaming signatures are not used. The signing key is derived from the secret, date, region and the service name `s3`. No `x-amz-checksum-*` headers are sent. `x-amz-acl` is sent on uploads only when `s3.sendACLHeaders` is on.
+Signing, per request: the canonical request is built from the method, the path with each key segment percent-encoded exactly once, the sorted query, and the signed headers. Signed are `host`, `content-md5` when present, and every `x-amz-*` header that is sent: always `x-amz-content-sha256` and `x-amz-date`, and where they apply `x-amz-security-token`, `x-amz-acl`, `x-amz-copy-source` and `x-amz-copy-source-range`. SeaweedFS and Garage refuse a request whose `x-amz-copy-source` is not signed. Other headers (`Range`, `Content-Type`, `If-None-Match`) are sent unsigned, which both accept. The payload hash is the SHA-256 of the body; bodies are always buffered (section 7.3), so `UNSIGNED-PAYLOAD` and streaming signatures are not used. The signing key is derived from the secret, date, region and the service name `s3`. No `x-amz-checksum-*` headers are sent. `x-amz-acl` is sent on uploads only when `s3.sendACLHeaders` is on.
 
 Two automatic corrections, each tried once per request:
 
-- **Region**: a response with `301`, or `400` with code `AuthorizationHeaderMalformed`, that carries `x-amz-bucket-region` makes the backend remember that region for the bucket and sign again. If the header is missing it calls GetBucketLocation.
+- **Region**: on a response with `301`, or `400` with code `AuthorizationHeaderMalformed`, the backend looks for the bucket's region in the `x-amz-bucket-region` header, then in `<Region>` in the error body, then with GetBucketLocation, whose own error body may also name it. It remembers that region for the bucket and signs again. Garage sends no header and refuses a GetBucketLocation signed with the wrong region, so there only the error body helps. A response to HEAD has no body, so after a `301` or `400` without the header the backend goes straight to GetBucketLocation. SeaweedFS accepts any region.
 - **Clock skew**: on `RequestTimeTooSkewed` the backend computes the offset from the response's `Date` header, keeps it for the connection and signs again. A second failure is `authenticationFailed(reason: "clock skew")`.
 
-Provider presets fill in the defaults; the endpoint templates other than AWS are from memory and **unverified** (spike S10 covers R2, B2 and AWS).
+Provider presets fill in the defaults. The endpoint templates of R2, B2 and Wasabi, and the region `auto` of R2, agree with the providers' documentation (read 2026-12-28), but no request has been sent to any provider. That B2 accepts both addressing styles is **unverified**. AWS is checked in roadmap task `M6-T07`, R2 and B2 in `M9-T10`, or earlier by the tool of spike S10 once test keys exist; Wasabi has no test account.
 
 | Preset | Endpoint | Region default | Addressing | ACL headers |
 |---|---|---|---|---|
@@ -655,12 +655,12 @@ With virtual-hosted addressing, a bucket whose name contains a dot is addressed 
 | `list("/")` | ListBuckets; or a single entry for `s3.bucket` when set. |
 | `list(folder)` | ListObjectsV2 with `prefix=<key>/`, `delimiter=/`, `max-keys=1000`, `encoding-type=url`, following continuation tokens. Each page is one batch. `CommonPrefixes` become directories (no size, no date); `Contents` become files; the entry whose key equals the prefix (the marker object) is dropped. |
 | `stat` | HeadObject. On `404`, ListObjectsV2 with `prefix=<key>/` and `max-keys=1`: any result means a directory. A bucket is checked with ListObjectsV2 `max-keys=1`. |
-| `openRead(offset:)` | GetObject, with `Range: bytes=<offset>-` when offset is above 0. |
-| `openWrite` | `.create`: HeadObject first; `alreadyExists` if present. Up to 16 MiB with a known size: one PutObject. Otherwise multipart: CreateMultipartUpload, UploadPart per buffered part, CompleteMultipartUpload on `finish`. `abort` keeps the multipart upload on the server so it can be resumed. `.resume(at:)`: see section 7.4. |
+| `openRead(offset:)` | GetObject with the query `response-content-encoding=identity`, and with `Range: bytes=<offset>-` when offset is above 0. See "Objects stored with a content coding" below. |
+| `openWrite` | `.create`: HeadObject first; `alreadyExists` if present. `If-None-Match: *` does not replace this check, because Garage ignores it and overwrites the object. Up to 16 MiB with a known size: one PutObject. Otherwise multipart: CreateMultipartUpload, UploadPart per buffered part, CompleteMultipartUpload on `finish`. `abort` keeps the multipart upload on the server so it can be resumed. `.resume(at:)`: see section 7.4. |
 | `createDirectory` | PutObject of a zero-byte object `<key>/`. At bucket level: `unsupported(operation: "create bucket")`. |
 | `remove` | HeadObject; if the object exists, DeleteObject. Otherwise treat the path as a folder: ListObjectsV2 `prefix=<key>/`, `max-keys=2`; if anything other than the marker exists, `directoryNotEmpty`; else DeleteObject on the marker. Removing a bucket is `unsupported`. |
 | `rename` | For an object: copy as below, then DeleteObject on the source. `overwrite: false` does HeadObject on the target first. For a folder: `unsupported(operation: "rename folder")`; the transfer engine renames a folder by copying and deleting its objects. |
-| `copyWithinFileSystem` | CopyObject up to 5 GiB. Larger: CreateMultipartUpload, UploadPartCopy in 512 MiB ranges, CompleteMultipartUpload. Works across buckets of the same connection. |
+| `copyWithinFileSystem` | CopyObject up to 5 GiB. Larger: CreateMultipartUpload, UploadPartCopy in 512 MiB ranges, CompleteMultipartUpload. Works across buckets of the same connection. A folder marker is never copied with CopyObject, which SeaweedFS answers with `404 NoSuchKey`; a new marker is written with PutObject. |
 | `makeName` | Local: UTF-8 bytes of the NFC form, checked as in section 2.6; a key that would exceed 1,024 bytes is rejected later by the server as `nameInvalid`. No request. |
 | `removeMany` | DeleteObjects, at most 1,000 keys per request and one bucket per request; a call whose paths span buckets or exceed 1,000 is split by the backend. Keys the response lists under `Error` are returned as per-path failures mapped by section 7.5; keys of a request that failed as a whole all get that error. A path that names a folder deletes only its marker object. `Capabilities.bulkRemove` is true. |
 | `resumableWriteOffset` | Section 7.4: the number of bytes held by the newest valid multipart upload for the key, or nil. |
@@ -670,9 +670,19 @@ With virtual-hosted addressing, a bucket whose name contains a dot is addressed 
 
 Part size is 16 MiB, or `expectedSize / 10,000` rounded up to a whole MiB when that is larger, up to 64 MiB. An object therefore may be at most 625 GiB in v1 (156 GiB when the size is unknown in advance); beyond that `openWrite` throws `unsupported(operation: "object larger than 625 GiB")`. Each session buffers one part in memory at a time.
 
+**Requests.** The URL is built from the path that was encoded for signing, with `encodingInvalidCharacters: false`, so that the path sent is the path signed. S3 requests follow no redirect, not even one to the same origin: a redirected request would carry a signature for another URL. A `301` goes to the region rule of section 7.2.
+
+**Objects stored with a content coding.** `URLSession` decompresses an object stored with `Content-Encoding: gzip`, even when the request says `Accept-Encoding: identity`, so a plain download delivers other bytes than the stored ones. A ranged read of such an object fails with `URLError` -1015 (`cannotDecodeRawData`). Whether it decodes also depends on the key's extension and the content type: a `.gz` object of type `application/x-gzip` arrives as stored. The rules are:
+
+- The query `response-content-encoding=identity` asks the server to answer with `Content-Encoding: identity`, and the bytes then arrive as stored. For a full read this works on SeaweedFS and Garage. For a ranged read it works on SeaweedFS; Garage ignores it.
+- When a ranged read fails with -1015, or its response still names a content coding other than `identity`, the backend reads the object from 0 and discards the bytes before the offset.
+- When a read from 0 still names such a coding, `openRead` throws `unsupported(operation: "read object with a content encoding")` and delivers nothing.
+
+AWS documents the parameter for `200` responses only, and a ranged read is a `206`, so the second rule may be the normal path there. Cloudflare's compatibility page does not mention the parameter. AWS, R2 and B2 are **unverified**; roadmap section 9, item 13, lists what is open.
+
 ### 7.4 Multipart resume
 
-`abort` on a sink leaves the upload id and its parts on the server. For `.resume(at: n)` the backend calls ListMultipartUploads with the key as prefix, takes the newest upload for exactly that key, and calls ListParts. If the parts are numbered 1 to k without gaps, all but possibly the last have the same size, and their sizes add up to exactly `n`, the upload continues with part k+1 and the recorded part size. In every other case the backend throws `unsupported(operation: "resume")`; before a restart from zero, the stale upload is aborted with AbortMultipartUpload.
+`abort` on a sink leaves the upload id and its parts on the server. For `.resume(at: n)` the backend calls ListMultipartUploads with the key as prefix, takes the newest upload for exactly that key, and calls ListParts. `Initiated` can have whole-second precision (SeaweedFS); when two uploads for the key share the newest time, the backend treats this as nothing to continue. If the parts are numbered 1 to k without gaps, all but possibly the last have the same size, and their sizes add up to exactly `n`, the upload continues with part k+1 and the recorded part size. In every other case the backend throws `unsupported(operation: "resume")`; before a restart from zero, the stale upload (both, when two share the newest time) is aborted with AbortMultipartUpload. `404 NoSuchUpload` from AbortMultipartUpload counts as success, because Garage drops the older uploads of a key when another one completes. A part that was cut off is not listed and is sent again in full.
 
 `TransferEngine` learns `n`, the number of bytes the server holds, from `resumableWriteOffset(path)` (architecture section 4.3). The backend answers it with the same steps: ListMultipartUploads for the key, the newest upload, ListParts; if the parts pass the checks above it returns the sum of their sizes, otherwise nil. The engine then opens the sink with `.resume(at: n)`.
 
@@ -695,13 +705,16 @@ Capabilities: section 10. `maxConcurrentOperations` is 4 per session; the shared
 | `URLError`: timed out / connection lost, not connected / cannot find host / cannot connect to host / certificate errors / cancelled | `timedOut` / `connectionLost` / `hostNotFound` / `connectionRefused` / `certificateRejected` / `cancelled` |
 | anything else | `other(domain: "s3", code: <HTTP status>, message: <code>)` |
 
+A failed HeadObject has no body and therefore no code: a `403` is always `permissionDenied`, even when the key is wrong. Garage answers `AccessDenied` for a wrong secret and for an unknown key id. The message for `permissionDenied` while connecting to S3 therefore names the access key and secret key as a possible cause.
+
 ### 7.6 Names, timestamps, quirks
 
-- Keys are UTF-8. Listings are requested with `encoding-type=url`, so keys with control characters survive the XML; the backend percent-decodes them into `FileName.raw`.
+- Keys are UTF-8. Listings are requested with `encoding-type=url`, so keys with control characters survive the XML. When the response contains `<EncodingType>url</EncodingType>`, the backend decodes names as form values into `FileName.raw`: `+` becomes a space, then percent-decoding. SeaweedFS writes a space as `+` in the last component and as `%20` in a folder component, Garage always as `%20`; both write a plus sign as `%2B`. Without that element names are taken as they are, or `a+b` would become `a b`. The rule covers `Key`, `Prefix`, `NextKeyMarker` and the keys of ListMultipartUploads.
 - A key with an empty component (`a//b`), or a component equal to `.` or `..`, cannot be expressed as a `VFSPath`. Such objects are left out of listings and counted in one warning `logLine` per listing.
 - `LastModified` is reported with precision `.second`, `zoneKnown` true. S3 cannot set it, so `setModifiedOnWrite` and `setModified` are both false. `ETag` and storage class go into `Entry.backendSpecific`.
 - DeleteObject succeeds for a missing key, so `remove` of a missing object after the HeadObject check is harmless.
 - Newer AWS SDKs send CRC checksums by default, which broke several compatible stores (research note B); we never send them.
+- SeaweedFS keeps listing a folder without a marker after its last object is deleted, in one case for more than 13 minutes and across a restart. The pane then shows an empty folder; the backend does not hide it.
 - Orphaned multipart uploads cost storage. The backend aborts the upload it replaces on a restart; no background sweep exists in v1.
 
 ### 7.7 Options the connection editor exposes
@@ -795,6 +808,7 @@ Capabilities: section 10. `freeSpace` is true only if the connect probe returned
 - `getlastmodified` is an HTTP date in GMT: precision `.second`, `zoneKnown` true. `creationdate` is ISO 8601.
 - `Depth: infinity` is never sent; many servers refuse it.
 - A streamed request body without a declared length is sent with chunked transfer encoding, which some servers and proxies reject or buffer. Whether setting `Content-Length` on a streamed `URLSession` upload avoids this is **unverified** (spike S11).
+- `URLSession` decompresses a file that the server sends with `Content-Encoding: gzip` and fails a ranged read of it, as section 7.3 describes for S3. WebDAV has no request parameter that prevents this. Which servers send such files, and what the backend does then, is open (spike S11).
 - NTLM is available through `URLSession` on macOS; on Linux, where the portable module is tested, it is **unverified** and tests cover Basic and Digest only.
 
 ### 8.7 Options the connection editor exposes
@@ -911,7 +925,7 @@ Sections 3.7, 4.7, 6.9, 7.7 and 8.7 hold the option tables. Common fields are in
 
 ## 13. Spikes
 
-Each spike is a throwaway experiment that answers one question before implementation depends on the answer. Identifiers are fixed and shared with [roadmap.md](roadmap.md). S1, S2, S3, S9 and S12 have run (2026-12-28): S1 and S12 passed with changes, S2 is open, S3 confirmed the TLS stack but its fork and tests are missing, and S9 is partly done. The results are in ADRs [0005](adr/0005-ssh-system-openssh-own-sftp-codec.md), [0006](adr/0006-legacy-scp-reduced-mode.md), [0007](adr/0007-ftp-own-client-nio-forked-nio-ssl.md) and [0010](adr/0010-archives-bundled-libarchive.md) under "Spike result", and the sections above already contain the corrections.
+Each spike is a throwaway experiment that answers one question before implementation depends on the answer. Identifiers are fixed and shared with [roadmap.md](roadmap.md). S1, S2, S3, S9, S10 and S12 have run (2026-12-28): S1 and S12 passed with changes, S2 is open, S3 confirmed the TLS stack, whose fork now exists, but its server tests must be repeated with the fork (`M5-T01`), S9 is partly done, and S10 passed on local servers but is open for AWS, R2 and B2. The results are in ADRs [0005](adr/0005-ssh-system-openssh-own-sftp-codec.md), [0006](adr/0006-legacy-scp-reduced-mode.md), [0007](adr/0007-ftp-own-client-nio-forked-nio-ssl.md), [0008](adr/0008-s3-handwritten-sigv4.md) and [0010](adr/0010-archives-bundled-libarchive.md) under "Spike result", and the sections above already contain the corrections.
 
 | ID | Question | Method | Pass criteria | If it fails |
 |---|---|---|---|---|

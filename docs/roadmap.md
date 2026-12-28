@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M3-T03` and `M3-T09`; `M2-T01` except its Linux build. Spikes S1, S2, S3, S5, S9, S12, S13 and S14 have results (milestone 0); S4, S8, S10 and S11 are running.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M3-T03` and `M3-T09`; `M2-T01` except its Linux build. Spikes S1, S2, S3, S5, S9, S10, S12, S13 and S14 have results (milestone 0); S4, S8 and S11 are running.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -105,7 +105,7 @@ Which spike gates what (a gated task lists the spike under "Depends on"):
 | S5 | `M2-T07` (trash), `M9-T01` (Full Disk Access guide) | milestone 1 is built | Open for manual steps. `M2-T07` may start on the working assumption that local changes run in the engine; `M9-T01` waits |
 | S1, S2, S4 | M3 from `M3-T03` | milestones 1 and 2 are built | S1 passed with changes; S2 open, needed by `M3-T18` only; S4 running |
 | S3 | M5 | milestones 1 to 3 are built | TLS stack confirmed; the fork exists; open for the vsftpd image and the reuse suite |
-| S10, S11 | M6 | milestones 1 to 3 are built | Running |
+| S10, S11 | M6 | milestones 1 to 3 are built | S10 passed on SeaweedFS and Garage; open for AWS, R2 and B2, which does not block the S3 tasks before `M6-T07`. S11 running |
 | S9, S12 | M7 (archive tasks and SCP tasks respectively) | milestones 1 to 3 are built | S9 partly done (notarisation open); S12 passed with changes. Neither blocks milestone 7 |
 | S6, S7 | M8 | milestones 1 to 3 are built | Not started |
 
@@ -272,15 +272,16 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M0-S10: S3 signer and multipart resume
 
 - **Goal**: Validate a hand-written SigV4 signer and multipart resume through ListParts against SeaweedFS, Cloudflare R2, Backblaze B2 and AWS.
-- **Modules and files**: `spikes/S10-s3-signer/`; `Sources/TestSupport/Fixtures/sigv4/` (vector files with their licence header); `Sources/TestSupport/Fixtures/s3/` (recorded XML); `Tests/Servers/config/seaweedfs/`.
+- **Modules and files**: `spikes/S10-s3-signer/`; `Sources/TestSupport/Fixtures/sigv4/` (vector files with their licence files); `Sources/TestSupport/Fixtures/s3/` (recorded XML); `Tests/Servers/config/seaweedfs/` and `config/garage/`.
 - **Depends on**: none. The R2, B2 and AWS runs need test credentials supplied through the environment. The product owner provides the AWS test bucket and an R2 account, a B2 account or both (section 6, Q8); a provider for which no account was provided is recorded in `RESULT.md` as not run.
 - **Read first**: `protocols.md` sections 7.1, 7.2, 7.3, 7.4 and 13 (row S10); ADR 0008; `testing.md` sections 5 (row `Unit_S3_SigV4`), 6 (S3 table) and 20.
 - **Acceptance criteria**:
-  - [ ] `spikes/S10-s3-signer/run.sh` prints `PASS` for every vector of the AWS SigV4 test suite, after the licence of the vector files has been checked and recorded in their header.
-  - [ ] It prints `PASS` or `FAIL` per provider for each operation of `protocols.md` section 7.1, including keys with spaces, `+` and non-ASCII characters, and a session token.
-  - [ ] A 2 GB upload killed midway and resumed through ListParts yields an identical object; an object over 5 GiB is copied with UploadPartCopy.
-  - [ ] It reports whether `<bucket>.s3.localhost` resolves on macOS 27 and Ubuntu 24.04 without configuration.
-  - [ ] ADR 0008 has a "Spike result" section; the preset table of `protocols.md` section 7.2 is confirmed or corrected.
+  - [x] `spikes/S10-s3-signer/run.sh` prints `PASS` for every vector of the AWS SigV4 test suite, after the licence of the vector files has been checked and recorded beside them (the files themselves stay unmodified).
+  - [ ] It prints `PASS` or `FAIL` per provider for each operation of `protocols.md` section 7.1, including keys with spaces, `+` and non-ASCII characters, and a session token. Not met: everything passes on SeaweedFS, and on Garage without a session token; AWS, R2 and B2 were not run.
+  - [x] A 2 GB upload killed midway and resumed through ListParts yields an identical object; an object over 5 GiB is copied with UploadPartCopy. Run on SeaweedFS only.
+  - [x] It reports whether `<bucket>.s3.localhost` resolves on macOS 27 and Ubuntu 24.04 without configuration. The answer is in `testing.md` section 6; Ubuntu was checked by hand in a container.
+  - [ ] ADR 0008 has a "Spike result" section; the preset table of `protocols.md` section 7.2 is confirmed or corrected. Partly met: the section exists; the endpoint templates agree with the providers' documentation, but no provider was contacted.
+- **Still open**: AWS, R2 and B2, which need the product owner's test keys (section 6, Q8); `RESULT.md` gives the command. At the latest `M6-T07` covers AWS and `M9-T10` covers R2 and B2. The fixtures and configurations are in the spike folder only: `M6-T02` moves `config/seaweedfs/` and `config/garage/`, `M6-T03` moves `fixtures/sigv4/`, `M6-T04` moves `fixtures/s3/`. There is no `Integration_S3_Multipart` suite; `M6-T06` writes it.
 - **Out of scope**: `S3Backend`. Fallback: fix provider quirks in presets; if the signer or XML handling proves a lasting burden, adopt Soto by a new ADR and re-slice the S3 tasks of milestone 6.
 
 #### M0-S11: WebDAV fixtures and 5 GB PUT
@@ -289,6 +290,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Modules and files**: `spikes/S11-webdav-fixtures/`; `Sources/TestSupport/Fixtures/webdav/<server>-<version>/`; `Tests/Servers/config/httpd/`, `config/nginx/`, `config/hacdias/`.
 - **Depends on**: none.
 - **Read first**: `protocols.md` sections 8.2, 8.3, 8.5 and 13 (row S11); ADR 0009; `testing.md` sections 5 (row `Unit_WebDAV_Multistatus`), 6 (WebDAV table) and 20.
+- **Note**: also check a full and a ranged `GET` of a file that the server sends with `Content-Encoding: gzip`. `URLSession` decompresses it (S10, `protocols.md` section 8.6); section 9, item 13, needs the answer.
 - **Acceptance criteria**:
   - [ ] `Fixtures/webdav/` holds depth 0 and depth 1 responses from Nextcloud, ownCloud, Apache mod_dav, nginx with dav-ext, SabreDAV and `rclone serve webdav` (and from `hacdias/webdav` and SFTPGo, which the test stack uses).
   - [ ] `spikes/S11-webdav-fixtures/run.sh` prints `PASS` when one parser turns all fixture sets into the same entries, and lists the quirks found per server.
@@ -1643,6 +1645,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] The challenge hook is called for Basic and Digest challenges and its credential is used with persistence `none` (a second request triggers the hook again).
   - [ ] A body shorter than `Content-Length` is reported as `connectionLost` (`Transcript_HTTP_Errors`, truncated-body case).
   - [ ] The module builds and the suite passes on Linux, with any macOS-only feature recorded as S8 decided.
+- **Note**: S3 needs three things from this module (`protocols.md` sections 2.4 and 7.3): a URL built from an already encoded path without a second encoding, a per-request switch that refuses every redirect, and a per-request reply time-out. `URLSession` decompresses gzip-encoded responses; section 9, item 13, is open on whether downloads need another client.
 - **Out of scope**: S3 and WebDAV logic; any per-connection proxy setting (deferred).
 
 #### M6-T02: S3 and WebDAV test servers
@@ -1654,8 +1657,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Acceptance criteria**:
   - [ ] `scripts/test-servers up` then `status` lists `seaweedfs`, `httpd`, `nginx-dav`, `hacdias` healthy; `.env.generated` has `CFM_TEST_S3_MAIN`, `CFM_TEST_S3_ACCESS_KEY`, `CFM_TEST_S3_SECRET_KEY`, `CFM_TEST_DAV_APACHE`, `_APACHE_DIGEST`, `_APACHE_TLS`, `CFM_TEST_TLS_SELFSIGNED`, `_WRONGHOST`, `_EXPIRED`, `_12ONLY`, `_13ONLY`, `CFM_TEST_DAV_NGINX`, `_HACDIAS` and `_SFTPGO`.
   - [ ] `scripts/test-servers status` prints, for each new endpoint, the result of one request made by the script itself (an S3 ListBuckets signed with the generated key; a `PROPFIND` depth 0), all successful.
-  - [ ] `scripts/test-servers hosts` prints the two `/etc/hosts` lines for virtual-hosted S3, or states that none are needed (per the S10 result).
+  - [ ] `scripts/test-servers hosts` checks whether `s3.localhost` and `<bucket>.s3.localhost` resolve to `127.0.0.1`, prints the two `/etc/hosts` lines when they do not, and otherwise states that none are needed.
   - [ ] `scripts/test-servers up --profile nightly` additionally starts `garage` and `nextcloud` and writes `CFM_TEST_S3_SECOND` and `CFM_TEST_DAV_NEXTCLOUD`.
+- **Note**: start from `config/` and `up.sh` in `spikes/S10-s3-signer/`; the server options are in `testing.md` section 6.
 - **Out of scope**: A native S3 server for the macOS smoke tier (none exists in v1).
 
 #### M6-T03: S3 SigV4 signer
@@ -1665,9 +1669,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M6-T01, M0-S10.
 - **Read first**: `protocols.md` sections 7.2 (signing paragraph) and 14 (decision 10); ADR 0008 (including "Spike result"); `security.md` sections 9 and 11.1; `testing.md` section 5 (row `Unit_S3_SigV4`).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_S3_SigV4'` passes: canonical request, string to sign and signature equal the published values for every vector in `Fixtures/sigv4/`, plus the header-signing examples from the S3 documentation; keys with spaces, `+` and non-ASCII characters are percent-encoded exactly once; a session token is signed; a clock offset yields the expected signature.
+  - [ ] `swift test --filter 'Unit_S3_SigV4'` passes: canonical request, string to sign and signature equal the published values for every vector in `Fixtures/sigv4/`, plus the header-signing examples from the S3 documentation; keys with spaces, `+` and non-ASCII characters are percent-encoded exactly once; a session token and every other `x-amz-*` header that is sent are signed; a clock offset yields the expected signature.
   - [ ] The signing key, the signature and the secret never appear in a log line or error (the suite runs with an injected log sink and searches it for the planted secret and for the computed signature).
   - [ ] The suite passes on Linux with swift-crypto.
+- **Note**: move the vectors from `spikes/S10-s3-signer/fixtures/sigv4/` with their `LICENSE`, `NOTICE` and `README.md`. Compare the signatures of the documentation examples with the AWS page first; the spike typed them from memory.
 - **Out of scope**: Presigned URLs and chunked payload signing (not used in v1; `protocols.md` section 7.8).
 
 #### M6-T04: S3 XML documents
@@ -1677,7 +1682,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M6-T01.
 - **Read first**: `protocols.md` sections 7.3, 7.5 and 7.6; `security.md` sections 4.2 and 16 (parsing and limits); `testing.md` section 5 (row `Unit_S3_XML`).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_S3_XML'` passes on the fixtures recorded from SeaweedFS (and Garage and AWS from `M0-S10`): list documents with continuation tokens and URL-encoded keys; an error body delivered with status 200; multipart documents.
+  - [ ] `swift test --filter 'Unit_S3_XML'` passes on the fixtures recorded from SeaweedFS and Garage (moved from `spikes/S10-s3-signer/fixtures/s3/`; AWS recordings follow in `M6-T07`): list documents with continuation tokens and URL-encoded keys, where `+` is a space only when the document names `EncodingType` `url`; an error body delivered with status 200; multipart documents.
   - [ ] A document with a `DOCTYPE`, an entity declaration or more than the limit of elements is rejected with `protocolViolation`; a fuzz test mutates the fixtures 100,000 times from a fixed seed without a crash.
   - [ ] `swift test --filter 'Unit_Security_ListingTraversal'` passes for S3 keys (`..` segments, empty segments, absolute forms).
 - **Out of scope**: HTTP requests (`M6-T05`).
@@ -1689,17 +1694,17 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M6-T03, M6-T04, M3-T10.
 - **Read first**: `protocols.md` sections 7.1, 7.2, 7.3, 7.5, 7.6, 10 and 14 (decisions 8, 9, 11); `security.md` sections 5.5, 9 and 16; `architecture.md` sections 4.1, 4.3 and 4.4.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Transcript_S3_Operations'` passes: each row of the operation table in `protocols.md` section 7.3 (except multipart) sends the listed requests; a `301` or `AuthorizationHeaderMalformed` with `x-amz-bucket-region` is retried once in the new region; `RequestTimeTooSkewed` is retried once with the computed offset and a second failure is `authenticationFailed(reason: "clock skew")`; each row of the error table in section 7.5 maps as listed.
+  - [ ] `swift test --filter 'Transcript_S3_Operations'` passes: each row of the operation table in `protocols.md` section 7.3 (except multipart) sends the listed requests; a `301` or `AuthorizationHeaderMalformed` is retried once in the region given by `x-amz-bucket-region`, by `<Region>` in the error body or by GetBucketLocation, also when the failed request was a HEAD; an object stored with a content coding is read as `protocols.md` section 7.3 states; `RequestTimeTooSkewed` is retried once with the computed offset and a second failure is `authenticationFailed(reason: "clock skew")`; each row of the error table in section 7.5 maps as listed.
   - [ ] Creating an entry at the root yields `unsupported(operation: "create bucket")`; renaming a folder yields `unsupported(operation: "rename folder")`.
   - [ ] `swift test --filter 'Integration_S3_Basics'` passes against `seaweedfs` with path-style addressing, and with virtual-hosted addressing when the host names resolve: list with more than 1,000 keys across pages, upload, ranged download, CopyObject, DeleteObjects of 1,500 keys in two requests.
   - [ ] A bucket name containing a dot is addressed path-style even with virtual-hosted addressing selected.
 - **Out of scope**: Multipart (`M6-T06`); presets and editor (`M6-T14`).
-- **Open**: conformance check C43 expects `notFound` for a missing key in `removeMany`, but DeleteObjects reports a missing key as deleted. This task settles which of the two changes.
+- **Open**: conformance check C43 expects `notFound` for a missing key in `removeMany`, but DeleteObjects reports a missing key as deleted. This task settles which of the two changes. Section 9, item 13 (objects stored with a content coding), is also open.
 
 #### M6-T06: `S3Backend`: multipart upload with resume
 
 - **Goal**: Large uploads use multipart upload with bounded memory, can be resumed from the parts the server holds, and large copies use UploadPartCopy.
-- **Modules and files**: `Sources/S3Backend/Multipart/` (part size rule, one buffered part at a time per sink, CreateMultipartUpload, UploadPart, CompleteMultipartUpload on `finish`, `abort` keeping the upload, `resumableWriteOffset` through ListMultipartUploads and ListParts, `.resume(at:)` validation, UploadPartCopy in 512 MiB ranges above 5 GiB, the 625 GiB limit); `Tests/S3BackendTests/` (adopts `Integration_S3_Multipart` from `M0-S10`).
+- **Modules and files**: `Sources/S3Backend/Multipart/` (part size rule, one buffered part at a time per sink, CreateMultipartUpload, UploadPart, CompleteMultipartUpload on `finish`, `abort` keeping the upload, `resumableWriteOffset` through ListMultipartUploads and ListParts, `.resume(at:)` validation, UploadPartCopy in 512 MiB ranges above 5 GiB, the 625 GiB limit); `Tests/S3BackendTests/` (writes `Integration_S3_Multipart`; `M0-S10` left the command line tool and `resume.sh`, not a suite).
 - **Depends on**: M6-T05, M6-T02.
 - **Read first**: `protocols.md` sections 7.3 (rows `openWrite`, `copyWithinFileSystem`, part-size paragraph), 7.4 and 14 (decisions 5, 6, 10); `architecture.md` section 4.3 (`resumableWriteOffset`, `ByteSink`); `transfers.md` sections 6.3 and 7.1 (S3 rows).
 - **Acceptance criteria**:
@@ -1708,7 +1713,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Peak resident memory during a 1 GiB upload from `SyntheticFileSystem` stays within 64 MiB plus one part of the baseline.
   - [ ] `CFM_TEST_NIGHTLY=1 swift test --filter 'Nightly_S3_LargeCopy'` copies an object over 5 GiB with UploadPartCopy against `seaweedfs`.
 - **Out of scope**: Aborting stale uploads on the server automatically (not in v1).
-- **Note**: `.resume(at:)` on a complete object throws `unsupported(operation: "resume")` (`protocols.md` section 7.4); conformance check C17 expects this from every sink that publishes atomically.
+- **Note**: `.resume(at:)` on a complete object throws `unsupported(operation: "resume")` (`protocols.md` section 7.4); conformance check C17 expects this from every sink that publishes atomically. A single CopyObject reports no progress and may take 120 s (`protocols.md` section 2.4); time one of nearly 5 GiB, and lower the size from which UploadPartCopy is used if it comes close.
 
 #### M6-T07: `S3Backend` passes the `FileSystem` conformance suite; real AWS
 
@@ -1720,6 +1725,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Integration_S3_Conformance'` passes against `seaweedfs` (and against `garage` with `--profile nightly`), with the subject declaring `sinkPublishesAtomically`, `bulkRemove`, `resumeWrite` and no `setModified`.
   - [ ] `swift test --filter 'Integration_Transfer_SFTPToS3'` passes on Linux: a tree copied from `sshd-main` to a bucket and back is identical; the upload uses no temporary name; folder delete uses DeleteObjects.
   - [ ] With the four AWS variables set, `swift test --filter 'Cloud_S3_'` passes: signing, a region redirect from a wrong configured region, and a multipart upload of 20 MiB against a real bucket; without the variables the suite is skipped.
+- **Note**: this task closes the AWS part of `M0-S10`: all operations, a session token, a full and a ranged read of an object stored with `Content-Encoding: gzip`, and recorded XML for `Fixtures/s3/`.
 - **Out of scope**: R2 and B2 (manual checklist, `M9-T10`).
 
 #### M6-T08: Fault tier for S3
@@ -1804,6 +1810,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_Credentials'` covers the `s3-secret` item: binding `v1|s3|<endpoint host>|<port>|<access key ID>`; a session token is never stored.
   - [ ] `swift test --filter 'Unit_App_QuickConnect'` covers `s3://bucket/prefix`, `https://`, `http://`, `davs://` and `dav://`.
   - [ ] Manual check against the compose stack: create a Generic S3 connection to `http://127.0.0.1:9001`; the "Not encrypted" warning appears before the keys are sent; the bucket lists; upload a 100 MiB file and see it complete as multipart.
+- **Note**: a wrong S3 key can arrive as `permissionDenied` (Garage), so the message shown when an S3 connection fails that way names the keys as a possible cause (`protocols.md` section 7.5).
 - **Out of scope**: `~/.aws` profiles and SSO, proxy fields, client certificates (deferred).
 
 ## Milestone 7: Archives, terminal, legacy SCP
@@ -2384,7 +2391,7 @@ Likelihood and impact are High, Medium or Low. "Retired by" names the spike or t
 | R7 | Finder Sync extensions do not load reliably on macOS 27. | High | Low: one convenience entry point. | `M0-S7`, `M8-T07` | A Services menu item declared by the app (`ui.md` section 15, S7). |
 | R8 | The portable modules do not build or test on Linux arm64, or the compose stack is unreliable on the Mac container runtime. | Medium | Medium: integration and fault tiers cannot run where planned. | `M0-S8`, `M3-T01`, `M3-T02` | A failing feature becomes macOS-only behind `#if`; if both building blocks fail the Linux tier is dropped and integration runs on macOS against the native servers, with `testing.md` sections 6 and 18 amended. |
 | R9 | libarchive cannot be built, signed and notarised as a static XCFramework, or large streaming archives index too slowly or use too much memory. | Low | Medium | `M0-S9`, `M7-T01`, `M7-T02` | A SQLite-backed index; a pinned third-party XCFramework if our build fails; encrypted zip documented as unsupported if AES is unavailable (ADR 0010). **State:** build, formats and index confirmed by S9; notarisation open. |
-| R10 | S3-compatible providers and WebDAV servers differ from the documented behaviour (addressing, multipart limits, date formats, chunking). | High | Low to Medium per provider | `M0-S10`, `M0-S11`, `M6-T07`, `M6-T11`, `M6-T12`, `M9-T10` (real providers) | Provider presets and quirk profiles absorb differences; spooled uploads if streamed bodies cannot carry `Content-Length`; Soto by a new ADR if the signer proves a lasting burden. |
+| R10 | S3-compatible providers and WebDAV servers differ from the documented behaviour (addressing, multipart limits, date formats, chunking). | High | Low to Medium per provider | `M0-S10`, `M0-S11`, `M6-T07`, `M6-T11`, `M6-T12`, `M9-T10` (real providers) | Provider presets and quirk profiles absorb differences; spooled uploads if streamed bodies cannot carry `Content-Length`; Soto by a new ADR if the signer proves a lasting burden. **State:** S10 passed on SeaweedFS and Garage; no real provider was contacted. |
 | R11 | SwiftTerm on a pty over the ControlMaster does not behave acceptably (resize, performance, escape handling). | Low | Medium | `M0-S1` (terminal part, recorded in ADR 0011), `M7-T06` | The terminal runs its own `ssh` process with its own authentication through `cfm-askpass`, and ADR 0011 is revised. **State:** pty, resize and end confirmed by S1; SwiftTerm itself not tried. |
 | R12 | Legacy SCP shell commands can be injected through hostile file names, or `ls` output cannot be parsed on common systems. | Medium | High if wrong (remote command execution on the user's server) | `M0-S12`, `M7-T08` to `M7-T10` | Narrow the mode to servers whose probe passes, or move legacy SCP out of v1 (`M7-T08` to `M7-T11` move to section 5). **State:** S12 found an injection through fish and closed it with a second quoting rule; no injection since on the tested servers. |
 | R13 | XPC throughput or the low-level session API cannot carry 100,000-entry listings and progress events without stalling the main actor. | Low | High: the process model depends on it. | `M0-S13`, `M2-T02`, `M2-T03`, `M9-T05` | A second reverse session through an anonymous endpoint; a lower event rate; `NSXPCConnection` carrying the same messages as encoded data. **State:** retired by S13 for throughput; new limit: up to about 11 s until a young engine is back. |
@@ -2458,3 +2465,4 @@ This section records places where the documents were silent or contradicted each
 | 10 | A UI smoke tier cannot exist before the only Xcode project does, so milestones 1 to 7 have no automated end-to-end UI check. | Accepted: `testing.md` section 13 and the "Journey n" notation at the top of this file; `M8-T09` automates all ten journeys; risk R22 covers the build setup. |
 | 11 | Resizing a window with 100,000 rows loaded blocks the main thread for 115 to 134 ms (S14), above the limit of 100 ms in `testing.md` section 14. | Open: `M1-T13` measures it with the real view; the limit or the view is changed then. |
 | 12 | An ad hoc release bundle cannot talk to its engine, so a rehearsal without a certificate cannot exercise it (`security.md` section 13.1). | Accepted: engine tests use the ad hoc debug bundle, and engine measurements a bundle with a real identity. |
+| 13 | `URLSession` decompresses files sent with `Content-Encoding: gzip` and fails ranged reads of them (S10). For S3 the fallback reads from 0 and discards the bytes before the offset, which for a large offset can outlast the stall watchdog of 120 s (`transfers.md` section 8). WebDAV has no way to prevent the decoding. | Open: until then S3 follows `protocols.md` section 7.3. `M0-S11` measures WebDAV, `M6-T05` checks the watchdog and `M6-T07` checks AWS. If the fallback is not good enough, downloads need an HTTP client that does not decode, which changes the `HTTPTransport` row in `architecture.md` section 3 and ADRs 0008 and 0009. |
