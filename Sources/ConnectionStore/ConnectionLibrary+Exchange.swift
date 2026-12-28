@@ -1,0 +1,20 @@
+import Foundation
+import VFS
+
+extension ConnectionLibrary {
+    /// Saves what the user chose to import. Every added connection is validated; one bad record adds nothing.
+    /// An import can be added once; a second time its connections would share their identities.
+    public func add(_ imported: ConnectionImport) throws {
+        let ids = Set(imported.connections.map(\.id))
+        guard ids.count == imported.connections.count, ids.isDisjoint(with: contents.connections.map(\.id)) else {
+            throw VFSError.unsupported(operation: "addImport")
+        }
+        try update { $0.add(imported) }
+    }
+
+    /// The content of an export file. nil means all connections.
+    public func exportData(for ids: Set<ConnectionID>? = nil) throws -> Data {
+        let chosen = contents.connections.filter { ids?.contains($0.id) ?? true }
+        return try ConnectionExport.data(connections: chosen, groups: contents.groups)
+    }
+}

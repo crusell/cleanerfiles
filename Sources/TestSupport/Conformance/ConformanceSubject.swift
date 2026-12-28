@@ -1,0 +1,62 @@
+import Testing
+import VFS
+
+/// One connected file system that the conformance suite runs against (`testing.md` section 4.2).
+public struct ConformanceSubject: Sendable, CustomTestStringConvertible {
+    /// Connects to something that must fail, and throws what the backend made of it.
+    public struct ConnectErrors: Sendable {
+        public var unresolvableHost, closedPort: @Sendable () async throws -> Void
+
+        public init(
+            unresolvableHost: @escaping @Sendable () async throws -> Void,
+            closedPort: @escaping @Sendable () async throws -> Void
+        ) {
+            self.unresolvableHost = unresolvableHost
+            self.closedPort = closedPort
+        }
+    }
+
+    public var name: String
+    public var id: FileSystemID
+    /// An existing directory, writable unless the file system is read-only.
+    public var scratch: VFSPath
+    /// An existing directory that holds exactly `SeedTree.nodes(symlinks:)`, with symlinks as the capability says.
+    public var seed: VFSPath
+    /// A remote backend has the same capabilities for every path.
+    public var isRemote: Bool
+    /// Entries that the test user may not read, list or remove. They are outside `seed`.
+    /// `nil` for a backend without permissions.
+    public var deniedFile: VFSPath?
+    public var deniedDirectory: VFSPath?
+    /// The part size of a backend that continues interrupted writes in whole parts.
+    public var partSize: Int?
+    /// Text that the backend's name encoding cannot represent.
+    public var unrepresentableName: String?
+    /// The server's documented normalisation of names.
+    public var normalise: @Sendable (FileName) -> FileName
+    /// `nil` when there is nothing to connect to.
+    public var connectErrors: ConnectErrors?
+    public var connect: @Sendable () async throws -> any FileSystem
+
+    public init(
+        name: String, id: FileSystemID, scratch: VFSPath, seed: VFSPath, isRemote: Bool, deniedFile: VFSPath? = nil,
+        deniedDirectory: VFSPath? = nil, partSize: Int? = nil, unrepresentableName: String? = nil,
+        normalise: @escaping @Sendable (FileName) -> FileName = { $0 }, connectErrors: ConnectErrors? = nil,
+        connect: @escaping @Sendable () async throws -> any FileSystem
+    ) {
+        self.name = name
+        self.id = id
+        self.scratch = scratch
+        self.seed = seed
+        self.isRemote = isRemote
+        self.deniedFile = deniedFile
+        self.deniedDirectory = deniedDirectory
+        self.partSize = partSize
+        self.unrepresentableName = unrepresentableName
+        self.normalise = normalise
+        self.connectErrors = connectErrors
+        self.connect = connect
+    }
+
+    public var testDescription: String { name }
+}

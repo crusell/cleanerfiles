@@ -1,0 +1,524 @@
+import ConnectionStore
+import Foundation
+import Synchronization
+import TestSupport
+import Testing
+import VFS
+
+/// A before-rename hook that throws on chosen writes, counted from 1 after `arm`.
+private final class CrashHook: Sendable {
+    private struct Crash: Error {}
+    private let state = Mutex<(count: Int, fails: @Sendable (Int) -> Bool)>((0, { _ in false }))
+
+    func arm(_ fails: @escaping @Sendable (Int) -> Bool) {
+        state.withLock { $0 = (0, fails) }
+    }
+
+    func run() throws {
+        let crash = state.withLock { state in
+            state.count += 1
+            return state.fails(state.count)
+        }
+        if crash {
+            throw Crash()
+        }
+    }
+}
+
+private struct Folder {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("cfm-library-\(UUID().uuidString)")
+    let hook = CrashHook()
+
+    func open() throws -> ConnectionLibrary {
+        let hook = hook
+        return try ConnectionLibrary(directory: url, home: "/Users/test", beforeRename: { try hook.run() })
+    }
+
+    func data(_ name: String) -> Data? {
+        try? Data(contentsOf: url.appendingPathComponent(name))
+    }
+
+    func write(_ name: String, _ data: Data) throws {
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        try data.write(to: url.appendingPathComponent(name))
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: url)
+    }
+}
+
+private func connection(_ name: String, group: UUID? = nil, host: String = "h") -> ConnectionSpec {
+    var spec = ConnectionSpec(name: name, protocol: .sftp, host: host)
+    spec.groupID = group
+    return spec
+}
+
+private func location(_ fileSystem: FileSystemID) -> Location {
+    Location(fileSystem: fileSystem, path: .root)
+}
+
+private func names(_ contents: LibraryContents, in group: UUID? = nil) -> [String] {
+    contents.connections(in: group).map(\.name)
+}
+
+private func sortedNames(_ groups: [ConnectionGroup]) -> [String] {
+    groups.sorted { $0.sortIndex < $1.sortIndex }.map(\.name)
+}
+
+private func sortedNames(_ favourites: [FavouriteFolder]) -> [String] {
+    favourites.sorted { $0.sortIndex < $1.sortIndex }.map(\.name)
+}
+
+private let pin = Data(repeating: 7, count: 32)
+
+@Suite(.tags(.unit, .app))
+struct Unit_App_ConnectionStoreLibrary {
+    /// What a second library on the same folder reads.
+    private func reload(_ folder: Folder) async throws -> LibraryContents {
+        try await folder.open().contents
+    }
+
+    @Test("Opening an empty folder creates nothing")
+    func empty() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        #expect(try await reload(folder) == LibraryContents())
+        #expect(!FileManager.default.fileExists(atPath: folder.url.path))
+    }
+
+    #if canImport(Darwin)
+        @Test("The default folder is in Application Support")
+        func defaultDirectory() {
+            #expect(
+                ConnectionLibrary.defaultDirectory.path.hasSuffix(
+                    "Application Support/org.crusell.cleanerfiles/Store"))
+        }
+    #endif
+
+    @Test("Connections round-trip through create, edit, reorder, regroup and delete")
+    func connections() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        let group = ConnectionGroup(name: "g")
+        try await library.save(group)
+
+        var a = connection("a")
+        a.sortIndex = 40
+        a.localFolder = "/Users/test/Sites"
+        try await library.save(a)
+        let b = connection("b")
+        try await library.save(b)
+        try await library.save(connection("c"))
+        var stored = try await reload(folder)
+        #expect(await library.contents == stored)
+        #expect(names(stored) == ["a", "b", "c"])
+        #expect(stored.connections(in: nil).map(\.sortIndex) == [0, 1, 2])
+        #expect(stored.connections(in: nil).first?.localFolder == "~/Sites")
+
+        a.name = "a2"
+        try await library.save(a)
+        #expect(names(try await reload(folder)) == ["a2", "b", "c"])
+
+        try await library.moveConnection(a.id, toGroup: nil, at: 99)
+        #expect(names(try await reload(folder)) == ["b", "c", "a2"])
+        try await library.moveConnection(a.id, toGroup: nil, at: -1)
+        #expect(names(try await reload(folder)) == ["a2", "b", "c"])
+
+        try await library.moveConnection(b.id, toGroup: group.id, at: 5)
+        stored = try await reload(folder)
+        #expect(names(stored) == ["a2", "c"])
+        #expect(names(stored, in: group.id) == ["b"])
+
+        a.groupID = group.id
+        try await library.save(a)
+        stored = try await reload(folder)
+        #expect(names(stored, in: group.id) == ["b", "a2"])
+        #expect(stored.connections(in: nil).map(\.sortIndex) == [0])
+
+        try await library.deleteConnection(b.id)
+        try await library.deleteConnection(ConnectionID())
+        stored = try await reload(folder)
+        #expect(await library.contents == stored)
+        #expect(names(stored, in: group.id) == ["a2"])
+        #expect(names(stored) == ["c"])
+
+        await #expect(throws: VFSError.unsupported(operation: "moveConnection")) {
+            try await library.moveConnection(b.id, toGroup: nil, at: 0)
+        }
+        await #expect(throws: VFSError.unsupported(operation: "duplicate")) {
+            try await library.duplicate(b.id)
+        }
+    }
+
+    @Test("Groups round-trip, and deleting one keeps its connections")
+    func groups() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        var first = ConnectionGroup(name: "first", sortIndex: 9)
+        let second = ConnectionGroup(name: "second")
+        try await library.save(first)
+        try await library.save(second)
+        first.name = "renamed"
+        first.sortIndex = 50
+        try await library.save(first)
+        #expect(sortedNames(try await reload(folder).groups) == ["renamed", "second"])
+
+        try await library.moveGroup(second.id, to: -3)
+        #expect(sortedNames(try await reload(folder).groups) == ["second", "renamed"])
+        try await library.moveGroup(second.id, to: 9)
+        #expect(sortedNames(try await reload(folder).groups) == ["renamed", "second"])
+
+        try await library.save(connection("loose"))
+        try await library.save(connection("x", group: first.id))
+        try await library.save(connection("y", group: first.id))
+        try await library.deleteGroup(first.id)
+        try await library.deleteGroup(UUID())
+        let stored = try await reload(folder)
+        #expect(await library.contents == stored)
+        #expect(sortedNames(stored.groups) == ["second"])
+        #expect(names(stored) == ["loose", "x", "y"])
+
+        await #expect(throws: VFSError.unsupported(operation: "moveGroup")) {
+            try await library.moveGroup(first.id, to: 0)
+        }
+    }
+
+    @Test("A group name follows the rule for connection names", arguments: ["", " ", "a\nb"])
+    func invalidGroupName(name: String) async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        await #expect(throws: VFSError.nameInvalid("name")) {
+            try await library.save(ConnectionGroup(name: name))
+        }
+        #expect(await library.contents == LibraryContents())
+    }
+
+    @Test("Adding one import twice, or one with a repeated connection, is refused")
+    func importTwice() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        let imported = ConnectionImport(sshAliases: ["a", "b"])
+        var repeated = imported
+        repeated.connections.append(imported.connections[0])
+        await #expect(throws: VFSError.unsupported(operation: "addImport")) { try await library.add(repeated) }
+        #expect(await library.contents == LibraryContents())
+
+        try await library.add(imported)
+        let contents = await library.contents
+        await #expect(throws: VFSError.unsupported(operation: "addImport")) { try await library.add(imported) }
+        #expect(await library.contents == contents)
+        #expect(names(contents) == ["a", "b"])
+    }
+
+    @Test("Favourite folders round-trip, local with bookmark data and on a connection")
+    func favourites() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        let server = connection("s")
+        try await library.save(server)
+        var local = FavouriteFolder(name: "local", location: location(.local), bookmark: Data([1, 2, 3]))
+        let remote = FavouriteFolder(name: "remote", location: location(.connection(server.id)))
+        try await library.save(local)
+        try await library.save(remote)
+        local.name = "home"
+        local.sortIndex = 30
+        try await library.save(local)
+        var stored = try await reload(folder)
+        #expect(await library.contents == stored)
+        #expect(sortedNames(stored.favourites) == ["home", "remote"])
+        #expect(stored.favourites.first { $0.id == local.id }?.bookmark == Data([1, 2, 3]))
+
+        try await library.moveFavourite(remote.id, to: 0)
+        #expect(sortedNames(try await reload(folder).favourites) == ["remote", "home"])
+        try await library.deleteFavourite(remote.id)
+        try await library.deleteFavourite(UUID())
+        stored = try await reload(folder)
+        #expect(sortedNames(stored.favourites) == ["home"])
+        #expect(stored.favourites.map(\.sortIndex) == [0])
+
+        await #expect(throws: VFSError.unsupported(operation: "saveFavourite")) {
+            try await library.save(FavouriteFolder(name: "n", location: location(.connection(ConnectionID()))))
+        }
+        await #expect(throws: VFSError.unsupported(operation: "moveFavourite")) {
+            try await library.moveFavourite(remote.id, to: 0)
+        }
+        #expect(await library.contents == stored)
+    }
+
+    @Test("A crash before the rename leaves disk, contents and stream unchanged")
+    func crash() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        let server = connection("a")
+        try await library.save(server)
+        try await library.save(FavouriteFolder(name: "f", location: location(.local)))
+        try await library.setCertificatePin(pin, for: server.id)
+        let contents = await library.contents
+        let files = ["connections.json", "favourites.json", "trust.json"]
+        let before = files.map(folder.data)
+        var stream = await library.changes(bufferingPolicy: .unbounded).makeAsyncIterator()
+        #expect(await stream.next() == contents)
+
+        folder.hook.arm { _ in true }
+        await #expect(throws: (any Error).self) { try await library.save(connection("b")) }
+        await #expect(throws: (any Error).self) { try await library.deleteConnection(server.id) }
+        await #expect(throws: (any Error).self) {
+            try await library.save(FavouriteFolder(name: "g", location: location(.local)))
+        }
+        await #expect(throws: (any Error).self) { try await library.setCertificatePin(nil, for: server.id) }
+        await #expect(throws: (any Error).self) { try await library.acknowledgeUnencrypted(server.id) }
+        #expect(files.map(folder.data) == before)
+        #expect(await library.contents == contents)
+        #expect(await library.certificatePin(for: server.id) == pin)
+        #expect(await library.hasAcknowledgedUnencrypted(server.id) == false)
+
+        folder.hook.arm { _ in false }
+        try await library.save(connection("c"))
+        #expect(await stream.next() == library.contents)
+    }
+
+    @Test("A failed clean-up after a connection delete is not reported", arguments: [false, true])
+    func cleanUp(allLaterWritesFail: Bool) async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        let server = connection("a")
+        try await library.save(server)
+        try await library.save(FavouriteFolder(name: "f", location: location(.connection(server.id))))
+        try await library.setCertificatePin(pin, for: server.id)
+
+        folder.hook.arm { allLaterWritesFail ? $0 >= 2 : $0 == 2 }
+        try await library.deleteConnection(server.id)
+
+        #expect(await library.contents == LibraryContents())
+        #expect(await library.certificatePin(for: server.id) == nil)
+        let second = try folder.open()
+        #expect(await second.contents == LibraryContents())
+        #expect(await second.certificatePin(for: server.id) == nil)
+    }
+
+    @Test("Deleting a connection drops a favourite inside an archive on it")
+    func archiveFavourite() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        let server = connection("a")
+        try await library.save(server)
+        let archive = FileSystemID.archive(container: location(.connection(server.id)))
+        try await library.save(FavouriteFolder(name: "in archive", location: location(archive)))
+        #expect(try await reload(folder).favourites.count == 1)
+        try await library.deleteConnection(server.id)
+        #expect(try await reload(folder).favourites.isEmpty)
+    }
+
+    @Test("Duplicate copies every field but identity, name and sync, directly after the original")
+    func duplicate() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        var original = connection("a")
+        original.user = "me"
+        original.port = 2222
+        original.initialPath = "/srv"
+        original.isFavourite = true
+        original.syncWithICloud = true
+        original.localFolder = "~/Sites"
+        try await library.save(original)
+        try await library.save(connection("b"))
+        try await library.setCertificatePin(pin, for: original.id)
+        try await library.acknowledgeUnencrypted(original.id)
+
+        let copy = try await library.duplicate(original.id)
+
+        var expected = original.withID(copy.id)
+        expected.name = "a copy"
+        expected.sortIndex = 1
+        expected.syncWithICloud = false
+        #expect(copy.id != original.id)
+        #expect(copy == expected)
+        let stored = try await reload(folder)
+        #expect(names(stored) == ["a", "a copy", "b"])
+        #expect(stored.connections(in: nil)[1] == expected)
+        #expect(await library.certificatePin(for: copy.id) == nil)
+        #expect(await library.hasAcknowledgedUnencrypted(copy.id) == false)
+    }
+
+    @Test("Each change is published once, a failed change not at all", .timeLimit(.minutes(1)))
+    func notifications() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        var stream = await library.changes(bufferingPolicy: .unbounded).makeAsyncIterator()
+        var newest = await library.changes().makeAsyncIterator()
+        var expected = [LibraryContents()]
+
+        let server = connection("a")
+        try await library.save(server)
+        expected.append(await library.contents)
+        // Neither an unchanged record nor a pin is a change of the contents.
+        try await library.save(server)
+        try await library.setCertificatePin(pin, for: server.id)
+        await #expect(throws: (any Error).self) { try await library.save(connection("bad", host: "-x")) }
+        try await library.save(ConnectionGroup(name: "g"))
+        expected.append(await library.contents)
+        try await library.save(connection("sentinel"))
+        expected.append(await library.contents)
+
+        for contents in expected {
+            #expect(await stream.next() == contents)
+        }
+        #expect(await newest.next() == expected.last)
+    }
+
+    @Test("An invalid stored record blocks no other change and cannot be saved again")
+    func invalidStored() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let group = ConnectionGroup(name: "g")
+        let good = connection("good", group: group.id)
+        let bad = connection("bad", group: group.id, host: "-oProxyCommand=x")
+        var second = bad
+        second.sortIndex = 1
+        try folder.write(
+            "connections.json", encodeStoreData(ConnectionsFile(connections: [good, second], groups: [group])))
+        let library = try folder.open()
+
+        var edited = good
+        edited.name = "edited"
+        try await library.save(edited)
+        try await library.save(connection("new"))
+        var stored = try await reload(folder)
+        #expect(stored.connections.first { $0.id == bad.id } == second)
+        #expect(names(stored, in: group.id) == ["edited", "bad"])
+
+        try await library.moveConnection(bad.id, toGroup: group.id, at: 0)
+        try await library.deleteGroup(group.id)
+        stored = try await reload(folder)
+        #expect(names(stored) == ["new", "bad", "edited"])
+        let unchanged = try #require(stored.connections.first { $0.id == bad.id })
+
+        await #expect(throws: VFSError.nameInvalid("host")) { try await library.save(unchanged) }
+        await #expect(throws: VFSError.nameInvalid("host")) { try await library.duplicate(bad.id) }
+        #expect(await library.contents == stored)
+        try await library.deleteConnection(bad.id)
+        #expect(names(try await reload(folder)) == ["new", "edited"])
+    }
+
+    @Test("A new invalid record is refused and nothing is written")
+    func invalidNew() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        await #expect(throws: VFSError.nameInvalid("host")) {
+            try await library.save(connection("bad", host: "-x"))
+        }
+        #expect(await library.contents == LibraryContents())
+        #expect(!FileManager.default.fileExists(atPath: folder.url.path))
+    }
+
+    @Test("Pins and acknowledgements survive a reload, stay in trust.json and go with their connection")
+    func trust() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        let server = connection("a")
+        await #expect(throws: VFSError.unsupported(operation: "setCertificatePin")) {
+            try await library.setCertificatePin(pin, for: server.id)
+        }
+        await #expect(throws: VFSError.unsupported(operation: "acknowledgeUnencrypted")) {
+            try await library.acknowledgeUnencrypted(server.id)
+        }
+        try await library.save(server)
+        let connections = folder.data("connections.json")
+        try await library.setCertificatePin(pin, for: server.id)
+        try await library.acknowledgeUnencrypted(server.id)
+
+        var second = try folder.open()
+        #expect(await second.certificatePin(for: server.id) == pin)
+        #expect(await second.hasAcknowledgedUnencrypted(server.id))
+        #expect(folder.data("connections.json") == connections)
+
+        try await library.setCertificatePin(nil, for: server.id)
+        second = try folder.open()
+        #expect(await second.certificatePin(for: server.id) == nil)
+        #expect(await second.hasAcknowledgedUnencrypted(server.id))
+
+        try await library.setCertificatePin(pin, for: server.id)
+        try await library.deleteConnection(server.id)
+        #expect(await library.certificatePin(for: server.id) == nil)
+        #expect(await library.hasAcknowledgedUnencrypted(server.id) == false)
+        let trust = try #require(folder.data("trust.json"))
+        #expect(!String(decoding: trust, as: UTF8.self).contains(pin.base64EncodedString()))
+    }
+
+    @Test("Another protocol, host or port forgets the pin and the acknowledgement; other edits keep them")
+    func trustOfAnotherServer() async throws {
+        let edits: [(forgets: Bool, edit: @Sendable (inout ConnectionSpec) -> Void)] = [
+            (false, { $0.name = "b" }), (false, { $0.user = "me" }), (true, { $0.host = "h2" }),
+            (true, { $0.port = 2222 }),
+            (
+                true,
+                {
+                    $0.protocol = .scp
+                    $0.options = .scp(SSHOptions())
+                }
+            ),
+        ]
+        for (forgets, edit) in edits {
+            let folder = Folder()
+            defer { folder.remove() }
+            let library = try folder.open()
+            let server = connection("a")
+            try await library.save(server)
+            try await library.setCertificatePin(pin, for: server.id)
+            try await library.acknowledgeUnencrypted(server.id)
+
+            var edited = server
+            edit(&edited)
+            try await library.save(edited)
+            let expectedPin = forgets ? nil : pin
+            for reader in [library, try folder.open()] {
+                #expect(await reader.certificatePin(for: server.id) == expectedPin)
+                #expect(await reader.hasAcknowledgedUnencrypted(server.id) == !forgets)
+            }
+        }
+    }
+
+    @Test("A new host is not saved while the old trust cannot be removed")
+    func trustNotRemoved() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        let server = connection("a")
+        try await library.save(server)
+        try await library.acknowledgeUnencrypted(server.id)
+        let contents = await library.contents
+
+        folder.hook.arm { $0 == 1 }
+        var edited = server
+        edited.host = "h2"
+        await #expect(throws: (any Error).self) { try await library.save(edited) }
+        #expect(await library.contents == contents)
+        #expect(try await reload(folder) == contents)
+        #expect(await library.hasAcknowledgedUnencrypted(server.id))
+    }
+
+    @Test(
+        "A damaged or newer file makes opening fail and is left as it is",
+        arguments: ["connections.json", "favourites.json", "trust.json"],
+        ["not JSON", #"{"schemaVersion": 2, "content": []}"#])
+    func damaged(name: String, text: String) throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        try folder.write(name, Data(text.utf8))
+        #expect(throws: StoreFileError.self) { try folder.open() }
+        #expect(folder.data(name) == Data(text.utf8))
+    }
+}
