@@ -29,13 +29,12 @@ public struct FolderServices: Sendable {
 
     public static let system: FolderServices = {
         let local = LocalFS()
-        let home = FileManager.default.homeDirectoryForCurrentUser.path.utf8.split(separator: UInt8(ascii: "/"))
         return FolderServices(
             fileSystem: { $0 == .local ? local : nil },
             watch: { try await FolderWatch(system: $0) },
             volumes: volumeNames,
             isPrivacyDenial: { await local.isPrivacyDenial(at: $0) },
-            homeFolder: (try? VFSPath(components: home.map { FileName(raw: Data($0)) })) ?? .root)
+            homeFolder: LocalFS.homeFolder)
     }()
 
     @Sendable private static func volumeNames() -> AsyncStream<[VFSPath: String]> {

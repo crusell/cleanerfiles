@@ -9,14 +9,12 @@ final class PathBarViewController: NSViewController {
     /// One opening of the field. A result of `resolve` counts only for the one that asked for it.
     private final class Edit {
         let tab: TabModel
-        let location: Location
-        let history: NavigationHistory
+        let visit: Int
         let text: String
 
         @MainActor init(_ tab: TabModel) {
             self.tab = tab
-            location = tab.location
-            history = tab.history
+            visit = tab.visit
             text = tab.location.path.typed
         }
     }
@@ -39,7 +37,7 @@ final class PathBarViewController: NSViewController {
     var onEndEditing: (() -> Void)?
 
     let pathControl = PathControl()
-    let field = PathField()
+    let field = NSTextField()
     /// Replaced by tests.
     var beep: () -> Void = { NSSound.beep() }
     var increasesContrast: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast }
@@ -70,7 +68,6 @@ final class PathBarViewController: NSViewController {
 
     override func loadView() {
         let bar = PathBarView()
-        bar.onMouseDown = { [weak self] in self?.activate() }
         bar.showsRule = { [weak self] in self?.showsActiveRule ?? false }
 
         pathControl.pathStyle = .standard
@@ -89,7 +86,6 @@ final class PathBarViewController: NSViewController {
         field.cell?.wraps = false
         field.delegate = self
         field.isHidden = true
-        field.onMouseDown = { [weak self] in self?.activate() }
         field.setAccessibilityLabel(String(localized: "pane.path.goToFolder", bundle: .module))
         field.setAccessibilityIdentifier("pane.path.field")
 
@@ -126,7 +122,7 @@ final class PathBarViewController: NSViewController {
     private func observe() {
         withObservationTracking {
             _ = pane.currentTab.location
-            _ = pane.currentTab.history
+            _ = pane.currentTab.visit
             _ = model.activePane
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.observe() }
@@ -196,7 +192,7 @@ final class PathBarViewController: NSViewController {
     }
 
     private func isCurrent(_ edit: Edit) -> Bool {
-        pane.currentTab === edit.tab && edit.tab.location == edit.location && edit.tab.history == edit.history
+        pane.currentTab === edit.tab && edit.tab.visit == edit.visit
     }
 
     private func submit() {
@@ -216,7 +212,7 @@ final class PathBarViewController: NSViewController {
         resolving = nil
         guard let path else { return beep() }
         closeField()
-        asked.tab.navigate(to: Location(fileSystem: asked.location.fileSystem, path: path))
+        asked.tab.navigate(to: Location(fileSystem: asked.tab.location.fileSystem, path: path))
         onEndEditing?()
     }
 
@@ -248,39 +244,21 @@ extension PathBarViewController: NSTextFieldDelegate {
     }
 }
 
-/// The opaque background of the bar, with the accent rule of Increase Contrast along its top edge.
-private final class PathBarView: NSView {
-    var onMouseDown: (() -> Void)?
+/// With the accent rule of Increase Contrast along its top edge.
+private final class PathBarView: OpaqueBarView {
     var showsRule: () -> Bool = { false }
 
-    override var isOpaque: Bool { true }
-
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
-        // Not the dirty rectangle: it can reach beyond the view, over its neighbours.
-        bounds.fill()
+        super.draw(dirtyRect)
         if showsRule() {
             NSColor.controlAccentColor.setFill()
             NSRect(x: 0, y: bounds.maxY - 2, width: bounds.width, height: 2).fill()
         }
     }
-
-    override func mouseDown(with event: NSEvent) {
-        onMouseDown?()
-    }
 }
 
 /// Tells of a click before it tracks it, also of one beside the crumbs.
 final class PathControl: NSPathControl {
-    var onMouseDown: (() -> Void)?
-
-    override func mouseDown(with event: NSEvent) {
-        onMouseDown?()
-        super.mouseDown(with: event)
-    }
-}
-
-final class PathField: NSTextField {
     var onMouseDown: (() -> Void)?
 
     override func mouseDown(with event: NSEvent) {

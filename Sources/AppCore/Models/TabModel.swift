@@ -9,6 +9,8 @@ import VFS
 public final class TabModel {
     public private(set) var location: Location
     public private(set) var history = NavigationHistory()
+    /// Raised by every navigation, also one to the same location, before anything else changes.
+    package private(set) var visit = 0
     public let listing: ListingModel
     public var viewMode = ViewMode.list
     public var sort = SortDescriptor() {
@@ -79,6 +81,7 @@ public final class TabModel {
     }
 
     private func show(_ entry: HistoryEntry) {
+        visit += 1
         // Observers are called at each change, so the old folder's rows have to be gone before the location changes.
         listing.stop()
         filter = nil

@@ -9,10 +9,6 @@ import VFS
 
 private let british = Locale(identifier: "en_GB")
 
-private func path(_ components: String...) -> VFSPath {
-    try! VFSPath(components: components.map(name))
-}
-
 @MainActor
 private func tab(_ components: String...) -> TabModel {
     TabModel(location: Location(fileSystem: .local, path: try! VFSPath(components: components.map(name))))
@@ -21,12 +17,6 @@ private func tab(_ components: String...) -> TabModel {
 @MainActor
 private func windowModel(_ first: TabModel) -> WindowModel {
     WindowModel(first: PaneModel(tab: first), second: PaneModel(tab: tab("other")))
-}
-
-/// Time for the updates that a change of a model has started, which are queued before this task.
-@MainActor
-private func updated() async {
-    await Task {}.value
 }
 
 /// A view across the top of an off-screen window.
@@ -141,18 +131,7 @@ private final class Bar {
         let point = control.convert(NSPoint(x: x, y: control.bounds.midY), to: nil)
         let down = mouse(.leftMouseDown, at: point, in: window)
         let up = mouse(.leftMouseUp, at: point, in: window)
-        CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue) {
-            MainActor.assumeIsolated {
-                // Ends a tracking loop that never sees its mouse up.
-                let empty = NSViewController()
-                empty.view = NSView()
-                let watched = OffscreenWindow(showing: empty, deadline: .seconds(30))
-                defer { watched.close() }
-                NSApplication.shared.postEvent(up, atStart: false)
-                control.mouseDown(with: down)
-            }
-        }
-        while CFRunLoopRunInMode(.defaultMode, 0.05, false) == .stopped {}
+        PaneUITests.click(following: [up]) { control.mouseDown(with: down) }
     }
 
     func click(crumb index: Int) throws {
@@ -163,9 +142,6 @@ private final class Bar {
         click(atX: rect.midX)
     }
 }
-
-/// Not 0, which a stopped run loop gives, nor the watchdog's 3.
-private let finished: Int32 = 42
 
 @MainActor
 private func clickingCrumbs() async -> Never {

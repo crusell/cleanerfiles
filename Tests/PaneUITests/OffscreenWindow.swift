@@ -60,9 +60,40 @@ final class OffscreenWindow: NSWindow {
         Watchdog.stopWatching(watched)
     }
 
-    private static func tables(in view: NSView) -> [NSTableView] {
+    static func tables(in view: NSView) -> [NSTableView] {
         view.subviews.flatMap(tables) + [view as? NSTableView].compactMap { $0 }
     }
+}
+
+/// The exit code of an exit test that reached its end. Not 0, which a stopped run loop gives, nor the watchdog's 3.
+let finished: Int32 = 42
+
+/// Time for the updates that a change of a model has started.
+@MainActor func updated() async {
+    for _ in 0..<3 {
+        await Task {}.value
+    }
+}
+
+/// Posts `following`, then calls `mouseDown`, which waits for the mouse up among them. Only in an exit test: posting an
+/// event stops the run loop that is running, and if that is the one of the test runner, the process ends at its next
+/// pass, with exit code 0 and cut-off output. So the click gets a run loop of its own.
+@MainActor func click(following: [NSEvent], mouseDown: @escaping @MainActor () -> Void) {
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue) {
+        MainActor.assumeIsolated {
+            // No time limit of Swift Testing can end the tracking loop of a mouse down. This window is open for that long
+            // only, so that the watchdog ends a hang after its 30 s.
+            let empty = NSViewController()
+            empty.view = NSView()
+            let watched = OffscreenWindow(showing: empty, deadline: .seconds(30))
+            defer { watched.close() }
+            for event in following {
+                NSApplication.shared.postEvent(event, atStart: false)
+            }
+            mouseDown()
+        }
+    }
+    while CFRunLoopRunInMode(.defaultMode, 0.05, false) == .stopped {}
 }
 
 /// Ends the process when it uses too much memory or a window stays open too long. A busy main thread cannot stop itself,

@@ -166,39 +166,6 @@ private final class FakeSystem: Sendable {
     }
 }
 
-/// `ListingFileSystem` with free space and other names.
-private struct FakeFileSystem: FileSystem {
-    let files: ListingFileSystem
-    var space: @Sendable (VFSPath) throws -> UInt64 = { _ in throw VFSError.unsupported(operation: "freeSpace") }
-    var name: (@Sendable (String) throws -> FileName)?
-
-    var id: FileSystemID { files.id }
-    func capabilities(at path: VFSPath) async throws -> Capabilities { try await files.capabilities(at: path) }
-    func list(_ directory: VFSPath) -> AsyncThrowingStream<[Entry], any Error> { files.list(directory) }
-    func stat(_ path: VFSPath, followSymlinks: Bool) async throws -> Entry {
-        try await files.stat(path, followSymlinks: followSymlinks)
-    }
-    func makeName(_ display: String) async throws -> FileName {
-        if let name { try name(display) } else { try await files.makeName(display) }
-    }
-    func freeSpace(at path: VFSPath) async throws -> UInt64 { try space(path) }
-
-    func openRead(_ path: VFSPath, offset: UInt64) async throws -> any ByteSource {
-        try await files.openRead(path, offset: offset)
-    }
-    func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
-        try await files.openWrite(path, options: options)
-    }
-    func createDirectory(_ path: VFSPath) async throws { try await files.createDirectory(path) }
-    func remove(_ path: VFSPath) async throws { try await files.remove(path) }
-    func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
-        try await files.rename(from, to: to, overwrite: overwrite)
-    }
-    func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws {
-        try await files.setAttributes(path, changes)
-    }
-}
-
 func path(_ components: String...) throws -> VFSPath {
     try VFSPath(components: components.map(name))
 }
@@ -218,7 +185,9 @@ func path(_ components: String...) throws -> VFSPath {
         at components: String..., in id: FileSystemID = .local, batches: [[Entry]]? = nil,
         setup: (inout FakeSystem.Setup) -> Void = { _ in },
         fileSystem: (ListingFileSystem) -> any FileSystem = { $0 },
-        window prepare: (WindowModel) -> Void = { _ in }
+        window prepare: (WindowModel) -> Void = { _ in },
+        freeSpace: (@Sendable (VFSPath) throws -> UInt64)? = nil,
+        makeName: (@Sendable (String) throws -> FileName)? = nil
     ) async throws {
         let base = InMemoryFileSystem(id: id)
         for folder in [["a"], ["a", "b"], ["c"], ["empty"], ["home"]] {
@@ -230,7 +199,7 @@ func path(_ components: String...) throws -> VFSPath {
         ] {
             try await base.writeFile(VFSPath(components: file.map(name)), Data(count: size))
         }
-        files = ListingFileSystem(base, batches: batches)
+        files = ListingFileSystem(base, batches: batches, freeSpace: freeSpace, makeName: makeName)
         let location = Location(fileSystem: id, path: try VFSPath(components: components.map(name)))
         window = WindowModel(first: Self.pane(location), second: Self.pane(location))
         prepare(window)
@@ -719,14 +688,10 @@ struct Unit_App_PaneFolder {
         let asked = Recorder<VFSPath>()
         let pane = try await TestPane(
             at: "a",
-            fileSystem: { files in
-                FakeFileSystem(
-                    files: files,
-                    space: { path in
-                        asked.append(path)
-                        guard asked.values.count < 3 else { throw VFSError.notFound(path) }
-                        return UInt64(asked.values.count * 100)
-                    })
+            freeSpace: { path in
+                asked.append(path)
+                guard asked.values.count < 3 else { throw VFSError.notFound(path) }
+                return UInt64(asked.values.count * 100)
             })
         await pane.files.waitUntilAsked(forBatch: 1)
         #expect(asked.values.isEmpty)
@@ -909,13 +874,9 @@ struct Unit_App_PaneFolder {
     func typedNames() async throws {
         let pane = try await TestPane(
             at: "a",
-            fileSystem: { files in
-                FakeFileSystem(
-                    files: files,
-                    name: { text in
-                        if text == "bad" { throw VFSError.nameInvalid(text) }
-                        return AppCoreTests.name(text.uppercased())
-                    })
+            makeName: { text in
+                if text == "bad" { throw VFSError.nameInvalid(text) }
+                return name(text.uppercased())
             })
         #expect(try await pane.folder.path(typed: "b/é") == path("a", "B", "É"))
         #expect(try await pane.folder.path(typed: "~/b") == path("home", "B"))

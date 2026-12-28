@@ -7,10 +7,6 @@ import VFS
 
 @testable import PaneUI
 
-private func path(_ components: String...) -> VFSPath {
-    try! VFSPath(components: components.map(name))
-}
-
 private func location(_ components: String...) -> Location {
     Location(fileSystem: .local, path: try! VFSPath(components: components.map(name)))
 }
@@ -21,13 +17,6 @@ private func file(_ text: String) -> Entry {
 
 private func files(_ count: Int) -> [Entry] {
     (0..<count).map { file(String(format: "m%03d", $0)) }
-}
-
-/// Time for the updates that a change of a model has started.
-@MainActor private func updated() async {
-    for _ in 0..<3 {
-        await Task {}.value
-    }
 }
 
 /// Records what the pane asks for and answers with an empty view controller, unless told not to.
@@ -130,10 +119,7 @@ private func files(_ count: Int) -> [Entry] {
 
     /// The list views that are anywhere in the window.
     var tables: [NSTableView] {
-        func tables(in view: NSView) -> [NSTableView] {
-            view.subviews.flatMap(tables) + [view as? NSTableView].compactMap { $0 }
-        }
-        return tables(in: controller.view).filter { $0.accessibilityIdentifier() == "pane.list" }
+        OffscreenWindow.tables(in: controller.view).filter { $0.accessibilityIdentifier() == "pane.list" }
     }
 
     var listControllers: [ListViewController] {
@@ -164,9 +150,6 @@ private final class DeafView: NSView {
     override func mouseDown(with event: NSEvent) { clicks += 1 }
 }
 
-/// Not 0, which a stopped run loop gives, nor the watchdog's 3.
-private let finished: Int32 = 42
-
 /// Sends the application a click in the middle of `rect`, as the window server would. Only in an exit test, in a run loop
 /// of its own, as for table rows.
 @MainActor private func click(_ view: NSView, in rect: NSRect? = nil, of window: OffscreenWindow) {
@@ -174,18 +157,7 @@ private let finished: Int32 = 42
     let rect = rect ?? view.bounds
     let point = view.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
     let (down, up) = (mouse(.leftMouseDown, at: point, in: window), mouse(.leftMouseUp, at: point, in: window))
-    CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue) {
-        MainActor.assumeIsolated {
-            // Ends a tracking loop that never sees its mouse up.
-            let empty = NSViewController()
-            empty.view = NSView()
-            let watched = OffscreenWindow(showing: empty, deadline: .seconds(30))
-            defer { watched.close() }
-            NSApplication.shared.postEvent(up, atStart: false)
-            NSApplication.shared.sendEvent(down)
-        }
-    }
-    while CFRunLoopRunInMode(.defaultMode, 0.05, false) == .stopped {}
+    click(following: [up]) { NSApplication.shared.sendEvent(down) }
 }
 
 @MainActor private func clickingEverywhere() async -> Never {
@@ -371,6 +343,11 @@ extension Unit_App_PaneChrome {
             await pane.files.waitUntilAsked(forBatch: 1, ofList: 3)
             await updated()
             #expect(pane.status == "Updating…")
+            #expect(pane.chrome.states.count == requests)
+            #expect(pane.stateViewInSlot === view)
+            pane.finish(3)
+            await updated()
+            #expect(pane.status == "0 items")
             #expect(pane.chrome.states.count == requests)
             #expect(pane.stateViewInSlot === view)
 

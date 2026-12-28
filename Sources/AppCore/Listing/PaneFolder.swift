@@ -30,15 +30,15 @@ public final class PaneFolder {
     /// One visit of a tab to a folder. Every navigation makes another, also one to the same location.
     private struct Visit {
         let tab: TabModel
-        let history: NavigationHistory
+        let number: Int  // `TabModel.visit`
         let location: Location
         let refresh: FolderRefresh
     }
 
-    /// Why the pane went to this place of a tab on its own. Every navigation changes the history and ends it.
+    /// Why the pane went to this place of a tab on its own. The next navigation ends it.
     private struct Notice {
         weak var tab: TabModel?
-        let history: NavigationHistory
+        let visit: Int
         let note: PaneNote
     }
 
@@ -130,19 +130,10 @@ public final class PaneFolder {
 
     // MARK: - Following the window
 
-    /// Calls `onChange` once, in the same step as the next change of what `read` reads and before it takes effect.
-    private func track(_ read: () -> Void, onChange: @escaping @MainActor (PaneFolder) -> Void) {
-        withObservationTracking(read) { [weak self] in
-            MainActor.assumeIsolated {
-                if let self { onChange(self) }
-            }
-        }
-    }
-
     /// Brings everything in line with the window, which has changed at `time`.
     private func follow(since time: Duration) {
-        track {
-            _ = (window.visiblePanes, window.activePane, tab.history)
+        track(for: self) {
+            _ = (window.visiblePanes, window.activePane, tab.visit)
         } onChange: { folder in
             let time = folder.now()
             Task { [weak folder] in folder?.follow(since: time) }
@@ -154,8 +145,7 @@ public final class PaneFolder {
 
         let wasVisible = isVisible
         isVisible = window.visiblePanes.contains(side)
-        // An idle listing waits for this object, whatever the history says.
-        let isNewVisit = visit.map { !isCurrent($0) } ?? true || tab.listing.state == .idle
+        let isNewVisit = visit.map { !isCurrent($0) } ?? true
         if isNewVisit { beginVisit() }
         if !isVisible {
             stopWatching()
@@ -168,7 +158,7 @@ public final class PaneFolder {
 
     /// Whether the pane still shows this visit. Also right after a navigation that `follow` has not dealt with yet.
     private func isCurrent(_ visit: Visit) -> Bool {
-        visit.tab === tab && visit.history == tab.history
+        visit.tab === tab && visit.number == tab.visit
     }
 
     private func beginVisit() {
@@ -177,14 +167,14 @@ public final class PaneFolder {
         let location = tab.location
         let listing = tab.listing
         let visit = Visit(
-            tab: tab, history: tab.history, location: location,
+            tab: tab, number: tab.visit, location: location,
             refresh: FolderRefresh(listing, now: now, sleep: sleep))
         self.visit = visit
 
         let updates = listing.changes
         let update = ListingUpdate(
             change: .stateChanged, rows: listing.rows, state: listing.state, isRefreshing: listing.isRefreshing)
-        let note = notice.flatMap { $0.tab === tab && $0.history == tab.history ? $0.note : nil }
+        let note = notice.flatMap { $0.tab === tab && $0.visit == tab.visit ? $0.note : nil }
         clearings += 1
         assign(
             PaneSummary(
@@ -251,9 +241,9 @@ public final class PaneFolder {
             visit.refresh.request()
         }
         if visit.tab.capabilities == nil {
-            askingCapabilities = Task { [weak tab = visit.tab, location = visit.location] in
+            askingCapabilities = Task { [weak tab = visit.tab, number = visit.number, location = visit.location] in
                 let capabilities = try? await fileSystem.capabilities(at: location.path)
-                if let tab, tab.location == location { tab.capabilities = capabilities }
+                if let tab, tab.visit == number { tab.capabilities = capabilities }
             }
         }
         return isWatched
@@ -305,7 +295,7 @@ public final class PaneFolder {
 
     private func leave(for path: VFSPath, _ reason: PaneNote?) {
         tab.navigate(to: Location(fileSystem: .local, path: path))
-        notice = reason.map { Notice(tab: tab, history: tab.history, note: $0) }
+        notice = reason.map { Notice(tab: tab, visit: tab.visit, note: $0) }
     }
 
     // MARK: - The summary
@@ -335,7 +325,7 @@ public final class PaneFolder {
 
     private func trackSelection() {
         selectionTrackings += 1
-        track {
+        track(for: self) {
             _ = tab.selection
         } onChange: { [selectionTrackings] folder in
             Task { [weak folder] in

@@ -6,7 +6,7 @@ import VFS
 /// The tabs of one pane (design-spec.md section 6.2). It hides itself while the pane has one tab and the window does not
 /// show the tab bar.
 @MainActor
-final class TabStripView: NSView {
+final class TabStripView: OpaqueBarView {
     private static let height: CGFloat = 28
     private static let tabWidths: ClosedRange<CGFloat> = 90...200
     /// Of "+" and of the overflow menu.
@@ -65,14 +65,6 @@ final class TabStripView: NSView {
         button.toolTip = text
         button.setAccessibilityLabel(text)
         button.setAccessibilityIdentifier(identifier)
-    }
-
-    override var isOpaque: Bool { true }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
-        // Not the dirty rectangle: it can reach beyond the view, over its neighbours.
-        bounds.fill()
     }
 
     override func accessibilityChildren() -> [Any]? {

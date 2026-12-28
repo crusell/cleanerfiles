@@ -32,14 +32,12 @@ public final class PaneViewController: NSViewController {
     private(set) var stateViewController: NSViewController?
     private var bannerViewController: NSViewController?
     private var asked: Asked?
+    /// What the state view was made for.
+    private var shown: Asked?
     private var waitingForLoadingView: Task<Void, Never>?
 
-    public convenience init(folder: PaneFolder, chrome: any PaneChromeProvider) {
-        self.init(folder: folder, chrome: chrome, clock: ContinuousClock())
-    }
-
-    /// For tests: the clock times the delay of the loading view.
-    package init(folder: PaneFolder, chrome: any PaneChromeProvider, clock: some Clock<Duration>) {
+    /// The clock times the delay of the loading view.
+    public init(folder: PaneFolder, chrome: any PaneChromeProvider, clock: some Clock<Duration> = ContinuousClock()) {
         self.folder = folder
         self.chrome = chrome
         sleep = { try await clock.sleep(for: $0) }
@@ -175,6 +173,7 @@ public final class PaneViewController: NSViewController {
         case .refreshing where summary.itemCount == 0 && isSameFolder:
             break
         case .loading:
+            shown = nil
             showStateView(nil)
             waitingForLoadingView = Task { [weak self, sleep] in
                 try? await sleep(Self.loadingDelay)
@@ -184,8 +183,12 @@ public final class PaneViewController: NSViewController {
                     chrome.stateView(for: .loading, in: folder),
                     below: fileViewController?.table.headerView?.frame.height ?? 0)
             }
+        // The refresh above has ended as it began.
+        case _ where now == shown:
+            break
         default:
             showStateView(chrome.stateView(for: summary.state, in: folder))
+            shown = now
         }
     }
 
