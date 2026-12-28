@@ -59,14 +59,13 @@
         /// A volume in use throws `VFSError.other` with the domain "POSIX" and the code `EBUSY`. The app recognises
         /// "in use" by these two values.
         public func eject(_ volume: Volume) async throws {
-            guard let url = volumeURL(volume.path) else { throw VFSError.notFound(volume.path) }
+            guard let url = fileURL(volume.path) else { throw VFSError.notFound(volume.path) }
             do {
                 try await FileManager.default.unmountVolume(at: url, options: [.allPartitionsAndEjectDisk, .withoutUI])
             } catch CocoaError.fileManagerUnmountBusy {
                 throw posixError(EBUSY, volume.path)
             } catch {
-                let error = error as NSError
-                throw VFSError.other(domain: error.domain, code: error.code, message: error.localizedDescription)
+                throw vfsError(error as NSError, volume.path, "eject")
             }
         }
     }
@@ -82,16 +81,14 @@
         /// nil when the volume has vanished.
         fileprivate init?(_ url: URL) {
             let keys: Set<URLResourceKey> = [
-                .isVolumeKey, .volumeLocalizedNameKey, .volumeIsInternalKey, .volumeIsRemovableKey,
+                .volumeLocalizedNameKey, .volumeIsInternalKey, .volumeIsRemovableKey,
                 .volumeIsEjectableKey, .volumeIsLocalKey, .volumeIsReadOnlyKey, .volumeTotalCapacityKey,
                 .volumeAvailableCapacityKey, .volumeLocalizedFormatDescriptionKey, .volumeUUIDStringKey,
                 .volumeSupportsFileCloningKey, .volumeSupportsCaseSensitiveNamesKey,
             ]
             // The folder of a mount point can outlive the volume, and then has the facts of the volume below it.
-            guard let values = try? url.resourceValues(forKeys: keys), values.isVolume == true,
-                let path = url.withUnsafeFileSystemRepresentation({ path in
-                    path.flatMap { try? vfsPath(UnsafeRawBufferPointer(start: $0, count: strlen($0))) }
-                })
+            guard let path = try? vfsPath(url), isMountPoint(path),
+                let values = try? url.resourceValues(forKeys: keys)
             else { return nil }
             self.path = path
             name = values.volumeLocalizedName ?? url.lastPathComponent
@@ -110,13 +107,12 @@
         }
     }
 
-    private func volumeURL(_ path: VFSPath) -> URL? {
-        withFilePath(path) { path in
-            let count = strlen(path)
-            return path.withMemoryRebound(to: UInt8.self, capacity: count) {
-                CFURLCreateFromFileSystemRepresentation(nil, $0, count, true) as URL?
-            }
-        }
+    /// Not `isVolumeKey`, which is false for a moment now and then while other volumes come and go (macOS 27.2).
+    private func isMountPoint(_ path: VFSPath) -> Bool {
+        var volume = statfs()
+        guard withFilePath(path, { statfs($0, &volume) }) == 0 else { return false }
+        let mountPoint = withUnsafeBytes(of: volume.f_mntonname) { try? vfsPath($0.prefix { $0 != 0 }) }
+        return mountPoint == path
     }
 
     /// The context of the DiskArbitration callbacks. NSWorkspace has the same notifications, but it is AppKit, which the

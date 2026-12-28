@@ -25,7 +25,7 @@
         static func create(_ format: VolumeFormat, in directory: String) async throws -> DiskImage {
             let base = "\(directory)/cfm-\(format)-\(UUID().uuidString)"
             try await hdiutil([
-                "create", "-size", "64m", "-fs", format.rawValue, "-volname", "CFMT", "-type", "SPARSE",
+                "create", "-size", "128m", "-fs", format.rawValue, "-volname", "CFMT", "-type", "SPARSE",
                 "-nospotlight", base,
             ])
             return DiskImage(file: base + ".sparseimage", mountPoint: base + ".mnt")

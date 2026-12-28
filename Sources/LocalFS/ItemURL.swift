@@ -8,13 +8,18 @@
     extension OpenItem {
         /// Where the directory is now, also when it has been moved since it was opened, and the item's name in it.
         borrowing func currentPath() throws -> VFSPath {
-            var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
-            let result = buffer.withUnsafeMutableBytes { fcntl(directory, F_GETPATH, $0.baseAddress!) }
-            try check(result, path)
-            let current = try vfsPath(buffer.prefix { $0 != 0 })
+            let current = try vfsPath(currentFilePath(directory, path))
             guard let name = path.components.last else { return current }
             return try current.appending(name)
         }
+    }
+
+    /// Where the item of the descriptor is now, without symlinks, in the bytes of the volume. `path` is for errors.
+    func currentFilePath(_ descriptor: Int32, _ path: VFSPath) throws -> [UInt8] {
+        var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
+        let result = buffer.withUnsafeMutableBytes { fcntl(descriptor, F_GETPATH, $0.baseAddress!) }
+        try check(result, path)
+        return Array(buffer.prefix { $0 != 0 })
     }
 
     /// Whether the volume of the descriptor lets an item be named by its numbers, as `/.vol/<device>/<inode>`. `path`

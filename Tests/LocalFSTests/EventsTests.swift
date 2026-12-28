@@ -170,14 +170,13 @@
                     try await disk.writeFile(try inner.appending("file"), Data())
                     try await waitUntil { !control.received.values.isEmpty }
                     try await Task.sleep(for: .seconds(1))
-                    #expect(outer.delivered.values.isEmpty)
+                    #expect(outer.received.values.isEmpty)
                 }
             }
         }
 
         @Test func renamingTheDirectoryIsReportedAndEndsTheStream() async throws {
             let directory = try await makeDirectory("root")
-            try await settle(directory)
             try await observing(directory) { observer in
                 try rename(directory, to: try volume().appending("renamed"))
                 try await waitUntil { !observer.ended.values.isEmpty }
@@ -202,11 +201,10 @@
                 }
                 try await waitUntil { !observer.received.values.isEmpty }
                 try await observer.waitUntilQuiet()
-                for instants in [observer.received.values.map(\.instant), observer.delivered.values] {
-                    // Ends at the last element: the quiet period would allow more of them.
-                    let elapsed = try #require(instants.last) - start
-                    #expect(instants.count <= Int(elapsed / .milliseconds(250)) + 1)
-                }
+                // Ends at the last change: the quiet period would allow more of them.
+                let changes = observer.received.values
+                let elapsed = try #require(changes.last).instant - start
+                #expect(changes.count <= Int(elapsed / .milliseconds(250)) + 1)
                 try await expectFreshListing(of: directory)
             }
         }
@@ -215,8 +213,7 @@
             let directory = try await makeDirectory("dropped")
             let teardowns = Recorder<Void>()
             _ = try await DirectoryWatcher(directory, pollingEvery: .seconds(60), onTeardown: { teardowns.append(()) })
-            try await waitUntil { !teardowns.values.isEmpty }
-            #expect(teardowns.values.count == 1)
+            try await expectOneTeardown(teardowns)
         }
 
         @Test func aCancelledConsumerTearsDown() async throws {
@@ -232,8 +229,7 @@
             try await waitUntil { !received.values.isEmpty }
             #expect(teardowns.values.isEmpty)
             consumer.cancel()
-            try await waitUntil { !teardowns.values.isEmpty }
-            #expect(teardowns.values.count == 1)
+            try await expectOneTeardown(teardowns)
             // Not torn down because the watcher was dropped.
             withExtendedLifetime(watcher) {}
         }
@@ -244,8 +240,7 @@
             let watcher = try await DirectoryWatcher(
                 directory, pollingEvery: .seconds(60), onTeardown: { teardowns.append(()) })
             try rename(directory, to: try volume().appending("finished later"))
-            try await waitUntil { !teardowns.values.isEmpty }
-            #expect(teardowns.values.count == 1)
+            try await expectOneTeardown(teardowns)
             // Nobody has read the stream yet, and the one change that waits is the strongest.
             #expect(await watcher.changes.reduce(into: []) { $0.append($1) } == [.rootChanged])
         }
@@ -274,7 +269,6 @@
 
         @Test func pollingReportsAChangeWithoutAnEvent() async throws {
             let directory = try await makeDirectory("polled")
-            try await settle(directory)
             try await observing(directory, pollingEvery: .milliseconds(100)) { observer in
                 try await waitUntil { observer.received.values.count >= 2 }
                 #expect(observer.received.values.allSatisfy { $0.change == .changed })
@@ -319,9 +313,8 @@
         }
     }
 
-    /// What a watcher delivers at its source and what its consumer receives.
+    /// What the consumer of a watcher receives.
     private struct Observer: Sendable {
-        let delivered = Recorder<ContinuousClock.Instant>()
         let received = Recorder<(change: DirectoryChange, instant: ContinuousClock.Instant)>()
         let ended = Recorder<Void>()
 
@@ -329,8 +322,8 @@
         func waitUntilQuiet() async throws {
             try await withDeadline(.seconds(60)) {
                 var count = -1
-                while count != delivered.values.count {
-                    count = delivered.values.count
+                while count != received.values.count {
+                    count = received.values.count
                     try await Task.sleep(for: .milliseconds(800))
                 }
             }
@@ -348,8 +341,7 @@
         _ body: @Sendable (Observer) async throws -> Void
     ) async throws {
         let observer = Observer()
-        let watcher = try await DirectoryWatcher(
-            directory, pollingEvery: interval, onDeliver: { _ in observer.delivered.append(.now) })
+        let watcher = try await DirectoryWatcher(directory, pollingEvery: interval)
         let consumer = Task {
             for await change in watcher.changes { observer.received.append((change, .now)) }
             observer.ended.append(())
@@ -358,11 +350,8 @@
         try await body(observer)
     }
 
-    private func waitUntil(_ condition: @escaping @Sendable () -> Bool) async throws {
-        try await withDeadline(.seconds(30)) {
-            while !condition() {
-                try await Task.sleep(for: .milliseconds(10))
-            }
-        }
+    func expectOneTeardown(_ teardowns: Recorder<Void>) async throws {
+        try await waitUntil { !teardowns.values.isEmpty }
+        #expect(teardowns.values.count == 1)
     }
 #endif

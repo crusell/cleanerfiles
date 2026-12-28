@@ -4,15 +4,13 @@
     import VFS
 
     /// What a watcher says about its directory, ordered by strength.
-    public enum DirectoryChange: Int, Sendable, Comparable {
+    public enum DirectoryChange: Sendable, Comparable {
         /// Something in the directory has changed. An incremental refresh is enough.
         case changed
         /// The system has lost events.
         case needsFullListing
         /// The directory was moved, renamed or deleted. This is the last change of a watcher.
         case rootChanged
-
-        public static func < (left: Self, right: Self) -> Bool { left.rawValue < right.rawValue }
     }
 
     /// Watches one local directory, but not the directories in it (`local-files.md` section 4).
@@ -32,15 +30,13 @@
 
         static func pollingInterval(isLocal: Bool) -> Duration? { isLocal ? nil : .seconds(10) }
 
-        /// For tests: `onDeliver` is called for each change that leaves the coalescer, and `onTeardown` when the event
-        /// stream has released its context.
+        /// For tests: `onTeardown` is called when the event stream has released its context.
         init(
-            _ directory: VFSPath, pollingEvery interval: Duration?,
-            onDeliver: (@Sendable (DirectoryChange) -> Void)? = nil, onTeardown: (@Sendable () -> Void)? = nil
+            _ directory: VFSPath, pollingEvery interval: Duration?, onTeardown: (@Sendable () -> Void)? = nil
         ) async throws {
             let (changes, continuation) = AsyncStream.makeStream(
                 of: DirectoryChange.self, bufferingPolicy: .bufferingNewest(1))
-            let source = EventSource(continuation, onDeliver: onDeliver, onTeardown: onTeardown)
+            let source = EventSource(continuation, onTeardown: onTeardown)
             // The handler and the source hold each other until the stream ends, which removes the handler.
             continuation.onTermination = { _ in source.stop() }
             try await BlockingQueue().run { try source.start(directory, pollingEvery: interval) }
@@ -102,7 +98,6 @@
     private final class EventSource: @unchecked Sendable {
         private let queue = DispatchQueue(label: "org.crusell.cleanerfiles.localfs.events")
         private let continuation: AsyncStream<DirectoryChange>.Continuation
-        private let onDeliver: (@Sendable (DirectoryChange) -> Void)?
         private let onTeardown: (@Sendable () -> Void)?
 
         private var watched: [UInt8] = []
@@ -111,12 +106,8 @@
         private var coalescer = ChangeCoalescer()
         private var isDeliveryScheduled = false
 
-        init(
-            _ continuation: AsyncStream<DirectoryChange>.Continuation,
-            onDeliver: (@Sendable (DirectoryChange) -> Void)?, onTeardown: (@Sendable () -> Void)?
-        ) {
+        init(_ continuation: AsyncStream<DirectoryChange>.Continuation, onTeardown: (@Sendable () -> Void)?) {
             self.continuation = continuation
-            self.onDeliver = onDeliver
             self.onTeardown = onTeardown
         }
 
@@ -124,14 +115,16 @@
 
         /// Blocks.
         func start(_ directory: VFSPath, pollingEvery interval: Duration?) throws {
-            let path = try canonicalPath(directory)
+            let path = try canonicalPath(directory)  // before the queue, because it can block
             try queue.sync {
-                watched = path.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+                watched = path
                 stream = try startedStream(path)
                 if let interval {
                     let timer = DispatchSource.makeTimerSource(queue: queue)
                     timer.setEventHandler { [weak self] in self?.receive(.changed) }
-                    timer.schedule(deadline: .now() + interval.dispatchInterval, repeating: interval.dispatchInterval)
+                    timer.schedule(
+                        deadline: .now() + interval.dispatchInterval, repeating: interval.dispatchInterval,
+                        leeway: (interval / 10).dispatchInterval)
                     timer.activate()
                     pollTimer = timer
                 }
@@ -152,7 +145,7 @@
             }
         }
 
-        private func startedStream(_ path: [CChar]) throws -> FSEventStreamRef {
+        private func startedStream(_ path: [UInt8]) throws -> FSEventStreamRef {
             var context = FSEventStreamContext(
                 version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
                 retain: { info in
@@ -170,7 +163,7 @@
                 }
                 if let strongest = changes.max() { source.receive(strongest) }
             }
-            guard let name = CFStringCreateWithFileSystemRepresentation(nil, path),
+            guard let name = CFStringCreateWithFileSystemRepresentation(nil, (path + [0]).map(CChar.init(bitPattern:))),
                 let stream = FSEventStreamCreate(
                     nil, callback, &context, [name] as CFArray,
                     FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.25,
@@ -194,7 +187,6 @@
             guard stream != nil else { return }
             let now = ContinuousClock.now
             if let change = coalescer.take(at: now) {
-                onDeliver?(change)
                 continuation.yieldKeepingStrongest(change)
                 // The path is no longer the watched directory.
                 if change == .rootChanged { continuation.finish() }
@@ -210,12 +202,10 @@
 
     /// The path that events carry: without symlinks, in the bytes of the volume. The directory is closed again, so that
     /// a watcher never keeps its volume busy.
-    private func canonicalPath(_ directory: VFSPath) throws -> [CChar] {
+    private func canonicalPath(_ directory: VFSPath) throws -> [UInt8] {
         let descriptor = try posixCall(directory) { open($0, O_EVTONLY | O_DIRECTORY | O_CLOEXEC) }
         defer { close(descriptor) }
-        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-        try check(fcntl(descriptor, F_GETPATH, &path), directory)
-        return path
+        return try currentFilePath(descriptor, directory)
     }
 
     extension Duration {

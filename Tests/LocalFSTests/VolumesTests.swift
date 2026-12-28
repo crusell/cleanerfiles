@@ -39,17 +39,14 @@
         }
 
         @Test func aReadOnlyVolumeIsMarked() async throws {
-            try await DiskImage.withScratchDirectory { directory in
-                let image = try await DiskImage.create(.apfs, in: directory)
-                let mountPoint = try DiskFileSystem.path(try await image.attach(readOnly: true))
-                #expect(try #require(await volume(at: mountPoint)).isReadOnly)
+            try await withVolume(readOnly: true) { _, mountPoint in
+                let volume = try #require(await volume(at: mountPoint))
+                #expect(volume.isReadOnly)
             }
         }
 
         @Test func aRenameIsReported() async throws {
-            try await DiskImage.withScratchDirectory { directory in
-                let image = try await DiskImage.create(.apfs, in: directory)
-                let mountPoint = try DiskFileSystem.path(try await image.attach())
+            try await withVolume { image, mountPoint in
                 let updates = list.updates()
                 _ = try await first(of: updates) { $0.contains { $0.path == mountPoint && $0.name == "CFMT" } }
                 // The mount point is added as the last argument.
@@ -59,21 +56,17 @@
         }
 
         @Test func ejectRemovesTheVolume() async throws {
-            try await DiskImage.withScratchDirectory { directory in
-                let image = try await DiskImage.create(.apfs, in: directory)
-                let mountPoint = try DiskFileSystem.path(try await image.attach())
+            try await withVolume { _, mountPoint in
                 try await list.eject(try #require(await volume(at: mountPoint)))
                 #expect(await volume(at: mountPoint) == nil)
             }
         }
 
         @Test func aVolumeInUseIsNotEjected() async throws {
-            try await DiskImage.withScratchDirectory { directory in
-                let image = try await DiskImage.create(.apfs, in: directory)
-                let mountPath = try await image.attach()
-                let mountPoint = try DiskFileSystem.path(mountPath)
+            try await withVolume { _, mountPoint in
                 let volume = try #require(await volume(at: mountPoint))
-                let descriptor = open(mountPath + "/open", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+                let descriptor = open(
+                    DiskFileSystem.filePath(try mountPoint.appending("open")), O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
                 try #require(descriptor >= 0)
                 defer { close(descriptor) }
 
@@ -87,12 +80,10 @@
         }
 
         @Test func hiddenVolumesAreLeftOut() async throws {
-            try await DiskImage.withScratchDirectory { directory in
-                let image = try await DiskImage.create(.apfs, in: directory)
-                let mountPoint = try DiskFileSystem.path(try await image.attach())  // with -nobrowse
+            try await withVolume { _, mountPoint in  // with -nobrowse
                 #expect(await volume(at: mountPoint) != nil)
                 let paths = await VolumeList().volumes().map(\.path)
-                #expect(paths.contains(try DiskFileSystem.path("/")))
+                #expect(paths.contains(.root))
                 #expect(!paths.contains(mountPoint))
             }
         }
@@ -123,9 +114,14 @@
             await list.volumes().first { $0.path == mountPoint }
         }
 
-        private func expectOneTeardown(_ teardowns: Recorder<Void>) async throws {
-            try await waitUntil { !teardowns.values.isEmpty }
-            #expect(teardowns.values.count == 1)
+        /// Runs `body` with a volume of its own, and detaches it.
+        private func withVolume(
+            readOnly: Bool = false, _ body: @Sendable (_ image: DiskImage, _ mountPoint: VFSPath) async throws -> Void
+        ) async throws {
+            try await DiskImage.withScratchDirectory { directory in
+                let image = try await DiskImage.create(.apfs, in: directory)
+                try await body(image, try DiskFileSystem.path(try await image.attach(readOnly: readOnly)))
+            }
         }
     }
 
@@ -136,14 +132,6 @@
         try await withDeadline(.seconds(10)) {
             for await volumes in updates where fits(volumes) { return volumes }
             throw CancellationError()
-        }
-    }
-
-    private func waitUntil(_ condition: @escaping @Sendable () -> Bool) async throws {
-        try await withDeadline(.seconds(10)) {
-            while !condition() {
-                try await Task.sleep(for: .milliseconds(10))
-            }
         }
     }
 #endif
