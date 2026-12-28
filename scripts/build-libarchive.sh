@@ -10,9 +10,13 @@ export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C TZ=UTC
 here="$(cd "$(dirname "$0")" && pwd -P)"
 root="$(dirname "$here")"
 die() { echo "build-libarchive: $*" >&2; exit 1; }
+min="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$here/Info.plist")"
 
-# Every file of the artefact with its SHA-256, relative to the directory. Finder writes .DS_Store files.
+# What the artefact was built from, so that a changed input without a new build is found, and every file of the
+# artefact with its SHA-256, relative to the directory. Finder writes .DS_Store files.
 hashes() {
+  echo "macOS $min"
+  (cd "$here" && shasum -a 256 build-libarchive.sh keep-names.patch) || return
   (cd "$1" && find CArchive.xcframework CArchive-LICENCES.txt ! -type d ! -name .DS_Store -print0 \
     | sort -z | xargs -0 shasum -a 256)
 }
@@ -23,7 +27,7 @@ if [ "${1:-}" = --verify ]; then
   # Its own step, so that a missing artefact is an error and not an empty list.
   found="$(hashes "$out")" || die "no complete artefact in $out"
   diff "$out/CArchive.sha256" <(echo "$found") \
-    || die "$out does not match CArchive.sha256 (<: recorded, >: found): a file is changed, missing or extra"
+    || die "$out does not match CArchive.sha256 (<: recorded, >: found): a file is changed, missing or extra, or an input changed without a new build"
   [ -z "$(find "$out/CArchive.xcframework" -type l)" ] || die "symbolic link in $out/CArchive.xcframework"
   echo "verified $out"
   exit 0
@@ -43,7 +47,7 @@ zstd-1.6.0 https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-1.6.0.
 libarchive-3.8.12 https://github.com/libarchive/libarchive/releases/download/v3.8.12/libarchive-3.8.12.tar.gz 6f7a14d9988277aa115ef9b6c83a4aaae8e0ff0aa5861ed1e743dbd81f4d7454 BSD-2-Clause
 "
 
-jobs="${JOBS:-3}"; min=27.0
+jobs="${JOBS:-3}"
 work="${1:-$root/build/libarchive}"; out="${2:-$root/Vendor}"
 mkdir -p "$work"
 work="$(cd "$work" && pwd -P)"
@@ -62,35 +66,37 @@ while read -r name url sha licence; do
   echo "verified $name ($licence)"
 done <<< "$sources"
 mkdir -p "$src" "$prefix/lib" "$prefix/include" "$pkg/Headers"
+# Unpacked without the version in the directory name: the table above is the only place with versions.
 while read -r name _; do
   [ -n "$name" ] || continue
-  tar -xzf "$dl/$name.tar.gz" -C "$src"
+  mkdir -p "$src/${name%-*}"
+  tar -xzf "$dl/$name.tar.gz" -C "$src/${name%-*}" --strip-components 1
 done <<< "$sources"
 
 sdk="$(xcrun --sdk macosx --show-sdk-path)"
 export CC="$(xcrun -f clang)" AR="$(xcrun -f ar)" RANLIB="$(xcrun -f ranlib)"
 export SDKROOT="$sdk" MACOSX_DEPLOYMENT_TARGET="$min" ZERO_AR_DATE=1 PKG_CONFIG=/usr/bin/false
-unset CPATH LIBRARY_PATH PKG_CONFIG_PATH CPPFLAGS LDFLAGS || true
+unset CPATH LIBRARY_PATH PKG_CONFIG_PATH CPPFLAGS LDFLAGS
 cflags="-arch arm64 -mmacosx-version-min=$min -O2 -fPIC -fstack-protector-strong -D_FORTIFY_SOURCE=2 -ffile-prefix-map=$work=."
 log() { echo "building $1 (log: $work/$1.log)"; exec 3>"$work/$1.log"; }
 
 log zlib
-(cd "$src/zlib-1.4" && CFLAGS="$cflags" ./configure --static --prefix="$prefix" && make -j"$jobs" libz.a \
+(cd "$src/zlib" && CFLAGS="$cflags" ./configure --static --prefix="$prefix" && make -j"$jobs" libz.a \
   && cp libz.a "$prefix/lib/" && cp zlib.h zconf.h "$prefix/include/") >&3 2>&1
 log bzip2
-(cd "$src/bzip2-1.0.8" && make -j"$jobs" libbz2.a CC="$CC" AR="$AR" RANLIB="$RANLIB" CFLAGS="$cflags -D_FILE_OFFSET_BITS=64" \
+(cd "$src/bzip2" && make -j"$jobs" libbz2.a CC="$CC" AR="$AR" RANLIB="$RANLIB" CFLAGS="$cflags -D_FILE_OFFSET_BITS=64" \
   && cp libbz2.a "$prefix/lib/" && cp bzlib.h "$prefix/include/") >&3 2>&1
 log xz
-(cd "$src/xz-5.8.5" && CFLAGS="$cflags" ./configure --host=aarch64-apple-darwin --prefix="$prefix" --disable-shared --enable-static \
+(cd "$src/xz" && CFLAGS="$cflags" ./configure --host=aarch64-apple-darwin --prefix="$prefix" --disable-shared --enable-static \
   --disable-xz --disable-xzdec --disable-lzmadec --disable-lzmainfo --disable-lzma-links --disable-scripts --disable-doc --disable-nls \
   && make -j"$jobs" && make install) >&3 2>&1
 log zstd
-(cd "$src/zstd-1.6.0/lib" && make -j"$jobs" libzstd.a CC="$CC" AR="$AR" CFLAGS="$cflags" ZSTD_LEGACY_SUPPORT=0 \
+(cd "$src/zstd/lib" && make -j"$jobs" libzstd.a CC="$CC" AR="$AR" CFLAGS="$cflags" ZSTD_LEGACY_SUPPORT=0 \
   && cp libzstd.a "$prefix/lib/" && cp zstd.h zstd_errors.h zdict.h "$prefix/include/") >&3 2>&1
 # Keeps entry names as stored: without it libarchive decomposes Unicode names on Apple platforms.
-patch -s -p1 -d "$src/libarchive-3.8.12" < "$here/keep-names.patch"
+patch -s -p1 -d "$src/libarchive" < "$here/keep-names.patch"
 log libarchive
-(cd "$src/libarchive-3.8.12" && CFLAGS="$cflags" CPPFLAGS="-I$prefix/include" LDFLAGS="-L$prefix/lib" \
+(cd "$src/libarchive" && CFLAGS="$cflags" CPPFLAGS="-I$prefix/include" LDFLAGS="-L$prefix/lib" \
   ./configure --host=aarch64-apple-darwin --prefix="$prefix" --disable-shared --enable-static \
   --disable-bsdtar --disable-bsdcat --disable-bsdcpio --disable-bsdunzip --disable-acl --disable-xattr \
   --with-zlib --with-bz2lib --with-lzma --with-zstd --with-iconv \
@@ -106,7 +112,7 @@ if nm "$prefix/lib/libarchive.a" 2>/dev/null | grep -E ' U _(posix_spawnp?|v?for
 fi
 
 for want in HAVE_LIBZ HAVE_LIBBZ2 HAVE_LIBLZMA HAVE_LIBZSTD HAVE_ICONV ARCHIVE_CRYPTO_SHA256_LIBSYSTEM; do
-  grep -q "^#define $want 1" "$src/libarchive-3.8.12/config.h" || die "libarchive built without $want"
+  grep -q "^#define $want 1" "$src/libarchive/config.h" || die "libarchive built without $want"
 done
 
 xcrun libtool -static -no_warning_for_no_symbols -o "$pkg/libCArchive.a" \
@@ -131,30 +137,29 @@ notice() { # file text: the comment blocks of the file that contain the text
     inside && /\*\// { inside = 0; if (index(block, want)) { printf "%s", block; found = 1 } }
     END { exit !found }' "$1" || die "no notice '$2' in $1"
 }
-la="$src/libarchive-3.8.12/libarchive"
+la="$src/libarchive/libarchive"
 {
   echo "Licences of the code in CArchive.xcframework, built from source releases by scripts/build-libarchive.sh."
   heading libarchive ", patched with scripts/keep-names.patch"
-  cat "$src/libarchive-3.8.12/COPYING"
+  cat "$src/libarchive/COPYING"
   printf '\n---- Copyright lines of the compiled files ----\n\n'
   ar t "$prefix/lib/libarchive.a" | sed -n 's/\.o$/.c/p' \
     | (cd "$la" && xargs grep -hi 'copyright (c)') | sed 's/^[[:space:]*]*//; s/[[:space:]]*$//' | sort -u
-  notice "$la/archive_entry.c" Regents
-  notice "$la/archive_read_support_filter_compress.c" Regents
-  notice "$la/archive_write_add_filter_compress.c" Regents
-  notice "$la/archive_umask.c" Regents
+  for file in archive_entry.c archive_read_support_filter_compress.c archive_write_add_filter_compress.c archive_umask.c; do
+    notice "$la/$file" Regents
+  done
   notice "$la/xxhash.c" "Yann Collet"
   notice "$la/archive_string_composition.h" "UNICODE LICENSE"
   heading zlib
-  cat "$src/zlib-1.4/LICENSE"
+  cat "$src/zlib/LICENSE"
   heading bzip2
-  cat "$src/bzip2-1.0.8/LICENSE"
+  cat "$src/bzip2/LICENSE"
   heading xz ", liblzma only"
   printf 'Copyright (C) The XZ Utils authors and contributors\n\n'
-  cat "$src/xz-5.8.5/COPYING.0BSD"
+  cat "$src/xz/COPYING.0BSD"
   heading zstd ", library only"
-  cat "$src/zstd-1.6.0/LICENSE"
-  notice "$src/zstd-1.6.0/lib/dictBuilder/divsufsort.c" "Yuta Mori"
+  cat "$src/zstd/LICENSE"
+  notice "$src/zstd/lib/dictBuilder/divsufsort.c" "Yuta Mori"
 } > "$pkg/CArchive-LICENCES.txt"
 
 # The repository is public: no local path may be in the artefact.

@@ -124,7 +124,7 @@ Copyright (c) 2018 Grzegorz Antoniak (http://antoniak.org)
 Copyright (c) 2020 Martin Matuska
 Copyright (c) 2023-2024 Klara, Inc.
 
----- libarchive-3.8.12/libarchive/archive_entry.c ----
+---- libarchive/libarchive/archive_entry.c ----
 
 /*-
  * Copyright (c) 1993
@@ -155,7 +155,7 @@ Copyright (c) 2023-2024 Klara, Inc.
  * SUCH DAMAGE.
  */
 
----- libarchive-3.8.12/libarchive/archive_read_support_filter_compress.c ----
+---- libarchive/libarchive/archive_read_support_filter_compress.c ----
 
 /*
  * This code borrows heavily from "compress" source code, which is
@@ -195,7 +195,7 @@ Copyright (c) 2023-2024 Klara, Inc.
  * SUCH DAMAGE.
  */
 
----- libarchive-3.8.12/libarchive/archive_write_add_filter_compress.c ----
+---- libarchive/libarchive/archive_write_add_filter_compress.c ----
 
 /*-
  * Copyright (c) 1985, 1986, 1992, 1993
@@ -230,7 +230,7 @@ Copyright (c) 2023-2024 Klara, Inc.
  * SUCH DAMAGE.
  */
 
----- libarchive-3.8.12/libarchive/archive_umask.c ----
+---- libarchive/libarchive/archive_umask.c ----
 
 /*-
  * SPDX-License-Identifier: BSD-3-Clause
@@ -266,7 +266,7 @@ Copyright (c) 2023-2024 Klara, Inc.
  * SUCH DAMAGE.
  */
 
----- libarchive-3.8.12/libarchive/xxhash.c ----
+---- libarchive/libarchive/xxhash.c ----
 
 /*
 xxHash - Fast Hash algorithm
@@ -300,7 +300,7 @@ You can contact the author at :
 - xxHash source repository : http://code.google.com/p/xxhash/
 */
 
----- libarchive-3.8.12/libarchive/archive_string_composition.h ----
+---- libarchive/libarchive/archive_string_composition.h ----
 
 /*
  * ATTENTION!
@@ -477,7 +477,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
----- zstd-1.6.0/lib/dictBuilder/divsufsort.c ----
+---- zstd/lib/dictBuilder/divsufsort.c ----
 
 /*
  * divsufsort.c for libdivsufsort-lite

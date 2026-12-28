@@ -77,8 +77,4 @@ enum LibArchive {
 
 /// Keeps the library in a release engine. Nothing calls it yet, so the linker would strip all of it, and the checks
 /// that it links and loads in the engine would prove nothing. M7-T02 or the first caller in EngineService removes this.
-@used private let keepReaders: @convention(c) () -> OpaquePointer? = {
-    guard let reader = archive_read_new() else { return nil }
-    _ = LibArchive.registerReaders(on: reader)
-    return reader
-}
+@used private let keepReaders: @convention(c) () -> Void = { _ = LibArchive.readerStatuses() }

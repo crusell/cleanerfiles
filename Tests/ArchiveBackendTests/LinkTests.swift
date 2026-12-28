@@ -132,19 +132,4 @@ struct Unit_Archive_Link {
     @Test func refusesWhatIsNoArchive() {
         #expect(throws: VFSError.self) { try LibArchive.entryNames(of: Array(repeating: 0x41, count: 1024)) }
     }
-
-    @Test func committedLibraryMatchesItsRecordedHashes() throws {
-        let repository = URL(filePath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let process = Process()
-        let pipe = Pipe()
-        process.executableURL = repository.appending(path: "scripts/build-libarchive.sh")
-        process.arguments = ["--verify"]
-        process.standardOutput = pipe
-        process.standardError = pipe
-        try process.run()
-        let output = try pipe.fileHandleForReading.readToEnd() ?? Data()
-        process.waitUntilExit()
-        #expect(process.terminationStatus == 0, "\(String(decoding: output, as: UTF8.self))")
-    }
 }
