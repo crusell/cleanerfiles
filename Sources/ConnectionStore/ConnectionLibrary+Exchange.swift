@@ -12,9 +12,11 @@ extension ConnectionLibrary {
         try update { $0.add(imported) }
     }
 
-    /// The content of an export file. nil means all connections.
+    /// The content of an export file. nil means all connections. They are in the order on screen, the ungrouped ones
+    /// first, because an import takes the order from the file.
     public func exportData(for ids: Set<ConnectionID>? = nil) throws -> Data {
-        let chosen = contents.connections.filter { ids?.contains($0.id) ?? true }
-        return try ConnectionExport.data(connections: chosen, groups: contents.groups)
+        let groups = contents.groups.sorted { $0.sortIndex < $1.sortIndex }
+        let ordered = contents.connections(in: nil) + groups.flatMap { contents.connections(in: $0.id) }
+        return try ConnectionExport.data(connections: ordered.filter { ids?.contains($0.id) ?? true }, groups: groups)
     }
 }

@@ -255,8 +255,15 @@ actor InMemoryStore {
         case .truncate:
             keptParts[resolved.path] = nil
         case .resume(let offset):
-            let current = keptParts[resolved.path] ?? resolved.node?.data
-            guard let current else { throw VFSError.notFound(path) }
+            let current: Data
+            if capabilities.sinkPublishesAtomically {
+                // As on S3 (`protocols.md` section 7.4): a finished file cannot be continued.
+                guard let kept = keptParts[resolved.path] else { throw VFSError.unsupported(operation: "resume") }
+                current = kept
+            } else {
+                guard let node = resolved.node else { throw VFSError.notFound(path) }
+                current = node.data
+            }
             // No other case says "wrong offset".
             guard UInt64(current.count) == offset else {
                 throw VFSError.unsupported(operation: "resume at an offset that is not the current length")
