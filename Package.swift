@@ -8,14 +8,22 @@ import PackageDescription
 let swiftSettings: [SwiftSetting] =
     Context.environment["CFM_WARNINGS_AS_ERRORS"] == "1" ? [.treatAllWarnings(as: .error)] : []
 
+/// Drops the XPC peer requirement (security.md section 13.1). Only scripts/bundle.sh sets the variable, for a debug
+/// bundle that is signed ad hoc. It is read here, when the manifest is evaluated, and never by the app or the engine.
+let peerSettings: [SwiftSetting] =
+    Context.environment["CFM_ADHOC_PEERS"] == "1"
+    ? [.define("CFM_ADHOC_PEERS", .when(configuration: .debug))] : []
+
 /// A library module and its test target. Every module except `Diagnostics` itself may import `Diagnostics`.
 func module(
-    _ name: String, _ dependencies: [Target.Dependency] = [], resources: [Resource]? = nil
+    _ name: String, _ dependencies: [Target.Dependency] = [], resources: [Resource]? = nil,
+    settings: [SwiftSetting] = []
 ) -> [Target] {
     let diagnostics: [Target.Dependency] = name == "Diagnostics" ? [] : ["Diagnostics"]
     return [
         .target(
-            name: name, dependencies: dependencies + diagnostics, resources: resources, swiftSettings: swiftSettings),
+            name: name, dependencies: dependencies + diagnostics, resources: resources,
+            swiftSettings: swiftSettings + settings),
         .testTarget(
             name: "\(name)Tests",
             dependencies: name == "TestSupport" ? ["TestSupport"] : [.byName(name: name), "TestSupport"],
@@ -59,7 +67,9 @@ var targets: [Target] = [
     module("TransferEngine", ["VFS", "EngineProtocol"] + sqlite),
     module("SyncEngine", ["TransferEngine", "EngineProtocol"]),
     module("EngineProtocol", ["VFS"]),
-    module("TestSupport", ["VFS"], resources: [.copy("Fixtures")]),
+    // Apart from TestSupport, because the debug engine uses it and must not link Testing. TestSupportTests covers it.
+    [.target(name: "InMemoryFS", dependencies: ["VFS"], swiftSettings: swiftSettings)],
+    module("TestSupport", ["VFS", "InMemoryFS"], resources: [.copy("Fixtures")]),
     [executable("cfm-askpass", "SSHTransport", linkerSettings: [askpassInfoPlist])],
 ].flatMap { $0 }
 
@@ -74,9 +84,11 @@ var targets: [Target] = [
             [
                 "EngineProtocol", "TransferEngine", "SyncEngine", "SFTPBackend", "SCPBackend", "FTPBackend",
                 "S3Backend", "WebDAVBackend", "ArchiveBackend", "LocalFS",
-            ]
+                "InMemoryFS",
+            ],
+            settings: peerSettings
         ),
-        module("EngineClient", ["EngineProtocol"]),
+        module("EngineClient", ["EngineProtocol"], settings: peerSettings),
         module("ConnectionStore", ["VFS"]),
         module("Credentials"),
         module("AppCore", ["EngineClient", "LocalFS", "ConnectionStore", "Credentials"]),
