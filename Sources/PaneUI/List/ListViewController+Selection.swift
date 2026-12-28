@@ -13,6 +13,10 @@ extension ListViewController {
         var selection = tab.selection
         selection.names = names
         selection.anchor = anchor(after: old, and: selection)
+        // Switching one row on or off leaves the focus row where it is (`Selection.toggle`).
+        if !modifierFlags().contains(.command) || abs(names.count - old.count) != 1 {
+            selection.focusRow = nil
+        }
         setSelection(selection)
     }
 

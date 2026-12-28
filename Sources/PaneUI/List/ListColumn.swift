@@ -66,6 +66,7 @@ extension ColumnSpec.Field {
 package final class ListText {
     private let now: () -> Date
     private let calendar: Calendar
+    private let timeZone: TimeZone
     private let dateAndTime: Date.FormatStyle
     private let dateOnly: Date.FormatStyle
     private let timeOnly: Date.FormatStyle
@@ -74,6 +75,7 @@ package final class ListText {
 
     package init(locale: Locale = .current, timeZone: TimeZone = .current, now: @escaping () -> Date = Date.init) {
         self.now = now
+        self.timeZone = timeZone
         var calendar = locale.calendar
         calendar.timeZone = timeZone
         self.calendar = calendar
@@ -105,8 +107,8 @@ package final class ListText {
     /// Relative words are not left to Foundation, whose formatters read the current date themselves.
     private func text(for timestamp: Timestamp?) -> String {
         guard let timestamp else { return missing }
-        let date = Date(timeIntervalSince1970: TimeInterval(timestamp.seconds))
         let hasTime = timestamp.precision != .day
+        let date = hasTime ? Date(timeIntervalSince1970: TimeInterval(timestamp.seconds)) : noon(of: timestamp)
         let today = now()
         if calendar.isDate(date, inSameDayAs: today) {
             return hasTime
@@ -125,6 +127,15 @@ package final class ListText {
                 : String(localized: "pane.date.yesterday", bundle: .module)
         }
         return date.formatted(hasTime ? dateAndTime : dateOnly)
+    }
+
+    /// Noon in the user's zone on the day of a timestamp that is known only to the day. That one is midnight in the zone
+    /// of the server, which the timestamp does not name, and the user's zone must not make it another day. Right for
+    /// servers from UTC-10 to UTC+13; the few zones outside have the same midnights as a zone inside, a day apart.
+    private func noon(of day: Timestamp) -> Date {
+        let days = (Double(day.seconds + 13 * 3_600) / 86_400).rounded(.down)
+        let noon = Date(timeIntervalSince1970: days * 86_400 + 43_200)
+        return noon - TimeInterval(timeZone.secondsFromGMT(for: noon))
     }
 
     private static func text(forMode mode: UInt16) -> String {

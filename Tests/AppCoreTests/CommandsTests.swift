@@ -248,7 +248,7 @@ struct Unit_App_Commands {
         let works: Set<String> = [
             "Open", "Back", "Forward", "Enclosing Folder", "Switch Pane", "Reload", "New Tab", "Close Tab", "as Icons",
             "as List", "as Columns", "Sort By items", "Show Hidden Files", "Recent Folders", "Single Pane",
-            "Pane Layout: Side by Side, Stacked",
+            "Pane Layout: Side by Side, Stacked", "Density items",
         ]
         for (item, commands) in CommandRow.commands where !works.contains(item) {
             for command in commands {

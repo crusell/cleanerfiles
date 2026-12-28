@@ -502,6 +502,25 @@ struct Unit_App_ListDataSource {
         #expect(pane.tab.selection.names == names(["m00002", "m00007", "m00008"]))
     }
 
+    @Test("Selecting and extending in the table clear the focus row, and switching one row on or off leaves it")
+    func focusRow() async {
+        let pane = TestPane()
+        defer { pane.close() }
+        var modifiers: NSEvent.ModifierFlags = []
+        pane.controller.modifierFlags = { modifiers }
+        await pane.load(batch("m", 0..<10))
+        func focusRow(selecting rows: [String], with flags: NSEvent.ModifierFlags) -> FileName? {
+            pane.tab.selection.focusRow = name("m00009")
+            modifiers = flags
+            pane.select(rows)
+            return pane.tab.selection.focusRow
+        }
+        #expect(focusRow(selecting: ["m00002"], with: []) == nil)
+        #expect(focusRow(selecting: ["m00002", "m00005"], with: .command) == name("m00009"))
+        #expect(focusRow(selecting: ["m00002"], with: .command) == name("m00009"))
+        #expect(focusRow(selecting: ["m00002", "m00003"], with: .shift) == nil)
+    }
+
     @Test("A selection made elsewhere shows in the table and is not changed by it")
     func selectionFromModel() async {
         let pane = TestPane()

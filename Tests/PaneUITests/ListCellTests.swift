@@ -42,8 +42,8 @@ private final class Clock {
 }
 
 @MainActor
-private func listText(_ clock: Clock = Clock()) -> ListText {
-    ListText(locale: london, timeZone: stockholm, now: { clock.now })
+private func listText(_ clock: Clock = Clock(), timeZone: TimeZone = stockholm) -> ListText {
+    ListText(locale: london, timeZone: timeZone, now: { clock.now })
 }
 
 @MainActor
@@ -163,6 +163,18 @@ struct Unit_App_ListCells {
 
         clock.now = date(29, 0, 1)
         #expect(shown(stamp(date(28, 14, 5))) == "Yesterday at 14:05")
+    }
+
+    @Test(
+        "A date known only to the day is the server's day, wherever the server and the user are",
+        arguments: ["Pacific/Honolulu", "America/New_York", "GMT", "Europe/Stockholm", "Pacific/Auckland"],
+        ["Pacific/Honolulu", "GMT", "Pacific/Kiritimati"])
+    func dayOfTheServer(server: String, user: String) throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: server))
+        let midnight = try #require(calendar.date(from: DateComponents(year: 2024, month: 1, day: 5)))
+        let text = listText(timeZone: try #require(TimeZone(identifier: user)))
+        #expect(plain(text.text(for: .modified, of: entry(modified: stamp(midnight, .day)))) == "5 Jan 2024")
     }
 
     @Test("Permissions, owner, backend keys and the columns without text")
