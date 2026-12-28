@@ -98,9 +98,15 @@ enum InMemorySubjects {
         return result
     }
 
-    /// A subject with a stored tree of its own, for tests that may damage it.
-    static func fresh(name: String, capabilities: Capabilities) async throws -> ConformanceSubject {
-        let result = subject(name, capabilities)
+    /// A subject with a stored tree of its own, for tests that may damage it. Its seed directory holds `nodes`, by
+    /// default the seed tree without the 5,000 files and the 8 MiB file: enough for a check that reads neither.
+    static func fresh(
+        name: String, capabilities: Capabilities, nodes: [TreeNode]? = nil
+    ) async throws -> ConformanceSubject {
+        let small = SeedTree.nodes(symlinks: capabilities.symlinks).filter {
+            $0.name.display != SeedTree.manyDirectory && $0.name != SeedTree.largeFile.name
+        }
+        let result = subject(name, capabilities, nodes: nodes ?? small)
         _ = try await result.connect()
         return result
     }
@@ -133,7 +139,7 @@ enum InMemorySubjects {
     /// The tree is built once, when the subject is made; every `connect` then waits for it and shares it.
     private static func subject(
         _ name: String, _ capabilities: Capabilities, id: FileSystemID = .connection(UUID()),
-        precision: Timestamp.Precision = .second
+        precision: Timestamp.Precision = .second, nodes: [TreeNode]? = nil
     ) -> ConformanceSubject {
         let partSize = 64 * 1024
         let deniedFile = path("denied", "file")
@@ -146,14 +152,14 @@ enum InMemorySubjects {
                 try await writer.createDirectory(directory)
             }
             try await TreeBuilder.build(
-                SeedTree.nodes(symlinks: capabilities.symlinks), in: path("seed"), on: writer)
+                nodes ?? SeedTree.nodes(symlinks: capabilities.symlinks), in: path("seed"), on: writer)
             try await writer.writeFile(deniedFile, Data("denied".utf8))
             await writer.deny(deniedFile)
             await writer.deny(deniedDirectory)
             return fileSystem
         }
         return ConformanceSubject(
-            name: name, id: id, scratch: path("scratch"), seed: path("seed"), isRemote: id != .local,
+            name: name, id: id, scratch: path("scratch"), seed: path("seed"),
             deniedFile: deniedFile, deniedDirectory: deniedDirectory, partSize: partSize,
             connect: { try await built.value })
     }

@@ -11,9 +11,7 @@ package struct Digest: Sendable {
         case crc(UInt32, table: [UInt32])
         case pure(PureHash)
         #if canImport(CryptoKit)
-            case md5(Insecure.MD5)
-            case sha1(Insecure.SHA1)
-            case sha256(SHA256)
+            case crypto(any HashFunction)
         #endif
     }
 
@@ -22,9 +20,9 @@ package struct Digest: Sendable {
     package init(_ algorithm: ChecksumAlgorithm) {
         #if canImport(CryptoKit)
             switch algorithm {
-            case .md5: state = .md5(Insecure.MD5())
-            case .sha1: state = .sha1(Insecure.SHA1())
-            case .sha256: state = .sha256(SHA256())
+            case .md5: state = .crypto(Insecure.MD5())
+            case .sha1: state = .crypto(Insecure.SHA1())
+            case .sha256: state = .crypto(SHA256())
             case .crc32, .crc32c: self = Digest(pure: algorithm)
             }
         #else
@@ -56,15 +54,9 @@ package struct Digest: Sendable {
             hash.update(data)
             state = .pure(hash)
         #if canImport(CryptoKit)
-            case .md5(var hash):
+            case .crypto(var hash):
                 hash.update(data: data)
-                state = .md5(hash)
-            case .sha1(var hash):
-                hash.update(data: data)
-                state = .sha1(hash)
-            case .sha256(var hash):
-                hash.update(data: data)
-                state = .sha256(hash)
+                state = .crypto(hash)
         #endif
         }
     }
@@ -75,9 +67,7 @@ package struct Digest: Sendable {
         case .crc(let crc, _): withUnsafeBytes(of: (~crc).bigEndian) { Data($0) }
         case .pure(let hash): hash.finalize()
         #if canImport(CryptoKit)
-            case .md5(let hash): Data(hash.finalize())
-            case .sha1(let hash): Data(hash.finalize())
-            case .sha256(let hash): Data(hash.finalize())
+            case .crypto(let hash): Data(hash.finalize())
         #endif
         }
     }

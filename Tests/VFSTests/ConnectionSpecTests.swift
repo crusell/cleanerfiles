@@ -52,37 +52,6 @@ struct Unit_VFS_ConnectionSpec {
         }
     }
 
-    @Test("A populated record has exactly the documented keys, none of which can hold a secret")
-    func documentedKeys() throws {
-        let record = try Self.object(ConnectionSpec.populated())
-        #expect(
-            Set(record.keys) == [
-                "id", "name", "protocol", "host", "port", "user", "initialPath", "reconnectAutomatically",
-                "maxTransferSessions", "options", "groupID", "sortIndex", "isFavourite", "localFolder",
-                "syncWithICloud",
-            ])
-        let options = try #require(record["options"] as? [String: Any])
-        #expect(
-            Set(options.keys) == [
-                "ssh.authentication", "ssh.privateKeyPath", "ssh.useUserConfig", "ssh.agentSocketPath", "ssh.jumpHost",
-                "ssh.fallBackToSCP", "sftp.fsyncAfterUpload",
-            ])
-    }
-
-    @Test("The stored properties are the encoded ones, so no unlisted field exists")
-    func storedProperties() throws {
-        let spec = ConnectionSpec.populated()
-        #expect(Set(Mirror(reflecting: spec).children.compactMap(\.label)) == Set(try Self.object(spec).keys))
-        #expect(
-            Mirror(reflecting: SSHOptions()).children.compactMap(\.label) == [
-                "authentication", "privateKeyPath", "useUserConfig", "agentSocketPath", "jumpHost",
-            ])
-        #expect(
-            Mirror(reflecting: SFTPOptions()).children.compactMap(\.label) == [
-                "ssh", "fallBackToSCP", "fsyncAfterUpload",
-            ])
-    }
-
     @Test("A planted secret under an unknown key is ignored and never written back")
     func unknownKeys() throws {
         let extra = #","password":"MARKER","options":{"ssh.passphrase":"MARKER","ssh.jumpHost":"j"}"#

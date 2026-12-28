@@ -1,19 +1,11 @@
 import Diagnostics
-import Synchronization
 import TestSupport
 import Testing
 
-/// Collects what a sink or hook received.
-private final class Box<Element: Sendable>: Sendable {
-    private let storage = Mutex<[Element]>([])
-    var elements: [Element] { storage.withLock { $0 } }
-    func append(_ element: Element) { storage.withLock { $0.append(element) } }
-}
-
 private func capturedLines(_ body: (Log) -> Void) -> [Log.Line] {
-    let box = Box<Log.Line>()
+    let box = Recorder<Log.Line>()
     body(Log(.sftpBackend) { box.append($0) })
-    return box.elements
+    return box.values
 }
 
 private func values(_ line: Log.Line) -> [LogValue] {
@@ -55,15 +47,15 @@ struct Unit_Security_Redaction {
     @Test(arguments: [0, 3, 4096])
     func secretIsOverwrittenOnRelease(count: Int) {
         let bytes = [UInt8](repeating: 0xAA, count: count)
-        let box = Box<[UInt8]>()
+        let box = Recorder<[UInt8]>()
         do {
             let secret = Secret(bytes: bytes) { box.append(Array($0)) }
             withExtendedLifetime(secret) {
                 #expect(secret.withUnsafeBytes { Array($0) } == bytes)
-                #expect(box.elements.isEmpty)
+                #expect(box.values.isEmpty)
             }
         }
-        #expect(box.elements == [[UInt8](repeating: 0, count: count)])
+        #expect(box.values == [[UInt8](repeating: 0, count: count)])
     }
 
     // MARK: LogValue

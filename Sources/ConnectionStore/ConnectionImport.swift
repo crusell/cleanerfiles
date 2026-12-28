@@ -37,10 +37,9 @@ public struct ConnectionImport: Equatable, Sendable {
         }
         groups = content.groups
         for (index, record) in content.records.enumerated() {
-            switch record.result {
-            case .success(let spec): add(spec, at: index)
-            case .failure(let failure):
-                skipped.append(Skipped(index: index, name: record.name, reason: failure.reason))
+            switch record.outcome {
+            case .spec(let spec): add(spec, at: index)
+            case .skipped(let reason): skipped.append(Skipped(index: index, name: record.name, reason: reason))
             }
         }
     }
@@ -66,9 +65,14 @@ public struct ConnectionImport: Equatable, Sendable {
 
 /// The content of an export, read record by record so that one bad record cannot stop the rest.
 private struct LenientContent: Decodable {
+    enum Outcome {
+        case spec(ConnectionSpec)
+        case skipped(ConnectionImport.Reason)
+    }
+
     struct Record: Decodable {
         var name: String?
-        var result: Result<ConnectionSpec, Failure>
+        var outcome: Outcome
 
         private enum CodingKeys: String, CodingKey {
             case name, `protocol`
@@ -80,18 +84,13 @@ private struct LenientContent: Decodable {
             if let raw = try? container?.decode(String.self, forKey: .protocol),
                 ConnectionProtocol(rawValue: raw) == nil
             {
-                result = .failure(Failure(reason: .unknownProtocol))
+                outcome = .skipped(.unknownProtocol)
             } else if let spec = try? ConnectionSpec(from: decoder) {
-                result = .success(spec)
+                outcome = .spec(spec)
             } else {
-                result = .failure(Failure(reason: .malformed))
+                outcome = .skipped(.malformed)
             }
         }
-    }
-
-    /// `Reason` is public and not an `Error`.
-    struct Failure: Error {
-        var reason: ConnectionImport.Reason
     }
 
     struct Group: Decodable {
@@ -119,15 +118,18 @@ private struct LenientContent: Decodable {
 
 extension LibraryContents {
     /// Appends the connections in order. A group is matched by name or created, and a name in use gets the lowest
-    /// free number from 2.
+    /// free number from 2. The contents must be normalised.
     package mutating func add(_ imported: ConnectionImport) {
         var names = Set(connections.map(\.name))
+        // Names are only added, so the search for a base name can go on where its last one ended.
+        var nextNumber: [String: Int] = [:]
+        var nextIndex = Dictionary(grouping: connections, by: \.groupID).mapValues(\.count)
         for var spec in imported.connections {
             if let source = imported.groups.first(where: { $0.id == spec.groupID }) {
                 if let existing = groups.first(where: { $0.name == source.name }) {
                     spec.groupID = existing.id
                 } else {
-                    let group = ConnectionGroup(name: source.name, sortIndex: nextGroupSortIndex)
+                    let group = ConnectionGroup(name: source.name, sortIndex: groups.count)
                     groups.append(group)
                     spec.groupID = group.id
                 }
@@ -136,13 +138,15 @@ extension LibraryContents {
             }
 
             var name = spec.name
-            var number = 2
+            var number = nextNumber[spec.name, default: 2]
             while !names.insert(name).inserted {
                 name = "\(spec.name) \(number)"
                 number += 1
             }
+            nextNumber[spec.name] = number
             spec.name = name
-            spec.sortIndex = nextSortIndex(inGroup: spec.groupID)
+            spec.sortIndex = nextIndex[spec.groupID, default: 0]
+            nextIndex[spec.groupID, default: 0] += 1
             connections.append(spec)
         }
     }

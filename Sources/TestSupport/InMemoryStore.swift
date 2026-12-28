@@ -88,12 +88,7 @@ actor InMemoryStore {
     // MARK: - Times
 
     private static func truncated(_ time: Timestamp, to precision: Timestamp.Precision) -> Timestamp {
-        let unit: Int64 =
-            switch precision {
-            case .nanosecond, .second: 1
-            case .minute: 60
-            case .day: 86_400
-            }
+        let unit = precision.seconds
         let remainder = ((time.seconds % unit) + unit) % unit
         return Timestamp(
             seconds: time.seconds - remainder, nanoseconds: precision == .nanosecond ? time.nanoseconds : 0,
@@ -281,8 +276,9 @@ actor InMemoryStore {
     }
 
     func write(_ handle: Int, _ data: Data) throws {
-        guard let state = sinks[handle] else { throw VFSError.unsupported(operation: "write") }
-        if let node = state.node {
+        // The state is changed in place: a copy of it would make every append copy the whole buffer.
+        guard sinks[handle] != nil else { throw VFSError.unsupported(operation: "write") }
+        if let node = sinks[handle]?.node {
             node.data.append(data)
         } else {
             sinks[handle]?.buffer.append(data)

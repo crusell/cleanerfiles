@@ -61,37 +61,21 @@ public struct LibraryContents: Equatable, Sendable {
         connections.positions(by: \.sortIndex) { $0.groupID == groupID }.map { connections[$0] }
     }
 
-    /// The highest index plus one, or 0.
-    package func nextSortIndex(inGroup groupID: UUID?) -> Int {
-        connections.lazy.filter { $0.groupID == groupID }.map(\.sortIndex).max().map { $0 + 1 } ?? 0
-    }
-
-    /// Numbers the connections of one group 0...n-1 in their current order.
-    package mutating func renumber(group groupID: UUID?) {
-        connections.renumber(\.sortIndex) { $0.groupID == groupID }
-    }
-
-    package var nextGroupSortIndex: Int {
-        groups.map(\.sortIndex).max().map { $0 + 1 } ?? 0
-    }
-
-    package var nextFavouriteSortIndex: Int {
-        favourites.map(\.sortIndex).max().map { $0 + 1 } ?? 0
-    }
-
     /// The one place that repairs references and order. A connection of an unknown group becomes the last ungrouped
     /// one, a favourite on an unknown connection is dropped, and everything is renumbered.
     package mutating func normalise() {
         let groupIDs = Set(groups.map(\.id))
         let orphans = connections.positions(by: \.sortIndex) { $0.groupID.map { !groupIDs.contains($0) } ?? false }
-        // Before the orphans are appended, so that a huge index from a file cannot overflow.
-        renumber(group: nil)
+        // Before the orphans are appended, so that they come last whatever the indices in the file are.
+        connections.renumber(\.sortIndex) { $0.groupID == nil }
+        var next = connections.count { $0.groupID == nil }
         for position in orphans {
-            connections[position].sortIndex = nextSortIndex(inGroup: nil)
+            connections[position].sortIndex = next
             connections[position].groupID = nil
+            next += 1
         }
         for id in groupIDs {
-            renumber(group: id)
+            connections.renumber(\.sortIndex) { $0.groupID == id }
         }
 
         let connectionIDs = Set(connections.map(\.id))
@@ -116,7 +100,7 @@ extension FileSystemID {
 
 extension Array {
     /// Positions of the matching elements in the order of their index, ties by position.
-    fileprivate func positions(by index: KeyPath<Element, Int>, where matches: (Element) -> Bool) -> [Int] {
+    func positions(by index: KeyPath<Element, Int>, where matches: (Element) -> Bool) -> [Int] {
         indices.filter { matches(self[$0]) }
             .sorted { (self[$0][keyPath: index], $0) < (self[$1][keyPath: index], $1) }
     }

@@ -14,23 +14,13 @@ private func expectGapless(_ library: ConnectionLibrary, sourceLocation: SourceL
     }
 }
 
-private func connection(_ name: String, group: UUID? = nil) -> ConnectionSpec {
-    var spec = ConnectionSpec(name: name, protocol: .sftp, host: "h")
-    spec.groupID = group
-    return spec
-}
-
-private func temporaryFolder() -> URL {
-    FileManager.default.temporaryDirectory.appendingPathComponent("cfm-integration-\(UUID().uuidString)")
-}
-
 @Suite(.tags(.unit, .app))
 struct Unit_App_ConnectionStoreIntegration {
     @Test("An export of everything has the content of connections.json")
     func exportEqualsStore() async throws {
-        let url = temporaryFolder()
-        defer { try? FileManager.default.removeItem(at: url) }
-        let library = try ConnectionLibrary(directory: url)
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try ConnectionLibrary(directory: folder.url)
         let prod = ConnectionGroup(name: "Prod")
         let test = ConnectionGroup(name: "Test")
         try await library.save(prod)
@@ -40,7 +30,7 @@ struct Unit_App_ConnectionStoreIntegration {
         }
 
         let exported = try decodeStoreData(ConnectionsFile.self, from: try await library.exportData())
-        let stored = try StoreFile<ConnectionsFile>(url: url.appendingPathComponent("connections.json")).load()
+        let stored = try StoreFile<ConnectionsFile>(url: folder.url.appendingPathComponent("connections.json")).load()
         #expect(exported == stored)
         #expect(exported.connections.count == 3)
         #expect(exported.groups.count == 2)
@@ -53,22 +43,22 @@ struct Unit_App_ConnectionStoreIntegration {
 
     @Test("An import is validated again when it is added")
     func addValidates() async throws {
-        let url = temporaryFolder()
-        defer { try? FileManager.default.removeItem(at: url) }
-        let library = try ConnectionLibrary(directory: url)
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
         var imported = ConnectionImport(sshAliases: ["good", "other"])
         imported.connections[1].host = "-oProxyCommand=x"
 
         await #expect(throws: VFSError.nameInvalid("host")) { try await library.add(imported) }
         #expect(await library.contents == LibraryContents())
-        #expect(!FileManager.default.fileExists(atPath: url.path))
+        #expect(!FileManager.default.fileExists(atPath: folder.url.path))
     }
 
     @Test("Every change leaves the order without gaps")
     func gapless() async throws {
-        let url = temporaryFolder()
-        defer { try? FileManager.default.removeItem(at: url) }
-        let library = try ConnectionLibrary(directory: url)
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
         let prod = ConnectionGroup(name: "Prod")
         let test = ConnectionGroup(name: "Test")
         try await library.save(prod)

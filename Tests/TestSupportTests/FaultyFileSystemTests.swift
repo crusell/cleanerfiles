@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 import TestSupport
 import Testing
 import VFS
@@ -18,12 +17,6 @@ private func filled() async throws -> InMemoryFileSystem {
     try await fs.writeFile(path("f"), content)
     try await fs.createDirectory(path("d"))
     return fs
-}
-
-private final class Log<Value: Sendable>: Sendable {
-    private let storage = Mutex<[Value]>([])
-    var values: [Value] { storage.withLock { $0 } }
-    func append(_ value: Value) { storage.withLock { $0.append(value) } }
 }
 
 /// Performs `operation` once.
@@ -147,7 +140,7 @@ struct Unit_VFS_FaultyFileSystem {
     }
 
     @Test func delaysACallThroughTheSleepClosure() async throws {
-        let slept = Log<Duration>()
+        let slept = Recorder<Duration>()
         let fs = FaultyFileSystem(
             try await filled(), faults: [.delay(.stat, by: .seconds(3_600)), .delay(.read, by: .seconds(1))],
             sleep: { slept.append($0) })
@@ -170,7 +163,7 @@ struct Unit_VFS_FaultyFileSystem {
 
     @Test(arguments: [0, 2_500, 10_000])
     func runsAHookOncePerReadStream(_ count: Int) async throws {
-        let calls = Log<Int>()
+        let calls = Recorder<Int>()
         let fs = FaultyFileSystem(
             try await filled(), faults: [.hook(.read, atBytes: UInt64(count)) { calls.append(1) }])
         for round in 1...2 {
@@ -191,8 +184,8 @@ struct Unit_VFS_FaultyFileSystem {
     @Test(arguments: [0, 2_500, 10_000])
     func runsAHookOncePerWriteStream(_ count: Int) async throws {
         let inner = InMemoryFileSystem()
-        let calls = Log<Int>()
-        let written = Log<Data>()
+        let calls = Recorder<Int>()
+        let written = Recorder<Data>()
         let spy = FaultyFileSystem(
             inner, faults: [.hook(.write, atBytes: UInt64(count)) { calls.append(written.values.count) }])
         for name in ["a", "b"] {
@@ -208,7 +201,7 @@ struct Unit_VFS_FaultyFileSystem {
     }
 
     @Test func aWriteReachesTheHookWithExactlyThatManyBytesForwarded() async throws {
-        let forwarded = Log<Int>()
+        let forwarded = Recorder<Int>()
         let recorder = FaultyFileSystem(
             InMemoryFileSystem(),
             faults: [.hook(.write, atBytes: 2_500) { forwarded.append(-1) }])

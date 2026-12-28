@@ -8,12 +8,8 @@ import VFS
 struct Unit_VFS_ConformanceContext {
     private let fileSystem = InMemoryFileSystem()
 
-    private func subject(
-        _ fileSystem: InMemoryFileSystem, connectErrors: ConformanceSubject.ConnectErrors? = nil
-    ) -> ConformanceSubject {
-        ConformanceSubject(
-            name: "small", id: .local, scratch: .root, seed: .root, isRemote: false, connectErrors: connectErrors,
-            connect: { fileSystem })
+    private func subject(_ fileSystem: InMemoryFileSystem) -> ConformanceSubject {
+        ConformanceSubject(name: "small", id: .local, scratch: .root, seed: .root, connect: { fileSystem })
     }
 
     private func run(
@@ -41,7 +37,7 @@ struct Unit_VFS_ConformanceContext {
     }
 
     @Test func verifyRecordsAnIssueThatStartsWithTheID() async {
-        let check = ConformanceCheck(id: "C99", behaviour: "test", runsReadOnly: false) {
+        let check = ConformanceCheck(id: "C99", behaviour: "test") {
             try $0.require(false, "broken")
         }
         await withKnownIssue {
@@ -134,20 +130,5 @@ struct Unit_VFS_ConformanceContext {
         }
         #expect(reason.contains("C34"))
         #expect(await run(on: readOnly, runsReadOnly: true) { _ in } == .passed)
-    }
-
-    /// The in-memory subjects have nothing to connect to, so C46 would otherwise never run.
-    @Test func connectErrorsCheck() async throws {
-        let check = try #require(Conformance.checks.first { $0.id == "C46" })
-        let refused: @Sendable () async throws -> Void = { throw VFSError.connectionRefused }
-        let right = ConformanceSubject.ConnectErrors(
-            unresolvableHost: { throw VFSError.hostNotFound("no.invalid") }, closedPort: refused)
-        #expect(await check.run(subject(fileSystem, connectErrors: right)) == .passed)
-        let wrong = ConformanceSubject.ConnectErrors(unresolvableHost: refused, closedPort: refused)
-        guard case .failed(let message) = await check.run(subject(fileSystem, connectErrors: wrong)) else {
-            Issue.record("the wrong error passed")
-            return
-        }
-        #expect(message.hasPrefix("C46"))
     }
 }

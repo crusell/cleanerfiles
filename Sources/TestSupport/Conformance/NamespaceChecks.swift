@@ -5,24 +5,22 @@ import VFS
 /// Checks of names and of the operations that change the tree. A read-only file system runs C32 and C34 only.
 extension Conformance {
     static let namespaceChecks: [ConformanceCheck] = [
-        ConformanceCheck(id: "C23", behaviour: "createDirectory", runsReadOnly: false, body: c23),
-        ConformanceCheck(id: "C24", behaviour: "remove", runsReadOnly: false, body: c24),
-        ConformanceCheck(id: "C25", behaviour: "remove of a symlink", runsReadOnly: false, body: c25),
-        ConformanceCheck(id: "C26", behaviour: "rename without overwrite", runsReadOnly: false, body: c26),
-        ConformanceCheck(id: "C27", behaviour: "rename with overwrite", runsReadOnly: false, body: c27),
-        ConformanceCheck(
-            id: "C28", behaviour: "rename of a missing source or onto itself", runsReadOnly: false, body: c28),
-        ConformanceCheck(id: "C29", behaviour: "setAttributes", runsReadOnly: false, body: c29),
-        ConformanceCheck(
-            id: "C30", behaviour: "copy, checksum, free space and trash", runsReadOnly: false, body: c30),
+        ConformanceCheck(id: "C23", behaviour: "createDirectory", body: c23),
+        ConformanceCheck(id: "C24", behaviour: "remove", body: c24),
+        ConformanceCheck(id: "C25", behaviour: "remove of a symlink", body: c25),
+        ConformanceCheck(id: "C26", behaviour: "rename without overwrite", body: c26),
+        ConformanceCheck(id: "C27", behaviour: "rename with overwrite", body: c27),
+        ConformanceCheck(id: "C28", behaviour: "rename of a missing source or onto itself", body: c28),
+        ConformanceCheck(id: "C29", behaviour: "setAttributes", body: c29),
+        ConformanceCheck(id: "C30", behaviour: "copy, checksum, free space and trash", body: c30),
         ConformanceCheck(id: "C32", behaviour: "names round-trip by their bytes", runsReadOnly: true, body: c32),
-        ConformanceCheck(id: "C33", behaviour: "case of names", runsReadOnly: false, body: c33),
+        ConformanceCheck(id: "C33", behaviour: "case of names", body: c33),
         ConformanceCheck(id: "C34", behaviour: "a read-only file system", runsReadOnly: true, body: c34),
-        ConformanceCheck(id: "C36", behaviour: "concurrent operations", runsReadOnly: false, body: c36),
-        ConformanceCheck(id: "C40", behaviour: "invalid path components", runsReadOnly: false, body: c40),
-        ConformanceCheck(id: "C41", behaviour: "makeName", runsReadOnly: false, body: c41),
-        ConformanceCheck(id: "C42", behaviour: "createSymlink", runsReadOnly: false, body: c42),
-        ConformanceCheck(id: "C43", behaviour: "removeMany", runsReadOnly: false, body: c43),
+        ConformanceCheck(id: "C36", behaviour: "concurrent operations", body: c36),
+        ConformanceCheck(id: "C40", behaviour: "invalid path components", body: c40),
+        ConformanceCheck(id: "C41", behaviour: "makeName", body: c41),
+        ConformanceCheck(id: "C42", behaviour: "createSymlink", body: c42),
+        ConformanceCheck(id: "C43", behaviour: "removeMany", body: c43),
     ]
 
     // MARK: - Creating, removing and renaming
@@ -43,7 +41,7 @@ extension Conformance {
         try await context.expect("createDirectory on an existing file", \.isAlreadyExists) {
             try await fileSystem.createDirectory(file)
         }
-        try await requireFile(context, file, bytes(1, 10))
+        try await context.requireContent(file, bytes(1, 10))
 
         let missing = try directory.appending("missing")
         try await context.expect("createDirectory with a missing parent", \.isNotFound) {
@@ -72,7 +70,7 @@ extension Conformance {
         try await context.expect("remove of a directory that is not empty", \.isDirectoryNotEmpty) {
             try await fileSystem.remove(full)
         }
-        try await requireFile(context, inside, bytes(2, 10))
+        try await context.requireContent(inside, bytes(2, 10))
 
         try await context.expect("remove of a missing path", \.isNotFound) {
             try await fileSystem.remove(file)
@@ -96,8 +94,8 @@ extension Conformance {
             try await fileSystem.remove(link)
             try await requireMissing(context, link, "after remove of the link")
         }
-        try await requireFile(context, file, bytes(1, 10))
-        try await requireFile(context, inside, bytes(2, 10))
+        try await context.requireContent(file, bytes(1, 10))
+        try await context.requireContent(inside, bytes(2, 10))
     }
 
     /// The only check that depends on `overwrite: false`.
@@ -109,7 +107,7 @@ extension Conformance {
         try await fileSystem.writeFile(file, bytes(1, 10))
         try await fileSystem.rename(file, to: moved, overwrite: false)
         try await requireMissing(context, file, "after rename")
-        try await requireFile(context, moved, bytes(1, 10))
+        try await context.requireContent(moved, bytes(1, 10))
 
         let full = try directory.appending("full")
         let movedFull = try directory.appending("moved-full")
@@ -117,15 +115,15 @@ extension Conformance {
         try await fileSystem.writeFile(full.appending("file"), bytes(2, 10))
         try await fileSystem.rename(full, to: movedFull, overwrite: false)
         try await requireMissing(context, full, "after rename")
-        try await requireFile(context, movedFull.appending("file"), bytes(2, 10))
+        try await context.requireContent(movedFull.appending("file"), bytes(2, 10))
 
         let target = try directory.appending("target")
         try await fileSystem.writeFile(target, bytes(3, 20))
         try await context.expect("rename onto an existing file without overwrite", \.isAlreadyExists) {
             try await fileSystem.rename(moved, to: target, overwrite: false)
         }
-        try await requireFile(context, moved, bytes(1, 10))
-        try await requireFile(context, target, bytes(3, 20))
+        try await context.requireContent(moved, bytes(1, 10))
+        try await context.requireContent(target, bytes(3, 20))
     }
 
     @Sendable private static func c27(_ context: ConformanceContext) async throws {
@@ -143,11 +141,11 @@ extension Conformance {
         try await fileSystem.writeFile(target, old)
         try await replace(new)
         try await requireMissing(context, source, "after rename")
-        try await requireFile(context, target, new)
+        try await context.requireContent(target, new)
         guard context.capabilities.atomicRename else { return }
 
         let requireOldOrNew = { @Sendable in
-            let seen = try await contents(context, target, limit: old.count)
+            let seen = try await context.read(target, limit: UInt64(old.count))
             try context.require(
                 seen == old || seen == new, "a reader saw \(seen.count) bytes that are neither file during rename")
         }
@@ -177,7 +175,7 @@ extension Conformance {
         let file = try directory.appending("file")
         try await fileSystem.writeFile(file, bytes(1, 10))
         try await fileSystem.rename(file, to: file, overwrite: true)
-        try await requireFile(context, file, bytes(1, 10))
+        try await context.requireContent(file, bytes(1, 10))
     }
 
     // MARK: - Optional operations
@@ -209,15 +207,7 @@ extension Conformance {
             let before = try await fileSystem.stat(path, followSymlinks: false)
             try await fileSystem.setAttributes(path, AttributeChanges(modified: modified))
             let after = try await fileSystem.stat(path, followSymlinks: false)
-            let unit: Int64 =
-                switch after.modified?.precision {
-                case .nanosecond, .second, nil: 1
-                case .minute: 60
-                case .day: 86_400
-                }
-            try context.require(
-                after.modified.map { abs($0.seconds - modified.seconds) < unit } == true,
-                "modified is \(String(describing: after.modified)), not \(modified.seconds)")
+            try context.requireModified(after.modified, modified)
             try context.require(
                 after.permissions?.mode == before.permissions?.mode, "setting modified changed the mode")
         } else {
@@ -228,10 +218,7 @@ extension Conformance {
             let before = try await fileSystem.stat(path, followSymlinks: false)
             try await fileSystem.setAttributes(path, AttributeChanges(permissions: mode))
             let after = try await fileSystem.stat(path, followSymlinks: false)
-            let applied = after.permissions?.mode
-            try context.require(
-                applied.map { $0 & 0o7777 } == mode,
-                "the mode is \(applied.map { String($0, radix: 8) } ?? "missing"), not \(String(mode, radix: 8))")
+            try context.requireMode(after.permissions?.mode, mode)
             try context.require(after.modified == before.modified, "setting permissions changed modified")
         } else {
             try await refuse("permissions", AttributeChanges(permissions: mode))
@@ -281,15 +268,15 @@ extension Conformance {
             }
             return try await requireMissing(context, copy, "after an unsupported copy")
         }
-        let progress = Progress()
-        try await fileSystem.copyWithinFileSystem(source, to: copy) { progress.add($0) }
+        let progress = Recorder<UInt64>()
+        try await fileSystem.copyWithinFileSystem(source, to: copy) { progress.append($0) }
         let reported = progress.values
         try context.require(
             zip(reported, reported.dropFirst()).allSatisfy { $0 <= $1 } && reported.allSatisfy { $0 <= content.count },
             "progress of a copy of \(content.count) bytes reported \(reported)")
-        try await requireFile(context, copy, content)
+        try await context.requireContent(copy, content)
         try await fileSystem.writeFile(source, bytes(2, 10), options: WriteOptions(mode: .truncate))
-        try await requireFile(context, copy, content)
+        try await context.requireContent(copy, content)
     }
 
     private static func checkChecksums(_ context: ConformanceContext, _ directory: VFSPath) async throws {
@@ -327,14 +314,14 @@ extension Conformance {
         try await fileSystem.writeFile(path, content)
         guard context.capabilities.trash else {
             try await context.expectUnsupported("trash") { _ = try await fileSystem.trash(path) }
-            return try await requireFile(context, path, content)
+            return try await context.requireContent(path, content)
         }
         let trashed = try await fileSystem.trash(path)
         try await requireMissing(context, path, "after trash")
-        let listed = try await entries(context, directory).map(\.name)
+        let listed = try await context.fileSystem.entries(directory).map(\.name)
         try context.require(!path.components.suffix(1).contains(where: listed.contains), "a trashed file is listed")
         guard let trashed else { return }
-        try await requireFile(context, trashed, content)
+        try await context.requireContent(trashed, content)
         // So that a run leaves nothing in the user's Trash.
         try? await fileSystem.remove(trashed)
     }
@@ -345,13 +332,13 @@ extension Conformance {
         let subject = context.subject
         if context.capabilities.readOnly {
             let directory = try context.seed(SeedTree.namesDirectory)
-            let listed = try await entries(context, directory).map(\.name)
+            let listed = try await context.fileSystem.entries(directory).map(\.name)
             let expected = SeedTree.specialNames.map(subject.normalise)
             try context.require(
                 listed.count == expected.count && Set(listed) == Set(expected),
                 "the names directory lists \(listed.map { Array($0.raw) })")
             for file in SeedTree.namedFiles {
-                try await requireFile(context, directory.appending(file.name), file.content)
+                try await context.requireContent(directory.appending(file.name), file.content)
             }
             return
         }
@@ -360,12 +347,12 @@ extension Conformance {
             let directory = try await context.directory()
             let path = try directory.appending(file.name)
             try await context.fileSystem.writeFile(path, file.content)
-            let listed = try await entries(context, directory).map(\.name)
+            let listed = try await context.fileSystem.entries(directory).map(\.name)
             let expected = subject.normalise(file.name)
             try context.require(
                 listed == [expected],
                 "\(file.name.display) is listed as \(listed.map { Array($0.raw) }), not \(Array(expected.raw))")
-            try await requireFile(context, path, file.content)
+            try await context.requireContent(path, file.content)
         }
     }
 
@@ -379,11 +366,11 @@ extension Conformance {
             try await context.expect("creating a name that differs in case only", \.isAlreadyExists) {
                 try await fileSystem.writeFile(upper, bytes(2, 20))
             }
-            return try await requireFile(context, lower, bytes(1, 10))
+            return try await context.requireContent(lower, bytes(1, 10))
         }
         try await fileSystem.writeFile(upper, bytes(2, 20))
-        try await requireFile(context, lower, bytes(1, 10))
-        try await requireFile(context, upper, bytes(2, 20))
+        try await context.requireContent(lower, bytes(1, 10))
+        try await context.requireContent(upper, bytes(2, 20))
     }
 
     /// `FileName` cannot reach a server but through a `VFSPath`, so this is where the rejection happens.
@@ -413,11 +400,11 @@ extension Conformance {
             let content = bytes(UInt64(index), 16)
             let path = try directory.appending(name)
             try await fileSystem.writeFile(path, content)
-            let listed = try await entries(context, directory).map(\.name)
+            let listed = try await context.fileSystem.entries(directory).map(\.name)
             try context.require(
                 listed == [subject.normalise(name)] && allowed.contains(Array(listed[0].display.utf8)),
                 "\(text) is listed as \(listed.map { Array($0.raw) }), not \(Array(name.raw))")
-            try await requireFile(context, path, content)
+            try await context.requireContent(path, content)
         }
 
         let invalid = ["", ".", "..", "a/b", "a\0b"] + [subject.unrepresentableName].compactMap { $0 }
@@ -481,7 +468,7 @@ extension Conformance {
         -> [VFSPath: Snapshot]
     {
         var result: [VFSPath: Snapshot] = [:]
-        for entry in try await entries(context, directory) {
+        for entry in try await context.fileSystem.entries(directory) {
             let path = try directory.appending(entry.name)
             result[path] = Snapshot(kind: entry.kind, size: entry.size, modified: entry.modified)
             if entry.kind == .directory {
@@ -502,8 +489,8 @@ extension Conformance {
         let operation = { @Sendable (index: Int) in
             switch index % 4 {
             case 0: _ = try await fileSystem.stat(file, followSymlinks: false)
-            case 1: _ = try await entries(context, directory)
-            case 2: try await requireFile(context, file, content)
+            case 1: _ = try await context.fileSystem.entries(directory)
+            case 2: try await context.requireContent(file, content)
             default: try await fileSystem.writeFile(directory.appending("written-\(index)"), content)
             }
         }
@@ -555,7 +542,7 @@ extension Conformance {
                 try await fileSystem.createSymlink(at: path, target: "other")
             }
         }
-        try await requireFile(context, file, bytes(1, 10))
+        try await context.requireContent(file, bytes(1, 10))
         try await requireLink(directory.appending("dangling"), "missing")
     }
 
@@ -567,13 +554,13 @@ extension Conformance {
             let file = try directory.appending("file")
             try await fileSystem.writeFile(file, content)
             try await context.expectUnsupported("removeMany") { _ = try await fileSystem.removeMany([file]) }
-            return try await requireFile(context, file, content)
+            return try await context.requireContent(file, content)
         }
         let paths = try (0..<2500).map { try directory.appending("file-\($0)") }
         for path in paths { try await fileSystem.writeFile(path, content) }
         let failures = try await fileSystem.removeMany(paths)
         try context.require(failures.isEmpty, "removeMany of \(paths.count) files returned \(failures.count) failures")
-        let left = try await entries(context, directory)
+        let left = try await context.fileSystem.entries(directory)
         try context.require(left.isEmpty, "removeMany left \(left.count) of \(paths.count) files")
 
         let removable = try ["first", "last"].map { try directory.appending($0) }
@@ -598,48 +585,6 @@ extension Conformance {
 
         var isSet: Bool { value.withLock { $0 } }
         func set() { value.withLock { $0 = true } }
-    }
-
-    private final class Progress: Sendable {
-        private let reported = Mutex<[UInt64]>([])
-
-        var values: [UInt64] { reported.withLock { $0 } }
-        func add(_ value: UInt64) { reported.withLock { $0.append(value) } }
-    }
-
-    private static func bytes(_ seed: UInt64, _ count: Int) -> Data {
-        SeededContent(seed: seed).bytes(at: 0, count: count)
-    }
-
-    private static func entries(_ context: ConformanceContext, _ directory: VFSPath) async throws -> [Entry] {
-        var result: [Entry] = []
-        for try await batch in context.fileSystem.list(directory) { result += batch }
-        return result
-    }
-
-    /// Unlike `readAll`, it also ends when the source never does.
-    private static func contents(_ context: ConformanceContext, _ path: VFSPath, limit: Int) async throws -> Data {
-        let source = try await context.fileSystem.openRead(path, offset: 0)
-        var result = Data()
-        do {
-            while let data = try await source.read(upTo: 1 << 20) {
-                try context.require(!data.isEmpty, "read returned empty Data after \(result.count) bytes")
-                result.append(data)
-                try context.require(result.count <= limit, "read returned more than \(limit) bytes")
-            }
-        } catch {
-            await source.close()
-            throw error
-        }
-        await source.close()
-        return result
-    }
-
-    private static func requireFile(_ context: ConformanceContext, _ path: VFSPath, _ content: Data) async throws {
-        let data = try await contents(context, path, limit: content.count)
-        try context.require(
-            data == content,
-            "\(path.components.last?.display ?? "/") has \(data.count) bytes that are not what was written")
     }
 
     private static func requireMissing(_ context: ConformanceContext, _ path: VFSPath, _ when: String) async throws {

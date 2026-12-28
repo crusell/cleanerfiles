@@ -78,8 +78,12 @@ struct Unit_VFS_ConnectionValidation {
             for field in [ConnectionField.privateKeyPath, .agentSocketPath] {
                 all += vectors(
                     field, proto,
-                    accepted: ["/k/-key", "/k/my key", "/k/o'key", "/k/ProxyCommand=x"],
-                    rejected: ["-oProxyCommand=x", "-key", "/k/%d/key", "/k/\"key", "/k/key\nx", "ProxyCommand=x"])
+                    accepted: [
+                        "/k/-key", "/k/my key", "/k/o'key", "/k/ProxyCommand=x", "/k/%d/key", "/k/\"key", "/k/$HOME",
+                    ],
+                    rejected: [
+                        "-oProxyCommand=x", "-key", "/k/${HOME}/key", "~/${HOME}", "/k/key\nx", "ProxyCommand=x",
+                    ])
             }
             all += vectors(
                 .initialPath, proto,
@@ -119,9 +123,10 @@ struct Unit_VFS_ConnectionValidation {
             .jumpHost,
             accepted: [
                 "", "bastion", "ops@bastion", "bastion:22", "ops@bastion:65535", "[2001:db8::1]", "ops@[::1]:2222",
-                "me@example.com@bastion",
+                "me@example.com@bastion", "a+b_c.d@none-such",
             ],
             rejected: [
+                "none", "NONE", "a*@host", "a!@host", "a~b@host", "DOMAIN\\me@host",
                 "user:pw@host", "user:pw@host:22", "a,b", "a,b@host", "::1", "2001:db8::1", "[bastion]", "[::1",
                 "[::1]22", "[::1]:", "@host", "ops@", "host:", "host:0", "host:65536", "host:+22", "host:ssh",
                 "host:22:22", "ssh://host",

@@ -83,7 +83,8 @@ public enum ConnectionOptions: Hashable, Sendable {
         }
     }
 
-    var ssh: SSHOptions? {
+    /// nil for a protocol that does not run over ssh.
+    package var ssh: SSHOptions? {
         switch self {
         case .sftp(let options): options.ssh
         case .scp(let options): options

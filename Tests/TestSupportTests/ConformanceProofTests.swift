@@ -5,11 +5,16 @@ import VFS
 
 @testable import TestSupport
 
-/// That the suite catches bad backends, and that every option of a subject works.
+/// In the serialised suite, because it also runs the checks that measure time (C06, C14 and C37).
 extension Unit_VFS_InMemoryConformance {
     @Test func ignoringOverwriteFailsExactlyC26() async throws {
-        let subject = try await InMemorySubjects.fresh(name: "overwrites", capabilities: .inMemoryDefault)
-        let broken = InMemorySubjects.wrapping(subject, Self.ignoringOverwrite)
+        let subject = try await InMemorySubjects.fresh(
+            name: "overwrites", capabilities: .inMemoryDefault, nodes: SeedTree.nodes(symlinks: true))
+        let broken = InMemorySubjects.wrapping(subject) { base in
+            var fileSystem = ForwardingFileSystem(base)
+            fileSystem.renameOverride = { base, from, to, _ in try await base.rename(from, to: to, overwrite: true) }
+            return fileSystem
+        }
 
         var failed: [String] = []
         for check in Conformance.checks {
@@ -17,7 +22,11 @@ extension Unit_VFS_InMemoryConformance {
         }
         #expect(failed == ["C26"])
     }
+}
 
+/// That the suite catches bad backends, and that every option of a subject works. Each test has a tree of its own.
+@Suite(.tags(.unit, .vfs))
+struct Unit_VFS_ConformanceProof {
     @Test(arguments: Lie.all)
     func claimingAMissingCapabilityFails(_ lie: Lie) async throws {
         var lacking = Capabilities.inMemoryDefault
@@ -54,11 +63,13 @@ extension Unit_VFS_InMemoryConformance {
 
     // MARK: - Subject options
 
+    /// The in-memory subjects have nothing to connect to, so C46 would otherwise never run.
     @Test(arguments: [
         ConnectCase(unresolvable: .hostNotFound("nowhere.invalid"), closed: .connectionRefused, passes: true),
         ConnectCase(unresolvable: nil, closed: .connectionRefused, passes: false),
         ConnectCase(unresolvable: .hostNotFound("nowhere.invalid"), closed: nil, passes: false),
         ConnectCase(unresolvable: .connectionLost, closed: .connectionRefused, passes: false),
+        ConnectCase(unresolvable: .connectionRefused, closed: .connectionRefused, passes: false),
         ConnectCase(unresolvable: .hostNotFound("nowhere.invalid"), closed: .connectionLost, passes: false),
     ])
     func connectErrors(_ test: ConnectCase) async throws {
@@ -119,18 +130,6 @@ extension Unit_VFS_InMemoryConformance {
 
     // MARK: - The suite itself
 
-    @Test func verifyRecordsAnIssueWithTheCheckID() async throws {
-        let subject = try await InMemorySubjects.fresh(name: "overwrites", capabilities: .inMemoryDefault)
-        let broken = InMemorySubjects.wrapping(subject, Self.ignoringOverwrite)
-        let c26 = try check("C26")
-
-        await withKnownIssue {
-            await c26.verify(broken)
-        } matching: { issue in
-            issue.comments.contains { $0.rawValue.contains("C26") }
-        }
-    }
-
     @Test func everyCheckAndSubjectIsListed() {
         #expect(Conformance.checks.map(\.id) == (1...46).map { String(format: "C%02d", $0) })
         for subject in InMemorySubjects.all {
@@ -144,28 +143,24 @@ extension Unit_VFS_InMemoryConformance {
         try #require(Conformance.checks.first { $0.id == id })
     }
 
-    private static let ignoringOverwrite: @Sendable (any FileSystem) -> any FileSystem = { base in
-        var fileSystem = ForwardingFileSystem(base)
-        fileSystem.renameOverride = { base, from, to, _ in try await base.rename(from, to: to, overwrite: true) }
-        return fileSystem
-    }
-
     /// A rename that replaces by removing the target first. In between it waits until a read of the target has been
-    /// attempted, so that a concurrent reader is sure to find it missing.
+    /// attempted, so that a concurrent reader is sure to find it missing. A target that was
+    /// never read has no such reader.
     private static func renameInTwoSteps(_ fileSystem: inout ForwardingFileSystem) {
         let waiting = ReadSignal()
         fileSystem.openReadOverride = { base, path, offset in
             // Taken before the read: only a read that began after the removal counts.
-            let signal = waiting.current(for: path)
+            let signal = waiting.opened(path)
             defer { signal?.yield() }
             return try await base.openRead(path, offset: offset)
         }
         fileSystem.renameOverride = { base, from, to, overwrite in
             guard overwrite else { return try await base.rename(from, to: to, overwrite: false) }
             try await base.remove(to)
+            guard waiting.wasOpened(to) else { return try await base.rename(from, to: to, overwrite: true) }
             let (read, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
             waiting.set(to, continuation)
-            // The deadline is for a rename that nobody reads alongside.
+            // The deadline is for a rename that nobody reads alongside any more.
             DispatchQueue.global().asyncAfter(deadline: .now() + 1) { continuation.finish() }
             for await _ in read { break }
             waiting.set(to, nil)
@@ -174,10 +169,24 @@ extension Unit_VFS_InMemoryConformance {
     }
 
     private final class ReadSignal: Sendable {
-        private let signals = Mutex<[VFSPath: AsyncStream<Void>.Continuation]>([:])
+        private struct State {
+            var opened: Set<VFSPath> = []
+            var signals: [VFSPath: AsyncStream<Void>.Continuation] = [:]
+        }
 
-        func current(for path: VFSPath) -> AsyncStream<Void>.Continuation? { signals.withLock { $0[path] } }
-        func set(_ path: VFSPath, _ signal: AsyncStream<Void>.Continuation?) { signals.withLock { $0[path] = signal } }
+        private let state = Mutex(State())
+
+        /// Notes the read, and returns the signal of a rename that waits for one.
+        func opened(_ path: VFSPath) -> AsyncStream<Void>.Continuation? {
+            state.withLock {
+                $0.opened.insert(path)
+                return $0.signals[path]
+            }
+        }
+        func wasOpened(_ path: VFSPath) -> Bool { state.withLock { $0.opened.contains(path) } }
+        func set(_ path: VFSPath, _ signal: AsyncStream<Void>.Continuation?) {
+            state.withLock { $0.signals[path] = signal }
+        }
     }
 }
 

@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 import TestSupport
 import Testing
 import VFS
@@ -17,13 +16,6 @@ private func fill() async throws -> VFSPath {
     try await fs.createDirectory(scratch.path.appending("sub"))
     try await fs.writeFile(scratch.path.appending("sub").appending("file"), Data("y".utf8))
     return scratch.path
-}
-
-private func isEmpty(_ fs: InMemoryFileSystem) async throws -> Bool {
-    for try await batch in fs.list(.root) where !batch.isEmpty {
-        return false
-    }
-    return true
 }
 
 /// The one channel of an FTP or SCP session: a listing holds it until its end has been read.
@@ -67,15 +59,15 @@ struct Unit_VFS_ScratchDirectory {
         let trait = ScratchDirectoryTrait(on: { fs })
         #expect(trait.isRecursive)
         let test = try #require(Test.current)
-        let paths = Mutex<[VFSPath]>([])
+        let paths = Recorder<VFSPath>()
         for _ in 0..<2 {
             try await trait.provideScope(for: test, testCase: Test.Case.current) {
                 let path = try await fill()
-                paths.withLock { $0.append(path) }
+                paths.append(path)
             }
         }
-        #expect(Set(paths.withLock { $0 }).count == 2)
-        #expect(try await isEmpty(fs))
+        #expect(Set(paths.values).count == 2)
+        #expect(try await fs.entries(.root).isEmpty)
         #expect(ScratchDirectory.current == nil)
     }
 
@@ -105,7 +97,7 @@ struct Unit_VFS_ScratchDirectory {
         try await trait.provideScope(for: #require(Test.current), testCase: Test.Case.current) {
             _ = try await fill()
         }
-        #expect(try await isEmpty(fs))
+        #expect(try await fs.entries(.root).isEmpty)
     }
 
     @Test func deletesTheDirectoryWhenTheTestThrows() async throws {
@@ -118,7 +110,7 @@ struct Unit_VFS_ScratchDirectory {
                 throw Failure()
             }
         }
-        #expect(try await isEmpty(fs))
+        #expect(try await fs.entries(.root).isEmpty)
     }
 
     @Test func deletesTheDirectoryWhenTheTestIsCancelled() async throws {
@@ -133,6 +125,6 @@ struct Unit_VFS_ScratchDirectory {
             }
         }
         await #expect(throws: CancellationError.self) { try await task.value }
-        #expect(try await isEmpty(fs))
+        #expect(try await fs.entries(.root).isEmpty)
     }
 }

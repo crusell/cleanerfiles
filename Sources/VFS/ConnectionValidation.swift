@@ -13,7 +13,7 @@ extension ConnectionSpec {
 
     /// Throws `VFSError.nameInvalid` for the first invalid field. It carries the name of the field, never the
     /// value, which may be a pasted secret.
-    public func validate() throws {
+    public func validate() throws(VFSError) {
         if let field = invalidFields().first {
             throw VFSError.nameInvalid(field.rawValue)
         }
@@ -72,15 +72,7 @@ extension String {
 
     /// A DNS name, an IPv4 literal or an alias of `~/.ssh/config`.
     fileprivate var isHostName: Bool {
-        !isEmpty && utf8.first != UInt8(ascii: "-")
-            && utf8.allSatisfy { byte in
-                switch byte {
-                case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"),
-                    UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "."), UInt8(ascii: "_"), UInt8(ascii: "-"):
-                    true
-                default: false
-                }
-            }
+        self[...].isWord(allowing: "._-")
     }
 
     /// Without brackets. A zone ("%en0") is not accepted, whatever the system's `inet_pton` thinks of it.
@@ -98,14 +90,14 @@ extension String {
             && !(ssh && utf8.last == UInt8(ascii: "\\"))
     }
 
-    /// `[user@]host[:port]`, one hop. ssh, too, splits at the last "@".
+    /// `[user@]host[:port]`, one hop. ssh, too, splits at the last "@". The user is an allow-list because ssh puts
+    /// it into a shell command.
     fileprivate var isJumpHost: Bool {
-        guard !contains(anyOf: ",".unicodeScalars) else { return false }
+        // To ssh, `-J none` means no jump host at all.
+        guard lowercased() != "none" else { return false }
         var address = self[...]
         if let at = utf8.lastIndex(of: UInt8(ascii: "@")) {
-            let user = String(self[..<at])
-            // A ":" would let user:password@host be stored.
-            guard user.isUser(ssh: true), !user.contains(anyOf: ":".unicodeScalars) else { return false }
+            guard self[..<at].isWord(allowing: "._+@-") else { return false }
             address = self[utf8.index(after: at)...]
         }
         let port: Substring.UTF8View
@@ -130,9 +122,15 @@ extension String {
         (utf8.starts(with: "/".utf8) || utf8.starts(with: "~/".utf8)) && !hasControlCharacter
     }
 
-    /// ssh expands "%" tokens in a path, and the generated configuration file quotes it with double quotes.
+    /// A path in `~` form or an absolute one. `SSHTransport` escapes what ssh expands or unquotes in it.
     fileprivate var isSSHFilePath: Bool {
-        isAbsoluteOrHomePath && !contains(anyOf: "%\"".unicodeScalars)
+        utf8.starts(with: "~/".utf8) ? String(dropFirst()).isAbsoluteSSHPath : isAbsoluteSSHPath
+    }
+
+    /// Absolute, on one line, and without `${`, which ssh replaces with an environment variable and cannot escape.
+    package var isAbsoluteSSHPath: Bool {
+        utf8.first == UInt8(ascii: "/") && !hasControlCharacter
+            && !zip(utf8, utf8.dropFirst()).contains { $0 == UInt8(ascii: "$") && $1 == UInt8(ascii: "{") }
     }
 
     /// Never an ssh option, so spaces, quotes and "%" are accepted.
@@ -140,5 +138,18 @@ extension String {
         let components = utf8.split(separator: UInt8(ascii: "/")).map { FileName(raw: Data($0)) }
         // The error of VFSPath carries the value and must not escape.
         return utf8.first == UInt8(ascii: "/") && !hasControlCharacter && (try? VFSPath(components: components)) != nil
+    }
+}
+
+extension Substring {
+    /// ASCII letters, digits and the `allowing` scalars; not empty, and not something ssh takes for an option.
+    fileprivate func isWord(allowing others: String) -> Bool {
+        !isEmpty && utf8.first != UInt8(ascii: "-")
+            && unicodeScalars.allSatisfy { scalar in
+                switch scalar {
+                case "a"..."z", "A"..."Z", "0"..."9": true
+                default: others.unicodeScalars.contains(scalar)
+                }
+            }
     }
 }

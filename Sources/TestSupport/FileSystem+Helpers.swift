@@ -6,15 +6,20 @@ extension FileSystem {
     package func removeTree(_ path: VFSPath) async throws {
         if try await stat(path, followSymlinks: false).kind == .directory {
             // The listing is read to its end first, because a session with one channel cannot remove during a listing.
-            var entries: [Entry] = []
-            for try await batch in list(path) {
-                entries += batch
-            }
-            for entry in entries {
+            for entry in try await entries(path) {
                 try await removeTree(path.appending(entry.name))
             }
         }
         try await remove(path)
+    }
+
+    /// The whole listing, read to its end.
+    package func entries(_ directory: VFSPath) async throws -> [Entry] {
+        var result: [Entry] = []
+        for try await batch in list(directory) {
+            result += batch
+        }
+        return result
     }
 
     package func readAll(_ path: VFSPath) async throws -> Data {
