@@ -419,7 +419,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M1-T06: `TestSupport`: the `FileSystem` conformance suite
 
 - **Goal**: One reusable suite, checks C01 to C46, that any backend test target runs by supplying a subject; it passes against `InMemoryFileSystem` for every capability combination a real backend uses.
-- **Modules and files**: `Sources/TestSupport/Conformance/` (the subject type, one function per check, the seed-tree description); `Tests/TestSupportTests/` (`Unit_VFS_InMemoryConformance`).
+- **Modules and files**: `Sources/TestSupport/Conformance/` (the subject type, one function per check, the seed-tree description); `Tests/TestSupportTests/` (`Unit_VFS_InMemoryConformance`, and `Unit_VFS_ConformanceProof` for the broken and lying subjects).
 - **Depends on**: M1-T05.
 - **Read first**: `testing.md` section 4.2 (the whole table and "Special subjects"); `protocols.md` section 10 (capability combinations per backend); `architecture.md` section 4.
 - **Acceptance criteria**:
@@ -453,6 +453,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_Security_InfoPlists'` passes and checks that both `Info.plist` files contain every usage description key of `local-files.md` section 11.1, `NSFileProviderDomainUsageDescription` included.
   - [ ] A blocking read does not run on an actor or on the shared concurrency pool: with a reader that blocks (as a privacy prompt does), a second listing still completes (`Unit_Local_BlockingReads`).
   - [ ] `swift test --filter 'Unit_Local_ErrorMapping'` passes: each POSIX error maps as `local-files.md` section 5.1 lists.
+- **Note**: `LocalFS` cannot write yet, but C31 to C33 prepare their files through the file system under test. Let the conformance subject supply that preparation first.
 - **Out of scope**: Mutations (`M2-T06`, `M2-T07`); FSEvents (`M1-T09`); search (`M4-T14`); the performance benchmark (`M1-T19`).
 
 #### M1-T09: `LocalFS`: file system events and the volume list
@@ -660,6 +661,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes `XPC_Engine_RoundTrip`: `list` and `stat` through `EngineClient` against the real `CleanerFilesEngine.xpc` with the debug in-memory connection; a listing of 100,000 entries arrives as 100 batches of 1,000 in order; the final reply carries the batch count and the proxy waits for that many batches (the reply can overtake the last batch, spike S13); the `RemoteFileSystem` proxy passes its conformance profile (C10 to C22 replaced by the "both calls fail with `unsupported`" check).
   - [ ] Cancelling the task that consumes a proxied `list` ends the stream within 1 s and the engine stops sending batches (asserted by a counter in the debug connection).
   - [ ] `swift test --filter 'Unit_Engine_ClientRequestIDs'` passes: replies and events are matched to requests by id when they arrive out of order; a listing whose final reply arrives before its last batches is complete.
+- **Note**: the proxy has no `openRead` or `openWrite`, so the conformance suite must be able to select the checks that need neither.
 - **Out of scope**: `submit` and job events (`M2-T19`); restart handling (`M2-T05`).
 
 #### M2-T04: Engine-initiated requests
@@ -1706,7 +1708,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Peak resident memory during a 1 GiB upload from `SyntheticFileSystem` stays within 64 MiB plus one part of the baseline.
   - [ ] `CFM_TEST_NIGHTLY=1 swift test --filter 'Nightly_S3_LargeCopy'` copies an object over 5 GiB with UploadPartCopy against `seaweedfs`.
 - **Out of scope**: Aborting stale uploads on the server automatically (not in v1).
-- **Open**: conformance check C17 expects `.resume(at:)` to append to a complete file, but `protocols.md` section 7.4 continues only an interrupted multipart upload. This task settles what it does on a complete object.
+- **Note**: `.resume(at:)` on a complete object throws `unsupported(operation: "resume")` (`protocols.md` section 7.4); conformance check C17 expects this from every sink that publishes atomically.
 
 #### M6-T07: `S3Backend` passes the `FileSystem` conformance suite; real AWS
 

@@ -280,10 +280,10 @@ When the master is lost, its mux clients end with 255 and mostly without any tex
 | Name | Type | Default |
 |---|---|---|
 | `ssh.authentication` | enum `agent`, `key`, `password`, `askEachTime` (SCP has no `askEachTime`) | `agent` |
-| `ssh.privateKeyPath` | file path, used when `key` | none |
+| `ssh.privateKeyPath` | file path, required when `key`: connecting without one fails with `nameInvalid("privateKeyPath")` | none |
 | `ssh.useUserConfig` ("Use ~/.ssh/config for this host"; off leaves it out of the generated file, section 3.2) | Bool | true |
 | `ssh.agentSocketPath` | file path | empty (use `IdentityAgent` or `SSH_AUTH_SOCK`) |
-| `ssh.jumpHost` | String, `[user@]host[:port]`, one hop; an IPv6 address in square brackets; no `:` in the user name | empty |
+| `ssh.jumpHost` | String, `[user@]host[:port]`, one hop; an IPv6 address in square brackets; no `:` in the user name | empty (no `-J`) |
 | `ssh.fallBackToSCP` (SFTP only) | Bool | true |
 
 ### 3.8 Out of scope
