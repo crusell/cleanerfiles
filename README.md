@@ -22,6 +22,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Package, app bundle, logging and file system types | Done |
 | Saved connections: storage, import and export (no interface yet) | Done |
 | Messages between the app and its background engine (the engine itself is not built yet) | Done |
+| Window, pane, tab, history and selection logic (no interface yet) | Done |
 | Browsing local folders | Next |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
 
