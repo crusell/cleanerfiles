@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M1-T11`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M1-T08`, `M2-T01`, `M2-T06`, `M2-T09`, `M2-T10`, `M5-T01`, `M5-T02` and `M5-T03` except their Linux builds. Spikes S1, S2, S3, S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S4 and S11 are running.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M1-T11`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M2-T02` except its first CI run; `M2-T01`, `M2-T09`, `M2-T10`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M1-T08` and `M2-T06` except three failing `LocalFS` tests on Linux. The whole package builds on Linux arm64 (Swift 6.4.2). Spikes S1, S2, S3, S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S4 and S11 are running.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -380,7 +380,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] `scripts/check-entitlements build/CleanerFiles.app` passes: `codesign -d --entitlements -` shows no entitlement outside each item's entry in `scripts/Entitlements/allowlist.json`.
   - [x] Manual check: `open build/CleanerFiles.app` starts the (empty) app without a Gatekeeper or launch error in Console.
   - [x] `ci.yml` is green on the main branch (shown by a linked workflow run); the runner label that worked (`xcode-27` or `macos-27`) is written into `testing.md` section 19.
-- **Left for later tasks**: the script copies no resource bundle and compiles no asset catalogue yet, because no module has resources. The first task that brings a resource, `M1-T16`, adds that. It also copies the resource bundles of the packages: `swift-nio_NIOPosix.bundle` and `swift-nio-ssl_NIOSSL.bundle` (at least the second holds a privacy manifest). `EngineProbe` is still in `Contents/Helpers/`; `M2-T02` moves it to `Contents/MacOS/`, which spike S13 showed to be necessary.
+- **Left for later tasks**: the script copies no resource bundle and compiles no asset catalogue yet, because no module has resources. The first task that brings a resource, `M1-T16`, adds that. It also copies the resource bundles of the packages: `swift-nio_NIOPosix.bundle` and `swift-nio-ssl_NIOSSL.bundle` (at least the second holds a privacy manifest). `M2-T02` moved `EngineProbe` from `Contents/Helpers/` to `Contents/MacOS/`, which spike S13 showed to be necessary.
 - **Out of scope**: Any logic in executable targets; the XPC connection itself and the `EngineProbe` scenarios (`M2-T02`); Sparkle (`M9-T11`); the provisioning profile (`M8-T04`); the extensions and their Xcode project (`M8-T08`); Developer ID signing, notarisation and `scripts/release.sh` (`M9-T08`); the jobs `lint` and `linux-portable` of `ci.yml` (`M9-T09`).
 
 #### M1-T03: `Diagnostics`: logging facade and redaction types
@@ -457,7 +457,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] A blocking read does not run on an actor or on the shared concurrency pool: with a reader that blocks (as a privacy prompt does), a second listing still completes (`Unit_Local_BlockingReads`).
   - [x] `swift test --filter 'Unit_Local_ErrorMapping'` passes: each POSIX error maps as `local-files.md` section 5.1 lists.
 - **Note**: `LocalFS` cannot write yet, but C31 to C33 prepare their files through the file system under test. Let the conformance subject supply that preparation first.
-- **Still open**: the Linux build of the portable core has not been done; the code was checked for Linux by reading only. Smaller open points are in `local-files.md` sections 11.3 and 12 and `testing.md` section 11.
+- **Still open**: the portable core builds on Linux, but three tests fail there (run as root in a container, `M5-T05`): `anOffsetPastTheEndReadsNothing` for offsets near `Int64.max`, which give `EINVAL`; check C35 of the read conformance suite; and `itemsThatCannotBeAskedAboutAreListed`, perhaps because root may read everything. Fix them before the Linux job of `ci.yml` runs `LocalFSTests`. Smaller open points are in `local-files.md` sections 11.3 and 12 and `testing.md` section 11.
 - **Out of scope**: Mutations (`M2-T06`, `M2-T07`); FSEvents (`M1-T09`); search (`M4-T14`); the performance benchmark (`M1-T19`).
 
 #### M1-T09: `LocalFS`: file system events and the volume list
@@ -638,23 +638,23 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] `swift test --filter 'Unit_Engine_Messages'` passes: every message type round-trips through the encoder used on the wire; a message with a different `protocolVersion` is rejected with a typed error; unknown enum cases in events decode to a typed "unknown" value instead of throwing, so that a stale engine during development cannot crash the app.
   - [x] The suite contains one test per row of the three message-family tables in `architecture.md` section 5 (a list of names in the test is compared with the cases of the request, event and engine-request enums).
   - [x] No type in the module can carry a `Secret` except the dedicated credential reply (checked by a test that walks the request and event enums with `Mirror`).
-  - [ ] The module builds on Linux (`swift build --target EngineProtocol` in the Linux environment of `M0-S8`, or recorded as not applicable if S8 took the "drop Linux" fallback). (Open: `M0-S8` built only the placeholder of this module on Linux.)
+  - [x] The module builds on Linux (`swift build --target EngineProtocol` in the Linux environment of `M0-S8`, or recorded as not applicable if S8 took the "drop Linux" fallback).
 - **Out of scope**: Transport (`M2-T02`, `M2-T03`); the payloads of sync messages beyond placeholders that `M4-T01` and `M4-T03` fill in.
 
 #### M2-T02: `EngineService` skeleton and the XPC service bundle
 
 - **Goal**: `CleanerFilesEngine.xpc` starts, accepts only same-team clients, answers `hello`, and serves `list`, `stat` and `capabilities` for the local file system and for a debug-only in-memory connection.
-- **Modules and files**: `Sources/EngineService/` (`XPCListener` setup with `XPCPeerRequirement.isFromSameTeam` on the listener and on each accepted session, one session owner that cancels a session before releasing it, exit 2 s after the last session has gone, session registry, `hello` handling with support and cache directory paths, `SSH_AUTH_SOCK` and `EngineSettings`, `updateSettings`, `cancelRequest`, the backend registry, message routing, listing batches of up to 1,000 entries tied to a request id, the runtime directory with mode 0700, a debug-only connection type that registers an `InMemoryFileSystem`); `Sources/CleanerFilesEngine/main.swift`; `Sources/EngineProbe/` (argument parsing, the JSON-lines reporter, the first scenarios); `scripts/bundle.sh`, `scripts/Entitlements/allowlist.json` and `XPC_Engine_BundleLayout` (`EngineProbe` moves to `Contents/MacOS/`; the flag `CFM_ADHOC_PEERS`); `.github/workflows/ci.yml` (a debug bundle for the XPC tier); `Tests/EngineClientTests/` (the `XPC_` suites and the helper that finds the bundle and runs the probe, `testing.md` section 12).
+- **Modules and files**: `Sources/EngineService/` (`XPCListener` setup with `XPCPeerRequirement.isFromSameTeam` on the listener and on each accepted session, one session owner that cancels a session before releasing it, exit 2 s after the last session has gone, session registry, `hello` handling with support and cache directory paths, `SSH_AUTH_SOCK` and `EngineSettings`, `updateSettings`, `cancelRequest`, the backend registry, message routing, listing batches of up to 1,000 entries tied to a request id, the runtime directory with mode 0700, a debug-only connection type that registers an `InMemoryFileSystem`); `Sources/CleanerFilesEngine/main.swift`; `Sources/InMemoryFS/` (`InMemoryFileSystem`, `InMemoryStore` and `Digest`, moved out of `TestSupport` so that the debug engine does not link Testing); `Sources/EngineProtocol/DebugConnection.swift`; `Sources/EngineProbe/` (argument parsing, the JSON-lines reporter, the first scenarios); `scripts/bundle.sh`, `scripts/Entitlements/allowlist.json` and `XPC_Engine_BundleLayout` (`EngineProbe` moves to `Contents/MacOS/`; the flag `CFM_ADHOC_PEERS`); `.github/workflows/ci.yml` (a debug bundle for the XPC tier); `Tests/EngineClientTests/` (the `XPC_` suites and the helper that finds the bundle and runs the probe, `testing.md` section 12).
 - **Depends on**: M2-T01, M1-T08, M1-T02, M0-S13.
 - **Read first**: `architecture.md` sections 2, 5 and 8; ADR 0001 (including its "Spike result"); `security.md` sections 3, 5.6 (runtime directory only) and 13.1; `testing.md` section 12.
 - **Acceptance criteria**:
-  - [ ] After `BUNDLE_CONFIG=debug scripts/bundle.sh` with a real signing identity, `swift test --filter 'XPC_Engine_PeerRequirement'` passes: a copy of `EngineProbe` re-signed ad hoc by the test is refused; on an ad hoc bundle the test is skipped with that reason.
-  - [ ] `isFromSameTeam` refuses ad hoc peers, and CI signs ad hoc. `CFM_ADHOC_PEERS` drops the requirement, and only `scripts/bundle.sh` sets it, only for a debug bundle signed ad hoc. `Unit_Security_BundleScript` shows that a release configuration and a debug bundle with a real identity do not contain the marker text, and that an ad hoc debug bundle does.
-  - [ ] `CODESIGN_IDENTITY=- BUNDLE_CONFIG=debug scripts/bundle.sh` followed by `CFM_TEST_REQUIRE_BUNDLE=1 swift test --filter 'XPC_'` passes, locally and in `ci.yml`.
-  - [ ] The engine exits 2 s after its last session has gone and not before: four sessions opened one after another reach the same process, and no engine process is left 5 s after the probe has quit.
-  - [ ] `swift test --filter 'Unit_Engine_Routing'` passes with an in-process transport double: a request before `hello` is rejected; `list` of 2,500 entries produces three `listingBatch` events in order followed by the reply; cancelling a `list` request stops the batches within 1 s.
-  - [ ] The engine process does not read its own environment for `SSH_AUTH_SOCK` or directory paths (a unit test constructs the service with only the `hello` values).
-  - [ ] The runtime directory has mode 0700 and is removed on clean exit (`swift test --filter 'Unit_Engine_RuntimeDirectory'`).
+  - [x] After `BUNDLE_CONFIG=debug scripts/bundle.sh` with a real signing identity, `swift test --filter 'XPC_Engine_PeerRequirement'` passes: a copy of `EngineProbe` re-signed ad hoc by the test is refused; on an ad hoc bundle the test is skipped with that reason.
+  - [x] `isFromSameTeam` refuses ad hoc peers, and CI signs ad hoc. `CFM_ADHOC_PEERS` drops the requirement, and only `scripts/bundle.sh` sets it, only for a debug bundle signed ad hoc. `Unit_Security_BundleScript` shows that a release configuration and a debug bundle with a real identity do not contain the marker text, and that an ad hoc debug bundle does.
+  - [ ] `CODESIGN_IDENTITY=- BUNDLE_CONFIG=debug scripts/bundle.sh` followed by `CFM_TEST_REQUIRE_BUNDLE=1 swift test --filter 'XPC_'` passes, locally and in `ci.yml`. (Passed locally; open for the first run of `ci.yml`.)
+  - [x] The engine exits 2 s after its last session has gone and not before: four sessions opened one after another reach the same process, and no engine process is left 5 s after the probe has quit.
+  - [x] `swift test --filter 'Unit_Engine_Routing'` passes with an in-process transport double: a request before `hello` is rejected; `list` of 2,500 entries produces three `listingBatch` events in order followed by the reply; cancelling a `list` request stops the batches within 1 s.
+  - [x] The engine process does not read its own environment for `SSH_AUTH_SOCK` or directory paths (a unit test constructs the service with only the `hello` values).
+  - [x] The runtime directory has mode 0700 and is removed on clean exit (`swift test --filter 'Unit_Engine_RuntimeDirectory'`).
 - **Out of scope**: Jobs (`M2-T19`); connections and the pool (`M3-T10`); engine-initiated requests (`M2-T04`).
 
 #### M2-T03: `EngineClient` and the `RemoteFileSystem` proxy
@@ -668,6 +668,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Cancelling the task that consumes a proxied `list` ends the stream within 1 s and the engine stops sending batches (asserted by a counter in the debug connection).
   - [ ] `swift test --filter 'Unit_Engine_ClientRequestIDs'` passes: replies and events are matched to requests by id when they arrive out of order; a listing whose final reply arrives before its last batches is complete.
 - **Note**: the proxy has no `openRead` or `openWrite`, so the conformance suite must be able to select the checks that need neither.
+- **Note**: XPC ends a session only when its outstanding replies have arrived. To close a connection with a request under way, send `cancelRequest` first: `EngineConnection.cancel()` alone does not fail a waiting `send`, and the engine does not see the session end until then.
 - **Out of scope**: `submit` and job events (`M2-T19`); restart handling (`M2-T05`).
 
 #### M2-T04: Engine-initiated requests
@@ -703,7 +704,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] `swift test --filter 'LocalDisk_Local_Mutations'` passes on an APFS image: each operation and each error of conformance checks C15 to C29; `rename` across two images throws `unsupported`; set-user-ID and set-group-ID bits are cleared on write; a locked item fails with `permissionDenied` and is not unlocked; tags and the locked flag round-trip through `setAttributes` and `list` (tags through `lazyAttributes` of the listed item; a folder on exFAT cannot be locked, so `setAttributes` refuses it).
   - [x] A write through a symbolic link that was swapped in for a directory component is refused (the no-follow rule; test in the same suite).
   - [x] `swift test --filter 'Unit_Local_Checksum'` passes for SHA-256, SHA-1, MD5 and CRC-32 against known values.
-  - [ ] The portable core passes the write checks of the conformance suite in a temporary directory on Linux, or the gap is recorded as S8 decided. (Passes on macOS with the portable core; the Linux run is open.)
+  - [ ] The portable core passes the write checks of the conformance suite in a temporary directory on Linux, or the gap is recorded as S8 decided. (Passes on macOS with the portable core. On Linux the write checks ran as root in a container; see the open points of `M1-T08`.)
   - [x] Every capability that `LocalFS` has claimed since `M1-T08` for the operations of this task now holds (`local-files.md` section 12).
 - **Out of scope**: `copyWithinFileSystem` and `trash` (`M2-T07`); ACL editing and owner changes (deferred).
 
@@ -742,7 +743,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Acceptance criteria**:
   - [x] `swift test --filter 'Unit_Transfer_StateMachine'` passes: every transition drawn in `transfers.md` sections 2.4 and 2.5 is accepted; every other pair of states is rejected with a typed error (the test enumerates all pairs); terminal states have no exits except the drawn Retry arrows.
   - [x] `swift test --filter 'Unit_Transfer_JobModel'` passes: the priority class is derived from the operation as `transfers.md` section 2.1 states; counters stay consistent under any accepted transition sequence generated from 500 seeds.
-  - [ ] The module imports only Foundation, `VFS`, `Diagnostics`, `EngineProtocol` types it re-uses, and SQLite (checked by `swift package describe`); it builds on Linux. The dependencies are checked; the Linux build is outstanding.
+  - [x] The module imports only Foundation, `VFS`, `Diagnostics`, `EngineProtocol` types it re-uses, and SQLite (checked by `swift package describe`); it builds on Linux.
 - **Out of scope**: Persistence (`M2-T10`); execution.
 
 #### M2-T10: `TransferEngine`: the journal
@@ -1534,7 +1535,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] `swift test --filter 'Unit_FTP_TLSSession'` passes: two in-process NIO TLS connections to a local NIO TLS server, the second offering the first one's session, complete with an abbreviated handshake (TLS 1.2) and with a resumed session (TLS 1.3).
   - [x] The same suite checks the in-process TLS server: its context keeps the default server caching, and the resumptions above work in that mode.
   - [x] No module other than `FTPBackend` imports NIO (`grep -rln 'import NIO' Sources | grep -v '^Sources/FTPBackend/'` prints nothing).
-  - [ ] The package builds on Linux arm64. This is the first Linux build of the fork; S8 built only release 2.39.1 with the S3 patch.
+  - [x] The package builds on Linux arm64. This is the first Linux build of the fork; S8 built only release 2.39.1 with the S3 patch.
 - **Out of scope**: Any FTP logic. If S3 chose another stack, this task is rewritten from the new ADR before it starts.
 
 #### M5-T02: `TestSupport`: scripted transcript server
@@ -1581,10 +1582,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M5-T01.
 - **Read first**: `protocols.md` sections 6.4, 6.7, 6.8 and 14 (decision 13); `testing.md` section 5 (row `Unit_FTP_ListParser` and the corpus table with its licence rules); ADR 0007 (decision 5); `architecture.md` section 4.2.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_FTP_ListParser'` passes with one parameterised test per corpus file; each line parses to the expected name bytes, kind, size, timestamp with precision and `zoneKnown`, and symlink target.
-  - [ ] The corpus contains lines taken from the Apache-2.0, MIT, ISC and curl-licensed sources named in `testing.md` section 5, each file with its header; nothing is copied from GPL sources (`grep -L 'Licence:' Sources/TestSupport/Fixtures/listings/*` prints nothing).
-  - [ ] Listings without a year, exactly six months old, and with a day-precision date carry the documented precision; names in ISO-8859-1, Windows-1251 and Shift_JIS bytes keep their `raw` bytes.
-  - [ ] `swift test --filter 'Unit_Security_ListingTraversal'` passes for FTP `LIST` and `MLSD`.
+  - [x] `swift test --filter 'Unit_FTP_ListParser'` passes with one parameterised test per corpus file; each line parses to the expected name bytes, kind, size, timestamp with precision and `zoneKnown`, and symlink target.
+  - [x] The corpus contains lines taken from the Apache-2.0, MIT, ISC and curl-licensed sources named in `testing.md` section 5, each file with its header; nothing is copied from GPL sources (`grep -L 'Licence:' Sources/TestSupport/Fixtures/listings/*` prints nothing).
+  - [x] Listings without a year, exactly six months old, and with a day-precision date carry the documented precision; names in ISO-8859-1, Windows-1251 and Shift_JIS bytes keep their `raw` bytes.
+  - [x] `swift test --filter 'Unit_Security_ListingTraversal'` passes for FTP `LIST` and `MLSD`.
 - **Out of scope**: Parsers for VMS, MVS, OS/400, OS/2 and NetWare (deferred).
 
 #### M5-T06: FTP data connections: passive and active
@@ -1638,6 +1639,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Resume: `.resume(at:)` requires the remote size to equal the offset, otherwise `unsupported(operation: "resume")`.
   - [ ] A name the legacy encoding cannot represent yields `nameInvalid` from `makeName`.
   - [ ] `swift test --filter 'Integration_FTP_Basics'` passes against `vsftpd-tls12` and `vsftpd-legacy`: list, upload, download, rename, delete, with names in the legacy encodings round-tripping by `raw`.
+- **Notes from `M5-T05`**: `ListingParser` needs a way in for the one line of an `MLST` reply, which can carry a full path, `type=cdir` and a leading space. `MDTM` can use `utc()` in `ListingLine.swift`. The parser gives the entries of each piece of input; the caller makes the batches of 1,000 and must not collect a whole listing, because 1,000,000 names of 8 KiB are several gigabytes.
 - **Out of scope**: Conformance and dialect coverage (`M5-T11`).
 
 #### M5-T10: TLS certificate trust: evaluation, exceptions and the certificate sheet
@@ -1689,6 +1691,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_UnencryptedWarning'` passes: the warning precedes the first password for plain FTP; the acknowledgement is stored with the connection and is not exported; anonymous FTP shows only the indicator; the indicator cannot be dismissed.
   - [ ] `swift test --filter 'Integration_FTP_Pool'` passes: three transfer sessions log in without a new `needCredential`; idle sessions send `NOOP` at the injected keep-alive interval; after `disconnected` the engine holds no password (test hook).
   - [ ] Manual check: the milestone's exit check with `ftpes://127.0.0.1:2127`.
+- **Note from `M5-T05`**: the listing parser takes a `String.Encoding` and a `TimeZone`; map the values of `ftp.encoding` and `ftp.serverTimeZone` to them.
 - **Out of scope**: Client certificates, proxies, ASCII mode, FXP (deferred).
 
 ## Milestone 6: S3 and WebDAV
