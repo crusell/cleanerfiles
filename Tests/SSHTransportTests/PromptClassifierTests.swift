@@ -200,6 +200,9 @@ struct RecordedPrompt: CustomTestStringConvertible, Sendable {
         (["proxyjump jump"], ["jump": ["user bob", "hostname jump", "proxycommand ssh -W %h:%p first"]]),
         (["proxycommand ssh -W %h:%p jump"], [:]),
         (["proxyjump %r@%h:2200"], ["%r@%h:2200": ["user %r", "hostname %h"]]),
+        // `ssh` runs the jump through the shell, which replaces these.
+        (["proxyjump $ADMIN@host.example"], ["$ADMIN@host.example": ["user $ADMIN", "hostname host.example"]]),
+        (["proxyjump al\\ice@host.example"], ["al\\ice@host.example": ["user al\\ice", "hostname host.example"]]),
     ]
 
     /// The prompts of both are the same, or it is not known whether they are.

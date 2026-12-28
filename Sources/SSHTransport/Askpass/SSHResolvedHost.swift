@@ -1,3 +1,5 @@
+import VFS
+
 /// What `ssh -G` prints about one host: the names that `ssh` will use in its prompts. The arguments come from
 /// `SSHInvocation.resolve()` and `resolve(jumpHost:)`.
 public struct SSHResolvedHost: Sendable, Equatable {
@@ -9,7 +11,7 @@ public struct SSHResolvedHost: Sendable, Equatable {
     /// Every one is an argument for `SSHInvocation.resolve(jumpHost:)`.
     public let jumpHosts: [String]
     /// The way to this host may lead over hosts that are not in `jumpHosts`: a `ProxyCommand` may run an `ssh` of its
-    /// own, and `ssh -G` does not expand a `%` token in a `ProxyJump`.
+    /// own, and `ssh -G` expands neither a `%` token in a `ProxyJump` nor what the shell replaces when `ssh` runs it.
     let hasUnknownProxy: Bool
 
     /// Nil when the user or the host name is missing. `homeDirectory` replaces the `~` that `ssh -G` leaves in the
@@ -34,7 +36,7 @@ public struct SSHResolvedHost: Sendable, Equatable {
         }
         let jumps = (values["proxyjump"] ?? []).filter { $0 != "none" }
             .flatMap { $0.split(separator: ",").map(String.init) }
-        jumpHosts = jumps.filter { !$0.contains("%") }
+        jumpHosts = jumps.filter { $0[...].isWord(allowing: "._+@:/[]-") }
         hasUnknownProxy = jumpHosts != jumps || values["proxycommand"].map { $0 != ["none"] } ?? false
     }
 }
