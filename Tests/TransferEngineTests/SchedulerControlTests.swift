@@ -1052,6 +1052,33 @@ struct Unit_Transfer_SchedulerControl: SchedulerFixtures {
         }
     }
 
+    /// The lister waits for room, so it is still there although it does nothing. `early`: the connection is lost before
+    /// the lister begins to wait.
+    @Test(arguments: [false, true])
+    func aJobWithMoreItemsThanTheListerMayAddWaitsForItsConnection(early: Bool) async throws {
+        let mayGoOn = Watched(!early)
+        let source = HookedFileSystem(
+            wrapped: try await memory([TreeNode("a", .directory((0..<10_600).map { small("f\($0)") }))]),
+            beforeBatch: { _, number in if number == 1 { await mayGoOn.wait { $0 } } })
+        let performer = FakePerformer(holds: true)
+        try await withQueue(runningItems: 1, sessions: FakeSessions([source]), performer: performer) { test in
+            let job = try await test.queue.submit(copy("a"))
+            await performer.started(1)
+            performer.release(try #require(performer.now.starts.first).id)
+            await performer.started(2)
+            if !early { await test.queue.listerWaitsForRoom() }
+            await test.setConnected(false, far)
+            performer.fail(try #require(performer.now.starts.last).id, with: VFSError.connectionLost)
+            await performer.wait { $0.inFlight == 0 }
+            mayGoOn.update { $0 = true }
+            await test.changes.wait { $0.last?.state == .waitingForConnection }
+
+            performer.releaseAll()
+            await test.setConnected(true, far)
+            #expect(try await test.end(of: job).counters.itemsDone == 10_601)
+        }
+    }
+
     @Test func aQueuedJobStaysQueuedWithoutItsConnection() async throws {
         let away = try await memory([small("y")], id: far)
         let isConnected = Watched(false)
@@ -1307,6 +1334,11 @@ private func farOf(_ work: ItemWork) -> FileSystemID {
 }
 
 extension TransferQueue {
+    /// Returns when a lister has as many items as it may add.
+    fileprivate func listerWaitsForRoom() async {
+        while !active.values.contains(where: { $0.expansion?.isWaitingForRoom == true }) { await Task.yield() }
+    }
+
     /// Returns when no lister is left that was stopped or has to wait.
     fileprivate func listerHasEnded() async {
         for record in active.values { await record.lister?.value }

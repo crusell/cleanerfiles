@@ -255,6 +255,9 @@ package actor TransferQueue: ExpansionOwner {
     /// Returns when everything is listed, when the rest cannot be, when the queue has stopped the task, or when the
     /// lister has to wait for a connection.
     private func list(_ expansion: Expansion, of record: ActiveJob) async {
+        // Perhaps only the lister kept the job from waiting for a connection.
+        expansion.onWait = { if record.runs.isEmpty { self.schedule() } }
+        defer { expansion.onWait = {} }
         while true {
             do {
                 return try await expansion.run(on: self)

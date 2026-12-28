@@ -248,7 +248,7 @@ Order of execution within a job is discovery order, with two constraints: a chil
 
 The number of running items is part of `EngineSettings` (section 23.1). An item needs one global slot, plus one transfer slot on each remote connection it touches (two for a remote-to-remote item). The engine asks the pool for transfer slots; how slots map to sessions is the pool's concern ([protocols.md](protocols.md)).
 
-Two items never write the same destination path at the same time: the second waits in `pending` until the first is terminal and its task has returned, because a stopped task can still be deleting its temporary file.
+Two items never write the same destination path at the same time: the second waits in `pending` until the first is terminal and its task has returned, because a stopped task can still be deleting its temporary file. A directory in `awaitingChildren` does not hold its destination: it writes nothing until it is finished, and then waits like any other item. Two folders with the same destination can therefore be filled at the same time.
 
 ### 4.2 Priorities
 
@@ -585,7 +585,7 @@ Encoded values are JSON. Times are seconds since 2001-01-01 UTC. An item id is n
 
 Writing rules:
 
-- A change is written before the engine acts on it. The job's row, with its counters, is written in the same transaction as the items that changed. If the write fails, the engine does not act.
+- A change is written before the engine acts on it. The job's row, with its counters, is written in the same transaction as the items that changed. If the write fails, the engine does not act. The queue then halts: it cancels what runs, starts nothing more and answers every command with the error, because memory and journal could otherwise disagree. The app is told with `queueProblem` (journal unavailable), and the halt ends when the journal has been opened again, as after a crash (section 14.3); this is built in `M2-T18` and `M2-T19`.
 - An item's row is written when it is discovered, when it starts, at every change of `step`, and when it reaches a terminal state. `bytes_done` is written at those moments and on pause or failure only; it is not updated during the transfer, because the size of the partial data is the truth on recovery.
 - Small-file batches commit once per batch (section 4.3).
 - Secrets never enter the journal. Locations contain connection ids and paths, not credentials.

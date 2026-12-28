@@ -34,13 +34,15 @@ package final class Expansion {
         didSet { waitSignal?.yield() }
     }
     /// Called on the owner's actor each time the lister starts to wait, or looks at a new `pendingItems` and goes on
-    /// waiting. For tests.
+    /// waiting.
     package var onWait: () -> Void = {}
 
     private let jobID: JobID
     private let fileSystem: @Sendable (FileSystemID) async throws -> any FileSystem
     /// Only while the lister waits, so that no signal is left over from before.
     private var waitSignal: AsyncStream<Void>.Continuation?
+    /// The lister does nothing until enough items have started.
+    package var isWaitingForRoom: Bool { waitSignal != nil }
     /// Directories to list after those of the level that is being listed.
     private var nextLevel: [PendingDirectory] = []
     /// Nil until the first link of a copy is met in this run.

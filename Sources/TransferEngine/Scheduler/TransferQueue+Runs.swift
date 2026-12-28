@@ -100,7 +100,7 @@ extension TransferQueue {
 
     /// Everything that the job has left to do needs a connection that is not there (transfers.md section 2.4).
     func needsOnlyLostConnections(_ record: ActiveJob) -> Bool {
-        guard record.runs.isEmpty, record.lister == nil,
+        guard record.runs.isEmpty, record.lister == nil || record.expansion?.isWaitingForRoom == true,
             !record.ready.lanes.contains(where: { isConnected($0.fileSystems) }),
             !record.listerWaits || !isConnected(record.fileSystems)
         else { return false }
@@ -348,11 +348,16 @@ extension TransferQueue {
 
     /// Call when an item has ended and when a run has ended. The claim stays until both are true, because a stopped
     /// task can still be deleting its temporary file, whose name comes from the destination.
+    ///
+    /// A directory that waits for its children writes nothing, and claims its destination again to be finished. If it
+    /// kept the claim, a second directory for the same destination could wait for it while its own children leave the
+    /// lister no room to list the first.
     func releaseClaim(of item: TransferItem, in record: ActiveJob) {
         let id = item.item.id
         guard let destination = item.item.destination, let claim = claims[destination], claim.owner == id,
-            runOfItem[id] == nil, record.items[id]?.item.state.isTerminal ?? true
+            runOfItem[id] == nil
         else { return }
+        if let state = record.items[id]?.item.state, !state.isTerminal, state != .awaitingChildren { return }
         claims[destination] = nil
         // In the order of their ids, which is the cheap way to insert them.
         for (parked, job) in claim.parked.sorted(by: { $0.key < $1.key }) {

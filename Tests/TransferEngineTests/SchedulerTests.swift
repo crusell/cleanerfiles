@@ -417,6 +417,38 @@ struct Unit_Transfer_Scheduler: SchedulerFixtures {
         }
     }
 
+    /// The second folder has more files than the lister may add before it goes on with the first one.
+    @Test func twoLargeFoldersForOneDestinationDoNotWaitForEachOther() async throws {
+        let first = TreeNode("p", .directory([TreeNode("sub", .directory([small("x")]))]))
+        let second = TreeNode("p", .directory((0..<10_600).map { small("f\($0)") }))
+        let source = try await memory([TreeNode("a", .directory([first])), TreeNode("b", .directory([second]))])
+        try await withQueue(sessions: FakeSessions([source])) { test in
+            let job = try await test.queue.submit(copy("a/p", "b/p"))
+            #expect(try await test.end(of: job).counters.itemsDone == 10_604)
+            #expect(await test.queue.isEmpty)
+        }
+    }
+
+    @Test func aFolderOfAPausedJobDoesNotHoldUpAnotherJob() async throws {
+        let performer = FakePerformer(holds: true)
+        let source = try await memory([TreeNode("a", .directory([small("x")]))])
+        try await withQueue(runningItems: 1, sessions: FakeSessions([source]), performer: performer) { test in
+            let first = try await test.queue.submit(copy("a"))
+            await performer.started(1)
+            performer.release(try #require(performer.now.starts.first).id)
+            await performer.started(2)
+            try await test.queue.pause(first)
+            performer.releaseAll()
+            try await test.items(of: first) { $0.map(\.item.state) == [.awaitingChildren, .done] }
+
+            let second = try await test.queue.submit(copy("a"))
+            #expect(try await test.end(of: second).state == .completed)
+            try await test.queue.resume(first)
+            #expect(try await test.end(of: first).state == .completed)
+            #expect(await test.queue.isEmpty)
+        }
+    }
+
     // MARK: Errors
 
     @Test func aSourceThatCannotBeListedEndsItsKnownChildrenAndTheRestGoesOn() async throws {
