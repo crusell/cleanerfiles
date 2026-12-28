@@ -119,6 +119,20 @@ struct Unit_VFS_ConformanceContext {
         #expect(directories.count == 2)
     }
 
+    @Test func writerPreparesTheFilesOfAFileSystemThatCannotWrite() async throws {
+        let writable = fileSystem
+        var readingOnly = ForwardingFileSystem(writable)
+        readingOnly.refusesWrites = true
+        let connected = readingOnly
+        let subject = ConformanceSubject(
+            name: "cannot write", id: .local, scratch: .root, seed: .root, writer: { writable },
+            connect: { connected })
+        for check in Conformance.checks where ["C31", "C32", "C33"].contains(check.id) {
+            #expect(await check.run(subject) == .passed, "\(check.id)")
+        }
+        #expect(try await writable.entries(.root).map(\.name.display) == [])
+    }
+
     @Test func readOnlySubjectSkipsChecksThatWrite() async {
         var capabilities = Capabilities.inMemoryDefault
         capabilities.readOnly = true

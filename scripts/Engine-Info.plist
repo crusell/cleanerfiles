@@ -25,6 +25,18 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>CleanerFiles shows and manages the files in your Desktop folder.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>CleanerFiles shows and manages the files in your Documents folder.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>CleanerFiles shows and manages the files in your Downloads folder.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>CleanerFiles shows and manages the files on your removable drives.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>CleanerFiles shows and manages the files on your network drives.</string>
+	<key>NSFileProviderDomainUsageDescription</key>
+	<string>CleanerFiles shows and manages the files in your cloud storage folders.</string>
 	<key>XPCService</key>
 	<dict>
 		<key>ServiceType</key>

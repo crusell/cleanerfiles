@@ -93,6 +93,21 @@ struct Unit_Security_InfoPlists {
         #expect(try plist(file)["CFBundleDevelopmentRegion"] as? String == "en-GB")
     }
 
+    /// `local-files.md` section 11.1: the app and the engine explain each folder prompt in the same words.
+    @Test(arguments: [
+        "NSDesktopFolderUsageDescription",
+        "NSDocumentsFolderUsageDescription",
+        "NSDownloadsFolderUsageDescription",
+        "NSRemovableVolumesUsageDescription",
+        "NSNetworkVolumesUsageDescription",
+        "NSFileProviderDomainUsageDescription",
+    ])
+    func usageDescriptionIsTheSameInTheAppAndTheEngine(key: String) throws {
+        let text = try #require(try plist("Info.plist")[key] as? String)
+        #expect(!text.isEmpty)
+        #expect(try plist("Engine-Info.plist")[key] as? String == text)
+    }
+
     @Test func onlyTheEngineAllowsPlainHTTP() throws {
         let engine = try plist("Engine-Info.plist")["NSAppTransportSecurity"] as? [String: Bool]
         #expect(engine == ["NSAllowsArbitraryLoads": true])
