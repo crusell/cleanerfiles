@@ -37,6 +37,19 @@ public struct SyncPlanEntry: Codable, Sendable, Equatable {
     }
 }
 
+/// How far a running `syncCompare` is.
+public struct SyncCompareProgress: Codable, Sendable, Equatable {
+    public var requestID: RequestID
+    public var itemsCompared: Int
+    public var currentPath: VFSPath  // below both roots
+
+    public init(requestID: RequestID, itemsCompared: Int, currentPath: VFSPath) {
+        self.requestID = requestID
+        self.itemsCompared = itemsCompared
+        self.currentPath = currentPath
+    }
+}
+
 public struct SyncPlanPage: Codable, Sendable, Equatable {
     public var entries: [SyncPlanEntry]
     public var hasMore: Bool

@@ -117,18 +117,19 @@ public enum CredentialKind: String, Codable, Sendable {
     case keyPassphrase
     case oneTimeCode
     case s3SecretKey
+    case s3SessionToken  // asked for together with `s3SecretKey`; the app answers both from one sheet
     case archivePassword
 }
 
 /// The engine-initiated request `needCredential`.
 public struct CredentialRequest: Codable, Sendable, Equatable {
     public var kind: CredentialKind
-    public var connection: ConnectionID
+    public var fileSystem: FileSystemID  // a connection, or an archive for `archivePassword`
     public var prompt: String
 
-    public init(kind: CredentialKind, connection: ConnectionID, prompt: String) {
+    public init(kind: CredentialKind, fileSystem: FileSystemID, prompt: String) {
         self.kind = kind
-        self.connection = connection
+        self.fileSystem = fileSystem
         self.prompt = prompt
     }
 }

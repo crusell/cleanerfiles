@@ -34,6 +34,14 @@ public struct MeasureTreeProgress: Codable, Sendable, Equatable {
     }
 }
 
+/// A problem of the whole queue (transfers.md sections 13 and 14.3).
+public enum QueueProblem: Codable, Sendable, Equatable {
+    /// The journal could not be read. It was set aside at this path and the queue started empty.
+    case journalReplaced(oldJournal: String)
+    case journalUnavailable(VFSError)
+    case cacheUnavailable(VFSError)
+}
+
 public enum EngineEvent: Sendable, Equatable {
     case listingBatch(ListingBatch)
     case jobProgress(JobProgress)
@@ -44,6 +52,9 @@ public enum EngineEvent: Sendable, Equatable {
     case connectionNotice(ConnectionNotice)
     case requestCancelled(RequestID)  // a pending `EngineRequest` is void
     case measureTreeProgress(MeasureTreeProgress)
+    case syncCompareProgress(SyncCompareProgress)
+    case queueProblem(QueueProblem)
+    case certificatePinIsStale(ConnectionID)  // the certificate is valid again, so the app deletes the pin
     /// An event that this version cannot read, so that a stale engine during development cannot crash the app.
     case unknown(name: String)
 }
@@ -54,7 +65,8 @@ extension EngineEvent: Codable {
     /// The events this version can read. `unknown` is not one of them.
     private enum Name: String, CaseIterable {
         case listingBatch, jobProgress, jobStateChanged, connectionStateChanged, conflictRaised, logLine
-        case connectionNotice, requestCancelled, measureTreeProgress
+        case connectionNotice, requestCancelled, measureTreeProgress, syncCompareProgress, queueProblem
+        case certificatePinIsStale
     }
 
     /// Holds any name, also one that is not in `Name`.
@@ -87,6 +99,9 @@ extension EngineEvent: Codable {
             case .connectionNotice: self = .connectionNotice(try payload())
             case .requestCancelled: self = .requestCancelled(try payload())
             case .measureTreeProgress: self = .measureTreeProgress(try payload())
+            case .syncCompareProgress: self = .syncCompareProgress(try payload())
+            case .queueProblem: self = .queueProblem(try payload())
+            case .certificatePinIsStale: self = .certificatePinIsStale(try payload())
             case nil: self = .unknown(name: key.stringValue)
             }
         } catch {
@@ -107,6 +122,9 @@ extension EngineEvent: Codable {
         case .connectionNotice(let payload): try container.encode(payload, forKey: Key(.connectionNotice))
         case .requestCancelled(let payload): try container.encode(payload, forKey: Key(.requestCancelled))
         case .measureTreeProgress(let payload): try container.encode(payload, forKey: Key(.measureTreeProgress))
+        case .syncCompareProgress(let payload): try container.encode(payload, forKey: Key(.syncCompareProgress))
+        case .queueProblem(let payload): try container.encode(payload, forKey: Key(.queueProblem))
+        case .certificatePinIsStale(let payload): try container.encode(payload, forKey: Key(.certificatePinIsStale))
         case .unknown(let name):
             // No real payload decodes from an empty container, so this reads back as `unknown` whatever the name.
             _ = container.nestedContainer(keyedBy: Key.self, forKey: Key(stringValue: name))

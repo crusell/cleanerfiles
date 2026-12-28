@@ -195,8 +195,12 @@ struct Unit_Engine_Messages {
     // MARK: The tables of architecture.md section 5, one test per row
 
     /// Names that are in the enums but not in the rows as first written. A new one must be listed here.
-    private static let addedRequests: Set = ["hello", "cancelRequest"]
-    private static let addedEvents: Set = ["measureTreeProgress"]
+    private static let addedRequests: Set = [
+        "hello", "cancelRequest", "removeFromCache", "removeJobs", "updateSettings",
+    ]
+    private static let addedEvents: Set = [
+        "measureTreeProgress", "syncCompareProgress", "queueProblem", "certificatePinIsStale",
+    ]
 
     @Test func theRequestsAreThoseOfTheFirstRow() {
         let row: Set = [

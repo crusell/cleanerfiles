@@ -10,16 +10,22 @@ enum Samples {
 
     static let requests: [Request] =
         [
-            .hello(Hello(sshAuthSock: "/tmp/agent.sock", supportDirectory: "/support", cacheDirectory: "/cache")),
-            .connect(connection), .disconnect(id), .list(location, cursor: "next"),
+            .hello(
+                Hello(
+                    sshAuthSock: "/tmp/agent.sock", supportDirectory: "/support", cacheDirectory: "/cache",
+                    settings: settings)),
+            .connect(connection, certificatePin: Data([0, 0xFF])), .disconnect(id), .list(location, cursor: "next"),
             .stat(connectionLocation, followSymlinks: true), .capabilities(archiveLocation),
             .pause(id), .resume(id), .cancel(id),
             .resolveConflict(ConflictResolution(jobID: id, itemID: 7, decision: .keepBoth, applyToAll: true)),
-            .syncCompare(syncSpec), .fetchToCache(location, purpose: .preview), .openTerminalInfo(id),
+            .syncCompare(syncSpec), .fetchToCache(location, purpose: .preview),
+            .removeFromCache(location), .openTerminalInfo(id),
             .measureTree(location), .listSSHConfigHosts, .listJobs, .jobItems(id, page: 2), .retryFailed(id),
+            .removeJobs([id]),
             .reorder(id, before: otherID), .syncPlanPage(id, page: 3), .discardSyncPlan(id), .probeFullDiskAccess,
             .makeName(.connection(id), "namn"), .listKnownHosts, .forgetKnownHost(knownHost), .recentLog(limit: 100),
-            .terminalOpened(id), .terminalClosed(id), .prepareShutdown, .cancelRequest(id),
+            .terminalOpened(id), .terminalClosed(id), .prepareShutdown, .updateSettings(settings),
+            .cancelRequest(id),
         ] + operations.map { .submit(jobSpec($0)) }
 
     static let operations: [JobSpec.Operation] = [
@@ -66,8 +72,16 @@ enum Samples {
                 Conflict(jobID: id, itemID: 7, kind: .fileExists, source: entry, destination: entry, remaining: 2)),
             .logLine(logLine), .connectionNotice(ConnectionNotice(connection: id, text: "Touch your security key")),
             .requestCancelled(id), .measureTreeProgress(MeasureTreeProgress(requestID: id, size: treeSize)),
+            .syncCompareProgress(SyncCompareProgress(requestID: id, itemsCompared: 3, currentPath: path)),
+            .certificatePinIsStale(id),
         ]
+        + queueProblems.map { .queueProblem($0) }
         + connectionStates.map { .connectionStateChanged(ConnectionStateChange(connection: id, state: $0)) }
+
+    static let queueProblems: [QueueProblem] = [
+        .journalReplaced(oldJournal: "/support/old.sqlite"), .journalUnavailable(.timedOut),
+        .cacheUnavailable(.timedOut),
+    ]
 
     static let connectionStates: [ConnectionState] =
         [.connecting, .connected, .reconnecting(attempt: 2)] + disconnectReasons.map { .disconnected($0) }
@@ -78,7 +92,10 @@ enum Samples {
 
     static let engineRequests: [EngineRequest] =
         [
-            .needCredential(CredentialRequest(kind: .oneTimeCode, connection: id, prompt: "Code")),
+            .needCredential(CredentialRequest(kind: .oneTimeCode, fileSystem: .connection(id), prompt: "Code")),
+            .needCredential(
+                CredentialRequest(
+                    kind: .archivePassword, fileSystem: archiveLocation.fileSystem, prompt: "Password")),
             .confirmCertificate(
                 CertificateRequest(
                     connection: id, host: "example.org", port: 443,
@@ -107,8 +124,10 @@ enum Samples {
 
     static let sparseRequests: [Request] = [
         .list(location, cursor: nil), .reorder(id, before: nil),
-        .hello(Hello(sshAuthSock: nil, supportDirectory: "/support", cacheDirectory: "/cache")),
-        .connect(ConnectionSpec(id: id, name: "Work", protocol: .webdav, host: "")),
+        .hello(
+            Hello(
+                sshAuthSock: nil, supportDirectory: "/support", cacheDirectory: "/cache", settings: EngineSettings())),
+        .connect(ConnectionSpec(id: id, name: "Work", protocol: .webdav, host: ""), certificatePin: nil),
     ]
 
     static let sparseReplies: [Reply] = [
@@ -118,6 +137,7 @@ enum Samples {
                     JobItem(
                         id: 7, jobID: id, kind: .directory, action: .delete, source: location, destination: nil,
                         size: 0, bytesDone: 0, state: .pending, lastError: nil, conflict: nil, resultPath: nil,
+                        resultSnapshot: nil,
                         wasServerSide: false, verification: .notRun, warnings: [], previousAttributes: nil)
                 ], hasMore: false)),
         .jobs([]),
@@ -135,11 +155,17 @@ enum Samples {
     static let counters = JobCounters(
         expansionComplete: true, itemsTotal: 9, itemsDone: 4, itemsFailed: 3, itemsSkipped: 2, bytesTotal: .max,
         bytesDone: 1, pendingDecisions: 1)
+    static let summary = JobSummary(
+        warned: 1, frequentErrors: [.init(error: .timedOut, count: 2)], warnings: ["attributesDropped"])
+    static let settings = {
+        var settings = EngineSettings()
+        settings.speedLimit = 100
+        settings.completedTransfers = .removeOnQuit
+        return settings
+    }()
     static let jobStateChange = JobStateChange(
         jobID: id, state: .paused, pauseReason: .destinationFull, counters: counters, changedDirectories: [location],
-        summary: JobSummary(
-            warned: 1, frequentErrors: [.init(error: .timedOut, count: 2)],
-            warnings: ["attributesDropped"]))
+        summary: summary)
 
     private static let otherID = UUID()
     private static let date = Date(timeIntervalSince1970: 1_798_000_000.125)
@@ -179,11 +205,13 @@ enum Samples {
         ])
     private static let job = Job(
         id: id, spec: jobSpec(operations[0]), priorityClass: .user, queuePosition: 1, groupID: otherID, state: .paused,
-        pauseReason: .user, counters: counters, createdAt: date, startedAt: date, finishedAt: date)
+        pauseReason: .user, counters: counters, createdAt: date, startedAt: date, finishedAt: date,
+        summary: summary)
     private static let jobItem = JobItem(
         id: 7, jobID: id, kind: .file, action: .copy, source: location, destination: connectionLocation, size: 10,
         bytesDone: 5, state: .needsDecision, lastError: .other(domain: "ftp", code: 550, message: "failed"),
-        conflict: .init(kind: .fileExists, decision: .replace), resultPath: path, wasServerSide: false,
+        conflict: .init(kind: .fileExists, decision: .replace), resultPath: path, resultSnapshot: snapshot,
+        wasServerSide: false,
         verification: .downgraded(reason: "size only"), warnings: ["attributesDropped"],
         previousAttributes: attributeChanges)
 
@@ -200,6 +228,7 @@ enum Samples {
 // `theSamplesCoverEveryCase` fail until the samples have the case too.
 
 enum RequestName: String, CaseIterable {
+    case removeFromCache, removeJobs, updateSettings
     case hello, connect, disconnect, list, stat, capabilities, submit, pause, resume, cancel, resolveConflict
     case syncCompare, fetchToCache, openTerminalInfo, measureTree, listSSHConfigHosts, listJobs, jobItems
     case retryFailed, reorder, syncPlanPage, discardSyncPlan, probeFullDiskAccess, makeName, listKnownHosts
@@ -239,6 +268,9 @@ enum RequestName: String, CaseIterable {
             case .terminalClosed: .terminalClosed
             case .prepareShutdown: .prepareShutdown
             case .cancelRequest: .cancelRequest
+            case .removeFromCache: .removeFromCache
+            case .removeJobs: .removeJobs
+            case .updateSettings: .updateSettings
             }
     }
 }
@@ -275,7 +307,8 @@ enum ReplyName: String, CaseIterable {
 
 enum EventName: String, CaseIterable {
     case listingBatch, jobProgress, jobStateChanged, connectionStateChanged, conflictRaised, logLine
-    case connectionNotice, requestCancelled, measureTreeProgress
+    case connectionNotice, requestCancelled, measureTreeProgress, syncCompareProgress, queueProblem
+    case certificatePinIsStale
 
     /// nil for `unknown`, which no engine sends.
     init?(_ event: EngineEvent) {
@@ -289,6 +322,9 @@ enum EventName: String, CaseIterable {
         case .connectionNotice: self = .connectionNotice
         case .requestCancelled: self = .requestCancelled
         case .measureTreeProgress: self = .measureTreeProgress
+        case .syncCompareProgress: self = .syncCompareProgress
+        case .queueProblem: self = .queueProblem
+        case .certificatePinIsStale: self = .certificatePinIsStale
         case .unknown: return nil
         }
     }

@@ -56,11 +56,12 @@ public struct Job: Codable, Sendable, Equatable {
     public var createdAt: Date
     public var startedAt: Date?
     public var finishedAt: Date?
+    public var summary: JobSummary?  // set once the job is terminal
 
     public init(
         id: JobID, spec: JobSpec, priorityClass: JobPriorityClass, queuePosition: Int, groupID: UUID?,
         state: JobState, pauseReason: JobPauseReason?, counters: JobCounters, createdAt: Date, startedAt: Date?,
-        finishedAt: Date?
+        finishedAt: Date?, summary: JobSummary?
     ) {
         self.id = id
         self.spec = spec
@@ -73,6 +74,7 @@ public struct Job: Codable, Sendable, Equatable {
         self.createdAt = createdAt
         self.startedAt = startedAt
         self.finishedAt = finishedAt
+        self.summary = summary
     }
 }
 
@@ -122,6 +124,8 @@ public struct JobItem: Codable, Sendable, Equatable {
     public var lastError: VFSError?
     public var conflict: ItemConflict?
     public var resultPath: VFSPath?  // where the item ended up, when that differs from `destination`
+    /// The remote file after an `uploadEditedFile`; the app's next baseline.
+    public var resultSnapshot: Snapshot?
     public var wasServerSide: Bool
     public var verification: Verification
     public var warnings: [String]  // short codes
@@ -130,8 +134,8 @@ public struct JobItem: Codable, Sendable, Equatable {
     public init(
         id: JobItemID, jobID: JobID, kind: Kind, action: Action, source: Location?, destination: Location?,
         size: UInt64, bytesDone: UInt64, state: State, lastError: VFSError?, conflict: ItemConflict?,
-        resultPath: VFSPath?, wasServerSide: Bool, verification: Verification, warnings: [String],
-        previousAttributes: AttributeChanges?
+        resultPath: VFSPath?, resultSnapshot: Snapshot?, wasServerSide: Bool, verification: Verification,
+        warnings: [String], previousAttributes: AttributeChanges?
     ) {
         self.id = id
         self.jobID = jobID
@@ -145,6 +149,7 @@ public struct JobItem: Codable, Sendable, Equatable {
         self.lastError = lastError
         self.conflict = conflict
         self.resultPath = resultPath
+        self.resultSnapshot = resultSnapshot
         self.wasServerSide = wasServerSide
         self.verification = verification
         self.warnings = warnings

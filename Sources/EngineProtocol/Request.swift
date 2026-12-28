@@ -1,7 +1,8 @@
 import Foundation
 import VFS
 
-/// What the app sends. `listingBatch`, `measureTreeProgress` and `cancelRequest` refer to the request by its id.
+/// What the app sends. `listingBatch`, `measureTreeProgress`, `syncCompareProgress` and `cancelRequest` refer to the
+/// request by its id.
 public struct RequestMessage: Codable, Sendable, Equatable {
     public var id: RequestID
     public var request: Request
@@ -14,7 +15,8 @@ public struct RequestMessage: Codable, Sendable, Equatable {
 
 public enum Request: Codable, Sendable, Equatable {
     case hello(Hello)  // the first message of a session
-    case connect(ConnectionSpec)
+    /// The pin is the SHA-256 of the leaf certificate for which the user accepted an exception (security.md section 7.2).
+    case connect(ConnectionSpec, certificatePin: Data?)
     case disconnect(ConnectionID)
     case list(Location, cursor: String?)  // the cursor is opaque; v1 always sends nil
     case stat(Location, followSymlinks: Bool)
@@ -25,13 +27,16 @@ public enum Request: Codable, Sendable, Equatable {
     case cancel(JobID)
     case resolveConflict(ConflictResolution)
     case syncCompare(SyncSpec)
+    /// Runs as a job whose `JobID` is the id of this request, so the app can follow its `jobProgress`.
     case fetchToCache(Location, purpose: CachePurpose)
+    case removeFromCache(Location)
     case openTerminalInfo(ConnectionID)
     case measureTree(Location)
     case listSSHConfigHosts
     case listJobs
     case jobItems(JobID, page: Int)
     case retryFailed(JobID)
+    case removeJobs([JobID])  // only terminal jobs
     case reorder(JobID, before: JobID?)  // nil means last
     case syncPlanPage(SyncPlanID, page: Int)
     case discardSyncPlan(SyncPlanID)
@@ -43,18 +48,21 @@ public enum Request: Codable, Sendable, Equatable {
     case terminalOpened(ConnectionID)
     case terminalClosed(ConnectionID)
     case prepareShutdown
-    case cancelRequest(RequestID)  // stops a running `list` or `measureTree`
+    case updateSettings(EngineSettings)
+    case cancelRequest(RequestID)  // stops a running `list`, `measureTree`, `fetchToCache` or `syncCompare`
 }
 
 public struct Hello: Codable, Sendable, Equatable {
     public var sshAuthSock: String?
     public var supportDirectory: String
     public var cacheDirectory: String
+    public var settings: EngineSettings
 
-    public init(sshAuthSock: String?, supportDirectory: String, cacheDirectory: String) {
+    public init(sshAuthSock: String?, supportDirectory: String, cacheDirectory: String, settings: EngineSettings) {
         self.sshAuthSock = sshAuthSock
         self.supportDirectory = supportDirectory
         self.cacheDirectory = cacheDirectory
+        self.settings = settings
     }
 }
 
