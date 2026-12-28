@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M1-T11`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M1-T08`, `M2-T01`, `M2-T06`, `M2-T09`, `M2-T10`, `M5-T01` and `M5-T02` except their Linux builds. Spikes S1, S2, S3, S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S4 and S11 are running.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M1-T11`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M1-T08`, `M2-T01`, `M2-T06`, `M2-T09`, `M2-T10`, `M5-T01`, `M5-T02` and `M5-T03` except their Linux builds. Spikes S1, S2, S3, S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S4 and S11 are running.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -1556,8 +1556,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M5-T01.
 - **Read first**: `protocols.md` sections 6.2 (details list) and 6.5; `security.md` section 4.2; `testing.md` section 5 (row `Unit_FTP_ReplyParser`).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_FTP_ReplyParser'` passes: single-line and multi-line replies; replies split across reads at every byte; a `226` that arrives before the `150`; `227` and `229` with IPv4 and IPv6; `FEAT` and `MLST` fact lists; an over-long line is rejected with `protocolViolation`.
-  - [ ] A fuzz test in the same target mutates the vectors 100,000 times from a fixed seed without a crash.
+  - [x] `swift test --filter 'Unit_FTP_ReplyParser'` passes: single-line and multi-line replies; replies split across reads at every byte; a `226` that arrives before the `150`; `227` and `229` with IPv4 and IPv6; `FEAT` and `MLST` fact lists; an over-long line is rejected with `protocolViolation`.
+  - [x] A fuzz test in the same target mutates the vectors 100,000 times from a fixed seed without a crash.
 - **Out of scope**: Sending commands (`M5-T04`).
 
 #### M5-T04: FTP control connection state machine
@@ -1571,6 +1571,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `ftpsExplicit` fails with `unsupported(operation: "AUTH TLS")` when `AUTH TLS` is refused and never sends `USER` in clear (asserted from the transcript); a refused `PROT P` fails the connection.
   - [ ] A path with CR or LF is rejected with `nameInvalid` before anything is sent; the reply time-out yields `timedOut`; cancellation closes the socket within 1 s.
   - [ ] After `disconnect` the session holds no `Secret` (test hook).
+  - [ ] Bytes that arrive in clear text after the `234` reply are never read as part of the TLS session: when TLS starts, the connection fails with `protocolViolation` if the parser holds input or half a reply (asserted from a transcript).
 - **Out of scope**: Data connections (`M5-T06`); TLS certificate decisions (`M5-T10`).
 
 #### M5-T05: FTP listing parsers and the listing corpus

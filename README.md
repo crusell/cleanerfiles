@@ -28,7 +28,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Transfer queue: job and item model, and the journal that keeps the queue through a crash (nothing is transferred yet) | Done |
 | Reading and changing local files: write, new folder, rename, delete, attributes, tags, checksums (no interface yet) | Done |
 | Copying local files and Move to Trash | Next |
-| TLS for FTPS (no FTP yet) | Done |
+| FTP and FTPS: TLS and reading server replies (no connection yet) | Done |
 | Browsing local folders | Next |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
 
