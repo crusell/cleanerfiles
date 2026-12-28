@@ -11,28 +11,48 @@ import VFS
     import Glibc
 #endif
 
-@Suite(.tags(.localDisk, .local), ConformanceTreeTrait())
-struct LocalDisk_Local_ReadConformance {
+/// The portable core on a temporary directory, on every platform. It writes what the checks need itself.
+/// Serialised, because some checks demand a return within a second.
+@Suite(.serialized, .tags(.localDisk, .local), ConformanceTreeTrait())
+struct LocalDisk_Local_PortableConformance {
     /// The permissions of a file keep root from nothing, and a container runs the tests as root.
     static let isRoot = geteuid() == 0
 
-    /// The checks that need no write by the file system under test.
-    static let ids =
-        (1...14).map { String(format: "C%02d", $0) } + ["C31", "C32", "C33", "C38", "C39", "C40"]
-        + (isRoot ? [] : ["C35"])
+    #if canImport(Darwin)
+        // C30 moves a file to the Trash, and the temporary directory is on the startup volume, so that would be the
+        // user's own Trash. `LocalDisk_Local_Conformance` runs it on disk images.
+        static let excluded: Set = ["C30"]
+    #else
+        static let excluded: Set<String> = []
+    #endif
 
-    @Test(arguments: ListingMethod.allCases, ids)
-    func check(_ method: ListingMethod, _ id: String) async throws {
+    static let ids = Conformance.checks.map(\.id).filter { !excluded.contains($0) }
+
+    /// With the reason that each check gives.
+    static let alwaysSkipped = [
+        "C34": "the file system is writable",
+        "C45": "the sink does not publish atomically, so C18 applies",
+        "C46": "nothing to connect to",
+    ]
+
+    @Test(arguments: ids)
+    func check(_ id: String) async throws {
         let check = try #require(Conformance.checks.first { $0.id == id })
-        let subject = try #require(ConformanceTree.current).subject(method)
-        #expect(await check.verify(subject) == .passed)
+        let subject = try #require(ConformanceTree.current).subject(.portable)
+        var skips = Self.alwaysSkipped
+        if Self.isRoot { skips["C35"] = "no permissions" }
+        let expected = skips[id].map { ConformanceOutcome.skipped($0) } ?? .passed
+        #expect(await check.verify(subject) == expected)
     }
 
-    @Test func everyCheckExists() {
-        #expect(Self.ids.count == (Self.isRoot ? 20 : 21))
-        #expect(Set(Self.ids).subtracting(Conformance.checks.map(\.id)).isEmpty)
+    @Test func everyCheckIsListed() {
+        #expect(Self.ids.count + Self.excluded.count == 46)
     }
+}
 
+/// What the two listers make of the same tree, on a temporary directory.
+@Suite(.tags(.localDisk, .local), ConformanceTreeTrait())
+struct LocalDisk_Local_ListingAgreement {
     @Test(arguments: ListingMethod.allCases)
     func theFirstBatchIsSmall(_ method: ListingMethod) async throws {
         let directory = try #require(ConformanceTree.current).directory.appending("seed").appending("many")
@@ -59,7 +79,7 @@ struct LocalDisk_Local_ReadConformance {
     }
 
     /// The names of such a folder can be read, but nothing can be asked about its items.
-    @Test(.enabled(if: !isRoot), arguments: ListingMethod.allCases)
+    @Test(.enabled(if: !LocalDisk_Local_PortableConformance.isRoot), arguments: ListingMethod.allCases)
     func itemsThatCannotBeAskedAboutAreListed(_ method: ListingMethod) async throws {
         let disk = DiskFileSystem()
         let directory = try #require(ConformanceTree.current).directory.appending("names-only-\(method)")
@@ -82,17 +102,21 @@ struct LocalDisk_Local_ReadConformance {
     }
 }
 
-/// The files that the conformance checks need, in one temporary directory.
+/// The files that the conformance checks need, in one directory.
 struct ConformanceTree: Sendable {
     let directory: VFSPath
+    /// Whether the volume has symlinks and permissions (exFAT has neither, and permissions do not stop root).
+    var symlinks = true
+    var permissions = true
 
     @TaskLocal static var current: ConformanceTree?
 
     func subject(_ method: ListingMethod) throws -> ConformanceSubject {
         ConformanceSubject(
             name: "LocalFS \(method)", id: .local, scratch: try directory.appending("scratch"),
-            seed: try directory.appending("seed"), deniedFile: try denied.appending("file"),
-            deniedDirectory: try denied.appending("directory"), writer: { DiskFileSystem() },
+            seed: try directory.appending("seed"),
+            deniedFile: permissions ? try denied.appending("file") : nil,
+            deniedDirectory: permissions ? try denied.appending("directory") : nil,
             connect: { LocalFS(listing: method) })
     }
 
@@ -102,21 +126,28 @@ struct ConformanceTree: Sendable {
 
     func build() async throws {
         let disk = DiskFileSystem()
-        let nodes = [
+        var nodes = [
             TreeNode("scratch", .directory([])),
-            TreeNode("seed", .directory(SeedTree.nodes(symlinks: true))),
-            TreeNode(
-                "denied",
-                .directory([TreeNode("file", .file(size: 1, seed: 0)), TreeNode("directory", .directory([]))])),
+            TreeNode("seed", .directory(SeedTree.nodes(symlinks: symlinks))),
         ]
+        if permissions {
+            nodes.append(
+                TreeNode(
+                    "denied",
+                    .directory([TreeNode("file", .file(size: 1, seed: 0)), TreeNode("directory", .directory([]))])))
+        }
         try await disk.createDirectory(directory)
         try await TreeBuilder.build(nodes, in: directory, on: disk)
-        try #require(try setDeniedModes(0))
+        if permissions { try #require(try setDeniedModes(0)) }
+    }
+
+    /// Fails when `build` did not get that far, and then there is nothing to restore.
+    func restoreModes() throws {
+        _ = try setDeniedModes(0o700)
     }
 
     func remove() async throws {
-        // Fails when `build` did not get that far, and then there is nothing to restore.
-        _ = try setDeniedModes(0o700)
+        if permissions { try restoreModes() }
         try await DiskFileSystem().removeTree(directory)
     }
 
@@ -134,13 +165,12 @@ private struct ConformanceTreeTrait: SuiteTrait, TestScoping {
     func provideScope(
         for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void
     ) async throws {
-        let tree = ConformanceTree(directory: try temporaryDirectory.appending("cfm-conformance-\(UUID().uuidString)"))
+        let tree = ConformanceTree(
+            directory: try temporaryDirectory.appending("cfm-conformance-\(UUID().uuidString)"),
+            permissions: !LocalDisk_Local_PortableConformance.isRoot)
         try await withCleanup {
             try await tree.build()
             try await ConformanceTree.$current.withValue(tree) { try await function() }
-            // The checks clean up with the writer, so that this suite depends on nothing but reading.
-            let left = try await DiskFileSystem().entries(tree.directory.appending("scratch"))
-            #expect(left.map(\.name.display) == [])
         } cleanup: {
             try await tree.remove()
         }

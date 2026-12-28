@@ -40,7 +40,6 @@ extension LocalFS {
             let source = try await openRead(path, offset: 0)
             defer { await source.close() }
             repeat {
-                if Task.isCancelled { throw VFSError.cancelled }
                 guard let chunk = try await source.read(upTo: 1 << 20) else { return }
                 body(chunk)
             } while true

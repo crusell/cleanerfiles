@@ -74,8 +74,10 @@ final class FileSource: ByteSource {
         }
     }
 
+    /// Cancellation is seen before each read. A read that the volume keeps waiting cannot be interrupted.
     func read(upTo count: Int) async throws -> Data? {
-        try await queue.run { [self] in
+        if Task.isCancelled { throw VFSError.cancelled }
+        return try await queue.run { [self] in
             try state.withLock { state in
                 // No file is that long, and Linux refuses a read whose end is beyond the largest offset.
                 guard let offset = off_t(exactly: state.offset), offset <= off_t.max - off_t(count) else { return nil }
