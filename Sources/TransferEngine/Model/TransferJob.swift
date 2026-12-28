@@ -98,13 +98,14 @@ package struct TransferJob: Sendable, Equatable {
     }
 
     /// Adds the item's share of the counters, or with -1 takes it away.
+    /// Byte sums wrap: a server can report sizes whose sum does not fit, and that must not stop the engine.
     private mutating func count(_ item: JobItem, by sign: Int) {
         if sign > 0 {
-            job.counters.bytesTotal += item.size
-            job.counters.bytesDone += item.bytesDone
+            job.counters.bytesTotal &+= item.size
+            job.counters.bytesDone &+= item.bytesDone
         } else {
-            job.counters.bytesTotal -= item.size
-            job.counters.bytesDone -= item.bytesDone
+            job.counters.bytesTotal &-= item.size
+            job.counters.bytesDone &-= item.bytesDone
         }
         switch item.state {
         case .done: job.counters.itemsDone += sign

@@ -124,6 +124,18 @@ struct Unit_Transfer_JobModel {
         try job.move(to: .completed, at: date(3))
     }
 
+    // The sizes come from the server, which can send anything.
+    @Test func absurdSizesDoNotStopTheEngine() throws {
+        var job = newJob()
+        var first = newItem(1, of: job, size: .max)
+        job.add(first)
+        job.add(newItem(2, of: job, size: .max))
+        try job.update(&first) { $0.size = 10 }
+        try job.update(&first) { $0.size = .max }
+        try job.update(&first) { $0.size = 1 }
+        #expect(job.job.counters.bytesTotal == 0)  // 1 + UInt64.max, wrapped
+    }
+
     @Test func pauseReasonIsSetOnlyWhilePaused() throws {
         var job = newJob()
         try job.move(to: .running, at: date(1))
