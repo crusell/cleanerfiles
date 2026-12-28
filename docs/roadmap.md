@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M1-T11`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M1-T08`, `M2-T01`, `M2-T09`, `M2-T10` and `M5-T02` except their Linux builds. Spikes S1, S2, S3, S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S4 and S11 are running.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M1-T11`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M1-T08`, `M2-T01`, `M2-T09`, `M2-T10`, `M5-T01` and `M5-T02` except their Linux builds. Spikes S1, S2, S3, S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S4 and S11 are running.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -380,7 +380,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] `scripts/check-entitlements build/CleanerFiles.app` passes: `codesign -d --entitlements -` shows no entitlement outside each item's entry in `scripts/Entitlements/allowlist.json`.
   - [x] Manual check: `open build/CleanerFiles.app` starts the (empty) app without a Gatekeeper or launch error in Console.
   - [x] `ci.yml` is green on the main branch (shown by a linked workflow run); the runner label that worked (`xcode-27` or `macos-27`) is written into `testing.md` section 19.
-- **Left for later tasks**: the script copies no resource bundle and compiles no asset catalogue yet, because no module has resources. The first task that brings a resource, `M1-T16`, adds that. `EngineProbe` is still in `Contents/Helpers/`; `M2-T02` moves it to `Contents/MacOS/`, which spike S13 showed to be necessary.
+- **Left for later tasks**: the script copies no resource bundle and compiles no asset catalogue yet, because no module has resources. The first task that brings a resource, `M1-T16`, adds that. It also copies the resource bundles of the packages: `swift-nio_NIOPosix.bundle` and `swift-nio-ssl_NIOSSL.bundle` (at least the second holds a privacy manifest). `EngineProbe` is still in `Contents/Helpers/`; `M2-T02` moves it to `Contents/MacOS/`, which spike S13 showed to be necessary.
 - **Out of scope**: Any logic in executable targets; the XPC connection itself and the `EngineProbe` scenarios (`M2-T02`); Sparkle (`M9-T11`); the provisioning profile (`M8-T04`); the extensions and their Xcode project (`M8-T08`); Developer ID signing, notarisation and `scripts/release.sh` (`M9-T08`); the jobs `lint` and `linux-portable` of `ci.yml` (`M9-T09`).
 
 #### M1-T03: `Diagnostics`: logging facade and redaction types
@@ -1529,10 +1529,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M0-S3 (the fork), M1-T01.
 - **Read first**: ADR 0007 (including "Spike result"); ADR 0016 (decision 9 and the result of S8); `protocols.md` section 6.1; `architecture.md` section 3 (third-party dependencies).
 - **Acceptance criteria**:
-  - [ ] `swift package show-dependencies` lists exactly swift-nio, the fork and their transitive packages; `git diff --exit-code Package.resolved` is clean after `swift package resolve`.
-  - [ ] `swift test --filter 'Unit_FTP_TLSSession'` passes: two in-process NIO TLS connections to a local NIO TLS server, the second offering the first one's session, complete with an abbreviated handshake (TLS 1.2) and with a resumed session (TLS 1.3).
-  - [ ] The same suite checks the in-process TLS server: its context keeps the default server caching, and the resumptions above work in that mode.
-  - [ ] No module other than `FTPBackend` imports NIO (`grep -rln 'import NIO' Sources | grep -v '^Sources/FTPBackend/'` prints nothing).
+  - [x] `swift package show-dependencies` lists exactly swift-nio, the fork and their transitive packages; `git diff --exit-code Package.resolved` is clean after `swift package resolve`.
+  - [x] `swift test --filter 'Unit_FTP_TLSSession'` passes: two in-process NIO TLS connections to a local NIO TLS server, the second offering the first one's session, complete with an abbreviated handshake (TLS 1.2) and with a resumed session (TLS 1.3).
+  - [x] The same suite checks the in-process TLS server: its context keeps the default server caching, and the resumptions above work in that mode.
+  - [x] No module other than `FTPBackend` imports NIO (`grep -rln 'import NIO' Sources | grep -v '^Sources/FTPBackend/'` prints nothing).
   - [ ] The package builds on Linux arm64. This is the first Linux build of the fork; S8 built only release 2.39.1 with the S3 patch.
 - **Out of scope**: Any FTP logic. If S3 chose another stack, this task is rewritten from the new ADR before it starts.
 
@@ -2320,6 +2320,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Acceptance criteria**:
   - [ ] Every row of `testing.md` section 16 has a recorded result in `docs/release-checklist.md` for the release-candidate build; a failed row has a linked fix or an explicit product-owner waiver.
   - [ ] The acknowledgements list equals the output of `swift package show-dependencies`, plus the libraries in `scripts/build-libarchive.sh` (a script in the pull request compares the lists), and none has a licence outside the allowed list of `architecture.md` section 1.
+  - [ ] The licence and NOTICE texts of every linked package (since `M5-T01` SwiftNIO, its dependencies and BoringSSL in our fork) are inside the app, not only linked from the README.
   - [ ] All exit criteria of milestones 1 to 9 are re-run on the release-candidate commit and pass.
   - [ ] The About window shows the version and build number of the tagged commit (manual check).
   - [ ] The placeholder icon file holds every size `iconutil` expects (`iconutil -c iconset design/icon/AppIcon.icns` lists them) and appears in the Dock, the About window and on the disk image (manual check).
