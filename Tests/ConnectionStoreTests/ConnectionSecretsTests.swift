@@ -1,57 +1,8 @@
 import ConnectionStore
 import Foundation
-import Synchronization
 import TestSupport
 import Testing
 import VFS
-
-/// A library on a temporary Store folder whose writes can be made to fail between write and rename.
-private struct Folder {
-    private final class Hook: Sendable {
-        private struct Crash: Error {}
-        private let armed = Mutex(false)
-
-        func arm() {
-            armed.withLock { $0 = true }
-        }
-
-        func run() throws {
-            if armed.withLock({ $0 }) {
-                throw Crash()
-            }
-        }
-    }
-
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("cfm-secrets-\(UUID().uuidString)")
-    private let hook = Hook()
-
-    func open() throws -> ConnectionLibrary {
-        let hook = hook
-        return try ConnectionLibrary(directory: url, home: "/Users/test", beforeRename: { try hook.run() })
-    }
-
-    func failWrites() {
-        hook.arm()
-    }
-
-    /// Every file below the folder, hidden ones too.
-    func files() throws -> [String: Data] {
-        var files: [String: Data] = [:]
-        for path in try FileManager.default.subpathsOfDirectory(atPath: url.path) {
-            var isDirectory: ObjCBool = false
-            let file = url.appendingPathComponent(path)
-            _ = FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory)
-            if !isDirectory.boolValue {
-                files[path] = try Data(contentsOf: file)
-            }
-        }
-        return files
-    }
-
-    func remove() {
-        try? FileManager.default.removeItem(at: url)
-    }
-}
 
 private func json(_ value: some Encodable) throws -> String {
     String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
@@ -76,42 +27,25 @@ private func properties(of value: Any, module: Substring? = nil, prefix: String 
 }
 
 private func populated(_ protocol: ConnectionProtocol) -> ConnectionSpec {
-    var spec = ConnectionSpec(name: "Server", protocol: `protocol`, host: "example.com")
-    spec.port = 22
-    spec.user = "deploy"
-    spec.initialPath = "/var/www"
-    spec.groupID = UUID()
-    spec.localFolder = "~/Sites"
-    var ssh = SSHOptions()
-    ssh.privateKeyPath = "~/.ssh/id_ed25519"
-    ssh.agentSocketPath = "~/agent.sock"
-    ssh.jumpHost = "me@bastion"
-    switch `protocol` {
-    case .sftp:
-        var sftp = SFTPOptions()
-        sftp.ssh = ssh
-        spec.options = .sftp(sftp)
-    case .scp: spec.options = .scp(ssh)
-    default: break
+    var spec = ConnectionSpec.populated()
+    spec.protocol = `protocol`
+    switch (`protocol`, spec.options) {
+    case (.sftp, _): break
+    case (.scp, .sftp(let sftp)): spec.options = .scp(sftp.ssh)
+    default: spec.options = .none
     }
     return spec
 }
 
-private let recordKeys = [
+/// The fields of a connection, both as stored properties and as encoded keys.
+private let recordFields = [
     "groupID", "host", "id", "initialPath", "isFavourite", "localFolder", "maxTransferSessions", "name", "options",
     "port", "protocol", "reconnectAutomatically", "sortIndex", "syncWithICloud", "user",
-]
-
-private let recordProperties = [
-    "groupID", "host", "id", "initialPath", "isFavourite", "localFolder", "maxTransferSessions", "name", "options",
-    "port", "protocol", "reconnectAutomatically", "sortIndex", "syncWithICloud", "user",
-]
-
-private let sshKeys = [
-    "ssh.agentSocketPath", "ssh.authentication", "ssh.jumpHost", "ssh.privateKeyPath", "ssh.useUserConfig",
 ]
 
 private let sshProperties = ["agentSocketPath", "authentication", "jumpHost", "privateKeyPath", "useUserConfig"]
+
+private let sshKeys = sshProperties.map { "ssh.\($0)" }
 
 private func secretFields(_ marker: String) -> String {
     ["password", "passphrase", "secretKey", "oneTimeCode", "privateKey"]
@@ -141,17 +75,17 @@ struct Unit_App_ConnectionStoreSecrets {
     @Test("The encoded keys are exactly the reviewed ones")
     func encodedKeys() throws {
         let sftp = try object(populated(.sftp))
-        #expect(sftp.keys.sorted() == recordKeys)
+        #expect(sftp.keys.sorted() == recordFields)
         #expect(
             (sftp["options"] as? [String: Any])?.keys.sorted()
                 == ["sftp.fsyncAfterUpload", "ssh.agentSocketPath", "ssh.authentication", "ssh.fallBackToSCP"]
                 + ["ssh.jumpHost", "ssh.privateKeyPath", "ssh.useUserConfig"])
 
         let scp = try object(populated(.scp))
-        #expect(scp.keys.sorted() == recordKeys)
+        #expect(scp.keys.sorted() == recordFields)
         #expect((scp["options"] as? [String: Any])?.keys.sorted() == sshKeys)
 
-        #expect(try object(populated(.ftp)).keys.sorted() == recordKeys.filter { $0 != "options" })
+        #expect(try object(populated(.ftp)).keys.sorted() == recordFields.filter { $0 != "options" })
 
         #expect(try object(ConnectionGroup(name: "Prod")).keys.sorted() == ["id", "name", "sortIndex"])
         let favourite = FavouriteFolder(
@@ -164,12 +98,12 @@ struct Unit_App_ConnectionStoreSecrets {
         let sftp =
             ["options.sftp", "options.sftp.fallBackToSCP", "options.sftp.fsyncAfterUpload", "options.sftp.ssh"]
             + sshProperties.map { "options.sftp.ssh.\($0)" }
-        #expect(properties(of: populated(.sftp)).sorted() == (recordProperties + sftp).sorted())
+        #expect(properties(of: populated(.sftp)).sorted() == (recordFields + sftp).sorted())
 
         let scp = ["options.scp"] + sshProperties.map { "options.scp.\($0)" }
-        #expect(properties(of: populated(.scp)).sorted() == (recordProperties + scp).sorted())
+        #expect(properties(of: populated(.scp)).sorted() == (recordFields + scp).sorted())
 
-        #expect(properties(of: populated(.ftp)).sorted() == recordProperties)
+        #expect(properties(of: populated(.ftp)).sorted() == recordFields)
 
         #expect(properties(of: ConnectionGroup(name: "Prod")).sorted() == ["id", "name", "sortIndex"])
         let favourite = FavouriteFolder(name: "www", location: Location(fileSystem: .local, path: .root))
@@ -205,7 +139,7 @@ struct Unit_App_ConnectionStoreSecrets {
         try await library.add(imported)
         try await expectNoMarker()
 
-        folder.failWrites()
+        folder.hook.arm { _ in true }
         await #expect(throws: (any Error).self) { try await library.duplicate(spec.id) }
         #expect(try folder.files()[".connections.json.tmp"] != nil)
         try await expectNoMarker()

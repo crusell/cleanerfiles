@@ -4,10 +4,8 @@ import VFS
 /// The reference implementation of `FileSystem`, held in memory (`testing.md` section 4.1).
 public struct InMemoryFileSystem: FileSystem {
     public let id: FileSystemID
-    private let timestampPrecision: Timestamp.Precision
-    private let partSize: Int
     private let listBatchSize: Int
-    private let capabilitiesAt: @Sendable (VFSPath) -> Capabilities
+    private var capabilitiesAt: @Sendable (VFSPath) -> Capabilities
     private let store: InMemoryStore
 
     public init(
@@ -24,25 +22,16 @@ public struct InMemoryFileSystem: FileSystem {
         listBatchSize: Int = 500, capabilitiesAt: @escaping @Sendable (VFSPath) -> Capabilities
     ) {
         self.id = id
-        self.timestampPrecision = timestampPrecision
-        self.partSize = partSize
         self.listBatchSize = listBatchSize
         self.capabilitiesAt = capabilitiesAt
         store = InMemoryStore(precision: timestampPrecision, partSize: partSize)
     }
 
-    private init(_ other: InMemoryFileSystem, capabilities: Capabilities) {
-        id = other.id
-        timestampPrecision = other.timestampPrecision
-        partSize = other.partSize
-        listBatchSize = other.listBatchSize
-        capabilitiesAt = { _ in capabilities }
-        store = other.store
-    }
-
     /// Another facade, same id and settings, over the SAME stored tree. Used to fill a tree that is then read-only.
     public func view(capabilities: Capabilities) -> InMemoryFileSystem {
-        InMemoryFileSystem(self, capabilities: capabilities)
+        var copy = self
+        copy.capabilitiesAt = { _ in capabilities }
+        return copy
     }
 
     /// Reading, listing, writing or removing this path then fails with permissionDenied.

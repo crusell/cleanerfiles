@@ -149,7 +149,7 @@ extension Conformance {
     @Sendable private static func c10(_ context: ConformanceContext) async throws {
         for file in SeedTree.sizedFiles {
             // Compares the bytes themselves, which says more than their SHA-256.
-            let data = try await read(context, context.seed(file.name), limit: file.size)
+            let data = try await context.read(context.seed(file.name), limit: file.size)
             try context.require(data == file.content, "\(file.name.display) was read as \(data.count) other bytes")
         }
     }
@@ -159,7 +159,7 @@ extension Conformance {
             (SeedTree.mediumFile, 10_000), (SeedTree.sizedFiles[1], 10), (SeedTree.sizedFiles[0], 10),
         ] {
             let path = try context.seed(file.name)
-            try await withSource(context, path) { source in
+            try await context.withSource(path) { source in
                 var total = 0
                 while let data = try await source.read(upTo: count) {
                     try context.require(!data.isEmpty, "read returned empty Data after \(total) bytes")
@@ -186,7 +186,7 @@ extension Conformance {
         }
         let content = file.content
         for offset in [1, file.size - 1, file.size] {
-            let rest = try await read(context, path, offset: offset, limit: file.size)
+            let rest = try await context.read(path, offset: offset, limit: file.size)
             try context.require(
                 rest == content.dropFirst(Int(offset)),
                 "openRead at \(offset) returned \(rest.count) bytes that are not the rest of the file")
@@ -224,12 +224,9 @@ extension Conformance {
         let path = try await context.directory().appending("now")
         try await context.fileSystem.writeFile(path, Data("now".utf8))
         let time = try modified(context, await context.fileSystem.stat(path, followSymlinks: false))
-        let coarseness: Double =
-            switch time.precision {
-            case .nanosecond, .second: 0
-            case .minute: 60
-            case .day: 86_400
-            }
+        // A time to the second has no tolerance of its own.
+        let unit = time.precision.seconds
+        let coarseness = unit > 1 ? Double(unit) : 0
         let difference = Double(time.seconds) - Date().timeIntervalSince1970
         try context.require(
             abs(difference) <= 120 + coarseness, "a file written now is \(difference) s from the test clock")
@@ -255,7 +252,7 @@ extension Conformance {
         if subject.deniedFile == nil, subject.deniedDirectory == nil { try context.skip("no permissions") }
         if let file = subject.deniedFile {
             try await context.expect("reading a denied file", \.isPermissionDenied) {
-                _ = try await read(context, file, limit: .max)
+                _ = try await context.read(file, limit: .max)
             }
         }
         if let directory = subject.deniedDirectory {
@@ -332,35 +329,6 @@ extension Conformance {
             missing.isEmpty && extra.isEmpty,
             "list lacks \(missing.count) entries \(missing.prefix(5).map(\.display)) and has \(extra.count) extra "
                 + "entries \(extra.prefix(5).map(\.display))")
-    }
-
-    private static func withSource(
-        _ context: ConformanceContext, _ path: VFSPath, offset: UInt64 = 0,
-        _ body: (any ByteSource) async throws -> Void
-    ) async throws {
-        let source = try await context.fileSystem.openRead(path, offset: offset)
-        do {
-            try await body(source)
-        } catch {
-            await source.close()
-            throw error
-        }
-        await source.close()
-    }
-
-    /// The bytes from the offset to the end. Unlike `readAll`, it also ends when the source never does.
-    private static func read(_ context: ConformanceContext, _ path: VFSPath, offset: UInt64 = 0, limit: UInt64)
-        async throws -> Data
-    {
-        var result = Data()
-        try await withSource(context, path, offset: offset) { source in
-            while let data = try await source.read(upTo: 1 << 20) {
-                try context.require(!data.isEmpty, "read returned empty Data after \(result.count) bytes")
-                result.append(data)
-                try context.require(result.count <= limit, "read returned more than the \(limit) bytes of the file")
-            }
-        }
-        return result
     }
 
     private static func requireUsable(_ context: ConformanceContext) async throws {

@@ -41,10 +41,8 @@ struct Unit_VFS_SyntheticFileSystem {
         let fs = SyntheticFileSystem(files: [fileName("a"): 1, fileName("b"): big], seed: 1)
         #expect(fs.id == .local)
         var sizes: [String: UInt64?] = [:]
-        for try await batch in fs.list(.root) {
-            for entry in batch {
-                sizes[entry.name.display] = entry.size
-            }
+        for entry in try await fs.entries(.root) {
+            sizes[entry.name.display] = entry.size
         }
         #expect(sizes == ["a": 1, "b": big])
         #expect(try await fs.stat(.root, followSymlinks: true).kind == .directory)
@@ -149,8 +147,10 @@ struct Unit_VFS_SyntheticFileSystem {
             var peak = 0
             while offset < total {
                 let data = content.bytes(at: offset, count: chunk)
+                // Both hash the data, so they do it at the same time.
+                async let write: Void = sink.write(data)
                 expected.update(data)
-                try await sink.write(data)
+                try await write
                 offset += UInt64(chunk)
                 // The first 8 MiB warm up the allocator and the hashes.
                 if offset == 8 << 20 { baseline = residentMemory() }

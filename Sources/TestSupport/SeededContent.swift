@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// SplitMix64: the same seed gives the same numbers on every platform.
 package struct SeededGenerator: RandomNumberGenerator, Sendable {
@@ -23,19 +24,35 @@ package struct SeededGenerator: RandomNumberGenerator, Sendable {
 /// The bytes are copied in bulk, so that large files stay fast in a debug build.
 package struct SeededContent: Sendable {
     private static let blockSize = 64 * 1024
-    private let block: [UInt8]
+    private let block: Block
+
+    /// The block, generated only as far as it has been asked for, because most files of a test are small.
+    private final class Block: Sendable {
+        private let state: Mutex<(generator: SeededGenerator, bytes: [UInt8])>
+
+        init(seed: UInt64) {
+            state = Mutex((generator: SeededGenerator(seed: seed), bytes: []))
+        }
+
+        /// At least the first `count` bytes.
+        func prefix(_ count: Int) -> [UInt8] {
+            state.withLock { state in
+                while state.bytes.count < count {
+                    let next = state.generator.next().littleEndian
+                    withUnsafeBytes(of: next) { state.bytes.append(contentsOf: $0) }
+                }
+                return state.bytes
+            }
+        }
+    }
 
     package init(seed: UInt64) {
-        var generator = SeededGenerator(seed: seed)
-        var block: [UInt8] = []
-        block.reserveCapacity(Self.blockSize)
-        for _ in 0..<(Self.blockSize / 8) {
-            withUnsafeBytes(of: generator.next().littleEndian) { block.append(contentsOf: $0) }
-        }
-        self.block = block
+        block = Block(seed: seed)
     }
 
     package func bytes(at offset: UInt64, count: Int) -> Data {
+        let first = Int(offset % UInt64(Self.blockSize))
+        let block = self.block.prefix(min(first + count, Self.blockSize))
         var result = Data(count: count)
         result.withUnsafeMutableBytes { output in
             block.withUnsafeBytes { block in

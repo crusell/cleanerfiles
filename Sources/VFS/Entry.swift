@@ -36,6 +36,15 @@ public struct Entry: Equatable, Codable, Sendable, Identifiable {
 public struct Timestamp: Hashable, Codable, Sendable {
     public enum Precision: String, Codable, Sendable {
         case nanosecond, second, minute, day
+
+        /// The step in whole seconds; 1 for nanoseconds.
+        package var seconds: Int64 {
+            switch self {
+            case .nanosecond, .second: 1
+            case .minute: 60
+            case .day: 86_400
+            }
+        }
     }
 
     public let seconds: Int64  // since 1970 UTC

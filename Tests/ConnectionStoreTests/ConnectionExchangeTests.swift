@@ -8,31 +8,6 @@ import VFS
 struct Unit_App_ConnectionStoreExchange {
     static let prod = ConnectionGroup(name: "Prod", sortIndex: 3)
 
-    /// Every non-secret field away from its default.
-    static func fullConnection() -> ConnectionSpec {
-        var spec = ConnectionSpec(name: "Server", protocol: .sftp, host: "example.com")
-        spec.port = 2222
-        spec.user = "deploy"
-        spec.initialPath = "/var/www"
-        spec.reconnectAutomatically = false
-        spec.maxTransferSessions = 2
-        var options = SFTPOptions()
-        options.ssh.authentication = .key
-        options.ssh.privateKeyPath = "~/.ssh/id_ed25519"
-        options.ssh.useUserConfig = false
-        options.ssh.agentSocketPath = "~/agent.sock"
-        options.ssh.jumpHost = "me@bastion:2200"
-        options.fallBackToSCP = false
-        options.fsyncAfterUpload = true
-        spec.options = .sftp(options)
-        spec.groupID = prod.id
-        spec.sortIndex = 7
-        spec.isFavourite = true
-        spec.localFolder = "~/Sites"
-        spec.syncWithICloud = true
-        return spec
-    }
-
     static func file(connections: [String], groups: [String] = [], version: Int = 1) -> Data {
         let content = """
             "connections": [\(connections.joined(separator: ","))], "groups": [\(groups.joined(separator: ","))]
@@ -71,7 +46,7 @@ struct Unit_App_ConnectionStoreExchange {
 
     @Test("Export then import keeps every field but id, sortIndex and syncWithICloud, and the group by name")
     func roundTrip() throws {
-        let original = Self.fullConnection()
+        let original = ConnectionSpec.populated(groupID: Self.prod.id)
         let unused = ConnectionGroup(name: "Unused")
         let data = try ConnectionExport.data(connections: [original], groups: [unused, Self.prod])
         #expect(!String(decoding: data, as: UTF8.self).contains("Unused"))
@@ -99,11 +74,12 @@ struct Unit_App_ConnectionStoreExchange {
 
     @Test("Importing the same file twice adds, with new ids and a suffix, and reuses the group")
     func twice() throws {
-        let data = try ConnectionExport.data(connections: [Self.fullConnection()], groups: [Self.prod])
+        let data = try ConnectionExport.data(
+            connections: [ConnectionSpec.populated(groupID: Self.prod.id)], groups: [Self.prod])
         var contents = LibraryContents()
         contents.add(try ConnectionImport(exportedData: data))
         contents.add(try ConnectionImport(exportedData: data))
-        #expect(contents.connections.map(\.name) == ["Server", "Server 2"])
+        #expect(contents.connections.map(\.name) == ["Web", "Web 2"])
         #expect(Set(contents.connections.map(\.id)).count == 2)
         #expect(contents.connections.map(\.sortIndex) == [0, 1])
         #expect(contents.groups.map(\.name) == ["Prod"])
@@ -118,7 +94,8 @@ struct Unit_App_ConnectionStoreExchange {
 
     @Test("A group only removed connections used is not created")
     func unusedGroup() throws {
-        let data = try ConnectionExport.data(connections: [Self.fullConnection()], groups: [Self.prod])
+        let data = try ConnectionExport.data(
+            connections: [ConnectionSpec.populated(groupID: Self.prod.id)], groups: [Self.prod])
         var imported = try ConnectionImport(exportedData: data)
         imported.connections = []
         var contents = LibraryContents()

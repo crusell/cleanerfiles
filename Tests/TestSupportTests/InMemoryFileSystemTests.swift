@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 import TestSupport
 import Testing
 import VFS
@@ -15,11 +14,7 @@ private func capabilities(_ change: (inout Capabilities) -> Void) -> Capabilitie
 }
 
 private func names(_ fileSystem: any FileSystem, _ directory: VFSPath) async throws -> [String] {
-    var result: [String] = []
-    for try await batch in fileSystem.list(directory) {
-        result += batch.map(\.name.display)
-    }
-    return result
+    try await fileSystem.entries(directory).map(\.name.display)
 }
 
 private func write(_ fileSystem: any FileSystem, _ target: VFSPath, _ data: Data, _ mode: WriteOptions.Mode)
@@ -175,8 +170,8 @@ struct Unit_VFS_InMemoryFileSystem {
         let file = try path("a.bin")
         try await write(fs, file, data, .create)
 
-        let progress = Progress()
-        try await fs.copyWithinFileSystem(file, to: path("b")) { progress.add($0) }
+        let progress = Recorder<UInt64>()
+        try await fs.copyWithinFileSystem(file, to: path("b")) { progress.append($0) }
         try await write(fs, file, Data(), .truncate)
         #expect(try await fs.readAll(path("b")) == data)
         let reported = progress.values
@@ -335,6 +330,11 @@ struct Unit_VFS_InMemoryFileSystem {
         #expect(try await fs.resumableWriteOffset(file) == 4)
         await #expect(throws: VFSError.self) { try await write(fs, file, Data(), .resume(at: 6)) }
         try await write(fs, file, Data("qr".utf8), .resume(at: 4))
+        #expect(try await fs.readAll(file) == Data("klmnqr".utf8))
+        // As on S3, only an interrupted write can be continued, not a finished file.
+        await #expect(throws: VFSError.unsupported(operation: "resume")) {
+            try await write(fs, file, Data("s".utf8), .resume(at: 6))
+        }
         #expect(try await fs.readAll(file) == Data("klmnqr".utf8))
         #expect(try await fs.resumableWriteOffset(file) == nil)
 
@@ -503,16 +503,5 @@ struct Unit_VFS_InMemoryFileSystem {
         }
         #expect(try await names(fs, .root) == ["shared"])
         #expect(try await names(fs, path("shared")).count == 100)
-    }
-}
-
-/// Collects what a `progress` closure reports.
-private final class Progress: Sendable {
-    private let reported = Mutex<[UInt64]>([])
-
-    var values: [UInt64] { reported.withLock { $0 } }
-
-    func add(_ value: UInt64) {
-        reported.withLock { $0.append(value) }
     }
 }

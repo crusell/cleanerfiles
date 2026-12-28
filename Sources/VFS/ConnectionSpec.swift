@@ -3,7 +3,7 @@ import Foundation
 /// A saved or ad-hoc connection (protocols.md section 2.1). It has no field for a secret: passwords, passphrases
 /// and keys belong to the Keychain.
 public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
-    public let id: ConnectionID
+    public private(set) var id: ConnectionID
     public var name: String
     public var `protocol`: ConnectionProtocol
     public var host: String
@@ -39,18 +39,8 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
 
     /// A copy with another identity, every other field equal.
     public func withID(_ id: ConnectionID) -> ConnectionSpec {
-        var copy = ConnectionSpec(id: id, name: name, protocol: `protocol`, host: host)
-        copy.port = port
-        copy.user = user
-        copy.initialPath = initialPath
-        copy.reconnectAutomatically = reconnectAutomatically
-        copy.maxTransferSessions = maxTransferSessions
-        copy.options = options
-        copy.groupID = groupID
-        copy.sortIndex = sortIndex
-        copy.isFavourite = isFavourite
-        copy.localFolder = localFolder
-        copy.syncWithICloud = syncWithICloud
+        var copy = self
+        copy.id = id
         return copy
     }
 

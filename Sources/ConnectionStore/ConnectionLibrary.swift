@@ -68,19 +68,16 @@ public actor ConnectionLibrary {
     }
 
     /// Applies `body` to a copy, validates what it added or edited, writes and publishes. A stored record that is
-    /// invalid can still be moved, ungrouped or deleted and never blocks another change.
+    /// invalid can still be moved, ungrouped or deleted and never blocks another change. The contents are always
+    /// normalised, so `body` can use a count as the next index.
     package func update(_ body: (inout LibraryContents) throws -> Void) throws {
         var new = contents
         try body(&new)
         new.normalise()
         guard new != contents else { return }
-        for connection in new.connections {
-            let unchanged = contents.connections.contains {
-                $0.id == connection.id && $0.unplaced == connection.unplaced
-            }
-            if !unchanged {
-                try connection.validate()
-            }
+        let accepted = Set(contents.connections.map(\.unplaced))
+        for connection in new.connections where !accepted.contains(connection.unplaced) {
+            try connection.validate()
         }
 
         // Trust given to one server is not valid for another. It goes first, so that a failure in between can only
@@ -130,7 +127,7 @@ public actor ConnectionLibrary {
             if let position, contents.connections[position].groupID == spec.groupID {
                 spec.sortIndex = contents.connections[position].sortIndex
             } else {
-                spec.sortIndex = contents.nextSortIndex(inGroup: spec.groupID)
+                spec.sortIndex = contents.connections.count { $0.groupID == spec.groupID }
             }
             if let position {
                 contents.connections[position] = spec
@@ -178,16 +175,7 @@ public actor ConnectionLibrary {
 
     public func save(_ group: ConnectionGroup) throws {
         guard group.name.isDisplayName else { throw VFSError.nameInvalid(ConnectionField.name.rawValue) }
-        try update { contents in
-            var group = group
-            if let position = contents.groups.firstIndex(where: { $0.id == group.id }) {
-                group.sortIndex = contents.groups[position].sortIndex
-                contents.groups[position] = group
-            } else {
-                group.sortIndex = contents.nextGroupSortIndex
-                contents.groups.append(group)
-            }
-        }
+        try update { $0.groups.upsert(group, by: \.sortIndex) }
     }
 
     /// Its connections become ungrouped.
@@ -196,24 +184,12 @@ public actor ConnectionLibrary {
     }
 
     public func moveGroup(_ id: UUID, to index: Int) throws {
-        try update { contents in
-            guard let position = contents.groups.firstIndex(where: { $0.id == id }) else {
-                throw VFSError.unsupported(operation: "moveGroup")
-            }
-            contents.groups.move(position, to: index, by: \.sortIndex)
-        }
+        try update { try $0.groups.move(id, to: index, by: \.sortIndex, operation: "moveGroup") }
     }
 
     public func save(_ favourite: FavouriteFolder) throws {
         try update { contents in
-            var favourite = favourite
-            if let position = contents.favourites.firstIndex(where: { $0.id == favourite.id }) {
-                favourite.sortIndex = contents.favourites[position].sortIndex
-                contents.favourites[position] = favourite
-            } else {
-                favourite.sortIndex = contents.nextFavouriteSortIndex
-                contents.favourites.append(favourite)
-            }
+            contents.favourites.upsert(favourite, by: \.sortIndex)
             // Normalising drops a favourite on a connection that is not saved.
             contents.normalise()
             guard contents.favourites.contains(where: { $0.id == favourite.id }) else {
@@ -227,12 +203,7 @@ public actor ConnectionLibrary {
     }
 
     public func moveFavourite(_ id: UUID, to index: Int) throws {
-        try update { contents in
-            guard let position = contents.favourites.firstIndex(where: { $0.id == id }) else {
-                throw VFSError.unsupported(operation: "moveFavourite")
-            }
-            contents.favourites.move(position, to: index, by: \.sortIndex)
-        }
+        try update { try $0.favourites.move(id, to: index, by: \.sortIndex, operation: "moveFavourite") }
     }
 
     // MARK: - Trust, kept on this Mac only: never exported, synced or duplicated
@@ -291,11 +262,33 @@ extension Array {
         _ position: Int, to index: Int, by key: WritableKeyPath<Element, Int>,
         where matches: (Element) -> Bool = { _ in true }
     ) {
-        var order = indices.filter { $0 != position && matches(self[$0]) }
-            .sorted { (self[$0][keyPath: key], $0) < (self[$1][keyPath: key], $1) }
+        var order = positions(by: key, where: matches).filter { $0 != position }
         order.insert(position, at: Swift.min(Swift.max(index, 0), order.count))
         for (number, element) in order.enumerated() {
             self[element][keyPath: key] = number
         }
+    }
+}
+
+extension Array where Element: Identifiable {
+    /// Replaces the element with the same identity in its place in the order, or adds this one last.
+    fileprivate mutating func upsert(_ element: Element, by key: WritableKeyPath<Element, Int>) {
+        var element = element
+        if let position = firstIndex(where: { $0.id == element.id }) {
+            element[keyPath: key] = self[position][keyPath: key]
+            self[position] = element
+        } else {
+            element[keyPath: key] = count
+            append(element)
+        }
+    }
+
+    fileprivate mutating func move(
+        _ id: Element.ID, to index: Int, by key: WritableKeyPath<Element, Int>, operation: String
+    ) throws {
+        guard let position = firstIndex(where: { $0.id == id }) else {
+            throw VFSError.unsupported(operation: operation)
+        }
+        move(position, to: index, by: key)
     }
 }

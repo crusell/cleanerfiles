@@ -17,7 +17,7 @@ public struct ConformanceCheck: Sendable, CustomTestStringConvertible {
     public let id: String  // "C26"
     public let behaviour: String
     /// When false, C34 replaces this check on a read-only file system.
-    let runsReadOnly: Bool
+    var runsReadOnly = false
     let body: @Sendable (ConformanceContext) async throws -> Void
 
     public var testDescription: String { id }
@@ -85,12 +85,6 @@ struct ConformanceContext: Sendable {
     let fileSystem: any FileSystem
     let capabilities: Capabilities  // of the scratch directory
     private let directories = Directories()
-
-    init(subject: ConformanceSubject, fileSystem: any FileSystem, capabilities: Capabilities) {
-        self.subject = subject
-        self.fileSystem = fileSystem
-        self.capabilities = capabilities
-    }
 
     /// A new empty directory under scratch, removed after the check.
     func directory() async throws -> VFSPath {

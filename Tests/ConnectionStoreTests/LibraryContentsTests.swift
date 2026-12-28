@@ -6,13 +6,6 @@ import VFS
 
 @Suite(.tags(.unit, .app))
 struct Unit_App_ConnectionStoreContents {
-    static func connection(_ name: String, group: UUID? = nil, at sortIndex: Int = 0) -> ConnectionSpec {
-        var spec = ConnectionSpec(name: name, protocol: .sftp, host: "h")
-        spec.groupID = group
-        spec.sortIndex = sortIndex
-        return spec
-    }
-
     static func favourite(_ name: String, on fileSystem: FileSystemID, at sortIndex: Int = 0) -> FavouriteFolder {
         FavouriteFolder(name: name, location: Location(fileSystem: fileSystem, path: .root), sortIndex: sortIndex)
     }
@@ -25,40 +18,25 @@ struct Unit_App_ConnectionStoreContents {
     func order() {
         let group = UUID()
         let contents = LibraryContents(connections: [
-            Self.connection("c", group: group, at: 2), Self.connection("a", group: group, at: 1),
-            Self.connection("other", at: 0), Self.connection("b", group: group, at: 1),
+            connection("c", group: group, at: 2), connection("a", group: group, at: 1),
+            connection("other", at: 0), connection("b", group: group, at: 1),
         ])
         #expect(contents.connections(in: group).map(\.name) == ["a", "b", "c"])
         #expect(contents.connections(in: nil).map(\.name) == ["other"])
         #expect(contents.connections(in: UUID()).isEmpty)
     }
 
-    @Test("The next index is the highest plus one, or 0")
-    func nextIndex() {
+    @Test("Normalising numbers each group on its own and keeps the order")
+    func normaliseNumbers() {
         let group = UUID()
-        var contents = LibraryContents()
-        #expect(contents.nextSortIndex(inGroup: nil) == 0)
-        #expect(contents.nextGroupSortIndex == 0)
-        #expect(contents.nextFavouriteSortIndex == 0)
-        contents.connections = [Self.connection("a", group: group, at: 4), Self.connection("b", group: group, at: 1)]
-        contents.groups = [ConnectionGroup(id: group, name: "g", sortIndex: 2)]
-        contents.favourites = [Self.favourite("f", on: .local, at: 6)]
-        #expect(contents.nextSortIndex(inGroup: group) == 5)
-        #expect(contents.nextSortIndex(inGroup: nil) == 0)
-        #expect(contents.nextGroupSortIndex == 3)
-        #expect(contents.nextFavouriteSortIndex == 7)
-    }
-
-    @Test("Renumbering keeps the order and touches one group only")
-    func renumber() {
-        let group = UUID()
-        var contents = LibraryContents(connections: [
-            Self.connection("b", group: group, at: 9), Self.connection("a", group: group, at: 3),
-            Self.connection("other", at: 5),
-        ])
-        contents.renumber(group: group)
+        var contents = LibraryContents(
+            connections: [
+                connection("b", group: group, at: 9), connection("a", group: group, at: 3), connection("other", at: 5),
+            ],
+            groups: [ConnectionGroup(id: group, name: "g")])
+        contents.normalise()
         #expect(contents.connections.map(\.name) == ["b", "a", "other"])
-        #expect(contents.connections.map(\.sortIndex) == [1, 0, 5])
+        #expect(contents.connections.map(\.sortIndex) == [1, 0, 0])
     }
 
     @Test("Connections of an unknown group are appended to the ungrouped ones in their order")
@@ -67,8 +45,8 @@ struct Unit_App_ConnectionStoreContents {
         let unknown = UUID()
         var contents = LibraryContents(
             connections: [
-                Self.connection("lost2", group: unknown, at: 1), Self.connection("lost1", group: unknown, at: 0),
-                Self.connection("free", at: .max), Self.connection("kept", group: known, at: 3),
+                connection("lost2", group: unknown, at: 1), connection("lost1", group: unknown, at: 0),
+                connection("free", at: .max), connection("kept", group: known, at: 3),
             ],
             groups: [
                 ConnectionGroup(name: "second", sortIndex: 8), ConnectionGroup(id: known, name: "first", sortIndex: 2),
@@ -82,7 +60,7 @@ struct Unit_App_ConnectionStoreContents {
 
     @Test("Favourites on an unknown connection are dropped, however deeply nested")
     func normaliseFavourites() {
-        let known = Self.connection("known")
+        let known = connection("known")
         let onKnown = FileSystemID.connection(known.id)
         let onUnknown = FileSystemID.connection(UUID())
         var contents = LibraryContents(
@@ -106,8 +84,8 @@ struct Unit_App_ConnectionStoreContents {
         let known = UUID()
         var contents = LibraryContents(
             connections: [
-                Self.connection("a", group: UUID(), at: 1), Self.connection("b", at: 1), Self.connection("c", at: 1),
-                Self.connection("d", group: known, at: -4), Self.connection("e", group: UUID(), at: 0),
+                connection("a", group: UUID(), at: 1), connection("b", at: 1), connection("c", at: 1),
+                connection("d", group: known, at: -4), connection("e", group: UUID(), at: 0),
             ],
             groups: [ConnectionGroup(id: known, name: "g", sortIndex: 5)],
             favourites: [

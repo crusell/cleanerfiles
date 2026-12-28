@@ -23,7 +23,7 @@ public struct ConformanceSubject: Sendable, CustomTestStringConvertible {
     /// An existing directory that holds exactly `SeedTree.nodes(symlinks:)`, with symlinks as the capability says.
     public var seed: VFSPath
     /// A remote backend has the same capabilities for every path.
-    public var isRemote: Bool
+    public var isRemote: Bool { id != .local }
     /// Entries that the test user may not read, list or remove. They are outside `seed`.
     /// `nil` for a backend without permissions.
     public var deniedFile: VFSPath?
@@ -39,7 +39,7 @@ public struct ConformanceSubject: Sendable, CustomTestStringConvertible {
     public var connect: @Sendable () async throws -> any FileSystem
 
     public init(
-        name: String, id: FileSystemID, scratch: VFSPath, seed: VFSPath, isRemote: Bool, deniedFile: VFSPath? = nil,
+        name: String, id: FileSystemID, scratch: VFSPath, seed: VFSPath, deniedFile: VFSPath? = nil,
         deniedDirectory: VFSPath? = nil, partSize: Int? = nil, unrepresentableName: String? = nil,
         normalise: @escaping @Sendable (FileName) -> FileName = { $0 }, connectErrors: ConnectErrors? = nil,
         connect: @escaping @Sendable () async throws -> any FileSystem
@@ -48,7 +48,6 @@ public struct ConformanceSubject: Sendable, CustomTestStringConvertible {
         self.id = id
         self.scratch = scratch
         self.seed = seed
-        self.isRemote = isRemote
         self.deniedFile = deniedFile
         self.deniedDirectory = deniedDirectory
         self.partSize = partSize

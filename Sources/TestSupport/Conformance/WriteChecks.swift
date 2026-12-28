@@ -4,19 +4,17 @@ import VFS
 /// Checks of `openWrite`, `ByteSink` and resumption. A read-only file system has C34 instead.
 extension Conformance {
     static let writeChecks: [ConformanceCheck] = [
-        ConformanceCheck(id: "C15", behaviour: "openWrite with mode create", runsReadOnly: false, body: c15),
-        ConformanceCheck(id: "C16", behaviour: "openWrite with mode truncate", runsReadOnly: false, body: c16),
-        ConformanceCheck(id: "C17", behaviour: "openWrite with mode resume", runsReadOnly: false, body: c17),
-        ConformanceCheck(id: "C18", behaviour: "abort of a write", runsReadOnly: false, body: c18),
-        ConformanceCheck(id: "C19", behaviour: "a zero-byte write", runsReadOnly: false, body: c19),
-        ConformanceCheck(id: "C20", behaviour: "WriteOptions.modified", runsReadOnly: false, body: c20),
-        ConformanceCheck(id: "C21", behaviour: "WriteOptions.permissions", runsReadOnly: false, body: c21),
-        ConformanceCheck(
-            id: "C22", behaviour: "openWrite into a missing parent or onto a directory", runsReadOnly: false,
-            body: c22),
-        ConformanceCheck(id: "C37", behaviour: "cancelling read and write", runsReadOnly: false, body: c37),
-        ConformanceCheck(id: "C44", behaviour: "resumableWriteOffset", runsReadOnly: false, body: c44),
-        ConformanceCheck(id: "C45", behaviour: "a sink that publishes atomically", runsReadOnly: false, body: c45),
+        ConformanceCheck(id: "C15", behaviour: "openWrite with mode create", body: c15),
+        ConformanceCheck(id: "C16", behaviour: "openWrite with mode truncate", body: c16),
+        ConformanceCheck(id: "C17", behaviour: "openWrite with mode resume", body: c17),
+        ConformanceCheck(id: "C18", behaviour: "abort of a write", body: c18),
+        ConformanceCheck(id: "C19", behaviour: "a zero-byte write", body: c19),
+        ConformanceCheck(id: "C20", behaviour: "WriteOptions.modified", body: c20),
+        ConformanceCheck(id: "C21", behaviour: "WriteOptions.permissions", body: c21),
+        ConformanceCheck(id: "C22", behaviour: "openWrite into a missing parent or onto a directory", body: c22),
+        ConformanceCheck(id: "C37", behaviour: "cancelling read and write", body: c37),
+        ConformanceCheck(id: "C44", behaviour: "resumableWriteOffset", body: c44),
+        ConformanceCheck(id: "C45", behaviour: "a sink that publishes atomically", body: c45),
     ]
 
     @Sendable private static func c15(_ context: ConformanceContext) async throws {
@@ -38,6 +36,7 @@ extension Conformance {
         try await requireFile(context, path, shorter)
     }
 
+    /// A sink that publishes atomically continues an interrupted write only (C44), never a finished file.
     @Sendable private static func c17(_ context: ConformanceContext) async throws {
         let path = try await context.directory().appending("file")
         let content = bytes(1, 150_000)
@@ -47,7 +46,7 @@ extension Conformance {
             try await context.fileSystem.writeFile(
                 path, data, options: WriteOptions(mode: .resume(at: UInt64(offset))))
         }
-        guard context.capabilities.resumeWrite else {
+        guard context.capabilities.resumeWrite, !context.capabilities.sinkPublishesAtomically else {
             try await context.expectUnsupported("openWrite with mode resume") {
                 try await resume(head.count, Data(content.dropFirst(head.count)))
             }
@@ -92,13 +91,7 @@ extension Conformance {
 
     @Sendable private static func c19(_ context: ConformanceContext) async throws {
         let path = try await context.directory().appending("empty")
-        let sink = try await context.fileSystem.openWrite(path, options: WriteOptions(mode: .create))
-        do {
-            try await sink.finish()
-        } catch {
-            await sink.abort()
-            throw error
-        }
+        try await context.fileSystem.writeFile(path, Data())
         try await requireFile(context, path, Data())
     }
 
@@ -111,16 +104,8 @@ extension Conformance {
         try await requireFile(context, path, content)
         guard context.capabilities.setModifiedOnWrite else { return }
 
-        let time = try await context.fileSystem.stat(path, followSymlinks: false).modified
-        let unit: Int64 =
-            switch time?.precision {
-            case .nanosecond, .second, nil: 1
-            case .minute: 60
-            case .day: 86_400
-            }
-        try context.require(
-            time.map { abs($0.seconds - modified.seconds) < unit } == true,
-            "modified is \(String(describing: time)), not \(modified.seconds)")
+        try context.requireModified(
+            await context.fileSystem.stat(path, followSymlinks: false).modified, modified)
     }
 
     @Sendable private static func c21(_ context: ConformanceContext) async throws {
@@ -131,10 +116,8 @@ extension Conformance {
         try await requireFile(context, path, content)
         guard context.capabilities.posixPermissions else { return }
 
-        let applied = try await context.fileSystem.stat(path, followSymlinks: false).permissions?.mode
-        try context.require(
-            applied.map { $0 & 0o7777 } == mode,
-            "the mode is \(applied.map { String($0, radix: 8) } ?? "missing"), not \(String(mode, radix: 8))")
+        try context.requireMode(
+            await context.fileSystem.stat(path, followSymlinks: false).permissions?.mode, mode)
     }
 
     @Sendable private static func c22(_ context: ConformanceContext) async throws {
@@ -151,8 +134,21 @@ extension Conformance {
 
     // MARK: - Cancellation
 
-    /// How long a looping call runs before it gives up on being cancelled.
-    private static let loopLimit = Duration.seconds(2)
+    /// Ends a looping call that ignores cancellation. The first call may be slow, so it has a limit of its own.
+    private struct LoopLimit {
+        static let firstCall = Duration.seconds(10)
+        private var hasStarted = false
+        private var deadline = ContinuousClock.now + firstCall
+
+        var isReached: Bool { ContinuousClock.now >= deadline }
+
+        mutating func callSucceeded() {
+            if hasStarted { return }
+            hasStarted = true
+            deadline = .now + .seconds(2)
+        }
+    }
+
     private static let chunkSize = 64 * 1024
 
     @Sendable private static func c37(_ context: ConformanceContext) async throws {
@@ -178,7 +174,7 @@ extension Conformance {
             try await loop { continuation.yield() }
         }
         defer { task.cancel() }
-        try await context.within(.seconds(10), "the first \(what)") {
+        try await context.within(LoopLimit.firstCall, "the first \(what)") {
             for await _ in started { return }
         }
         task.cancel()
@@ -199,20 +195,16 @@ extension Conformance {
     private static func readRepeatedly(
         _ context: ConformanceContext, _ path: VFSPath, _ signal: @Sendable () -> Void
     ) async throws {
-        let deadline = ContinuousClock.now + loopLimit
+        var limit = LoopLimit()
         while true {
-            let source = try await context.fileSystem.openRead(path, offset: 0)
-            do {
+            try await context.withSource(path) { source in
                 while try await source.read(upTo: chunkSize) != nil {
                     signal()
-                    try context.require(ContinuousClock.now < deadline, "read ignored cancellation")
+                    limit.callSucceeded()
+                    try context.require(!limit.isReached, "read ignored cancellation")
                 }
-            } catch {
-                await source.close()
-                throw error
             }
-            await source.close()
-            try context.require(ContinuousClock.now < deadline, "read ignored cancellation")
+            try context.require(!limit.isReached, "read ignored cancellation")
         }
     }
 
@@ -220,7 +212,7 @@ extension Conformance {
     private static func writeRepeatedly(
         _ context: ConformanceContext, _ path: VFSPath, _ signal: @Sendable () -> Void
     ) async throws {
-        let deadline = ContinuousClock.now + loopLimit
+        var limit = LoopLimit()
         let chunk = bytes(1, chunkSize)
         var mode = WriteOptions.Mode.create
         while true {
@@ -230,7 +222,8 @@ extension Conformance {
                 for _ in 0..<256 {
                     try await sink.write(chunk)
                     signal()
-                    try context.require(ContinuousClock.now < deadline, "write ignored cancellation")
+                    limit.callSucceeded()
+                    try context.require(!limit.isReached, "write ignored cancellation")
                 }
             } catch {
                 await sink.abort()
@@ -282,9 +275,7 @@ extension Conformance {
         let path = try directory.appending("file")
         let content = bytes(1, (context.subject.partSize ?? chunkSize) + 1)
         let isListed = { @Sendable in
-            var names: [FileName] = []
-            for try await batch in fileSystem.list(directory) { names += batch.map(\.name) }
-            return names.contains { $0 == path.components.last }
+            try await fileSystem.entries(directory).contains { $0.name == path.components.last }
         }
         let requireHidden = { @Sendable (when: String) in
             try await context.expect("stat \(when)", \.isNotFound) {
@@ -313,10 +304,6 @@ extension Conformance {
 
     // MARK: - Helpers
 
-    private static func bytes(_ seed: UInt64, _ count: Int) -> Data {
-        SeededContent(seed: seed).bytes(at: 0, count: count)
-    }
-
     private static func abortedWrite(
         _ context: ConformanceContext, _ path: VFSPath, _ data: Data, expectedSize: Int
     ) async throws {
@@ -331,25 +318,12 @@ extension Conformance {
         await sink.abort()
     }
 
-    /// `stat` and `openRead` show a file with exactly this content. It also ends when the source never does.
+    /// `stat` and `openRead` show a file with exactly this content.
     private static func requireFile(_ context: ConformanceContext, _ path: VFSPath, _ content: Data) async throws {
         let entry = try await context.fileSystem.stat(path, followSymlinks: false)
         try context.require(
             entry.kind == .file && entry.size == UInt64(content.count),
             "stat shows a \(entry.kind) of \(entry.size ?? 0) bytes, not a file of \(content.count)")
-        let source = try await context.fileSystem.openRead(path, offset: 0)
-        var result = Data()
-        do {
-            while let data = try await source.read(upTo: 1 << 20) {
-                try context.require(!data.isEmpty, "read returned empty Data after \(result.count) bytes")
-                result.append(data)
-                try context.require(result.count <= content.count, "read returned more than the file has")
-            }
-        } catch {
-            await source.close()
-            throw error
-        }
-        await source.close()
-        try context.require(result == content, "the file has \(result.count) bytes that are not what was written")
+        try await context.requireContent(path, content)
     }
 }
