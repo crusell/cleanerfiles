@@ -349,7 +349,7 @@ Tests/Servers/
   compose.yaml              one file; common compose subset only (short-form ports, service-name DNS)
   toxiproxy.json            every proxy: name, listen port, upstream
   images/
-    sshd/                   Dockerfile, entrypoint.sh, conf/{main,totp,chroot,nosftp,bastion,bastion-noforward,inner,altkey}.conf
+    sshd/                   Dockerfile, entrypoint.sh, conf/{main,totp,chroot,nosftp,bastion,bastion-noforward,inner,altkey}.conf and common.inc
     dropbear/               Dockerfile
     vsftpd/                 Dockerfile, conf/{tls12,tls13,noreuse,implicit,legacy,badpasv,active,selfsigned,wronghost,expired}.conf
     proftpd/                Dockerfile, conf/{explicit,implicit,sftp}.conf

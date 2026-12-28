@@ -25,6 +25,9 @@ sshd-bastion-noforward 2206 CFM_TEST_SSH_BASTION_NOFWD
 ssh-swap 2207 CFM_TEST_SSH_SWAP
 sftpgo 2209 CFM_TEST_SSH_SFTPGO'
 
+# The services that hold files of the test user.
+file_servers='sshd-main sshd-totp sshd-chroot sshd-bastion sshd-bastion-noforward sshd-inner sshd-altkey sftpgo'
+
 usage() {
     cat >&2 <<'EOF'
 usage: scripts/test-servers up [--profile nightly]
@@ -117,11 +120,8 @@ create_sftpgo_user() {
 }
 
 create_sftpgo_users() {
-    local admin user key keys=''
-    while IFS= read -r key; do
-        keys="$keys${keys:+,}\"$key\""
-    done <"$generated/keys/authorized_keys"
-
+    local admin user keys
+    keys=$(sed 's/.*/"&"/' "$generated/keys/authorized_keys" | paste -sd , -)
     admin=$(sftpgo_token token admin)
     create_sftpgo_user "$admin" "$test_user" "$keys" ''
     # SFTPGo asks for the code only with keyboard-interactive; a key or a password alone would let this user in.
@@ -136,21 +136,19 @@ create_sftpgo_users() {
 
 # Gives every server its files, all at the same time.
 seed_all() {
-    local service root index=0 failed=0
-    local names=() pids=()
-    for service in sshd-main sshd-totp sshd-chroot sshd-bastion sshd-bastion-noforward sshd-inner sshd-altkey sftpgo; do
+    local service root job failed=0
+    local jobs=()
+    for service in $file_servers; do
         root=/home/test
         [ "$service" != sftpgo ] || root=/srv/sftpgo/data
         compose exec -T -u root "$service" sh /seed/seed.sh "$root" 1000:1000 </dev/null &
-        names+=("$service")
-        pids+=("$!")
+        jobs+=("$!:$service")
     done
-    while [ "$index" -lt "${#pids[@]}" ]; do
-        if ! wait "${pids[$index]}"; then
-            echo "test-servers: could not seed ${names[$index]}" >&2
+    for job in "${jobs[@]}"; do
+        if ! wait "${job%%:*}"; then
+            echo "test-servers: could not seed ${job#*:}" >&2
             failed=1
         fi
-        index=$((index + 1))
     done
     return "$failed"
 }
@@ -228,8 +226,7 @@ up() {
     step="starting the servers"
     say "$step"
     # pki is in a profile that compose() switches on, so the services are named.
-    compose up --detach --wait --no-build --quiet-pull toxiproxy sshd-main sshd-totp sshd-chroot sshd-bastion \
-        sshd-bastion-noforward sshd-inner sshd-altkey sftpgo
+    compose up --detach --wait --no-build --quiet-pull toxiproxy $file_servers
     step="seeding the servers"
     say "$step"
     seed_all

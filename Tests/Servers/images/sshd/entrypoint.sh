@@ -23,7 +23,7 @@ fi
 
 # --- User ---
 if ! id "$user" >/dev/null 2>&1; then
-    adduser -D -H -h "$home" -s /bin/sh "$user"
+    adduser -D -H -u 1000 -h "$home" -s /bin/sh "$user"
 fi
 echo "$user:$password" | chpasswd 2>/dev/null || fail "could not set the password of $user"
 mkdir -p "$home"
