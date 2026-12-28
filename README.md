@@ -26,8 +26,9 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Messages between the app and its background engine (the engine itself is not built yet) | Done |
 | Window, pane, tab, history, selection, folder listing, sorting and filtering logic (no interface yet) | Done |
 | Transfer queue: job and item model, and the journal that keeps the queue through a crash (nothing is transferred yet) | Done |
-| Reading local folders (no interface yet) | Done |
-| TLS for FTPS (no FTP yet) | Done |
+| Reading and changing local files: write, new folder, rename, delete, attributes, tags, checksums (no interface yet) | Done |
+| Copying local files and Move to Trash | Next |
+| FTP and FTPS: TLS and reading server replies (no connection yet) | Done |
 | Browsing local folders | Next |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
 

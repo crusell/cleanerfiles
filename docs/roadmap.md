@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M1-T11`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M1-T08`, `M2-T01`, `M2-T09`, `M2-T10`, `M5-T01` and `M5-T02` except their Linux builds. Spikes S1, S2, S3, S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S4 and S11 are running.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10`, `M1-T11`, `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`; `M1-T08`, `M2-T01`, `M2-T06`, `M2-T09`, `M2-T10`, `M5-T01`, `M5-T02` and `M5-T03` except their Linux builds. Spikes S1, S2, S3, S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S4 and S11 are running.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -700,11 +700,11 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T08, M0-S5 (confirms that mutations stay in the engine).
 - **Read first**: `local-files.md` sections 5.1, 5.4, 5.5, 5.7, 6, 7 and 16 (decisions 5, 7, 8, 11); `architecture.md` section 4.3; ADR 0018; `security.md` section 4.4.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'LocalDisk_Local_Mutations'` passes on an APFS image: each operation and each error of conformance checks C15 to C29; `rename` across two images throws `unsupported`; set-user-ID and set-group-ID bits are cleared on write; a locked item fails with `permissionDenied` and is not unlocked; tags and the locked flag round-trip through `setAttributes` and `list`.
-  - [ ] A write through a symbolic link that was swapped in for a directory component is refused (the no-follow rule; test in the same suite).
-  - [ ] `swift test --filter 'Unit_Local_Checksum'` passes for SHA-256, SHA-1, MD5 and CRC-32 against known values.
-  - [ ] The portable core passes the write checks of the conformance suite in a temporary directory on Linux, or the gap is recorded as S8 decided.
-  - [ ] Every capability that `LocalFS` has claimed since `M1-T08` for the operations of this task now holds (`local-files.md` section 12).
+  - [x] `swift test --filter 'LocalDisk_Local_Mutations'` passes on an APFS image: each operation and each error of conformance checks C15 to C29; `rename` across two images throws `unsupported`; set-user-ID and set-group-ID bits are cleared on write; a locked item fails with `permissionDenied` and is not unlocked; tags and the locked flag round-trip through `setAttributes` and `list` (tags through `lazyAttributes` of the listed item; a folder on exFAT cannot be locked, so `setAttributes` refuses it).
+  - [x] A write through a symbolic link that was swapped in for a directory component is refused (the no-follow rule; test in the same suite).
+  - [x] `swift test --filter 'Unit_Local_Checksum'` passes for SHA-256, SHA-1, MD5 and CRC-32 against known values.
+  - [ ] The portable core passes the write checks of the conformance suite in a temporary directory on Linux, or the gap is recorded as S8 decided. (Passes on macOS with the portable core; the Linux run is open.)
+  - [x] Every capability that `LocalFS` has claimed since `M1-T08` for the operations of this task now holds (`local-files.md` section 12).
 - **Out of scope**: `copyWithinFileSystem` and `trash` (`M2-T07`); ACL editing and owner changes (deferred).
 
 #### M2-T07: `LocalFS`: copy with clone and progress, and Move to Trash
@@ -718,6 +718,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Cancelling the task during a cross-volume copy returns within 1 s with `cancelled` and leaves no destination file.
   - [ ] `swift test --filter 'LocalDisk_Local_Trash'` passes: a trashed item is gone from its directory and exists at the returned path; a volume without a Trash yields `unsupported(operation: "trash")`; a locked item yields `permissionDenied`.
   - [ ] Every capability that `LocalFS` has claimed since `M1-T08` for the operations of this task now holds (`local-files.md` section 12).
+- **Notes from `M2-T06`**: (1) `FileManager.trashItem` takes only a URL: reuse the safe way from an `OpenItem` to a URL in `setTags`, moved out of it; whether a `/.vol` URL can be trashed is not tried. (2) A copy needs an access that reads one item and writes another, and a helper for two items like the one in `rename`. (3) The check for File Provider places costs about 0.1 ms per path and asks the same folder twice for a rename within one directory: ask each folder once, and measure against L-P5.
 - **Out of scope**: The job-level rules (temporary names, conflict handling, undo) that the transfer engine applies (`M2-T13`, `M2-T24`).
 
 #### M2-T08: `LocalFS` passes the `FileSystem` conformance suite; edge cases
@@ -1555,8 +1556,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M5-T01.
 - **Read first**: `protocols.md` sections 6.2 (details list) and 6.5; `security.md` section 4.2; `testing.md` section 5 (row `Unit_FTP_ReplyParser`).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_FTP_ReplyParser'` passes: single-line and multi-line replies; replies split across reads at every byte; a `226` that arrives before the `150`; `227` and `229` with IPv4 and IPv6; `FEAT` and `MLST` fact lists; an over-long line is rejected with `protocolViolation`.
-  - [ ] A fuzz test in the same target mutates the vectors 100,000 times from a fixed seed without a crash.
+  - [x] `swift test --filter 'Unit_FTP_ReplyParser'` passes: single-line and multi-line replies; replies split across reads at every byte; a `226` that arrives before the `150`; `227` and `229` with IPv4 and IPv6; `FEAT` and `MLST` fact lists; an over-long line is rejected with `protocolViolation`.
+  - [x] A fuzz test in the same target mutates the vectors 100,000 times from a fixed seed without a crash.
 - **Out of scope**: Sending commands (`M5-T04`).
 
 #### M5-T04: FTP control connection state machine
@@ -1570,6 +1571,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `ftpsExplicit` fails with `unsupported(operation: "AUTH TLS")` when `AUTH TLS` is refused and never sends `USER` in clear (asserted from the transcript); a refused `PROT P` fails the connection.
   - [ ] A path with CR or LF is rejected with `nameInvalid` before anything is sent; the reply time-out yields `timedOut`; cancellation closes the socket within 1 s.
   - [ ] After `disconnect` the session holds no `Secret` (test hook).
+  - [ ] Bytes that arrive in clear text after the `234` reply are never read as part of the TLS session: when TLS starts, the connection fails with `protocolViolation` if the parser holds input or half a reply (asserted from a transcript).
 - **Out of scope**: Data connections (`M5-T06`); TLS certificate decisions (`M5-T10`).
 
 #### M5-T05: FTP listing parsers and the listing corpus
@@ -2559,3 +2561,4 @@ This section records places where the documents were silent or contradicted each
 | 14 | `URLSession` decompresses files sent with `Content-Encoding: gzip` and fails ranged reads of them (S10). For S3 the fallback reads from 0 and discards the bytes before the offset, which for a large offset can outlast the stall watchdog of 120 s (`transfers.md` section 8). WebDAV has no way to prevent the decoding. | Open: until then S3 follows `protocols.md` section 7.3. `M0-S11` measures WebDAV, `M6-T05` checks the watchdog and `M6-T07` checks AWS. If the fallback is not good enough, downloads need an HTTP client that does not decode, which changes the `HTTPTransport` row in `architecture.md` section 3 and ADRs 0008 and 0009. |
 | 15 | The ControlMaster carries an `sftp` or `cat` channel instead of `-N` (S8). A server without SFTP, or one that refuses `cat`, ends that channel and with it the master. `protocols.md` section 4.2 then starts a second master, which means a second login, and a second one-time code where the server asks for one. A server with `MaxSessions 1` has no session left for the engine. | Open: `M7-T10` measures the servers without SFTP (`sshd-nosftp`, `dropbear`) and decides whether the second login can be avoided. Until then the tasks follow `protocols.md` sections 3.2 and 4.2. |
 | 16 | Name order is the English one in every system language (`M1-T11`): Swedish and Danish letters sort with a and o instead of after z, and typographic punctuation, þ and other scripts come after z by their UTF-8 bytes, unlike in Finder. `localizedStandardCompare` alone is too slow (about 1.1 s for 100,000 names), and mixing it with precomputed keys does not give a consistent order. | Open: the product owner accepts this or asks for keys per language. |
+| 17 | Changes are refused in a folder that was entered through a symbolic link (`M2-T06`, ADR 0018): a provider's link in the home folder such as `~/Dropbox`, or `/Volumes/<startup disk>`. | Open: the product owner decides. Recommended: the folder that the user opens is resolved once, and the strict rule applies below it. |

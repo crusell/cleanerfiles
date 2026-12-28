@@ -134,7 +134,7 @@ private struct ConformanceTreeTrait: SuiteTrait, TestScoping {
         try await withCleanup {
             try await tree.build()
             try await ConformanceTree.$current.withValue(tree) { try await function() }
-            // LocalFS cannot remove anything, so the writer has to clean up after the checks.
+            // The checks clean up with the writer, so that this suite depends on nothing but reading.
             let left = try await DiskFileSystem().entries(tree.directory.appending("scratch"))
             #expect(left.map(\.name.display) == [])
         } cleanup: {
