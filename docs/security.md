@@ -61,6 +61,7 @@ flowchart TB
   CK[("CloudKit private database and iCloud Keychain")]
   NET["Remote servers: SSH, FTP, S3, WebDAV"]
   UPD["Appcast host (static files over HTTPS)"]
+  SMB["macOS SMB client: NetAuth agent and kernel"]
 
   APP <-- "B1: XPC, same-team check" --> ENG
   ENG -- "B2: spawn, argv and environment" --> SSH
@@ -70,6 +71,8 @@ flowchart TB
   APP <-- "B5: iCloud account" --> CK
   ENG <-- "B6: TLS or plain TCP" --> NET
   SSH <-- "B6: SSH" --> NET
+  APP -- "B12: share address and user name" --> SMB
+  SMB <-- "SMB" --> NET
   SSH -- "B7: agent socket" --> AG
   ENG -- "B8: user privileges, TCC" --> FS
   APP -- "read-only browsing, cache reads" --> FS
@@ -92,6 +95,7 @@ flowchart TB
 | B9 | Extensions and app | File URLs and command names | Extensions hold no secrets and no network access. The app validates what they send and never treats it as a confirmed user decision for a destructive action. |
 | B10 | Other local processes | Nothing by design | They run as the same user, so file permissions do not stop them. Section 4.3 lists what they can and cannot do. |
 | B11 | App (the Sparkle framework inside it) and the appcast host (GitHub release assets) | The appcast and the update archive (a zip) in; HTTPS requests with a User-Agent header out | Everything that arrives is hostile until its EdDSA signature and its code signature have been verified (section 4.7). The engine does not take part. |
+| B12 | App and the macOS SMB client | Server address, share and user name out; mount point or error code in | The app never sees the password ([ADR 0020](adr/0020-smb-system-mount.md)). SMB traffic is parsed by macOS, not by us. File names and contents on the share are as untrusted as on any volume. |
 
 ## 4. Threat model
 
@@ -155,7 +159,7 @@ These run as the same user without our team's signature. Malware with the user's
 | Threat | Attack path | Mitigation | Residual risk |
 |---|---|---|---|
 | Quick Look of untrusted content | A remote file exploits a preview generator. | The preview runs in the system's Quick Look service, outside our processes; the file is fetched to the cache, quarantined (below), and deleted with `removeFromCache` when the panel closes. Files above the preview size limit in [ui.md](ui.md) are not fetched automatically. | Bugs in Apple's preview generators. Whether an HTML preview can load remote resources is **[UNVERIFIED]**. |
-| Executing downloaded content without Gatekeeper checks | A downloaded app or script runs on double-click with no warning. | **Decision: every file written to the local disk from a remote backend gets `com.apple.quarantine`**, as a browser download would. The engine sets it through the URL resource value `quarantinePropertiesKey` with the app as the agent, type "other download", and an origin of scheme and host only (no user name, no path). Files extracted from a local archive inherit the archive's own quarantine attribute, if it has one. Local-to-local copies keep whatever attribute the source has. Settings has one switch, "Mark downloaded files as downloaded from the internet", on by default; it does not apply to the preview and edit cache, which is always quarantined. | Users who turn the switch off. Reason for the default: a file manager is a common path for moving executables, and the cost is one system prompt on first open. |
+| Executing downloaded content without Gatekeeper checks | A downloaded app or script runs on double-click with no warning. | **Decision: every file written to the local disk from a remote backend gets `com.apple.quarantine`**, as a browser download would. The engine sets it through the URL resource value `quarantinePropertiesKey` with the app as the agent, type "other download", and an origin of scheme and host only (no user name, no path). Files extracted from a local archive inherit the archive's own quarantine attribute, if it has one. Local-to-local copies keep whatever attribute the source has; a mounted SMB share counts as local. Settings has one switch, "Mark downloaded files as downloaded from the internet", on by default; it does not apply to the preview and edit cache, which is always quarantined. | Users who turn the switch off. Reason for the default: a file manager is a common path for moving executables, and the cost is one system prompt on first open. |
 | Archive content | See section 4.2 (traversal, symlinks, zip bombs). | | |
 
 ### 4.5 Injection through our own command construction
@@ -223,7 +227,7 @@ All items are generic password items (`kSecClassGenericPassword`) in the data pr
 | `kSecAttrSynchronizable` | `true` when the connection has "Sync with iCloud" on, otherwise `false`. Always `false` for `key-passphrase`, because the key file it unlocks is never synced. |
 | `kSecAttrAccessible` | `kSecAttrAccessibleWhenUnlocked` for synchronizable items; `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` for local items. How macOS enforces this class is **[UNVERIFIED]** (spike S6). |
 
-Passwords cover SFTP, legacy SCP, FTP, FTPS and WebDAV. No item carries a user-presence (Touch ID) requirement in v1, because background reconnection would prompt repeatedly (section 18, item 4).
+Passwords cover SFTP, legacy SCP, FTP, FTPS and WebDAV. SMB passwords are not ours: macOS asks for them and keeps them, if it keeps them ([ADR 0020](adr/0020-smb-system-mount.md)), so they never sync through us and "Forget Password" is not offered. No item carries a user-presence (Touch ID) requirement in v1, because background reconnection would prompt repeatedly (section 18, item 4).
 
 Queries always state `kSecAttrSynchronizable` explicitly: `true` or `false` when writing, `kSecAttrSynchronizableAny` when reading or deleting. A query that omits it silently ignores synchronizable items.
 
@@ -385,6 +389,10 @@ When evaluation fails, the engine sends `confirmCertificate(chain summary)` and 
 - A "Not encrypted" indicator (open-lock symbol and text) is always visible in the pane's path bar and in the connection editor for these connections. It cannot be dismissed.
 - Before the first password is sent, a warning sheet explains that the password and all files travel unencrypted, with **Cancel** as the default and **Connect Anyway**. For a saved connection the acknowledgement is stored with the connection on this Mac only, is not synced, and is forgotten when the protocol, host or port of the connection changes; for an ad-hoc connection the warning appears every time. The setting "warn before unencrypted FTP and HTTP" is on by default.
 - An anonymous FTP login sends no secret, so only the indicator applies.
+
+### 7.5 SMB
+
+macOS decides sign-in, signing and encryption for SMB; the app sets no option that weakens them. By default macOS accepts NTLMv2 or better and requires signing for SMB 2 and 3, but does not force encryption (`nsmb.conf` manual page). The app cannot tell whether a mounted share is encrypted, so it claims neither. There is no trust prompt as for SSH or TLS: a user who connects to a hostile address gives that server a sign-in attempt. A mount therefore starts only from a user action, and an SMB connection changed through iCloud is flagged like any other (section 4.6).
 
 ## 8. SSH agents and keys
 
@@ -579,6 +587,7 @@ The reason for a compile-time flag is that nothing at run time, such as an envir
 | TLS certificate validation | System trust with host-name check | Per-connection pin only (section 7.2) |
 | Explicit FTPS | `AUTH TLS` and `PROT P` required; fail closed | No |
 | Plain FTP, HTTP WebDAV, HTTP S3-compatible | Allowed with permanent indicator and warning before the first password | The warning can be turned off in Settings; the indicator cannot |
+| SMB sign-in, signing and encryption | The macOS settings (section 7.5) | Only through the system's own `nsmb.conf` |
 | XPC peer requirement (same team) | On in every build except an ad hoc debug bundle (section 13.1) | No |
 | Unknown SSH host keys | Always ask | No ("Always ask" is the only option, shown for transparency) |
 | Changed SSH host keys | Refuse; Return disconnects | No |

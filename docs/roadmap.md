@@ -59,14 +59,14 @@ If a spike fails, the fallback named in the task is taken, the owning document i
 | M0 Spikes | Fourteen recorded answers to the open technical questions; every affected ADR has a "Spike result" section. | 14 |
 | M1 Foundation and local browsing | The app launches with two panes, lists local folders (100,000 entries without stalls), navigates by keyboard, restores its windows and previews local files with Quick Look. | 20 |
 | M2 Engine and local operations | Copy, move, trash, delete, rename, new folder, new file and attribute changes run as journalled jobs in `CleanerFilesEngine.xpc`, with a transfer panel, a conflict sheet, drag and drop, the pasteboard and undo. | 24 |
-| M3 SSH and SFTP | A user saves an SFTP connection, connects with password, key, agent or one-time code, accepts a host key, browses, transfers with resume, previews remote files and drags them to Finder. | 25 |
+| M3 SSH and SFTP | A user saves an SFTP connection, connects with password, key, agent or one-time code, accepts a host key, browses, transfers with resume, previews remote files and drags them to Finder. SMB shares open through the macOS mount. | 27 |
 | M4 Productivity features | Folder sync, remote editing, batch rename, column and icon views, inspector, command palette, settings and shortcut presets work on local and SFTP locations. | 15 |
 | M5 FTP and FTPS | FTP, explicit FTPS and implicit FTPS connections browse and transfer, with TLS session reuse on data connections and the certificate trust sheet. | 13 |
 | M6 S3 and WebDAV | S3 (AWS and compatibles) and WebDAV connections browse and transfer; S3 multipart uploads resume. | 14 |
 | M7 Archives, terminal, legacy SCP | Archives open as read-only folders; an SSH terminal opens in the bottom panel; servers without SFTP work in limited SCP mode. | 11 |
 | M8 iCloud sync and extensions | Connections and their secrets sync between two Macs; the Share extension and the Finder Sync extension hand work to the app; the ten UI smoke tests run. | 9 |
 | M9 Hardening and release | A signed, notarised zip and disk image made by `scripts/release.sh` on the product owner's Mac pass the release checklist, the benchmarks and the per-backend security checklist, and the app updates itself from a signed appcast. | 12 |
-| Total | | 157 |
+| Total | | 159 |
 
 ```mermaid
 flowchart TD
@@ -932,7 +932,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 ## Milestone 3: SSH and SFTP
 
-**Goal.** Add the first remote protocol end to end: the test server stack, `SSHTransport` over system OpenSSH with `cfm-askpass`, credential and host-key prompts through `Credentials` and the prompt sheets, the SFTP codec and `SFTPBackend`, the connection pool with keep-alive and reconnection, `ConnectionStore` with the connection manager and editor, quick connect, the fault tier, resume, remote Quick Look, file promises and remote-to-remote transfers.
+**Goal.** Add the first remote protocol end to end: the test server stack, `SSHTransport` over system OpenSSH with `cfm-askpass`, credential and host-key prompts through `Credentials` and the prompt sheets, the SFTP codec and `SFTPBackend`, the connection pool with keep-alive and reconnection, `ConnectionStore` with the connection manager and editor, quick connect, the fault tier, resume, remote Quick Look, file promises and remote-to-remote transfers. SMB shares are here too, although macOS does the protocol work, because they need the connection editor and quick connect and nothing from later milestones.
 
 **Exit criteria.**
 
@@ -940,6 +940,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - [ ] `scripts/test-fault` passes every `Fault_SFTP_` and `Fault_Transfer_` suite.
 - [ ] `swift test --filter 'Unit_(SSH|SFTP)_|Unit_Security_AskpassSocket'` passes on macOS and on Linux.
 - [ ] `swift test --filter 'Unit_App_(CredentialPrompts|TrustPrompts|PaneState)'` passes, and after `scripts/test-servers up --native` the manual steps for journeys 6, 7 and 10 in `M3-T11`, `M3-T20` and `M3-T21` pass on the debug bundle. (All ten journeys become XCUITests in `M8-T09`.)
+- [ ] The manual checks of `M3-T27` pass: an SMB share opens from a saved connection and from `smb://`, and is ejected.
 
 #### M3-T01: Test server stack: compose file, PKI, SSH servers, toxiproxy and `scripts/test-servers`
 
@@ -1062,7 +1063,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] No secret can be stored: `ConnectionSpec` has no field for one, and an export file contains none (the test greps the export for a planted marker). There is no editor draft yet, so the marker is planted under unknown keys of the stored record; `M3-T19` repeats the test through the draft.
   - [x] Duplicate creates a new `ConnectionID` with " copy" appended and the same non-secret fields; an imported file with an unknown protocol or a malformed record skips that record and reports it.
   - [x] `ConnectionSpec` validation rejects the hostile values of `testing.md` section 15 (`Unit_SSH_Arguments` row) before they reach a backend (`Unit_VFS_ConnectionValidation`).
-- **Out of scope**: CloudKit (`M8-T01`); sync presets (`M4-T04`); option records for FTP, S3 and WebDAV (added by `M5-T13` and `M6-T14`).
+- **Out of scope**: CloudKit (`M8-T01`); sync presets (`M4-T04`); option records for FTP, S3 and WebDAV (added by `M5-T13` and `M6-T14`); the SMB type (`M3-T26`).
 
 #### M3-T10: Connection pool, `connect` and `disconnect` in the engine
 
@@ -1185,7 +1186,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_ConnectionEditor'` passes: every common field and every SFTP option of `protocols.md` sections 2.1, 3.7 and 4.7 has a control of the mapped type with the documented default; the "Local Folder" field is stored as `ConnectionSpec.localFolder` (`protocols.md` section 2.1) and the other pane navigates to it on connect, or stays unchanged when the folder is missing; an invalid value is not saved and reports its message; changing Protocol keeps values whose option exists in both; a typed secret goes to `Credentials` and is not present in the draft afterwards; a marker typed as a secret in the draft is absent from the store files and from an export.
   - [ ] `swift test --filter 'Unit_App_TestConnection'` passes against a fake engine: the sequence `connect`, `stat`, `disconnect`; cancellation by an edit; failure after 30 s (injected clock); the result never navigates a pane.
   - [ ] Manual check against `scripts/test-servers up --native`: create an SFTP connection to `127.0.0.1:2201`, press Test Connection, accept the host key in the sheet attached to the Connections window, see "Connection succeeded"; Export, delete, Import restores the connection without a password.
-- **Out of scope**: Editor forms for other protocols (`M5-T13`, `M6-T14`); the iCloud section (`M8-T04`).
+- **Out of scope**: Editor forms for other protocols (`M3-T27`, `M5-T13`, `M6-T14`); the iCloud section (`M8-T04`).
 
 #### M3-T20: Quick connect, remote pane states and sidebar servers
 
@@ -1194,7 +1195,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M3-T19.
 - **Read first**: `ui.md` sections 1.6 (remote tabs), 2.2, 5, 7 (Quick connect) and 8; `protocols.md` section 2.2 (URL scheme table); `architecture.md` sections 6 and 7.1; DS 9.2 and 2.2; mockup `03-pane-states.html`.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_QuickConnect'` passes: one case per row of the URL scheme table in `protocols.md` section 2.2; user, port and path are taken from the URL; a password inside a typed URL is discarded; text that is not a URL filters saved connections.
+  - [ ] `swift test --filter 'Unit_App_QuickConnect'` passes: one case per row of the URL scheme table in `protocols.md` section 2.2 (the `smb://` row is added by `M3-T27`); user, port and path are taken from the URL; a password inside a typed URL is discarded; text that is not a URL filters saved connections.
   - [ ] `swift test --filter 'Unit_App_PaneState'` now covers the remote rows of the designed-state table in `ui.md` section 2.2 (Not connected, Connecting, Reconnecting, Offline, Disconnected) from scripted `connectionStateChanged` events.
   - [ ] A restored remote tab stays in "Not connected" and connects only when first shown and "Reconnect automatically" is on; restoring raises no sheet (unit test with a fake engine).
   - [ ] Journey 10: `Unit_App_PaneState` (above) covers the Disconnected and Reconnecting rows from scripted events, including `disconnected(.engineRestarted)`. Manual step with a pane connected to the native SFTPGo: run `pkill -KILL CleanerFilesEngine` in Terminal, expected: within 2 s the remote pane shows the reconnect banner; choose Reconnect, expected: the listing returns without a host-key sheet.
@@ -1261,6 +1262,33 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Integration_Transfer_CrashRecovery'` passes on Linux: the exit test kills the child engine after 20 MiB of a 64 MiB upload to `sshd-main`; a new engine instance on the same journal finishes the job once, byte-exact, with no temporary file left on the server.
   - [ ] Manual check with two SFTP connections in the two panes: F5 copies a folder from one server to the other and the transfer panel shows one job whose source and destination are both remote.
 - **Out of scope**: Server-to-server transfers that bypass the Mac (deferred).
+
+#### M3-T26: SMB connection type and mounting
+
+- **Goal**: `ConnectionSpec` can describe an SMB share, and the app process can mount it, find it again and report errors; the open questions of ADR 0020 are answered.
+- **Modules and files**: `Sources/VFS/` (`ConnectionProtocol.smb`, `isMountedBySystem`, the option record with `smb.share`, validation); `Sources/LocalFS/` (`NetworkShareMounter` behind a protocol, so that `AppCore` can be tested with a fake; address building, matching of mounted volumes, error mapping); `Sources/EngineService/` (`connect` refuses SMB with `unsupported`, if `M3-T10` is done, otherwise `M3-T10` does it); `Tests/Servers/` (service `samba`, `CFM_TEST_SMB_MAIN`) and `scripts/test-servers`; `Tests/VFSTests/`, `Tests/ConnectionStoreTests/`, `Tests/LocalFSTests/`.
+- **Depends on**: M1-T09, M3-T01, M3-T09.
+- **Read first**: ADR 0020; `local-files.md` sections 12 and 12.1; `protocols.md` section 2.1; `architecture.md` sections 3 and 6; `testing.md` sections 6 (SMB table), 7 and 11; `NetFS.h` in the macOS SDK.
+- **Acceptance criteria**:
+  - [ ] `swift test --filter 'Unit_VFS_Connection|Unit_App_ConnectionStore'` passes on macOS, and the `Unit_VFS_` part on Linux: an SMB connection round-trips through the store and an export; a share name with `/`, a control character, `.` or `..` is refused; an empty share name is accepted; the default port is nil.
+  - [ ] `swift test --filter 'Unit_Local_ShareMounter'` passes with a fake NetFS: the address is right for a port, an IPv6 literal and a share name with a space and `%`, and never holds a user name or password; a mounted volume is matched by host, port, share and user as in `local-files.md` section 12.1; every row of its error table is mapped; cancelling ends the wait once with `cancelled`, also when the completion arrives at the same time; the call does not run on the main thread.
+  - [ ] `scripts/test-servers up`, then `swift test --filter 'Integration_Local_SMBMount'` passes on a Mac: mount, list the seed tree, mount again without a second volume, wrong password, missing share, eject. If ADR 0020 records that a mount cannot run unattended, the suite is removed and the manual step below replaces it.
+  - [ ] Manual step, with a small signed test app or the debug bundle: mount `smb://127.0.0.1:4450/cfmtest` without a password. ADR 0020 has a section "Measured results" with an answer to each of its eight questions and the macOS version. `local-files.md` section 12.1 has no **[unverified]** mark left, and `NSLocalNetworkUsageDescription` is in `scripts/Info.plist` if question 3 needs it.
+  - [ ] `grep -rln 'import NetFS' Sources` lists files of `Sources/LocalFS/` only.
+- **Out of scope**: Anything the user sees (`M3-T27`); a password field or Keychain item for SMB; mount options; NFS, AFP and Bonjour (deferred).
+
+#### M3-T27: SMB in the editor, quick connect and the sidebar
+
+- **Goal**: The user saves an SMB connection or types an `smb://` address, and the pane opens the share.
+- **Modules and files**: `Sources/AppCore/Connections/` (the `smb://` address, opening through the mounter, state of a server row from the mounted volumes, Disconnect as Eject); `Sources/AppUI/Connections/` (the SMB fields and info banner); `Sources/AppUI/` (server row in the sidebar); the String Catalogs; the Help topic on connections; `Tests/AppCoreTests/`.
+- **Depends on**: M3-T26, M3-T20, M1-T17.
+- **Read first**: `ui.md` sections 2.2 and 7 (the SMB item); `local-files.md` sections 10, 12 and 12.1; `protocols.md` sections 2.1 (SMB) and 2.2; `security.md` section 7.5; DS 10.2 (row SMB).
+- **Acceptance criteria**:
+  - [ ] `swift test --filter 'Unit_App_QuickConnect'` covers `smb://`: host only, with share, with share and folder, with user and port, with percent-encoding; a typed password is discarded.
+  - [ ] `swift test --filter 'Unit_App_ConnectionEditor'` covers the SMB fields: Share and User are optional; the controls that `ui.md` section 7 hides are absent; changing Protocol to SMB and back keeps Server and User.
+  - [ ] `swift test --filter 'Unit_App_SMBConnection'` passes with a fake mounter and a fake engine: the pane goes to the initial folder in the mount, or to the top of the share when it is missing; the other pane goes to Local Folder; a cancelled sign-in keeps the location and shows no error; another error shows its message; a restored tab and a launch never call the mounter; the engine receives no `connect`; the row's state follows mount and unmount events; Disconnect uses the eject path with its queue check.
+  - [ ] Manual check: the item "SMB share" of `testing.md` section 16 on the debug bundle, with the `samba` service.
+- **Out of scope**: Bonjour browsing of servers; automatic reconnection of a share; Test Connection for SMB.
 
 ## Milestone 4: Productivity features
 
@@ -2298,7 +2326,7 @@ Nothing in this section is built by any task. An implementer who finds that a ta
 - A Mac App Store build, the App Sandbox for the main app, and an Intel build.
 - For the updater (ADR 0019): delta updates, beta channels, phased roll-outs and a custom update interface. Automatic updates themselves are in v1 (`M9-T11`, `M9-T12`).
 - Additional languages. v1 ships British English only.
-- More backends: Google Drive, Azure Blob, SMB browsing, Backblaze B2 native API. B2 is reachable through its S3-compatible endpoint.
+- More backends: Google Drive, Azure Blob, Backblaze B2 native API. B2 is reachable through its S3-compatible endpoint.
 
 **SSH, SFTP and SCP** (`protocols.md` sections 3.8, 4.8 and 5.7; `security.md` section 8)
 
@@ -2345,7 +2373,7 @@ Nothing in this section is built by any task. An implementer who finds that a ta
 
 - Operations that need administrator rights; editing ACLs, owner or group; applying permissions to enclosed items.
 - Content search, "This Mac" scope, attribute searches, saved searches; recursive search on remote servers.
-- Emptying or browsing the Trash, secure erase, force eject, mounting disk images or network shares from the app, Time Machine and snapshot browsing, localised folder names, automatic folder sizes in the list.
+- Emptying or browsing the Trash, secure erase, force eject, mounting disk images from the app, NFS and AFP shares, finding servers with Bonjour, Time Machine and snapshot browsing, localised folder names, automatic folder sizes in the list.
 
 **User interface** (`ui.md` section 16 and section 13, questions 4, 5 and 9)
 
@@ -2366,7 +2394,7 @@ Nothing in this section is built by any task. An implementer who finds that a ta
 
 ## 6. Questions for the product owner: decided and still open
 
-The product owner answered these questions on 2026-12-28. Q12 was added after spike S3. All are decided. Q3, Q4 and Q9 were revised later the same day, when the product owner chose to follow the sibling apps CleanerBar and CleanerSnapTool. The question numbers are kept because tasks and other documents cite them.
+The product owner answered these questions on 2026-12-28. Q12 was added after spike S3, Q13 at the product owner's request. All are decided. Q3, Q4 and Q9 were revised later the same day, when the product owner chose to follow the sibling apps CleanerBar and CleanerSnapTool. The question numbers are kept because tasks and other documents cite them.
 
 ### 6.1 Decided
 
@@ -2384,6 +2412,7 @@ The product owner answered these questions on 2026-12-28. Q12 was added after sp
 | Q10 | The "Decisions made while writing" lists in `protocols.md` section 14, `transfers.md` section 24, `local-files.md` section 16, `ui.md` section 17, `security.md` section 19 and `testing.md` section 21. | Approved as written. | 2026-12-28 | Each list carries the approval line. All milestones implement them. |
 | Q11 | Three product choices made while filling the gaps of section 9. | (a) "Sync with iCloud" is off by default and is a switch on each connection. (b) Favourite folders on local volumes and sync presets between two local folders do not sync. (c) The Activity log is a separate window. | 2026-12-28 | `security.md` section 12.1; `ui.md` sections 7 and 9.11. `M8-T01`, `M8-T02`, `M8-T04`, `M9-T04`. |
 | Q12 | May a second public repository be created for the fork of swift-nio-ssl (Apache-2.0) with our session patch (ADR 0007)? | Yes: `crusell/swift-nio-ssl`. | 2026-12-28 | ADR 0007. `M0-S3`, `M5-T01`. |
+| Q13 | Is SMB in v1? | Yes, as a saved connection type that macOS mounts; no SMB code of our own. | 2026-12-28 | ADR 0020; `local-files.md` section 12.1. New tasks `M3-T26` and `M3-T27`. |
 
 ### 6.2 Still open
 
@@ -2415,6 +2444,7 @@ Likelihood and impact are High, Medium or Low. "Retired by" names the spike or t
 | R21 | The update channel itself fails or is abused: Sparkle without its XPC services does not install on macOS 27, Sparkle's helpers fail notarisation, the EdDSA private key is lost or leaked, or Sparkle does not accept the signed feed through the redirect of `releases/latest/download/appcast.xml`. The key, the Developer ID certificate and the notarisation profile are all in one login keychain on one Mac. | Low | High: a broken channel strands users on an old version; an abused one installs hostile code. | `M9-T11`, `M9-T12`, manual checklist item "Automatic update" in `M9-T10` | Keep the XPC services and sign them, as the siblings do; rotate the key as ADR 0019 describes, from the offline backup if the keychain is lost; if the redirect fails, host `appcast.xml` at a fixed address (for example GitHub Pages of the same repository) and change `SUFeedURL` before the first release tag, because the address is built into the app. |
 | R22 | The sibling-style build setup does not carry this app: a script-assembled bundle of SwiftPM executables fails to host the XPC service, the helper-based XPC test tier cannot reach the service, compiled String Catalogs or resource bundles are not found, script-embedded extensions do not load, or an embedded provisioning profile is not honoured. | Medium | Medium: the build setup of ADR 0016 changes, not the product. | `M0-S13` (service, helper, resources, XCUITest launch), `M0-S7` (extensions), `M0-S6` (provisioning profile), then `M1-T02`, `M8-T04`, `M8-T08` | The probe becomes a mode of the app executable; the engine or the extensions get a minimal Xcode host target; in the worst case ADR 0016 returns to a thin Xcode project for the bundle targets and `M1-T02` is rewritten. **State:** service, resources and Sparkle confirmed by S13; the probe had to move to `Contents/MacOS/`; XCUITest launch, extensions and profile open. |
 | R23 | A release depends on one Mac and one person: the login keychain with the three keys is lost, or the Mac is unavailable when a security fix must ship. | Low | Medium: updates are delayed; with a lost EdDSA key by up to 20 days (ADR 0019). | `M9-T08`, `M9-T12` (`docs/RELEASING.md` with the one-time setup; the offline key backup) | Re-create the certificate and the notarisation profile on another Mac from the Apple developer account; restore the EdDSA key from the backup, or rotate it. |
+| R24 | Mounting through NetFS behaves differently from its header: the sign-in window is lost behind the app, macOS asks at every mount, or the Local Network permission blocks it. | Medium | Low: SMB is awkward, nothing else is affected. | `M3-T26` | Our own password sheet and Keychain item, passed to NetFS (ADR 0020). |
 | R18 | The other design documents are still being edited while tasks are implemented, so a "Read first" reference no longer says what the task assumed. | Medium | Low | Each task's first step (section 1.1) | The implementer follows `architecture.md`, then the owning document, and records the mismatch in section 9. |
 | R19 | Fault-tier tests are flaky (toxiproxy timing, FTP passive ports shared between suites). | Medium | Low: slows work, hides real failures. | `M3-T02`, `M3-T22`, `M5-T12` | The flakiness policy of `testing.md` section 17: serialised suites, one rerun, flaky tests reported and fixed within the milestone. |
 | R20 | Small facts that the documents mark as unverified and that are too small for a spike turn out to be wrong: (a) the argument order of the SFTP symbolic-link request on OpenSSH and on other servers (`protocols.md` section 4.3); (b) that `swift test --no-parallel` serialises Swift Testing suites (`testing.md` section 8.1); (c) that XCUITest drives the AppKit panes of the script-built app reliably enough for the ten smoke tests on the hosted `xcode-27` image, and that drag and drop, context menus and extensions cannot be automated (`testing.md` section 13). | Medium | Low: each has a stated fallback and is found by the first task that relies on it. | (a) `M3-T17`, conformance check C42 on every SFTP server; (b) `M3-T02`; (c) `M8-T09` | (a) Choose the order per server family from the test results and correct `protocols.md` section 4.3. (b) Nest all `Fault_` suites under one `.serialized` parent and correct `testing.md` section 8.1. (c) A smoke test that cannot be made stable keeps the `Unit_App_` suite and the manual step it had before milestone 8, and `testing.md` section 13 is corrected. |
@@ -2432,6 +2462,7 @@ Every v1 backend and feature of `architecture.md` section 1, and the supporting 
 | FTPS explicit and implicit | `M5-T01`, `M5-T04`, `M5-T08`, `M5-T10` | `M5-T08` (session reuse), `M5-T11`, `M5-T12` |
 | S3 and compatibles | `M6-T01`, `M6-T03` to `M6-T06`, `M6-T14` | `M6-T07` (conformance, real AWS), `M6-T08` (fault) |
 | WebDAV | `M6-T01`, `M6-T09`, `M6-T10`, `M6-T11`, `M6-T14` | `M6-T12` (conformance), `M6-T13` (fault) |
+| SMB (mounted by macOS) | `M3-T26`, `M3-T27` | `M3-T26` (`Integration_Local_SMBMount`), `M9-T10` (manual checklist item "SMB share") |
 | Archives (read-only) and archive browsing | `M7-T01`, `M7-T02`, `M7-T03`, `M7-T05` | `M7-T04` (conformance, hostile archives), `M7-T11` (damaged archives) |
 | Dual-pane browsing, tabs, navigation, sidebar, window restoration | `M1-T10` to `M1-T18`, `M4-T08`, `M4-T09` | `M1-T16`, `M1-T19` (unit suites and manual journey steps), `M8-T09` (smoke tests 1, 2 and 8), `M9-T02` |
 | Engine process and XPC protocol | `M2-T01` to `M2-T05` | `M0-S13`, `M2-T02` to `M2-T05` (`XPC_` suites through `EngineProbe`), `M3-T20` (journey 10), `M8-T09` (smoke test 10) |
@@ -2439,7 +2470,7 @@ Every v1 backend and feature of `architecture.md` section 1, and the supporting 
 | File operations: copy, move, trash, delete, rename, new folder, new file, attributes, undo | `M2-T06`, `M2-T07`, `M2-T22`, `M2-T24`, `M4-T10` | `M2-T08`, `M2-T22`, `M2-T24` |
 | Conflict handling | `M2-T15`, `M2-T21` | `M2-T15` |
 | Drag and drop, pasteboard, file promises | `M2-T23`, `M3-T24` | `M2-T23`, `M3-T24`, `M9-T10` (manual checklist) |
-| Connection manager, editor, quick connect | `M3-T09`, `M3-T19`, `M3-T20`, `M5-T13`, `M6-T14` | `M3-T19`, `M3-T20` |
+| Connection manager, editor, quick connect | `M3-T09`, `M3-T19`, `M3-T20`, `M3-T27`, `M5-T13`, `M6-T14` | `M3-T19`, `M3-T20`, `M3-T27` |
 | Connection pool, keep-alive, reconnection | `M3-T10`, `M5-T13` | `M3-T10`, `M3-T22`, `M5-T12`, `M6-T08` |
 | Credentials in the Keychain; credential prompts | `M3-T08`, `M3-T11`, `M6-T14`, `M8-T03` | `M3-T08`, `M3-T11`, `M9-T06` |
 | Host-key trust and certificate trust | `M3-T07`, `M3-T11`, `M5-T10` | `M3-T07`, `M3-T22` (F14), `M5-T12` and `M6-T13` (F13) |

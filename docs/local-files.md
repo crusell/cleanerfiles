@@ -15,7 +15,7 @@ Spike referenced (defined in [roadmap.md](roadmap.md) milestone 0):
 
 ## 1. Who does what
 
-**Local file system** means every volume mounted on the Mac, including external drives and network shares mounted by Finder. All of them are the one file system with id `FileSystemID.local`.
+**Local file system** means every volume mounted on the Mac, including external drives and network shares, whether Finder or the app mounted them (section 12.1). All of them are the one file system with id `FileSystemID.local`.
 
 Two processes use `LocalFS` (architecture section 2):
 
@@ -183,7 +183,7 @@ Delete Immediately (⌥⌘⌫) is a separate command and always asks for confirm
 | Sparse files | Kept sparse on local copies (`COPYFILE_DATA_SPARSE`). Size columns show the logical size; the inspector also shows the size on disk. To a server, holes are sent as zeros. |
 | Bundles and packages | Copied, moved and deleted as directory trees (section 2.3). A failed child leaves an incomplete bundle at the destination; the job reports it as "completed with errors". |
 | iCloud Drive placeholders (dataless files) | Listing never downloads content. A copy, a move to another volume or an upload needs the content: the engine calls `FileManager.startDownloadingUbiquitousItem(at:)`, polls `ubiquitousItemDownloadingStatusKey` once per second, and shows the item as "Downloading from iCloud…". Cancelling stops waiting. A move within iCloud Drive and a trash do not download. The app does not evict downloaded files. |
-| Network volumes mounted by Finder (SMB, NFS, WebDAV mounts) | Treated as local volumes: no clone, no reliable change events (section 4), possibly no Trash (5.6). A server that stops answering can block a system call; the engine's 120 s stall watchdog fails the item, and listings in the app show "Still loading…" after 15 s with a Stop button. |
+| Network volumes (SMB shares mounted by the app or Finder; NFS and WebDAV mounts made outside the app) | Treated as local volumes: no clone, no reliable change events (section 4), possibly no Trash (5.6). A server that stops answering can block a system call; the engine's 120 s stall watchdog fails the item, and listings in the app show "Still loading…" after 15 s with a Stop button. |
 | FAT and exFAT volumes | No owners, groups or modes: errors from setting them are ignored and the inspector shows permissions as not applicable. Names are case-insensitive; the characters `\ / : * ? " < > \|` are rejected by the volume and surface as `nameInvalid`. FAT stores times in 2 s steps and in local time, which the comparison rules allow for ([transfers.md](transfers.md) sections 9.7 and 18.5). A file of 4 GiB or more cannot be written to FAT32: the engine checks the size before starting and fails the item with the reason "too large for this volume's format". |
 | Case-insensitive volume, names differing only by case | The second name is a conflict, never a silent overwrite ([transfers.md](transfers.md) section 9.5). |
 | Read-only volumes, disk images | `readOnly`. Commands that write are disabled when the volume reports itself read-only. |
@@ -290,6 +290,41 @@ On macOS 27, access to the data containers and group containers of apps from oth
 - **Eject** is offered for ejectable and network volumes. Before ejecting, the app (1) checks the queue: if any job that is not finished touches the volume, it asks "Cancel N transfers and eject?"; (2) stops its event streams on the volume and moves panes and tabs that show the volume to the home folder; (3) calls `NSWorkspace.unmountAndEjectDevice(at:)`. If the system reports the volume as in use, an alert says so and offers Try Again. Force eject is not offered.
 - When a volume disappears without an eject, panes on it go to the home folder with a status bar note, and jobs follow section 5.8.
 
+### 12.1 SMB shares
+
+The app mounts an SMB share through the system framework NetFS and then treats it as any other network volume. It has no SMB code of its own ([ADR 0020](adr/0020-smb-system-mount.md)). `NetworkShareMounter` in `LocalFS` (macOS only) does the mounting and runs in the app process only.
+
+**Opening an SMB connection:**
+
+1. The app looks for a mounted volume whose remount address (`volumeURLForRemountingKey`) has the same host, port and share, ignoring case, and the same user if the connection names one. If there is one, go to step 4. This lookup runs only when the connection has a share name.
+2. Otherwise it calls `NetFSMountURLAsync` off the main actor with `smb://host[:port]/share` and the user name, if any, as a separate argument. The share name is percent-encoded. The mount point is left to the system, and no password is passed.
+3. macOS asks for the password if it needs one. If the connection has no share name, macOS shows its share picker. If the user picks several shares, the pane opens the first one returned; the others appear in the sidebar.
+4. The pane navigates to the initial folder inside the mount point. If that folder does not exist, it opens the top of the share and says so in the status bar. Without a share name the initial folder is ignored.
+
+While macOS mounts, the pane shows Connecting and keeps its previous location. Cancel calls `NetFSMountURLCancel`; NetFS then never calls its completion block, so the mounter itself ends the wait with `cancelled`. Each wait ends exactly once.
+
+**When it mounts.** Only after a user action: Connect, a click on the server in the sidebar, or a favourite (section 10). A restored tab on a share that is not mounted follows section 10 and never mounts. If a share disappears, the volume rule above applies; there is no automatic reconnection.
+
+**Disconnecting** is Eject, with the rules above. Quitting the app leaves the share mounted.
+
+**Errors.** Results of NetFS map to `VFSError`. The codes are from `NetFS.h` and the system headers; which one arrives in which case is **[unverified]** until roadmap task `M3-T26`.
+
+| Result | `VFSError` |
+|---|---|
+| -128 (the user cancelled) | `cancelled`; no message is shown |
+| `EAUTH`; -5045, -5046 (password must change), -5999 (account restricted), -5997 (no common sign-in method), -6004 (guest not supported) | `authenticationFailed(reason:)` |
+| `EACCES`, `EPERM` | `permissionDenied` |
+| `ENOENT`; -5998, -6003 (no shares available) | `notFound` |
+| An unknown host name (code to be measured) | `hostNotFound` |
+| `EHOSTUNREACH`, `EHOSTDOWN`, `ENETUNREACH` | `other(domain: "network", …)`, as for the remote protocols |
+| `ECONNREFUSED` | `connectionRefused` |
+| `ETIMEDOUT` | `timedOut` |
+| -5996 (no common protocol version) | `unsupported(operation:)` |
+| `EEXIST` | The lookup of step 1 runs again; if it finds no volume, `alreadyExists` |
+| anything else | `other(domain: "NetFS", …)` |
+
+**Not in v1:** Bonjour browsing of servers, NFS and AFP, mount options, and a terminal for SMB connections.
+
 ## 13. Performance targets
 
 Measured on a current Apple silicon Mac with an internal SSD unless stated.
@@ -315,7 +350,7 @@ Measured on a current Apple silicon Mac with an internal SSD unless stated.
 - Search of file contents, "This Mac" scope, attribute searches, saved searches.
 - Evicting iCloud files; managing File Provider domains.
 - Secure erase; emptying the Trash; browsing the Trash as a special folder.
-- Force eject; mounting disk images or network shares from within the app (Finder aliases and favourites may trigger a system mount).
+- Force eject; mounting disk images from within the app; mounting network shares other than SMB (Finder aliases and favourites may trigger a system mount); finding servers with Bonjour.
 - Time Machine and APFS snapshot browsing.
 - Showing localised folder names.
 - Calculating folder sizes automatically in the list. A folder's size is calculated only on request, in the engine, with `measureTree` ([ui.md](ui.md) section 2.4); for local folders it sums logical sizes and counts a hard-linked file once per link.

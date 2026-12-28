@@ -307,17 +307,25 @@ WebDAV and HTTPS:
 | `sftpgo` | 8086 | `CFM_TEST_DAV_SFTPGO` | core | WebDAV on the multi-protocol server; Basic. |
 | `nextcloud` (official image, with its database) | 8085 | `CFM_TEST_DAV_NEXTCLOUD` | nightly | App passwords, `oc:` properties, quota, chunked upload version 2. Needs about 1 minute to initialise. |
 
+SMB (own image `images/samba`: Alpine with the `samba` package; its name and set-up are unverified):
+
+| Service | Port | Env key | Profile | Configurations exercised |
+|---|---|---|---|---|
+| `samba` | 4450, direct (server port 445) | `CFM_TEST_SMB_MAIN` | core | SMB 2 and 3; share `cfmtest` with the seed tree, for the test user; share `cfm share` (a space in the name). Used by `Integration_Local_SMBMount`, on macOS only. |
+
+It is direct, because no fault test uses it: a stalled mount can block system calls of the whole Mac.
+
 Trust in the test CA differs by platform. On macOS `HTTPTransport` decides through its server-trust hook. FoundationNetworking on Linux has no such hook, and `URLSessionCertificateAuthorityInfoFile`, `SSL_CERT_FILE` and `CURL_CA_BUNDLE` have no effect there, so the test CA must be installed system-wide: copy its certificate to `/usr/local/share/ca-certificates/` with the extension `.crt` and run `update-ca-certificates` as root (spike S8). Without this every HTTPS test on Linux fails with "self-signed certificate".
 
 A container that stores files of 1 GiB needs more than 512 MB of memory; 1,500 MB was enough for `httpd` (spike S8).
 
 Other keys in `.env.generated`: `CFM_TEST_TOXIPROXY=http://127.0.0.1:8474`, `CFM_TEST_RUNTIME` (`compose` or `native`), `CFM_TEST_COMPOSE_PROJECT=cfmtest`, `CFM_TEST_USER`, `CFM_TEST_PASSWORD` (random per `up`), `CFM_TEST_TOTP_SECRET`, `CFM_TEST_KEY_DIR` and `CFM_TEST_PKI_DIR` (both under `Tests/Servers/.generated/`), `CFM_TEST_S3_ACCESS_KEY`, `CFM_TEST_S3_SECRET_KEY`.
 
-Port ranges in short: 2201 to 2210 SSH, 2121 to 2131 and 2990 to 2991 FTP control, 21100 to 21213 FTP passive, 8081 to 8087 HTTP, 8443 to 8448 HTTPS, 8474 toxiproxy API, 9001 to 9002 S3.
+Port ranges in short: 2201 to 2210 SSH, 2121 to 2131 and 2990 to 2991 FTP control, 21100 to 21213 FTP passive, 8081 to 8087 HTTP, 8443 to 8448 HTTPS, 8474 toxiproxy API, 9001 to 9002 S3, 4450 SMB.
 
 Not used: MinIO (its repository is archived and no images are published) and LocalStack (its repository is archived). Public images `atmoz/sftp`, `fauria/vsftpd`, `stilliard/pure-ftpd` and `bytemark/webdav` are amd64-only or stale, which is why the sshd, vsftpd and ProFTPD images are our own.
 
-Licence note: SFTPGo (AGPL-3.0) and Garage (AGPL-3.0) run as unmodified upstream images, as separate processes, in development and CI only. They are never linked into, bundled with or shipped with the app, so the dependency policy in ADR 0016, which governs shipped dependencies, is not affected. Their source is never copied into this repository.
+Licence note: SFTPGo (AGPL-3.0) and Garage (AGPL-3.0) run as unmodified upstream images, and Samba (GPL-3.0) as Alpine's package, as separate processes, in development and CI only. They are never linked into, bundled with or shipped with the app, so the dependency policy in ADR 0016, which governs shipped dependencies, is not affected. Their source is never copied into this repository.
 
 ## 7. Compose layout and the `test-servers` script
 
@@ -332,6 +340,7 @@ Tests/Servers/
     dropbear/               Dockerfile
     vsftpd/                 Dockerfile, conf/{tls12,tls13,noreuse,implicit,legacy,badpasv,active,selfsigned,wronghost,expired}.conf
     proftpd/                Dockerfile, conf/{explicit,implicit,sftp}.conf
+    samba/                  Dockerfile, smb.conf
     pki/                    Dockerfile, make-pki.sh (one-shot service that writes the test CA, certificates and SSH keys)
   config/                   httpd/, nginx/, hacdias/, sftpgo/, seaweedfs/, garage/, nextcloud/
   seed/                     the seed tree and seed.sh, which each server runs or mounts at start; also makes the
@@ -492,6 +501,7 @@ Further cases:
 - **Special files.** Symlink loops, dangling symlinks, hard links, a FIFO and a sparse file: listing never hangs and copying never reads a FIFO.
 - **Disappearing volume.** `hdiutil detach -force` during a copy gives `connectionLost` or an `other` error with the system code, not a crash.
 - **FSEvents.** The watched folder is on a mounted image. Tests assert the eventual directory state after a flush, not an exact event sequence, and are `.serialized`.
+- **SMB mounts** (`Integration_Local_SMBMount`, needs the `samba` service, so a developer Mac with Colima; hosted macOS runners have no containers). The test passes the test user's password to `NetworkShareMounter` and forbids the sign-in window. Only tests may do that. It mounts, finds the mounted share again, maps errors and ejects. Whether this runs unattended is unverified; if not, the manual item "SMB share" is the only check.
 - **Large directory.** Creating and listing 100,000 entries is a performance test (section 14), not part of every push.
 
 ## 12. XPC tests (L5)
@@ -595,6 +605,7 @@ The product owner provides everything these rows need (decided 2026-12-28; [road
 | Privacy prompts | First access to Desktop, Documents, Downloads, a removable volume and a network volume: one system prompt each, attributed to the app. A folder that a cloud service manages has a prompt of its own. |
 | iCloud sync | Two Macs on one Apple Account: create, edit and delete a connection on one; it appears on the other within 1 minute, with its password when "Sync with iCloud" is on and without it when off. Edit on both while one is offline: after both are online again, both show the edit made later (the conflict rule of [security.md](security.md) section 12.1). Sign out of iCloud on one Mac: its connections stay and are marked as not synced. |
 | Real providers | Connect, list, upload 100 MiB (multipart), download, server-side copy and delete on AWS S3 and on each of Cloudflare R2 and Backblaze B2 for which the product owner has provided an account (at least one of the two), and there also a full and a ranged read of an object stored with `Content-Encoding: gzip`; one hosted WebDAV provider; one shared-hosting FTP server. |
+| SMB share | With `scripts/test-servers up`, and once with a NAS, a Windows PC or another Mac: open `smb://<user>@127.0.0.1:4450/cfmtest` from Connect to Server. The macOS sign-in window appears; the pane opens the share and the volume is in Locations. Copy a file each way. Disconnect: the volume disappears. Connect again: note whether macOS asks again. Connect without a share name: the macOS share picker appears. Cancel the sign-in window: the pane keeps its folder and shows no error. |
 | Finder Sync and Share extensions | Context menu item appears in Finder; "Open in CleanerFiles" works; "Send to CleanerFiles" in the share sheet opens the app's Send sheet, and Send uploads the file. |
 | Drag and drop, context menus | Between panes, to and from Finder, and file promises from a remote pane to the Desktop. |
 | Visual review | Light and dark appearance, increased contrast, reduced transparency and both ends of the glass slider against the mockups; a Retina display and a 60 Hz or 120 Hz display; VoiceOver reads pane rows and transfer state. |

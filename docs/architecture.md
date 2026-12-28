@@ -16,7 +16,7 @@ Fixed product decisions (made by the product owner):
 | Minimum OS | macOS 27. Apple silicon (arm64) only. |
 | Distribution | Developer ID with notarization and hardened runtime. No Mac App Store build, no App Sandbox for the main app. |
 | UI stack | AppKit file panes (`NSTableView`/`NSOutlineView`/`NSCollectionView`) inside a SwiftUI shell. |
-| Backends in v1 | Local, SFTP, SCP (legacy mode), FTP, FTPS explicit and implicit, S3 and compatibles, WebDAV, archives (read-only: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst, unencrypted 7z; creating archives is deferred). |
+| Backends in v1 | Local, SFTP, SCP (legacy mode), FTP, FTPS explicit and implicit, S3 and compatibles, WebDAV, SMB (mounted by macOS, no backend of our own; [ADR 0020](adr/0020-smb-system-mount.md)), archives (read-only: zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst, unencrypted 7z; creating archives is deferred). |
 | Features in v1 | Transfer queue, folder sync, remote editing, batch rename, archive browsing, built-in SSH terminal, Quick Look, Finder Sync and Share extensions, iCloud sync of connections. |
 | Out of scope for v1 | Mounting remotes in Finder (FSKit/File Provider), licensing/trial, Mac App Store, Intel, local shell in the terminal, PuTTY PPK keys. See [roadmap.md](roadmap.md) "Deferred". |
 | Licences | MIT, BSD (including 0BSD), Apache-2.0, ISC, zlib, curl licence, bzip2 licence, Unicode-3.0, CC0, public domain; LGPL only when dynamically linked. No GPL/AGPL in the shipped app (AGPL test servers that are never shipped are fine). |
@@ -86,7 +86,7 @@ flowchart LR
 
 Rules:
 
-1. **The engine owns all network I/O and all mutating file operations** (copy, move, delete, trash, rename, mkdir, chmod), local ones included. Both ends of any transfer live in the engine process, so data never crosses XPC.
+1. **The engine owns all network I/O and all mutating file operations** (copy, move, delete, trash, rename, mkdir, chmod), local ones included. Both ends of any transfer live in the engine process, so data never crosses XPC. One thing looks like an exception and is not: for an SMB connection the app asks macOS to mount the share (section 6). The app opens no socket for it; the system's NetAuth agent and the kernel carry the SMB traffic, and changes to files on the share still run in the engine.
 2. **The app browses local folders directly** (listing, stat, FSEvents) through `LocalFS` for latency. It never mutates the file system itself; it submits jobs to the engine.
 3. **The app is the only process that touches the Keychain, CloudKit and UI.** When the engine needs a password, passphrase, one-time code or a host-key decision, it sends a request to the app over XPC; the app answers from the Keychain or by prompting. Secrets live in engine memory only for the life of the connection.
 4. **XPC carries control messages and small payloads only** (listings in batches, progress, errors). Bulk bytes for Quick Look and remote editing are written by the engine into a cache directory that the app reads (section 8).
@@ -142,7 +142,7 @@ flowchart TD
 |---|---|---|---|
 | `VFS` | Core types and the `FileSystem` protocol (section 4); `ConnectionSpec` with its options and validation, which the app stores, the engine receives and the backends read ([protocols.md](protocols.md) section 2.1); the trust prompts and credential requests that a backend raises. No I/O. | portable | Foundation |
 | `Diagnostics` | Logging facade (`os.Logger` on macOS, stderr on Linux) and the redacting wrapper type every module uses for values from the network or the user. | portable | Foundation, os (macOS only) |
-| `LocalFS` | `FileSystem` for local volumes. Portable core (list, stat, read, write, rename, remove through POSIX/Foundation) so Linux tests have an on-disk file system; Darwin-only extras behind `#if canImport(Darwin)`: `copyfile` with clone, trash, tags, xattrs, ACLs, FSEvents. | portable core, macOS extras | Foundation, Darwin, CoreServices |
+| `LocalFS` | `FileSystem` for local volumes. Portable core (list, stat, read, write, rename, remove through POSIX/Foundation) so Linux tests have an on-disk file system; Darwin-only extras behind `#if canImport(Darwin)`: `copyfile` with clone, trash, tags, xattrs, ACLs, FSEvents. `NetworkShareMounter` mounts SMB shares through NetFS; only the app calls it. | portable core, macOS extras | Foundation, Darwin, CoreServices, NetFS |
 | `SSHTransport` | Spawns and supervises `/usr/bin/ssh` ControlMasters, opens subsystem/exec channels as child processes, askpass socket server, `ssh_config` discovery. Children are started with `posix_spawn`, because Foundation `Process` cannot supervise a ControlMaster on Linux ([protocols.md](protocols.md) section 3.2). | portable (needs OpenSSH) | Foundation, Darwin or Glibc |
 | `SFTPBackend` | SFTP v3 codec with pipelining and OpenSSH extensions; `FileSystem` over an `SSHTransport` channel. | portable | Foundation |
 | `SCPBackend` | Legacy `scp -t/-f` plus shell listing for servers without an SFTP subsystem. Reduced capabilities. | portable | Foundation |
@@ -222,6 +222,7 @@ public struct Location: Hashable, Codable, Sendable {
 }
 ```
 
+- A mounted SMB share is `FileSystemID.local`, with the path of its mount point. `.connection` is never used with the ID of an SMB connection.
 - `VFSPath.init(components:)` throws `VFSError.nameInvalid` for a component that is empty, is `.` or `..`, or contains `/` or a NUL byte. Decoding makes the same check, so a path that arrives over XPC or from a file is checked too. It always rejects and never normalises.
 
 - Paths are always absolute and contain no `.` or `..`. Backends map them to their native form (S3: first component is the bucket; WebDAV: percent-encoded URL path; FTP: bytes in the negotiated encoding).
@@ -447,6 +448,8 @@ A **connection** is a saved or ad-hoc description (`ConnectionSpec`: protocol, h
 - Keep-alive, reconnection and back-off are specified per protocol in [protocols.md](protocols.md). The pool exposes one state per connection to the UI: `connecting`, `connected`, `reconnecting(attempt)`, `disconnected(reason)`.
 - Panes hold a `Location`, not a session. A pane on a disconnected connection shows its last listing dimmed with a reconnect banner.
 
+- **SMB connections have no session.** Opening one mounts the share through NetFS in the app process, and the pane then navigates to a `.local` location inside the mount ([ADR 0020](adr/0020-smb-system-mount.md); [local-files.md](local-files.md) section 12.1). The app never sends an SMB connection to the engine; if `connect` receives one, it fails with `unsupported`. The choice between mounting and connecting is made in one place, `ConnectionProtocol.isMountedBySystem`, which only `AppCore`'s connection commands and models read. After that nothing depends on the protocol.
+
 ## 7. Key flows
 
 ### 7.1 Browsing a remote folder
@@ -533,7 +536,7 @@ All modules log through the `Diagnostics` facade, never `os.Logger` or `print` d
 | Finder mounting (FSKit or File Provider) | `FileSystem` plus `EngineClient` are usable from an extension process; engine already separate. [ADR 0015](adr/0015-finder-mounting-deferred-extensions-scope.md). |
 | Transfers that outlive the app | `EngineService` has no dependency on being an XPC service; it can be hosted by an `SMAppService` agent. |
 | Licensing/trial | `AppCore.Entitlements` protocol (`isAllowed`) with a single implementation, `AlwaysAllowedEntitlements`. |
-| More backends (Google Drive, Azure, SMB browsing) | Implement `FileSystem`, register in `EngineService` backend registry, add an editor form. |
+| More backends (Google Drive, Azure) | Implement `FileSystem`, register in `EngineService` backend registry, add an editor form. |
 | libssh fallback | `SSHTransport` exposes a `SSHChannelProvider` protocol; the subprocess provider is one implementation. |
 
 ## 12. Decision records
@@ -559,6 +562,7 @@ All modules log through the `Diagnostics` facade, never `os.Logger` or `print` d
 | [0017](adr/0017-host-key-and-certificate-trust.md) | Host-key and TLS certificate trust model |
 | [0018](adr/0018-local-file-operations.md) | Local file operations: copyfile with clone, trash, permissions |
 | [0019](adr/0019-auto-update-sparkle.md) | Automatic updates with Sparkle 2 and EdDSA-signed archives |
+| [0020](adr/0020-smb-system-mount.md) | SMB shares through the system mount, no SMB code of our own |
 
 ## 13. Glossary
 

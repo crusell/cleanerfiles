@@ -7,7 +7,7 @@
 ## What it will do
 
 - Show two panes side by side, with tabs and a keyboard shortcut for everything.
-- Browse local folders, SFTP, SCP, FTP and FTPS, S3 and WebDAV servers, and look inside archives.
+- Browse local folders, SFTP, SCP, FTP and FTPS, S3 and WebDAV servers and SMB shares, and look inside archives.
 - Copy and move through a queue that resumes after an interruption and asks before it replaces a file.
 - Synchronise folders, edit remote files in your own editor, rename in batches and open an SSH terminal.
 

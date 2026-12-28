@@ -33,9 +33,9 @@ Common fields:
 |---|---|---|---|
 | `id` | `ConnectionID` (UUID) | generated | Identity of the connection; key of the pool. |
 | `name` | String | host name | Display name. |
-| `protocol` | enum `sftp`, `scp`, `ftp`, `ftpsExplicit`, `ftpsImplicit`, `s3`, `webdav` | none | Selects the backend. `scp` forces legacy SCP mode (section 5). |
+| `protocol` | enum `sftp`, `scp`, `ftp`, `ftpsExplicit`, `ftpsImplicit`, `s3`, `webdav`, `smb` | none | Selects the backend. `scp` forces legacy SCP mode (section 5). `smb` has no backend: macOS mounts the share (below). |
 | `host` | String | none | Host name or IP literal. For SSH it may be a `Host` alias from `~/.ssh/config`. Unused for WebDAV and S3, which carry a URL. |
-| `port` | UInt16? | nil | nil means the protocol default: 22, 21, 990 (implicit FTPS), or the port in the URL. For SSH, nil also lets `~/.ssh/config` decide. |
+| `port` | UInt16? | nil | nil means the protocol default: 22, 21, 990 (implicit FTPS), 445 (SMB), or the port in the URL. For SSH, nil also lets `~/.ssh/config` decide. |
 | `user` | String? | nil | For SSH, nil lets `~/.ssh/config` decide, then the local user name. Which characters are refused is in [security.md](security.md) section 4.5. |
 | `initialPath` | String? | nil | Folder shown after connecting. nil means the server's home or root. |
 | `reconnectAutomatically` | Bool | true | Enables the reconnection sequence of section 2.3. |
@@ -53,6 +53,8 @@ Fields that only the app reads. They are part of `ConnectionSpec` and are stored
 | `syncWithICloud` | Bool | false | The editor's "Sync with iCloud" switch ([security.md](security.md) section 12.1). It is local state of each Mac and is not itself a field of the synced record. |
 
 How the editor fields of the design spec (DS 10.2) map to this type: Name, Protocol, Group, Initial Folder, Local Folder and "Reconnect automatically" are the common fields above; Server and Port are `host` and `port`; User is `user`, which for S3 holds the Access Key ID (section 7.2); the WebDAV URL is `webdav.url` and the S3 Endpoint, Region, Bucket and "Path-style addressing" are the `s3.` options; Authentication, Private Key, "Use ~/.ssh/config for this host", Mode, Encoding and the Anonymous checkbox are options in the per-protocol tables. Password, Passphrase and Secret Key are secrets: they go to the Keychain and are not fields. The SFTP "Host Key" line is a read-only display of the app-owned known-hosts entry for the host (engine request `listKnownHosts`), not a field. Two fields of DS 10.2 do not exist in v1 and are not stored: "Open built-in terminal in the same folder" (the terminal always starts in the pane's current folder) and the FTPS "Encryption" choice (TLS 1.2 is the fixed minimum, section 6.9); [ui.md](ui.md) section 14 lists both as deviations D14 and D15. The options `ssh.agentSocketPath`, `ssh.jumpHost`, `ssh.fallBackToSCP`, `sftp.fsyncAfterUpload`, `ftp.serverTimeZone`, `ftp.listCommand`, `ftp.keepAliveDuringTransfers`, `s3.sendACLHeaders`, `s3.useSessionToken` and `webdav.profile` have no field in DS 10.2; the editor shows them in its collapsed Options section.
+
+**SMB.** An `smb` connection uses `host`, `port`, `user`, `initialPath` (a path inside the share) and the app-only fields. `reconnectAutomatically` and `maxTransferSessions` have no effect. It has one option, `smb.share` (String, default empty): the share name, one path component without `/`, or empty for the system's share picker. `VFS` holds the type and its validation, and no other portable module uses it. Nothing else in this document applies to SMB; mounting, errors and sign-in are in [local-files.md](local-files.md) section 12.1 and [ADR 0020](adr/0020-smb-system-mount.md).
 
 Three application-wide settings also affect every connection: `keepAliveInterval` (default 30 s), `reconnectAttempts` (default 6) and `idleDisconnect` (default 30 minutes; "Never" allowed). The app sends them to the engine in `EngineSettings` (architecture section 5).
 
@@ -73,6 +75,7 @@ Quick-connect URLs (see [ui.md](ui.md)) map to `protocol` as follows; every othe
 | `ftps://` with port 990 | `ftpsImplicit` |
 | `s3://<bucket>/<key prefix>` | `s3` with provider `aws` and `s3.bucket` set |
 | `https://`, `http://`, `davs://`, `dav://` | `webdav` |
+| `smb://<host>/<share>/<folder>` | `smb`, with `smb.share` and `initialPath` set from the path; both may be missing |
 
 ### 2.3 Pooling, keep-alive, reconnection and back-off
 
@@ -930,7 +933,7 @@ No connection editor options. Out of scope: creating archives in any format; wri
 
 ## 12. Per-protocol option index for the UI document
 
-Sections 3.7, 4.7, 6.9, 7.7 and 8.7 hold the option tables. Common fields are in section 2.1. Legacy SCP and archives add no options of their own.
+Sections 3.7, 4.7, 6.9, 7.7 and 8.7 hold the option tables. Common fields are in section 2.1. Legacy SCP and archives add no options of their own. SMB's one option is in section 2.1.
 
 ## 13. Spikes
 

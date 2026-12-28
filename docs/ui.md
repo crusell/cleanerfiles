@@ -273,7 +273,7 @@ The designed pane state (DS 9.2, mockup [03-pane-states.html](design/mockups/03-
 | Designed state | Condition |
 |---|---|
 | Not connected (restored tab) | `idle` and the tab's connection has no session. |
-| Connecting | `loading` and connection state `connecting`. |
+| Connecting | `loading` and connection state `connecting`; or an SMB share is being mounted for this pane (section 7). |
 | Loading | `loading` and the connection is `connected` or the location is local. Skeleton rows appear after 150 ms. |
 | Content, with "Loading… N items so far" in the status bar | `partial(count)`. Rows are usable: selection, type-select and commands work. |
 | Content | `loaded`, visible entry count above 0. |
@@ -543,6 +543,7 @@ Design: DS 10, mockup [04-connections.html](design/mockups/04-connections.html).
 - Import and export: Export writes the selected connections, or all, to a JSON file with the extension `.cfmconnections` in the format `ConnectionStore` persists, without secrets and in the order of the list, which an import keeps. Import reads that format, or hosts from `~/.ssh/config`. The host list comes from the `ssh_config` discovery in `SSHTransport`, which `AppCore` cannot import; the app gets it with the engine request `listSSHConfigHosts` (architecture.md section 5; what it returns is in protocols.md). The Import sheet lists the host aliases with check boxes, and the same list completes the Host field of an SFTP or SCP connection as the user types. Imported connections with a name that already exists get a numeric suffix. A file without a list of connections is refused as not an export. A record with an unknown protocol, a malformed record or an invalid field is skipped and listed in the sheet with its reason. An imported connection gets a new identity, goes last in its group and has "Sync with iCloud" off; its star and its Local Folder are kept from the file, so the sheet shows them. A group is matched by name or created.
 - iCloud sync: one "Sync with iCloud" toggle per connection in the iCloud section (architecture.md section 8). It is off for a new connection, and there is no application-wide switch (decided by the product owner on 2026-12-28). Favourite folders on local volumes and sync presets between two local folders have no such toggle and never sync (same decision; security.md section 12.1). It is disabled with an explanation when `ConnectionStore` reports an iCloud account state other than `available`. What syncs, the conflict rule and what happens when the account changes are in [security.md](security.md) section 12.1.
 - Quick connect: the Connect to Server sheet has one field. Text that parses as a URL (`scheme://user@host:port/path`, for example `sftp://deploy@example.com:2222/var/www`) becomes an ad-hoc `ConnectionSpec`; the scheme-to-protocol mapping and defaults are in protocols.md. Other text filters saved connections. Return connects in the active pane. A password inside a typed URL is removed from the field and discarded, and the normal credential prompt follows. "Save to Connections" stores the ad-hoc connection after it first connects.
+- SMB ([ADR 0020](adr/0020-smb-system-mount.md); mechanics in [local-files.md](local-files.md) section 12.1): Connect mounts the share and the pane then shows a local folder. The path bar therefore has no connection badge, and the volume also appears in Locations. macOS shows its own sign-in window and share picker, so none of the sheets of section 8 is used. The editor hides Authentication, Password, "Reconnect automatically", the session count and Test Connection, because a test would mount the share. The row in the Servers section and the Connections window shows Connected while a matching volume is mounted, Connecting during the mount and Disconnected otherwise. Disconnect, on that row or in a pane that shows the share, is Eject.
 
 ## 8. Trust and credential prompts
 
@@ -728,7 +729,7 @@ Requirements are in DS 23; this is how they are met.
 - Keys are stable symbolic identifiers of the form `area.element.purpose` (for example `pane.state.empty.title`), each with a translator comment.
 - No string concatenation and no sentence assembled from fragments. A sentence with variable parts is one catalogue entry with placeholders, and names, counts and hosts are passed as arguments.
 - Plurals use the catalogue's plural variations ("%lld items"); nothing tests for a count of one in code.
-- Numbers, byte sizes, dates, durations and lists use Foundation format styles in the user's locale. Protocol names (SFTP, SCP, FTP, FTPS, S3, WebDAV) and file names are never localised.
+- Numbers, byte sizes, dates, durations and lists use Foundation format styles in the user's locale. Protocol names (SFTP, SCP, FTP, FTPS, S3, WebDAV, SMB) and file names are never localised.
 - Layouts must not depend on English string lengths.
 
 ### 11.3 Error presentation
