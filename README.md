@@ -21,7 +21,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Design | Done: [architecture](docs/architecture.md), [interface](docs/ui.md), [security](docs/security.md) |
 | Technical trials | Under way, see [milestone 0](docs/roadmap.md#milestone-0-spikes) |
 | Package, app bundle, logging and file system types | Done |
-| Library for reading archives (libarchive) | Built in; opening archives comes later |
+| Reading the contents of an archive: zip, tar, 7z (archives cannot be opened in the app yet) | Done |
 | Saved connections: storage, import and export (no interface yet) | Done |
 | Messages between the app and its background engine | Done |
 | Background engine: starts, checks who connects, lists local folders (the app does not use it yet) | Done |

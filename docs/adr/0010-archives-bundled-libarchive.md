@@ -95,7 +95,7 @@ Details: [protocols.md](../protocols.md) section 13.
 
 **ISO and CAB, 2026-12-28.** Both readers are in the committed library too. ISO images with Joliet, Rock Ridge and zisofs, among them one made by `hdiutil`, and CAB files with no compression, MSZIP and LZX read completely. Three limits: an image with UDF only is "Unrecognized archive format" (one with UDF and ISO 9660 opens); a CAB split over several files gives "Cannot restore this file split in multivolume"; CAB names in an old Windows code page are not decoded.
 
-Open: notarisation and Developer ID (`M9-T08`), a cold file cache, a build on another Mac or Xcode, and the fixtures in the repository (`M7-T02`). Closed by `M7-T01`: the script with `--verify`, and the link into the engine.
+Open: notarisation and Developer ID (`M9-T08`), a cold file cache, and a build on another Mac or Xcode. Closed by `M7-T01`: the script with `--verify`, and the link into the engine. Closed by `M7-T02`: the fixtures in the repository.
 
 ## Sources
 
