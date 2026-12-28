@@ -21,7 +21,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Design | Done: [architecture](docs/architecture.md), [interface](docs/ui.md), [security](docs/security.md) |
 | Technical trials | Under way, see [milestone 0](docs/roadmap.md#milestone-0-spikes) |
 | Package, app bundle, logging and file system types | Done |
-| Reading the contents of an archive: zip, tar, 7z (archives cannot be opened in the app yet) | Done |
+| Archives: listing and reading files in zip, tar and 7z, also zips with a password (no interface yet) | Done |
 | Saved connections: storage, import and export (no interface yet) | Done |
 | Messages between the app and its background engine | Done |
 | Background engine: starts, checks who connects, lists local folders, and the app-side client for it (no interface uses it yet) | Done |
@@ -30,8 +30,10 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Transfer queue: job and item model, the journal that keeps the queue through a crash, and the expansion of folders into items (nothing is transferred yet) | Done |
 | Reading and changing local files: write, new folder, rename, delete, attributes, tags, checksums (no interface yet) | Done |
 | Copying local files and Move to Trash (no interface yet) | Done |
+| Watching local folders for changes, and the list of mounted volumes with eject (no interface yet) | Done |
 | FTP and FTPS: TLS, reading server replies and folder listings (no connection yet) | Done |
 | SSH: arguments and settings for `ssh`, and the channel for its password questions (no connection yet) | Done |
+| SFTP: reading and writing the protocol's packets (no connection yet) | Done |
 | Browsing local folders | Next |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
 

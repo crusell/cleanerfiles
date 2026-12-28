@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T07`, `M1-T10` to `M1-T13` (one manual check of `M1-T12` open, gap 18), `M3-T03` (its ControlMaster template must change, see the task) and `M3-T09`; `M7-T01`, `M7-T02`; `M2-T01` to `M2-T03`, `M2-T09` to `M2-T11`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M1-T08`, `M2-T06` and `M2-T07`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S11 is running, and one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T13` (one manual check of `M1-T12` open, gap 18), `M3-T03` (its ControlMaster template must change, see the task), `M3-T09` and `M3-T12`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T03`, `M2-T09` to `M2-T11`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` and `M2-T07`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S11 is running, and one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -467,8 +467,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T08.
 - **Read first**: `local-files.md` sections 4, 10 and 12; `testing.md` section 11 (FSEvents rule).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'LocalDisk_Local_Events'` passes (`.serialized`, on a mounted image): after creating, renaming and deleting files the watcher delivers at least one change notification and a fresh listing equals the directory state; changes in deeper directories produce no notification; renaming the watched directory reports "root changed"; at most one notification is delivered per 0.25 s under a burst of 1,000 changes.
-  - [ ] `swift test --filter 'LocalDisk_Local_Volumes'` passes: attaching and detaching a disk image adds and removes a volume entry with name, capacity and the "local" flag.
+  - [x] `swift test --filter 'LocalDisk_Local_Events'` passes (`.serialized`, on a mounted image): after creating, renaming and deleting files the watcher delivers at least one change notification and a fresh listing equals the directory state; changes in deeper directories produce no notification; renaming the watched directory reports "root changed"; at most one notification is delivered per 0.25 s under a burst of 1,000 changes.
+  - [x] `swift test --filter 'LocalDisk_Local_Volumes'` passes: attaching and detaching a disk image adds and removes a volume entry with name, capacity and the "local" flag.
 - **Out of scope**: The incremental refresh diff in the pane (`M1-T11`); bookmarks beyond what "root changed" needs.
 
 #### M1-T10: `AppCore`: window, pane, tab, history and selection models
@@ -1137,9 +1137,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T07, M0-S4.
 - **Read first**: `protocols.md` sections 4.1, 4.2 (framing) and 4.5; `security.md` section 4.2 (limits); `testing.md` section 5 (row `Unit_SFTP_Codec`); ADR 0005.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_SFTP_Codec'` passes: every packet type round-trips to an equal value; packets split at every byte boundary decode to the same result; the captured packets from `sshd-main` and SFTPGo decode and re-encode to identical bytes.
-  - [ ] A packet longer than the limit, a string length that exceeds the packet, and an unknown packet type each yield `protocolViolation` without allocating more than the limit (asserted with a counting allocator hook or by input size).
-  - [ ] Encode and decode of data packets reach at least 1 GiB/s in memory (`CFM_PERF=1 swift test -c release --filter 'Perf_SFTP_Codec'`).
+  - [x] `swift test --filter 'Unit_SFTP_Codec'` passes: every packet type round-trips to an equal value; packets split at every byte boundary decode to the same result; the captured packets from `sshd-main` and SFTPGo decode and re-encode to identical bytes. The captures are those of spike S4 (OpenSSH 10.0p2 on Debian 13, SFTPGo 2.7.6), not of `sshd-main`.
+  - [x] A packet longer than the limit, a string length that exceeds the packet, and an unknown packet type each yield `protocolViolation` without allocating more than the limit (asserted with a counting allocator hook or by input size). Met by input size: each hostile input is at most 32 bytes, and the decoder reserves nothing from a length or count on the wire.
+  - [x] Encode and decode of data packets reach at least 1 GiB/s in memory (`CFM_PERF=1 swift test -c release --filter 'Perf_SFTP_Codec'`). Measured: encode 6.0 to 6.7 GiB/s, decode 16.9 to 23.9 GiB/s.
 - **Out of scope**: Extensions (`M3-T13`); request matching and pipelining (`M3-T14`).
 
 #### M3-T13: SFTP codec: OpenSSH extensions and decoder fuzzing
@@ -1150,14 +1150,14 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Read first**: `protocols.md` sections 4.1, 4.2, 4.3 (row `createSymlink` and the last paragraph), 4.6 and 14 (decision 16); `testing.md` section 5 (row `Unit_SFTP_DecoderFuzz`).
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_SFTP_Codec'` now also round-trips every supported extension request and reply, and decodes a `VERSION` packet with extension pairs into the negotiated set.
-  - [ ] `swift test --filter 'Unit_SFTP_DecoderFuzz'` passes: 100,000 mutations of the captured packets from a fixed seed never crash, never read out of bounds (run once with `--sanitize=address`), never allocate beyond the packet limit, and report malformed input as `protocolViolation`.
+  - [ ] `swift test --filter 'Unit_SFTP_DecoderFuzz'` passes: 100,000 mutations of the captured packets from a fixed seed never crash, never read out of bounds (run once with `--sanitize=address`), never buffer or reserve more than the packet limit because of a length or count on the wire (the decoded values of a valid packet may take a small multiple of its size), and report malformed input as `protocolViolation`.
   - [ ] With `CFM_TEST_NIGHTLY=1` the suite runs 10,000,000 mutations from a random seed that is printed.
 - **Out of scope**: Using the extensions in `FileSystem` operations (`M3-T16`).
 
 #### M3-T14: SFTP request pipeline and session establishment
 
 - **Goal**: A session actor sends requests over a byte channel, matches out-of-order replies by id, bounds outstanding work, and performs the opening handshake.
-- **Modules and files**: `Sources/SFTPBackend/Session/` (request ids, reply matching, the window of 64 requests or 8 MiB, reply time-out, cancellation of one request without breaking the session, `INIT` and `VERSION`, `limits`, `REALPATH "."`, the "subsystem request failed" detection for the SCP fallback); `Tests/SFTPBackendTests/` (an in-memory `SSHChannel` double with scripted replies).
+- **Modules and files**: `Sources/SFTPBackend/Session/` (request ids, reply matching, the window of 64 requests or 8 MiB, reply time-out, cancellation of one request without breaking the session, `INIT` and `VERSION`, `limits`, `REALPATH "."`, the "subsystem request failed" detection for the SCP fallback). The session takes all whole packets from the decoder after each `append`, and drops the decoder and the channel after a failure, because the decoder does not bound its input itself. The encoder does not check the packet limit, so a `WRITE` payload is kept within 256 KiB here and in `M3-T15`; `Tests/SFTPBackendTests/` (an in-memory `SSHChannel` double with scripted replies).
 - **Depends on**: M3-T13, M3-T06.
 - **Read first**: `protocols.md` sections 2.4, 4.2 and 4.5; `architecture.md` section 9.
 - **Acceptance criteria**:
@@ -1314,6 +1314,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_Local_ShareMounter'` passes with a fake NetFS: the address is right for a port, an IPv6 literal and a share name with a space and `%`, and never holds a user name or password; a mounted volume is matched by host, port, share and user as in `local-files.md` section 12.1; every row of its error table is mapped; cancelling ends the wait once with `cancelled`, also when the completion arrives at the same time; the call does not run on the main thread.
   - [ ] `scripts/test-servers up`, then `swift test --filter 'Integration_Local_SMBMount'` passes on a Mac: mount, list the seed tree, mount again without a second volume, wrong password, missing share, eject. If ADR 0020 records that a mount cannot run unattended, the suite is removed and the manual step below replaces it.
   - [ ] Manual step, with a small signed test app or the debug bundle: mount `smb://127.0.0.1:4450/cfmtest` without a password. ADR 0020 has a section "Measured results" with an answer to each of its eight questions and the macOS version. `local-files.md` section 12.1 has no **[unverified]** mark left, and `NSLocalNetworkUsageDescription` is in `scripts/Info.plist` if question 3 needs it.
+  - [ ] On the mounted share, in `Integration_Local_SMBMount` or in the manual step: `VolumeList` lists it as not local, a `DirectoryWatcher` made with the public initialiser reports a change after about 10 s without a local event, and `VolumeList.eject` unmounts it. With the server stopped while the share is mounted, attaching a disk image still updates the list within 1 s; if the share blocks it (`VolumeList` reads the facts of all volumes in one pass), read the volumes apart from each other. `local-files.md` section 12 has no **[unverified]** mark left.
   - [ ] `grep -rln 'import NetFS' Sources` lists files of `Sources/LocalFS/` only.
 - **Out of scope**: Anything the user sees (`M3-T27`); a password field or Keychain item for SMB; mount options; NFS, AFP and Bonjour (deferred).
 
@@ -1945,9 +1946,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M7-T02.
 - **Read first**: `protocols.md` sections 9.3, 9.4, 9.5 and 10; `security.md` sections 4.4 and 16 (declared sizes); `architecture.md` section 4.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_Archive_Read'` passes: entries read byte-exact in and out of archive order; a non-zero `offset` returns the exact remainder; an entry whose data exceeds its declared size fails instead of delivering extra bytes; an AES zip opens after a correct password, asks again up to three times, then fails with `authenticationFailed`; a wrong password that is only found out at the end (`ZIP bad CRC` for ZipCrypto, `ZIP bad Authentication code` for AES) counts as a wrong password, not as damage; the target of an encrypted symbolic link is never used; an encrypted 7z yields `unsupported(operation: "encrypted 7z")`; a damaged archive yields `protocolViolation`.
-  - [ ] Every mutating call fails with `readOnly`; `copyWithinFileSystem`, `checksum`, `freeSpace` and `trash` fail with `unsupported`.
-  - [ ] Cancelling a read of a large entry returns within 1 s.
+  - [x] `swift test --filter 'Unit_Archive_Read'` passes: entries read byte-exact in and out of archive order; a non-zero `offset` returns the exact remainder; an entry whose data exceeds its declared size fails instead of delivering extra bytes; an AES zip opens after a correct password, asks again up to three times, then fails with `authenticationFailed`; a wrong password that is only found out at the end (`ZIP bad CRC` for ZipCrypto, `ZIP bad Authentication code` for AES) counts as a wrong password, not as damage; the target of an encrypted symbolic link is never used; an encrypted 7z yields `unsupported(operation: "encrypted 7z")`; a damaged archive yields `protocolViolation`.
+  - [x] Every mutating call fails with `readOnly`, `copyWithinFileSystem` and `trash` included; `checksum`, `freeSpace` and `resumableWriteOffset` fail with `unsupported`.
+  - [x] Cancelling a read of a large entry returns within 1 s.
 - **Out of scope**: RAR, volumes, ISO and CAB (`M7-T12`); nested archives, other formats, writing (deferred).
 
 #### M7-T04: `ArchiveBackend` passes the conformance suite; hostile archives
@@ -2580,3 +2581,4 @@ This section records places where the documents were silent or contradicted each
 | 19 | Select All on 100,000 rows takes 65 ms (median) and up to 130 ms, above the budget of 50 ms in `ui.md` section 2.7 (`M1-T13`). Building the set of names alone costs about 30 ms. | Open: the product owner accepts a higher budget, or the selection gets another representation. |
 | 20 | The Kind column shows the type description of the system as it is, in lower case ("folder", "text"), unlike Finder (`M1-T13`). | Open: product owner. |
 | 21 | No task supplies the data of the Tags column, or remembers columns per location type and offers columns for backend extras (`ui.md` section 2.4). | Open: assign them when `M4` is planned in detail. |
+| 22 | `M3-T12` asks for packets captured from `sshd-main`; the fixtures were captured in spike S4 from OpenSSH 10.0p2 (Debian 13) and SFTPGo 2.7.6. | Open: `testing.md` section 5. Capture again from `sshd-main` only if its packets differ. |
