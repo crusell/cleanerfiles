@@ -83,7 +83,7 @@ struct Unit_Engine_XPCPeer {
         #expect(host.engine.hello == nil, "The message did not reach the engine")
 
         client.cancel()
-        try await until { host.owner.peers.count == 0 }
+        try await until { host.owner.peerCount == 0 }
     }
 
     @Test func aClientThatGoesAwayEndsItsSession() async throws {
@@ -100,58 +100,21 @@ struct Unit_Engine_XPCPeer {
         }
         _ = try await first.ask(.hello(hello))
         _ = try await second.ask(.hello(hello))
-        #expect(host.owner.peers.count == 2)
+        #expect(host.owner.peerCount == 2)
 
         // `XPCSession.cancel` waits for pending replies, so this is how a request can outlive its client here.
         try first.sendWithoutReply(.stat(Location(fileSystem: backend.id, path: .root), followSymlinks: false))
         try await until { !started.values.isEmpty }
         first.cancel()
-        try await until { host.owner.peers.count == 1 && !stopped.values.isEmpty }
+        try await until { host.owner.peerCount == 1 && !stopped.values.isEmpty }
         #expect(try await second.ask(.updateSettings(EngineSettings())) == .done)
         try await Task.sleep(for: Host.grace * 2)
         #expect(host.idleCalls.values.isEmpty, "One session was still open")
 
         second.cancel()
-        try await until { host.owner.peers.count == 0 && !host.idleCalls.values.isEmpty }
+        try await until { host.owner.peerCount == 0 && !host.idleCalls.values.isEmpty }
         try await Task.sleep(for: Host.grace * 2)
         #expect(host.idleCalls.values.count == 1)
-    }
-
-    @Test func cancelAllEndsEverySession() async throws {
-        let host = try Host()
-        let client = try Client(host)
-        defer { client.cancel() }
-        _ = try await client.ask(.hello(hello))
-
-        host.owner.peers.cancelAll()
-        #expect(host.owner.peers.count == 0)
-        // Cancelling is asynchronous: a message that is under way can still be answered.
-        try await until { !client.cancellations.values.isEmpty }
-        await #expect(throws: (any Error).self) { try await client.ask(.hello(hello)) }
-    }
-
-    /// The task that `cancelAll` cancels still replies, on a session that is already cancelled.
-    @Test func aReplyAfterTheEndOfItsSessionIsHarmless() async throws {
-        let started = Recorder<Bool>()
-        let stopped = Recorder<Bool>()
-        let backend = endlessBackend(started: started, stopped: stopped)
-        let host = try Host()
-        host.engine.backends.register(backend)
-        let client = try Client(host)
-        defer { client.cancel() }
-        _ = try await client.ask(.hello(hello))
-
-        async let reply = client.ask(.stat(Location(fileSystem: backend.id, path: .root), followSymlinks: false))
-        try await until { !started.values.isEmpty }
-        host.owner.peers.cancelAll()
-        // XPC may still deliver the reply.
-        do { #expect(try await reply == .failure(.cancelled)) } catch { #expect(!(error is CancellationError)) }
-        try await until { !stopped.values.isEmpty }
-        try await until { !client.cancellations.values.isEmpty }
-
-        let next = try Client(host)
-        defer { next.cancel() }
-        #expect(try await next.ask(.hello(hello)) == .hello(HelloReply(processID: getpid())))
     }
 
     /// A peer and its `XPCSession` hold each other. The peer also holds the owner, and so the engine.
@@ -164,7 +127,7 @@ struct Unit_Engine_XPCPeer {
             defer { client.cancel() }
             _ = try await client.ask(.hello(hello))
             client.cancel()
-            try await until { host.owner.peers.count == 0 }
+            try await until { host.owner.peerCount == 0 }
         }
         try await until { engine == nil }
     }
@@ -224,7 +187,6 @@ private final class Host: Sendable {
 /// `cancel` must be called before the last reference goes away.
 private final class Client: Sendable {
     let batches = Recorder<ListingBatch>()
-    let cancellations = Recorder<Bool>()
     /// Kept, because a message to a listener that is cancelled at that moment is sometimes never answered.
     private let host: Host
     private let session: XPCSession
@@ -238,8 +200,7 @@ private final class Client: Sendable {
                     batches.append(batch)
                 }
                 return nil
-            },
-            cancellationHandler: { [cancellations] _ in cancellations.append(true) })
+            })
     }
 
     func ask(_ request: Request, id: RequestID = RequestID()) async throws -> Reply {

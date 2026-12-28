@@ -29,7 +29,8 @@ struct RuntimeDirectory: Sendable {
 
     private static func removeStaleDirectories(in parent: String) {
         for name in (try? FileManager.default.contentsOfDirectory(atPath: parent)) ?? [] {
-            guard let match = name.wholeMatch(of: /cfm-([0-9]+)-[A-Za-z0-9]{6}/),
+            // The prefix first, because the folder can have thousands of names.
+            guard name.hasPrefix("cfm-"), let match = name.wholeMatch(of: /cfm-([0-9]+)-[A-Za-z0-9]{6}/),
                 let process = pid_t(match.1), process > 0,
                 kill(process, 0) == -1, errno == ESRCH
             else { continue }

@@ -19,9 +19,7 @@ case "$CONFIG" in debug | release) ;; *) echo "BUNDLE_CONFIG must be debug or re
 # XPC refuses every peer that is signed ad hoc, so without this flag such a bundle could not reach its own engine.
 # Package.swift reads it. An inherited value never counts.
 unset CFM_ADHOC_PEERS
-PEERS=checked
 if [ "$CONFIG" = debug ] && [ "$IDENTITY" = "-" ]; then
-    PEERS=unchecked
     export CFM_ADHOC_PEERS=1
 fi
 
@@ -56,7 +54,7 @@ fi
 
 # Code built with the flag contains its name. grep exits with 1 when it finds nothing; any other failure ends the script.
 MARKED="$(LC_ALL=C grep -rlaF CFM_ADHOC_PEERS "$APP")" || [ $? -eq 1 ]
-if [ "$PEERS" = checked ] && [ -n "$MARKED" ]; then
+if [ -z "${CFM_ADHOC_PEERS:-}" ] && [ -n "$MARKED" ]; then
     echo "Built with CFM_ADHOC_PEERS, which only a debug bundle signed ad hoc may be:" >&2
     echo "$MARKED" >&2
     rm -rf "$APP"

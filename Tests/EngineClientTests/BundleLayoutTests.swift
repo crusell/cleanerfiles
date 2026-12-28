@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@Suite(.enabled(if: DebugBundle.url != nil || DebugBundle.isRequired, "needs BUNDLE_CONFIG=debug scripts/bundle.sh"))
+@Suite(.needsDebugBundle)
 struct XPC_Engine_BundleLayout {
     private static let engine = "Contents/XPCServices/CleanerFilesEngine.xpc"
 

@@ -281,7 +281,7 @@ struct Unit_Engine_Routing {
         sshAuthSock: "/sent/agent.sock", supportDirectory: "/sent/support", cacheDirectory: "/sent/cache",
         settings: EngineSettings())
 
-    private static func entries(_ count: Int) -> [Entry] {
+    fileprivate static func entries(_ count: Int) -> [Entry] {
         (0..<count).map {
             Entry(name: FileName(raw: Data("file \($0)".utf8)), kind: .file, isHidden: false, backendSpecific: [:])
         }
@@ -339,10 +339,9 @@ private struct ListingDouble: FileSystem {
 
     static func endless() -> ListingDouble {
         ListingDouble { listing in
-            let name = FileName(raw: Data("file".utf8))
-            let entry = Entry(name: name, kind: .file, isHidden: false, backendSpecific: [:])
+            let batch = Unit_Engine_Routing.entries(1)
             while true {
-                listing.yield([entry])
+                listing.yield(batch)
                 try await Task.sleep(for: .milliseconds(1))
             }
         }

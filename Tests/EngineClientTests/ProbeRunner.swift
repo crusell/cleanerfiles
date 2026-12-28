@@ -1,4 +1,5 @@
 import Foundation
+import TestSupport
 
 /// One run of the bundle's `EngineProbe` (docs/testing.md section 12).
 struct ProbeRun: Sendable {
@@ -35,12 +36,7 @@ struct ProbeRun: Sendable {
         _ arguments: [String], in bundle: URL, deadline: Duration = .seconds(60),
         onEngine: @escaping @Sendable (pid_t) -> Void = { _ in }
     ) async throws -> ProbeRun {
-        try await withCheckedThrowingContinuation { continuation in
-            Thread.detachNewThread {
-                continuation.resume(
-                    with: Result { try runBlocking(arguments, bundle, .now + deadline, onEngine: onEngine) })
-            }
-        }
+        try await onDedicatedThread { try runBlocking(arguments, bundle, .now + deadline, onEngine: onEngine) }
     }
 
     private static func runBlocking(

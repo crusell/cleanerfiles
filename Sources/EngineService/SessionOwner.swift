@@ -8,49 +8,21 @@ private let log = Log(.engineService)
 /// The one owner of the XPC sessions. It holds each until it is cancelled, because releasing an active `XPCSession`
 /// ends the process with a trap (ADR 0001, "Spike result").
 final class SessionOwner: Sendable {
-    /// Apart from the owner, so that the `onIdle` of `idleExit` can reach the peers.
-    final class Peers: Sendable {
-        private let live = Mutex<[ObjectIdentifier: XPCPeer]>([:])
-
-        var count: Int { live.withLock { $0.count } }
-
-        fileprivate func insert(_ peer: XPCPeer) {
-            live.withLock { $0[ObjectIdentifier(peer)] = peer }
-        }
-
-        /// False when the peer was removed before.
-        fileprivate func remove(_ peer: XPCPeer) -> Bool {
-            live.withLock { $0.removeValue(forKey: ObjectIdentifier(peer)) } != nil
-        }
-
-        /// Does not count the sessions as closed, because `onIdle` may not call `idleExit`.
-        func cancelAll() {
-            let peers = live.withLock { live in
-                defer { live = [:] }
-                return live.values
-            }
-            for peer in peers { peer.cancel() }
-        }
-    }
-
     private let engine: Engine
     private let requirement: XPCPeerRequirement?
     private let idleExit: IdleExit
-    let peers: Peers
+    private let peers = Mutex<[ObjectIdentifier: XPCPeer]>([:])
+
+    var peerCount: Int { peers.withLock { $0.count } }
 
     /// `onIdle` has the rules of `IdleExit`. `EngineHost.run` always passes `EngineHost.peerRequirement`.
     init(
         engine: Engine, requirement: XPCPeerRequirement?, grace: Duration = .seconds(2),
         onIdle: @escaping @Sendable () -> Void
     ) {
-        let peers = Peers()
         self.engine = engine
         self.requirement = requirement
-        self.peers = peers
-        idleExit = IdleExit(grace: grace) {
-            peers.cancelAll()
-            onIdle()
-        }
+        idleExit = IdleExit(grace: grace, onIdle: onIdle)
     }
 
     func accept(_ request: XPCListener.IncomingSessionRequest) -> XPCListener.IncomingSessionRequest.Decision {
@@ -58,29 +30,27 @@ final class SessionOwner: Sendable {
             // An accepted session does not inherit the requirement of the listener. It is not active yet.
             if let requirement { session.setPeerRequirement(requirement) }
             let peer = XPCPeer(session, engine: engine) { [self] in close($0) }
-            // First, so that an idle exit that is under way cannot cancel this session before it is active.
+            // First, so that an idle exit that is under way does not end the process with this session in it.
             idleExit.sessionOpened()
-            peers.insert(peer)
+            peers.withLock { $0[ObjectIdentifier(peer)] = peer }
             return peer
         }
     }
 
-    /// The session is already cancelled. A peer that `cancelAll` removed is not counted again.
+    /// The session is already cancelled.
     private func close(_ peer: XPCPeer) {
-        guard peers.remove(peer) else { return }
+        peers.withLock { $0[ObjectIdentifier(peer)] = nil }
         idleExit.sessionClosed()
     }
 }
 
 /// The engine's end of one XPC session.
 private final class XPCPeer: XPCPeerHandler {
-    private let transport: XPCTransport
     private let session: EngineSession
     private let onClose: @Sendable (XPCPeer) -> Void
 
     init(_ xpc: XPCSession, engine: Engine, onClose: @escaping @Sendable (XPCPeer) -> Void) {
-        transport = XPCTransport(xpc)
-        session = engine.makeSession(transport: transport)
+        session = engine.makeSession(transport: XPCTransport(xpc))
         self.onClose = onClose
     }
 
@@ -105,11 +75,6 @@ private final class XPCPeer: XPCPeerHandler {
         session.end()
         onClose(self)
     }
-
-    func cancel() {
-        session.end()
-        transport.xpc.cancel(reason: "The engine is closing its sessions")
-    }
 }
 
 /// `XPCReceivedMessage` is not Sendable. This is safe because the peer does not use the message after it made this,
@@ -127,7 +92,7 @@ private struct PendingReply: @unchecked Sendable {
 }
 
 private final class XPCTransport: EngineTransport {
-    let xpc: XPCSession
+    private let xpc: XPCSession
     private let hasFailed = Atomic(false)
 
     init(_ xpc: XPCSession) {

@@ -52,9 +52,10 @@ public final class EngineConnection: Sendable {
         cancel()
     }
 
+    /// A `.failure` reply is thrown as its `VFSError`.
     public func send(_ request: Request, id: RequestID = RequestID()) async throws -> Reply {
         let message = Message(RequestMessage(id: id, request: request))
-        return try await withCheckedThrowingContinuation { continuation in
+        let reply: Reply = try await withCheckedThrowingContinuation { continuation in
             do {
                 // XPC calls the handler once, also when the connection breaks. It does not call it when `send` throws.
                 try session.send(message) { (result: Result<Message<Reply>, any Error>) in
@@ -64,13 +65,13 @@ public final class EngineConnection: Sendable {
                 continuation.resume(throwing: error)
             }
         }
+        if case .failure(let error) = reply { throw error }
+        return reply
     }
 
-    /// A `.failure` reply is thrown as its `VFSError`.
     public func hello(_ hello: Hello) async throws -> HelloReply {
         switch try await send(.hello(hello)) {
         case .hello(let reply): return reply
-        case .failure(let error): throw error
         default: throw VFSError.protocolViolation(detail: "The engine gave a wrong kind of reply to hello.")
         }
     }

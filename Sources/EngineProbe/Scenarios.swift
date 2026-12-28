@@ -18,7 +18,7 @@
             case .hello:
                 try await session(hello, cancels: 1)
             case .uncheckedHello:
-                try await uncheckedHello(hello)
+                try uncheckedHello(hello)
             case .sessions(let count, let hold):
                 // The first connection is only released, the second is cancelled twice and each other one once.
                 for index in 0..<count {
@@ -51,21 +51,15 @@
 
         /// Not through `EngineClient`, which has no way to drop its peer requirement. With a session that has none,
         /// a refusal can only come from the engine.
-        private static func uncheckedHello(_ hello: Hello) async throws {
+        private static func uncheckedHello(_ hello: Hello) throws {
             let start = ContinuousClock.now
             let session = try XPCSession(xpcService: engineServiceName)
             defer { session.cancel(reason: "done") }
             let message = Message(RequestMessage(id: RequestID(), request: .hello(hello)))
-            let reply: Reply = try await withCheckedThrowingContinuation { continuation in
-                do {
-                    try session.send(message) { (result: Result<Message<Reply>, any Error>) in
-                        continuation.resume(with: result.map(\.body))
-                    }
-                } catch {
-                    continuation.resume(throwing: error)
-                }
+            let reply: Message<Reply> = try session.sendSync(message)
+            guard case .hello(let helloReply) = reply.body else {
+                throw ProbeFailure(description: "\(reply.body)")
             }
-            guard case .hello(let helloReply) = reply else { throw ProbeFailure(description: "\(reply)") }
             try report(helloReply, since: start)
         }
 
@@ -86,21 +80,21 @@
             _ = try await connection.hello(hello)
 
             if let spec {
-                let reply = try await send(.connect(spec, certificatePin: nil), on: connection)
+                let reply = try await connection.send(.connect(spec, certificatePin: nil))
                 guard case .done = reply else { throw ProbeFailure(description: "connect: \(reply)") }
             }
 
-            let capabilities = try await send(.capabilities(directory), on: connection)
+            let capabilities = try await connection.send(.capabilities(directory))
             guard case .capabilities = capabilities else {
                 throw ProbeFailure(description: "capabilities: \(capabilities)")
             }
 
-            let stat = try await send(.stat(target, followSymlinks: false), on: connection)
+            let stat = try await connection.send(.stat(target, followSymlinks: false))
             guard case .entry(let entry) = stat else { throw ProbeFailure(description: "stat: \(stat)") }
             try Reporter.line("stat", ["name": entry.name.display])
 
             let id = RequestID()
-            let list = try await send(.list(directory, cursor: nil), id: id, on: connection)
+            let list = try await connection.send(.list(directory, cursor: nil), id: id)
             guard case .list(let batchCount) = list else { throw ProbeFailure(description: "list: \(list)") }
             // The reply can overtake the last batches.
             var received = 0
@@ -116,15 +110,6 @@
                 throw ProbeFailure(description: "The engine went away after \(received) of \(batchCount) batches.")
             }
             try Reporter.line("list", ["batchCount": batchCount])
-        }
-
-        /// A `.failure` reply is thrown.
-        private static func send(
-            _ request: Request, id: RequestID = RequestID(), on connection: EngineConnection
-        ) async throws -> Reply {
-            let reply = try await connection.send(request, id: id)
-            if case .failure(let error) = reply { throw error }
-            return reply
         }
     }
 #endif
