@@ -114,7 +114,7 @@ extension TransferQueue {
         func parent(of id: JobItemID) throws -> JobItemID? {
             if let item = record.items[id] { return item.parentItemID }
             if let known = parents[id] { return known }
-            let parent = try journal.item(id)?.parentItemID
+            let parent = try journal.parent(of: id)
             parents[id] = .some(parent)
             return parent
         }
@@ -145,35 +145,6 @@ extension TransferQueue {
             halt(error)
             throw error
         }
-    }
-
-    // MARK: A paused job of an earlier queue
-
-    /// Nil if the journal has no such job. The jobs that were not paused are for `M2-T18`.
-    func loadPausedJob(_ id: JobID) throws -> ActiveJob? {
-        guard let job = try journal.job(id), job.job.state == .paused else { return nil }
-        // Before the items are read: they have lost what another item of this queue has written over.
-        try loadPartialData()
-        let live = try journal.items(of: id, in: Set(JobItem.State.allCases.filter { !$0.isTerminal }))
-        let unlisted = Set(try journal.pendingDirectories(of: id).map(\.itemID))
-        // For these the lister asks.
-        let ended = try unlisted.subtracting(live.map(\.item.id)).compactMap { try journal.item($0) }
-        let unfinished = try journal.parentsOfUnfinished(of: id)
-
-        let record = makeRecord(of: job)
-        record.unlisted = unlisted
-        // The error of the lister is not known any more, but the job must not end as completed.
-        record.expansionFailed = try job.job.counters.expansionComplete && isMissingSources(job)
-        // What was left of their delays is not known.
-        for item in live where item.item.state == .retryWait { record.deadlines[item.item.id] = clock.now() }
-        let listed = live.filter { $0.isExpanded && !unlisted.contains($0.item.id) }.map(\.item.id)
-        takeOver(job, (live + ended).sorted { $0.item.id < $1.item.id }, listed: listed, by: record)
-        record.tally = OutcomeTally(try journal.itemsOfSummary(of: id))
-        try record.renewOutcomes(of: unfinished) { try journal.item($0)?.parentItemID }
-        active[id] = record
-        // Their partial data is at their destinations, or on its way to be put in place.
-        try claimPartialData(of: live, in: record)
-        return record
     }
 }
 

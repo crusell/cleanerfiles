@@ -2,8 +2,8 @@ import EngineProtocol
 import VFS
 
 /// The items without a claim, of all jobs, that have something at their destination which their next run would go on
-/// with, delete, trust or replace: those that failed, and those of jobs of an earlier queue that this one has not
-/// loaded. The queue has to know when another item writes there.
+/// with, delete, trust or replace: those that failed, and the cancelled ones that are still owed a clean-up. The queue
+/// has to know when another item writes there.
 struct PartialDataOwners {
     private var keys: [JobItemID: [ClaimKey]] = [:]
     /// By each location where the item has written.
@@ -16,8 +16,9 @@ struct PartialDataOwners {
     /// Does nothing for an item to which it does not matter who writes there.
     mutating func add(_ item: TransferItem) {
         let id = item.item.id
-        guard item.dependsOnDestination, keys[id] == nil else { return }
-        let own = item.claimKeys
+        let isCancelled = item.item.state == .cancelled
+        guard isCancelled ? item.owesCleanUp : item.dependsOnDestination, keys[id] == nil else { return }
+        let own = isCancelled ? item.cleanUpKeys : item.claimKeys
         keys[id] = own
         for key in own {
             owners[key, default: []].insert(id)
@@ -76,6 +77,7 @@ extension TransferItem {
     mutating func forgetPartialData() {
         tempName = nil
         isDirectPartial = false
+        distrustsPartialData = false
         step = .none
         var details = ItemDetails(self)
         details.conflict = item.conflict.flatMap { conflict in
@@ -84,6 +86,8 @@ extension TransferItem {
                 : nil
         }
         apply(details)
+        // Nothing is performed again, so this only says that a clean-up is owed.
+        if item.state == .cancelled { wasInterrupted = false }
     }
 }
 
@@ -92,7 +96,7 @@ extension TransferQueue {
     func loadPartialData() throws {
         guard partialData == nil else { return }
         var owners = PartialDataOwners()
-        for item in try journal.itemsWithPartialData() { owners.add(item) }
+        for item in try journal.itemsWithPartialData() + journal.itemsOwedCleanUp() { owners.add(item) }
         partialData = owners
     }
 
@@ -104,7 +108,14 @@ extension TransferQueue {
             let former = partialData?.touched(by: keys).sorted() ?? []
             guard !former.isEmpty else { return true }
             try journal.forgetPartialData(of: former)
-            for id in former { partialData?.remove(id) }
+            for id in former {
+                partialData?.remove(id)
+                // A clean-up that waits for its turn or its connection has nothing to do any more.
+                for record in active.values where record.leftovers[id] != nil {
+                    record.leftovers[id] = nil
+                    dropIfEnded(record)
+                }
+            }
             return true
         } catch {
             halt(error)
@@ -132,10 +143,58 @@ extension TransferQueue {
     }
 
     /// Call in the step in which `items` have become pending again: from now on their claims protect their data. One
-    /// that has only a decision gets no claim, like any item that the user has just answered for.
+    /// that has only a decision gets no claim, like any item that the user has just answered for. One that finds its
+    /// place taken loses its data: it cannot be told whose it is.
     func claimPartialData(of items: [TransferItem], in record: ActiveJob) throws {
         for item in items { partialData?.remove(item.item.id) }
-        for item in items where item.reliesOnDestination { _ = claimDestination(of: item.item.id, in: record) }
+        for item in items where item.reliesOnDestination {
+            let hasClaim = claimDestination(of: item.item.id, in: record)
+            if let haltError { throw haltError }
+            if !hasClaim { try forgetPartialData(of: [(item.item.id, record)]) }
+        }
+    }
+
+    /// Of items in memory, live or with a clean-up that is owed, none of which has a run. The journal first, then
+    /// memory. Their claims go too.
+    func forgetPartialData(of items: [(id: JobItemID, record: ActiveJob)]) throws {
+        guard !items.isEmpty else { return }
+        do {
+            try journal.forgetPartialData(of: items.map(\.id))
+        } catch {
+            halt(error)
+            throw error
+        }
+        for (id, record) in items {
+            if record.leftovers.removeValue(forKey: id) == nil { record.items[id]?.forgetPartialData() }
+            dropClaim(of: id, in: record)
+            dropIfEnded(record)
+        }
+    }
+
+    /// What `ItemWork.willReplaceFolder` does for the item `id`. Throws if another item writes there now: to wait for it
+    /// could be a wait for ever. The others would take what comes into the new folder for their own, above all a move
+    /// that only has to remove its source.
+    func willReplaceFolder(_ folder: Location, by id: JobItemID) throws {
         if let haltError { throw haltError }
+        let key = ClaimKey(folder)
+        func isInside(_ item: TransferItem) -> Bool {
+            item.item.id != id && item.target.map { key.holds(ClaimKey($0)) } == true
+        }
+        for record in active.values {
+            let running = record.runs.flatMap(\.items).map { record.items[$0.item.id] ?? $0 }
+            if (running + [record.beingCleanedUp].compactMap(\.self)).contains(where: isInside) {
+                throw VFSError.replacedIsInUse
+            }
+        }
+        var inside: [(id: JobItemID, record: ActiveJob)] = []
+        for record in active.values {
+            for item in record.items.values
+            where !item.item.state.isTerminal && item.dependsOnDestination && isInside(item) {
+                inside.append((item.item.id, record))
+            }
+            for item in record.leftovers.values where isInside(item) { inside.append((item.item.id, record)) }
+        }
+        try forgetPartialData(of: inside)
+        if !disownPartialData(at: [key]), let haltError { throw haltError }
     }
 }

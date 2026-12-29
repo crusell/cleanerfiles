@@ -203,6 +203,8 @@ package struct ItemDetails: Sendable, Equatable {
     package var conflict: JobItem.ItemConflict?
     package var isDirectPartial: Bool
     package var verification: JobItem.Verification
+    /// See `TransferItem.distrustsPartialData`.
+    package var distrustsPartialData: Bool
 
     package init(_ item: TransferItem) {
         tempName = item.tempName
@@ -215,6 +217,7 @@ package struct ItemDetails: Sendable, Equatable {
         conflict = item.item.conflict
         isDirectPartial = item.isDirectPartial
         verification = item.item.verification
+        distrustsPartialData = item.distrustsPartialData
     }
 
     mutating func warn(_ warning: String) {
@@ -245,6 +248,9 @@ package struct ItemWork: Sendable {
     package let isBeingFilled: @Sendable (_ folder: Location) async throws -> Bool
     /// Whether another item that has not ended yet has made the folder.
     package let isMadeByOther: @Sendable (_ folder: Location) async throws -> Bool
+    /// Call before a folder at the destination is really removed. When it returns, the journal says that the items
+    /// that relied on data below it no longer do.
+    package let willReplaceFolder: @Sendable (_ folder: Location) async throws -> Void
     /// For `finish`: some children were skipped and none has failed, so the source folder of a move is not empty and
     /// stays.
     package let hasSkippedChildren: Bool
@@ -264,6 +270,7 @@ package struct ItemWork: Sendable {
         collidesWithSibling: @escaping @Sendable (_ ignoringCase: Bool) async throws -> Bool = { _ in false },
         isBeingFilled: @escaping @Sendable (_ folder: Location) async throws -> Bool = { _ in false },
         isMadeByOther: @escaping @Sendable (_ folder: Location) async throws -> Bool = { _ in false },
+        willReplaceFolder: @escaping @Sendable (_ folder: Location) async throws -> Void = { _ in },
         isWrittenByOther: @escaping @Sendable () async throws -> Bool = { false },
         hasSkippedChildren: Bool = false, hasFailedChildren: Bool = false, quarantinesDownloads: Bool = true,
         resumesAutomatically: Bool = true
@@ -279,6 +286,7 @@ package struct ItemWork: Sendable {
         self.collidesWithSibling = collidesWithSibling
         self.isBeingFilled = isBeingFilled
         self.isMadeByOther = isMadeByOther
+        self.willReplaceFolder = willReplaceFolder
         self.isWrittenByOther = isWrittenByOther
         self.hasSkippedChildren = hasSkippedChildren
         self.hasFailedChildren = hasFailedChildren
@@ -309,6 +317,23 @@ extension ItemWork {
     /// Unlike `RunControl.willWrite`, it does not look at the task.
     func throwIfStopRequested() throws {
         if control.stop != nil { throw CancellationError() }
+    }
+
+    /// Runs a call that makes something at the destination. The journal has `step` before, so that a lost answer does not
+    /// leave the next run with something that could be anybody's.
+    func journalled<Result: Sendable>(
+        _ step: TransferItem.Step, _ details: inout ItemDetails, _ call: (ItemDetails) async throws -> Result
+    ) async throws -> Result {
+        details.step = step
+        try await save(details)
+        do { return try await call(details) } catch {
+            if !Publication.leavesStateUnknown(error) {
+                details.step = .none
+                // The error of the call says more than that of a journal that cannot be written.
+                try? await save(details)
+            }
+            throw error
+        }
     }
 
     var requiredSource: (fileSystem: any FileSystem, path: VFSPath) {

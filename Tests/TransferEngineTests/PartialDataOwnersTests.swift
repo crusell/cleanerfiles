@@ -360,9 +360,10 @@ struct Unit_Transfer_PartialDataOwners: SchedulerFixtures {
 
     // MARK: (h) A paused job of an earlier queue
 
-    /// The item waited for another attempt, or was still running when the earlier queue ended.
+    /// The item waited for another attempt, or was still running when the earlier queue ended. Who wants its names waits
+    /// for it, and nobody replaces the folder that it is in.
     @Test(arguments: [nil] + Interference.allCases, [JobItem.State.retryWait, .running])
-    private func aPausedJobOfAnEarlierQueueGoesOnOnlyWithItsOwnData(
+    private func aPausedJobOfAnEarlierQueueKeepsItsData(
         _ interference: Interference?, state: JobItem.State
     ) async throws {
         let scene = try await Scene(far: far)
@@ -379,30 +380,38 @@ struct Unit_Transfer_PartialDataOwners: SchedulerFixtures {
                 try await test.queue.pause(job)
                 #expect(try await test.queue.items(of: job)[0].reliesOnDestination)
                 #expect(try await scene.server.content("\(folder)/.X.cfmpart") == partial)
+                try await test.queue.shutDown()
             }
             if state == .running {
-                let journal = try Journal(directory: directory, engineBuild: "1")
+                let journal = try Journal(directory: directory, engineBuild: "1", systemBootedAt: .distantPast)
                 var recorded = try #require(try journal.job(job))
                 var item = try journal.items(of: job)[0]
-                try recorded.update(&item) { $0.state = .pending }
                 try recorded.update(&item) { $0.state = .running }
                 try journal.save(recorded, items: [item])
+                try journal.markCleanShutdown()
             }
             scene.error.update { $0 = nil }
             try await withQueue(
-                sessions: scene.sessions, itemPerformer: DataPath(), directory: directory
+                sessions: scene.sessions, itemPerformer: DataPath(), directory: directory, restores: true
             ) { test in
-                if let interference {
-                    try await scene.interfere(interference, in: test, folder: folder)
-                    try await retryAsks(
-                        job, interference == .sameName ? .fileExists : .partialExists, scene, in: test,
-                        isPaused: true)
-                } else {
-                    try await test.queue.resume(job)
-                    #expect(try await test.end(of: job).state == .completed)
-                    #expect(try await scene.server.content("to/X") == own)
-                    #expect(scene.recorded.calls(.openWrite).last?.mode == .resume(at: UInt64(partial.count)))
+                var second: JobID?
+                switch interference {
+                case nil: break
+                case .sameName: second = try await test.queue.submit(scene.copy("two/X", policy: .overwrite))
+                case .partName: second = try await test.queue.submit(scene.copy("two/.X.cfmpart", policy: .overwrite))
+                case .folderAbove:
+                    let id = try await test.queue.submit(scene.copy("two/box"))
+                    try await test.answer(test.conflicts(1)[0], .replaceFolder)
+                    #expect(try await test.end(of: id).state == .failed)
+                    #expect(try await test.queue.items(of: id)[0].item.lastError == .replacedIsInUse)
                 }
+                if let second { try await test.items(of: second) { $0.map(\.item.state) == [.pending] } }
+                #expect(try await scene.server.content("\(folder)/.X.cfmpart") == partial)
+                try await test.queue.resume(job)
+                #expect(try await test.end(of: job).state == .completed)
+                #expect(scene.recorded.calls(.openWrite).contains { $0.mode == .resume(at: UInt64(partial.count)) })
+                if let second { #expect(try await test.end(of: second).state == .completed) }
+                #expect(try await scene.server.content("\(folder)/X") == (interference == .sameName ? other : own))
             }
         }
     }

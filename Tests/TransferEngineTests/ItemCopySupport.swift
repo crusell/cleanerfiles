@@ -94,6 +94,7 @@ struct Performing: Sendable {
     var remembered: [ConflictKind: ConflictDecision] = [:]
     /// Another item of the folder has the same name but for the case. It is told whether the case counts.
     var collides: @Sendable (_ ignoringCase: Bool) -> Bool = { _ in false }
+    var willReplaceFolder: @Sendable (Location) async throws -> Void = { _ in }
     var hasSkippedChildren = false
     var hasFailedChildren = false
     var control = RunControl(speedLimit: nil)
@@ -123,8 +124,8 @@ struct Performing: Sendable {
             save: { [beforeSave, saved] details in
                 try await beforeSave(details)
                 saved.append(details)
-            }, rememberedChoices: remembered, collidesWithSibling: collides, hasSkippedChildren: hasSkippedChildren,
-            hasFailedChildren: hasFailedChildren)
+            }, rememberedChoices: remembered, collidesWithSibling: collides, willReplaceFolder: willReplaceFolder,
+            hasSkippedChildren: hasSkippedChildren, hasFailedChildren: hasFailedChildren)
         return try await DataPath(chunkSize: chunkSize).perform(work)
     }
 
@@ -143,6 +144,14 @@ struct Performing: Sendable {
         next.control = RunControl(speedLimit: nil)
         next.beforeSave = { _ in }
         next.saved = Recorder()
+        return next
+    }
+
+    /// The same item after the engine or, if `distrusted`, the Mac has stopped: no error was recorded.
+    func recovered(distrusted: Bool = false) -> Performing {
+        var next = again()
+        next.item.wasInterrupted = true
+        next.item.distrustsPartialData = distrusted
         return next
     }
 
@@ -171,7 +180,8 @@ extension TransferItem {
         item.lastError = error
         return TransferItem(
             item: item, parentItemID: parentItemID, tempName: tempName, sourceSnapshot: sourceSnapshot, step: step,
-            attempts: attempts, removeSourceAfter: removeSourceAfter, isDirectPartial: isDirectPartial)
+            attempts: attempts, removeSourceAfter: removeSourceAfter, isDirectPartial: isDirectPartial,
+            wasInterrupted: wasInterrupted, distrustsPartialData: distrustsPartialData)
     }
 }
 
@@ -198,6 +208,10 @@ extension ConflictOutcome {
     /// The name of what the user is asked about.
     var askedName: String? {
         if case .ask(_, _, let destination, _, _) = self { destination?.name.display } else { nil }
+    }
+
+    var canResume: Bool {
+        if case .ask(_, _, _, let canResume, _) = self { canResume } else { false }
     }
 
     var isAboutOldFile: Bool {

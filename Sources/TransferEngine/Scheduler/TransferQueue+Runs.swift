@@ -29,6 +29,8 @@ final class Run {
         var needsExpansion = false
         /// The name at the destination is taken.
         var conflict: ConflictOutcome?
+        /// See `TransferItem.wasInterrupted`. Nil if the performer had not begun: then it stays as it is.
+        var isInterrupted: Bool?
     }
 
     /// Increases in the order in which runs start.
@@ -128,8 +130,16 @@ extension TransferQueue {
         guard startItems(of: interactive) else { return }
         let reserved = makeWay(for: interactive)
         guard startItems(of: waiting.dropFirst(interactive.count), reserved: reserved) else { return }
-        for record in active.values where record.job.job.state == .running && needsOnlyLostConnections(record) {
-            commit(record) { try $0.job.move(to: .waitingForConnection, at: clock.date()) }
+        for record in active.values {
+            let job = record.job.job
+            // One that had started, and is back in the queue after a restart or a pause, waits like one that runs.
+            guard job.state == .running || job.state == .queued && job.startedAt != nil,
+                needsOnlyLostConnections(record)
+            else { continue }
+            commit(record) { change in
+                try change.startJob(at: clock.date())
+                try change.job.move(to: .waitingForConnection, at: clock.date())
+            }
         }
     }
 
@@ -291,6 +301,7 @@ extension TransferQueue {
                     collidesWithSibling: { try await self.collidesWithSibling(id, of: job, ignoringCase: $0) },
                     isBeingFilled: { try await self.isBeingFilled($0, besides: id) },
                     isMadeByOther: { try await self.isMade($0, besides: id) },
+                    willReplaceFolder: { try await self.willReplaceFolder($0, by: id) },
                     isWrittenByOther: { try await self.isWritten(byOtherThan: id, of: job) },
                     hasSkippedChildren: run.phase == .finish && run.job.hasSkippedChildren(id),
                     hasFailedChildren: run.phase == .finish && run.job.hasFailedChildren(id),
@@ -370,13 +381,15 @@ extension TransferQueue {
                 error = VFSError.unsupported(operation: "rename")
             } else if run.control.stop == nil {  // after a stop the rename is tried again
                 run.results[item.item.id] = Run.Result(
-                    state: .pending, error: nil, bytesDone: run.control.bytesDone, needsExpansion: true)
+                    state: .pending, error: nil, bytesDone: run.control.bytesDone, needsExpansion: true,
+                    isInterrupted: false)
                 return
             }
         }
         if let conflict = error as? ConflictOutcome, run.phase == .start, run.control.stop == nil {
             run.results[item.item.id] = Run.Result(
-                state: conflict.state, error: nil, bytesDone: run.control.bytesDone, conflict: conflict)
+                state: conflict.state, error: nil, bytesDone: run.control.bytesDone, conflict: conflict,
+                isInterrupted: false)
             return
         }
         // Whatever the cancelled call says.
@@ -386,6 +399,10 @@ extension TransferQueue {
             isConnected: isConnected(run.lane.fileSystems), isPerformed: isPerformed)
         var result = Run.Result(
             state: outcome.state, error: outcome.error, bytesDone: run.control.bytesDone, details: details)
+        if isPerformed {
+            result.isInterrupted =
+                error.map { run.control.stop != nil || VFSError(recording: $0).isInterruption } ?? false
+        }
         if outcome.isAttempt { count(&result, for: item, of: run) }
         noteStop(of: item.item.id, in: run)
         run.results[item.item.id] = result
@@ -484,7 +501,7 @@ extension TransferQueue {
         run.isHeld = true
         ledger.release(run.priority, on: run.lane.transferFileSystems)
         run.results[current.item.id] = Run.Result(
-            state: Self.unperformed(run.phase), error: nil, bytesDone: run.control.bytesDone)
+            state: Self.unperformed(run.phase), error: nil, bytesDone: run.control.bytesDone, isInterrupted: true)
         save(run, leaving: run.items.filter { $0.item.id != current.item.id })
         run.items = [current]
         run.results = [:]
@@ -518,11 +535,16 @@ extension TransferQueue {
         }
         // The finish of a directory writes nothing into it, and comes after each of its children that failed.
         if record.items[id]?.item.state != .awaitingChildren, !disownPartialData(at: keys) { return false }
+        claim(keys, for: id, in: record)
+        return true
+    }
+
+    /// None of `keys` belongs to another item.
+    func claim(_ keys: [ClaimKey], for id: JobItemID, in record: ActiveJob) {
         for key in keys where claims[key] == nil {
             claims[key] = Claim(owner: id)
             record.claimed[id, default: []].append(key)
         }
-        return true
     }
 
     /// Call when an item has ended, when a run has ended and when a clean-up has ended. The claim stays until all of
@@ -541,7 +563,12 @@ extension TransferQueue {
             let mayGo = item.item.state == .needsDecision || item.claimKeys != keys
             guard mayGo, !item.hasPartialData, item.step == .none else { return }
         }
-        record.claimed[id] = nil
+        dropClaim(of: id, in: record)
+    }
+
+    /// Also if the item has not ended. Does nothing without a claim.
+    func dropClaim(of id: JobItemID, in record: ActiveJob) {
+        guard let keys = record.claimed.removeValue(forKey: id) else { return }
         let freed = keys.compactMap { claims.removeValue(forKey: $0) }
         // In the order of their ids, which is the cheap way to insert them.
         for (parked, job) in freed.flatMap(\.parked).sorted(by: { $0.key < $1.key }) {
@@ -558,6 +585,7 @@ extension JobChange {
 
     /// Takes over what a run has reported of an item. Does nothing if the item has ended.
     mutating func settle(_ id: JobItemID, _ result: Run.Result, isConnected: Bool) throws {
+        if let isInterrupted = result.isInterrupted { note(isInterrupted: isInterrupted, id) }
         if let conflict = result.conflict {
             try update(id) { $0.bytesDone = result.bytesDone }
             return try settle(id, conflict, isConnected: isConnected)

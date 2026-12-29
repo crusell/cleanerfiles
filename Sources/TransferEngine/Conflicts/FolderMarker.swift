@@ -30,6 +30,43 @@ enum FolderMarker {
             && name.dropFirst(prefix.count).prefix(16).allSatisfy { Data("0123456789abcdef".utf8).contains($0) }
     }
 
+    /// The folders that can hold the marker of `item` if a run of it ended before it could remove the marker. All are on
+    /// the file system of its destination.
+    static func places(of item: TransferItem) -> [VFSPath] {
+        let isRename = item.item.action == .moveByRename
+        guard let target = item.target?.path, isRename || item.item.action == .copy else { return [] }
+        var places: [VFSPath?] = []
+        // `ConflictCheck.isMovedOntoItself`, and the check for a rename between two folders.
+        if isRename || item.removeSourceAfter { places.append(target.parent) }
+        if isRename { places.append(item.item.source?.path.parent) }
+        // `ReplacedEntry`. A choice for all conflicts of the job is not in the item, so none can be one too.
+        switch item.item.conflict?.decision {
+        case nil, .replaceFolder, .replace: places.append(target)
+        default: break
+        }
+        return places.compactMap(\.self)
+    }
+
+    /// Removes the marker that an earlier run of `item` has left. Whatever cannot be removed stays without an error.
+    static func removeLeftBehind(by item: TransferItem, on fileSystem: any FileSystem) async {
+        let name = name(for: item.item.jobID, item: item.item.id)
+        for place in places(of: item) { await removeLeftBehind(name, in: place, on: fileSystem) }
+    }
+
+    /// The same of the marker `name` in one folder.
+    static func removeLeftBehind(_ name: FileName, in place: VFSPath, on fileSystem: any FileSystem) async {
+        guard let marker = try? place.appending(name),
+            let entry = try? await fileSystem.entryIfPresent(at: marker), entry.kind == .directory,
+            (try? await isEmpty(marker, on: fileSystem)) == true
+        else { return }
+        try? await fileSystem.removeIfPresent(marker)
+    }
+
+    private static func isEmpty(_ folder: VFSPath, on fileSystem: any FileSystem) async throws -> Bool {
+        for try await batch in fileSystem.list(folder) where !batch.isEmpty { return false }
+        return true
+    }
+
     /// The same as below, and throws if the marker has to stay.
     static func within<Result: Sendable>(
         _ directory: VFSPath, on fileSystem: any FileSystem, named name: FileName,

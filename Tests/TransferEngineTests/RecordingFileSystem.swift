@@ -234,6 +234,8 @@ struct RecordingFileSystem: FileSystem {
             ended()
         }
 
+        var leavesGap: Bool { get async { await sink?.leavesGap ?? false } }
+
         private func ended() {
             if isOpen { fileSystem.log.openStreams.withLock { $0 -= 1 } }
             isOpen = false

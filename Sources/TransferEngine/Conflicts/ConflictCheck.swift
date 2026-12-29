@@ -47,11 +47,14 @@ struct ConflictCheck: Sendable {
     /// is judged like any other. A move is, because it would remove the only file that is known to be whole.
     func canContinue(_ existing: Entry, _ details: ItemDetails) async throws -> Bool {
         let item = work.item
-        guard action(for: .fileExists, details.conflict?.decision(for: .fileExists), .undetermined) == .resume,
+        // After a crash its end can be missing or wrong.
+        guard !details.distrustsPartialData,
+            action(for: .fileExists, details.conflict?.decision(for: .fileExists), .undetermined) == .resume,
             item.item.action == .copy,
             !item.removeSourceAfter, item.item.resultPath == nil, source.kind == .file, existing.kind == .file,
             capabilities.resumeWrite, !capabilities.sinkPublishesAtomically, let size = source.size,
-            let length = existing.size, length < size,
+            // The item itself can have ended after the last byte. What is left then is to finish the file.
+            let length = existing.size, length < size || length == size && details.step == .continuing,
             // Otherwise an earlier run can have written the first part of another version.
             isSourceUnchanged(details), try await !work.isWrittenByOther(),
             try await !work.collidesWithSibling(!capabilities.caseSensitive), try await canReadOn()
@@ -69,9 +72,10 @@ struct ConflictCheck: Sendable {
     }
 
     /// Whether the item can go on from a partial file that it has not written (transfers.md section 7.2).
-    private func canResume(_ partial: Entry) async throws -> Bool {
+    private func canResume(_ partial: Entry, _ details: ItemDetails) async throws -> Bool {
         let current = Snapshot(source)
-        guard capabilities.resumeWrite, partial.kind == .file, isPrivateEnough(partial), let length = partial.size,
+        guard !details.distrustsPartialData, capabilities.resumeWrite, partial.kind == .file, isPrivateEnough(partial),
+            let length = partial.size,
             Resume.offset(length: length, earlier: current, current: current) != nil,
             TimeOrder(of: partial.modified, comparedTo: source.modified) == .newer
         else { return false }
@@ -96,7 +100,7 @@ struct ConflictCheck: Sendable {
     func partialToTakeOver(_ details: ItemDetails) async throws -> Entry? {
         guard let resumable, partialAction(details, isOldFile: false) == .resume,
             let partial = try await destination.entryIfPresent(at: resumable),
-            try await canResume(partial)
+            try await canResume(partial, details)
         else { return nil }
         return partial
     }
@@ -139,7 +143,7 @@ struct ConflictCheck: Sendable {
     /// file stays for `partialToTakeOver`.
     func clear(_ path: VFSPath, isOldFile: Bool = false, _ details: inout ItemDetails) async throws {
         guard let partial = try await destination.entryIfPresent(at: path) else { return }
-        let canResume = path == resumable ? try await canResume(partial) : false
+        let canResume = path == resumable ? try await canResume(partial, details) : false
         guard try startsOver(from: partial, canResume: canResume, isOldFile: isOldFile, details) else { return }
         try await remove(partial, at: path, about: .partialExists, &details)
     }

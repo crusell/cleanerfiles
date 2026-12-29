@@ -37,7 +37,7 @@ The full specification is [transfers.md](../transfers.md). This record states th
    - S3 has no rename and publishes an object only when the upload completes, so it writes to the final key; the parts of the multipart upload are the partial file.
    - Where a server allows neither dot-names nor rename, the user can switch a connection to writing directly to the final name. The engine never does this on its own.
 
-5. **A journal in SQLite, owned by the engine.** `Transfers/journal.sqlite` (system SQLite library) records jobs, items, the directories still to be listed and open conflict questions. After a crash or relaunch the engine reads the journal, checks what actually happened to each interrupted item, and continues.
+5. **A journal in SQLite, owned by the engine.** `Transfers/journal.sqlite` (system SQLite library) records jobs, items, the directories still to be listed and open conflict questions. After a crash or relaunch the engine reads the journal, checks what actually happened to each interrupted item, and continues. Partial data that an unclean end leaves in doubt is marked in the journal and copied again from zero; a published file in doubt is compared by content, but only on this Mac. After a refused write the queue halts, and the journal is opened again without a new process.
 
 6. **Trees are expanded breadth-first while transferring.** Items become runnable as they are discovered; totals are marked as estimates until listing is complete.
 
@@ -98,9 +98,13 @@ Costs and risks:
 
 ## Spike result
 
-- **S13, 2026-12-28: passed with changes.** 20 and 50 jobs at 10 events per second lost nothing and cost the app at most 2.3% of one core. `send` gives no backpressure, so events are coalesced in the engine before they are sent. An engine killed after at least 10.5 s was back in 58 to 223 ms with a cut-down journal of 100,000 items; one that ends younger can take about 11 s, because launchd holds the relaunch. The recovery limit of 2 s therefore applies to an engine that ran for at least 10 s. The real journal schema still needs its test (`M2-T18`). Details in [ADR 0001](0001-process-model-xpc-engine.md).
+- **S13, 2026-12-28: passed with changes.** 20 and 50 jobs at 10 events per second lost nothing and cost the app at most 2.3% of one core. `send` gives no backpressure, so events are coalesced in the engine before they are sent. An engine killed after at least 10.5 s was back in 58 to 223 ms with a cut-down journal of 100,000 items; one that ends younger can take about 11 s, because launchd holds the relaunch. The recovery limit of 2 s therefore applies to an engine that ran for at least 10 s. With the real schema, 100,000 items go on 1.08 to 1.53 s after the journal is opened (`M2-T18`). Details in [ADR 0001](0001-process-model-xpc-engine.md).
 - **S5, 2026-12-28: open for its manual steps.** `FileManager.trashItem` works from the engine, returns the path in the Trash and renames on a collision; undo by that path works, also after a restart, without Full Disk Access. The records that name the original place are written; whether Finder offers "Put Back" was not seen. Details in [ADR 0018](0018-local-file-operations.md).
 - **S4, 2026-12-28: passed except for large files without latency, which are open.** With 80 ms of latency the loop of one chunk at a time over a pipelining codec is within 10% of `/usr/bin/sftp`. The backend asks for a chunk equal to its request size (261,120 bytes with OpenSSH, at most 8 MiB outstanding), because a 256 KiB chunk is split into a large and a 1 KiB write. For small files the round trips decide: 4 items at a time meet the target, one at a time does not. Numbers and limits of the test in [ADR 0005](0005-ssh-system-openssh-own-sftp-codec.md).
+
+## Result of M2-T18
+
+Which partial data is distrusted: after a restart of the Mac, or if its boot time is not known, that of every unfinished item; otherwise only remote files that were being written, under a temporary name or continued under their final one. Offsets that a server states stay trusted. Rejected: trusting the length of a remote file (a refused `WRITE` can leave a gap); reading published files back from servers (they have answered `finish`), except where a move could otherwise delete its source for another file; setting a journal aside for every error (a full or read-only disk leaves a good file).
 
 ## Sources
 

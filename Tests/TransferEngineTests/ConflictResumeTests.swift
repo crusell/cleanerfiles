@@ -260,6 +260,49 @@ struct Unit_Transfer_ConflictsResume: SchedulerFixtures {
         #expect(try await other.destination.content("to/file") == longer)
     }
 
+    /// After a crash its end can be missing or wrong. The user's file stays, and is not continued.
+    @Test(arguments: [TransferItem.Step.none, .continuing])
+    func aDoubtfulFileIsAskedAbout(step: TransferItem.Step) async throws {
+        var copy = try await Case()
+        copy.setup.policy = .resume
+        try await copy.destination.put(start, at: "to/file")
+        copy.setup.details.sourceSnapshot = Snapshot(try await copy.source.stat(copy.setup.from, followSymlinks: false))
+        copy.setup.details.step = step
+        copy.setup.details.distrustsPartialData = true
+        let recorded = copy.record()
+        let question = try await copy.conflict()
+        #expect(question.askedKind == .fileExists)
+        #expect(recorded.calls(.openWrite).isEmpty)
+        #expect(try await copy.destination.content("to/file") == start)
+
+        copy = try copy.answered(question, .replace)
+        #expect(try await !copy.run().distrustsPartialData)
+        try await copy.checkResult()
+    }
+
+    /// The run ended after the last byte, and before the file was finished.
+    @Test(arguments: [false, true], [false, true])
+    func aFileThatWasContinuedToTheEndIsDone(isDoubtful: Bool, hasChanged: Bool) async throws {
+        var copy = try await Case()
+        copy.setup.policy = .resume
+        try await copy.destination.put(content, at: "to/file")
+        copy.setup.details.sourceSnapshot = Snapshot(try await copy.source.stat(copy.setup.from, followSymlinks: false))
+        copy.setup.details.step = .continuing
+        copy.setup.details.distrustsPartialData = isDoubtful
+        if hasChanged { try await copy.source.put(changed, at: "from/file", later) }
+        let recorded = copy.record()
+        if isDoubtful || hasChanged {
+            #expect(try await copy.conflict().askedKind == .fileExists)
+            #expect(recorded.calls(.openWrite).isEmpty)
+        } else {
+            #expect(try await copy.run().step == .none)
+            #expect(try await copy.destination.stat(path("to/file"), followSymlinks: false).modified == longAgo)
+            #expect(recorded.calls(.openWrite).map(\.mode) == [.resume(at: UInt64(content.count))])
+            #expect(recorded.bytesWritten == 0)
+        }
+        #expect(try await copy.destination.content("to/file") == content)
+    }
+
     /// The snapshot is that of the lister. Only for a first run may it be less exact than `stat`.
     @Test(arguments: [false, true])
     func theDateOfTheListerCanBeLessExact(hasCopied: Bool) async throws {

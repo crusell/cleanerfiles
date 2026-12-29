@@ -249,10 +249,10 @@ struct Unit_Transfer_Attributes {
 
     // MARK: After an interruption
 
-    /// The run ended after the new file had its name and before the date was set. Of a move, it can have replaced its own
-    /// source.
-    @Test(arguments: [false, true])
-    func aReplacementThatWasInterruptedGetsTheDate(moves: Bool) async throws {
+    /// The run ended after the new file had its name and before the date was set. The journal says if a move can have
+    /// replaced its own source.
+    @Test(arguments: [(false, false), (true, false), (true, true)])
+    func aReplacementThatWasInterruptedGetsTheDate(moves: Bool, leavesDate: Bool) async throws {
         var (setup, recorded) = try await copy(
             to: (
                 far,
@@ -266,9 +266,10 @@ struct Unit_Transfer_Attributes {
         setup.details.step = .replacing
         setup.details.tempName = setup.to.components.last?.partName
         setup.details.sourceSnapshot = Snapshot(size: UInt64(content.count), modified: then, etag: nil)
+        setup.details.warnings = leavesDate ? dropped : []
         setup.removesSource = moves
-        #expect(try await setup.run().warnings == (moves ? dropped : []))
-        #expect(recorded.changes == (moves ? [] : [AttributeChanges(modified: then)]))
+        #expect(try await setup.run().warnings == (leavesDate ? dropped : []))
+        #expect(recorded.changes == (leavesDate ? [] : [AttributeChanges(modified: then)]))
     }
 
     /// The new file is complete, so an error of this last step does not fail it.

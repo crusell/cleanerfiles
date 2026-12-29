@@ -123,6 +123,16 @@ struct Publication: Sendable {
         return true
     }
 
+    /// After `settle` has returned true, for a new file that is not what it should be. The old one gets its name back,
+    /// and the new one its temporary name. False if the old one is gone; then nothing has changed.
+    func takeBack() async throws -> Bool {
+        guard try await fileSystem.entryIfPresent(at: old) != nil else { return false }
+        // `settle` goes on from here if the second rename does not happen.
+        try await fileSystem.rename(final, to: temporary, overwrite: false)
+        try await fileSystem.rename(old, to: final, overwrite: false)
+        return true
+    }
+
     /// False if it cannot be removed. Throws if that is not known.
     func removeOld() async throws -> Bool {
         do {
@@ -135,7 +145,7 @@ struct Publication: Sendable {
     }
 
     /// The server may have done what it was asked for.
-    private static func leavesStateUnknown(_ error: any Error) -> Bool {
+    static func leavesStateUnknown(_ error: any Error) -> Bool {
         if case VFSError.protocolViolation = error { return true }
         if error is ConflictOutcome { return false }
         return VFSError.isInterruption(error)

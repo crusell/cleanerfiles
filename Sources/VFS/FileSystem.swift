@@ -89,4 +89,12 @@ public protocol ByteSink: Sendable {
     func write(_ data: Data) async throws
     func finish() async throws  // commits; for S3 completes the multipart upload
     func abort() async  // discards; leaves resumable state if the backend can
+    /// Asked after `abort`. True if what was left must not be continued, although its length looks right.
+    ///
+    /// A sink that wraps another must pass its answer on: the default would hide it.
+    var leavesGap: Bool { get async }
+}
+
+extension ByteSink {
+    public var leavesGap: Bool { get async { false } }
 }

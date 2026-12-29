@@ -304,20 +304,16 @@ struct Unit_Transfer_Progress: SchedulerFixtures {
     }
 
     @Test func aDirectoryThatWasMadeIsSentBeforeItsItemHasEnded() async throws {
-        let performer = FakePerformer(
-            holds: true,
-            script: { work in
-                var details = ItemDetails(work.item)
-                details.step = .madeFolder
-                try await work.save(details)
-            })
-        var planned = try file("a", size: 0)
-        planned.kind = .directory
-        planned.action = .makeDirectory
-        try await withQueue(performer: performer, reportsEvents: true) { test in
-            let job = try await test.queue.submit(spec(), items: [planned])
-            await performer.started(1)
-            let made = [try Location.at("to")]
+        let source = try await memory([TreeNode("a", .directory([small("x")]))])
+        let gate = Gate()
+        let destination = HookedFileSystem(
+            wrapped: try await memory([TreeNode("in", .directory([]))], id: far),
+            beforeWrite: { _ in await gate.pass() })
+        let sessions = FakeSessions([source, destination])
+        try await withQueue(sessions: sessions, itemPerformer: DataPath(), reportsEvents: true) { test in
+            let job = try await test.queue.submit(copy("a"))
+            await gate.reached()
+            let made = [try Location.at("in", on: far)]
             while !test.stateChanges(of: job).contains(where: { $0.changedDirectories == made }) {
                 try Task.checkCancellation()
                 await test.pass()
@@ -325,7 +321,7 @@ struct Unit_Transfer_Progress: SchedulerFixtures {
             }
             let isStillRunning = test.stateChanges(of: job).allSatisfy { !$0.state.isTerminal }
             #expect(isStillRunning)
-            performer.release(performer.now.starts[0].id)
+            gate.open()
             try await test.end(of: job)
         }
     }

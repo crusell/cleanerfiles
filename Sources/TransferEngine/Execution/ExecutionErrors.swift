@@ -19,6 +19,8 @@ extension VFSError {
 
     /// The checksums or the bytes differ.
     static let copyDiffers = execution(9, "The copy failed verification")
+    /// A journal says only that some have no item, not why.
+    static let sourcesNotListed = execution(10, "Not every source was listed")
 
     /// The written data is not what was read. It is written once more.
     var isMismatch: Bool { self == .copyHasWrongSize || self == .copyDiffers }

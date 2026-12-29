@@ -130,9 +130,9 @@ File data is read and written through our codec with pipelining ([protocols.md](
 - `abort` waits at most 500 ms and keeps the session. The clean-up goes on in the background, waits for the replies and sends `CLOSE`, without changing the file.
 - `fsync@openssh.com` has 120 s instead of 30 s.
 
-Rejected: ending the session when the clean-up of an abort takes longer than 500 ms (it would end the session's other transfers); waiting for every reply in `abort` (a cancellation returns within 1 s); a mark in the journal now (`ByteSink` cannot tell the engine, and recovery, `M2-T18`, is not built).
+Rejected: ending the session when the clean-up of an abort takes longer than 500 ms (it would end the session's other transfers); waiting for every reply in `abort` (a cancellation returns within 1 s); a mark in the journal within `M3-T15` (it came with `M2-T18`: `ByteSink.leavesGap` and the column `distrusts_partial_data`).
 
-Open: the record ends with the engine process (roadmap risk R25).
+The record ends with the engine process. After an unclean end the journal therefore marks every remote temporary file that was being written, and it starts from zero (`M2-T18`). Open: `SFTPFileSink` does not answer `leavesGap` from the record yet (`M3-T22`, roadmap risk R25).
 
 ## Sources
 

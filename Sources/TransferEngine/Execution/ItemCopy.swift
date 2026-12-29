@@ -36,6 +36,9 @@ package struct ItemCopy: Sendable {
     /// Deletes what a cancelled item has left at its destination.
     package static func discard(_ item: TransferItem, on destination: any FileSystem) async throws {
         guard let final = item.target?.path else { return }
+        if item.wasInterrupted { await FolderMarker.removeLeftBehind(by: item, on: destination) }
+        // The temporary name of a batch rename holds the file itself, and no copy of it.
+        if item.step == .renamedToTemp { return }
         if item.isInterruptedExchange, let source = item.item.source?.path {
             let exchange = try Publication(of: final, on: destination, incoming: source)
             if try await exchange.settle(moveOf: item) { try await destination.removeIfPresent(exchange.old) }
@@ -48,7 +51,12 @@ package struct ItemCopy: Sendable {
         }
         if capabilities.sinkPublishesAtomically { return }
         if item.step == .replacing, try await publication.settle() {
-            try await destination.removeIfPresent(publication.old)
+            // There is no source here to compare a doubtful file with, so the old one stays.
+            let isDoubtful = item.distrustsPartialData && destination.id == .local
+            let isTakenBack = try await isDoubtful ? publication.takeBack() : false
+            if !isTakenBack {
+                try await destination.removeIfPresent(publication.old)
+            }
         }
         if let tempName = item.tempName {
             try await destination.removeIfPresent(publication.directory.appending(tempName))
@@ -95,42 +103,130 @@ private struct Attempt {
         case askedAbout
     }
 
+    /// The file under the final name is not the copy that the journal says it is. No policy may leave it there without
+    /// a word.
+    var isDamaged = false
+
     var isLink: Bool { work.item.item.kind == .symlink }
+
+    /// After a power loss a file on this Mac can have its name, its size and its date without its content, because
+    /// nothing waits for the disk. A server has answered `finish`, so its file is not read back.
+    var isDoubtful: Bool { details.distrustsPartialData && destination.id == .local }
 
     mutating func run() async throws {
         let wasCopied = details.step == .copied
         if try await !isPublished() {
             try await copyOrRaiseConflict()
-        } else if !wasCopied {
-            try await finishInterrupted()
+        } else {
+            // Those of a link are not counted.
+            if !isLink { work.control.bytesDone = details.sourceSnapshot?.size ?? work.control.bytesDone }
+            if !wasCopied { try await finishInterrupted() }
         }
         if removesSource { try await removeSource() }
     }
 
     /// Whether an earlier run has given the new file its final name.
     private mutating func isPublished() async throws -> Bool {
-        if details.step == .copied { return true }
+        if details.step == .copied {
+            // Without its source nothing can be compared any more: an earlier run has removed it.
+            guard isDoubtful, !isLink, try await source.entryIfPresent(at: from) != nil else { return true }
+            if try await hasContentOfSource() { return true }
+            giveUpDamaged()
+            return false
+        }
         if details.step == .published {
-            let isComplete = try await isPublishedFileComplete()
+            if removesSource, try await destination.entryIfPresent(at: publication.temporary) != nil {
+                // The move ended before its rename, so the final name is as it was.
+                details.step = .none
+                try await work.save(details)
+                return false
+            }
+            let isComplete = try await removesSource ? isMoveRenamed() : isPublishedFileComplete()
             details.step = .none
-            if !isComplete {
+            if isComplete {
+                details.tempName = nil
+                details.isDirectPartial = false
+            } else if isDoubtful {
+                giveUpDamaged()
+            } else {
                 // The decision was about the file that this one has replaced.
                 details.dropDecision()
                 try await work.save(details)
             }
             return isComplete
         }
-        guard details.step == .replacing else { return try await isPublishedWithoutAnswer() }
-        let isPublished = try await publication.settle()
+        guard details.step == .replacing else {
+            return try await isLink ? isLinkMade() : isPublishedWithoutAnswer()
+        }
+        var isPublished = try await publication.settle()
+        if isPublished, isDoubtful {
+            if try await !hasContentOfSource() {
+                guard try await publication.takeBack() else {
+                    giveUpDamaged()
+                    return false
+                }
+                isPublished = false
+            }
+        } else if isPublished, removesSource, try await destination.entryIfPresent(at: publication.old) == nil,
+            try await !hasContentOfSource()
+        {
+            // Without the old file beside it, this can be the old file: somebody can have deleted the temporary one.
+            details.tempName = nil
+            details.dropDecision()
+            isPublished = false
+        }
+        // This step comes after `finish`, so a server has all of the file.
+        if destination.id != .local { details.distrustsPartialData = false }
         if isPublished {
             if try await !publication.removeOld() { details.warnings.append(ItemWarning.replacedFileNotRemoved) }
             details.tempName = nil
-            work.control.bytesDone = details.sourceSnapshot?.size ?? work.control.bytesDone
         }
         details.step = .none
         // Before the temporary file goes: with the old step, its absence would say that the old file is the new one.
         if !isPublished { try await work.save(details) }
         return isPublished
+    }
+
+    /// The file is judged like any other, and copied again. The journal hears of it only when that is decided: until
+    /// then the next run has to find it out once more.
+    private mutating func giveUpDamaged() {
+        details.step = .none
+        details.tempName = nil
+        // It was about the file that this one has replaced.
+        details.dropDecision()
+        isDamaged = true
+    }
+
+    /// Whether the final name has what the source has now, whatever the job asks to be verified.
+    private mutating func hasContentOfSource() async throws -> Bool {
+        guard let original = try await source.entryIfPresent(at: from),
+            let copy = try await destination.entryIfPresent(at: publication.final), copy.kind == original.kind
+        else { return false }
+        let isSame: Bool
+        if isLink {
+            isSame = copy.symlinkTarget != nil && copy.symlinkTarget == original.symlinkTarget
+        } else if original.kind != .file || copy.size != original.size && copy.size != nil && original.size != nil {
+            isSame = false
+        } else {
+            let capabilities = try await destination.capabilities(at: publication.directory)
+            work.control.isVerifying = true
+            defer { work.control.isVerifying = false }
+            isSame = try await verification(of: publication.final, capabilities).isSameContent()
+        }
+        if isSame { details.distrustsPartialData = false }
+        return isSame
+    }
+
+    /// An earlier run of a copy has made the link, and its answer was lost. A link with the same target is as good as
+    /// that one, because nothing is removed or replaced for it. Never for a move.
+    private mutating func isLinkMade() async throws -> Bool {
+        guard work.isRepeat, !removesSource,
+            let target = try await source.entryIfPresent(at: from)?.symlinkTarget, !target.contains("\u{FFFD}"),
+            try await destination.entryIfPresent(at: publication.final)?.symlinkTarget == target
+        else { return false }
+        // The link that was to be replaced can have had this target too.
+        try await removeOwnTemporary()
+        return true
     }
 
     /// The rename that publishes was done, and its answer was lost: the temporary file is gone, and the final name has a
@@ -139,8 +235,29 @@ private struct Attempt {
     private mutating func isPublishedWithoutAnswer() async throws -> Bool {
         guard work.isRepeat, !removesSource, work.item.item.kind == .file, details.tempName == publication.tempName,
             try await destination.entryIfPresent(at: publication.temporary) == nil,
-            let published = try await destination.entryIfPresent(at: publication.final), published.kind == .file,
-            published.size != nil, published.size == details.sourceSnapshot?.size,
+            let published = try await destination.entryIfPresent(at: publication.final), published.kind == .file
+        else { return false }
+        if try await isCopy(published, needsDate: mayReplaceFile) {
+            details.tempName = nil
+            return true
+        }
+        isDamaged = isDoubtful
+        return false
+    }
+
+    /// The temporary file of a move was complete and is gone. Its rename has taken it to the final name, unless somebody
+    /// has removed it. Where no date tells, or the file that was to be replaced can still be there, the content does,
+    /// because the source goes for this.
+    private mutating func isMoveRenamed() async throws -> Bool {
+        guard let published = try await destination.entryIfPresent(at: publication.final), published.kind == .file
+        else { return false }
+        if !mayReplaceFile, try await isCopy(published, needsDate: true) { return true }
+        return try await hasContentOfSource()
+    }
+
+    /// `needsDate` if a file of the same size proves nothing by itself.
+    private mutating func isCopy(_ published: Entry, needsDate: Bool) async throws -> Bool {
+        guard published.size != nil, published.size == details.sourceSnapshot?.size,
             let original = try await unchangedSource()
         else { return false }
         let capabilities = try await destination.capabilities(at: publication.directory)
@@ -150,13 +267,11 @@ private struct Attempt {
             guard published.modified?.zoneKnown == true, original.modified?.zoneKnown == true,
                 published.canBeSameFile(as: original)
             else { return false }
-        } else if mayReplaceFile {
-            // Without a date it can as well be the old file: an earlier run can have deleted the temporary one.
+        } else if needsDate {
+            // It can as well be the old file: an earlier run can have deleted the temporary one.
             return false
         }
-        guard try await isPublishedFileComplete() else { return false }
-        details.tempName = nil
-        return true
+        return try await isPublishedFileComplete()
     }
 
     /// Something other than a new question allows the copy to take the place of a file.
@@ -178,6 +293,7 @@ private struct Attempt {
             }
         } catch let outcome as ConflictOutcome where ownData != .askedAbout {
             // The item can end with this, or go on under another name.
+            details.warnings.removeAll { $0 == ItemWarning.attributesDropped }
             try await startOver()
             throw outcome
         } catch let error as VFSError where error.meansDiskFull && !isExchanging {
@@ -209,10 +325,20 @@ private struct Attempt {
         let needsTemporary = !publishes && details.tempName == nil
         // The final name itself is opened, and that would follow a link. An upload there stays, since nothing is written.
         let isRefused = publishes && (isLink || existing.kind == .symlink)
-        let resolution = try await check.resolution(
-            onto: existing, needing: needsOld ? publication.old : nil,
-            temporary: needsTemporary ? publication.temporary : nil,
-            upload: isRefused ? nil : resume(capabilities), &details)
+        let resolution: ConflictCheck.Resolution
+        do {
+            resolution = try await check.resolution(
+                onto: existing, needing: needsOld ? publication.old : nil,
+                temporary: needsTemporary ? publication.temporary : nil,
+                upload: isRefused ? nil : resume(capabilities), &details)
+        } catch let outcome as ConflictOutcome where isDamaged && existing.kind == .file {
+            // Otherwise the next run would find it out again and drop the answer.
+            try await work.save(details)
+            if case .skip = outcome {
+                throw ConflictOutcome.ask(.fileExists, source: check.source, destination: existing)
+            }
+            throw outcome
+        }
         guard publishes else { return resolution }
         if isRefused { throw VFSError.alreadyExists(publication.final) }
         if resolution == .remove {
@@ -305,6 +431,7 @@ private struct Attempt {
         details.sourceSnapshot = snapshot
         details.wasServerSide = false
         details.verification = .notRun
+        details.warnings.removeAll { $0 == ItemWarning.attributesDropped }
         var attributes: PreservedAttributes?
         if isLink {
             // A target that is no valid text arrives with replacement characters, and would be lost by a move.
@@ -328,6 +455,10 @@ private struct Attempt {
             }
             let copied = try await copyBytes(
                 of: entry, to: target, isTemporary, replaces, check, preserved, from: offset)
+            // The journal has this before the file gets its name, for the run after an interruption. A clone has the date.
+            if preserved.isIncomplete, !(details.wasServerSide && destination.id == .local) {
+                details.warn(ItemWarning.attributesDropped)
+            }
             if !isTemporary { try await notePublished() }
             try await verify(target, mayRemove: !isTemporary, copied, isResumed: offset != nil, capabilities)
             if !isTemporary { details.step = .none }
@@ -363,8 +494,8 @@ private struct Attempt {
             guard let entry = try await unchangedSource() else { return }
             let capabilities = try await destination.capabilities(at: publication.directory)
             var attributes = try await preservedAttributes(of: entry, for: capabilities)
-            // What was replaced has gone, so nothing can tell any more whether it was the source.
-            if removesSource, details.wasServerSide || !capabilities.setModifiedOnWrite { attributes.leaveNewDate() }
+            // What was replaced has gone, so nothing else can tell any more whether it can have been the source.
+            if details.warnings.contains(ItemWarning.attributesDropped) { attributes.leaveNewDate() }
             await finish(with: attributes)
         } catch {
             if work.isEnded(by: error) { throw error }
@@ -380,11 +511,13 @@ private struct Attempt {
         return entry
     }
 
-    /// The next run then knows whose file it is. Not that of a move: something else of the same size can have taken its
-    /// place by then, and the source would be removed for that. So a move asks what to do with it.
+    /// The next run then knows whose file it is. Not that of a move: nothing tells its file from another one of the same
+    /// size, as a temporary file that is gone does, and the source would be removed for that. So a move asks what to do
+    /// with it.
     private mutating func notePublished() async throws {
         let wasPartial = details.isDirectPartial
         details.isDirectPartial = false
+        if details.step == .published, !wasPartial { return }
         if !removesSource {
             details.step = .published
             try await work.save(details)
@@ -394,9 +527,18 @@ private struct Attempt {
         }
     }
 
-    /// The sink had published the file, and the run ended before it was verified. False if it has to be judged like any
-    /// other: it is not removed here, because it can be somebody else's by now.
+    /// The sink was publishing the file, or had, and the run ended before it was verified. So the file has to be there
+    /// with its size, whatever the job asks to be verified. False if it has to be judged like any other: it is not
+    /// removed here, because it can be somebody else's by now.
     private mutating func isPublishedFileComplete() async throws -> Bool {
+        if isDoubtful {
+            guard try await hasContentOfSource() else { return false }
+            details.verification = work.spec.verification == .none ? .notRun : .passed
+            return true
+        }
+        guard let published = try await destination.entryIfPresent(at: publication.final), published.kind == .file
+        else { return false }
+        if let size = published.size, let expected = details.sourceSnapshot?.size, size != expected { return false }
         let capabilities = try await destination.capabilities(at: publication.directory)
         do {
             try await verify(
@@ -406,7 +548,6 @@ private struct Attempt {
         } catch let error as VFSError where error.isMismatch {
             return false
         }
-        work.control.bytesDone = details.sourceSnapshot?.size ?? work.control.bytesDone
         return true
     }
 
@@ -462,6 +603,7 @@ private struct Attempt {
                 if let known { known } else { try await destination.capabilities(at: publication.directory) }
             try await resume(capabilities).dropUpload()
             details.isDirectPartial = false
+            details.distrustsPartialData = false
             try await work.save(details)
         }
         work.control.bytesDone = 0
@@ -536,6 +678,7 @@ private struct Attempt {
             to: WriteOptions(mode: mode, expectedSize: entry.size, isDownload: work.isDownload))
         let destination = self.destination
         if offset != nil {
+            details.distrustsPartialData = false
             if continued != nil { details.step = .continuing }
             try await work.save(details)
             work.control.bytesDone = start
@@ -584,14 +727,22 @@ private struct Attempt {
                 // The last chunk boundary is past, and `finish` can publish.
                 try throwIfCancelled()
                 if !isTemporary { _ = try await isStillToBeReplaced(check) }
-                do { try await output.finish() } catch let error as VFSError where error == .attributesNotSet {
-                    details.warn(ItemWarning.attributesDropped)
-                }
+                let hasAttributes =
+                    if isTemporary || replaces || removesSource {
+                        try await Self.finish(output)
+                    } else {
+                        try await work.journalled(.published, &details) { _ in try await Self.finish(output) }
+                    }
+                if !hasAttributes { details.warn(ItemWarning.attributesDropped) }
                 if isReading { await input.close() }
                 return count
             } catch {
                 work.control.isStreaming = false
                 await output.abort()
+                if await output.leavesGap {
+                    details.distrustsPartialData = true
+                    try? await work.save(details)
+                }
                 throw error
             }
         } catch {
@@ -599,6 +750,14 @@ private struct Attempt {
             if isReading { await input.close() }
             throw error
         }
+    }
+
+    /// False if the file is complete, but without its date or its permissions.
+    private static func finish(_ output: any ByteSink) async throws -> Bool {
+        do {
+            try await output.finish()
+            return true
+        } catch let error as VFSError where error == .attributesNotSet { return false }
     }
 
     /// Before the end of a copy that went on from partial data. Except for a wrong size, an error leaves that data to the
@@ -637,6 +796,8 @@ private struct Attempt {
             details.dropDecision(about: .partialExists)
             details.isDirectPartial = upload.keepsUpload
         }
+        // What was in doubt is gone by now, and what follows is new.
+        details.distrustsPartialData = false
         try await work.save(details)
         do {
             return try await call()
@@ -660,7 +821,14 @@ private struct Attempt {
         guard let tempName = details.tempName else { return }
         try await destination.removeIfPresent(publication.directory.appending(tempName))
         details.tempName = nil
+        details.distrustsPartialData = false
         try await work.save(details)
+    }
+
+    private func verification(of target: VFSPath, _ capabilities: Capabilities) -> Verification {
+        Verification(
+            source: source, from: from, destination: destination, target: target,
+            targetChecksums: capabilities.checksums, chunkSize: chunkSize, control: work.control)
     }
 
     /// Of a move, and of a copy that went on from partial data, at least the size is checked. What differs is deleted.
@@ -668,13 +836,10 @@ private struct Attempt {
         _ target: VFSPath, mayRemove: Bool, _ copied: UInt64?, isResumed: Bool, _ capabilities: Capabilities
     ) async throws {
         let asked = work.spec.verification
-        let verification = Verification(
-            source: source, from: from, destination: destination, target: target,
-            targetChecksums: capabilities.checksums, chunkSize: chunkSize, control: work.control)
         work.control.isVerifying = true
         defer { work.control.isVerifying = false }
         do {
-            details.verification = try await verification.check(
+            details.verification = try await verification(of: target, capabilities).check(
                 asked == .none && (removesSource || isResumed) ? .size : asked, copied: copied,
                 isServerSide: details.wasServerSide, needsSize: removesSource)
         } catch let error as VFSError where error.isMismatch {
@@ -686,6 +851,7 @@ private struct Attempt {
             details.step = continued == nil ? .none : .continuing
             if continued != nil {
                 // With the step `published` the next run would look at the file again, and drop the answer about it.
+                details.distrustsPartialData = true
                 try await work.save(details)
             } else if mayRemove {
                 try await destination.removeIfPresent(target)
@@ -722,12 +888,17 @@ private struct Attempt {
         if resolution == .remove, let existing { try await giveUp(existing, check) }
         if !replaces { hasLookedFree = true }
         isExchanging = replaces && !check.capabilities.atomicRename
-        // In a task of its own, which the cancellation of this one does not reach.
-        do {
-            details = try await Task {
-                [publication, details, replaces, atomically = check.capabilities.atomicRename, save = work.save] in
+        let publish: @Sendable (ItemDetails) async throws -> ItemDetails = {
+            [publication, replaces, atomically = check.capabilities.atomicRename, save = work.save] details in
+            // In a task of its own, which the cancellation of this one does not reach.
+            try await Task {
                 try await publication.publish(replacing: replaces, atomically: atomically, details, save: save)
             }.value
+        }
+        do {
+            // A copy needs no proof that the file is its own, because nothing is removed for it.
+            let needsProof = removesSource && !isLink && !isExchanging
+            details = try await needsProof ? work.journalled(.published, &details, publish) : publish(details)
         } catch VFSError.alreadyExists(let path) where replaces && path == publication.old {
             // Nothing has been changed yet: somebody has made a file with that name since the look.
             hasLookedFree = true

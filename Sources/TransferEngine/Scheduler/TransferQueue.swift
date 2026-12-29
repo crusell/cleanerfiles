@@ -105,21 +105,21 @@ package actor TransferQueue: ExpansionOwner {
         return id
     }
 
-    func makeExpansion(of job: JobID) -> Expansion {
-        Expansion(job: job, fileSystem: { [sessions] in try await sessions.browseSession($0) })
+    private func makeExpansion(of job: JobID, markerMayRemain: Bool = false) -> Expansion {
+        Expansion(
+            job: job, markerMayRemain: markerMayRemain,
+            fileSystem: { [sessions] in try await sessions.browseSession($0) })
     }
 
     /// For a job of the journal that is not in memory.
     func makeRecord(of job: TransferJob) -> ActiveJob {
         let isExpanded = !Expansion.fileSystems(of: job.job.spec.operation).isEmpty
-        let record = ActiveJob(job, expansion: isExpanded ? makeExpansion(of: job.job.id) : nil)
+        // A lister that came to its end has left no marker.
+        let markerMayRemain = !job.job.counters.expansionComplete || job.expansionFailure != nil
+        let record = ActiveJob(
+            job, expansion: isExpanded ? makeExpansion(of: job.job.id, markerMayRemain: markerMayRemain) : nil)
         record.writers = nil
         return record
-    }
-
-    /// The lister takes up the sources that have no item.
-    func isMissingSources(_ job: TransferJob) throws -> Bool {
-        try journal.topLevelItemCount(of: job.job.id) < Expansion.sourceCount(of: job.job.spec.operation)
     }
 
     /// Every job in the journal, in queue order. Works also when the queue has halted.
@@ -209,14 +209,17 @@ package actor TransferQueue: ExpansionOwner {
             if item.item.state.isTerminal {
                 record.noteOutcome(of: item)
                 record.tally.add(item.item)
-                if item.item.state == .failed { partialData?.add(item) }
+                if item.item.state == .cancelled, mayLeavePartialData(item, before: before, of: record) {
+                    record.leftovers[id] = item
+                } else if item.item.state == .failed || item.item.state == .cancelled {
+                    partialData?.add(item)
+                }
                 if before != nil {
                     record.end(item)
                     if let run = runOfItem[id] { stop(run) }
                     if let parent = item.parentItemID { affected.append(parent) }
                 }
                 if !record.unlisted.contains(id) { record.items[id] = nil }
-                if item.item.state == .cancelled, mayLeavePartialData(item) { record.leftovers[id] = item }
                 releaseClaim(of: id, in: record)
             }
         }
@@ -250,22 +253,30 @@ package actor TransferQueue: ExpansionOwner {
 
     /// The journal keeps the job.
     func dropIfEnded(_ record: ActiveJob) {
-        if record.job.job.state.isTerminal, record.runs.isEmpty, record.lister == nil, record.leftovers.isEmpty,
-            record.cleanUp == nil
-        {
-            active[record.job.job.id] = nil
-        }
+        let job = record.job.job
+        guard job.state.isTerminal, record.runs.isEmpty, record.lister == nil, record.leftovers.isEmpty,
+            record.cleanUp == nil, record.markerSweep == nil, !record.isBeingRemoved, !sweepMarker(of: record),
+            active[job.id] === record
+        else { return }
+        active[job.id] = nil
+        applyRetention(after: job.finishedAt)
     }
 
     func halt(_ error: any Error) {
         guard haltError == nil else { return }
         haltError = error
+        journal.refusal = error
         let text = Self.isOwn(error) ? "\(error)" : Self.typeName(of: error)
         log.error("The transfer queue has halted: \(.public(text))")
         for run in runs { stop(run) }
-        for record in active.values { record.lister?.cancel() }
+        for record in active.values {
+            record.lister?.cancel()
+            record.cleanUp?.cancel()
+            record.markerSweep?.cancel()
+        }
         setRetryTimer()
         stopSamplingIfIdle()
+        onEvent?(.queueProblem(.journalUnavailable(Journal.problem(for: error))))
     }
 
     /// The text of an unknown error can come from a server.
@@ -316,8 +327,10 @@ package actor TransferQueue: ExpansionOwner {
     /// stopped lister has not returned, the next one starts when it does.
     func startLister(of record: ActiveJob) {
         let job = record.job.job
-        guard haltError == nil, record.lister == nil, !record.listerWaits, let expansion = record.expansion,
-            !expansion.waitsForDecision, job.state != .paused, !job.state.isTerminal, !job.counters.expansionComplete
+        // A sweep would take the marker of this lister away.
+        guard haltError == nil, record.lister == nil, record.markerSweep == nil, !record.listerWaits,
+            let expansion = record.expansion, !expansion.waitsForDecision, job.state != .paused, !job.state.isTerminal,
+            !job.counters.expansionComplete
         else { return }
         record.listerAttempts = 0
         record.lister = Task {
@@ -368,11 +381,11 @@ package actor TransferQueue: ExpansionOwner {
             \(.public(Self.typeName(of: error)))
             """)
         let error = VFSError(recording: error)
-        record.expansionFailed = true
         let unlisted = record.unlisted.sorted()
         commit(record, listed: unlisted) { change in
             for directory in unlisted { try change.fail(directory, with: error) }
-            if !unlisted.contains(where: { change.items[$0]?.item.state == .failed }) { change.expansionError = error }
+            let isOnItem = unlisted.contains { change.items[$0]?.item.state == .failed }
+            change.job.expansionFailure = ExpansionFailure(error: error, isOnItem: isOnItem)
             change.job.finishExpansion()
         }
         schedule()
@@ -429,16 +442,29 @@ final class ActiveJob {
     var listerWaits = false
     /// How often the lister has failed since it last saved something.
     var listerAttempts = 0
-    /// Sources or directories are missing from the items, so the job must not end as completed.
-    var expansionFailed = false
+    /// An earlier queue has asked the open questions. The journal does not have their entries.
+    var hasLostQuestions = false
     /// Of all items that have ended, and of the error of the lister if no item has it.
     var tally = OutcomeTally()
     /// Those whose task has not returned yet, in the order in which they started.
     var runs: [Run] = []
-    /// Cancelled items that can have left partial data at their destination, which stays claimed.
+    /// Any of the tasks that touch files or save something, as long as there is one.
+    var task: Task<Void, Never>? { runs.first?.task ?? lister ?? cleanUp ?? markerSweep }
+    /// Cancelled items that can have left partial data at their destination. It stays claimed, but for those that an
+    /// earlier queue has cancelled.
     var leftovers: [JobItemID: TransferItem] = [:]
+    /// Another run than those of this record can have been stopped with its engine, and have left a marker folder.
+    var isFromJournal: Bool { writers == nil }
+    /// The job had ended before this queue began, and is here only for its `leftovers`.
+    var isOfEarlierQueue = false
+    /// The one of `leftovers` that `cleanUp` is at.
+    var beingCleanedUp: TransferItem?
     /// Set until the task has returned.
     var cleanUp: Task<Void, Never>?
+    /// Removes the marker of the lister. Set until the task has returned.
+    var markerSweep: Task<Void, Never>?
+    /// The job had ended, and goes from the journal once `leftovers`, its failed items, are cleaned up.
+    var isBeingRemoved = false
     /// For the events of the job.
     var progress: ReportedProgress
 
@@ -447,6 +473,12 @@ final class ActiveJob {
         progress = ReportedProgress(job.job)
         self.expansion = expansion
         fileSystems = Expansion.fileSystems(of: job.job.spec.operation)
+    }
+
+    /// A job that had ended, for the clean-up of `items`.
+    convenience init(_ job: TransferJob, owing items: [TransferItem]) {
+        self.init(job, expansion: nil)
+        for item in items { leftovers[item.item.id] = item }
     }
 
     /// Nil also if the directory of the item has ended.
@@ -582,8 +614,6 @@ struct JobChange {
     /// The failed items that it brings back or removes, as they were.
     private(set) var formerFailures: [JobItem] = []
     private(set) var removed: [JobItemID] = []
-    /// The lister gives up with it, and no item has it.
-    var expansionError: VFSError?
     /// The questions for the user. `remaining` is still to be counted.
     var raised: [Conflict] = []
     let record: ActiveJob
@@ -596,6 +626,12 @@ struct JobChange {
     }
 
     var sortedItems: [TransferItem] { items.values.sorted { $0.item.id < $1.item.id } }
+
+    /// The lister gives up with it in this change, and no item has it.
+    var expansionError: VFSError? {
+        guard let failure = job.expansionFailure, failure != record.job.expansionFailure else { return nil }
+        return failure.isOnItem ? nil : failure.error
+    }
 
     /// Nil if the item has ended.
     func liveItem(_ id: JobItemID) -> TransferItem? {
@@ -620,6 +656,19 @@ struct JobChange {
         guard var item = liveItem(id) else { return }
         item.apply(details)
         items[id] = item
+    }
+
+    /// Does nothing if the item has ended.
+    mutating func note(isInterrupted: Bool, _ id: JobItemID) {
+        guard var item = liveItem(id), item.wasInterrupted != isInterrupted else { return }
+        item.wasInterrupted = isInterrupted
+        items[id] = item
+    }
+
+    /// The item of `run` that is being performed is about to be ended from outside, and its performer stopped.
+    mutating func interrupt(_ run: Run) {
+        guard let id = run.current, run.results[id] == nil else { return }
+        note(isInterrupted: true, id)
     }
 
     /// Makes copy and remove of the rename of a directory, and leaves its content to the lister. Does nothing if the
@@ -685,6 +734,7 @@ struct JobChange {
             if let result, result.state.isTerminal {
                 try settle(child, result, isConnected: true)
             } else {
+                if let run = record.runs.first(where: { $0.current == child }) { interrupt(run) }
                 try fail(child, with: error)
             }
         }
@@ -707,7 +757,7 @@ struct JobChange {
             record.runs.isEmpty
         else { return }
         if state == .queued { try job.move(to: .running, at: date) }
-        let hasFailure = counters.itemsFailed > 0 || record.expansionFailed
+        let hasFailure = counters.itemsFailed > 0 || job.expansionFailure != nil
         try job.move(
             to: !hasFailure ? .completed : counters.itemsDone == 0 ? .failed : .completedWithErrors, at: date,
             summary: tally.summary)

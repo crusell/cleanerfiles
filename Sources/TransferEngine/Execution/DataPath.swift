@@ -13,8 +13,13 @@ package struct DataPath: ItemPerformer {
     }
 
     package func perform(_ work: ItemWork) async throws -> ItemDetails {
-        if work.phase == .start { return try await start(work) }
-        return try await finish(work)
+        if work.phase == .start, work.item.wasInterrupted, let destination = work.destination {
+            await FolderMarker.removeLeftBehind(by: work.item, on: destination)
+        }
+        var details = try await work.phase == .start ? start(work) : finish(work)
+        // What is done has replaced or proved everything that was in doubt.
+        details.distrustsPartialData = false
+        return details
     }
 
     package func removeMany(
@@ -45,7 +50,9 @@ package struct DataPath: ItemPerformer {
         case .moveByRename:
             return try await move(work)
         case .rename:
-            if try await !work.hasRenamed(&details) {
+            if item.step == .renamedToTemp, let tempName = item.tempName {
+                try await finishParked(tempName, work, &details)
+            } else if try await !work.hasRenamed(&details) {
                 let (source, from) = try work.requiredSource
                 try await source.rename(from, to: try work.requiredDestination.path, overwrite: false)
             }
@@ -84,6 +91,19 @@ package struct DataPath: ItemPerformer {
         return details
     }
 
+    /// The earlier run has renamed the file to `tempName` (transfers.md section 20.3).
+    private func finishParked(_ tempName: FileName, _ work: ItemWork, _ details: inout ItemDetails) async throws {
+        let (source, from) = try work.requiredSource
+        let parked = try (from.parent ?? from).appending(tempName)
+        if try await source.entryIfPresent(at: parked) != nil {
+            try await source.rename(parked, to: try work.requiredDestination.path, overwrite: false)
+        } else if try await !work.isRenamed(details) {
+            throw VFSError.notFound(parked)
+        }
+        details.step = .none
+        details.tempName = nil
+    }
+
     /// One rename if the name is free. Only where that is not possible at all is the item copied, verified and removed.
     private func move(_ work: ItemWork) async throws -> ItemDetails {
         let item = work.item
@@ -116,54 +136,50 @@ package struct DataPath: ItemPerformer {
             details.sourceSnapshot = Snapshot(try await source.stat(from, followSymlinks: false))
         }
         // What takes the name after a look at it, or after a removal, is judged once more.
-        var attemptsLeft = 2
+        var attemptsLeft = 4
+        var mayRemove = true
         while true {
             attemptsLeft -= 1
-            do {
-                try await destination.createDirectory(path)
-                details.step = .madeFolder
-                return details
-            } catch VFSError.alreadyExists {
-                if let existing = try await destination.entryIfPresent(at: path) {
-                    if try await isOwn(existing, at: path, on: destination, work) {
-                        details.step = .madeFolder
-                        return details
-                    }
-                    let check = ConflictCheck(
-                        work: work, destination: destination, capabilities: capabilities,
-                        source: try await source.stat(from, followSymlinks: false))
-                    if try await check.resolution(onto: existing, details.conflict) == .merge {
-                        // Before the first child moves. Below a folder that is not the same, nothing is.
-                        if work.item.parentItemID == nil, try await check.isMovedOntoItself(existing) {
-                            throw ConflictOutcome.skip(warning: ItemWarning.sameFile)
-                        }
-                        // A folder that was there before keeps its own date and permissions.
-                        let location = Location(fileSystem: destination.id, path: path)
-                        if try await work.isMadeByOther(location) { details.step = .madeFolder }
-                        return details
-                    }
-                    guard attemptsLeft > 0 else { throw VFSError.alreadyExists(path) }
-                    try await check.remove(existing, at: path, &details)
-                } else {
-                    guard attemptsLeft > 0 else { throw VFSError.alreadyExists(path) }
-                    details.dropDecision()
-                    try await work.save(details)
-                }
+            guard let existing = try await destination.entryIfPresent(at: path) else {
+                if try await makeDirectory(path, on: destination, work, &details) { return details }
+                guard attemptsLeft > 0 else { throw VFSError.alreadyExists(path) }
+                continue
             }
+            // An earlier run has made it. Each child is judged by itself.
+            if existing.kind == .directory, details.step == .madeFolder { return details }
+            details.step = .none
+            let check = ConflictCheck(
+                work: work, destination: destination, capabilities: capabilities,
+                source: try await source.stat(from, followSymlinks: false))
+            if try await check.resolution(onto: existing, details.conflict) == .merge {
+                // Before the first child moves. Below a folder that is not the same, nothing is.
+                if work.item.parentItemID == nil, try await check.isMovedOntoItself(existing) {
+                    throw ConflictOutcome.skip(warning: ItemWarning.sameFile)
+                }
+                // A folder that was there before keeps its own date and permissions.
+                let location = Location(fileSystem: destination.id, path: path)
+                if try await work.isMadeByOther(location) { details.step = .madeFolder }
+                return details
+            }
+            guard mayRemove else { throw VFSError.alreadyExists(path) }
+            mayRemove = false
+            try await check.remove(existing, at: path, &details)
         }
     }
 
-    /// Whether an earlier run of the item has made the folder `existing`. Then it goes on without a question: each child
-    /// is judged by itself. If the answer was lost, keep both would take one more number and leave an empty folder, so
-    /// an empty one under the name that it chose is used.
-    private func isOwn(
-        _ existing: Entry, at path: VFSPath, on destination: any FileSystem, _ work: ItemWork
+    /// Makes the folder that the item looked for in vain. The journal has the step before: if the engine ends before it
+    /// hears the answer, the next run knows whose folder it is. False if somebody else has taken the name since.
+    private func makeDirectory(
+        _ path: VFSPath, on destination: any FileSystem, _ work: ItemWork, _ details: inout ItemDetails
     ) async throws -> Bool {
-        guard existing.kind == .directory else { return false }
-        if work.item.step == .madeFolder { return true }
-        guard work.isRepeat, work.item.item.resultPath != nil else { return false }
-        for try await batch in destination.list(path) where !batch.isEmpty { return false }
-        return true
+        do {
+            try await work.journalled(.madeFolder, &details) { _ in try await destination.createDirectory(path) }
+            return true
+        } catch VFSError.alreadyExists {
+            details.dropDecision()
+            try await work.save(details)
+            return false
+        }
     }
 
     /// Runs `create`. In a repeat it is no error that the name is taken if what has it `isSame` as what was to be made
@@ -310,8 +326,9 @@ package struct DataPath: ItemPerformer {
 }
 
 extension ItemWork {
-    /// An earlier run ended with an interruption. What it asked for last may have been done all the same.
-    var isRepeat: Bool { item.item.lastError?.isInterruption == true }
+    /// An earlier run ended with an interruption, or with the engine. What it asked for last may have been done all the
+    /// same.
+    var isRepeat: Bool { item.wasInterrupted || item.item.lastError?.isInterruption == true }
 
     /// Call before the first rename of the source. True if an earlier run has done it and only the answer was lost: the
     /// source is gone, and what has the new name is what the source was. Otherwise the journal has what the source was
@@ -334,8 +351,13 @@ extension ItemWork {
             }
             return false
         }
-        guard isRepeat, let snapshot = details.sourceSnapshot, snapshot.modified != nil,
-            let renamed = try await fileSystem.entryIfPresent(at: try requiredDestination.path)
+        return try await isRepeat ? isRenamed(details) : false
+    }
+
+    /// Whether what has the new name is what the source was.
+    fileprivate func isRenamed(_ details: ItemDetails) async throws -> Bool {
+        guard let snapshot = details.sourceSnapshot, snapshot.modified != nil,
+            let renamed = try await requiredSource.fileSystem.entryIfPresent(at: try requiredDestination.path)
         else { return false }
         // The items of a batch rename do not know what they rename. A folder has no size, and so differs from a file.
         guard item.item.action == .rename || renamed.kind.rawValue == item.item.kind.rawValue,
