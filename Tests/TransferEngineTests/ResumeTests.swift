@@ -6,10 +6,6 @@ import VFS
 
 @testable import TransferEngine
 
-private func bytes(_ count: Int, seed: UInt64) -> Data {
-    SeededContent(seed: seed).bytes(at: 0, count: count)
-}
-
 /// As the file system in memory gives it back.
 private func date(_ seconds: Int64, nanoseconds: Int32 = 0) -> Timestamp {
     Timestamp(seconds: seconds, nanoseconds: nanoseconds, precision: .nanosecond, zoneKnown: true)

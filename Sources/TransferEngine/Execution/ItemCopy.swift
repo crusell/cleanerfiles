@@ -108,8 +108,7 @@ private struct Attempt {
         let snapshot = Snapshot(entry)
         var offset: UInt64?
         if !isLink, !copiesWithin(isTemporary, replaces, capabilities) {
-            offset = try await Resume(publication: publication, capabilities: capabilities)
-                .offset(details, snapshot, of: source, at: from)
+            offset = try await resume(capabilities).offset(details, snapshot, of: source, at: from)
         }
         if offset == nil { try await startOver(capabilities) }
         // Not the one from discovery: this describes the bytes that are copied now. And not before the data of an
@@ -146,11 +145,15 @@ private struct Attempt {
         return existing
     }
 
+    private func resume(_ capabilities: Capabilities) -> Resume {
+        Resume(publication: publication, capabilities: capabilities)
+    }
+
     /// Removes what an earlier run of this item has left, or this one so far.
     private mutating func startOver(_ capabilities: Capabilities) async throws {
         try await removeOwnTemporary()
         if details.isDirectPartial {
-            try await Resume(publication: publication, capabilities: capabilities).dropUpload()
+            try await resume(capabilities).dropUpload()
             details.isDirectPartial = false
             try await work.save(details)
         }
@@ -232,8 +235,7 @@ private struct Attempt {
                 // Not with `create`: if this fails, the partial data is still there and still ours.
                 output = try await destination.openWrite(target, options: options)
             } else {
-                let resume = Resume(publication: publication, capabilities: capabilities)
-                output = try await create(isTemporary, upload: resume) {
+                output = try await create(isTemporary, upload: resume(capabilities)) {
                     try await destination.openWrite(target, options: options)
                 }
             }
@@ -294,10 +296,9 @@ private struct Attempt {
                 throw VFSError.alreadyExists(publication.temporary)
             }
             details.tempName = publication.tempName
-        } else if let upload, upload.keepsUpload {
+        } else if let upload {
             // Here too the look comes before the save.
-            if try await upload.hasUpload() { throw VFSError.alreadyExists(publication.final) }
-            details.isDirectPartial = true
+            details.isDirectPartial = try await upload.startsUpload()
         }
         try await work.save(details)
         do {
@@ -403,7 +404,7 @@ private struct Attempt {
 }
 
 extension Snapshot {
-    fileprivate init(_ entry: Entry) {
+    init(_ entry: Entry) {
         self.init(size: entry.size, modified: entry.modified, etag: nil)
     }
 }

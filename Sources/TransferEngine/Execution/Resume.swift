@@ -15,7 +15,9 @@ struct Resume: Sendable {
     func offset(
         _ details: ItemDetails, _ current: Snapshot, of source: any FileSystem, at from: VFSPath
     ) async throws -> UInt64? {
-        guard capabilities.resumeWrite, let length = try await ownLength(details),
+        // First what needs no call.
+        guard capabilities.resumeWrite, details.sourceSnapshot?.isSameVersion(as: current) == true,
+            let length = try await ownLength(details),
             let offset = Self.offset(length: length, earlier: details.sourceSnapshot, current: current),
             try await source.capabilities(at: from.parent ?? from).resumeRead
         else { return nil }
@@ -43,10 +45,14 @@ struct Resume: Sendable {
         return partial.size
     }
 
-    /// Whether there are parts for the final name, no matter whose.
-    func hasUpload() async throws -> Bool {
+    /// Whether a new sink for the final name starts an upload whose parts are kept. Parts that are there already belong to
+    /// somebody else.
+    func startsUpload() async throws -> Bool {
         guard keepsUpload else { return false }
-        return try await publication.fileSystem.resumableWriteOffset(publication.final) ?? 0 > 0
+        if try await publication.fileSystem.resumableWriteOffset(publication.final) ?? 0 > 0 {
+            throw VFSError.alreadyExists(publication.final)
+        }
+        return true
     }
 
     /// Drops the parts of an upload that the item has started. Where no parts are kept it calls nothing: opening the
