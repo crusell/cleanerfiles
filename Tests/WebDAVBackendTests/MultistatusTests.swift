@@ -41,6 +41,14 @@ private func parse(
     return Listing(entries: batches.values.flatMap { $0 }, batches: batches.values.map(\.count), result: result)
 }
 
+/// For `/dir/`, for the tests that give the chunks themselves.
+private func dirParser(batchSize: Int = 1000) throws -> MultistatusParser {
+    MultistatusParser(
+        path: try VFSPath.root.appending("dir"), host: "dav.example", endsInSlash: true, batchSize: batchSize)
+}
+
+private let refusal = VFSError.protocolViolation(detail: "XML with a document type or in another encoding")
+
 private func fixture(_ server: String, _ request: String) throws -> Data {
     try Fixtures.data("webdav/\(server)/\(request).xml")
 }
@@ -265,8 +273,7 @@ private func response(_ href: String, _ properties: String, status: String = "HT
     }
 
     @Test func anErrorOfTheConsumerEndsTheParse() throws {
-        let parser = MultistatusParser(
-            path: try VFSPath.root.appending("dir"), host: "dav.example", endsInSlash: true, batchSize: 1)
+        let parser = try dirParser(batchSize: 1)
         let calls = Recorder<Int>()
         var chunks = [document(["/dir/a", "/dir/b"])]
         #expect(throws: VFSError.cancelled) {
@@ -281,7 +288,7 @@ private func response(_ href: String, _ properties: String, status: String = "HT
     }
 
     @Test func anErrorOfTheSourceIsThrownAsItIs() throws {
-        let parser = MultistatusParser(path: try VFSPath.root.appending("dir"), host: "dav.example", endsInSlash: true)
+        let parser = try dirParser()
         var chunks = [document(["/dir/a"]).prefix(200)]
         #expect(throws: VFSError.connectionLost) {
             _ = try parser.parse {
@@ -352,7 +359,7 @@ private func response(_ href: String, _ properties: String, status: String = "HT
     func aDocumentTypeIsRefused(_ prolog: String) throws {
         let document = document(["/dir/a"], prolog: prolog)
         for size in [1, 5, 100_000] {
-            #expect(throws: VFSError.protocolViolation(detail: "XML with a document type or in another encoding")) {
+            #expect(throws: refusal) {
                 try parse(document, path: "/dir", chunkSize: size)
             }
         }
@@ -369,7 +376,7 @@ private func response(_ href: String, _ properties: String, status: String = "HT
             """
         let data = try #require(text.data(using: encoding == "UTF-16" ? .utf16 : .utf8))
         for size in [1, 100_000] {
-            #expect(throws: VFSError.protocolViolation(detail: "XML with a document type or in another encoding")) {
+            #expect(throws: refusal) {
                 try parse(data, path: "/dir", chunkSize: size)
             }
         }
@@ -388,7 +395,7 @@ private func response(_ href: String, _ properties: String, status: String = "HT
 
     @Test(arguments: ["<a/>", "<!-- a -->", "<?a b?>", "<a b=\"c\"></a>"])
     func aServerThatSendsNothingNewWithoutEndIsRefused(_ filler: String) throws {
-        let parser = MultistatusParser(path: try VFSPath.root.appending("dir"), host: "dav.example", endsInSlash: true)
+        let parser = try dirParser()
         let block = Data(String(repeating: filler, count: 65_536 / filler.utf8.count).utf8)
         var chunks = 0
         #expect(throws: VFSError.protocolViolation(detail: "XML without a new entry for too long")) {
@@ -403,7 +410,7 @@ private func response(_ href: String, _ properties: String, status: String = "HT
 
     /// Longer than the server may stay without a new entry, and only one chunk at a time is kept.
     @Test func aLongListingIsReadAsAStream() throws {
-        let parser = MultistatusParser(path: try VFSPath.root.appending("dir"), host: "dav.example", endsInSlash: true)
+        let parser = try dirParser()
         let etag = "<getetag>\(String(repeating: "x", count: 60_000))</getetag>"
         let count = 150
         var sent = 0
@@ -435,12 +442,16 @@ private func response(_ href: String, _ properties: String, status: String = "HT
                     + response("/dir", "<resourcetype/>"))
         }
         #expect(try parse(nested(32), path: "/dir").entries.isEmpty)
-        #expect(throws: violation("nested too deeply")) { try parse(nested(33), path: "/dir") }
+        #expect(throws: VFSError.protocolViolation(detail: "XML nested too deeply")) {
+            try parse(nested(33), path: "/dir")
+        }
         let long = { (length: Int) in
             document(body: response("/dir", "<getetag>\(String(repeating: "x", count: length))</getetag>"))
         }
         #expect(try parse(long(65_536), path: "/dir").result.requested.details["etag"]?.count == 65_536)
-        #expect(throws: violation("with a text that is too long")) { try parse(long(65_537), path: "/dir") }
+        #expect(throws: VFSError.protocolViolation(detail: "XML with a text that is too long")) {
+            try parse(long(65_537), path: "/dir")
+        }
     }
 
     private func violation(_ reason: String) -> VFSError {

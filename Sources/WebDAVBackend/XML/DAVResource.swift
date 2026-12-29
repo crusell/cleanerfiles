@@ -3,7 +3,7 @@ import VFS
 
 /// What a server says about one file or folder. A value that it does not give or that makes no sense is nil.
 package struct DAVResource: Equatable {
-    package enum Property: Equatable {
+    package enum Property {
         case resourceType, contentLength, modified, created, etag, availableBytes, usedBytes
         case ownCloud(String)
 
@@ -16,8 +16,7 @@ package struct DAVResource: Equatable {
             case ("DAV:", "getetag"): self = .etag
             case ("DAV:", "quota-available-bytes"): self = .availableBytes
             case ("DAV:", "quota-used-bytes"): self = .usedBytes
-            case ("http://owncloud.org/ns", "id"), ("http://owncloud.org/ns", "fileid"),
-                ("http://owncloud.org/ns", "permissions"), ("http://owncloud.org/ns", "size"):
+            case ("http://owncloud.org/ns", _) where ["id", "fileid", "permissions", "size"].contains(name):
                 self = .ownCloud(name)
             default: return nil
             }

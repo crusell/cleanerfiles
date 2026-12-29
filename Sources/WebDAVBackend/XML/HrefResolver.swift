@@ -47,7 +47,7 @@ struct HrefResolver {
         // Checks every name.
         guard let found = try? VFSPath(components: names) else { return .unsafe }
         if found == path { return .requested }
-        guard found.parent == path, let name = names.last else { return .unsafe }
+        guard names.dropLast() == path.components[...], let name = names.last else { return .unsafe }
         return .member(name)
     }
 
@@ -61,6 +61,7 @@ struct HrefResolver {
     }
 
     private static func decoded(_ text: ArraySlice<UInt8>) -> Data {
+        guard text.contains(UInt8(ascii: "%")) else { return Data(text) }
         var result = Data()
         var rest = text
         while let byte = rest.popFirst() {
