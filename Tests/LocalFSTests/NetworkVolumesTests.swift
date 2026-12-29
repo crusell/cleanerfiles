@@ -34,11 +34,17 @@
             try await waitUntil { volumes.volumes([mount(dead)])[dead]?.name == "answered" }
         }
 
+        /// It is still mounted, so the panes that show it must not go to another folder.
+        @Test func aShareThatFailsStaysListed() throws {
+            let share = try DiskFileSystem.path("/Volumes/share")
+            let volumes = NetworkVolumes(limit: .seconds(30), read: { _ in nil })
+            #expect(volumes.volumes([mount(share)])[share]?.name == "share")
+        }
+
         @Test func theLastAnswerIsKept() throws {
             let share = try DiskFileSystem.path("/Volumes/share")
             let volumes = volumes(blocking: share)
             answer.signal()
-            #expect(NetworkVolumes(limit: .seconds(30), read: { _ in nil }).volumes([mount(share)]).isEmpty)
             while volumes.volumes([mount(share)])[share]?.name != "answered" {}
             #expect(volumes.volumes([mount(share)])[share]?.name == "answered")
             // Another mount in the same place.

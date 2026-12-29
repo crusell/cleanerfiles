@@ -27,13 +27,13 @@
         private let queue = BlockingQueue()
         private let state = Mutex(State())
 
-        /// `read` can block, and returns nil when the volume has vanished.
+        /// `read` can block, and returns nil when it fails.
         init(limit: DispatchTimeInterval, read: @escaping @Sendable (VFSPath) -> Volume?) {
             self.limit = limit
             self.read = read
         }
 
-        /// Blocks for no longer than the limit. A volume that has not answered by then has the facts of the last
+        /// Blocks for no longer than the limit. A volume that fails or has not answered by then has the facts of the last
         /// answer, or else those that the system keeps itself.
         func volumes(_ mounts: [statfs]) -> [VFSPath: Volume] {
             let reads = mounts.compactMap { mount in
@@ -42,9 +42,8 @@
             let deadline = DispatchTime.now() + limit
             var volumes: [VFSPath: Volume] = [:]
             for (path, mount, group) in reads {
-                let hasAnswered = group.wait(timeout: deadline) == .success
-                let known = state.withLock { $0.known[Key(path, mount)] }
-                volumes[path] = known ?? (hasAnswered ? nil : Volume(path, mount))
+                _ = group.wait(timeout: deadline)
+                volumes[path] = state.withLock { $0.known[Key(path, mount)] } ?? Volume(path, mount)
             }
             return volumes
         }
@@ -59,7 +58,7 @@
                 queue.submit { [self] in
                     let volume = read(key.path)
                     self.state.withLock {
-                        $0.known[key] = volume
+                        if let volume { $0.known[key] = volume }
                         $0.reading[key] = nil
                     }
                     group.leave()
