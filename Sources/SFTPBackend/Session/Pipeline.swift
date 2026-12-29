@@ -1,0 +1,441 @@
+import Diagnostics
+import Foundation
+import SSHTransport
+import VFS
+
+private let log = Log(.sftpBackend)
+
+/// protocols.md section 2.4.
+struct SFTPTimeLimits: Sendable {
+    var reply: Duration = .seconds(30)
+    var dataStall: Duration = .seconds(60)
+}
+
+/// The session actor of SFTP (architecture.md section 9). It sends requests over one channel, a limited number at a
+/// time, and hands each reply to the caller whose id it carries. The first failure is final.
+///
+/// Cancelling a task within `read` or `write` of the channel ends the `ssh` behind it. So a task of our own reads and
+/// another one writes, and a caller only waits for its reply.
+actor SFTPPipeline {
+    static let maximumRequests = 64
+    /// Bytes, all outstanding requests together.
+    static let maximumPayload = 8 << 20
+    /// One READ or WRITE.
+    static let maximumRequestPayload = 256 << 10
+    /// While so many replies are still to be discarded, nothing new is sent. A full window can be cancelled on top of
+    /// 63 of them, so there are at most 127, for which the server may still send just under 24 MiB.
+    static let maximumDiscarded = 64
+
+    private let channel: any SSHChannel
+    private let timeLimits: SFTPTimeLimits
+    private let clock: any Clock<Duration>
+    /// Since the pipeline was made.
+    private let time: @Sendable () -> Duration
+
+    /// Of the next call, if no other call has it. Not private, for tests.
+    var nextID: UInt32
+    private var calls = CallTable()
+    /// Calls that wait for the window, and then those that wait for the writer, each in the order of the calls.
+    private var waiting: [UInt32?] = []
+    private var queue: [UInt32?] = []
+
+    private var decoder = SFTPPacketDecoder<SFTPReply>()
+    private var reader: Task<Void, Never>?
+    /// nil when there is nothing to write.
+    private var writer: Task<Void, Never>?
+    /// When the write that runs was started.
+    private var writeStart: Duration?
+    private var lastRead = Duration.zero
+    private var lastWrite = Duration.zero
+    /// For the earliest deadline.
+    private var timer: (task: Task<Void, Never>, deadline: Duration)?
+
+    private var failure: VFSError?
+    private var closing: Task<Void, Never>?
+
+    init<C: Clock<Duration>>(
+        channel: any SSHChannel, timeLimits: SFTPTimeLimits = SFTPTimeLimits(), clock: C = ContinuousClock(),
+        firstID: UInt32 = 0
+    ) {
+        self.channel = channel
+        self.timeLimits = timeLimits
+        self.clock = clock
+        let start = clock.now
+        time = { start.duration(to: clock.now) }
+        nextID = firstID
+    }
+
+    /// The tasks hold the pipeline weakly. Cancelling the reader ends the `ssh`.
+    deinit {
+        reader?.cancel()
+        writer?.cancel()
+        timer?.task.cancel()
+    }
+
+    /// For tests.
+    var load: (waiting: Int, outstanding: Int, payload: Int, discarded: Int) {
+        (calls.waiting, calls.outstanding, calls.payload, calls.discarded)
+    }
+
+    // MARK: Requests
+
+    /// Starts the reader, sends INIT with version 3 and returns what VERSION says. Call it once, before any request.
+    /// Throws `unsupported` when the server has no SFTP.
+    func handshake() async throws -> (version: UInt32, extensions: [SFTPExtensionPair]) {
+        precondition(reader == nil)
+        reader = Task { [weak self, channel] in
+            do {
+                while let data = try await channel.read(upTo: 256 << 10) {
+                    guard await self?.received(data) == true else { return }
+                }
+                await self?.receivedEndOfFile()
+            } catch {
+                await self?.end(with: error as? VFSError ?? .connectionLost)
+            }
+        }
+        let reply = try await reply(to: .initialize(version: 3, extensions: []), id: nil)
+        guard case .version(let version, let extensions) = reply else {
+            preconditionFailure("Only VERSION has no id")
+        }
+        return (version, extensions)
+    }
+
+    /// The reply as the server sent it, a STATUS of any code included. Throws only VFSError. `make` gets the id.
+    ///
+    /// A cancelled caller gets `cancelled` at once. The reply to a request that was already sent is discarded, and a
+    /// handle in it is closed here. But a reply that arrives before the cancellation is returned, a HANDLE included:
+    /// then the caller has to close it, and not in its own task, because a cancelled task can send no CLOSE.
+    func request(_ make: @Sendable (UInt32) -> SFTPRequest) async throws -> SFTPReply {
+        if let failure { throw failure }
+        if Task.isCancelled { throw VFSError.cancelled }
+        let id = takeID()
+        return try await reply(to: make(id), id: id)
+    }
+
+    private func reply(to request: SFTPRequest, id: UInt32?) async throws -> SFTPReply {
+        precondition(request.payload <= Self.maximumRequestPayload)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                if let failure {
+                    continuation.resume(throwing: failure)
+                } else if Task.isCancelled {
+                    // The handler below may have looked for the call already.
+                    continuation.resume(throwing: VFSError.cancelled)
+                } else {
+                    calls[id] = Call(request, continuation)
+                    waiting.append(id)
+                    admit()
+                }
+            }
+        } onCancel: {
+            Task { await self.cancel(id) }
+        }
+    }
+
+    private func takeID() -> UInt32 {
+        while calls[nextID] != nil { nextID &+= 1 }
+        defer { nextID &+= 1 }
+        return nextID
+    }
+
+    private func cancel(_ id: UInt32?) {
+        guard var call = calls[id], let continuation = call.continuation else { return }
+        switch call.stage {
+        case .waiting:
+            waiting.removeAll { $0 == id }
+            calls[id] = nil
+        case .queued:
+            queue.removeAll { $0 == id }
+            calls[id] = nil
+        case .written:
+            call.continuation = nil
+            calls[id] = call
+        }
+        continuation.resume(throwing: VFSError.cancelled)
+        admit()
+    }
+
+    /// Lets calls into the window, strictly in their order, and starts the writer if there is something to write.
+    private func admit() {
+        while let id = waiting.first, var call = calls[id], calls.outstanding < Self.maximumRequests,
+            calls.payload + call.payload <= Self.maximumPayload, calls.discarded < Self.maximumDiscarded
+        {
+            waiting.removeFirst()
+            call.stage = .queued
+            calls[id] = call
+            queue.append(id)
+        }
+        guard writer == nil, !queue.isEmpty else { return }
+        writer = Task { [weak self, channel] in
+            while let request = await self?.nextToWrite() {
+                do {
+                    try await channel.write(request.encoded())
+                } catch {
+                    await self?.writeFailed(error as? VFSError ?? .connectionLost)
+                    return
+                }
+                await self?.wrote()
+            }
+        }
+    }
+
+    // MARK: Writer
+
+    /// The clock of the call starts here, so it covers a write that is held up.
+    private func nextToWrite() -> SFTPRequest? {
+        guard !queue.isEmpty else {
+            writer = nil
+            return nil
+        }
+        let id = queue.removeFirst()
+        guard var call = calls[id], let request = call.request else { preconditionFailure("A queued call is known") }
+        let now = time()
+        call.request = nil
+        call.stage = .written(at: now)
+        calls[id] = call
+        writeStart = now
+        if let deadline = deadline(of: call) { startTimer(for: deadline) }
+        return request
+    }
+
+    private func wrote() {
+        lastWrite = time()
+        writeStart = nil
+        stopTimerIfIdle()
+    }
+
+    private func writeFailed(_ error: VFSError) {
+        writer = nil
+        writeStart = nil
+        // A server without SFTP closes its input before its output, and then the reader finds out what happened.
+        if calls[nil] == nil { end(with: error) }
+    }
+
+    // MARK: Reader
+
+    /// False when the session has failed.
+    private func received(_ data: Data) -> Bool {
+        guard failure == nil else { return false }
+        lastRead = time()
+        decoder.append(data)
+        do {
+            // All of them, because the decoder does not limit what it keeps.
+            while let reply = try decoder.next() { try deliver(reply) }
+        } catch {
+            end(with: error as? VFSError ?? .connectionLost)
+            return false
+        }
+        admit()
+        stopTimerIfIdle()
+        return true
+    }
+
+    private func deliver(_ reply: SFTPReply) throws {
+        guard let call = calls[reply.id], case .written = call.stage else {
+            throw VFSError.protocolViolation(detail: "SFTP reply to no request")
+        }
+        calls[reply.id] = nil
+        if let continuation = call.continuation {
+            continuation.resume(returning: reply)
+        } else if call.opensHandle, case .handle(_, let handle) = reply {
+            // Nobody else knows the handle, and it would stay open as long as the session. The CLOSE takes the place of
+            // the cancelled call, so it waits for no window.
+            let id = takeID()
+            var close = Call(.close(id: id, handle: handle), nil)
+            close.stage = .queued
+            calls[id] = close
+            queue.append(id)
+        }
+    }
+
+    private func receivedEndOfFile() {
+        // Before VERSION it means that the server has no SFTP: the channel throws if the connection itself was lost.
+        end(with: calls[nil] == nil ? .connectionLost : .unsupported(operation: "sftp subsystem"))
+    }
+
+    // MARK: Time-outs
+
+    // They count from the last progress, so that a small request behind megabytes of other replies on a slow link does
+    // not end the session.
+
+    private func deadline(of call: Call) -> Duration? {
+        guard case .written(let start) = call.stage else { return nil }
+        return call.isData ? stallDeadline(from: start) : max(start, lastRead) + timeLimits.reply
+    }
+
+    private func stallDeadline(from start: Duration) -> Duration {
+        max(start, lastRead, lastWrite) + timeLimits.dataStall
+    }
+
+    private func startTimer(for deadline: Duration) {
+        if let timer, timer.deadline <= deadline { return }
+        timer?.task.cancel()
+        let task = Task { [weak self, clock, time] in
+            guard (try? await clock.sleep(for: deadline - time())) != nil else { return }
+            await self?.checkDeadlines()
+        }
+        timer = (task, deadline)
+    }
+
+    private func checkDeadlines() {
+        timer?.task.cancel()
+        timer = nil
+        var deadlines = calls.all.compactMap(deadline)
+        // The reply to a packet may come before all of it is written.
+        if let writeStart { deadlines.append(stallDeadline(from: writeStart)) }
+        guard let earliest = deadlines.min() else { return }
+        if earliest <= time() {
+            end(with: .timedOut)
+        } else {
+            startTimer(for: earliest)
+        }
+    }
+
+    private func stopTimerIfIdle() {
+        guard calls.written == 0, writeStart == nil else { return }
+        timer?.task.cancel()
+        timer = nil
+    }
+
+    // MARK: The end
+
+    /// Fails what is pending with connectionLost and returns when the channel is closed. More calls wait as well.
+    func close() async {
+        end(with: .connectionLost, isWanted: true)
+        await closing?.value
+    }
+
+    /// Ends the session because of something a caller found in a reply.
+    func fail(_ error: VFSError) {
+        end(with: error)
+    }
+
+    /// Only the first call does something.
+    private func end(with error: VFSError, isWanted: Bool = false) {
+        guard failure == nil else { return }
+        failure = error
+        if !isWanted { log.warning("The SFTP session has failed: \(.public(error.kind))") }
+        let ended = calls.all
+        calls = CallTable()
+        waiting = []
+        queue = []
+        decoder = SFTPPacketDecoder()
+        timer?.task.cancel()
+        timer = nil
+        // Ends the reader and the writer too.
+        closing = Task { [channel] in _ = await channel.close() }
+        for call in ended { call.continuation?.resume(throwing: error) }
+    }
+}
+
+// MARK: - Calls
+
+private struct Call {
+    enum Stage {
+        /// For the window.
+        case waiting
+        /// In the window, but not yet given to the channel.
+        case queued
+        /// Given to the channel at that time. The write may still run.
+        case written(at: Duration)
+    }
+
+    /// nil once it was given to the channel, so that the data of a WRITE is not kept until the reply.
+    var request: SFTPRequest?
+    /// nil if the reply is to be discarded. It is resumed only after the call has left the table or lost it.
+    var continuation: CheckedContinuation<SFTPReply, any Error>?
+    var stage = Stage.waiting
+    let payload: Int
+    /// READ and WRITE.
+    let isData: Bool
+    let opensHandle: Bool
+
+    init(_ request: SFTPRequest, _ continuation: CheckedContinuation<SFTPReply, any Error>?) {
+        self.request = request
+        self.continuation = continuation
+        payload = request.payload
+        switch request {
+        case .read, .write: (isData, opensHandle) = (true, false)
+        case .open, .opendir: (isData, opensHandle) = (false, true)
+        default: (isData, opensHandle) = (false, false)
+        }
+    }
+}
+
+/// Every call that has not ended, by the id on the wire. INIT has none, and nor has the VERSION that answers it.
+private struct CallTable {
+    private var calls: [UInt32?: Call] = [:]
+    private(set) var waiting = 0
+    /// In the window, with their payload.
+    private(set) var outstanding = 0
+    private(set) var payload = 0
+    /// Without a caller. They are outside the window.
+    private(set) var discarded = 0
+    /// Of both kinds.
+    private(set) var written = 0
+
+    var all: some Collection<Call> { calls.values }
+
+    subscript(id: UInt32?) -> Call? {
+        get { calls[id] }
+        set {
+            count(calls[id], -1)
+            count(newValue, 1)
+            calls[id] = newValue
+        }
+    }
+
+    private mutating func count(_ call: Call?, _ sign: Int) {
+        guard let call else { return }
+        switch call.stage {
+        case .waiting:
+            waiting += sign
+            return
+        case .queued: break
+        case .written: written += sign
+        }
+        if call.continuation == nil {
+            discarded += sign
+        } else {
+            outstanding += sign
+            payload += sign * call.payload
+        }
+    }
+}
+
+extension SFTPRequest {
+    /// The bytes that it carries or asks for.
+    fileprivate var payload: Int {
+        switch self {
+        case .read(_, _, _, let length): Int(length)
+        case .write(_, _, _, let data): data.count
+        default: 0
+        }
+    }
+}
+
+extension SFTPReply {
+    /// nil for VERSION.
+    var id: UInt32? {
+        switch self {
+        case .version: nil
+        case .status(let id, _, _), .handle(let id, _), .data(let id, _), .name(let id, _), .attributes(let id, _),
+            .extendedReply(let id, _):
+            id
+        }
+    }
+}
+
+extension VFSError {
+    /// For the log: without any text that came with the error.
+    fileprivate var kind: String {
+        switch self {
+        case .connectionLost: "the connection was lost"
+        case .timedOut: "the server did not answer in time"
+        case .serverBusy: "the server is busy"
+        case .protocolViolation: "the server broke the protocol"
+        case .unsupported: "the server does not support what a session needs"
+        default: "another error"
+        }
+    }
+}
