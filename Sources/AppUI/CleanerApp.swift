@@ -4,28 +4,19 @@ import SwiftUI
 
 public struct CleanerApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-    private let windows = MainWindows(
-        arguments: CommandLine.arguments,
-        // The first one is "None".
-        tags: Array(NSWorkspace.shared.fileLabels.dropFirst())
-    ) { url in
-        // Tells the user itself when no app can open the file.
-        NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
-    }
-
     private let help = HelpModel { HelpTopic.pages(bindings: .cleaner) }
 
     public init() {}
 
     public var body: some Scene {
         WindowGroup(id: MainWindowView.sceneID, for: WindowID.self) { $id in
-            MainWindowView(window: windows.window(id))
+            MainWindowView(window: delegate.windows.window(id), others: delegate.windows.otherWindows)
         } defaultValue: {
-            WindowID()
+            delegate.windows.nextWindow()
         }
         .defaultSize(width: 1280, height: 780)
         .windowResizability(.contentMinSize)
-        // Until M1-T18 stores what a window shows.
+        // SwiftUI brings windows back without their identifiers, so `MainWindows` opens them again itself.
         .restorationBehavior(.disabled)
         .commands { AppCommands(help: help) }
 
@@ -40,7 +31,17 @@ public struct CleanerApp: App {
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    let windows = MainWindows(
+        arguments: CommandLine.arguments,
+        // The first one is "None".
+        tags: Array(NSWorkspace.shared.fileLabels.dropFirst()),
+        defaults: .standard
+    ) { url in
+        // Tells the user itself when no app can open the file.
+        NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
+    }
     private var keyMonitor: Any?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -57,6 +58,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return event
         }
     }
+
+    /// The windows close after this.
+    func applicationWillTerminate(_ notification: Notification) { windows.appWillQuit() }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }

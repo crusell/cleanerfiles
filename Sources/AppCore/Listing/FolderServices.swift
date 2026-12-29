@@ -13,6 +13,8 @@ public struct FolderServices: Sendable {
     package var volumes: @Sendable () -> AsyncStream<[VFSPath: MountedVolume]>
     package var isPrivacyDenial: @Sendable (VFSPath) async -> Bool
     package var homeFolder: VFSPath
+    /// The local folder at a path or, when there is none, where its bookmark leads. nil when it is gone.
+    package var findFolder: @Sendable (VFSPath, Data?) async -> FoundFolder?
     /// Opens the stored connections and favourites, with these favourites when none were ever stored. For one caller:
     /// two libraries on the same files would overwrite each other's changes.
     package var library: @Sendable ([FavouriteFolder]) throws -> ConnectionLibrary
@@ -25,6 +27,7 @@ public struct FolderServices: Sendable {
         volumes: @escaping @Sendable () -> AsyncStream<[VFSPath: MountedVolume]>,
         isPrivacyDenial: @escaping @Sendable (VFSPath) async -> Bool,
         homeFolder: VFSPath,
+        findFolder: @escaping @Sendable (VFSPath, Data?) async -> FoundFolder? = { _, _ in nil },
         library: @escaping @Sendable ([FavouriteFolder]) throws -> ConnectionLibrary = { _ in
             throw VFSError.unsupported(operation: "library")
         },
@@ -37,6 +40,7 @@ public struct FolderServices: Sendable {
         self.volumes = volumes
         self.isPrivacyDenial = isPrivacyDenial
         self.homeFolder = homeFolder
+        self.findFolder = findFolder
         self.library = library
         self.eject = eject
     }
@@ -49,6 +53,7 @@ public struct FolderServices: Sendable {
             volumes: mountedVolumes,
             isPrivacyDenial: { await local.isPrivacyDenial(at: $0) },
             homeFolder: LocalFS.homeFolder,
+            findFolder: { await FoundFolder.find($0, bookmark: $1) },
             library: { favourites in
                 try ConnectionLibrary(
                     directory: ConnectionLibrary.defaultDirectory, defaultFavourites: favourites)

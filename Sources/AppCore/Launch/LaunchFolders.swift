@@ -6,8 +6,9 @@ struct LaunchFolders {
     let left: VFSPath
     let right: VFSPath
 
-    /// The home folder stands in for a folder that is missing or not such a path.
-    init(arguments: [String], homeFolder: VFSPath) {
+    /// nil when the arguments name neither. The home folder stands in for one that is missing or not such a path.
+    init?(arguments: [String], homeFolder: VFSPath) {
+        guard arguments.contains("-leftFolder") || arguments.contains("-rightFolder") else { return nil }
         func folder(_ name: String) -> VFSPath {
             guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count,
                 let typed = TypedPath(arguments[index + 1]), typed.start != .folder, typed.ascents == 0

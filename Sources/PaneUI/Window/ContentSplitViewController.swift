@@ -5,6 +5,7 @@ import AppKit
 public final class ContentSplitViewController: NSSplitViewController {
     private let window: MainWindow
     let paneArea: PaneAreaViewController
+    private weak var connected: NSWindow?
 
     public init(window: MainWindow, chrome: any PaneChromeProvider) {
         self.window = window
@@ -36,7 +37,38 @@ public final class ContentSplitViewController: NSSplitViewController {
 
     public override func viewDidAppear() {
         super.viewDidAppear()
+        connectWindow()
         // Not when a view already has the focus.
         if let window = view.window, window.firstResponder === window { paneArea.focusActivePane() }
     }
+
+    // MARK: - Restoration
+
+    /// Puts the window where it was, and tells the model of its place and its end.
+    private func connectWindow() {
+        guard let shown = view.window, shown !== connected else { return }
+        connected = shown
+        if let frame = window.model.frame { shown.setFrame(from: frame) }
+        let center = NotificationCenter.default
+        for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+            center.addObserver(self, selector: #selector(recordFrame), name: name, object: shown)
+        }
+        center.addObserver(
+            self, selector: #selector(windowDidBecomeKey), name: NSWindow.didBecomeKeyNotification, object: shown)
+        center.addObserver(
+            self, selector: #selector(windowWillClose), name: NSWindow.willCloseNotification, object: shown)
+        recordFrame()
+        window.didOpen()
+        if shown.isKeyWindow { window.didBecomeKey() }
+    }
+
+    @objc private func recordFrame() {
+        // Full screen is not where the window goes back to.
+        guard let connected, !connected.styleMask.contains(.fullScreen) else { return }
+        window.model.frame = connected.frameDescriptor
+    }
+
+    @objc private func windowDidBecomeKey() { window.didBecomeKey() }
+
+    @objc private func windowWillClose() { window.willClose() }
 }

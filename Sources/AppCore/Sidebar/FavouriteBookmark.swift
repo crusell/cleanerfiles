@@ -3,10 +3,10 @@ import Foundation
 import LocalFS
 import VFS
 
-/// Where the folder of a favourite is, with the bookmark to store for it (local-files.md section 10).
-struct FoundFolder: Equatable, Sendable {
-    let path: VFSPath
-    let bookmark: Data?
+/// Where the folder of a favourite or a restored tab is, with the bookmark to store for it (local-files.md section 10).
+package struct FoundFolder: Equatable, Sendable {
+    package let path: VFSPath
+    package let bookmark: Data?
 
     /// The calls can block for as long as a server does not answer, so they hold no thread of the shared pool.
     private static let queue = DispatchQueue(label: "org.crusell.cleanerfiles.favourites", attributes: .concurrent)

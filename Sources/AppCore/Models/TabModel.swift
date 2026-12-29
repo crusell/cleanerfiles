@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import VFS
 
@@ -34,9 +35,36 @@ public final class TabModel {
     /// What the file system allows in this folder. nil until whoever lists the folder has set it.
     public var capabilities: Capabilities?
 
+    /// Of the folder at `location`, to find it again after it has been moved. nil until the folder has been listed.
+    package var bookmark: Data?
+    /// Whether the tab comes from an earlier run of the app and has not shown since, so that nobody knows whether its
+    /// folder is still there.
+    @ObservationIgnored var isUnchecked = false
+
     public init(location: Location, listing: ListingModel = ListingModel()) {
         self.location = location
         self.listing = listing
+    }
+
+    convenience init(_ snapshot: WindowSnapshot.Tab) {
+        self.init(location: snapshot.current.location)
+        history = NavigationHistory(back: snapshot.back, forward: snapshot.forward)
+        selection = snapshot.current.selection
+        scrollAnchor = snapshot.current.scrollAnchor
+        bookmark = snapshot.bookmark
+        viewMode = snapshot.viewMode
+        sort = snapshot.sort
+        foldersFirst = snapshot.foldersFirst
+        columns = snapshot.columns
+        isUnchecked = true
+    }
+
+    /// The folder has another path now. Not a navigation: the history, the selection and the scroll position stay.
+    func folderMoved(to path: VFSPath) {
+        show(
+            HistoryEntry(
+                location: Location(fileSystem: location.fileSystem, path: path), scrollAnchor: scrollAnchor,
+                selection: selection))
     }
 
     /// Always adds a history entry, also when `location` is the current one.
@@ -108,7 +136,7 @@ public final class TabModel {
         show(entry)
     }
 
-    private var current: HistoryEntry {
+    var current: HistoryEntry {
         HistoryEntry(location: location, scrollAnchor: scrollAnchor, selection: selection)
     }
 
@@ -118,6 +146,8 @@ public final class TabModel {
         listing.stop()
         filter = nil
         capabilities = nil
+        bookmark = nil
+        isUnchecked = false
         location = entry.location
         scrollAnchor = entry.scrollAnchor
         selection = entry.selection

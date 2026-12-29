@@ -16,3 +16,10 @@ One pane is the active one. The menus, the toolbar and the keyboard act on it, a
 - Choose **View › Pane Layout › Single Pane** to see only the active pane. Choose one of the other layouts to get the second pane back.
 - Drag the line between the panes to give one of them more room.
 - Choose **File › New Window** for another window with two panes.
+
+## When you open CleanerFiles again
+
+The windows that were open when you quit come back as they were, with their tabs, folders and selected items. A window that you closed yourself does not come back.
+
+- If a folder has been moved or renamed, its tab follows it. If it has been deleted, the tab shows the nearest folder above it.
+- If a folder is on a disk or server that is not connected, the tab shows your home folder. CleanerFiles does not connect to the server by itself.

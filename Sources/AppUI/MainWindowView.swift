@@ -12,8 +12,13 @@ struct MainWindowView: View {
     /// While it shows.
     @State private var sidebarWidth: CGFloat = 0
 
-    init(window: MainWindow) {
+    @Environment(\.openWindow) private var openWindow
+    /// The windows to open beside this one.
+    private let others: () -> [WindowID]
+
+    init(window: MainWindow, others: @escaping () -> [WindowID]) {
         _window = State(initialValue: window)
+        self.others = others
     }
 
     var body: some View {
@@ -32,6 +37,9 @@ struct MainWindowView: View {
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
         .onChange(of: hasRoomForSidebar, initial: true) { window.model.hasRoomForSidebar = $1 }
         .focusedSceneValue(\.mainWindow, window.model)
+        .onAppear {
+            for id in others() { openWindow(id: Self.sceneID, value: id) }
+        }
     }
 
     /// In a window that is too narrow for it and the panes it is hidden (design-spec.md section 21), and it comes back

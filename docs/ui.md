@@ -272,10 +272,11 @@ Undo: each main window has one `UndoManager` (20 levels, not persisted). When an
 
 ### 1.6 State restoration
 
-- Each main window's `WindowID` is the scene value, so SwiftUI scene restoration (which is AppKit window restoration underneath) reopens windows with their frame and their `WindowID`.
-- `AppCore` writes a Codable `WindowSnapshot` per window to `UserDefaults` under `window.<WindowID>`, 1 s after the last change: layout, active pane, split positions, panel state, sidebar and inspector visibility, and for each tab its `Location`, view mode, sort, columns, the last 20 history entries, the scroll anchor (name of the top visible row) and up to 1,000 selected names.
-- A snapshot is deleted when its window is closed by the user. It is kept on quit.
-- On launch, if the system restored no window and Settings › General "New windows open with" is "last session" (the default), `AppCore` opens one window per stored snapshot.
+- Each main window's `WindowID` is the scene value. SwiftUI's own scene restoration is off: it brings back the frames but not the scene values (macOS 27.2.1). `AppCore` stores and restores the windows, whatever System Settings says about closing windows when quitting.
+- `AppCore` writes a Codable `WindowSnapshot` per window to `UserDefaults` under `window.<WindowID>`, 1 s after a change, together with all changes in that second: the frame, layout, active pane, split position, density, text size, tab bar, hidden files and sidebar visibility, and for each tab its `Location` with a bookmark, view mode, sort, columns, the last 20 history entries of each direction, the scroll anchor (name of the top visible row) and up to 1,000 selected names over all its history entries. The windows open in the order in which they were last used, so that the same one is in front. Panels and the inspector follow with the tasks that add them.
+- A snapshot is deleted when its window is closed by the user. It is kept on quit, which also writes the last changes.
+- On launch `AppCore` opens one window per stored snapshot, or a new one when there is none. The setting "New windows open with" comes with `M4-T12`. When launch arguments name the folders, the app opens one window with them, and restores and stores nothing.
+- A restored tab is looked at only when it is first shown: until then its folder is neither read nor searched for. If the folder is gone, local-files.md section 10 says where the tab goes, and the status bar says why.
 - Remote tabs restore in the Not connected state and connect only when the tab is first shown and the connection has "Reconnect automatically" on (DS 9.2). Restoring never raises a prompt sheet by itself (section 8).
 - Not restored: sheets, the palette, Quick Look, filter text, terminal scrollback, in-progress inline rename. The transfer queue is restored by the engine from its journal, not by the UI.
 
@@ -877,7 +878,7 @@ Each item states what the design spec says, what is built instead, and why. D1 t
 
 | ID | Design spec | Built instead | Reason |
 |---|---|---|---|
-| D1 | DS 2: window is an `NSSplitViewController` with `NSToolbar`, an `NSOutlineView` sidebar and `NSWindowRestoration` | SwiftUI `NavigationSplitView`, `.inspector`, `.toolbar` and scene restoration; only the content area is AppKit | architecture.md sections 1 and 3: SwiftUI shell, `AppUI` owns toolbar, sidebar and inspector. |
+| D1 | DS 2: window is an `NSSplitViewController` with `NSToolbar`, an `NSOutlineView` sidebar and `NSWindowRestoration` | SwiftUI `NavigationSplitView`, `.inspector` and `.toolbar`, and the window snapshots of section 1.6; only the content area is AppKit | architecture.md sections 1 and 3: SwiftUI shell, `AppUI` owns toolbar, sidebar and inspector. |
 | D2 | DS 9.1: column view is `NSBrowser` | One `NSTableView` per column in a horizontal scroll view | architecture.md section 1 names the pane classes; it also gives each column the shared data source and independent loading. |
 | D3 | DS 12.2 and 13.2: transfers and sync preview tables are `NSOutlineView` | Transfers: `NSTableView` with expandable rows in `PaneUI`. Sync preview: SwiftUI `Table` in `AppUI` | S14: a SwiftUI `Table` took 17 to 22 ms per progress update, against a budget of 8 ms. The sync preview does not update continuously. |
 | D4 | DS 12.2 and 18.1: simultaneous transfers per server, default 3, global setting | Per-connection option, default 4, range 1 to 8; the global setting is the default for new connections | architecture.md section 6. |

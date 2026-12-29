@@ -1,8 +1,8 @@
-public enum SortKey: Hashable, Sendable {
+public enum SortKey: String, Codable, Sendable {
     case name, modified, created, size, kind
 }
 
-public struct SortDescriptor: Hashable, Sendable {
+public struct SortDescriptor: Hashable, Codable, Sendable {
     public var key: SortKey
     public var ascending: Bool
 
