@@ -23,12 +23,14 @@ private struct Listing {
 
 private func parse(
     _ document: Data, path: String, host: String = "dav.example", limit: Int = 1_000_000, batchSize: Int = 1000,
-    chunkSize: Int = 100_000
+    chunkSize: Int = 100_000,
+    endsInSlash: Bool = true
 ) throws -> Listing {
     let batches = Recorder<[Entry]>()
     let components = path.split(separator: "/").map { FileName(raw: Data($0.utf8)) }
     let parser = MultistatusParser(
-        path: try VFSPath(components: components), host: host, limit: limit, batchSize: batchSize)
+        path: try VFSPath(components: components), host: host, endsInSlash: endsInSlash, limit: limit,
+        batchSize: batchSize)
     var rest = document
     let result = try parser.parse {
         defer { rest = rest.dropFirst(chunkSize) }
@@ -166,7 +168,7 @@ private func response(_ href: String, _ properties: String, status: String = "HT
     @Test(arguments: [
         "/dir/x%20y", "/dir/x y", "x%20y", "/dir/x%20y/", "http://dav.example/dir/x%20y",
         "HTTPS://user@DAV.example:8443/dir/x%20y", "//dav.example/dir/x%20y", "\n  /dir/x%20y\n", "/d%69r/x%20y",
-        "<![CDATA[/dir/x%20y]]>",
+        "<![CDATA[/dir/x%20y]]>", "./x%20y",
     ])
     func everyFormOfAnHrefIsRead(_ href: String) throws {
         #expect(try parse(document([href]), path: "/dir").entries.map(\.name.display) == ["x y"])
@@ -177,6 +179,42 @@ private func response(_ href: String, _ properties: String, status: String = "HT
         #expect(
             try parse(document(hrefs), path: "/dir").entries.map(\.name.display)
                 == ["100%.txt", "50%zz", "a?b", "a#b", "å", "colon:x"])
+    }
+
+    @Test func aNameKeepsWhatIsNotIndentation() throws {
+        // The second is a space that does not break, the last begins with a combining mark.
+        let names = ["report", "report ", "report\u{A0}", "\u{301}x"]
+        let listing = try parse(document(names.map { "/dir/" + $0 }), path: "/dir")
+        #expect(listing.entries.map(\.name.raw) == names.map { Data($0.utf8) })
+    }
+
+    @Test(arguments: ["./", ".", "/dir", "http://dav.example/dir/"])
+    func everyFormOfTheFolderItselfIsRead(_ href: String) throws {
+        let body = response(href, "<resourcetype><collection/></resourcetype>") + response("a", "<resourcetype/>")
+        let listing = try parse(document(body: body), path: "/dir")
+        #expect(listing.result.requested.isCollection)
+        #expect(listing.entries.map(\.name.display) == ["a"])
+    }
+
+    @Test(arguments: ["a.txt", "./a.txt", "/dir/a.txt"])
+    func aRelativeHrefOfAFileIsReadFromItsFolder(_ href: String) throws {
+        let body = response(href, "<getcontentlength>1</getcontentlength>")
+        let listing = try parse(document(body: body), path: "/dir/a.txt", endsInSlash: false)
+        #expect(listing.result.requested.size == 1)
+        #expect(listing.entries.isEmpty)
+    }
+
+    @Test func aFolderWithoutTheAskedPropertiesIsNoError() throws {
+        // As a server without quota answers when it is asked for nothing else.
+        let body = response("/dir/", "<quota-available-bytes/>", status: "HTTP/1.1 404 Not Found")
+        #expect(try parse(document(body: body), path: "/dir").result.requested.availableBytes == nil)
+        let gone = "<response><href>/dir/</href><status>HTTP/1.1 404 Not Found</status></response>"
+        #expect(throws: violation("without the requested resource")) { try parse(document(body: gone), path: "/dir") }
+    }
+
+    @Test func aStatusOnItsOwnLineIsRead() throws {
+        let body = response("/dir", "<getcontentlength>1</getcontentlength>", status: "\n  HTTP/1.1 200 OK\n")
+        #expect(try parse(document(body: body), path: "/dir").result.requested.size == 1)
     }
 
     @Test func aHostWithAnIPv6AddressIsCompared() throws {
@@ -227,7 +265,8 @@ private func response(_ href: String, _ properties: String, status: String = "HT
     }
 
     @Test func anErrorOfTheConsumerEndsTheParse() throws {
-        let parser = MultistatusParser(path: try VFSPath.root.appending("dir"), host: "dav.example", batchSize: 1)
+        let parser = MultistatusParser(
+            path: try VFSPath.root.appending("dir"), host: "dav.example", endsInSlash: true, batchSize: 1)
         let calls = Recorder<Int>()
         var chunks = [document(["/dir/a", "/dir/b"])]
         #expect(throws: VFSError.cancelled) {
@@ -242,7 +281,7 @@ private func response(_ href: String, _ properties: String, status: String = "HT
     }
 
     @Test func anErrorOfTheSourceIsThrownAsItIs() throws {
-        let parser = MultistatusParser(path: try VFSPath.root.appending("dir"), host: "dav.example")
+        let parser = MultistatusParser(path: try VFSPath.root.appending("dir"), host: "dav.example", endsInSlash: true)
         var chunks = [document(["/dir/a"]).prefix(200)]
         #expect(throws: VFSError.connectionLost) {
             _ = try parser.parse {
@@ -320,15 +359,68 @@ private func response(_ href: String, _ properties: String, status: String = "HT
     }
 
     /// UTF-7 can write "<!" in letters, and nothing but the parser knows it.
-    @Test(arguments: [("UTF-16", "<!"), ("UTF-7", "+ADwAIQ-")])
+    @Test(arguments: [
+        ("UTF-16", "<!"), ("UTF-7", "+ADwAIQ-"), ("utf-7' x='utf-8", "+ADwAIQ-"), ("ISO-8859-1", "<!"),
+    ])
     func anEncodingThatCouldHideADocumentTypeIsRefused(_ encoding: String, _ start: String) throws {
         let text = """
-            <?xml version="1.0" encoding="\(encoding)"?>\(start)DOCTYPE a [\(start)ENTITY a "/dir/a">]>\
-            <multistatus xmlns="DAV:">\(response("/dir", "<resourcetype/>"))\(response("&a;", "<resourcetype/>"))\
-            </multistatus>
+            <?xml version='1.0' encoding='\(encoding)'?>\(start)DOCTYPE a [\(start)NOTATION n SYSTEM "x">]>\
+            <multistatus xmlns="DAV:">\(response("/dir", "<resourcetype/>"))</multistatus>
             """
-        let data = text.data(using: encoding == "UTF-16" ? .utf16 : .utf8)
-        #expect(isRefused(try #require(data), path: "/dir"))
+        let data = try #require(text.data(using: encoding == "UTF-16" ? .utf16 : .utf8))
+        for size in [1, 100_000] {
+            #expect(throws: VFSError.protocolViolation(detail: "XML with a document type or in another encoding")) {
+                try parse(data, path: "/dir", chunkSize: size)
+            }
+        }
+    }
+
+    @Test(arguments: [
+        "<?xml version='1.0' encoding='utf-8'?>", "<?xml version=\"1.0\" encoding=\"US-ASCII\" standalone='yes' ?>",
+        "\u{FEFF}<?xml version=\"1.0\"?>", "", "\n",
+    ])
+    func everyHarmlessStartIsRead(_ start: String) throws {
+        let text = "\(start)<multistatus xmlns=\"DAV:\">\(response("/dir", "<resourcetype/>"))</multistatus>"
+        for size in [1, 100_000] {
+            #expect(try parse(Data(text.utf8), path: "/dir", chunkSize: size).entries.isEmpty)
+        }
+    }
+
+    @Test(arguments: ["<a/>", "<!-- a -->", "<?a b?>", "<a b=\"c\"></a>"])
+    func aServerThatSendsNothingNewWithoutEndIsRefused(_ filler: String) throws {
+        let parser = MultistatusParser(path: try VFSPath.root.appending("dir"), host: "dav.example", endsInSlash: true)
+        let block = Data(String(repeating: filler, count: 65_536 / filler.utf8.count).utf8)
+        var chunks = 0
+        #expect(throws: VFSError.protocolViolation(detail: "XML without a new entry for too long")) {
+            _ = try parser.parse {
+                chunks += 1
+                return chunks == 1 ? Data("<multistatus xmlns=\"DAV:\">".utf8) : block
+            } onBatch: { _ in
+            }
+        }
+        #expect(chunks < 80)
+    }
+
+    /// Longer than the server may stay without a new entry, and only one chunk at a time is kept.
+    @Test func aLongListingIsReadAsAStream() throws {
+        let parser = MultistatusParser(path: try VFSPath.root.appending("dir"), host: "dav.example", endsInSlash: true)
+        let etag = "<getetag>\(String(repeating: "x", count: 60_000))</getetag>"
+        let count = 150
+        var sent = 0
+        let received = Recorder<Int>()
+        let start = Data("<multistatus xmlns=\"DAV:\">\(response("/dir", "<resourcetype/>"))".utf8)
+        _ = try parser.parse {
+            defer { sent += 1 }
+            switch sent {
+            case 0: return start
+            case 1...count: return Data(response("/dir/\(sent)", etag).utf8)
+            case count + 1: return Data("</multistatus>".utf8)
+            default: return nil
+            }
+        } onBatch: {
+            received.append($0.count)
+        }
+        #expect(received.values == [count])
     }
 
     @Test func theLimitsHold() throws {
@@ -406,8 +498,10 @@ private func mutate(_ bytes: inout [UInt8], using random: inout SeededGenerator)
     case 3: bytes.insert(contentsOf: Array("<>/&;%2F.\"'!".utf8).shuffled(using: &random).prefix(3), at: place)
     case 4: bytes.removeSubrange(place..<min(place + 8, bytes.count))
     case 5: bytes.insert(contentsOf: bytes[place...].prefix(40), at: place)
-    // These often leave a document that can be read.
-    default: if place < bytes.count { bytes[place] = Array("%/.a0:- 2".utf8).randomElement(using: &random) ?? 0 }
+    // Dates, sizes, statuses and percent-encoding: these often leave a document that can be read.
+    default:
+        guard let digit = bytes[place...].firstIndex(where: { (0x30...0x39).contains($0) }) else { return }
+        bytes[digit] = Array("0123456789abF%-/. ".utf8).randomElement(using: &random) ?? 0
     }
 }
 

@@ -10,7 +10,7 @@ import VFS
 /// `VFSError.protocolViolation`.
 package struct MultistatusParser {
     package struct Result {
-        /// The file or folder that the request named.
+        /// The file or folder that the request named. Without a value if the server knew none of the properties.
         package let requested: DAVResource
         /// Responses that were dropped because their href is on another host, outside the requested folder or no name.
         package let unsafeNames: Int
@@ -22,9 +22,10 @@ package struct MultistatusParser {
     private let limit: Int
     private let batchSize: Int
 
-    /// `path` and `host` are those of the request URL, with the path decoded.
-    package init(path: VFSPath, host: String, limit: Int = 1_000_000, batchSize: Int = 1000) {
-        target = HrefResolver(path: path, host: host)
+    /// `path` and `host` are those of the request URL, with the path decoded. `endsInSlash` says whether it did, as
+    /// the URL of a folder does.
+    package init(path: VFSPath, host: String, endsInSlash: Bool, limit: Int = 1_000_000, batchSize: Int = 1000) {
+        target = HrefResolver(path: path, host: host, endsInSlash: endsInSlash)
         self.limit = limit
         self.batchSize = batchSize
     }
@@ -34,8 +35,9 @@ package struct MultistatusParser {
     package func parse(
         _ nextChunk: @escaping () throws -> Data?, onBatch: @escaping ([Entry]) throws -> Void
     ) throws -> Result {
-        let reader = MultistatusReader(target: target, limit: limit, batchSize: batchSize, onBatch: onBatch)
         let source = XMLSource(nextChunk)
+        let reader = MultistatusReader(
+            source: source, target: target, limit: limit, batchSize: batchSize, onBatch: onBatch)
         let parser = XMLParser(stream: source)
         parser.shouldProcessNamespaces = true
         parser.delegate = reader
@@ -92,6 +94,7 @@ private final class MultistatusReader: NSObject, XMLParserDelegate {
     private(set) var unsafeNames = 0
     private(set) var unreadable = 0
 
+    private let source: XMLSource
     private let target: HrefResolver
     private let limit: Int
     private let batchSize: Int
@@ -104,11 +107,16 @@ private final class MultistatusReader: NSObject, XMLParserDelegate {
     // Of the open response.
     private var href = ""
     private var resource: DAVResource?
+    private var hasProperties = false
     // Of the open propstat, whose status can follow its properties.
     private var properties = DAVResource()
     private var isFound = false
 
-    init(target: HrefResolver, limit: Int, batchSize: Int, onBatch: @escaping ([Entry]) throws -> Void) {
+    init(
+        source: XMLSource, target: HrefResolver, limit: Int, batchSize: Int,
+        onBatch: @escaping ([Entry]) throws -> Void
+    ) {
+        self.source = source
         self.target = target
         self.limit = limit
         self.batchSize = batchSize
@@ -135,11 +143,14 @@ private final class MultistatusReader: NSObject, XMLParserDelegate {
         case [.response]:
             responses += 1
             guard responses <= limit else { return fail(parser, "with too many responses") }
+            source.noteProgress()
             href = ""
             resource = nil
+            hasProperties = false
         case [.response, .propstat]:
             properties = DAVResource()
             isFound = false
+            hasProperties = true
         case [.response, .propstat, .prop, .property(.resourceType), .collection]:
             properties.isCollection = true
         default: break
@@ -156,7 +167,8 @@ private final class MultistatusReader: NSObject, XMLParserDelegate {
         case [.response, .href]: href = text
         case [.response, .propstat] where isFound:
             resource = (resource ?? DAVResource()).merging(properties)
-        case [.response, .propstat, .status]: isFound = text.split(separator: " ").dropFirst().first?.first == "2"
+        case [.response, .propstat, .status]:
+            isFound = text.split(whereSeparator: \.isWhitespace).dropFirst().first?.first == "2"
         default:
             if open.count == 5, case .property(let property) = open[4], open[1...3] == [.response, .propstat, .prop] {
                 properties.set(property, to: text.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -167,19 +179,24 @@ private final class MultistatusReader: NSObject, XMLParserDelegate {
     }
 
     private func finishResponse(_ parser: XMLParser) {
-        guard let resource else {
-            unreadable += 1
-            return
-        }
-        switch target.resolve(href.trimmingCharacters(in: .whitespacesAndNewlines)) {
+        switch (target.resolve(Self.trimmed(href)), resource) {
+        case (.unsafe, _): unsafeNames += 1
         // SabreDAV lists a name that is not UTF-8 under the href of the folder, after the folder itself.
-        case .requested where requested == nil: requested = resource
-        case .member(let name):
+        case (.requested, _) where requested != nil: unsafeNames += 1
+        case (.requested, _) where hasProperties: requested = resource ?? DAVResource()
+        case (.member(let name), let resource?):
             batch.append(resource.entry(named: name))
             guard batch.count >= batchSize else { return }
             do { try flush() } catch { stop(parser, error) }
-        case .requested, .unsafe: unsafeNames += 1
+        case (.requested, _), (.member, nil): unreadable += 1
         }
+    }
+
+    /// Without the indentation around it. A space at the end belongs to the name if a server does not encode it.
+    private static func trimmed(_ href: String) -> String {
+        let text = href.unicodeScalars.drop { " \t\r\n".unicodeScalars.contains($0) }
+        let line = text.prefix { $0 != "\r" && $0 != "\n" }
+        return String(String.UnicodeScalarView(line))
     }
 
     func parser(_ parser: XMLParser, foundCharacters string: String) {
@@ -190,11 +207,6 @@ private final class MultistatusReader: NSObject, XMLParserDelegate {
 
     func parser(_ parser: XMLParser, foundCDATA block: Data) {
         self.parser(parser, foundCharacters: String(decoding: block, as: UTF8.self))
-    }
-
-    /// `XMLSource` refuses it before, except in an encoding that hides it.
-    func parser(_ parser: XMLParser, foundInternalEntityDeclarationWithName name: String, value: String?) {
-        fail(parser, "with an entity declaration")
     }
 
     private func fail(_ parser: XMLParser, _ reason: String) {
