@@ -8,7 +8,7 @@ Accepted, 2026-12-28. The product owner asked for SMB support in v1 on that date
 
 SMB is the file sharing protocol of Windows, Samba, most NAS devices and macOS itself. macOS has an SMB client in the kernel. A **mount** makes a share appear as a folder, normally under `/Volumes`. **NetFS** is the public system framework that asks macOS to mount a share. The **NetAuth agent** is the system process that NetFS calls go through; it shows the system's own sign-in window.
 
-[local-files.md](../local-files.md) already treats a network volume mounted by Finder as part of the local file system, and a favourite on a network share can already trigger a system mount.
+[local-files.md](../local-files.md) already treats a network volume mounted by Finder as part of the local file system. A favourite on a share that is not mounted is not found: favourites never mount (section 10 there).
 
 Facts read on 2026-12-28 in `NetFS.h` of the macOS 27 SDK, unless another source is named:
 

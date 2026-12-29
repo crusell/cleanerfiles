@@ -12,13 +12,13 @@ extension WindowModel {
         case .back: tab.goBack()
         case .forward: tab.goForward()
         case .enclosingFolder: tab.goToEnclosingFolder()
-        case .go(let location): tab.navigate(to: location)
-        case .home: go(to: homeFolder)
-        case .desktop: go(to: try? homeFolder.appending("Desktop"))
-        case .documents: go(to: try? homeFolder.appending("Documents"))
-        case .downloads: go(to: try? homeFolder.appending("Downloads"))
+        case .go(let location): go(to: location)
+        case .home: goHome()
+        case .desktop: goHome("Desktop")
+        case .documents: goHome("Documents")
+        case .downloads: goHome("Downloads")
         case .goToFolder: onGoToFolder?()
-        case .sameFolderInOtherPane: pane(activePane.other).currentTab.navigate(to: tab.location)
+        case .sameFolderInOtherPane: go(to: tab.location, in: activePane.other)
         case .focusNextRegion: moveFocus(by: 1)
         case .focusPreviousRegion: moveFocus(by: -1)
         case .reload: tab.listing.reload()
@@ -42,8 +42,17 @@ extension WindowModel {
         }
     }
 
-    private func go(to path: VFSPath?) {
-        if let path { tab.navigate(to: Location(fileSystem: .local, path: path)) }
+    /// Does nothing when the pane shows the folder already: another visit would empty the history of Forward, the
+    /// selection and the filter.
+    private func go(to location: Location, in side: PaneSide? = nil) {
+        let tab = pane(side ?? activePane).currentTab
+        if tab.location != location { tab.navigate(to: location) }
+    }
+
+    /// The home folder, or the folder of this name in it.
+    private func goHome(_ folder: String? = nil) {
+        guard let path = try? folder.map(homeFolder.appending) ?? homeFolder else { return }
+        go(to: Location(fileSystem: .local, path: path))
     }
 
     /// An arrow key, with ⇧ if it extends. Returns the row it moves to.
