@@ -347,6 +347,14 @@ Column view:
 - A column shows its own spinner and its own error text, below the rows that were read before the error. A folder is read only when it has been selected for 100 ms, and a thumbnail made only then too, so that an arrow key that is held down does not start one for every row. The state views of the pane, with their buttons, are for the other view modes.
 - A column is 190 pt wide at first and at least 100 pt. After a change of the columns the view scrolls to the last one; after a click only when the time for a double-click has passed, and never while a divider is dragged, so that what is under the mouse stays there.
 
+Icon view:
+
+- The icons are 48, 64 (default), 96 or 128 pt. Bigger and Smaller step through these sizes in icon view, and through the text sizes in the other views. The size belongs to the window and is stored with it. The name has two lines and keeps its end; its text is 1 pt smaller than that of the list.
+- ← and → move by one item, also from line to line, and ↑ and ↓ by a line (`TabModel.lineLength`). ↓ goes to the last item when there is none right below. ⇧ and ⌥ work as in the list, with all four arrows.
+- A click on an item follows the rules of `Selection`, because `NSCollectionView` has others for ⇧. A drag from an empty place is left to AppKit.
+- Thumbnails are made for the visible local files, eight at a time, once scrolling has settled. Until then, and for folders and files without one, the item shows its icon. A file whose content is only in iCloud has none, because making it would download the file.
+- When another width or size changes the number of items in a line, the item that was at the top stays in the top line.
+
 ### 2.4 Columns, sorting, grouping, hidden files, folder sizes
 
 - Columns: the set, order and widths in DS 9.1. They are stored per tab and the last-used set is remembered per location type (local, and each connection protocol) in `UserDefaults` as the default for new tabs. Backend extras come from `Entry.backendSpecific`; a column is offered only when the first batch contains its key.
@@ -380,7 +388,8 @@ A manual data source is used, not `NSTableViewDiffableDataSource`: building and 
 - Re-sort or filter change: compute the new `order` off the main actor, emit `.reset`, call `reloadData`, re-apply selection by name, and scroll the first selected row (or the previous top row if nothing is selected) back into view.
 - Refresh: the new listing accumulates in a shadow buffer. On completion a name-keyed diff is computed off the main actor and applied as one `removeRows`/`insertRows` group, after which the updated rows are rewritten in place. If more than 5,000 rows change, `.reset` is used instead.
 - Navigation: the controller takes the rows, the state and a new `changes` stream in one step, reloads once and then applies every update of that stream in order. Each navigation changes `TabModel.history`, also one to the same location. That makes the baseline stale at once: updates of the old folder that are still queued are dropped, nothing is written to the selection or the scroll anchor, and a new baseline is taken.
-- Icon view uses the same model with `insertItems(at:)` in `performBatchUpdates`. 1,000 items inserted at scattered places took 38 to 139 ms in S14, so the batch budget of section 2.7 does not hold there; `M4-T09` measures it again.
+- `FileViewController` does all this for the list, for each column and for the icon view. Its `FileContentView` is the table or the grid.
+- Icon view uses `insertItems(at:)` in `performBatchUpdates` for a change of at most 100 items only, which takes 1.3 ms in a folder of 100,000. A larger one is a `reloadData`, after which the selection is applied again: inserting the 14,000 items that a fast disk delivers at a time took up to 259 ms, and a reload takes at most 16 ms (`M4-T09`, M3).
 
 ### 2.7 Performance targets
 

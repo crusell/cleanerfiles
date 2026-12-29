@@ -45,12 +45,13 @@ package class FileTable: NSTableView, FileContentView {
         tile()
     }
 
-    package func updateRows(removing removed: IndexSet, inserting inserted: IndexSet, _ change: () -> Void) {
+    package func updateRows(removing removed: IndexSet, inserting inserted: IndexSet, _ change: () -> Void) -> Bool {
         change()
         beginUpdates()
         if !removed.isEmpty { removeRows(at: removed, withAnimation: []) }
         insertRows(at: inserted, withAnimation: [])
         endUpdates()
+        return true
     }
 
     package func frame(ofRow row: Int) -> NSRect { rect(ofRow: row) }

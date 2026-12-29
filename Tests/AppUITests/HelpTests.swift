@@ -30,7 +30,7 @@ struct Unit_App_Help {
         }
         #expect(
             topics.map(\.id) == [
-                "two-panes", "browsing", "file-list", "column-view", "tabs", "quick-look", "sidebar", "hidden-files",
+                "two-panes", "browsing", "file-list", "column-view", "icon-view", "tabs", "quick-look", "sidebar", "hidden-files",
                 "full-disk-access",
                 "keyboard-shortcuts",
             ])

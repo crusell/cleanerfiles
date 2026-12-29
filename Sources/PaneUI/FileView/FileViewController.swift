@@ -181,8 +181,12 @@ public class FileViewController: NSViewController, FileView {
             changeView {
                 switch update.change {
                 case .inserted(let inserted):
-                    content.updateRows(removing: [], inserting: inserted) { show(update.rows) }
-                    if hadUnlistedNames { selectArrived(inserted) }
+                    let isSelected = content.updateRows(removing: [], inserting: inserted) { show(update.rows) }
+                    if !isSelected {
+                        selectNames()
+                    } else if hadUnlistedNames {
+                        selectArrived(inserted)
+                    }
                     restore(position)
                 case .refreshed(let removed, let inserted, let updated):
                     content.updateRows(removing: removed, inserting: inserted) { show(update.rows) }

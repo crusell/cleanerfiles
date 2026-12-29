@@ -22,6 +22,9 @@ public final class WindowModel {
         set { textSize = min(max(newValue, Self.listTextSizes.lowerBound), Self.listTextSizes.upperBound) }
     }
     private var textSize = 13
+    package static let iconSizes = [48, 64, 96, 128]
+    /// Of the icon view, in points. One of `iconSizes`.
+    package var iconSize = 64
     public var sidebarVisible = true {
         didSet { leaveHiddenSidebar() }
     }

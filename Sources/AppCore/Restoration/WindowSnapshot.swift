@@ -33,6 +33,8 @@ struct WindowSnapshot: Codable, Equatable {
     var paneSplit: Double
     var density: Density
     var listTextSize: Int
+    /// nil in a snapshot of a version that had no icon view.
+    var iconSize: Int?
     var showsTabBar: Bool
     var showsHiddenFiles: Bool
     var sidebarVisible: Bool
@@ -54,6 +56,7 @@ struct WindowSnapshot: Codable, Equatable {
         paneSplit = window.paneSplit
         density = window.density
         listTextSize = window.listTextSize
+        iconSize = window.iconSize
         showsTabBar = window.showsTabBar
         showsHiddenFiles = window.showsHiddenFiles
         sidebarVisible = window.sidebarVisible
@@ -108,6 +111,7 @@ extension WindowModel {
         paneSplit = snapshot.paneSplit
         density = snapshot.density
         listTextSize = snapshot.listTextSize
+        if let size = snapshot.iconSize, Self.iconSizes.contains(size) { iconSize = size }
         showsTabBar = snapshot.showsTabBar
         showsHiddenFiles = snapshot.showsHiddenFiles
         sidebarVisible = snapshot.sidebarVisible

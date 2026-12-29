@@ -1492,6 +1492,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `CFM_PERF=1 swift test -c release --filter 'Perf_App_IconView'` passes: with the 100,000-entry generator folder and an off-screen collection view, loading and a scripted scroll through the whole folder show no main-thread block longer than 100 ms (the median is recorded in `Tests/Perf/baseline.json`). Inserting 1,000 items at scattered places took 38 to 139 ms in spike S14; if a batch exceeds 100 ms, batches are split.
   - [ ] `Unit_App_ViewModeSwitch` covers the icon view.
   - [ ] Manual check: ⌘1 switches to icons; ⌘+ and ⌘− change the icon size; image files in a local folder show thumbnails within 1 s of becoming visible.
+- **Differs from the text above**: a batch of more than 100 items reloads the view and is not split. Splitting would only spread the time, up to 259 ms for 14,000 items, and a reload takes at most 16 ms.
+- **What is left**: drag and drop (`M2-T23`) and the context menu, as for `M4-T08`. A click on one of several selected items selects it at once; `M2-T23` has to wait for the mouse to go up, so that all of them can be dragged.
+- **More manual steps**: draw a frame with the mouse from an empty place, also with ⇧ and ⌘; make the window narrower while scrolled down, expected: the same items stay in view; choose ⌘+ in list view, expected: larger text.
 - **Out of scope**: Remote thumbnails (deferred).
 
 #### M4-T10: Inspector, folder sizes and attribute changes

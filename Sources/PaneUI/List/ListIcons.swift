@@ -1,4 +1,5 @@
 import AppKit
+import QuickLookThumbnailing
 import UniformTypeIdentifiers
 import VFS
 
@@ -22,12 +23,14 @@ package final class TypeIcons {
     }
 }
 
-/// The icons of the local files of one folder, read off the main actor for the rows that ask for them.
+/// The icons, or the thumbnails, of the local files of one folder, made off the main actor for the rows that ask for
+/// them.
 @MainActor
 package final class LocalIcons {
     package typealias Load = @Sendable (URL) async -> NSImage?
+    package typealias Draw = @Sendable (URL, Drawing) async -> NSImage?
 
-    /// How the list draws an icon.
+    /// How the view draws an icon.
     package struct Drawing: Sendable {
         let size: CGFloat
         let scale: CGFloat
@@ -52,6 +55,8 @@ package final class LocalIcons {
     }
 
     static let limit = 1_000
+    /// The images of the thumbnails kept take at most about this many bytes. Those on the screen take less.
+    private static let thumbnailBytes = 60_000_000
 
     /// The read can block, on a network volume for long, so it has a queue of its own and keeps the cooperative pool
     /// free.
@@ -92,7 +97,10 @@ package final class LocalIcons {
         }
     }
 
-    private let loadIcon: Load
+    private let loadIcon: Draw
+    /// How many are made at the same time.
+    private let width: Int
+    private var limit = LocalIcons.limit
     private var icons: [Key: NSImage] = [:]
     /// The keys of `icons`, oldest first.
     private var order: [Key] = []
@@ -100,7 +108,26 @@ package final class LocalIcons {
     private var request: Task<Void, Never>?
 
     package init(load: @escaping Load = LocalIcons.effectiveIcon) {
-        loadIcon = load
+        loadIcon = { url, _ in await load(url) }
+        width = 1
+    }
+
+    /// Quick Look makes several thumbnails at once, and a slow one must not hold up the others.
+    package init(thumbnail: @escaping Draw) {
+        loadIcon = thumbnail
+        width = 8
+    }
+
+    package nonisolated static let quickLookThumbnail: Draw = { url, drawing in
+        // Not changed any more, and the generator can be called from any thread.
+        nonisolated(unsafe) let request = QLThumbnailGenerator.Request(
+            fileAt: url, size: CGSize(width: drawing.size, height: drawing.size), scale: drawing.scale,
+            representationTypes: .thumbnail)
+        return await withTaskCancellationHandler {
+            try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
+        } onCancel: {
+            QLThumbnailGenerator.shared.cancel(request)
+        }
     }
 
     /// Never starts work.
@@ -117,24 +144,33 @@ package final class LocalIcons {
         requested = entries
         request?.cancel()
         let wanted = entries.filter { cached(for: $0) == nil }
-        request = Task { [loadIcon] in
-            for entry in wanted {
-                guard !Task.isCancelled else { return }
-                guard let url = Self.fileURL(entry, in: directory) else { continue }
-                let icon = await loadIcon(url)
-                if let icon {
-                    await Self.decode(icon, for: drawing)
-                }
-                guard !Task.isCancelled else { return }
-                if let icon {
-                    store(icon, for: Key(entry))
-                    onLoad(entry.name)
+        if width > 1 {
+            let pixels = Int(drawing.size * drawing.scale)
+            limit = min(Self.limit, Self.thumbnailBytes / (4 * pixels * pixels))
+        }
+        request = Task { [width] in
+            await withTaskGroup(of: Void.self) { group in
+                for (index, entry) in wanted.enumerated() {
+                    if index >= width { await group.next() }
+                    guard !Task.isCancelled else { return }
+                    guard let url = Self.fileURL(entry, in: directory) else { continue }
+                    group.addTask { await self.make(Key(entry), from: url, for: drawing, onLoad: onLoad) }
                 }
             }
         }
     }
 
-    /// For another folder.
+    private func make(
+        _ key: Key, from url: URL, for drawing: Drawing, onLoad: @MainActor (FileName) -> Void
+    ) async {
+        guard let icon = await loadIcon(url, drawing) else { return }
+        await Self.decode(icon, for: drawing)
+        guard !Task.isCancelled else { return }
+        store(icon, for: key)
+        onLoad(key.name)
+    }
+
+    /// For another folder, or another size.
     package func removeAll() {
         request?.cancel()
         requested = []
@@ -146,7 +182,7 @@ package final class LocalIcons {
         if icons.updateValue(icon, forKey: key) == nil {
             order.append(key)
         }
-        if order.count > Self.limit {
+        if order.count > limit {
             icons[order.removeFirst()] = nil
         }
     }

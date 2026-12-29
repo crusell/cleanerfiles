@@ -149,7 +149,6 @@ public final class PaneViewController: NSViewController {
         askForChrome(summary, of: tab, at: location)
     }
 
-    /// The icon view shows the list until there is one.
     private func showFileView(of tab: TabModel) {
         guard fileViewController?.tab !== tab || shownViewMode != tab.viewMode else { return }
         shownViewMode = tab.viewMode
@@ -159,7 +158,8 @@ public final class PaneViewController: NSViewController {
         let fileView: any FileView =
             switch tab.viewMode {
             case .columns: ColumnViewController(tab: tab, window: folder.window)
-            case .list, .icons: ListViewController(tab: tab, window: folder.window)
+            case .list: ListViewController(tab: tab, window: folder.window)
+            case .icons: IconViewController(tab: tab, window: folder.window)
             }
         fileViewController = fileView
         addChild(fileView)

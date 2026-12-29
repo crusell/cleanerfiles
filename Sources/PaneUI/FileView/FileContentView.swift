@@ -11,8 +11,9 @@ package protocol FileContentView: NSView {
     /// Never scrolls.
     func reloadRows()
     /// `removed` are places before the change and `inserted` places after it. `change` replaces the rows of the data
-    /// source.
-    func updateRows(removing removed: IndexSet, inserting inserted: IndexSet, _ change: () -> Void)
+    /// source. Returns whether the rows that stay are still selected.
+    @discardableResult
+    func updateRows(removing removed: IndexSet, inserting inserted: IndexSet, _ change: () -> Void) -> Bool
     func frame(ofRow row: Int) -> NSRect
     func fileRows(in rect: NSRect) -> Range<Int>
     func scrollToRow(_ row: Int)
