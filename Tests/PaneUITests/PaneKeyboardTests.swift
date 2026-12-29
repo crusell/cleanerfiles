@@ -51,11 +51,11 @@ private func location(_ components: String...) -> Location {
     }
 
     func shown(_ pane: PaneViewController) -> [String] {
-        pane.fileViewController?.dataSource.rows.names.map(\.display) ?? []
+        (pane.fileViewController as? ListViewController)?.dataSource.rows.names.map(\.display) ?? []
     }
 
     func selected(_ pane: PaneViewController) -> [String] {
-        let list = pane.fileViewController!
+        let list = pane.fileViewController as! ListViewController
         return list.table.selectedRowIndexes.map { list.dataSource.entry(at: $0).name.display }
     }
 
@@ -72,7 +72,7 @@ private func location(_ components: String...) -> Location {
     }
 
     func press(_ key: TestKey, _ flags: NSEvent.ModifierFlags = []) {
-        for pane in [first, second] { pane.fileViewController?.modifierFlags = { flags } }
+        for pane in [first, second] { (pane.fileViewController as? ListViewController)?.modifierFlags = { flags } }
         window.sendEvent(key.event(flags, in: window))
     }
 
@@ -84,8 +84,8 @@ private func location(_ components: String...) -> Location {
 @MainActor
 @Suite(.serialized, .tags(.unit, .app), .timeLimit(.minutes(2)))
 struct Unit_App_PaneKeyboard {
-    private func pane(_ letters: String = "abcdefghij") async -> TestPane {
-        let pane = TestPane()
+    private func pane(_ mode: ViewMode, _ letters: String = "abcdefghij") async -> TestPane {
+        let pane = TestPane(mode: mode)
         await pane.load(files(letters))
         pane.window.makeFirstResponder(pane.table)
         return pane
@@ -107,9 +107,10 @@ struct Unit_App_PaneKeyboard {
 
     // MARK: - Selecting
 
-    @Test("Arrows move the selection, and ⇧-arrows extend it from the anchor and take it back")
-    func arrows() async {
-        let pane = await pane()
+    @Test(
+        "Arrows move the selection, and ⇧-arrows extend it from the anchor and take it back", arguments: fileViewModes)
+    func arrows(mode: ViewMode) async {
+        let pane = await pane(mode)
         defer { pane.close() }
         pane.press(.down)
         expect(pane, "a", anchor: "a")
@@ -125,9 +126,11 @@ struct Unit_App_PaneKeyboard {
         expect(pane, "a", anchor: "a")
     }
 
-    @Test("⇧-arrows extend from the anchor after a batch was inserted above and after the selection was set elsewhere")
-    func extendAfterBatch() async {
-        let pane = TestPane()
+    @Test(
+        "⇧-arrows extend from the anchor after a batch was inserted above and after the selection was set elsewhere",
+        arguments: fileViewModes)
+    func extendAfterBatch(mode: ViewMode) async {
+        let pane = TestPane(mode: mode)
         defer { pane.close() }
         let source = ListingFileSystem(InMemoryFileSystem(), batches: [files("klmnopqrst"), files("abcde")])
         pane.tab.listing.list(pane.tab.location.path, on: source)
@@ -149,9 +152,9 @@ struct Unit_App_PaneKeyboard {
         expect(pane, "pqr", anchor: "r")
     }
 
-    @Test("⇧-arrows scroll to the end that they move")
-    func extendScrolls() async {
-        let pane = TestPane()
+    @Test("⇧-arrows scroll to the end that they move", arguments: fileViewModes)
+    func extendScrolls(mode: ViewMode) async {
+        let pane = TestPane(mode: mode)
         defer { pane.close() }
         await pane.load((100..<400).map { file("n\($0)") })
         pane.window.makeFirstResponder(pane.table)
@@ -162,7 +165,8 @@ struct Unit_App_PaneKeyboard {
     }
 
     @Test(
-        "A row chosen by a key stays in view when the row of the old scroll position arrives", arguments: ["m", "down"])
+        "A row chosen by a key stays in view when the row of the old scroll position arrives",
+        arguments: ["m", "down"])
     func keyDropsPendingAnchor(key: String) async {
         let pane = TestPane()
         defer { pane.close() }
@@ -184,9 +188,9 @@ struct Unit_App_PaneKeyboard {
         #expect(pane.tab.scrollAnchor == nil)
     }
 
-    @Test("⌘A selects every row, also when a menu sends the action")
-    func selectAll() async {
-        let pane = await pane("abc")
+    @Test("⌘A selects every row, also when a menu sends the action", arguments: fileViewModes)
+    func selectAll(mode: ViewMode) async {
+        let pane = await pane(mode, "abc")
         defer { pane.close() }
         pane.press(.text("a"), .command)
         expect(pane, "abc", anchor: "a")
@@ -196,9 +200,9 @@ struct Unit_App_PaneKeyboard {
         expect(pane, "abc", anchor: "a")
     }
 
-    @Test("⌥-arrows move a focus row that keeps the selection, and ⌥↩ toggles it")
-    func focusRow() async {
-        let pane = await pane()
+    @Test("⌥-arrows move a focus row that keeps the selection, and ⌥↩ toggles it", arguments: fileViewModes)
+    func focusRow(mode: ViewMode) async {
+        let pane = await pane(mode)
         defer { pane.close() }
         pane.press(.down)
         pane.press(.return, .option)
@@ -217,9 +221,11 @@ struct Unit_App_PaneKeyboard {
         expect(pane, "e", anchor: "e")
     }
 
-    @Test("The focus row scrolls into view, keeps its ring through a batch, and has it only in the active pane")
-    func focusRing() async {
-        let pane = TestPane()
+    @Test(
+        "The focus row scrolls into view, keeps its ring through a batch, and has it only in the active pane",
+        arguments: fileViewModes)
+    func focusRing(mode: ViewMode) async {
+        let pane = TestPane(mode: mode)
         defer { pane.close() }
         let many = (100..<400).map { file("n\($0)") }
         let source = ListingFileSystem(InMemoryFileSystem(), batches: [many, files("abc")])
@@ -264,9 +270,9 @@ struct Unit_App_PaneKeyboard {
 
     // MARK: - Commands
 
-    @Test("Edit actions of a menu are enabled as their commands are")
-    func editActions() async {
-        let pane = await pane()
+    @Test("Edit actions of a menu are enabled as their commands are", arguments: fileViewModes)
+    func editActions(mode: ViewMode) async {
+        let pane = await pane(mode)
         defer { pane.close() }
         func isEnabled(_ action: String) -> Bool {
             pane.table.validateUserInterfaceItem(
@@ -334,9 +340,9 @@ struct Unit_App_PaneKeyboard {
         #expect(panes.model.activePane == .first)
     }
 
-    @Test("Esc and ⌘. leave a folder that is being read", arguments: ["escape", "period", "action"])
-    func cancel(key: String) async {
-        let pane = await pane()
+    @Test("Esc and ⌘. leave a folder that is being read", arguments: ["escape", "period", "action"], fileViewModes)
+    func cancel(key: String, mode: ViewMode) async {
+        let pane = await pane(mode)
         defer { pane.close() }
         pane.tab.navigate(to: location("slow"))
         await updated()
@@ -350,13 +356,15 @@ struct Unit_App_PaneKeyboard {
         #expect(pane.tab.location.path == .root)
     }
 
-    @Test("Esc with nothing to cancel goes on to the next responder", arguments: [TestKey.escape, .text(".")])
-    func cancelNothing(key: TestKey) async {
+    @Test(
+        "Esc with nothing to cancel goes on to the next responder", arguments: [TestKey.escape, .text(".")],
+        fileViewModes)
+    func cancelNothing(key: TestKey, mode: ViewMode) async {
         final class Catcher: NSResponder {
             var count = 0
             override func cancelOperation(_ sender: Any?) { count += 1 }
         }
-        let pane = await pane()
+        let pane = await pane(mode)
         defer { pane.close() }
         let catcher = Catcher()
         pane.controller.scrollView.nextResponder = catcher
@@ -364,9 +372,9 @@ struct Unit_App_PaneKeyboard {
         #expect(catcher.count == 1)
     }
 
-    @Test("A navigation that the table has not shown yet makes ⇧-arrows do nothing")
-    func staleRows() async {
-        let pane = await pane()
+    @Test("A navigation that the table has not shown yet makes ⇧-arrows do nothing", arguments: fileViewModes)
+    func staleRows(mode: ViewMode) async {
+        let pane = await pane(mode)
         defer { pane.close() }
         pane.tab.navigate(to: location("x"))
         pane.press(.down, .shift)

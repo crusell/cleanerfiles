@@ -7,7 +7,9 @@ import VFS
 
 /// Login, channels, failures and the end of a connection, with the system `ssh`, the built `cfm-askpass` and
 /// `sshd-main` of testing.md section 6. Serialised, because it measures times.
-@Suite(.serialized, .tags(.ssh), .requires(.sshMain), .timeLimit(.minutes(2)))
+@Suite(
+    .serialized, .tags(.ssh), .requires(.sshMain), .timeLimit(.minutes(2)),
+    .serverEvidence("sshd-main", "sshd-bastion", "sshd-inner"))
 struct Integration_SSH_Auth {
     // MARK: Login
 
@@ -16,8 +18,8 @@ struct Integration_SSH_Auth {
         let prompts = try password()
         try await withSSHTestConnection { test in
             try await test.transport.connect(.testServer(TestEndpoints.sshMain, proto), prompts: prompts)
-            #expect(prompts.secretQuestions == [.password])
-            #expect(prompts.questions.count == 2)
+            #expect(prompts.questions == [.password])
+            #expect(prompts.hostKeyRequests.count == 1)
             #expect(test.askpassSockets == [])
 
             let channel = try await test.transport.openSubsystem("sftp")
@@ -33,7 +35,7 @@ struct Integration_SSH_Auth {
             let spec = try ConnectionSpec.testServer(
                 TestEndpoints.sshMain, authentication: .key, keyPath: try test.key(name))
             try await test.transport.connect(spec, prompts: prompts)
-            #expect(prompts.secretQuestions == [])
+            #expect(prompts.questions == [])
             #expect(try await run("echo in", on: test) == .init(output: "in\n", status: 0))
         }
     }
@@ -48,7 +50,7 @@ struct Integration_SSH_Auth {
             let path = try test.key(name)
             let spec = try ConnectionSpec.testServer(TestEndpoints.sshMain, authentication: .key, keyPath: path)
             try await test.transport.connect(spec, prompts: prompts)
-            #expect(prompts.secretQuestions == [.keyPassphrase(path: path)])
+            #expect(prompts.questions == [.keyPassphrase(path: path)])
             #expect(try await run("echo in", on: test) == .init(output: "in\n", status: 0))
         }
     }
@@ -59,8 +61,8 @@ struct Integration_SSH_Auth {
         try await withSSHTestConnection { test in
             try await test.transport.connect(Route.jumpHost.spec(), prompts: prompts)
             // The stored password is for the server, so only its own question may count as one for it.
-            #expect(prompts.secretQuestions == [.unknown, .password])
-            #expect(prompts.questions.count == 4)
+            #expect(prompts.questions == [.unknown, .password])
+            #expect(prompts.hostKeyRequests.count == 2)
             #expect(try await run("echo in", on: test) == .init(output: "in\n", status: 0))
         }
     }
@@ -75,7 +77,7 @@ struct Integration_SSH_Auth {
                 Issue.record("\(String(describing: error))")
                 return
             }
-            #expect(prompts.secretQuestions == [.password, .password, .password])
+            #expect(prompts.questions == [.password, .password, .password])
         }
     }
 
@@ -88,6 +90,25 @@ struct Integration_SSH_Auth {
                 of: test, .ssh(host: "127.0.0.1", port: port), ScriptedPrompts(), isQuick: true)
             #expect(error == .connectionRefused)
         }
+    }
+
+    /// `ssh` creates the control socket under a longer name, which stays when it is killed at that moment.
+    @Test func aHalfMadeControlSocketIsRemoved() async throws {
+        let listener = try LoopbackSocket.listen()
+        let port = listener.port
+        listener.close()
+        let id = UUID()
+        let test = try SSHTestConnection(connection: id)
+        defer { try? FileManager.default.removeItem(atPath: test.root) }
+        let paths = try SSHRuntimePaths(runtimeDirectory: test.runtimeDirectory, connection: id)
+        let other = try SSHRuntimePaths(runtimeDirectory: test.runtimeDirectory, connection: UUID())
+        for path in [paths.controlPath, other.controlPath] {
+            try #require(FileManager.default.createFile(atPath: "\(path).IQWKANCBnGQtyCrV", contents: nil))
+        }
+        await #expect(throws: VFSError.connectionRefused) {
+            try await test.transport.connect(.ssh(host: "127.0.0.1", port: port), prompts: ScriptedPrompts())
+        }
+        #expect(test.runtimeFiles.map { "\(test.runtimeDirectory)/\($0)" } == ["\(other.controlPath).IQWKANCBnGQtyCrV"])
     }
 
     @Test func anUnknownNameIsNotFound() async throws {
@@ -105,12 +126,13 @@ struct Integration_SSH_Auth {
         }
     }
 
-    @Test func aRefusedHostKeyCancelsAfterOneQuestion() async throws {
-        let prompts = ScriptedPrompts(approvesHostKeys: false)
+    @Test func aRefusedHostKeyEndsTheLoginAfterOneQuestion() async throws {
+        let prompts = ScriptedPrompts(decide: { _ in .cancel })
         try await withSSHTestConnection { test in
             let error = try await failure(of: test, .testServer(TestEndpoints.sshMain), prompts)
-            #expect(error == .cancelled)
-            #expect(prompts.questions.count == 1)
+            #expect(error == .hostKeyRejected)
+            #expect(prompts.hostKeyRequests.count == 1)
+            #expect(prompts.questions == [])
         }
     }
 
@@ -119,7 +141,7 @@ struct Integration_SSH_Auth {
         try await withSSHTestConnection { test in
             let error = try await failure(of: test, .testServer(TestEndpoints.sshMain), prompts)
             #expect(error == .cancelled)
-            #expect(prompts.secretQuestions == [.password])
+            #expect(prompts.questions == [.password])
         }
     }
 
@@ -142,7 +164,7 @@ struct Integration_SSH_Auth {
         }
         try await withSSHTestConnection(loginTimeLimit: .seconds(3)) { test in
             try await test.transport.connect(.testServer(TestEndpoints.sshMain), prompts: prompts)
-            #expect(prompts.secretQuestions == [.password])
+            #expect(prompts.questions == [.password])
         }
     }
 

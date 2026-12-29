@@ -11,6 +11,8 @@ extension Integration_SSH_Auth {
     enum LoginStage: CaseIterable {
         /// Before any answer of the server.
         case silentServer
+        case hostKey
+        case hostKeyOfTheJumpHost
         case password
         case passwordOfTheJumpHost
         case passwordBehindTheJumpHost
@@ -27,21 +29,30 @@ extension Integration_SSH_Auth {
         let held = Recorder<CheckedContinuation<Void, Never>>()
         defer { for question in held.values { question.resume() } }
         let (opened, continuation) = AsyncStream.makeStream(of: Void.self)
-        let prompts = ScriptedPrompts { question in
-            // The jump host asks first.
-            if stage == .passwordBehindTheJumpHost, question != .password { return password }
+        let hold: @Sendable () async -> Void = {
             await withCheckedContinuation {
                 held.append($0)
                 continuation.yield()
             }
-            return nil
         }
+        let prompts = ScriptedPrompts(
+            reply: { question in
+                // The jump host asks first.
+                if stage == .passwordBehindTheJumpHost, question != .password { return password }
+                await hold()
+                return nil
+            },
+            decide: { _ in
+                if stage == .hostKey || stage == .hostKeyOfTheJumpHost { await hold() }
+                return .trust
+            })
         try await withSSHTestConnection { test in
             let spec: ConnectionSpec =
                 switch stage {
                 case .silentServer: .ssh(host: "127.0.0.1", port: listener.port)
-                case .password: try Route.direct.spec()
-                case .passwordOfTheJumpHost, .passwordBehindTheJumpHost: try Route.jumpHost.spec()
+                case .hostKey, .password: try Route.direct.spec()
+                case .hostKeyOfTheJumpHost, .passwordOfTheJumpHost, .passwordBehindTheJumpHost:
+                    try Route.jumpHost.spec()
                 }
             let login = Task { try await test.transport.connect(spec, prompts: prompts) }
             let master = try await test.startedMaster()
@@ -63,6 +74,10 @@ extension Integration_SSH_Auth {
             #expect(ContinuousClock.now < end)
             #expect(test.runtimeFiles == [])
             #expect(await test.transport.masterPID == nil)
+            if stage == .hostKey || stage == .hostKeyOfTheJumpHost {
+                #expect(prompts.questions == [])
+                #expect(try await test.knownHosts.list() == [])
+            }
         }
     }
 

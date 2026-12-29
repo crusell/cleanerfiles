@@ -55,6 +55,8 @@ public final class PaneFolder {
     @ObservationIgnored private let now: () -> Duration
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
 
+    @ObservationIgnored private let columnListings: ColumnListings
+
     @ObservationIgnored private var visit: Visit?
     @ObservationIgnored private var isVisible = false
     /// nil while the pane is the active one.
@@ -84,10 +86,14 @@ public final class PaneFolder {
         self.side = side
         self.services = services
         let start = clock.now
-        now = { start.duration(to: clock.now) }
-        sleep = { try await clock.sleep(for: $0) }
+        let now = { start.duration(to: clock.now) }
+        let sleep: @Sendable (Duration) async throws -> Void = { try await clock.sleep(for: $0) }
+        self.now = now
+        self.sleep = sleep
+        columnListings = ColumnListings(services: services, now: now, sleep: sleep)
 
         follow(since: .zero)
+        followColumns()
         followingVolumes = Task { [weak self, volumes = services.volumes()] in
             for await mounted in volumes {
                 self?.volumesChanged(to: mounted)
@@ -163,6 +169,16 @@ public final class PaneFolder {
         } else if wasInactiveLong {
             visit?.refresh.request()
         }
+    }
+
+    private func followColumns() {
+        track(for: self) {
+            _ = (window.visiblePanes, tab.location, tab.folderColumns)
+        } onChange: { folder in
+            Task { [weak folder] in folder?.followColumns() }
+        }
+        let isVisible = window.visiblePanes.contains(side)
+        columnListings.follow(isVisible ? tab.folderColumns.filter { !$0.isActive } : [])
     }
 
     /// Whether the pane still shows this visit. Also right after a navigation that `follow` has not dealt with yet.
@@ -350,6 +366,7 @@ public final class PaneFolder {
     // MARK: - The summary
 
     private func apply(_ update: ListingUpdate, isPrivacyDenial: Bool) {
+        if let visit, isCurrent(visit) { visit.tab.listingChanged() }
         var summary = summary
         summary.state = state(of: update, isPrivacyDenial: isPrivacyDenial)
         summary.itemCount = update.rows.order.count

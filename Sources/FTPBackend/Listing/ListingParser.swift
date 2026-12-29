@@ -73,7 +73,7 @@ package struct ListingParser {
             return nil
         }
         let name = FileName(raw: Data(line.name), display: decoded(line.name))
-        guard (try? VFSPath.root.appending(name)) != nil else {
+        guard name.isPathComponent else {
             unsafeNames += 1
             return nil
         }

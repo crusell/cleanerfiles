@@ -59,14 +59,8 @@ public struct VFSPath: Hashable, Codable, Sendable {
     /// Throws `VFSError.nameInvalid` for a component whose raw bytes are empty, `.` or `..`,
     /// or contain `/` or NUL.
     public init(components: [FileName]) throws {
-        let dot = UInt8(ascii: ".")
-        for name in components {
-            let raw = name.raw
-            if raw.isEmpty || raw.elementsEqual([dot]) || raw.elementsEqual([dot, dot])
-                || raw.contains(UInt8(ascii: "/")) || raw.contains(0)
-            {
-                throw VFSError.nameInvalid(name.display)
-            }
+        for name in components where !name.isPathComponent {
+            throw VFSError.nameInvalid(name.display)
         }
         self.components = components
     }
@@ -85,6 +79,14 @@ public struct Location: Hashable, Codable, Sendable {
     public init(fileSystem: FileSystemID, path: VFSPath) {
         self.fileSystem = fileSystem
         self.path = path
+    }
+}
+
+extension FileName {
+    /// Whether a path can hold it: false for raw bytes that are empty, `.` or `..`, or contain `/` or NUL.
+    package var isPathComponent: Bool {
+        !raw.isEmpty && !raw.elementsEqual(".".utf8) && !raw.elementsEqual("..".utf8)
+            && !raw.contains { $0 == UInt8(ascii: "/") || $0 == 0 }
     }
 }
 

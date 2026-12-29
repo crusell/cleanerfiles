@@ -102,8 +102,14 @@ final class EngineSession: Sendable {
         case .probeFullDiskAccess: unsupported("probeFullDiskAccess")
         case .makeName(let fileSystem, let text):
             run(id, reply) { .name(try await backends.fileSystem(fileSystem).makeName(text)) }
-        case .listKnownHosts: unsupported("listKnownHosts")
-        case .forgetKnownHost: unsupported("forgetKnownHost")
+        // An open session has had a `hello`, so there is a store.
+        case .listKnownHosts:
+            run(id, reply) { [engine] in .knownHosts(try await engine.knownHosts!.list()) }
+        case .forgetKnownHost(let host):
+            run(id, reply) { [engine] in
+                try await engine.knownHosts!.forget(host)
+                return .done
+            }
         case .recentLog: unsupported("recentLog")
         case .terminalOpened: unsupported("terminalOpened")
         case .terminalClosed: unsupported("terminalClosed")

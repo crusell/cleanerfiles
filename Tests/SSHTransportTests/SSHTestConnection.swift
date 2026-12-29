@@ -7,32 +7,40 @@ import VFS
 
 @testable import SSHTransport
 
-/// Answers what `ssh` asks and records it. A question about a host key is answered with the fingerprint in it, unless
-/// `approvesHostKeys` is false; then it goes to `reply` like the others.
+/// Answers what `ssh` asks and records it. Every host key is trusted, unless `decide` says something else.
 final class ScriptedPrompts: SSHPromptHandler {
     private let recorded = Recorder<PromptClass>()
-    private let approvesHostKeys: Bool
+    private let recordedRequests = Recorder<HostKeyRequest>()
+    private let recordedNotSaved = Recorder<String>()
     private let reply: @Sendable (PromptClass) async -> String?
+    private let decide: @Sendable (HostKeyRequest) async -> HostKeyDecision
 
     /// `reply` returns nil to refuse.
-    init(approvesHostKeys: Bool = true, reply: @escaping @Sendable (PromptClass) async -> String? = { _ in nil }) {
-        self.approvesHostKeys = approvesHostKeys
+    init(
+        reply: @escaping @Sendable (PromptClass) async -> String? = { _ in nil },
+        decide: @escaping @Sendable (HostKeyRequest) async -> HostKeyDecision = { _ in .trust }
+    ) {
         self.reply = reply
+        self.decide = decide
     }
 
-    var questions: [PromptClass] { recorded.values }
     /// Without those about host keys.
-    var secretQuestions: [PromptClass] {
-        questions.filter { question in
-            if case .hostKey = question { false } else { true }
-        }
-    }
+    var questions: [PromptClass] { recorded.values }
+    var hostKeyRequests: [HostKeyRequest] { recordedRequests.values }
+    /// `host:port` of every trusted key that was not saved.
+    var notSaved: [String] { recordedNotSaved.values }
 
     func answer(_ question: PromptClass, text: String) async -> Secret? {
         recorded.append(question)
-        if approvesHostKeys, case .hostKey(let key) = question { return Secret(bytes: key.fingerprint.utf8) }
         return await reply(question).map { Secret(bytes: $0.utf8) }
     }
+
+    func confirmHostKey(_ request: HostKeyRequest) async -> HostKeyDecision {
+        recordedRequests.append(request)
+        return await decide(request)
+    }
+
+    func hostKeyNotSaved(host: String, port: UInt16) async { recordedNotSaved.append("\(host):\(port)") }
 
     func notice(_ text: String) async {}
 }
@@ -46,20 +54,29 @@ func answering(_ password: String) -> ScriptedPrompts { ScriptedPrompts { _ in p
 struct SSHTestConnection: Sendable {
     /// Short, because the limit for the path of a socket is 104 bytes.
     let root: String
+    let knownHosts: KnownHostsStore
     let settings: SSHTransportSettings
     let transport: SSHProcessTransport
 
     var home: String { "\(root)/home" }
     var runtimeDirectory: String { "\(root)/run" }
 
-    init(connection: ConnectionID = UUID(), loginTimeLimit: Duration = .seconds(50)) throws {
-        try self.init(root: Self.newRoot(), connection: connection, loginTimeLimit: loginTimeLimit)
+    init(
+        connection: ConnectionID = UUID(), loginTimeLimit: Duration = .seconds(50), knownHostsFolder: String? = nil
+    ) throws {
+        try self.init(
+            root: Self.newRoot(), connection: connection, loginTimeLimit: loginTimeLimit,
+            knownHostsFolder: knownHostsFolder)
     }
 
     static func newRoot() -> String { "/tmp/cfm-\(UUID().uuidString.prefix(8))" }
 
-    /// Creates `root`.
-    init(root: String, connection: ConnectionID = UUID(), loginTimeLimit: Duration = .seconds(50)) throws {
+    /// Creates `root`. `knownHostsFolder` is the name of a folder in it for the known_hosts file; it is not created here.
+    /// Without one the file is in `root`.
+    init(
+        root: String, connection: ConnectionID = UUID(), loginTimeLimit: Duration = .seconds(50),
+        knownHostsFolder: String? = nil
+    ) throws {
         self.root = root
         for folder in ["", "/home", "/home/.ssh", "/run"] {
             try FileManager.default.createDirectory(
@@ -72,14 +89,15 @@ struct SSHTestConnection: Sendable {
           IdentityFile \(root)/none
 
         """.write(toFile: "\(root)/home/.ssh/config", atomically: true, encoding: .utf8)
+        knownHosts = KnownHostsStore(path: "\(root)/\(knownHostsFolder.map { "\($0)/" } ?? "")known_hosts")
         settings = SSHTransportSettings(
-            runtimeDirectory: "\(root)/run", knownHostsFile: "\(root)/known_hosts", homeDirectory: "\(root)/home",
+            runtimeDirectory: "\(root)/run", knownHosts: knownHosts, homeDirectory: "\(root)/home",
             userName: "test", authSocket: nil, askpassPath: askpassTool.path)
         transport = SSHProcessTransport(
             settings: settings, connection: connection, peerCheck: .none, loginTimeLimit: loginTimeLimit)
     }
 
-    /// Names of the askpass sockets, the control socket and the generated file.
+    /// Names of the askpass sockets, the control socket, the generated file and the scratch file.
     var runtimeFiles: [String] {
         (try? FileManager.default.contentsOfDirectory(atPath: runtimeDirectory)) ?? []
     }
@@ -110,9 +128,10 @@ struct SSHTestConnection: Sendable {
 
 /// Ends the connection and removes the folder also when `body` throws.
 func withSSHTestConnection(
-    loginTimeLimit: Duration = .seconds(50), _ body: (SSHTestConnection) async throws -> Void
+    loginTimeLimit: Duration = .seconds(50), knownHostsFolder: String? = nil,
+    _ body: (SSHTestConnection) async throws -> Void
 ) async throws {
-    let test = try SSHTestConnection(loginTimeLimit: loginTimeLimit)
+    let test = try SSHTestConnection(loginTimeLimit: loginTimeLimit, knownHostsFolder: knownHostsFolder)
     defer { try? FileManager.default.removeItem(atPath: test.root) }
     do {
         try await body(test)
@@ -178,13 +197,71 @@ enum Route: String, Sendable, Codable, CaseIterable {
 extension ConnectionSpec {
     /// The test user on a server of `TestEndpoints`.
     static func testServer(
-        _ endpoint: String?, _ proto: ConnectionProtocol = .sftp, authentication: SSHAuthentication = .password,
-        keyPath: String? = nil
+        _ endpoint: String?, _ proto: ConnectionProtocol = .sftp, user: String? = TestEndpoints.user,
+        authentication: SSHAuthentication = .password, keyPath: String? = nil
     ) throws -> ConnectionSpec {
         let parts = try #require(endpoint).split(separator: ":")
         return .ssh(
-            proto, host: String(parts[0]), port: UInt16(parts[1]),
-            user: TestEndpoints.user, authentication: authentication, keyPath: keyPath)
+            proto, host: String(parts[0]), port: UInt16(parts[1]), user: user, authentication: authentication,
+            keyPath: keyPath)
+    }
+}
+
+// MARK: Host keys
+
+/// The name under which `ssh` writes the server into known_hosts.
+func knownHostsName(_ endpoint: String?) throws -> String {
+    let parts = try #require(endpoint).split(separator: ":")
+    return parts[1] == "22" ? String(parts[0]) : "[\(parts[0])]:\(parts[1])"
+}
+
+/// What `ssh-keygen -l` says about each key of a public key or known-hosts file: fingerprint, name or comment, and type.
+func keyFingerprints(of path: String) async throws -> [(fingerprint: String, name: String, type: String)] {
+    let list = try await tool(["-l", "-f", path], ["LC_ALL": "C"], program: URL(filePath: "/usr/bin/ssh-keygen"))
+    try #require(list.status == 0)
+    return try String(decoding: list.output, as: UTF8.self).split(separator: "\n").map { line in
+        let fields = line.split(separator: " ")
+        try #require(fields.count >= 4)
+        return (String(fields[1]), String(fields[2]), String(fields[fields.count - 1]))
+    }
+}
+
+/// A name that no other test and no server has.
+func randomUser() -> String { "cfm-\(UUID().uuidString.prefix(8).lowercased())" }
+
+/// Shows that `refused` never tried to log in as `user`, a name that only this test has (testing.md section 8.2). `sshd`
+/// logs `Invalid user <name>` for an attempt. Two other new names try before and after it, so that the part of the log
+/// that is read is known to cover all of `refused`.
+func expectNoAuthenticationAttempt(
+    by user: String, at endpoint: String?, log service: String, _ refused: () async throws -> Void
+) async throws {
+    let (before, after) = (randomUser(), randomUser())
+    try await failToLogIn(as: before, at: endpoint)
+    try await refused()
+    try await failToLogIn(as: after, at: endpoint)
+
+    let stack = try ComposeStack()
+    let log = try await withDeadline(.seconds(10)) {
+        while true {
+            let log = try await stack.logs(service, lines: 5000)
+            if log.contains("Invalid user \(after) ") { return log }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+    #expect(log.contains("Invalid user \(before) "))
+    #expect(!log.contains(user))
+}
+
+/// Trusts the key and then fails with a wrong password.
+private func failToLogIn(as user: String, at endpoint: String?) async throws {
+    try await withSSHTestConnection { test in
+        let error = await #expect(throws: VFSError.self) {
+            try await test.transport.connect(.testServer(endpoint, user: user), prompts: answering("wrong"))
+        }
+        guard case .authenticationFailed = error else {
+            Issue.record("\(String(describing: error))")
+            return
+        }
     }
 }
 

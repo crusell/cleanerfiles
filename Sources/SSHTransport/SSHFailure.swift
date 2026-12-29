@@ -19,8 +19,7 @@ enum SSHFailure {
     /// `Connection closed by UNKNOWN port 65535`), then the rows that name a cause, the banner exchange among them, and
     /// last the rows of a lost connection, `Connection closed by <address>` among them. So neither that row nor the
     /// proxy's takes a line from another.
-    static func error(standardError: Data, status: Int32, source: Source, wasRefused: Bool = false) -> VFSError {
-        if wasRefused { return .cancelled }
+    static func error(standardError: Data, status: Int32, source: Source) -> VFSError {
         // Split as bytes, because `\r\n` is a single `Character`.
         let lines = standardError.split(separator: UInt8(ascii: "\n"))
             .map { String(decoding: $0.last == UInt8(ascii: "\r") ? $0.dropLast() : $0, as: UTF8.self) }

@@ -168,6 +168,9 @@ extension Unit_SSH_Arguments {
             #expect(throws: VFSError.nameInvalid("homeDirectory")) { try Self.invocation(target, home: path) }
             let ssh = try Self.invocation(target)
             #expect(throws: VFSError.nameInvalid("knownHostsFile")) { try ssh.configFile(knownHostsFile: path) }
+            #expect(throws: VFSError.nameInvalid("scratchKnownHostsFile")) {
+                try ssh.configFile(knownHostsFile: "/k/known_hosts", scratchKnownHostsFile: path)
+            }
         }
     }
 
@@ -220,6 +223,9 @@ extension Unit_SSH_Arguments {
                 #expect(throws: VFSError.nameInvalid("knownHostsFile")) {
                     try ordinary.configFile(knownHostsFile: path)
                 }
+                #expect(throws: VFSError.nameInvalid("scratchKnownHostsFile")) {
+                    try ordinary.configFile(knownHostsFile: "/k/known_hosts", scratchKnownHostsFile: path)
+                }
                 continue
             }
             let ssh = try Self.invocation(target, home: path)
@@ -235,6 +241,17 @@ extension Unit_SSH_Arguments {
             let knownHosts = try #require(lines.first { $0.hasPrefix("UserKnownHostsFile ") })
             #expect(Self.readBack(knownHosts.drop { $0 != " " }) == [path, "\(path)/.ssh/known_hosts"])
             #expect(lines.last == "Include /etc/ssh/ssh_config")
+
+            // The scratch file is one more path on that line, and nothing else changes.
+            let scratched = try ssh.configFile(knownHostsFile: path, scratchKnownHostsFile: "\(path).scratch").contents
+            let changed = scratched.utf8.split(separator: UInt8(ascii: "\n")).map {
+                String(decoding: $0, as: UTF8.self)
+            }
+            #expect(changed.count == lines.count)
+            #expect(changed.filter { !$0.hasPrefix("UserKnownHostsFile ") } == lines.filter { $0 != knownHosts })
+            let three = try #require(changed.first { $0.hasPrefix("UserKnownHostsFile ") })
+            #expect(
+                Self.readBack(three.drop { $0 != " " }) == ["\(path).scratch", path, "\(path)/.ssh/known_hosts"])
 
             // Turning the user's config off leaves out its Include and nothing else.
             let off = try Self.invocation(.ssh(host: "h", useUserConfig: false), home: path)
