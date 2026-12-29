@@ -11,9 +11,10 @@ final class EngineConnection: EngineChannel {
     private let session: XPCSession
     private let cancellation: Cancellation
 
-    /// Both closures are called on the session's queue. `onInterruption` is not called for a `cancel` of this object.
+    /// The closures are called on the session's queue. `onInterruption` is not called for a `cancel` of this object.
     init(
-        onEvent: @escaping @Sendable (EngineEvent) -> Void, onInterruption: @escaping @Sendable () -> Void
+        onEvent: @escaping @Sendable (EngineEvent) -> Void, onRequest: @escaping OnEngineRequest,
+        onInterruption: @escaping @Sendable () -> Void
     ) throws {
         // The handlers must not hold `self`: the session holds them, and `self` holds the session.
         let cancellation = Cancellation()
@@ -21,7 +22,9 @@ final class EngineConnection: EngineChannel {
             do {
                 switch try message.decode(as: Message<EngineMessage>.self).body {
                 case .event(let event): onEvent(event)
-                case .request: log.warning("Ignored a request of the engine, which this version cannot answer")
+                case .request(let id, let request):
+                    let answer = PendingAnswer(message)
+                    onRequest(id, request) { answer.send($0) }
                 }
             } catch {
                 log.error("Cannot read a message of the engine: \(.public(String(reflecting: type(of: error))))")
@@ -66,6 +69,24 @@ final class EngineConnection: EngineChannel {
     func cancel() {
         guard !cancellation.isRequested.exchange(true, ordering: .acquiringAndReleasing) else { return }
         session.cancel(reason: "Closed by the app")
+    }
+}
+
+/// `XPCReceivedMessage` is not Sendable. This is safe because the handler does not use the message after it made this, and
+/// a request is answered exactly once, so only one thread ever touches it.
+private struct PendingAnswer: @unchecked Sendable {
+    private let message: XPCReceivedMessage
+
+    init(_ message: XPCReceivedMessage) {
+        self.message = message
+    }
+
+    func send(_ answer: EngineRequestAnswer) {
+        switch answer {
+        case .credential(let reply): message.reply(Message(reply))
+        case .hostKey(let decision): message.reply(Message(decision))
+        case .certificate(let decision): message.reply(Message(decision))
+        }
     }
 }
 

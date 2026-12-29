@@ -39,7 +39,7 @@ Terms used throughout:
 
 Rules:
 
-1. `PaneUI` imports AppKit only, as architecture.md section 3 requires. It never imports SwiftUI. SwiftUI content inside a pane arrives through slots: `PaneUI` declares the protocol `PaneChromeProvider` (methods that return an `NSViewController` for the banner, the state view and the bottom panel, given the relevant `AppCore` model), and `AppUI` implements it with `NSHostingController`s.
+1. `PaneUI` imports AppKit only, as architecture.md section 3 requires. It never imports SwiftUI. SwiftUI content inside a pane arrives through slots: `PaneUI` declares the protocol `PaneChromeProvider` (methods that return an `NSViewController` for the banner, the state view and the bottom panel, given the relevant `AppCore` model), and `AppUI` implements it with `NSHostingController`s. The method for the bottom panel comes with the panel (`M2-T20`).
 2. Hosting controllers in slots set `sizingOptions` to `[.intrinsicContentSize]` for banners (height follows content) and to `[]` for the state view and bottom panel (the slot sets the size). This prevents layout feedback between the two frameworks.
 3. Hosting is at most three levels deep (SwiftUI shell, AppKit content area, SwiftUI bottom panel, AppKit terminal). Nothing else nests. Spike S14 measured no cost of the hosting itself (25.6 against 25.7 ms for the same batch in a plain AppKit window).
 4. No view or controller does file or network I/O. Views read `AppCore` models and send `Command` values.
@@ -106,6 +106,7 @@ All UI state lives in `@MainActor @Observable` classes in `AppCore`. Views and c
     func closeTab(at index: Int, in side: PaneSide)
     func moveTabToOtherPane(at index: Int, from side: PaneSide)
     var showsHiddenFiles: Bool                         // kept in the arrangement of every tab's listing
+    var showsTabBar: Bool                              // Show Tab Bar, also with one tab; not stored before M4-T12
     var density: Density                               // .compact, .regular (default), .comfortable (DS 8.4)
     var listTextSize: Int                              // points, default 13; a value outside 10...18 (DS 5) is clamped
     var bottomPanel: BottomPanelState                  // M2-T20: hidden, or .transfers / .terminal, plus height
@@ -121,9 +122,16 @@ All UI state lives in `@MainActor @Observable` classes in `AppCore`. Views and c
     func selectTab(at index: Int)
     func moveTab(from source: Int, to destination: Int)
 }
+@MainActor @Observable final class PaneFolder {        // one per pane: lists its visible tab, watches and refreshes it
+    private(set) var summary: PaneSummary              // state, counts, selected size, free space, note: for the status bar
+    var isAppActive: Bool
+    func windowBecameKey()
+    func path(typed text: String) async throws -> VFSPath
+}
 @MainActor @Observable final class TabModel {
     private(set) var location: Location                // from VFS
     private(set) var history: NavigationHistory        // back and forward stacks, 100 entries each
+    private(set) var visit: Int                        // raised by every navigation, also one to the same place
     var viewMode: ViewMode                             // .list (default), .columns, .icons
     var sort: SortDescriptor; var columns: [ColumnSpec]
     var foldersFirst: Bool
@@ -226,7 +234,7 @@ classDiagram
   TabModel "1" *-- "1" Selection
 ```
 
-App-wide models, also in `AppCore`, one instance each: `TransferQueueModel`, `PreparedTransfersModel`, `PromptCoordinator`, `ConnectionListModel`, `RemoteEditRegistry`, `QuickLookCache`, `SettingsModel`, `KeyBindingTable`, `ErrorPresenter`. One `EngineEventRouter` receives every event from `EngineClient` and forwards it to the model that owns that state.
+App-wide models, also in `AppCore`, one instance each: `TransferQueueModel`, `PreparedTransfersModel`, `PromptCoordinator`, `ConnectionListModel`, `RemoteEditRegistry`, `QuickLookCache`, `SettingsModel`, `KeyBindingTable`, `ErrorPresenter`. One `EngineEventRouter` receives every event from `EngineClient` and forwards it to the model that owns that state. Connection states, connection notices and the state of the engine itself are in `ConnectionStates`, from which the panes also learn that they wait for the background service. The router tells the listings of a connection when its state changes. When the engine has gone, it disconnects every open connection and its listings. Listings on the Mac keep their rows; one that failed with the engine is read again when the engine is back.
 
 How views observe: SwiftUI views read `@Observable` models directly. AppKit controllers use `withObservationTracking` for low-volume properties (view mode, sort, density). Listing changes do not go through observation, because the data source needs each insert exactly once and in order: the file view controller consumes `ListingModel.changes` in a task that it owns, that does not keep it alive and that ends with it.
 
@@ -298,7 +306,7 @@ The designed pane state (DS 9.2, mockup [03-pane-states.html](design/mockups/03-
 | Not connected (restored tab) | `idle` and the tab's connection has no session. |
 | Connecting | `loading` and connection state `connecting`; or an SMB share is being mounted for this pane (section 7). |
 | Loading | `loading` and the connection is `connected` or the location is local. Skeleton rows appear after 150 ms. |
-| Content, with "Loading… N items so far" in the status bar | `partial(count)`. Rows are usable: selection, type-select and commands work. |
+| Content, with "Loading… N items so far" in the status bar | `partial(count)`. The count is of every entry read so far, hidden ones and those that a filter leaves out included, so the number of items after the end can be lower. Rows are usable: selection, type-select and commands work. |
 | Content | `loaded`, visible entry count above 0. |
 | Refreshing | `loaded` with `isRefreshing`. |
 | Empty folder | `loaded`, 0 visible entries and no filter or search, or 0 entries at all. A folder with only hidden files counts as empty. |
@@ -470,7 +478,7 @@ How bindings reach commands: chords with ⌘ or ⌃, and function keys, are inst
 ### 3.4 Focus rules
 
 - Focus regions of a main window, in cycle order: sidebar, first pane, second pane, bottom panel, inspector. Focus Next Region and Focus Previous Region move between visible regions.
-- Active pane: the pane whose file view is first responder, or was the last file view to be first responder while focus is in another region. Commands apply to the active pane. Clicking in a pane, or ⇥ from a file view, makes it active.
+- Active pane: the pane whose file view is first responder, or was the last file view to be first responder while focus is in another region. Commands apply to the active pane. A left click anywhere in a pane, or ⇥ from a file view, makes it active. `PaneViewController` sees the click through a local event monitor before the clicked view does, so it also counts when the view keeps the click to itself (table header, SwiftUI state view) or when the file view has the focus already.
 - ⇥ switches panes only while a file view has focus, including with Full Keyboard Access on. Everywhere else ⇥ moves between controls as usual.
 - Path bar: Go to Folder… replaces the breadcrumb with a text field. Return navigates and returns focus to the file view; Esc cancels and returns focus. Crumbs, tabs and the connection badge are in the key view loop only when Full Keyboard Access is on.
 - Sidebar: arrows move, Return opens in the active pane, ⌘Return in a new tab, ⌥Return in the other pane. After opening, focus moves to the active pane's file view.
@@ -546,7 +554,7 @@ While a drag hovers over the same folder row, crumb, tab or sidebar item for the
 
 - Sidebar (DS 2.2): a SwiftUI `List` in sidebar style over `SidebarModel`, which merges favourites and favourite servers from `ConnectionStore`, mounted volumes from `LocalFS`, and Finder tags. Opening an item sends `Command.go` or `Command.connect`. Favourites are reordered and added by drag.
 - Toolbar (DS 2.1): SwiftUI `.toolbar(id:)` so it is user-customisable. Every item sends a `Command` and takes its enabled state from `WindowModel.state(of:)`. The title and subtitle follow the active pane.
-- Path bar (DS 2.3): `NSPathControl` built from the tab's `Location`; the connection badge is a button with a menu. Its states mirror the pool's connection state.
+- Path bar (DS 2.3): `NSPathControl` built from the tab's `Location`: a crumb for the root and one for each component of the path. The first is the name of the root volume for a local folder and "/" for any other file system, until the server's name is shown (`M3-T20`). Go to Folder has no path completion yet; the connection badge is a button with a menu. Its states mirror the pool's connection state.
 - Search (DS 9.1): in a local pane the toolbar search field starts the name search of local-files.md section 8, which runs in the app (Spotlight, with an enumeration fallback) and needs no engine request; its results replace the listing. Recursive search of remote trees and inside archives is deferred (architecture.md section 4.4): in a remote or archive pane the search field offers only the "This Folder" scope, which filters the current listing like Filter in Pane, and the scope bar says that searching subfolders is not available for servers. Filter in Pane needs no request: it only filters `order` locally.
 
 ## 6. Quick Look
@@ -597,7 +605,7 @@ Prompts are driven by the engine-initiated requests of architecture.md section 5
 - Queueing: one sheet per window at a time. Requests wait in arrival order per window. Requests for the same connection are always shown in the order received. A request identical to one already waiting (same connection or archive, and same kind) is not shown twice; both receive the same answer. Conflict sheets (section 9.2) share this queue and wait behind trust and credential prompts.
 - Server-supplied prompt text is displayed as plain quoted text and never interpreted.
 - Cancel: the Cancel button replies cancel; the connection attempt ends and the pane returns to its previous location or shows Disconnected.
-- Cancellation by the engine: when a pending request becomes void (the connection dropped, or the attempt timed out), the engine sends the event `requestCancelled(requestID)` (architecture.md section 5). The coordinator finds the request by its ID, closes its sheet if it is open or removes it from the queue if it is waiting, removes the banner if no other request for that connection remains, and sends no reply, because the request no longer exists. A sheet that closes this way leaves a one-line status text in the pane ("The connection was lost before you answered."), so the user is not left wondering why it disappeared. The next attempt raises a fresh request with fresh data. `connectionStateChanged` alone never closes a prompt; `requestCancelled` is the only signal.
+- Cancellation by the engine: when a pending request becomes void (the connection dropped, or the attempt timed out), the engine sends the event `requestCancelled(requestID)` (architecture.md section 5). `EngineClient` then cancels the task in which it asked the coordinator, and does the same when the engine has gone. The coordinator closes the sheet of that request if it is open or removes it from the queue if it is waiting, removes the banner if no other request for that connection remains, and what it still returns is ignored, because the request no longer exists. A sheet that closes this way leaves a one-line status text in the pane ("The connection was lost before you answered."), so the user is not left wondering why it disappeared. The next attempt raises a fresh request with fresh data. `connectionStateChanged` alone never closes a prompt; the end of the task is the only signal, and `EngineClient` does not pass `requestCancelled` on.
 - Notices: the event `connectionNotice` (for example "Touch your security key") needs no reply and raises no sheet. Its text is shown in the connection banner of every pane on that connection until the connection state next changes.
 - Timeouts: a sheet in front of the user has no app-side timeout, because nothing may auto-dismiss a decision (DS 23.4). A background request that is not reviewed within 2 minutes is answered with cancel; the banner stays, and Review then starts a new foreground connection attempt. On quit, every outstanding request is answered with cancel.
 - The terminal never prompts: it reuses the engine's ControlMaster (architecture.md section 7.5).
@@ -906,7 +914,7 @@ Nothing in the inputs settled these; the simplest option was chosen.
 8. A spring-loaded pane returns to its original folder when the drag ends.
 9. Quick Look fetch starts 150 ms after the selection settles; unknown size counts as above the threshold.
 10. Test Connection uses `connect`, `stat`, `disconnect` with a 30 s limit; Duplicate does not copy secrets; a password in a quick-connect URL is discarded; exports use the `.cfmconnections` extension.
-11. Prompt queue: one sheet per window, arrival order, identical requests share one answer, background requests are cancelled after 2 minutes, and the engine's `requestCancelled` event is the only thing that dismisses a prompt without the user.
+11. Prompt queue: one sheet per window, arrival order, identical requests share one answer, background requests are cancelled after 2 minutes, and a prompt is dismissed without the user only when its task is cancelled, which `EngineClient` does on `requestCancelled` and when the engine has gone (section 8).
 12. Folder sizes are computed only on request with `measureTree`, at most 2 requests at a time per connection, and kept for the session.
 13. String Catalogs use symbolic keys.
 14. The URL scheme is `cleanerfiles`; handoff files live in the app group container `group.org.crusell.cleanerfiles` (form confirmed by S7) and expire after 1 hour.

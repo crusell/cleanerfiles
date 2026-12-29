@@ -6,7 +6,7 @@ Read through `Fixtures`. The subdirectories of `docs/testing.md` section 4.5 are
 - `transcripts/`
 - `sftp/` (packet captures)
 - `sigv4/`
-- `webdav/`
+- `webdav/<server>-<version>/`: replies of real servers, captured by spike S11 (December 2026). `<request>.headers` has the status line and the headers, `<request>.xml` the 207 document, `<request>.body` any other body. `depth0` and `depth1` are of one folder with 18 entries, the same on every server; `depth1-odd` has names that some servers change or leave out. Host names are replaced by `dav.example`; cookies and nonces are redacted.
 - `askpass/`
 - `archives/`: all made for this project.
   - `seed.*`: `SeedTree` in each format, with the time 2017-07-14 02:40:01 UTC, modes 644, 755 and 777, and the owner `owner` (501) and group `group` (20) where the format has them. The zip, tar.gz and tar.bz2 are compressed once more with xz, because they are large; the tar is inside `seed.tar.xz`. `seed.7z` is written by our own libarchive: the `bsdtar` of macOS changes accented names.
@@ -14,6 +14,10 @@ Read through `Fixtures`. The subdirectories of `docs/testing.md` section 4.5 are
   - `unreadable-link.zip`: `before`, `link` and `after`, encrypted with AES and the same password. `link` was turned into a link afterwards, so libarchive fails for it.
   - `text-1MiB.zst`: 1 MiB of made-up words, for the benchmark.
 - `shell-ls/` (legacy SCP)
+
+## `askpass/`
+
+`prompts.tsv`: one prompt of `ssh` per row, with a tab between the columns. `observed` is `no` for a text that is taken from the `ssh` program and was not seen: no hardware key was tested, and nothing was found that makes `ssh` say that it knows a key of another type. `hint` is `SSH_ASKPASS_PROMPT`; `(unset)` means none. `account` is the user and host that the connection expects. `class` is what the first prompt of an attempt with password authentication counts as. `<SPIKE>` in a prompt stands for a folder that the test fills in.
 
 ## `listings/`
 

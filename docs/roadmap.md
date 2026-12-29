@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T13` (one manual check of `M1-T12` open, gap 18), `M3-T03` (its ControlMaster template must change, see the task), `M3-T09` and `M3-T12`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T03`, `M2-T09` to `M2-T12`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` and `M2-T07`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5, S8, S9, S10, S12, S13 and S14 have results (milestone 0); S11 is running, and one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T14` (one manual check of `M1-T12` open, gap 18), `M3-T01`, `M3-T03` (its ControlMaster template must change, see the task), `M3-T04`, `M3-T05`, `M3-T09`, `M3-T12` and `M3-T13`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T05`, `M2-T09` to `M2-T12`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -105,7 +105,7 @@ Which spike gates what (a gated task lists the spike under "Depends on"):
 | S5 | `M2-T07` (trash), `M9-T01` (Full Disk Access guide) | milestone 1 is built | Open for manual steps. `M2-T07` is done on the working assumption that local changes run in the engine; `M9-T01` waits |
 | S1, S2, S4 | M3 from `M3-T03` | milestones 1 and 2 are built | S1 passed with changes; S2 open, needed by `M3-T18` only; S4 passed except for large files without latency |
 | S3 | M5 | milestones 1 to 3 are built | TLS stack confirmed; the fork exists; open for the vsftpd image and the reuse suite |
-| S10, S11 | M6 | milestones 1 to 3 are built | S10 passed on SeaweedFS and Garage; open for AWS, R2 and B2, which does not block the S3 tasks before `M6-T07`. S11 running |
+| S10, S11 | M6 | milestones 1 to 3 are built | S10 passed on SeaweedFS and Garage; open for AWS, R2 and B2, which does not block the S3 tasks before `M6-T07`. S11 passed |
 | S9, S12 | M7 (archive tasks and SCP tasks respectively) | milestones 1 to 3 are built | S9 partly done (notarisation open); S12 passed with changes. Neither blocks milestone 7 |
 | S6, S7 | M8 | milestones 1 to 3 are built | Not started |
 
@@ -291,12 +291,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Modules and files**: `spikes/S11-webdav-fixtures/`; `Sources/TestSupport/Fixtures/webdav/<server>-<version>/`; `Tests/Servers/config/httpd/`, `config/nginx/`, `config/hacdias/`.
 - **Depends on**: none.
 - **Read first**: `protocols.md` sections 8.2, 8.3, 8.5 and 13 (row S11); ADR 0009; `testing.md` sections 5 (row `Unit_WebDAV_Multistatus`), 6 (WebDAV table) and 20.
-- **Note**: also check a full and a ranged `GET` of a file that the server sends with `Content-Encoding: gzip`. `URLSession` decompresses it (S10, `protocols.md` section 8.6); section 9, item 13, needs the answer.
+- **Result**: passed with changes (ADR 0009, "Spike result").
+- **Note**: not done, moved to `M6-T10`: also check a full and a ranged `GET` of a file that the server sends with `Content-Encoding: gzip`. `URLSession` decompresses it (S10, `protocols.md` section 8.6); section 9, item 14, needs the answer.
 - **Acceptance criteria**:
-  - [ ] `Fixtures/webdav/` holds depth 0 and depth 1 responses from Nextcloud, ownCloud, Apache mod_dav, nginx with dav-ext, SabreDAV and `rclone serve webdav` (and from `hacdias/webdav` and SFTPGo, which the test stack uses).
-  - [ ] `spikes/S11-webdav-fixtures/run.sh` prints `PASS` when one parser turns all fixture sets into the same entries, and lists the quirks found per server.
-  - [ ] It prints, per server, whether a 5 GB streamed `PUT` succeeded, whether `Content-Length` was sent and the peak memory; and the results for Nextcloud chunked upload v2, `X-OC-Mtime`, profile detection, and Digest and NTLM challenges from inside an XPC service.
-  - [ ] ADR 0009 has a "Spike result" section; `protocols.md` section 8.5 detection rules are confirmed or corrected.
+  - [x] `Fixtures/webdav/` holds depth 0 and depth 1 responses from Nextcloud, ownCloud, Apache mod_dav, nginx with dav-ext, SabreDAV and `rclone serve webdav` (and from `hacdias/webdav` and SFTPGo, which the test stack uses).
+  - [x] `spikes/S11-webdav-fixtures/run.sh` prints `PASS` when one parser turns all fixture sets into the same entries, and lists the quirks found per server.
+  - [x] It prints, per server, whether a 5 GB streamed `PUT` succeeded, whether `Content-Length` was sent and the peak memory; and the results for Nextcloud chunked upload v2, `X-OC-Mtime`, profile detection, and Digest and NTLM challenges from inside an XPC service.
+  - [x] ADR 0009 has a "Spike result" section; `protocols.md` section 8.5 detection rules are confirmed or corrected.
 - **Out of scope**: `WebDAVBackend`. Fallback: if a server does not accept a streamed body with `Content-Length` (`URLSession` can send one, S8), uploads are spooled to a temporary file in the engine cache and sent with a file upload task.
 
 #### M0-S12: Legacy SCP `ls` parsing against BusyBox and Dropbear
@@ -451,7 +452,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Read first**: `local-files.md` sections 1, 2.1, 2.2, 2.3, 2.4, 11.1, 11.3 and 16; `architecture.md` sections 4.3 and 9; ADR 0018; `testing.md` section 11.
 - **Acceptance criteria**:
   - [x] `swift test --filter 'LocalDisk_Local_Listing'` passes on sparse disk images (APFS, case-sensitive APFS, HFS+, exFAT): entries, kinds, sizes, timestamps, hidden flag, symlink targets, packages; `capabilities(at:)` differs per volume as `testing.md` section 11 describes; a 255-byte name and NFC and NFD variants lead back to their file; a name that is not valid UTF-8 does so where the volume accepts it, and elsewhere gives the typed error of the system. (Checked on macOS 27.2: APFS and exFAT refuse such names, HFS+ stores them escaped.)
-  - [x] The read-only checks of the conformance suite (C01 to C14, C31 to C33, C35, C38 to C40) pass for a `LocalFS` subject in a temporary directory (`swift test --filter 'LocalDisk_Local_ReadConformance'`).
+  - [x] The read-only checks of the conformance suite (C01 to C14, C31 to C33, C35, C38 to C40) pass for a `LocalFS` subject in a temporary directory (`swift test --filter 'LocalDisk_Local_PortableConformance'`; until `M2-T08` this was `LocalDisk_Local_ReadConformance`, which also ran the bulk lister, now covered by `LocalDisk_Local_Conformance` on disk images).
   - [x] Listing a directory with mode `000` fails with `permissionDenied`; symlink loops, dangling links and a FIFO never hang the listing.
   - [x] `swift test --filter 'Unit_Security_InfoPlists'` passes and checks that both `Info.plist` files contain every usage description key of `local-files.md` section 11.1, `NSFileProviderDomainUsageDescription` included.
   - [x] A blocking read does not run on an actor or on the shared concurrency pool: with a reader that blocks (as a privacy prompt does), a second listing still completes (`Unit_Local_BlockingReads`).
@@ -536,11 +537,12 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T13, M1-T09.
 - **Read first**: `ui.md` sections 1.3, 2.1, 2.2, 3.4, 5 and 17 (decision 1); `local-files.md` sections 4 and 11.3; DS 2.3, 6.2, 7 and 9.2; mockup `03-pane-states.html`.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_PaneChrome'` passes: the tab strip is hidden with one tab unless "Show Tab Bar" is on; the path bar shows one crumb per path component and navigates on click; Go to Folder replaces the breadcrumb with a text field, Return navigates and Esc cancels; the status bar shows "Loading… N items so far" during `partial`.
-  - [ ] The same suite shows that each designed pane state of `ui.md` section 2.2 that can occur locally (Loading, Content, Refreshing, Empty folder, No results, Access needed, Error) asks the `PaneChromeProvider` for the matching state view.
-  - [ ] `swift test --filter 'LocalDisk_Local_PaneRefresh'` passes: a file created in a visible folder by a second process appears in the `ListingModel` within 500 ms; a background tab has no watcher and refreshes when it becomes visible.
-  - [ ] Only one file view controller exists per pane at a time (asserted in the test). The container adds and removes a controller together with its scroll view and never sets the `documentView` of an existing scroll view.
+  - [x] `swift test --filter 'Unit_App_PaneChrome'` passes: the tab strip is hidden with one tab unless "Show Tab Bar" is on; the path bar shows one crumb per path component and navigates on click; Go to Folder replaces the breadcrumb with a text field, Return navigates and Esc cancels; the status bar shows "Loading… N items so far" during `partial`.
+  - [x] The same suite shows that each designed pane state of `ui.md` section 2.2 that can occur locally (Loading, Content, Refreshing, Empty folder, No results, Access needed, Error) asks the `PaneChromeProvider` for the matching state view.
+  - [x] `swift test --filter 'LocalDisk_Local_PaneRefresh'` passes: a file created in a visible folder by a second process appears in the `ListingModel` within 500 ms; a background tab has no watcher and refreshes when it becomes visible.
+  - [x] Only one file view controller exists per pane at a time (asserted in the test). The container adds and removes a controller together with its scroll view and never sets the `documentView` of an existing scroll view.
 - **Out of scope**: The SwiftUI views that fill the slots (`M1-T16`); the connection badge states (`M3-T20`); search (`M4-T14`).
+- **Left for later tasks**: a right click does not make a pane active (`M2-T22`); Esc and ⌘. while a folder loads (`M1-T15`); the menu item for Go to Folder (`M1-T17`). No task owns path completion in the Go to Folder field.
 
 #### M1-T15: `PaneUI`: keyboard navigation, type-select and focus row
 
@@ -619,6 +621,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_Help'` passes: every topic file loads, has a title and uses only the supported Markdown; search finds a topic by a word in its text; the Keyboard Shortcuts topic contains every row of `KeyBindingTable`, including a changed one.
   - [ ] There are topics for browsing with two panes, tabs, the sidebar, hidden files, Quick Look and keyboard shortcuts, and none for a feature that does not exist yet.
   - [ ] Manual check on `build/CleanerFiles.app`: Help › CleanerFiles Help and Help › Keyboard Shortcuts open the window at the right topic, with networking off.
+- **Notes from `M1-T14`** for the topics: "Click anywhere in a pane to make it the active pane." "Choose View › Show Tab Bar (⇧⌘T) to keep the tab bar visible with one tab." "Go to Folder (⇧⌘G) lets you type a path; Return goes there and Esc cancels." "Local folders update by themselves. Folders on network volumes are checked every 10 seconds while CleanerFiles is active, and once more when you return to the app."
 - **Out of scope**: Onboarding (`M9-T01`); translations (`M9-T03`).
 
 ## Milestone 2: Engine and local operations
@@ -682,8 +685,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M2-T03.
 - **Read first**: `architecture.md` sections 5 (engine-initiated requests) and 7.3; `protocols.md` section 2.2; `security.md` section 5.5; `testing.md` section 12 (row `XPC_Engine_EngineRequests`).
 - **Acceptance criteria**:
-  - [ ] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes `XPC_Engine_EngineRequests`: the engine sends each of the three requests, a test handler replies, and the engine continues; an engine-initiated request is answered while an app request is still outstanding; a reply that never comes times out in the engine and fails the debug connection with `authenticationFailed`; a dropped connection produces `requestCancelled` for its pending request.
-  - [ ] A secret travels only inside the credential reply and arrives in the engine as a `Secret` (`swift test --filter 'Unit_Engine_CredentialReply'`).
+  - [x] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes `XPC_Engine_EngineRequests`: the engine sends each of the three requests, a test handler replies, and the engine continues; an engine-initiated request is answered while an app request is still outstanding; a reply that never comes times out in the engine and fails the debug connection with `authenticationFailed`; a dropped connection produces `requestCancelled` for its pending request.
+  - [x] A secret travels only inside the credential reply and arrives in the engine as a `Secret` (`swift test --filter 'Unit_Engine_CredentialReply'`).
 - **Out of scope**: Keychain lookup and sheets (`M3-T08`, `M3-T11`); prompt queueing rules (`M2-T21`).
 
 #### M2-T05: Engine crash detection, relaunch and the event router
@@ -693,9 +696,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M2-T03.
 - **Read first**: `architecture.md` sections 2 (rules 5 and 6), 5 and 5.1; `transfers.md` sections 16 and 24 (decision 18); `ui.md` sections 1.4 (event router) and 2.2 (Reconnecting row); `testing.md` section 12.
 - **Acceptance criteria**:
-  - [ ] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes the listing part of `XPC_Engine_CrashRelaunch`: after `SIGKILL` of the engine the client reports the interruption within 1 s, a `ListingModel` on the debug connection moves to `disconnected`, and the next `list` relaunches the engine and returns entries within 2 s, for an engine that had run for at least 10 s. For an engine killed right after its start the request is held and answered within 15 s, and the pane shows the waiting state meanwhile.
-  - [ ] `swift test --filter 'Unit_Engine_RelaunchPolicy'` passes with an injected clock: the third crash within 60 s stops automatic relaunch and surfaces one error; a crash after 60 s resets the count.
-  - [ ] `swift test --filter 'Unit_App_EventRouter'` passes: each event type reaches exactly one model; events for an unknown job or connection are dropped without a crash; an `unknown` event is logged as a warning with its name and dropped.
+  - [x] After `BUNDLE_CONFIG=debug scripts/bundle.sh`, `swift test --filter 'XPC_'` passes the listing part of `XPC_Engine_CrashRelaunch`: after `SIGKILL` of the engine the client reports the interruption within 1 s, a `ListingModel` on the debug connection moves to `disconnected`, and the next `list` relaunches the engine and returns entries within 2 s, for an engine that had run for at least 10 s. For an engine killed right after its start the request is held and answered within 15 s, and the pane shows the waiting state meanwhile.
+  - [x] `swift test --filter 'Unit_Engine_RelaunchPolicy'` passes with an injected clock: the third crash within 60 s stops automatic relaunch and surfaces one error; a crash after 60 s resets the count.
+  - [x] `swift test --filter 'Unit_App_EventRouter'` passes: each event type reaches exactly one model; events for an unknown job or connection are dropped without a crash; an `unknown` event is logged as a warning with its name and dropped.
 - **Note**: `EngineClient.init` throws `XPCRichError`, not a `VFSError`, when the service is not found; map it here. A client whose `hello` timed out is closed, so make a new one. `RemoteFileSystem` holds its `EngineClient`, so for panes to survive a relaunch the channel and its `RequestTable` have to become one object per session, which the client replaces.
 - **Out of scope**: Restoring the transfer queue after a crash (`M2-T19`); the reconnect banner view for remote panes (`M3-T20`).
 
@@ -735,9 +738,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Read first**: `testing.md` sections 4.2 and 11; `local-files.md` sections 5.8 and 11.4.
 - **Notes from `M2-T07`**: a test that trashes an item in the temporary directory puts it into the user's own Trash. Run C30 on disk images only, behind the device check that the Trash tests use.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'LocalDisk_Local_Conformance'` passes with one subject each for APFS, case-sensitive APFS, HFS+ and exFAT; the subject for HFS+ declares the decomposed-name normalisation for C32.
-  - [ ] `swift test --filter 'LocalDisk_Local_EdgeCases'` passes: read-only image (`readOnly` capability, every mutation fails with `readOnly`); full 8 MB image (`insufficientSpace`, partial file removed); mode `000` directory, missing execute bit, `uchg` file and a deny-delete ACL each give `permissionDenied`; a path longer than 1,024 bytes; names with a trailing dot or space; hard links, a FIFO and a sparse file (copy never reads a FIFO); `hdiutil detach -force` during a copy gives `connectionLost` or `other` with the system code, never a crash.
-  - [ ] The suite creates and detaches its disk images itself and leaves none attached (`hdiutil info | grep cfm-` prints nothing after the run).
+  - [x] `swift test --filter 'LocalDisk_Local_Conformance'` passes with one subject each for APFS, case-sensitive APFS, HFS+ and exFAT; the subject for HFS+ declares the decomposed-name normalisation for C32.
+  - [x] `swift test --filter 'LocalDisk_Local_EdgeCases|LocalDisk_Local_Clone|LocalDisk_Local_Mutations|LocalDisk_Local_Trash'` passes: read-only image (`readOnly` capability, every mutation fails with `readOnly`); full 8 MB image (`insufficientSpace`, partial file removed); mode `000` directory, missing execute bit, `uchg` file and a deny-delete ACL each give `permissionDenied`; a path longer than 1,024 bytes; names with a trailing dot or space; hard links, a FIFO and a sparse file (copy never reads a FIFO); `hdiutil detach -force` during a copy gives `connectionLost` or `other` with the system code, never a crash. The sparse file and the FIFO on APFS are in `LocalDisk_Local_Clone`, rename of hard links in `LocalDisk_Local_Mutations`, trash of hard links and of a `uchg` file in `LocalDisk_Local_Trash`, and the rest in `LocalDisk_Local_EdgeCases`. The copy of a file with a deny-delete ACL is left to `M2-T13`.
+  - [x] The suite creates and detaches its disk images itself and leaves none attached (`hdiutil info | grep cfm-` prints nothing after the run).
 - **Out of scope**: Performance benchmarks L-P4 to L-P8 (`M9-T05`).
 
 #### M2-T09: `TransferEngine`: job and item model with state machines
@@ -908,7 +911,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M2-T20, M2-T04.
 - **Read first**: `ui.md` sections 8 (queueing, which window, time-outs), 9.2 and 17 (decision 11); `transfers.md` sections 9.1, 9.2 and 9.3; DS 12.3 and 12.4; mockup `06-transfers.html`.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_PromptQueue'` passes with an injected clock: one prompt per window at a time; per-window arrival order; two identical requests are shown once and both receive the answer; a background request is answered "cancel" after 2 minutes; a `requestCancelled` event closes the open prompt; on quit every outstanding request is answered "cancel".
+  - [ ] `swift test --filter 'Unit_App_PromptQueue'` passes with an injected clock: one prompt per window at a time; per-window arrival order; two identical requests are shown once and both receive the answer; a background request is answered "cancel" after 2 minutes; the end of the task in which the engine asked closes its prompt; on quit every outstanding request is answered "cancel".
   - [ ] `swift test --filter 'Unit_App_ConflictModel'` passes: a conflict goes to the window that submitted the job, or the frontmost main window if that one is closed; with no window open the attention state is set and the sheet appears when a window opens.
   - [ ] Journey 4: `Unit_App_ConflictModel` (above) is the unit-level check. Manual step, directly after the manual step of journey 3 in `M2-T20`: copy the same file again, expected: the conflict sheet appears and names the file; choose Skip, expected: the job completes with one skipped item and the target file's modification date is unchanged (`stat` before and after).
 - **Out of scope**: Credential and trust sheets (`M3-T11`), which reuse this queue.
@@ -993,18 +996,18 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T07, M0-S1, M0-S8.
 - **Read first**: `testing.md` sections 3.4, 6 (SSH family table and "Other keys"), 7 and 17; ADR 0014.
 - **Acceptance criteria**:
-  - [ ] `scripts/test-servers up` returns within 60 s with cached images and `scripts/test-servers status` lists `sshd-main`, `sshd-totp`, `sshd-chroot`, `sshd-bastion`, `sshd-bastion-noforward`, `ssh-swap` and `sftpgo` as healthy with the ports of `testing.md` section 6.
-  - [ ] `Tests/Servers/.env.generated` contains `CFM_TEST_SSH_MAIN`, `_TOTP`, `_CHROOT`, `_BASTION`, `_BASTION_NOFWD`, `_SWAP`, `_SFTPGO`, `CFM_TEST_TOXIPROXY`, `CFM_TEST_RUNTIME=compose`, `CFM_TEST_USER`, `CFM_TEST_PASSWORD`, `CFM_TEST_TOTP_SECRET`, `CFM_TEST_KEY_DIR` and `CFM_TEST_PKI_DIR`.
-  - [ ] `ssh -p 2201 -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -i "$CFM_TEST_KEY_DIR/id_ed25519" "$CFM_TEST_USER"@127.0.0.1 ls` lists the seed tree; the same through port 2209 works against SFTPGo with `sftp`.
-  - [ ] `scripts/test-servers reset` restores the seed tree and clears all toxics; `scripts/test-servers down` removes every container and `.env.generated`.
-  - [ ] Every upstream image in `compose.yaml` is pinned by tag and digest (`grep -c '@sha256:' Tests/Servers/compose.yaml` equals the number of upstream images).
+  - [x] `scripts/test-servers up` returns within 60 s with cached images and `scripts/test-servers status` lists `sshd-main`, `sshd-totp`, `sshd-chroot`, `sshd-bastion`, `sshd-bastion-noforward`, `ssh-swap` and `sftpgo` as healthy with the ports of `testing.md` section 6.
+  - [x] `Tests/Servers/.env.generated` contains `CFM_TEST_SSH_MAIN`, `_TOTP`, `_CHROOT`, `_BASTION`, `_BASTION_NOFWD`, `_SWAP`, `_SFTPGO`, `CFM_TEST_TOXIPROXY`, `CFM_TEST_RUNTIME=compose`, `CFM_TEST_USER`, `CFM_TEST_PASSWORD`, `CFM_TEST_TOTP_SECRET`, `CFM_TEST_KEY_DIR` and `CFM_TEST_PKI_DIR`.
+  - [x] `ssh -F /dev/null -p 2201 -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -o IdentitiesOnly=yes -o IdentityAgent=none -i "$CFM_TEST_KEY_DIR/id_ed25519" "$CFM_TEST_USER"@127.0.0.1 ls seed` lists the seed tree; the same through port 2209 works against SFTPGo with `sftp`. (The seed tree is in `seed`, not in the login directory itself, because C35 and the full file system need places beside it.)
+  - [x] `scripts/test-servers reset` restores the seed tree and clears all toxics; `scripts/test-servers down` removes every container and `.env.generated`.
+  - [x] Every upstream image in `compose.yaml` is pinned by tag and digest (`grep -c '@sha256:' Tests/Servers/compose.yaml` equals the number of upstream images).
 - **Note**: a container that stores files of 1 GiB needs more than 512 MB of memory (S8). The notes on `httpd` are in `M6-T02`.
 - **Out of scope**: FTP, S3 and WebDAV services (`M5-T07`, `M6-T02`); `sshd-nosftp` and `dropbear` (`M7-T08`); the `record` and `hosts` subcommands (`M5-T07`, `M6-T02`).
 
 #### M3-T02: Native smoke servers, toxiproxy client and `scripts/test-fault`
 
 - **Goal**: The macOS smoke tier runs without containers, and fault tests can drive toxiproxy and the compose stack from Swift.
-- **Modules and files**: `scripts/test-servers` (`up --native`), `Tests/Servers/native/` (`sftpgo.json`, `sshd_config`, `toxiproxy.json`, `versions.txt` with pinned versions and SHA-256); `Sources/TestSupport/` (toxiproxy HTTP client, compose helper for pause, unpause, restart and exec, the fault-tier reset in the scoping trait, injected short time-outs); `scripts/test-fault`.
+- **Modules and files**: `scripts/test-servers` (`up --native`), `Tests/Servers/native/` (`sftpgo.json`, `sshd_config`, `toxiproxy.json`, `versions.txt` with pinned versions and SHA-256); `Sources/TestSupport/` (toxiproxy HTTP client, compose helper for pause, unpause, restart and exec, the fault-tier reset in the scoping trait, injected short time-outs); `scripts/test-fault`. The fault-tier reset must remove netem rules itself (`tc qdisc del`): `scripts/test-servers reset` leaves them.
 - **Depends on**: M3-T01.
 - **Read first**: `testing.md` sections 7 (`up --native` row), 8.1, 17 and 18.
 - **Acceptance criteria**:
@@ -1035,10 +1038,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M3-T03, M2-T02.
 - **Read first**: `security.md` sections 5.6 and 4.3; `architecture.md` sections 7.3 and 8 (runtime sockets); `protocols.md` section 3.2; `testing.md` section 15 (row `Unit_Security_AskpassSocket`).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_Security_AskpassSocket'` passes: a prompt with a wrong or missing token is refused; the socket file has mode `0600`; the socket path is at most 104 bytes; a token is valid for one connection attempt only; the handler receives prompt and hint unchanged, including non-UTF-8 bytes.
-  - [ ] A test in the `XPC` plan (`XPC_Engine_AskpassPeer`) shows that a process that is not the bundled `cfm-askpass` is rejected even with a valid token. (Skipped on an ad hoc bundle, like `XPC_Engine_PeerRequirement`.)
-  - [ ] `cfm-askpass` run by hand with no `CFM_` variables exits 1 and prints nothing to standard output.
-  - [ ] The secret written to the socket is taken from a `Secret` and the engine's copy is released immediately afterwards (test hook on `Secret`).
+  - [x] `swift test --filter 'Unit_Security_AskpassSocket'` passes: a prompt with a wrong or missing token is refused; the socket file has mode `0600`; the socket path is at most 104 bytes; a token is valid for one connection attempt only; the handler receives prompt and hint unchanged, including non-UTF-8 bytes.
+  - [x] A test in the `XPC` plan (`XPC_Engine_AskpassPeer`) shows that a process that is not the bundled `cfm-askpass` is rejected even with a valid token. (Skipped on an ad hoc bundle, like `XPC_Engine_PeerRequirement`.)
+  - [x] `cfm-askpass` run by hand with no `CFM_` variables exits 1 and prints nothing to standard output.
+  - [x] The secret written to the socket is taken from a `Secret` and the engine's copy is released immediately afterwards (test hook on `Secret`).
 - **Out of scope**: Deciding what to answer (`M3-T05`, `M3-T11`).
 
 #### M3-T05: `SSHTransport`: prompt classification
@@ -1048,10 +1051,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M3-T04.
 - **Read first**: `security.md` sections 5.5, 5.7 and 6.2; `protocols.md` section 3.3; `testing.md` section 5 (row `Unit_SSH_AskpassClassifier`).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_SSH_AskpassClassifier'` passes: every row of `Fixtures/askpass/prompts.tsv` is classified as its expected class, one parameterised test per row.
-  - [ ] Hostile variants are classified as unknown: a keyboard-interactive prompt whose text imitates the password prompt for another host; a password-style prompt that is not the first prompt of an attempt; a prompt for a jump host; text with trailing content after the anchored form; a password prompt while a jump host has the same `user@host` as the target.
-  - [ ] The host-key question is recognised by its text, because it carries no hint, and the short question after a wrong fingerprint is answered with `no`.
-  - [ ] Only the classes marked "Yes" in the table of `security.md` section 5.7 report `mayAnswerFromKeychain`; hint `none` is always a notice.
+  - [x] `swift test --filter 'Unit_SSH_AskpassClassifier'` passes: every row of `Fixtures/askpass/prompts.tsv` is classified as its expected class, one parameterised test per row.
+  - [x] Hostile variants are classified as unknown: a keyboard-interactive prompt whose text imitates the password prompt for another host; a password-style prompt that is not the first prompt of an attempt; a prompt for a jump host; text with trailing content after the anchored form; a password prompt while a jump host has the same `user@host` as the target.
+  - [x] The host-key question is recognised by its text, because it carries no hint, and the short question after a wrong fingerprint is answered with `no`.
+  - [x] Only the classes marked "Yes" in the table of `security.md` section 5.7 report `mayAnswerFromKeychain`; hint `none` is always a notice.
 - **Out of scope**: The UI for prompts (`M3-T11`).
 
 #### M3-T06: `SSHTransport`: ControlMaster supervision and channels
@@ -1068,6 +1071,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Cancelling during connect, during authentication and during a read terminates the `ssh` children within 1 s (`kill -0` fails), and no child remains after `disconnect` or after the test process exits, a jump host's `ssh` included. Closing an exec channel whose remote command ignores end of input (`sleep 60`) ends its `ssh` within 1 s.
   - [ ] `swift test --filter 'Integration_SSH_MasterLifetime'` passes on macOS and Linux: after `SIGKILL` of a process that holds a connection with an open SFTP channel, no `ssh` is left within 1 s, a jump host's included. With an exec channel that runs `sleep 60` the master stays, and the next start ends it with `ssh -O exit`.
   - [ ] `swift test --filter 'Unit_SSH_ErrorMapping'` passes: each row of the table in `protocols.md` section 3.6 maps from recorded standard-error text and exit status to its `VFSError`.
+  - [ ] The askpass server answers only a peer in the process group of the `ssh` that this connection attempt started. A test runs the bundled `cfm-askpass` from outside that group with the right token and socket, and it is refused; the askpass of a jump host's `ssh` is answered.
+- **Note from `M3-T04`**: Another program of the same user can read the token from the environment of a waiting `cfm-askpass` and run our signed `cfm-askpass` itself (`security.md` section 4.3). The peer check of `M3-T04` does not stop that; the check of the process group above does. `ssh` must be the leader of a session of its own, because a process can join a group of its own session only.
+- **Notes from `M3-T04` for this task**: Call `AskpassServer.close()` on every way out, also after an error, because an open question keeps the server alive. For a notice (hint `none`) the handler waits until it is cancelled, because an answer or nil ends `cfm-askpass`. `AskpassPeerCheck.none` is only for a build with `CFM_ADHOC_PEERS`.
+- **Notes from `M3-T05`**: Make one `PromptClassifier` per attempt and give it the prompts one at a time, in order. Resolve the target and every jump host with `ssh -G` first; a jump host left out means that no password comes from the Keychain.
 - **Out of scope**: Host-key decisions (`M3-T07`); pooling (`M3-T10`).
 
 #### M3-T07: Host-key trust: known-hosts files, first contact and changed keys
@@ -1149,19 +1156,19 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M3-T13: SFTP codec: OpenSSH extensions and decoder fuzzing
 
 - **Goal**: The supported OpenSSH extensions encode and decode, and the decoder is robust against malformed input.
-- **Modules and files**: `Sources/SFTPBackend/Codec/Extensions.swift` (`posix-rename@openssh.com`, `statvfs@openssh.com`, `fsync@openssh.com`, `limits@openssh.com`, `copy-data`, `hardlink@openssh.com`, and `SSH_FXP_SYMLINK` with the argument order chosen by server family as the `createSymlink` row of `protocols.md` section 4.3 states (unverified; section 7, risk R20), negotiation from the `VERSION` packet); `Tests/SFTPBackendTests/`.
+- **Modules and files**: `Sources/SFTPBackend/Codec/Extensions.swift` (`posix-rename@openssh.com`, `statvfs@openssh.com`, `fsync@openssh.com`, `limits@openssh.com`, `copy-data`, `hardlink@openssh.com`, and `SSH_FXP_SYMLINK` with the argument order chosen by server family as the `createSymlink` row of `protocols.md` section 4.3 states (the OpenSSH order agrees with the packets captured in spike S4; other servers are unverified; section 7, risk R20), negotiation from the `VERSION` packet); `Tests/SFTPBackendTests/`.
 - **Depends on**: M3-T12.
 - **Read first**: `protocols.md` sections 4.1, 4.2, 4.3 (row `createSymlink` and the last paragraph), 4.6 and 14 (decision 16); `testing.md` section 5 (row `Unit_SFTP_DecoderFuzz`).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_SFTP_Codec'` now also round-trips every supported extension request and reply, and decodes a `VERSION` packet with extension pairs into the negotiated set.
-  - [ ] `swift test --filter 'Unit_SFTP_DecoderFuzz'` passes: 100,000 mutations of the captured packets from a fixed seed never crash, never read out of bounds (run once with `--sanitize=address`), never buffer or reserve more than the packet limit because of a length or count on the wire (the decoded values of a valid packet may take a small multiple of its size), and report malformed input as `protocolViolation`.
-  - [ ] With `CFM_TEST_NIGHTLY=1` the suite runs 10,000,000 mutations from a random seed that is printed.
+  - [x] `swift test --filter 'Unit_SFTP_Codec'` now also round-trips every supported extension request and reply, and decodes a `VERSION` packet with extension pairs into the negotiated set.
+  - [x] `swift test --filter 'Unit_SFTP_DecoderFuzz'` passes: 100,000 mutations of the captured packets from a fixed seed never crash, never read out of bounds (run once with `--sanitize=address`), never buffer or reserve more than the packet limit because of a length or count on the wire (the decoded values of a valid packet may take a small multiple of its size), and report malformed input as `protocolViolation`. (Shown on 2026-12-28, also with `--sanitize=address`. The plain run does not assert the bound on reserved memory; only a manual sanitiser run with an allocation cap did.)
+  - [x] With `CFM_TEST_NIGHTLY=1` the suite runs 10,000,000 mutations from a random seed that is printed.
 - **Out of scope**: Using the extensions in `FileSystem` operations (`M3-T16`).
 
 #### M3-T14: SFTP request pipeline and session establishment
 
 - **Goal**: A session actor sends requests over a byte channel, matches out-of-order replies by id, bounds outstanding work, and performs the opening handshake.
-- **Modules and files**: `Sources/SFTPBackend/Session/` (request ids, reply matching, the window of 64 requests or 8 MiB, reply time-out, cancellation of one request without breaking the session, `INIT` and `VERSION`, `limits`, `REALPATH "."`, the "subsystem request failed" detection for the SCP fallback). The session takes all whole packets from the decoder after each `append`, and drops the decoder and the channel after a failure, because the decoder does not bound its input itself. The encoder does not check the packet limit, so a `WRITE` payload is kept within 256 KiB here and in `M3-T15`; `Tests/SFTPBackendTests/` (an in-memory `SSHChannel` double with scripted replies).
+- **Modules and files**: `Sources/SFTPBackend/Session/` (request ids, reply matching, the window of 64 requests or 8 MiB, reply time-out, cancellation of one request without breaking the session, `INIT` and `VERSION`, `limits`, `REALPATH "."`, the "subsystem request failed" detection for the SCP fallback). The session takes all whole packets from the decoder after each `append`, and drops the decoder and the channel after a failure, because the decoder does not bound its input itself. The encoder does not check the packet limit, so a `WRITE` payload is kept within 256 KiB here and in `M3-T15`; `Tests/SFTPBackendTests/` (an in-memory `SSHChannel` double with scripted replies). The version check and the negotiated set exist as `SFTPServerExtensions(version:extensions:serverVersion:)` in the codec; the session makes it from the `VERSION` packet and the SSH version string of the server (nil if unknown) and keeps it. The decoder does not bound its own input, so the session takes all whole packets after each append.
 - **Depends on**: M3-T13, M3-T06.
 - **Read first**: `protocols.md` sections 2.4, 4.2 and 4.5; `architecture.md` section 9.
 - **Acceptance criteria**:
@@ -1243,6 +1250,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_PaneState'` now covers the remote rows of the designed-state table in `ui.md` section 2.2 (Not connected, Connecting, Reconnecting, Offline, Disconnected) from scripted `connectionStateChanged` events.
   - [ ] A restored remote tab stays in "Not connected" and connects only when first shown and "Reconnect automatically" is on; restoring raises no sheet (unit test with a fake engine).
   - [ ] Journey 10: `Unit_App_PaneState` (above) covers the Disconnected and Reconnecting rows from scripted events, including `disconnected(.engineRestarted)`. Manual step with a pane connected to the native SFTPGo: run `pkill -KILL CleanerFilesEngine` in Terminal, expected: within 2 s the remote pane shows the reconnect banner; choose Reconnect, expected: the listing returns without a host-key sheet.
+- **Notes from `M2-T05`**: The app creates one `EngineClient` with its `PromptCoordinator` as handler (`M2-T04`), reads its `updates` for as long as it runs and passes each to the `EngineEventRouter`. The relaunched engine knows no connection, so Reconnect calls `ConnectionStates.add`, sends `connect`, and the listings of that connection start again at `connected`. `stopped` needs the banner with Try Again (`allowRelaunch()`; transfers.md section 16). A connection added in the instant after a crash can show Reconnecting until its next state event.
 - **Out of scope**: Dropping files on a sidebar server (works through `M2-T23` once the pane is connected; the "connect first" path is checked manually here).
 
 #### M3-T21: Remote transfers with resume
@@ -1730,11 +1738,11 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_HTTP_Transport'` passes against the transcript server: a 64 MiB streamed upload to a server that stops reading takes no more than 1 MiB from the producer beyond what the server has read; a streamed download delivers chunks as they arrive; cancellation closes the socket within 1 s; a redirect to another scheme, host or port is refused; header values with CR or LF are rejected; each `URLError` code of the table in `protocols.md` section 7.5 maps to its `VFSError`.
   - [ ] On macOS `swift test --filter 'Transcript_HTTP_(DigestChallenge|NTLMChallenge|DownloadBackPressure|DownloadCancel|SlowSourceRelay)'` passes (`testing.md` section 20). `DownloadBackPressure` also shows that one slow reader does not stall another request of the same session.
-  - [ ] The challenge hook is called for Basic challenges, and on macOS for Digest challenges, and its credential is used with persistence `none` (a second request triggers the hook again).
+  - [ ] The challenge hook is called for Basic challenges, and on macOS for Digest challenges, and its credential is used with persistence `forSession` (a second request of the session does not trigger the hook, a new session does; S11).
   - [ ] A body shorter than `Content-Length` is reported as `connectionLost` (`Transcript_HTTP_Errors`, truncated-body case).
   - [ ] The module builds and `Unit_HTTP_Transport` passes on Linux, where downloads use bounded `Range` requests. The macOS-only features are those of `testing.md` section 20.
 - **Note** (spike S8): download back-pressure must not use `URLSessionTask.suspend()`. On macOS block the delegate callback; on Linux use bounded `Range` requests (8 MiB was tested). S8 blocked the callback with one download per session only. Upload progress counts the bytes taken from the source, not `didSendBodyData`, which lags. On Linux: set `Transfer-Encoding` to a single blank for a streamed upload with `Content-Length`, ignore interim 1xx responses, and hold back a `401` until the challenge is decided.
-- **Note**: S3 needs three things from this module (`protocols.md` sections 2.4 and 7.3): a URL built from an already encoded path without a second encoding, a per-request switch that refuses every redirect, and a per-request reply time-out. `URLSession` decompresses gzip-encoded responses; section 9, item 13, is open on whether downloads need another client.
+- **Note**: S3 needs three things from this module (`protocols.md` sections 2.4 and 7.3): a URL built from an already encoded path without a second encoding, a per-request switch that refuses every redirect, and a per-request reply time-out. `URLSession` decompresses gzip-encoded responses; section 9, item 14, is open on whether downloads need another client.
 - **Out of scope**: S3 and WebDAV logic; any per-connection proxy setting (deferred).
 
 #### M6-T02: S3 and WebDAV test servers
@@ -1788,7 +1796,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Integration_S3_Basics'` passes against `seaweedfs` with path-style addressing, and with virtual-hosted addressing when the host names resolve: list with more than 1,000 keys across pages, upload, ranged download, CopyObject, DeleteObjects of 1,500 keys in two requests.
   - [ ] A bucket name containing a dot is addressed path-style even with virtual-hosted addressing selected.
 - **Out of scope**: Multipart (`M6-T06`); presets and editor (`M6-T14`).
-- **Open**: conformance check C43 expects `notFound` for a missing key in `removeMany`, but DeleteObjects reports a missing key as deleted. This task settles which of the two changes. Section 9, item 13 (objects stored with a content coding), is also open.
+- **Open**: conformance check C43 expects `notFound` for a missing key in `removeMany`, but DeleteObjects reports a missing key as deleted. This task settles which of the two changes. Section 9, item 14 (objects stored with a content coding), is also open.
 
 #### M6-T06: `S3Backend`: multipart upload with resume
 
@@ -1850,6 +1858,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Transcript_WebDAV_Operations'` passes: each row of the operation table in `protocols.md` section 8.3 sends the listed requests with the listed headers; each row of the response table in section 8.4 maps as listed, including `207` on `DELETE`, `405` on `MKCOL` and `409`; a `200` reply to a ranged `GET` yields `unsupported(operation: "resume")`; a server without `PROPFIND` fails with `unsupported(operation: "PROPFIND")`.
   - [ ] `swift test --filter 'Integration_WebDAV_Auth'` passes against `httpd`: no authentication, and Basic over HTTP and HTTPS; a wrong password gives `authenticationFailed` after one challenge round. On macOS `Integration_WebDAV_DigestAuth` does the same with Digest (`testing.md` section 20).
   - [ ] A redirect to another origin fails and the credential is not sent to the new origin (transcript test).
+  - [ ] A full and a ranged `GET` of a file that the server sends with `Content-Encoding: gzip` give the file's own bytes or a clear error, never wrong content; the choice is recorded in section 9, item 14.
 - **Out of scope**: Quirk profiles and Nextcloud chunking (`M6-T11`); NTLM beyond the macOS-only transcript test of `M6-T01` if S11 records it as unsupported in the engine.
 
 #### M6-T11: WebDAV quirk profiles and Nextcloud chunked upload
@@ -2513,7 +2522,7 @@ Likelihood and impact are High, Medium or Low. "Retired by" names the spike or t
 | R24 | Mounting through NetFS behaves differently from its header: the sign-in window is lost behind the app, macOS asks at every mount, or the Local Network permission blocks it. | Medium | Low: SMB is awkward, nothing else is affected. | `M3-T26` | Our own password sheet and Keychain item, passed to NetFS (ADR 0020). |
 | R18 | The other design documents are still being edited while tasks are implemented, so a "Read first" reference no longer says what the task assumed. | Medium | Low | Each task's first step (section 1.1) | The implementer follows `architecture.md`, then the owning document, and records the mismatch in section 9. |
 | R19 | Fault-tier tests are flaky (toxiproxy timing, FTP passive ports shared between suites). | Medium | Low: slows work, hides real failures. | `M3-T02`, `M3-T22`, `M5-T12` | The flakiness policy of `testing.md` section 17: serialised suites, one rerun, flaky tests reported and fixed within the milestone. |
-| R20 | Small facts that the documents mark as unverified and that are too small for a spike turn out to be wrong: (a) the argument order of the SFTP symbolic-link request on OpenSSH and on other servers (`protocols.md` section 4.3); (b) that `swift test --no-parallel` serialises Swift Testing suites (`testing.md` section 8.1); (c) that XCUITest drives the AppKit panes of the script-built app reliably enough for the ten smoke tests on the hosted `xcode-27` image, and that drag and drop, context menus and extensions cannot be automated (`testing.md` section 13). | Medium | Low: each has a stated fallback and is found by the first task that relies on it. | (a) `M3-T17`, conformance check C42 on every SFTP server; (b) `M3-T02`; (c) `M8-T09` | (a) Choose the order per server family from the test results and correct `protocols.md` section 4.3. (b) Nest all `Fault_` suites under one `.serialized` parent and correct `testing.md` section 8.1. (c) A smoke test that cannot be made stable keeps the `Unit_App_` suite and the manual step it had before milestone 8, and `testing.md` section 13 is corrected. |
+| R20 | Small facts that the documents mark as unverified and that are too small for a spike turn out to be wrong: (a) the argument order of the SFTP symbolic-link request on servers other than OpenSSH (the OpenSSH order agrees with the capture of spike S4) (`protocols.md` section 4.3); (b) that `swift test --no-parallel` serialises Swift Testing suites (`testing.md` section 8.1); (c) that XCUITest drives the AppKit panes of the script-built app reliably enough for the ten smoke tests on the hosted `xcode-27` image, and that drag and drop, context menus and extensions cannot be automated (`testing.md` section 13). | Medium | Low: each has a stated fallback and is found by the first task that relies on it. | (a) `M3-T17`, conformance check C42 on every SFTP server; (b) `M3-T02`; (c) `M8-T09` | (a) Choose the order per server family from the test results and correct `protocols.md` section 4.3. (b) Nest all `Fault_` suites under one `.serialized` parent and correct `testing.md` section 8.1. (c) A smoke test that cannot be made stable keeps the `Unit_App_` suite and the manual step it had before milestone 8, and `testing.md` section 13 is corrected. |
 
 ## 8. Traceability
 
@@ -2577,7 +2586,7 @@ This section records places where the documents were silent or contradicted each
 | 11 | Resizing a window with 100,000 rows loaded blocks the main thread for 115 to 134 ms (S14), above the limit of 100 ms in `testing.md` section 14. | Resolved: the real view takes 4.5 ms (median) and at most 38 ms per resize step (`M1-T13`, 50 steps, window outside the screen). The limit stays. A live resize of a visible window has not been measured. |
 | 12 | An ad hoc release bundle cannot talk to its engine, so a rehearsal without a certificate cannot exercise it (`security.md` section 13.1). | Accepted: engine tests use the ad hoc debug bundle, and engine measurements a bundle with a real identity. |
 | 13 | The state diagrams of `transfers.md` sections 2.4 and 2.5 lack transitions that other sections need. Jobs: `queued > paused` and `waitingForConnection > paused` (section 5, Pause All; section 14.3 step 2), `running > queued` and `waitingForConnection > queued` (section 14.3 step 2). Items: `pending > failed` (section 3 step 9, a directory that cannot be listed; section 20, an item blocked by an earlier failure); `needsDecision`, `awaitingChildren`, `verifying`, `paused`, `waitingForConnection` and `retryWait > cancelled` (section 5, Cancel job); `running > pending` and `verifying > pending` (section 14.3 step 1). To be decided: `waitingForConnection > retryWait` and `pending > waitingForConnection` (section 8), `verifying > paused` (section 5), and `running > needsDecision` for `partialExists` and `remoteChanged` (sections 7.2 and 19), unless those checks run while the item is still `pending`. | Partly closed: `M2-T12` added `queued > paused`, `waitingForConnection > paused`, `running > pending` and the six `> cancelled` arrows to the diagrams, the model and its tests; `pending > failed` was there already. Open: `running > queued`, `waitingForConnection > queued` and `verifying > pending` (`M2-T18`), and those listed as to be decided. |
-| 14 | `URLSession` decompresses files sent with `Content-Encoding: gzip` and fails ranged reads of them (S10). For S3 the fallback reads from 0 and discards the bytes before the offset, which for a large offset can outlast the stall watchdog of 120 s (`transfers.md` section 8). WebDAV has no way to prevent the decoding. | Open: until then S3 follows `protocols.md` section 7.3. `M0-S11` measures WebDAV, `M6-T05` checks the watchdog and `M6-T07` checks AWS. If the fallback is not good enough, downloads need an HTTP client that does not decode, which changes the `HTTPTransport` row in `architecture.md` section 3 and ADRs 0008 and 0009. |
+| 14 | `URLSession` decompresses files sent with `Content-Encoding: gzip` and fails ranged reads of them (S10). For S3 the fallback reads from 0 and discards the bytes before the offset, which for a large offset can outlast the stall watchdog of 120 s (`transfers.md` section 8). WebDAV has no way to prevent the decoding. | Open: until then S3 follows `protocols.md` section 7.3. `M6-T10` measures WebDAV (`M0-S11` did not), `M6-T05` checks the watchdog and `M6-T07` checks AWS. If the fallback is not good enough, downloads need an HTTP client that does not decode, which changes the `HTTPTransport` row in `architecture.md` section 3 and ADRs 0008 and 0009. |
 | 15 | The ControlMaster carries an `sftp` or `cat` channel instead of `-N` (S8). A server without SFTP, or one that refuses `cat`, ends that channel and with it the master. `protocols.md` section 4.2 then starts a second master, which means a second login, and a second one-time code where the server asks for one. A server with `MaxSessions 1` has no session left for the engine. | Open: `M7-T10` measures the servers without SFTP (`sshd-nosftp`, `dropbear`) and decides whether the second login can be avoided. Until then the tasks follow `protocols.md` sections 3.2 and 4.2. |
 | 16 | Name order is the English one in every system language (`M1-T11`): Swedish and Danish letters sort with a and o instead of after z, and typographic punctuation, þ and other scripts come after z by their UTF-8 bytes, unlike in Finder. `localizedStandardCompare` alone is too slow (about 1.1 s for 100,000 names), and mixing it with precomputed keys does not give a consistent order. | Open: the product owner accepts this or asks for keys per language. |
 | 17 | Changes are refused in a folder that was entered through a symbolic link (`M2-T06`, ADR 0018): a provider's link in the home folder such as `~/Dropbox`, or `/Volumes/<startup disk>`. | Open: the product owner decides. Recommended: the folder that the user opens is resolved once, and the strict rule applies below it. |

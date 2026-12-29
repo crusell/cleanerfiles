@@ -139,7 +139,7 @@ final class HeldAccess: Sendable {
         return folders.contains { isInCloudFolder($0, home: home) || isUbiquitous($0) }
     }
 
-    private let home = resolved((try? vfsPath(FileManager.default.homeDirectoryForCurrentUser.path.utf8)) ?? .root)
+    private let home = resolved(LocalFS.homeFolder)
 
     /// Below one of the folders in which macOS keeps the files of File Providers. Both paths are resolved.
     func isInCloudFolder(_ path: VFSPath, home: VFSPath) -> Bool {

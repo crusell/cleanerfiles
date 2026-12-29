@@ -14,6 +14,10 @@ func name(_ display: String) -> FileName {
     FileName(raw: Data(display.utf8))
 }
 
+func path(_ components: String...) -> VFSPath {
+    try! VFSPath(components: components.map(name))
+}
+
 private func names(_ displays: [String]) -> Set<FileName> {
     Set(displays.map(name))
 }

@@ -16,6 +16,15 @@ final class BackendRegistry: Sendable {
         fileSystems.withLock { $0[fileSystem.id] = fileSystem }
     }
 
+    /// For the end of a `connect`. `disconnect` cancels it and then unregisters, so with the check inside the lock a
+    /// connection that was dropped cannot stay open.
+    func registerUnlessCancelled(_ fileSystem: any FileSystem) throws {
+        try fileSystems.withLock {
+            try Task.checkCancellation()
+            $0[fileSystem.id] = fileSystem
+        }
+    }
+
     func unregister(_ id: FileSystemID) {
         fileSystems.withLock { $0[id] = nil }
     }
@@ -27,9 +36,11 @@ final class BackendRegistry: Sendable {
         throw VFSError.unsupported(operation: "openFileSystem")
     }
 
-    func connect(_ spec: ConnectionSpec) async throws {
+    func connect(_ spec: ConnectionSpec, prompts: PromptBroker) async throws {
         #if DEBUG
-            if try await connectDebugConnection(spec) { return }
+            if let fileSystem = try await debugFileSystem(for: spec, prompts: prompts) {
+                return try registerUnlessCancelled(fileSystem)
+            }
         #endif
         throw VFSError.unsupported(operation: "connect")
     }

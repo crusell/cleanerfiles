@@ -318,7 +318,7 @@ extension Conformance {
         }
         let trashed = try await fileSystem.trash(path)
         try await requireMissing(context, path, "after trash")
-        let listed = try await context.fileSystem.entries(directory).map(\.name)
+        let listed = try await context.entries(directory).map(\.name)
         try context.require(!path.components.suffix(1).contains(where: listed.contains), "a trashed file is listed")
         guard let trashed else { return }
         try await context.requireContent(trashed, content)
@@ -332,7 +332,7 @@ extension Conformance {
         let subject = context.subject
         if context.capabilities.readOnly {
             let directory = try context.seed(SeedTree.namesDirectory)
-            let listed = try await context.fileSystem.entries(directory).map(\.name)
+            let listed = try await context.entries(directory).map(\.name)
             let expected = SeedTree.specialNames.map(subject.normalise)
             try context.require(
                 listed.count == expected.count && Set(listed) == Set(expected),
@@ -347,7 +347,7 @@ extension Conformance {
             let directory = try await context.directory()
             let path = try directory.appending(file.name)
             try await context.writer.writeFile(path, file.content)
-            let listed = try await context.fileSystem.entries(directory).map(\.name)
+            let listed = try await context.entries(directory).map(\.name)
             let expected = subject.normalise(file.name)
             try context.require(
                 listed == [expected],
@@ -400,7 +400,7 @@ extension Conformance {
             let content = bytes(UInt64(index), 16)
             let path = try directory.appending(name)
             try await fileSystem.writeFile(path, content)
-            let listed = try await context.fileSystem.entries(directory).map(\.name)
+            let listed = try await context.entries(directory).map(\.name)
             try context.require(
                 listed == [subject.normalise(name)] && allowed.contains(Array(listed[0].display.utf8)),
                 "\(text) is listed as \(listed.map { Array($0.raw) }), not \(Array(name.raw))")
@@ -468,7 +468,7 @@ extension Conformance {
         -> [VFSPath: Snapshot]
     {
         var result: [VFSPath: Snapshot] = [:]
-        for entry in try await context.fileSystem.entries(directory) {
+        for entry in try await context.entries(directory) {
             let path = try directory.appending(entry.name)
             result[path] = Snapshot(kind: entry.kind, size: entry.size, modified: entry.modified)
             if entry.kind == .directory {
@@ -560,7 +560,7 @@ extension Conformance {
         for path in paths { try await fileSystem.writeFile(path, content) }
         let failures = try await fileSystem.removeMany(paths)
         try context.require(failures.isEmpty, "removeMany of \(paths.count) files returned \(failures.count) failures")
-        let left = try await context.fileSystem.entries(directory)
+        let left = try await context.entries(directory)
         try context.require(left.isEmpty, "removeMany left \(left.count) of \(paths.count) files")
 
         let removable = try ["first", "last"].map { try directory.appending($0) }

@@ -141,21 +141,12 @@ public final class ListViewController: NSViewController {
         isChangingTable = wasChanging
     }
 
-    /// Calls `onChange` once, in the same step as the next change of what `read` reads and before it takes effect.
-    func track(_ read: () -> Void, onChange: @escaping @MainActor (ListViewController) -> Void) {
-        withObservationTracking(read) { [weak self] in
-            MainActor.assumeIsolated {
-                if let self { onChange(self) }
-            }
-        }
-    }
-
     // MARK: - Following the listing
 
-    /// Every navigation changes the history, also one to the same location, and does so before it stops the listing.
+    /// Every navigation raises `visit`, also one to the same location, and does so before it stops the listing.
     private func observeNavigation() {
-        track {
-            _ = tab.history
+        track(for: self) {
+            _ = tab.visit
         } onChange: { controller in
             controller.isStale = true
             Task { [weak controller] in controller?.takeBaseline() }
@@ -383,7 +374,7 @@ public final class ListViewController: NSViewController {
     // MARK: - Settings
 
     private func observeSettings() {
-        track {
+        track(for: self) {
             _ = tab.sort
             _ = tab.columns
             _ = window.density

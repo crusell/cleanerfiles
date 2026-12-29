@@ -21,6 +21,7 @@ extension WindowModel {
         case .setDensity(let density): self.density = density
         case .setLayout(let layout): self.layout = layout
         case .showHiddenFiles: showsHiddenFiles.toggle()
+        case .showTabBar: showsTabBar.toggle()
         default: break
         }
     }
@@ -44,6 +45,8 @@ extension WindowModel {
             return CommandState(isChecked: self.layout == layout)
         case .showHiddenFiles:
             return CommandState(isChecked: showsHiddenFiles)
+        case .showTabBar:
+            return CommandState(isChecked: showsTabBar)
         case .back:
             return tab.history.back.isEmpty ? .disabled(.noEarlierFolder) : .enabled
         case .forward:

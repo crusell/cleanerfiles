@@ -68,3 +68,12 @@ func connection(_ name: String, group: UUID? = nil, host: String = "h", at sortI
     spec.sortIndex = sortIndex
     return spec
 }
+
+extension ConnectionSpec {
+    mutating func becomeSMB() {
+        var smb = SMBOptions()
+        smb.share = "cfm share"
+        `protocol` = .smb
+        options = .smb(smb)
+    }
+}

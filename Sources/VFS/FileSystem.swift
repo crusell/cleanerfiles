@@ -59,7 +59,12 @@ extension FileSystem {
         throw VFSError.unsupported(operation: "trash")
     }
 
+    /// On a read-only file system this fails with `readOnly`, like every other change. The folder of the first path
+    /// decides, and one that cannot be asked counts as writable.
     public func removeMany(_ paths: [VFSPath]) async throws -> [VFSPath: VFSError] {
+        if let first = paths.first, (try? await capabilities(at: first.parent ?? .root))?.readOnly == true {
+            throw VFSError.readOnly
+        }
         throw VFSError.unsupported(operation: "removeMany")
     }
 

@@ -108,4 +108,18 @@ private final class XPCTransport: EngineTransport {
             log.warning("Could not send to the app: \(.public(String(reflecting: type(of: error))))")
         }
     }
+
+    func ask<Answer: Codable & Sendable>(
+        _ id: RequestID, _ request: EngineRequest, reply: @escaping @Sendable (Result<Answer, any Error>) -> Void
+    ) {
+        do {
+            // XPC calls the handler once, also when the connection breaks. It does not call it when `send` throws.
+            try xpc.send(Message(EngineMessage.request(id: id, request))) {
+                (result: Result<Message<Answer>, any Error>) in
+                reply(result.map(\.body))
+            }
+        } catch {
+            reply(.failure(error))
+        }
+    }
 }

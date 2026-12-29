@@ -2,6 +2,7 @@
     import Foundation
     import TestSupport
     import Testing
+    import VFS
 
     // Sparse disk images for the LocalDisk tier (testing.md section 11). Only what these helpers attached is ever
     // detached.
@@ -21,12 +22,15 @@
         private let file: String
         private let mountPoint: String
 
-        /// A sparse image of 128 MB in `directory`, not attached.
-        static func create(_ format: VolumeFormat, in directory: String) async throws -> DiskImage {
+        /// A sparse image in `directory`, not attached. `size` is passed to `hdiutil -size`.
+        static func create(_ format: VolumeFormat, in directory: String, size: String = "128m") async throws
+            -> DiskImage
+        {
             let base = "\(directory)/cfm-\(format)-\(UUID().uuidString)"
-            try await hdiutil([
-                "create", "-size", "128m", "-fs", format.rawValue, "-volname", "CFMT", "-type", "SPARSE",
-                "-nospotlight", base,
+            // `-ov` for the file that a failed attempt may leave.
+            try await hdiutilWhenFree([
+                "create", "-size", size, "-fs", format.rawValue, "-volname", "CFMT", "-type", "SPARSE",
+                "-nospotlight", "-ov", base,
             ])
             return DiskImage(file: base + ".sparseimage", mountPoint: base + ".mnt")
         }
@@ -39,8 +43,9 @@
             return mountPoint
         }
 
-        func detach() async throws {
-            try await Self.detach(mountPoint)
+        /// With `force` the volume is taken away at once, also while it is in use.
+        func detach(force: Bool = false) async throws {
+            try await Self.detach(mountPoint, force: force)
         }
 
         /// The first access to a new volume can wait for a privacy dialog that nobody answers, so a child process does
@@ -97,7 +102,7 @@
                         }
                     }
                     let path: String
-                    let entities: [Entity]
+                    let entities: [Entity]?  // nil while the image is being attached, also by another program
 
                     enum CodingKeys: String, CodingKey {
                         case path = "image-path"
@@ -108,9 +113,10 @@
             }
             let info = try PropertyListDecoder().decode(Info.self, from: try await hdiutil(["info", "-plist"]))
             return info.images.filter { $0.path.hasPrefix(directory + "/") }.compactMap { image in
-                image.entities.lazy.compactMap(\.mountPoint).first
+                let entities = image.entities ?? []
+                return entities.lazy.compactMap(\.mountPoint).first
                     // The shortest, lowest name is the image's own disk, not a partition or an APFS container.
-                    ?? image.entities.compactMap(\.device).min { ($0.count, $0) < ($1.count, $1) }
+                    ?? entities.compactMap(\.device).min { ($0.count, $0) < ($1.count, $1) }
             }
         }
 
@@ -124,18 +130,33 @@
         }
 
         /// On a busy machine hdiutil can report an error although the volume is gone, so what is left decides.
-        private static func detach(_ target: String) async throws {
+        private static func detach(_ target: String, force: Bool = false) async throws {
             let isAttached = {
                 target.hasPrefix("/dev/") ? FileManager.default.fileExists(atPath: target) : isMount(target)
             }
             do {
-                try await hdiutil(["detach", target])
+                try await hdiutil(["detach"] + (force ? ["-force"] : []) + [target])
             } catch {
                 guard isAttached() else { return }
                 do {
-                    try await hdiutil(["detach", "-force", target])
+                    try await hdiutilWhenFree(["detach", "-force", target])
                 } catch {
                     if isAttached() { throw error }
+                }
+            }
+        }
+
+        /// Tries again for up to a minute while the disk system is busy with other images, as it is on a CI runner.
+        private static func hdiutilWhenFree(_ arguments: [String]) async throws {
+            let limit = ContinuousClock.now + .seconds(60)
+            while true {
+                do {
+                    try await hdiutil(arguments)
+                    return
+                } catch let error as DiskImageError
+                    where error.description.contains("Resource busy") && ContinuousClock.now < limit
+                {
+                    try await Task.sleep(for: .seconds(1))
                 }
             }
         }
@@ -197,6 +218,20 @@
         }
     }
 
+    /// Fails when the item is not on a test image: an item of the startup volume would go to the user's own Trash. For
+    /// an item that does not exist, the folder answers.
+    func requireOnTestImage(_ path: VFSPath) throws {
+        var home = stat()
+        try #require(lstat(NSHomeDirectory(), &home) == 0)
+        var item = stat()
+        if lstat(DiskFileSystem.filePath(path), &item) != 0 {
+            try #require(errno == ENOENT)
+            try #require(lstat(DiskFileSystem.filePath(try #require(path.parent)), &item) == 0)
+        }
+        try #require(item.st_dev != home.st_dev)
+        try #require(DiskFileSystem.filePath(path).contains("/cfm-images-"))
+    }
+
     /// The volumes that `DiskImageTrait` attached for the running suite.
     struct DiskImages: Sendable {
         let mountPoints: [VolumeFormat: String]
@@ -207,9 +242,11 @@
     /// Creates and attaches one image of each format before a suite, and detaches them afterwards.
     struct DiskImageTrait: SuiteTrait, TestScoping {
         private let formats: [VolumeFormat]
+        private let size: String
 
-        init(_ formats: [VolumeFormat]) {
+        init(_ formats: [VolumeFormat], size: String = "128m") {
             self.formats = formats
+            self.size = size
         }
 
         /// The images are shared by the tests of the suite.
@@ -221,7 +258,7 @@
             try await DiskImage.withScratchDirectory { directory in
                 var mountPoints: [VolumeFormat: String] = [:]
                 for format in formats {
-                    mountPoints[format] = try await DiskImage.create(format, in: directory).attach()
+                    mountPoints[format] = try await DiskImage.create(format, in: directory, size: size).attach()
                 }
                 try await DiskImages.$current.withValue(DiskImages(mountPoints: mountPoints)) {
                     try await function()

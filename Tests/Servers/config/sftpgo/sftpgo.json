@@ -1,0 +1,19 @@
+{
+  "common": {
+    "max_per_host_connections": 0,
+    "defender": { "enabled": false }
+  },
+  "sftpd": {
+    "bindings": [{ "port": 2022, "address": "" }],
+    "password_authentication": true,
+    "keyboard_interactive_authentication": true
+  },
+  "data_provider": {
+    "create_default_admin": true
+  },
+  "httpd": {
+    "bindings": [
+      { "port": 8080, "address": "", "enable_web_admin": false, "enable_web_client": false, "enable_rest_api": true }
+    ]
+  }
+}

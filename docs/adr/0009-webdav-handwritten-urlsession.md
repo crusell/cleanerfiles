@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-28, pending spike S11 (`PROPFIND` fixtures from six servers and a 5 GB `PUT`).
+Accepted, 2026-12-28. Spike S11 confirmed it with eight servers.
 
 ## Context
 
@@ -70,7 +70,16 @@ Details: [protocols.md](../protocols.md) section 13.
 
 ## Spike result
 
-**S8, 2026-12-28: the decision stands; S11 is still pending.** `URLSession` on macOS and FoundationNetworking on Linux (Swift 6.4.4), against Apache httpd and stub servers. Report: `spikes/S08-linux-portability/RESULT.md`.
+**S11, 2026-12-28: the decision stands, with changes.** Apache httpd 2.4.72, nginx 1.31.11 with dav-ext, SabreDAV 4.7.0, rclone 1.76.1, hacdias/webdav 6.0.2, SFTPGo 2.8.0, Nextcloud 35.0.4 and ownCloud 10.16.8, in containers on one Mac. Report: `spikes/S11-webdav-fixtures/RESULT.md`; an independent check repeated the main results.
+
+- One parser gives the same 18 entries for all eight fixture sets.
+- A streamed `PUT` of 5 GiB with `Content-Length` arrived intact 3 of 3 times on every server, with the client at 12 to 17 MiB, so no spool file is needed. Nextcloud accepted it only after its limit of 1 GiB was lifted; its chunked upload version 2 works with the default limit (at most 22 MiB). The Mac was busy, so the times say nothing about speed.
+- Changed: credential persistence is `forSession` and not `none`; `Expect: 100-continue` is set on uploads; a `PROPFIND` comes before `.create` where the server ignores `If-None-Match`; hrefs are compared by host only.
+- Confirmed: writing to a temporary name. A `PUT` onto an existing file can destroy it on four of the eight servers.
+- Profile detection, `X-OC-Mtime` and, from inside an XPC service, Basic, Digest and NTLM work.
+- Not tested: a Windows NTLM server, HTTPS and HTTP/2, a real reverse proxy, files sent with `Content-Encoding: gzip`, and why 3 of 33 parallel Digest uploads with persistence `none` failed.
+
+**S8, 2026-12-28: the decision stands.** `URLSession` on macOS and FoundationNetworking on Linux (Swift 6.4.4), against Apache httpd and stub servers. Report: `spikes/S08-linux-portability/RESULT.md`.
 
 - A streamed `PUT` carries `Content-Length` on both platforms. Linux also sends `Transfer-Encoding: chunked` unless that header is set to a single blank.
 - Basic works on both platforms, also during a streamed 8 MiB `PUT`, whose content arrived intact. Digest and NTLM are answered on macOS only; on Linux the hook is never called and the `401` is delivered. NTLM was tried against a stub, not a real server.
@@ -92,4 +101,4 @@ All checked 2026-12-27 in [research/ftp-s3-webdav-archives.md](../research/ftp-s
 - FileProvider: https://github.com/amosavian/FileProvider
 - neon 0.37.1: https://github.com/notroj/neon (licence text **unverified**)
 - curl NTLM opt-in: https://github.com/curl/curl/blob/master/docs/DEPRECATE.md
-- **Unverified**: ownCloud's chunking variants; rejection of chunked bodies by specific servers; the `X-OC-Mtime` header and the profile detection rules in protocols.md.
+- **Unverified**: ownCloud's chunking variants; rejection of chunked bodies by specific servers.

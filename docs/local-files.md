@@ -100,19 +100,19 @@ Sorting is done in `AppCore`, off the main actor, and is the same for local and 
 
 ## 4. File system events
 
-The app keeps one FSEvents stream for each distinct local directory that is visible in a pane. Background tabs have no stream; they refresh when they become visible.
+The app keeps one FSEvents stream for the local directory that each visible pane shows; two panes in the same folder have one each. `PaneFolder` in `AppCore` owns it, together with the refresh rules below. Background tabs have no stream; they refresh when they become visible.
 
 - The stream is created for the directory's path with `FSEventStreamSetDispatchQueue` (the run-loop variant is deprecated), with the flags for watching the root and for no deferral, and **without** per-file events: the app needs to know only that the watched directory changed. Events for deeper directories are ignored by comparing the event path with the watched path.
 - **Coalescing**: the stream's latency is 0.25 s, but FSEvents makes many calls in a burst whatever the latency is, so `DirectoryWatcher` also joins changes itself: the first is delivered at once, later ones at most every 0.25 s. While its consumer is busy only the strongest change waits (root changed, then full listing, then changed). On a change the app schedules one refresh. A refresh is an incremental new listing compared with the current one by file id and name, so rows are inserted, removed and updated in place. At most one refresh runs at a time; the next starts no sooner than 0.25 s, or twice the duration of the previous refresh, whichever is longer, after the previous one finished. A folder that changes constantly therefore costs at most half of one core's listing time.
 - Events flagged "must scan subdirectories", "user dropped" or "kernel dropped" cause a full new listing. This applies when the flagged path is the watched directory or a parent of it.
-- A "root changed" event means the directory was moved, renamed or deleted. The pane follows a rename when the tab's bookmark still resolves (section 10); otherwise it goes to the nearest existing parent and says so in the status bar. It is the last change of a watcher, whose stream then ends.
+- A "root changed" event means the directory was moved, renamed or deleted. The pane follows a rename when the bookmark that it made beside the listing (`FolderBookmark`) still resolves (section 10), and then shows the resolved path; a folder that was moved to the Trash counts as deleted; otherwise it goes to the nearest existing parent and says so in the status bar. It is the last change of a watcher, whose stream then ends.
 - An unmount gives no "root changed": measured on macOS 27.2 with an ordinary detach of a disk image, a watcher on the mount point gets only an ordinary change and a watcher on a folder in the volume gets nothing. The app therefore stops the watchers of a volume when the volume leaves the volume list (section 12).
 
 **Fallback refresh.** FSEvents does not report changes made by other computers on network volumes, and may be absent on some volume formats. The following always apply as well:
 
 1. A pane refreshes after every job that touched its directory (the engine's `jobStateChanged` events carry the changed directories, [transfers.md](transfers.md) section 12).
 2. A pane refreshes when its window becomes key if the last listing is older than 5 s.
-3. For directories on volumes that are not local (`volumeIsLocalKey` is false), a visible pane refreshes every 10 s while the app is active. `DirectoryWatcher` reports this 10 s change itself; the app stops the watcher while it is inactive.
+3. For directories on volumes that are not local (`volumeIsLocalKey` is false), a visible pane refreshes every 10 s while the app is active. `DirectoryWatcher` reports this 10 s change itself; the app stops the watcher while it is inactive. When the app becomes active again, that watcher starts again and the folder is refreshed. A folder with an ordinary FSEvents watcher is not refreshed on activation, because its watcher went on; item 2 still applies to the key window.
 4. View › Reload (⌘R) always performs a full listing.
 
 ## 5. Copy, move, trash and delete
@@ -202,7 +202,8 @@ Delete Immediately (⌥⌘⌫) is a separate command and always asks for confirm
 | Read-only volumes, disk images | `readOnly`. Commands that write are disabled when the volume reports itself read-only. |
 | Source and destination are the same file (a move onto itself through a link, for example) | Detected by device and file id before starting; the item is `skipped`. This includes two hard links of one file: the engine has to detect them before it offers Replace, because `LocalFS.rename` answers `alreadyExists` for them also with `overwrite`. |
 | Copying a directory into itself or a descendant | Detected before expansion by comparing resolved paths; the job is refused with `nameInvalid`. `LocalFS.rename` gives the same error. |
-| Destination volume disappears during a job | Items fail with `notFound` or `other`; the job ends "completed with errors". Temporary files stay on the volume and are found again by the resume rules if the volume returns. |
+| Path of 1,024 bytes or more | The system does not take it. Operations that need the whole path (list, `stat`, `capabilities`, `openRead`, and any change whose parent folder's path is too long) fail with `nameInvalid`. Creating or removing an item works as long as the path of its parent folder is short enough. |
+| Destination volume disappears during a job | Items fail with `notFound`, `connectionLost` or `other` (on macOS 27.2 a running copy fails with `other`, POSIX code 5); the job ends "completed with errors". Temporary files stay on the volume and are found again by the resume rules if the volume returns. |
 
 ## 6. Permissions and ownership
 
@@ -317,7 +318,7 @@ On macOS 27, access to the data containers and group containers of apps from oth
 - The list (`VolumeList` in `LocalFS`) updates on the DiskArbitration notifications for mount, unmount and rename, within 1 s. `NSWorkspace` has the same notifications but is AppKit, which the engine does not load. For network volumes this is **[unverified]** until `M3-T26`, also that a server that does not answer does not hold up the list for the other volumes. Capacity is read again when the status bar or inspector shows it, at most every 10 s.
 - `LocalFS` uses the per-volume facts (case sensitivity, cloning, Trash) for its own decisions. `capabilities(at:)` is asked per path (architecture section 4.3), so `LocalFS` answers with the facts of the volume that holds the path: `caseSensitive` from the volume's case-sensitivity flag, `trash` false on a read-only volume, true on a writable local volume (the system makes the Trash folder on first use; when this prediction is wrong, `trash` throws `unsupported`), and on a writable network volume true only when the system finds a Trash folder (asking never creates one), `posixPermissions` and `symlinks` from the volume format (false on FAT and exFAT), `readOnly` from the volume's read-only flag, `freeSpace` true, `copyWithinFileSystem` true (cloning is decided per copy, section 5.3), `atomicRename` true, `sinkPublishesAtomically` false, `bulkRemove` false, `resumeRead` and `resumeWrite` true, `setModifiedOnWrite` and `setModified` true, `checksums` all five algorithms, `maxConcurrentOperations` 8, `limited` false. Callers cache the answer per volume.
 - **Eject** is offered for ejectable and network volumes. Before ejecting, the app (1) checks the queue: if any job that is not finished touches the volume, it asks "Cancel N transfers and eject?"; (2) stops its event streams on the volume and moves panes and tabs that show the volume to the home folder; (3) calls `VolumeList.eject`, which uses `FileManager.unmountVolume(at:options:)` with all partitions, eject and no system dialog. If the volume is in use it throws `VFSError.other` with the domain `POSIX` and the code `EBUSY`; an alert says so and offers Try Again. Eject of an SMB share is **[unverified]** until `M3-T26`. Force eject is not offered.
-- When a volume disappears without an eject, panes on it go to the home folder with a status bar note, and jobs follow section 5.8.
+- When a volume disappears without an eject, panes on it go to the home folder with a status bar note, and jobs follow section 5.8. A volume that is renamed gets another mount point, so its old one disappears from the list. A pane on it goes to the same folder below the new mount point, without a note, when the list has a new volume with the same UUID (measured on macOS 27.2 with an APFS disk image: one update of the list, with the UUID kept). A volume without a UUID counts as gone. A volume list without the root volume moves no pane. A hidden volume is not in the list, so a pane on one stays where it is and shows what the next listing says.
 
 ### 12.1 SMB shares
 
@@ -325,7 +326,7 @@ The app mounts an SMB share through the system framework NetFS and then treats i
 
 **Opening an SMB connection:**
 
-1. The app looks for a mounted volume whose remount address (`volumeURLForRemountingKey`) has the same host, port and share, ignoring case, and the same user if the connection names one. If there is one, go to step 4. This lookup runs only when the connection has a share name.
+1. The app looks for a mounted volume whose remount address (`volumeURLForRemountingKey`) has the same host, port and share, ignoring case, and the same user if the connection names one (also ignoring case, and `DOMAIN;user` equals `DOMAIN\user`). It leaves out volumes that another user of the Mac has mounted, and mounts of a folder inside the share. If there is one, go to step 4. This lookup runs only when the connection has a share name.
 2. Otherwise it calls `NetFSMountURLAsync` off the main actor with `smb://host[:port]/share` and the user name, if any, as a separate argument. The share name is percent-encoded. The mount point is left to the system, and no password is passed.
 3. macOS asks for the password if it needs one. If the connection has no share name, macOS shows its share picker. If the user picks several shares, the pane opens the first one returned; the others appear in the sidebar.
 4. The pane navigates to the initial folder inside the mount point. If that folder does not exist, it opens the top of the share and says so in the status bar. Without a share name the initial folder is ignored.
@@ -344,12 +345,11 @@ While macOS mounts, the pane shows Connecting and keeps its previous location. C
 | `EAUTH`; -5045, -5046 (password must change), -5999 (account restricted), -5997 (no common sign-in method), -6004 (guest not supported) | `authenticationFailed(reason:)` |
 | `EACCES`, `EPERM` | `permissionDenied` |
 | `ENOENT`; -5998, -6003 (no shares available) | `notFound` |
-| An unknown host name (code to be measured) | `hostNotFound` |
-| `EHOSTUNREACH`, `EHOSTDOWN`, `ENETUNREACH` | `other(domain: "network", …)`, as for the remote protocols |
+| `EHOSTUNREACH`, `EHOSTDOWN`, `ENETUNREACH` | `other(domain: "network", …)`, as for the remote protocols. An unknown host name arrives as `EHOSTUNREACH` too, so there is no `hostNotFound` (measured, macOS 27.2.1). |
 | `ECONNREFUSED` | `connectionRefused` |
 | `ETIMEDOUT` | `timedOut` |
 | -5996 (no common protocol version) | `unsupported(operation:)` |
-| `EEXIST` | The lookup of step 1 runs again; if it finds no volume, `alreadyExists` |
+| `EEXIST` | The returned mount point is used. If there is none, the lookup of step 1 runs again; if it finds no volume, `alreadyExists` |
 | anything else | `other(domain: "NetFS", …)` |
 
 **Not in v1:** Bonjour browsing of servers, NFS and AFP, mount options, and a terminal for SMB connections.
@@ -425,10 +425,10 @@ Approved by the product owner on 2026-12-28.
 This section was added when the contract was revised; it is placed here so that earlier section numbers do not change.
 
 - **Portable core.** `LocalFS` has a portable core and Darwin-only extras (architecture section 3). The core (list, `stat`, read, write, rename, remove, `createDirectory`, `createSymlink`, `makeName`, `setAttributes` for mode bits and modification date) uses POSIX and Foundation calls only, builds on Linux and is what the Linux test jobs use as an on-disk file system ([testing.md](testing.md)). Everything in this document that names `copyfile`, cloning, `getattrlistbulk`, the Trash, tags, extended attributes, ACLs, BSD flags, FSEvents, Spotlight, bookmarks, File Provider coordination or privacy protection is a Darwin extra behind `#if canImport(Darwin)`. On Linux the core lists with `readdir` and `lstat`, `copyWithinFileSystem`, `trash` and `checksum` beyond the portable hashes throw `unsupported`, and `capabilities(at:)` reports `trash` and `copyWithinFileSystem` false. `checksums` is empty on Linux for now.
-- **`openRead`** opens regular files only. A directory gives `isADirectory`; a FIFO, socket or device gives `unsupported` and never blocks.
+- **`openRead`** opens regular files only. A directory gives `isADirectory`; a FIFO, socket or device gives `unsupported` and never blocks. `read` throws `cancelled` when its task is cancelled, checked before each read and so also at the end of the file. A read that the volume keeps waiting is not interrupted.
 - **`makeName`.** A typed name is accepted when it is not empty, is not `.` or `..`, contains no `/` and no NUL, and is at most 255 bytes in UTF-8; otherwise `makeName` throws `nameInvalid`. The bytes are the UTF-8 of the text as typed; `LocalFS` does not normalise them (APFS preserves the form it is given and compares without regard to normalisation). Characters a particular volume format rejects surface as `nameInvalid` from the operation itself (section 5.8, FAT and exFAT). exFAT refuses a name that is not valid UTF-8 with `EINVAL`, which `LocalFS` maps to `nameInvalid`.
 - **`openWrite`** opens regular files only: a directory gives `isADirectory`; a symbolic link, FIFO, socket or device gives `unsupported` and never blocks. `.resume(at:)` requires the offset to be the current length. Set-user-ID and set-group-ID bits are cleared when the file is opened. A new file that will get permissions of its own has mode 0600 until `finish`. After a failed or cancelled write, `write` and `finish` keep throwing that error. `finish` can also throw when the content is complete but the mode bits or the date could not be set. `abort` keeps the partial file.
 - **New folder** is a `makeDirectory` job: `mkdir` with mode 0777 modified by the process umask.
 - **New file** is a `createFile` job: `open` with `O_CREAT | O_EXCL` and mode 0666 modified by the umask, then close. An existing name fails with `alreadyExists`.
 - **New symbolic link** is a `createSymlink` job, executed with `symlink(2)`; `createSymlink` stores the target text unchanged and does not check that the target exists. It is offered where `capabilities(at:)` reports `symlinks` true, which excludes FAT and exFAT volumes. An existing name fails with `alreadyExists`.
-- **Bulk removal.** `LocalFS` reports `bulkRemove` false; `removeMany` and `resumableWriteOffset` throw `unsupported` and the engine does not call them for local paths.
+- **Bulk removal.** `LocalFS` reports `bulkRemove` false; `removeMany` and `resumableWriteOffset` throw `unsupported` and the engine does not call them for local paths. On a read-only volume `removeMany` throws `readOnly` like every other change; the folder of the first path decides, and a volume that cannot be asked counts as writable.

@@ -87,7 +87,7 @@ extension ListViewController {
 
     /// Follows changes that are made elsewhere.
     func observeSelection() {
-        track {
+        track(for: self) {
             _ = tab.selection
         } onChange: { controller in
             Task { [weak controller] in

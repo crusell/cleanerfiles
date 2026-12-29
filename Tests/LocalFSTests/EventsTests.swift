@@ -267,6 +267,12 @@
             }
         }
 
+        @Test func aWatcherSaysWhetherItPolls() async throws {
+            let directory = try await makeDirectory("polls")
+            #expect(try await DirectoryWatcher(directory).polls == false)
+            #expect(try await DirectoryWatcher(directory, pollingEvery: .seconds(60)).polls)
+        }
+
         @Test func pollingReportsAChangeWithoutAnEvent() async throws {
             let directory = try await makeDirectory("polled")
             try await observing(directory, pollingEvery: .milliseconds(100)) { observer in

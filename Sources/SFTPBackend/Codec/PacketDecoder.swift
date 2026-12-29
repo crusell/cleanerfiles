@@ -40,9 +40,7 @@ struct SFTPPacketDecoder<Packet: SFTPPacket> {
         guard buffer.count - start >= length else { return nil }
         var reader = SFTPPacketReader(buffer, start..<start + length)
         let packet = try Packet(from: &reader)
-        guard reader.remaining == 0 else {
-            throw VFSError.protocolViolation(detail: "SFTP packet with bytes after its last field")
-        }
+        try reader.expectEnd()
         position = start + length
         return packet
     }
@@ -63,6 +61,13 @@ struct SFTPPacketReader {
     }
 
     var remaining: Int { end - position }
+
+    /// Throws if something is left after the last field.
+    func expectEnd() throws {
+        guard remaining == 0 else {
+            throw VFSError.protocolViolation(detail: "SFTP packet with bytes after its last field")
+        }
+    }
 
     /// All fields are taken here.
     private mutating func take(_ count: Int) throws -> ArraySlice<UInt8> {

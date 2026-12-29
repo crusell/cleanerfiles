@@ -102,6 +102,16 @@ struct Unit_App_ConnectionStoreLibrary {
         }
     }
 
+    @Test("An SMB connection keeps its share")
+    func smb() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        var nas = connection("nas")
+        nas.becomeSMB()
+        try await folder.open().save(nas)
+        #expect(try await reload(folder).connections == [nas])
+    }
+
     @Test("Groups round-trip, and deleting one keeps its connections")
     func groups() async throws {
         let folder = Folder()

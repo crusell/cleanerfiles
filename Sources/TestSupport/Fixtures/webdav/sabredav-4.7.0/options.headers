@@ -1,0 +1,11 @@
+OPTIONS / -> HTTP 200
+Date: Mon, 28 Dec 2026 19:41:03 GMT
+Server: Apache/2.4.72 (Debian)
+X-Powered-By: PHP/8.4.29
+X-Sabre-Version: 4.7.0
+Allow: OPTIONS, GET, HEAD, DELETE, PROPFIND, PUT, PROPPATCH, COPY, MOVE, REPORT
+DAV: 1, 3, extended-mkcol, sabredav-partialupdate
+MS-Author-Via: DAV
+Accept-Ranges: bytes
+Content-Length: 0
+Content-Type: text/html; charset=UTF-8
