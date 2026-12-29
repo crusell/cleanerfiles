@@ -1,0 +1,132 @@
+import AppCore
+import AppKit
+import Foundation
+import TestSupport
+import Testing
+import VFS
+
+@testable import PaneUI
+
+private final class NoChrome: PaneChromeProvider {
+    func banner(for state: PaneState, in folder: PaneFolder) -> NSViewController? { nil }
+    func stateView(for state: PaneState, in folder: PaneFolder) -> NSViewController? { nil }
+}
+
+/// The pane area of a window whose panes show an empty folder.
+@MainActor private final class Area {
+    let model: WindowModel
+    let controller: PaneAreaViewController
+    let window: OffscreenWindow
+
+    init() {
+        let files = InMemoryFileSystem(id: .local)
+        let services = FolderServices(
+            fileSystem: { _ in files },
+            watch: { _ in FolderWatch(changes: AsyncStream { $0.finish() }, polls: false) { .unchanged } },
+            volumes: { AsyncStream { $0.finish() } }, isPrivacyDenial: { _ in false }, homeFolder: .root)
+        func pane() -> PaneModel { PaneModel(tab: TabModel(location: Location(fileSystem: .local, path: .root))) }
+        let model = WindowModel(first: pane(), second: pane())
+        self.model = model
+        controller = PaneAreaViewController(
+            model: model,
+            folders: [PaneSide.first, .second].map { PaneFolder(window: model, side: $0, services: services) },
+            chrome: NoChrome())
+        window = OffscreenWindow(showing: controller, size: NSSize(width: 1001, height: 601))
+        window.update()
+    }
+
+    var frames: [NSRect] { controller.panes.map(\.view.frame) }
+    var visible: [Bool] { controller.splitViewItems.map { !$0.isCollapsed } }
+
+    func settle() async {
+        await updated()
+        window.update()
+    }
+}
+
+@MainActor
+@Suite(.serialized, .tags(.unit, .app), .timeLimit(.minutes(1)))
+struct Unit_App_PaneArea {
+    @Test("The panes share the width equally, and keep their shares when the window is resized")
+    func shares() async {
+        let area = Area()
+        defer { area.window.close() }
+        #expect(area.frames.map(\.width) == [500, 500])
+        area.model.paneSplit = 0.4
+        await area.settle()
+        #expect(area.frames.map(\.width) == [400, 600])
+        area.window.setContentSize(NSSize(width: 1501, height: 601))
+        area.window.update()
+        #expect(area.frames.map(\.width) == [600, 900])
+        #expect(area.model.paneSplit == 0.4)
+    }
+
+    @Test("The window keeps the share that the user gives a pane by dragging the divider")
+    func drag() async {
+        let area = Area()
+        defer { area.window.close() }
+        area.controller.isDragging = { true }
+        area.controller.splitView.setPosition(600, ofDividerAt: 0)
+        area.window.update()
+        #expect(area.model.paneSplit == 0.6)
+        await area.settle()
+        #expect(area.frames.map(\.width) == [600, 400])
+    }
+
+    @Test("A pane is at least 280 points wide")
+    func minimum() async {
+        let area = Area()
+        defer { area.window.close() }
+        area.model.paneSplit = 0
+        await area.settle()
+        #expect(area.frames[0].width == 280)
+    }
+
+    @Test("Stacked puts the first pane above the second")
+    func stacked() async {
+        let area = Area()
+        defer { area.window.close() }
+        area.model.perform(.setLayout(.stacked))
+        await area.settle()
+        #expect(area.frames.map(\.width) == [1001, 1001])
+        #expect(area.frames.map(\.height) == [300, 300])
+        #expect(area.controller.panes[0].view.convert(NSPoint.zero, to: nil).y > 300)
+        area.model.perform(.setLayout(.sideBySide))
+        await area.settle()
+        #expect(area.frames.map(\.width) == [500, 500])
+    }
+
+    @Test("Single shows the active pane alone, and the keyboard follows it")
+    func single() async {
+        let area = Area()
+        defer { area.window.close() }
+        area.controller.focusActivePane()
+        area.model.perform(.setLayout(.single))
+        await area.settle()
+        #expect(area.visible == [true, false])
+        #expect(area.frames[0].width == 1001)
+        area.model.perform(.switchPane)
+        await area.settle()
+        #expect(area.visible == [false, true])
+        #expect(area.window.firstResponder === area.controller.panes[1].fileViewController?.table)
+        #expect(area.model.activePane == .second)
+        area.model.perform(.setLayout(.sideBySide))
+        await area.settle()
+        #expect(area.visible == [true, true])
+        #expect(area.frames.map(\.width) == [500, 500])
+    }
+
+    @Test("The window knows whether its keys go to a file view, to text or elsewhere")
+    func keyFocus() async {
+        let area = Area()
+        defer { area.window.close() }
+        area.window.makeFirstResponder(nil)
+        #expect(area.model.keyFocus == .elsewhere)
+        area.controller.focusActivePane()
+        #expect(area.model.keyFocus == .fileView)
+        area.controller.panes[0].goToFolder()
+        #expect(area.model.keyFocus == .text)
+        area.window.makeFirstResponder(nil)
+        #expect(area.model.keyFocus == .elsewhere)
+    }
+}

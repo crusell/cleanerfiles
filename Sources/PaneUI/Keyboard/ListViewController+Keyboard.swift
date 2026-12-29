@@ -7,6 +7,8 @@ extension ListViewController {
         table.onKeyDown = { [weak self] in self?.keyDown($0) ?? false }
         table.onMouseDown = { [weak self] in self?.willClick(with: $0) }
         table.onCommand = { [weak self] in self?.perform($0) }
+        table.target = self
+        table.doubleAction = #selector(didDoubleClick)
         table.isCommandEnabled = { [weak self] in self?.window.state(of: $0).isEnabled ?? false }
     }
 
@@ -66,6 +68,11 @@ extension ListViewController {
             tab.selection.focusRow = nil
             followSelection()
         }
+    }
+
+    /// Also called for the header and for the space below the rows.
+    @objc private func didDoubleClick() {
+        if table.clickedRow >= 0 { window.perform(.open) }
     }
 
     // MARK: - The focus row
