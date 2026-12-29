@@ -72,9 +72,28 @@
 
     /// Blocks. The URLs are new in each call, so no value comes from the cache of a URL.
     private func mountedVolumes(includesHidden: Bool) -> [Volume] {
-        let urls = FileManager.default.mountedVolumeURLs(
-            includingResourceValuesForKeys: nil, options: includesHidden ? [] : .skipHiddenVolumes)
-        return (urls ?? []).compactMap(Volume.init)
+        mountPoints(includesHidden: includesHidden).compactMap(fileURL).compactMap(Volume.init)
+    }
+
+    private func mountPoints(includesHidden: Bool) -> [VFSPath] {
+        mountedFileSystems().filter { includesHidden || $0.f_flags & UInt32(MNT_DONTBROWSE) == 0 }
+            .compactMap(mountPoint)
+    }
+
+    /// Not `FileManager.mountedVolumeURLs`, which can lack a volume for 8 to 17 ms after it was mounted (macOS 27.2.1).
+    func mountedFileSystems() -> [statfs] {
+        var volumes: [statfs] = []
+        var count = 0
+        repeat {
+            // With room for volumes that are mounted between the two calls.
+            volumes = Array(repeating: .init(), count: Int(max(0, getfsstat(nil, 0, MNT_NOWAIT))) + 16)
+            count = Int(getfsstat(&volumes, Int32(volumes.count * MemoryLayout<statfs>.stride), MNT_NOWAIT))
+        } while count == volumes.count
+        return Array(volumes.prefix(max(0, count)))
+    }
+
+    func mountPoint(of volume: statfs) -> VFSPath? {
+        withUnsafeBytes(of: volume.f_mntonname) { try? vfsPath($0.prefix { $0 != 0 }) }
     }
 
     extension Volume {
@@ -111,8 +130,7 @@
     private func isMountPoint(_ path: VFSPath) -> Bool {
         var volume = statfs()
         guard withFilePath(path, { statfs($0, &volume) }) == 0 else { return false }
-        let mountPoint = withUnsafeBytes(of: volume.f_mntonname) { try? vfsPath($0.prefix { $0 != 0 }) }
-        return mountPoint == path
+        return mountPoint(of: volume) == path
     }
 
     /// The context of the DiskArbitration callbacks. NSWorkspace has the same notifications, but it is AppKit, which the

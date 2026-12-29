@@ -11,15 +11,10 @@
         var passwordForTests: String?
 
         func mountedShares() -> [(path: VFSPath, address: URL)] {
-            // Not `FileManager.mountedVolumeURLs`, which can lack a new volume for some milliseconds after the mount.
-            var list: UnsafeMutablePointer<statfs>?
-            let count = getmntinfo_r_np(&list, MNT_NOWAIT)
-            defer { free(list) }
-            return UnsafeBufferPointer(start: list, count: Int(max(count, 0))).compactMap { volume in
+            mountedFileSystems().compactMap { volume in
                 // A share that another user has mounted cannot be opened by this one.
                 guard volume.f_flags & UInt32(MNT_LOCAL) == 0, volume.f_owner == getuid(),
-                    let path = withUnsafeBytes(of: volume.f_mntonname, { try? vfsPath($0.prefix { $0 != 0 }) }),
-                    let url = fileURL(path),
+                    let path = mountPoint(of: volume), let url = fileURL(path),
                     let address = try? url.resourceValues(forKeys: [.volumeURLForRemountingKey]).volumeURLForRemounting
                 else { return nil }
                 return (path, address)

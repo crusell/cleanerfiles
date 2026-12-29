@@ -146,10 +146,8 @@
             return connection
         }
 
-        /// Waits, because the list can lack a new volume for some milliseconds.
         private func volume(at mountPoint: VFSPath) async throws -> Volume {
-            try await waitUntil { await list.volumes().contains { $0.path == mountPoint } }
-            return try #require(await list.volumes().first { $0.path == mountPoint })
+            try #require(await list.volumes().first { $0.path == mountPoint })
         }
 
         private func withMount(

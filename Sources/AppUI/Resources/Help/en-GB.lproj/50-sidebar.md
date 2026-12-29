@@ -4,7 +4,7 @@ The sidebar lists your favourite folders, the volumes of this Mac and the Finder
 
 ## Open a folder
 
-- Click a favourite or a volume to show it in the active pane.
+- Click a favourite or a volume to show it in the active pane. Clicking the folder that the pane already shows ends a search there.
 - Hold Command and click to open it in a new tab.
 - Hold Option and click to open it in the other pane.
 
@@ -23,4 +23,4 @@ Control-click a volume that can be ejected and choose **Eject**.
 
 ## Tags
 
-The tags are only listed for now. You cannot choose them yet.
+Click a tag to see the items on this Mac that have it, as a list in the active pane. Hold Command or Option as for a folder. Click **Done** above the list to go back. Only the tags that macOS comes with are listed.

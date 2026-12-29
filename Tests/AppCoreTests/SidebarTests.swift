@@ -121,6 +121,16 @@ final class Unit_App_Sidebar {
         #expect(!sidebar.canAddFavourite(remote))
     }
 
+    @Test("A tag has its name at its place, and a name has its item")
+    func tags() {
+        let sidebar = SidebarModel(services: services(), tags: ["Red", "Blue"])
+        #expect(sidebar.tag(1) == "Blue")
+        #expect(sidebar.tag(2) == nil)
+        #expect(sidebar.tag(-1) == nil)
+        #expect(sidebar.item(taggedWith: "Blue") == .tag(1))
+        #expect(sidebar.item(taggedWith: "Green") == nil)
+    }
+
     // MARK: - Favourites
 
     @Test("The first launch has the default favourites, and an emptied list stays empty")
@@ -277,5 +287,38 @@ final class Unit_App_Sidebar {
 
         await window.open(.tag(0))
         #expect(focusCount == 4)
+    }
+
+    @Test("The favourite of the folder that the tab has ends its search and lists the folder")
+    func openingDuringSearch() async throws {
+        try storeNoFavourites()
+        let files = InMemoryFileSystem(id: .local)
+        try await files.createDirectory(VFSPath(components: [name("one")]))
+        try await files.writeFile(VFSPath(components: [name("one"), name("file")]), Data())
+        var services = services()
+        services.fileSystem = { [files] in $0 == .local ? files : nil }
+        let window = MainWindows(arguments: [], services: services) { _ in }.window(UUID())
+        await window.sidebar.addFavourite(try inHome("one"))
+        try await expect(window.sidebar, ["one"])
+        let favourite = SidebarItem.ID.favourite(try id(0, of: window.sidebar))
+        // The folder of the file system in memory has the path of the favourite's real folder.
+        var parent = VFSPath.root
+        for component in try inHome("one").path.components {
+            parent = try parent.appending(component)
+            try? await files.createDirectory(parent)
+        }
+        try await files.writeFile(parent.appending(name("file")), Data())
+        await window.open(favourite)
+        let tab = window.folders.first.tab
+        try await observed({ window.folders.first.summary.state }, where: { $0 == .content })
+
+        tab.search(for: "e")
+        try await observed({ window.folders.first.summary.state }, where: { $0 == .noResults })
+        let history = tab.history
+        await window.open(favourite)
+        #expect(tab.search == nil)
+        #expect(tab.history == history)
+        try await observed({ window.folders.first.summary.state }, where: { $0 == .content })
+        #expect(tab.listing.rows.names == ["file"])
     }
 }

@@ -2,6 +2,8 @@
 public struct ColumnSpec: Hashable, Codable, Sendable {
     public enum Field: Hashable, Codable, Sendable {
         case name, modified, size, kind, created, permissions, owner, tags
+        /// The folder of a result of a search. Never stored in a tab's columns.
+        case path
         /// A key of `Entry.backendSpecific`.
         case backendSpecific(String)
     }
