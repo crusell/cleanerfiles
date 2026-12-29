@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T15` (one manual check of `M1-T12` open, gap 18), `M3-T01`, `M3-T03` (its ControlMaster template must change, see the task), `M3-T04`, `M3-T05`, `M3-T09`, `M3-T12` and `M3-T13`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T05`, `M2-T09` to `M2-T13`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T15` (one manual check of `M1-T12` open, gap 18), `M3-T01`, `M3-T02` (its first criterion, the native servers, waits for a download that needs the product owner's agreement), `M3-T03` (its ControlMaster template must change, see the task), `M3-T04`, `M3-T05`, `M3-T09`, `M3-T12` and `M3-T13`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T05`, `M2-T09` to `M2-T13`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -1022,9 +1022,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Read first**: `testing.md` sections 7 (`up --native` row), 8.1, 17 and 18.
 - **Acceptance criteria**:
   - [ ] `scripts/test-servers up --native` starts SFTPGo, toxiproxy and a private `sshd` on port 2201 from binaries whose SHA-256 matches `versions.txt`, and writes `.env.generated` with `CFM_TEST_RUNTIME=native` and only the keys those servers provide.
-  - [ ] `CFM_TEST_FAULT=1 swift test --no-parallel --filter 'Fault_SSH_Harness'` passes against the compose stack: add and remove each toxic type on the `sshd-main` proxy and observe its effect on a plain TCP connection; `pause` and `unpause` a service; the scoping trait leaves no toxic behind.
-  - [ ] `scripts/test-fault` runs the `Fault_` filter, reruns failed tests once, and prints "flaky" for a test that passed on the second attempt (checked with a deliberately flaky sample test that is deleted afterwards).
-  - [ ] If `--no-parallel` does not serialise Swift Testing suites, all `Fault_` suites are nested under one `.serialized` parent and `testing.md` section 8.1 is updated.
+  - [x] `CFM_TEST_FAULT=1 swift test --no-parallel --filter 'Fault_SSH_Harness'` passes against the compose stack: add and remove each toxic type on the `sshd-main` proxy and observe its effect on a plain TCP connection; `pause` and `unpause` a service; the scoping trait leaves no toxic behind.
+  - [x] `scripts/test-fault` runs the `Fault_` filter, reruns failed tests once, and prints "flaky" for a test that passed on the second attempt (checked with a deliberately flaky sample test that is deleted afterwards).
+  - [x] If `--no-parallel` does not serialise Swift Testing suites, all `Fault_` suites are nested under one `.serialized` parent and `testing.md` section 8.1 is updated.
+- **Note**: criterion 1 waits for the product owner's agreement to download SFTPGo and toxiproxy. Until their URLs and SHA-256 are in `Tests/Servers/native/versions.txt`, `scripts/test-servers up --native` stops with a message that names what is missing. `--no-parallel` serialises the suites, so no common `.serialized` parent is needed.
 - **Out of scope**: Protocol fault suites (`M3-T22` and the fault tasks of later milestones).
 
 #### M3-T03: `SSHTransport`: argument construction and `ssh_config` host discovery
@@ -1090,7 +1091,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M3-T07: Host-key trust: known-hosts files, first contact and changed keys
 
 - **Goal**: Unknown and changed host keys are detected and raised as `confirmHostKey`, and the app-owned known-hosts file is managed by the engine.
-- **Modules and files**: `Sources/SSHTransport/KnownHosts/` (app-owned file with mode 0600 and its `known_hosts.meta.json` sidecar, the single editing actor, answering `ssh` with the displayed fingerprint, "Connect Once" through a scratch file, changed-key detection and the rule for keys found in `~/.ssh/known_hosts`, Forget); `Sources/EngineService/` and `Sources/EngineProtocol/` (the handlers of the requests `listKnownHosts` and `forgetKnownHost(entry)` of `architecture.md` section 5, with the reply fields of `security.md` section 6.3); `Tests/SSHTransportTests/`.
+- **Modules and files**: `Sources/SSHTransport/KnownHosts/` (app-owned file with mode 0600 and its `known_hosts.meta.json` sidecar, the single editing actor, answering `ssh` with the displayed fingerprint, "Connect Once" through a scratch file, changed-key detection and the rule for keys found in `~/.ssh/known_hosts`, Forget); `Sources/EngineService/` and `Sources/EngineProtocol/` (the handlers of the requests `listKnownHosts` and `forgetKnownHost(entry)` of `architecture.md` section 5, with the reply fields of `security.md` section 6.3); `Sources/TestSupport/` (`ComposeStack`: reading the log of a service; `Toxiproxy`: switching the upstream of a proxy); `Tests/SSHTransportTests/`.
 - **Depends on**: M3-T06, M2-T04.
 - **Read first**: `security.md` sections 6.1, 6.2, 6.3 and 19 (decisions 1 to 4); ADR 0017; `architecture.md` section 8; `testing.md` section 8.2 (F14).
 - **Acceptance criteria**:
@@ -1099,6 +1100,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_SSH_KnownHosts'` passes: the file is created with mode 0600 in a 0700 directory; concurrent edits are serialised; Forget removes entries from the app-owned file only; `~/.ssh/known_hosts` is never written; `listKnownHosts` returns host, key type, SHA-256 fingerprint and trust date for each entry of the app-owned file and nothing from `~/.ssh/known_hosts`.
   - [ ] Decided and tested here (open since spike S1): whether `GlobalKnownHostsFile`, `KnownHostsCommand` and `VerifyHostKeyDNS` are forced. Today a key in a global file that the user's config names is trusted without a question. `security.md` section 6.1 and ADR 0017 are updated with the answer.
   - [ ] A known-hosts file that cannot be written gives a notice that the key was not saved; ssh itself connects and only prints a warning.
+  - [ ] A failed integration or fault test attaches the toxiproxy state and the last 200 lines of the server's log (`testing.md` section 17).
 - **Out of scope**: The sheets (`M3-T11`); the "Manage Known Hosts" table (`M4-T12`).
 
 #### M3-T08: `Credentials`: Keychain wrapper with endpoint binding
