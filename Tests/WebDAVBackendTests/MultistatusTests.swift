@@ -53,8 +53,11 @@ private func fixture(_ server: String, _ request: String) throws -> Data {
     try Fixtures.data("webdav/\(server)/\(request).xml")
 }
 
-private func root(of server: String) -> String {
-    ownClouds.contains(server) ? "/remote.php/dav/files/user1" : ""
+/// The path that the fixture was asked for, from the first line of its headers: "PROPFIND <path> -> HTTP 207".
+private func path(of request: String, _ server: String) throws -> String {
+    let headers = String(decoding: try Fixtures.data("webdav/\(server)/\(request).headers"), as: UTF8.self)
+    let words = headers.prefix { $0 != "\n" }.split(separator: " ")
+    return try #require(words.dropFirst().first?.description.removingPercentEncoding)
 }
 
 /// A multistatus for `/dir/` and for each href, which are files of one byte.
@@ -84,7 +87,7 @@ private func response(_ href: String, _ properties: String, status: String = "HT
     func everyServerGivesTheSameEntries(_ server: String) throws {
         // Asked with and without the slash at the end.
         for request in ["depth1", "depth1-noslash"] where !(server.hasPrefix("httpd") && request != "depth1") {
-            let listing = try parse(fixture(server, request), path: root(of: server) + "/seed")
+            let listing = try parse(fixture(server, request), path: path(of: request, server))
             #expect(
                 Set(listing.entries.map(\.name.raw)) == Set((Self.files + Self.folders).map { Data($0.utf8) }))
             #expect(listing.entries.count == 18)
@@ -109,7 +112,7 @@ private func response(_ href: String, _ properties: String, status: String = "HT
 
     @Test(arguments: servers)
     func oneFileIsRead(_ server: String) throws {
-        let listing = try parse(fixture(server, "depth0-file"), path: root(of: server) + "/seed/a b.txt")
+        let listing = try parse(fixture(server, "depth0-file"), path: path(of: "depth0-file", server))
         #expect(listing.entries.isEmpty)
         let entry = listing.result.requested.entry(named: FileName(raw: Data("a b.txt".utf8)))
         #expect(entry.kind == .file)
@@ -121,10 +124,9 @@ private func response(_ href: String, _ properties: String, status: String = "HT
 
     @Test(arguments: servers)
     func missingPropertiesAreUnknown(_ server: String) throws {
-        let listing = try parse(fixture(server, "depth1"), path: root(of: server) + "/seed")
-        // Only Apache knows the creation date. Nextcloud says 1970.
-        let created = Timestamp(seconds: 1_798_488_389, nanoseconds: 0, precision: .second, zoneKnown: true)
-        #expect(listing.entries.allSatisfy { $0.created == (server.hasPrefix("httpd") ? created : nil) })
+        let listing = try parse(fixture(server, "depth1"), path: path(of: "depth1", server))
+        // Only Apache knows the creation date, which is that of the recording. Nextcloud says 1970.
+        #expect(listing.entries.allSatisfy { ($0.created != nil) == server.hasPrefix("httpd") })
         let etag = { (name: String) in listing[name]?.backendSpecific["etag"] }
         #expect((etag("a b.txt") != nil) == !server.hasPrefix("nginx"))
         let hasFolderTags = ownClouds.contains(server) || server.hasPrefix("httpd")
@@ -133,12 +135,16 @@ private func response(_ href: String, _ properties: String, status: String = "HT
 
     @Test(arguments: servers)
     func aNegativeQuotaIsUnknown(_ server: String) throws {
-        let resource = try parse(fixture(server, "depth0-quota"), path: root(of: server)).result.requested
+        let resource = try parse(fixture(server, "depth0-quota"), path: path(of: "depth0-quota", server)).result
+            .requested
         #expect(resource.availableBytes == (server.hasPrefix("sabredav") ? 906_844_295_168 : nil))
-        let used: [String: UInt64] = [
-            "nextcloud-35.0.4": 5_434_354_964, "owncloud-10.16.8": 5_373_397_835, "sabredav-4.7.0": 71_051_829_248,
-        ]
-        #expect(resource.usedBytes == used[server])
+        if server.hasPrefix("nextcloud") {
+            // Another number in each recording.
+            #expect(resource.usedBytes != nil)
+        } else {
+            let used: [String: UInt64] = ["owncloud-10.16.8": 5_373_397_835, "sabredav-4.7.0": 71_051_829_248]
+            #expect(resource.usedBytes == used[server])
+        }
     }
 
     @Test(arguments: [
@@ -146,7 +152,7 @@ private func response(_ href: String, _ properties: String, status: String = "HT
         ("owncloud-10.16.8", 5), ("rclone-1.76.1", 7), ("sabredav-4.7.0", 6), ("sftpgo-2.8.0", 6),
     ])
     func oddNamesKeepTheirBytes(_ server: String, _ count: Int) throws {
-        let listing = try parse(fixture(server, "depth1-odd"), path: root(of: server) + "/seed-odd")
+        let listing = try parse(fixture(server, "depth1-odd"), path: path(of: "depth1-odd", server))
         #expect(listing.entries.count == count)
         #expect(listing["trailing "] != nil)
         #expect(listing["colon:x.txt"] != nil)
@@ -160,7 +166,7 @@ private func response(_ href: String, _ properties: String, status: String = "HT
 
     @Test(arguments: ownClouds)
     func theirOwnPropertiesAreKept(_ server: String) throws {
-        let listing = try parse(fixture(server, "depth1-oc"), path: root(of: server) + "/seed")
+        let listing = try parse(fixture(server, "depth1-oc"), path: path(of: "depth1-oc", server))
         #expect(listing.entries.count == 18)
         let isNextcloud = server.hasPrefix("nextcloud")
         let details = try #require(listing["a b.txt"]?.backendSpecific)
@@ -303,7 +309,7 @@ private func response(_ href: String, _ properties: String, status: String = "HT
     func theSizeOfTheChunksDoesNotMatter(_ size: Int) throws {
         for server in servers {
             let data = try fixture(server, "depth1")
-            let path = root(of: server) + "/seed"
+            let path = try path(of: "depth1", server)
             #expect(try parse(data, path: path, chunkSize: size).entries == parse(data, path: path).entries)
         }
     }
@@ -318,7 +324,7 @@ private func response(_ href: String, _ properties: String, status: String = "HT
     @Test(arguments: servers)
     func aCutOffDocumentIsRefused(_ server: String) throws {
         let whole = try fixture(server, "depth0-file")
-        let path = root(of: server) + "/seed/a b.txt"
+        let path = try path(of: "depth0-file", server)
         let end = try #require(whole.range(of: Data("</".utf8), options: .backwards))
         // The last ">" ends the root element.
         let last = try #require(whole[end.lowerBound...].firstIndex(of: UInt8(ascii: ">")))
@@ -435,6 +441,15 @@ private func response(_ href: String, _ properties: String, status: String = "HT
         #expect(throws: violation("with too many responses")) {
             try parse(document(["/dir/a", "/dir/b"]), path: "/dir", limit: 2)
         }
+        let attributes = { (count: Int) in
+            document(body: "<a\((0..<count).map { " a\($0)=\"\"" }.joined())/>" + response("/dir", "<resourcetype/>"))
+        }
+        for size in [7, 100_000] {
+            #expect(try parse(attributes(2000), path: "/dir", chunkSize: size).entries.isEmpty)
+            #expect(throws: VFSError.protocolViolation(detail: "XML with too many attributes")) {
+                try parse(attributes(2001), path: "/dir", chunkSize: size)
+            }
+        }
         // The multistatus is the first of 32.
         let nested = { (depth: Int) in
             document(
@@ -463,8 +478,7 @@ private func response(_ href: String, _ properties: String, status: String = "HT
     @Test func mutatedDocumentsNeverCrash() async throws {
         let originals = try servers.flatMap { server in
             try ["depth0", "depth0-file", "depth0-quota", "depth1-odd"].map { request in
-                let path = ["depth0": "/seed", "depth0-file": "/seed/a b.txt", "depth0-quota": ""][request]
-                return (Array(try fixture(server, request)), root(of: server) + (path ?? "/seed-odd"))
+                (Array(try fixture(server, request)), try path(of: request, server))
             }
         }
         let parts = 10

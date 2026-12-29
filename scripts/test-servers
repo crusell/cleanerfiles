@@ -41,10 +41,22 @@ vsftpd-legacy 2124 CFM_TEST_FTP_LEGACY
 vsftpd-selfsigned 2127 CFM_TEST_FTP_SELFSIGNED
 vsftpd-wronghost 2128 CFM_TEST_FTP_WRONGHOST
 vsftpd-expired 2129 CFM_TEST_FTP_EXPIRED
-sftpgo-ftp 2130 CFM_TEST_FTP_SFTPGO'
+sftpgo-ftp 2130 CFM_TEST_FTP_SFTPGO
+seaweedfs 9001 CFM_TEST_S3_MAIN
+httpd 8081 CFM_TEST_DAV_APACHE
+httpd-digest 8082 CFM_TEST_DAV_APACHE_DIGEST
+httpd-tls 8443 CFM_TEST_DAV_APACHE_TLS
+httpd-selfsigned 8444 CFM_TEST_TLS_SELFSIGNED
+httpd-wronghost 8445 CFM_TEST_TLS_WRONGHOST
+httpd-expired 8446 CFM_TEST_TLS_EXPIRED
+httpd-tls12 8447 CFM_TEST_TLS_12ONLY
+httpd-tls13 8448 CFM_TEST_TLS_13ONLY
+nginx-dav 8083 CFM_TEST_DAV_NGINX
+hacdias 8084 CFM_TEST_DAV_HACDIAS
+sftpgo-dav 8086 CFM_TEST_DAV_SFTPGO'
 
 # The services with an image to build, one of each image. compose() switches every profile on, so they are named.
-images='sshd-main sshd-nosftp dropbear vsftpd-tls12 samba pki'
+images='sshd-main sshd-nosftp dropbear vsftpd-tls12 samba httpd nginx-dav hacdias pki'
 
 # The same for the servers that have no proxy: <service> <published port> <key in .env.generated>
 direct='vsftpd-badpasv 2125 CFM_TEST_FTP_BADPASV
@@ -53,15 +65,44 @@ samba 4450 CFM_TEST_SMB_MAIN'
 # The services that hold files of the test user.
 file_servers='sshd-main sshd-totp sshd-chroot sshd-nosftp sshd-bastion sshd-bastion-noforward sshd-inner sshd-altkey dropbear sftpgo samba'
 file_servers="$file_servers vsftpd-tls12 vsftpd-tls13 vsftpd-noreuse vsftpd-implicit vsftpd-legacy vsftpd-badpasv"
-file_servers="$file_servers vsftpd-selfsigned vsftpd-wronghost vsftpd-expired"
+file_servers="$file_servers vsftpd-selfsigned vsftpd-wronghost vsftpd-expired httpd nginx-dav hacdias"
+
+# The services without seed files.
+other_servers='seaweedfs'
+
+# The requests that `status` makes to the S3 and WebDAV endpoints, through their proxies:
+# <proxy> <s3:region | dav | anonymous> <URL> [<curl option> | ca, for the test CA | insecure]
+requests='seaweedfs s3:us-east-1 http://127.0.0.1:9001/
+httpd dav http://127.0.0.1:8081/
+httpd anonymous http://127.0.0.1:8081/public/
+httpd-digest dav http://127.0.0.1:8082/ --digest
+httpd-tls dav https://127.0.0.1:8443/ ca
+httpd-selfsigned dav https://127.0.0.1:8444/ insecure
+httpd-wronghost dav https://127.0.0.1:8445/ insecure
+httpd-expired dav https://127.0.0.1:8446/ insecure
+httpd-tls12 dav https://127.0.0.1:8447/ ca
+httpd-tls13 dav https://127.0.0.1:8448/ ca
+nginx-dav dav http://127.0.0.1:8083/
+hacdias dav http://127.0.0.1:8084/
+sftpgo-dav dav http://127.0.0.1:8086/'
+
+# The folder of the test user in Nextcloud: on the server and on disk.
+nextcloud_dav=/remote.php/dav/files/$test_user/
+nextcloud_files=/var/www/html/data/$test_user/files
 
 # The servers of the nightly profile, which run together or not at all.
 add_nightly() {
     proxies="$proxies
 proftpd 2131 CFM_TEST_FTP_PROFTPD
-proftpd-implicit 2991 CFM_TEST_FTPS_PROFTPD_IMPLICIT"
+proftpd-implicit 2991 CFM_TEST_FTPS_PROFTPD_IMPLICIT
+garage 9002 CFM_TEST_S3_SECOND
+nextcloud 8085 CFM_TEST_DAV_NEXTCLOUD"
+    requests="$requests
+garage s3:garage http://127.0.0.1:9002/
+nextcloud dav http://127.0.0.1:8085$nextcloud_dav"
+    other_servers="$other_servers garage"
     images="$images proftpd"
-    file_servers="$file_servers proftpd proftpd-implicit"
+    file_servers="$file_servers proftpd proftpd-implicit nextcloud"
 }
 
 # Active FTP: the server connects to the test process, at the address of this host in the network of compose.yaml. On
@@ -90,7 +131,7 @@ native_servers=$(cut -d ' ' -f 1 <<<"$native_ports" | uniq)
 usage() {
     cat >&2 <<'EOF'
 usage: scripts/test-servers up [--profile nightly | --native]
-       scripts/test-servers status | reset | record | down
+       scripts/test-servers status | reset | record | down | hosts
 EOF
     exit 2
 }
@@ -156,6 +197,17 @@ http() {
     printf '%s\n' "$answer"
 }
 
+# http_record <headers file> <body file> <curl options>: the variant of http() for `record`, which keeps the headers and
+# the body of an error reply. Prints the status, and fails only without a reply.
+http_record() {
+    local headers=$1 body=$2
+    shift 2
+    # curl makes no file for an empty body.
+    : >"$body"
+    curl --disable --silent --show-error --noproxy '*' --max-time 60 --dump-header "$headers" --output "$body" \
+        --write-out '%{http_code}' "$@"
+}
+
 # The same as a request with secrets: sftpgo_api <path> <curl configuration line with the credentials> [<JSON body>]
 sftpgo_api() {
     {
@@ -203,11 +255,59 @@ create_sftpgo_users() {
 
 # --- Seed ---
 
+# Nextcloud lists what its database holds, so it scans the files after they are made.
+seed_nextcloud() {
+    compose exec -T -u root nextcloud sh -c "install -d -o 33 -g 33 ${nextcloud_files%/files} $nextcloud_files &&
+        sh /seed/seed.sh $nextcloud_files 33:33" </dev/null || return 1
+    settle_nextcloud 'Wed, 01 Jan 2020 00:00:00 GMT' 202001010000.00 seed \
+        $'0 seed/\n0 seed/empty/\n0 seed/many/\n0 seed/names/'
+}
+
+# settle_nextcloud <HTTP date> <the same for touch> <folder on disk> <"depth path" lines to check>: scans the files. A
+# scan can give a folder that has changed, and those above it, the time of the scan. Until the listings have the times on
+# disk, every folder of the tree gets another time on disk and then the right one again, inner ones first, each with a
+# scan of that folder alone.
+settle_nextcloud() {
+    local attempt
+    scan_nextcloud || return 1
+    for attempt in 1 2 3; do
+        ! nextcloud_times_are "$1" "$4" || return 0
+        compose exec -T -u 33 nextcloud env TZ=UTC0 sh -c 'find "$1/$2" -depth -type d | while IFS= read -r folder; do
+                for time in 201912310000.00 "$3"; do
+                    touch -t "$time" "$folder" &&
+                        php occ files:scan --quiet --shallow --path="$4/files${folder#"$1"}" </dev/null || exit 1
+                done
+            done' sh "$nextcloud_files" "$3" "$2" "$test_user" </dev/null || return 1
+    done
+    nextcloud_times_are "$1" "$4"
+}
+
+scan_nextcloud() {
+    compose exec -T -u 33 nextcloud php occ files:scan --quiet "$test_user" </dev/null
+}
+
+# nextcloud_times_are <HTTP date> <"depth path" lines>: whether every time in those listings is that date.
+nextcloud_times_are() {
+    local depth folder answer times
+    while read -r depth folder; do
+        answer=$(printf 'user = "%s:%s"\n' "$test_user" "$CFM_TEST_PASSWORD" |
+            http --config - --request PROPFIND --header "Depth: $depth" \
+                "http://127.0.0.1:8085$nextcloud_dav$folder") || return 1
+        times=$(grep -o '<d:getlastmodified>[^<]*' <<<"$answer") || return 1
+        ! grep -qvF "$1" <<<"$times" || return 1
+    done <<<"$2"
+}
+
 # Gives every server its files, all at the same time.
 seed_all() {
     local service root commands job failed=0
     local jobs=()
     for service in $file_servers; do
+        if [ "$service" = nextcloud ]; then
+            seed_nextcloud </dev/null &
+            jobs+=("$!:$service")
+            continue
+        fi
         root=/home/test
         [ "$service" != sftpgo ] || root=/srv/sftpgo/data
         commands="sh /seed/seed.sh $root 1000:1000"
@@ -260,8 +360,13 @@ abandon_on_exit() {
     trap 'exit 143' TERM
 }
 
+# random_hex <number of bytes>
+random_hex() {
+    od -An -v -N "$1" -t x1 /dev/urandom | tr -d ' \n'
+}
+
 new_password() {
-    od -An -v -N 24 -t x1 /dev/urandom | tr -d ' \n'
+    random_hex 24
 }
 
 keys_are_current() {
@@ -285,6 +390,8 @@ write_env_file() {
             if [ "$1" = compose ]; then
                 echo "CFM_TEST_COMPOSE_PROJECT=$project"
                 [ -z "$active_address" ] || echo "CFM_TEST_FTP_ACTIVE_ADDRESS=$active_address"
+                echo "CFM_TEST_S3_ACCESS_KEY=$CFM_TEST_S3_ACCESS_KEY"
+                echo "CFM_TEST_S3_SECRET_KEY=$CFM_TEST_S3_SECRET_KEY"
             fi
             echo "CFM_TEST_USER=$CFM_TEST_USER"
             echo "CFM_TEST_PASSWORD=$CFM_TEST_PASSWORD"
@@ -307,6 +414,14 @@ up() {
     CFM_TEST_USER=$test_user
     CFM_TEST_PASSWORD=$(new_password)
     export CFM_TEST_USER CFM_TEST_PASSWORD
+    # In the form that Garage takes: GK and 24 hexadecimal digits, and 64 of them.
+    CFM_TEST_S3_ACCESS_KEY=GK$(random_hex 12)
+    CFM_TEST_S3_SECRET_KEY=$(random_hex 32)
+    CFM_TEST_GARAGE_RPC_SECRET=$(random_hex 32)
+    export CFM_TEST_GARAGE_RPC_SECRET
+    # Signs the session tokens of SeaweedFS; no test needs to know it.
+    CFM_TEST_S3_STS_KEY=$(head -c 32 /dev/urandom | base64)
+    export CFM_TEST_S3_ACCESS_KEY CFM_TEST_S3_SECRET_KEY CFM_TEST_S3_STS_KEY
 
     [ -z "$nightly" ] || add_nightly
 
@@ -321,7 +436,14 @@ up() {
     step="starting the servers"
     say "$step"
     # compose() switches every profile on, so the services are named.
-    compose up --detach --wait --no-build --quiet-pull toxiproxy $file_servers
+    compose up --detach --wait --no-build --quiet-pull toxiproxy $file_servers $other_servers
+    if [ -n "$nightly" ]; then
+        step="creating the second Garage bucket"
+        compose exec -T garage /garage bucket create cfmtest-second </dev/null >/dev/null
+        # The name that Garage gives the key of GARAGE_DEFAULT_ACCESS_KEY; its id would show in the process list.
+        compose exec -T garage /garage bucket allow --read --write --owner cfmtest-second \
+            --key 'default access key' </dev/null >/dev/null
+    fi
     step="seeding the servers"
     say "$step"
     seed_all
@@ -365,6 +487,7 @@ reset() {
     check_running
     restore_proxies "$servers/toxiproxy.json" || failed=1
     ! has_service proftpd "$running" || add_nightly
+    CFM_TEST_PASSWORD=$(env_value CFM_TEST_PASSWORD)
     seed_all || failed=1
     [ "$failed" -eq 0 ] || fail "reset failed; the servers are still running"
     say "the seed tree and the proxies are restored"
@@ -375,26 +498,45 @@ recordings='vsftpd vsftpd-tls12 2121
 sftpgo sftpgo 2130
 proftpd proftpd 2131'
 
+# The same for the WebDAV servers, with the path of the login folder, that folder in the container and its owner.
+dav_recordings="httpd httpd 8081 / /home/test 1000:1000
+nginx nginx-dav 8083 / /home/test 1000:1000
+hacdias hacdias 8084 / /home/test 1000:1000
+sftpgo sftpgo 8086 / /srv/sftpgo/data 1000:1000
+nextcloud nextcloud 8085 $nextcloud_dav $nextcloud_files 33:33"
+
+# The S3 servers: <service, which is also the software> <port of its proxy> <region>
+s3_recordings='seaweedfs 9001 us-east-1
+garage 9002 garage'
+
 # server_version <software> <service>: from the program or its package, without the revision of the distribution.
 server_version() {
     case $1 in
     sftpgo) compose exec -T "$2" sftpgo --version </dev/null | sed -n 's/^SFTPGo \([0-9][0-9.]*\).*/\1/p' ;;
+    httpd) compose exec -T "$2" httpd -v </dev/null | sed -n 's|^Server version: Apache/\([0-9][0-9.]*\).*|\1|p' ;;
+    nginx) compose exec -T "$2" nginx -v </dev/null 2>&1 | sed -n 's|^nginx version: nginx/\([0-9][0-9.]*\).*|\1|p' ;;
+    hacdias) compose exec -T "$2" webdav version </dev/null | sed -n 's/.*version:* v*\([0-9][0-9.]*\).*/\1/p' ;;
+    nextcloud) compose exec -T -u 33 "$2" php occ status </dev/null |
+        sed -n 's/.*versionstring: *\([0-9][0-9.]*\).*/\1/p' ;;
+    seaweedfs) compose exec -T "$2" weed version </dev/null 2>/dev/null | sed -n 's/^version [^ ]* \([0-9][0-9.]*\).*/\1/p' ;;
+    garage) compose exec -T "$2" /garage --version </dev/null | sed -n 's/^garage v\([0-9][0-9.]*\).*/\1/p' ;;
     *) compose exec -T "$2" apk list -I "$1" </dev/null | sed -n "s/^$1-\([0-9][^-]*\)-r.*/\1/p" ;;
     esac
 }
 
+# recorded_version <software> <service>: sets $version.
+recorded_version() {
+    version=$(server_version "$1" "$2") || version=
+    [ -n "$version" ] || fail "could not read the version of $1"
+}
+
 # Writes the listings of every FTP server software that runs into the corpus of the parser. A file is replaced only
 # after its recording is complete and checked.
-record() {
-    local running software service port version file new=$generated/listing.new
-    check_running
-    CFM_TEST_USER=$(sed -n 's/^CFM_TEST_USER=//p' "$env_file")
-    CFM_TEST_PASSWORD=$(sed -n 's/^CFM_TEST_PASSWORD=//p' "$env_file")
-    export CFM_TEST_USER CFM_TEST_PASSWORD
+record_ftp() {
+    local software service port version file new=$generated/listing.new
     while read -r software service port; do
         has_service "$service" "$running" || continue
-        version=$(server_version "$software" "$service") || version=
-        [ -n "$version" ] || fail "could not read the version of $software"
+        recorded_version "$software" "$service"
         file=Sources/TestSupport/Fixtures/listings/$software-$version.txt
         if ! perl "$servers/record-ftp.pl" "$port" "$software" "$version" >"$new"; then
             rm -f "$new"
@@ -405,6 +547,331 @@ record() {
         mv -f "$new" "$servers/../../$file"
         say "recorded $file"
     done <<<"$recordings"
+}
+
+# check_recording <files>: stops if one of them holds a credential or an address of this machine. Names the file and
+# the number of the pattern, never what was found.
+check_recording() {
+    perl -0777 -ne '
+        BEGIN {
+            @found = map { quotemeta } grep { length } @ENV{qw(CFM_TEST_PASSWORD CFM_TEST_S3_ACCESS_KEY
+                CFM_TEST_S3_SECRET_KEY HOME)};
+            push @found, q{(?m)^Authorization:}, q{Authorization: (Basic|Digest|AWS4-HMAC-SHA256) +[^ \n]},
+                q{Signature=[0-9a-f]{64}}, q{X-Amz-Signature}, q{<SignatureProvided>\s*[0-9a-fA-F]{64}}, q{/Users/},
+                q{127\.0\.0\.1:}, q{localhost:};
+        }
+        for my $i (0 .. $#found) {
+            next unless /$found[$i]/;
+            print STDERR "test-servers: pattern $i is in $ARGV\n";
+            $bad = 1;
+        }
+        END { $? = 1 if $bad }
+    ' "$@" || fail "the recording holds a credential or an address; nothing of it was stored"
+}
+
+# --- record: WebDAV ---
+
+# dav_status <software> <request>: the status that the server is known to answer with.
+dav_status() {
+    case $2 in
+    options) echo 200 ;;
+    options-noauth | noauth) echo 401 ;;
+    depth0-missing) echo 404 ;;
+    depth-infinity) [ "$1" = nextcloud ] && echo 207 || echo 403 ;;
+    depth1-noslash) [ "$1" = httpd ] && echo 301 || echo 207 ;;
+    status-php) [ "$1" = nextcloud ] && echo 200 || echo 401 ;;
+    *) echo 207 ;;
+    esac
+}
+
+# dav_request <name> <method> <path> <depth, or nothing> <more properties> <more namespaces> [anonymous]
+# Writes <name>.headers and <name>.xml (a 207 document) or <name>.body into $folder.
+dav_request() {
+    local name=$1 method=$2 path=$3 depth=$4 code expected extension
+    local options=(--request "$method")
+    if [ -n "$depth" ]; then
+        options+=(--header "Depth: $depth" --header 'Content-Type: application/xml; charset=utf-8' --data-binary
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>
+<d:propfind xmlns:d=\"DAV:\"$6><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:creationdate/><d:getetag/>$5</d:prop></d:propfind>")
+    fi
+    code=$({ [ "${7-}" = anonymous ] || printf 'user = "%s:%s"\n' "$test_user" "$CFM_TEST_PASSWORD"; } |
+        http_record "$work/headers" "$work/body" --config - "${options[@]}" "http://127.0.0.1:$port$path") ||
+        fail "$software: no reply to $name"
+    expected=$(dav_status "$software" "$name")
+    [ "$code" = "$expected" ] || fail "$software answered $name with $code, not $expected"
+    {
+        printf '%s %s -> HTTP %s\n' "$method" "$path" "$code"
+        tr -d '\r' <"$work/headers" | sed '1d;/^$/d'
+    } >"$folder/$name.headers"
+    extension=body
+    [ "$code" != 207 ] || extension=xml
+    [ ! -s "$work/body" ] || cp "$work/body" "$folder/$name.$extension"
+}
+
+# Replaces the host and port, the password, and what changes from login to login.
+neutralise_dav() {
+    CFM_PORT=$port CFM_INSTANCE=$instance perl -pi -e '
+        s/127\.0\.0\.1(:$ENV{CFM_PORT})?/dav.example/g;
+        s/\Q$ENV{CFM_TEST_PASSWORD}\E/REDACTED/g;
+        s/\Q$ENV{CFM_INSTANCE}\E/ocinstance/g if length $ENV{CFM_INSTANCE};
+        s/nonce="[^"]*"/nonce="REDACTED"/g;
+        s/opaque="[^"]*"/opaque="REDACTED"/g;
+        s/^((?:set-cookie|x-request-id|x-nonce|content-security-policy):).*/$1 REDACTED/i if $ARGV =~ /\.headers$/;
+    ' "$folder"/*
+}
+
+# make_recording_folder <service> <login folder> <owner>
+make_recording_folder() {
+    # Remembered first, so that a half-made folder is removed too.
+    recording_folder="$1 $2"
+    compose exec -T -u root "$1" sh /seed/recording.sh "$2" "$3" </dev/null
+    [ "$1" != nextcloud ] || settle_nextcloud 'Thu, 29 Feb 2024 12:34:56 GMT' 202402291234.56 recording \
+        $'1 recording/seed/\n0 recording/seed-odd/\n0 recording/' ||
+        fail "Nextcloud does not list the folder times of the recording"
+}
+
+remove_recording_folder() {
+    local service folder
+    [ -n "$recording_folder" ] || return 0
+    read -r service folder <<<"$recording_folder"
+    compose exec -T -u root "$service" rm -rf "$folder/recording" </dev/null || return 1
+    [ "$service" != nextcloud ] || scan_nextcloud || return 1
+    recording_folder=
+}
+
+# The requests of spike S11. A directory of a server is replaced as a whole, after its recording is complete.
+record_webdav() {
+    local software service port root files owner version folder target instance seed
+    while read -r software service port root files owner; do
+        has_service "$service" "$running" || continue
+        recorded_version "$software" "$service"
+        folder=$work/$software-$version
+        target=Sources/TestSupport/Fixtures/webdav/$software-$version
+        mkdir "$folder"
+        make_recording_folder "$service" "$files" "$owner"
+        instance=
+        [ "$software" != nextcloud ] ||
+            instance=$(compose exec -T -u 33 nextcloud php occ config:system:get instanceid </dev/null | tr -d '\r\n')
+        seed=${root}recording/seed
+        dav_request options OPTIONS "$root" '' '' ''
+        dav_request options-noauth OPTIONS "$root" '' '' '' anonymous
+        dav_request depth0 PROPFIND "$seed/" 0 '' ''
+        dav_request depth1 PROPFIND "$seed/" 1 '' ''
+        dav_request depth0-file PROPFIND "$seed/a%20b.txt" 0 '' ''
+        dav_request depth1-noslash PROPFIND "$seed" 1 '' ''
+        dav_request depth1-odd PROPFIND "$seed-odd/" 1 '' ''
+        dav_request depth0-quota PROPFIND "$root" 0 '<d:quota-available-bytes/><d:quota-used-bytes/>' ''
+        dav_request depth0-missing PROPFIND "$seed/missing" 0 '' ''
+        dav_request depth-infinity PROPFIND "$seed/sub%20dir/" infinity '' ''
+        dav_request noauth PROPFIND "$seed/" 0 '' '' anonymous
+        [ "$software" != nextcloud ] || dav_request depth1-oc PROPFIND "$seed/" 1 \
+            '<oc:id/><oc:fileid/><oc:permissions/><oc:size/><oc:checksums/><nc:has-preview/>' \
+            ' xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns"'
+        dav_request status-php GET /status.php '' '' '' anonymous
+        remove_recording_folder || fail "could not remove the folder of the recording from $service"
+        neutralise_dav
+        check_recording "$folder"/*
+        [ -d "$servers/../../$target" ] || say "$software $version is new: remove its older directory"
+        rm -rf "${servers:?}/../../$target"
+        mv "$folder" "$servers/../../$target"
+        say "recorded $target"
+    done <<<"$dav_recordings"
+}
+
+# --- record: S3 ---
+
+# s3_call <method> <path and query, encoded, the parameters in order> [<curl options>]: one signed request. Prints the
+# status; the headers and the body are in $work.
+s3_call() {
+    local method=$1 path=$2
+    shift 2
+    printf 'user = "%s:%s"\n' "$CFM_TEST_S3_ACCESS_KEY" "$s3_secret" |
+        http_record "$work/headers" "$work/body" --config - --aws-sigv4 "aws:amz:$region:s3" --request "$method" "$@" \
+            "http://127.0.0.1:$port$path"
+}
+
+# s3_expect <status> <s3_call arguments>
+s3_expect() {
+    local expected=$1 code
+    shift
+    code=$(s3_call "$@") || fail "$software: no reply to $1 $2"
+    [ "$code" = "$expected" ] || fail "$software answered $1 $2 with $code, not $expected"
+}
+
+# s3_document <name> <status> <s3_call arguments>: the reply becomes <name>-<status>.xml. The status is that of the
+# file of the same name from spike S10; another one would leave two files for one operation.
+s3_document() {
+    local name=$1 expected=$2 code
+    shift 2
+    code=$(s3_call "$@") || fail "$software: no reply for $name"
+    [ "$code" = "$expected" ] ||
+        fail "$software answered $name with $code, but the recordings of spike S10 have $expected; nothing was stored"
+    cp "$work/body" "$folder/$name-$code.xml"
+}
+
+# s3_put <key>: notes the key for the removal and stores the object.
+s3_put() {
+    note_key "$1"
+    s3_expect 200 PUT "/cfmtest/$1" --header 'Content-Type: application/octet-stream' --data-binary 'hello world'
+}
+
+note_key() {
+    s3_keys="$s3_keys$1
+"
+}
+
+# s3_upload <key>: starts a multipart upload, notes it for the removal and sets $upload.
+s3_upload() {
+    s3_expect 200 POST "/cfmtest/$1?uploads="
+    note_upload "$1"
+}
+
+note_upload() {
+    upload=$(sed -n 's/.*<UploadId>\([^<]*\)<.*/\1/p' "$work/body")
+    [ -n "$upload" ] || fail "$software started an upload without an id"
+    s3_uploads="$s3_uploads$1?uploadId=$upload
+"
+}
+
+# Removes the uploads and objects of the recording, and checks that none is left under its prefix.
+remove_recorded_objects() {
+    local path key failed=0
+    [ -n "$s3_prefix" ] || return 0
+    # The recording of Error-WrongSecret may have ended early, with the wrong one.
+    s3_secret=$CFM_TEST_S3_SECRET_KEY
+    while IFS= read -r path; do
+        # A completed upload is gone already (404).
+        [ -z "$path" ] || case $(s3_call DELETE "/cfmtest/$path") in 204 | 404) ;; *) failed=1 ;; esac
+    done <<<"$s3_uploads"
+    # The two folders last: SeaweedFS keeps an empty one.
+    while IFS= read -r key; do
+        case $(s3_call DELETE "/cfmtest/$key") in 204 | 404) ;; *) failed=1 ;; esac
+    done <<<"$s3_keys$s3_prefix/folder%20%2B%C3%A5/
+$s3_prefix/"
+    [ "$(s3_call GET "/cfmtest?list-type=2&prefix=$s3_prefix%2F")" = 200 ] && ! grep -q '<Key>' "$work/body" || failed=1
+    [ "$(s3_call GET "/cfmtest?prefix=$s3_prefix%2F&uploads=")" = 200 ] && ! grep -q '<Upload>' "$work/body" || failed=1
+    [ "$failed" -eq 0 ] || return 1
+    s3_prefix=
+}
+
+# Replaces S3 recordings one file at a time, and never removes or changes a file that it did not write: the other
+# documents in these directories come from spike S10.
+record_s3() {
+    local software port region version folder target file upload etag page md5 key
+    while read -r software port region; do
+        has_service "$software" "$running" || continue
+        recorded_version "$software" "$software"
+        folder=$work/$software-$version
+        target=Sources/TestSupport/Fixtures/s3/$software-$version
+        mkdir "$folder"
+        s3_secret=$CFM_TEST_S3_SECRET_KEY
+        s3_prefix=record-$(random_hex 4)
+        s3_uploads= s3_keys=
+        for key in a%20b.txt c%2Bd.txt %C3%A5.txt plain.txt folder%20%2B%C3%A5/inner.txt; do
+            s3_put "$s3_prefix/$key"
+        done
+
+        s3_document ListBuckets 200 GET /
+        s3_document GetBucketLocation 200 GET '/cfmtest?location='
+        page="/cfmtest?encoding-type=url&list-type=2&max-keys=2&prefix=$s3_prefix%2F"
+        s3_document ListObjectsV2-page 200 GET "$page"
+        grep -q '<NextContinuationToken>' "$work/body" || fail "$software sent no continuation token"
+        s3_document ListObjectsV2-delimiter 200 GET \
+            "/cfmtest?delimiter=%2F&encoding-type=url&list-type=2&prefix=$s3_prefix%2F"
+        s3_document ListObjectsV2-empty 200 GET \
+            "/cfmtest?encoding-type=url&list-type=2&prefix=$s3_prefix%2Fno%20such%20folder%2F"
+
+        key=$s3_prefix/multi%20part%2B%C3%A5.bin
+        s3_document CreateMultipartUpload 200 POST "/cfmtest/$key?uploads="
+        note_upload "$key"
+        for part in 1 2; do
+            s3_expect 200 PUT "/cfmtest/$key?partNumber=$part&uploadId=$upload" \
+                --header 'Content-Type: application/octet-stream' --data-binary "part $part"
+        done
+        s3_document ListParts 200 GET "/cfmtest/$key?max-parts=1&uploadId=$upload"
+        s3_document ListMultipartUploads 200 GET "/cfmtest?encoding-type=url&prefix=$s3_prefix%2F&uploads="
+
+        key=$s3_prefix/one%20part%2B%C3%A5.bin
+        note_key "$key"
+        s3_upload "$key"
+        s3_expect 200 PUT "/cfmtest/$key?partNumber=1&uploadId=$upload" \
+            --header 'Content-Type: application/octet-stream' --data-binary 'one part'
+        etag=$(tr -d '\r"' <"$work/headers" | sed -n 's/^[Ee][Tt][Aa][Gg]: *//p')
+        s3_document CompleteMultipartUpload 200 POST "/cfmtest/$key?uploadId=$upload" \
+            --header 'Content-Type: application/xml' --data-binary \
+            "<CompleteMultipartUpload xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Part><PartNumber>1</PartNumber><ETag>\"$etag\"</ETag></Part></CompleteMultipartUpload>"
+
+        key=$s3_prefix/copy%20of%20c%2Bd.txt
+        note_key "$key"
+        s3_document CopyObject 200 PUT "/cfmtest/$key" \
+            --header "x-amz-copy-source: /cfmtest/$s3_prefix/c%2Bd.txt"
+
+        key="<Delete xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Object><Key>$s3_prefix/plain.txt</Key></Object>"
+        key="$key<Object><Key>$s3_prefix/a b.txt</Key></Object></Delete>"
+        md5=$(printf '%s' "$key" | perl -MDigest::MD5=md5_base64 -0777 -ne 'print md5_base64($_), "=="')
+        s3_document DeleteObjects 200 POST '/cfmtest?delete=' --header 'Content-Type: application/xml' \
+            --header "Content-MD5: $md5" --data-binary "$key"
+
+        s3_document Error-NoSuchKey 404 GET "/cfmtest/$s3_prefix/none"
+        s3_document Error-NoSuchBucket 404 GET '/cfm-no-such-bucket?list-type=2'
+        s3_document Error-NoSuchUpload 404 PUT \
+            "/cfmtest/$s3_prefix/x?partNumber=1&uploadId=0123456789abcdef0123456789abcdef" --data-binary a
+        s3_secret=$(new_password)
+        s3_document Error-WrongSecret 403 GET "/cfmtest/$s3_prefix/x"
+        s3_secret=$CFM_TEST_S3_SECRET_KEY
+
+        remove_recorded_objects || fail "objects or uploads of the recording are left on $software"
+
+        # The XML stays as the server sent it, apart from these values: no header lines, which would change it.
+        CFM_PORT=$port perl -0777 -pi -e '
+            s/\Q$ENV{CFM_TEST_S3_ACCESS_KEY}\E/REDACTED/g;
+            s/127\.0\.0\.1(:$ENV{CFM_PORT})?/s3.example/g;
+            s/s3\.localhost(:[0-9]+)?/s3.example/g;
+            s{<(SignatureProvided|StringToSign|StringToSignBytes|CanonicalRequest|CanonicalRequestBytes)>.*?</\1>}
+                {<$1>REDACTED</$1>}gs;
+        ' "$folder"/*.xml
+        check_recording "$folder"/*.xml
+        mkdir -p "$servers/../../$target"
+        for file in "$folder"/*.xml; do
+            mv -f "$file" "$servers/../../$target/"
+        done
+        say "recorded $target"
+    done <<<"$s3_recordings"
+}
+
+# Runs on every exit of `record`, also after a failure or a signal: nothing of the recording stays on a server.
+end_record() {
+    local status=$?
+    trap - EXIT
+    trap '' HUP INT TERM
+    set +e
+    remove_recording_folder || echo "test-servers: could not remove the folder of the recording" >&2
+    remove_recorded_objects || echo "test-servers: could not remove the objects of the recording" >&2
+    rm -rf "$work"
+    exit "$status"
+}
+
+# Stores what the running servers answer: FTP listings, WebDAV replies and S3 documents.
+record() {
+    local running
+    # Read by end_record, after the functions that set them have ended.
+    work=$generated/record recording_folder= s3_prefix= s3_uploads= s3_keys=
+    check_running
+    CFM_TEST_USER=$(env_value CFM_TEST_USER)
+    CFM_TEST_PASSWORD=$(env_value CFM_TEST_PASSWORD)
+    CFM_TEST_S3_ACCESS_KEY=$(env_value CFM_TEST_S3_ACCESS_KEY)
+    CFM_TEST_S3_SECRET_KEY=$(env_value CFM_TEST_S3_SECRET_KEY)
+    export CFM_TEST_USER CFM_TEST_PASSWORD CFM_TEST_S3_ACCESS_KEY CFM_TEST_S3_SECRET_KEY
+
+    record_ftp
+    rm -rf "$work"
+    mkdir "$work"
+    trap end_record EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    record_webdav
+    record_s3
 }
 
 record_native() {
@@ -448,8 +915,52 @@ passive_proxies() {
     sed -n "s/.*\"name\": \"\($1-[0-9][0-9]*\)\".*/\1/p" "$servers/toxiproxy.json"
 }
 
+# env_value <key>: its value in .env.generated
+env_value() {
+    sed -n "s/^$1=//p" "$env_file"
+}
+
+# request <name> <kind> <URL> <option>: one request of the table $requests, and a line with its result. The credentials
+# go to curl on standard input.
+request() {
+    local name=$1 kind=$2 url=$3 option=$4 credentials='' what expected=207 answer code
+    local options=(--write-out '\n%{http_code}')
+    case $option in
+    ca) options+=(--cacert "$generated/pki/ca.pem") ;;
+    insecure) options+=(--insecure) ;;
+    ?*) options+=("$option") ;;
+    esac
+    case $kind in
+    s3:*)
+        what=ListBuckets expected=200
+        options+=(--aws-sigv4 "aws:amz:${kind#s3:}:s3")
+        credentials="$(env_value CFM_TEST_S3_ACCESS_KEY):$(env_value CFM_TEST_S3_SECRET_KEY)"
+        ;;
+    *)
+        what="PROPFIND depth 0"
+        options+=(--request PROPFIND --header 'Depth: 0')
+        if [ "$kind" = anonymous ]; then
+            what="$what without credentials"
+        else
+            credentials="$(env_value CFM_TEST_USER):$(env_value CFM_TEST_PASSWORD)"
+        fi
+        ;;
+    esac
+    answer=$({ [ -z "$credentials" ] || printf 'user = "%s"\n' "$credentials"; } |
+        http --config - "${options[@]}" "$url") || answer=failed
+    code=${answer##*$'\n'}
+    # ListBuckets must name the buckets that `up` made. Garage lists them in any order.
+    if [ "${kind%%:*}" = s3 ] && [ "$code" = "$expected" ]; then
+        what="$what: $(printf '%s' "$answer" | grep -o '<Name>[^<]*' | sed 's/<Name>//' | paste -sd ' ' -)"
+        case $answer in *'<Name>cfmtest<'*) ;; *) unhealthy=1 ;; esac
+        case $answer in *'<Name>cfmtest-second<'*) ;; *) unhealthy=1 ;; esac
+    fi
+    printf '%-24s %-12s %s %s\n' "$name" "$code" "$what" "$url"
+    [ "$code" = "$expected" ] || unhealthy=1
+}
+
 status() {
-    local containers all_proxies unhealthy=0 name port key proxy upstream state endpoint passive
+    local containers all_proxies unhealthy=0 name port key proxy upstream state endpoint passive kind url option
     containers=$(compose ps --all --format '{{.Service}} {{.State}} {{.Health}}')
     [ -n "$containers" ] || fail "the test servers are not running"
     ! has_service proftpd "$containers" || add_nightly
@@ -474,7 +985,45 @@ status() {
     done <<<"$direct"
     line sshd-inner "$(health sshd-inner)" "sshd-inner:22 behind sshd-bastion"
     line sshd-altkey "$(health sshd-altkey)" "sshd-altkey:22 for ssh-swap"
+    echo "one request to each S3 and WebDAV endpoint:"
+    while read -r name kind url option; do
+        request "$name" "$kind" "$url" "$option" </dev/null
+    done <<<"$requests"
     return "$unhealthy"
+}
+
+# --- The names of virtual-hosted S3 ---
+
+# The addresses that the system resolver gives for the name, which is the last argument, one a line.
+lookup() {
+    perl -MSocket=:all -e 'my (undef, @found) = getaddrinfo($ARGV[0], "", { socktype => SOCK_STREAM });
+        for (@found) {
+            my ($error, $address) = getnameinfo($_->{addr}, NI_NUMERICHOST, NIx_NOSERV);
+            print "$address\n" unless $error;
+        }' "$1"
+}
+
+# resolves_here <name>: 127.0.0.1 is among its addresses, and every other one is ::1.
+resolves_here() {
+    local addresses
+    addresses=$(lookup "$1") || addresses=
+    grep -qx 127.0.0.1 <<<"$addresses" && ! grep -qvx -e 127.0.0.1 -e ::1 <<<"$addresses"
+}
+
+# Checks and prints only; it changes no file of the system.
+hosts() {
+    local name missing=0
+    for name in s3.localhost cfmtest.s3.localhost; do
+        resolves_here "$name" || missing=1
+    done
+    if [ "$missing" -eq 0 ]; then
+        say "s3.localhost and cfmtest.s3.localhost resolve to 127.0.0.1; no /etc/hosts lines are needed"
+        return
+    fi
+    say "virtual-hosted S3 needs these two lines in /etc/hosts, which this script does not change:"
+    echo "127.0.0.1 s3.localhost"
+    echo "127.0.0.1 cfmtest.s3.localhost"
+    return 1
 }
 
 # --- Native servers: the programs ---
@@ -825,6 +1374,7 @@ case "$*" in
 up) command=up ;;
 "up --profile nightly") command=up nightly=1 ;;
 "up --native") command=up_native ;;
+hosts) command=hosts ;;
 down | reset | status | record)
     command=$1
     ! has_native_servers || command=$1_native
@@ -832,7 +1382,7 @@ down | reset | status | record)
 *) usage ;;
 esac
 case $command in
-*_native) ;;
+hosts | *_native) ;;
 *)
     if [ "$command" = up ] && has_native_servers; then
         fail "the native servers are running; run scripts/test-servers down first"

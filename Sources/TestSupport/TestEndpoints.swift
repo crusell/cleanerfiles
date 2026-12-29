@@ -16,6 +16,20 @@ extension TestServer {
     public static let sshDropbear = TestServer(name: "sshDropbear", key: "CFM_TEST_SSH_DROPBEAR")
     public static let sshSFTPGo = TestServer(name: "sshSFTPGo", key: "CFM_TEST_SSH_SFTPGO")
     public static let ftpMain = TestServer(name: "ftpMain", key: "CFM_TEST_FTP_MAIN")
+    public static let s3Main = TestServer(name: "s3Main", key: "CFM_TEST_S3_MAIN")
+    public static let s3Second = TestServer(name: "s3Second", key: "CFM_TEST_S3_SECOND")
+    public static let davApache = TestServer(name: "davApache", key: "CFM_TEST_DAV_APACHE")
+    public static let davApacheDigest = TestServer(name: "davApacheDigest", key: "CFM_TEST_DAV_APACHE_DIGEST")
+    public static let davApacheTLS = TestServer(name: "davApacheTLS", key: "CFM_TEST_DAV_APACHE_TLS")
+    public static let davNginx = TestServer(name: "davNginx", key: "CFM_TEST_DAV_NGINX")
+    public static let davHacdias = TestServer(name: "davHacdias", key: "CFM_TEST_DAV_HACDIAS")
+    public static let davSFTPGo = TestServer(name: "davSFTPGo", key: "CFM_TEST_DAV_SFTPGO")
+    public static let davNextcloud = TestServer(name: "davNextcloud", key: "CFM_TEST_DAV_NEXTCLOUD")
+    public static let tlsSelfSigned = TestServer(name: "tlsSelfSigned", key: "CFM_TEST_TLS_SELFSIGNED")
+    public static let tlsWrongHost = TestServer(name: "tlsWrongHost", key: "CFM_TEST_TLS_WRONGHOST")
+    public static let tlsExpired = TestServer(name: "tlsExpired", key: "CFM_TEST_TLS_EXPIRED")
+    public static let tls12Only = TestServer(name: "tls12Only", key: "CFM_TEST_TLS_12ONLY")
+    public static let tls13Only = TestServer(name: "tls13Only", key: "CFM_TEST_TLS_13ONLY")
     public static let smbMain = TestServer(name: "smbMain", key: "CFM_TEST_SMB_MAIN")
 }
 
@@ -43,6 +57,8 @@ public struct TestEndpoints: Sendable {
     public static var user: String? { current.value(for: "CFM_TEST_USER") }
     public static var password: String? { current.value(for: "CFM_TEST_PASSWORD") }
     public static var keyDirectory: String? { current.value(for: "CFM_TEST_KEY_DIR") }
+    public static var s3AccessKey: String? { current.value(for: "CFM_TEST_S3_ACCESS_KEY") }
+    public static var s3SecretKey: String? { current.value(for: "CFM_TEST_S3_SECRET_KEY") }
 
     /// An empty value counts as none, so the environment can also switch off a server that the file lists.
     public func value(for key: String) -> String? {

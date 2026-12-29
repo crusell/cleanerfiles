@@ -74,6 +74,7 @@ struct CommandRow {
         "Find": [.find], "Filter in Pane": [.filterInPane],
         "as Icons": [.setViewMode(.icons)], "as List": [.setViewMode(.list)], "as Columns": [.setViewMode(.columns)],
         "Show Hidden Files": [.showHiddenFiles], "Bigger": [.bigger], "Smaller": [.smaller],
+        "Show Parent Folder Row": [.showParentFolderRow],
         "Sort By items": [SortKey.name, .modified, .created, .size, .kind].map(Command.sortBy),
         "Density items": Density.allCases.map(Command.setDensity),
         "Pane Layout: Side by Side, Stacked": [.setLayout(.sideBySide), .setLayout(.stacked)],

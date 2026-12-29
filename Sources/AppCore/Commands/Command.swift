@@ -14,7 +14,8 @@ public enum Command: Hashable, Sendable {
     case undo, redo, cut, copy, paste, moveItemHere, copyPath, copyURL, selectAll, selectByPattern, invertSelection
     case deselectAll, moveFocusRowUp, moveFocusRowDown, toggleFocusRow, find, filterInPane
 
-    case showHiddenFiles, bigger, smaller, showSidebar, showInspector, showTransfers, showTerminal, showTabBar
+    case showHiddenFiles, showParentFolderRow, bigger, smaller, showSidebar, showInspector, showTransfers, showTerminal,
+        showTabBar
     case swapPanes, equalisePanes, commandPalette, customiseToolbar, enterFullScreen
     case setViewMode(ViewMode)
     case sortBy(SortKey)
@@ -83,6 +84,7 @@ public enum Command: Hashable, Sendable {
         case .find: "edit.find"
         case .filterInPane: "edit.filterInPane"
         case .showHiddenFiles: "view.showHiddenFiles"
+        case .showParentFolderRow: "view.showParentFolderRow"
         case .bigger: "view.bigger"
         case .smaller: "view.smaller"
         case .showSidebar: "view.showSidebar"

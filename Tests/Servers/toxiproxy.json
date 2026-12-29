@@ -63,5 +63,19 @@
   { "name": "proftpd-implicit-21210", "listen": "0.0.0.0:21210", "upstream": "proftpd-implicit:21210", "enabled": true },
   { "name": "proftpd-implicit-21211", "listen": "0.0.0.0:21211", "upstream": "proftpd-implicit:21211", "enabled": true },
   { "name": "proftpd-implicit-21212", "listen": "0.0.0.0:21212", "upstream": "proftpd-implicit:21212", "enabled": true },
-  { "name": "proftpd-implicit-21213", "listen": "0.0.0.0:21213", "upstream": "proftpd-implicit:21213", "enabled": true }
+  { "name": "proftpd-implicit-21213", "listen": "0.0.0.0:21213", "upstream": "proftpd-implicit:21213", "enabled": true },
+  { "name": "seaweedfs", "listen": "0.0.0.0:9001", "upstream": "seaweedfs:8333", "enabled": true },
+  { "name": "garage", "listen": "0.0.0.0:9002", "upstream": "garage:3900", "enabled": true },
+  { "name": "httpd", "listen": "0.0.0.0:8081", "upstream": "httpd:8081", "enabled": true },
+  { "name": "httpd-digest", "listen": "0.0.0.0:8082", "upstream": "httpd:8082", "enabled": true },
+  { "name": "httpd-tls", "listen": "0.0.0.0:8443", "upstream": "httpd:8443", "enabled": true },
+  { "name": "httpd-selfsigned", "listen": "0.0.0.0:8444", "upstream": "httpd:8444", "enabled": true },
+  { "name": "httpd-wronghost", "listen": "0.0.0.0:8445", "upstream": "httpd:8445", "enabled": true },
+  { "name": "httpd-expired", "listen": "0.0.0.0:8446", "upstream": "httpd:8446", "enabled": true },
+  { "name": "httpd-tls12", "listen": "0.0.0.0:8447", "upstream": "httpd:8447", "enabled": true },
+  { "name": "httpd-tls13", "listen": "0.0.0.0:8448", "upstream": "httpd:8448", "enabled": true },
+  { "name": "nginx-dav", "listen": "0.0.0.0:8083", "upstream": "nginx-dav:8083", "enabled": true },
+  { "name": "hacdias", "listen": "0.0.0.0:8084", "upstream": "hacdias:8084", "enabled": true },
+  { "name": "sftpgo-dav", "listen": "0.0.0.0:8086", "upstream": "sftpgo:10080", "enabled": true },
+  { "name": "nextcloud", "listen": "0.0.0.0:8085", "upstream": "nextcloud:80", "enabled": true }
 ]
