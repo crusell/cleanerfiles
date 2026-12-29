@@ -43,7 +43,7 @@ services:
 
   sshd-main:
     <<: *sshd
-    build: ./images/sshd
+    build: { context: ./images/sshd, target: base }
     environment: { <<: *sshd-environment, SSHD_CONF: main }
     tmpfs: ["/home/test/full:size=16m"]
     cap_add: [NET_ADMIN] # for netem in the fault tier

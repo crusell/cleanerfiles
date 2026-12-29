@@ -81,8 +81,7 @@ package struct ShellListingParser: Sendable {
     /// `total 112`.
     private static func isTotal(_ text: ArraySlice<UInt8>) -> Bool {
         let number = text.dropFirst(6)
-        return text.starts(with: "total ".utf8) && !number.isEmpty
-            && number.allSatisfy { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }
+        return text.starts(with: "total ".utf8) && !number.isEmpty && number.allSatisfy(isDigit)
     }
 }
 

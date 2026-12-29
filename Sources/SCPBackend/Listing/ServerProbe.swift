@@ -46,8 +46,7 @@ package struct ServerProbe: Equatable, Sendable {
             let prefix = "\(name)=".utf8
             guard let line, line.starts(with: prefix) else { throw Self.violation("probe status missing") }
             let status = line.dropFirst(prefix.count)
-            guard !status.isEmpty, status.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) })
-            else { throw Self.violation("probe status malformed") }
+            guard !status.isEmpty, status.allSatisfy(isDigit) else { throw Self.violation("probe status malformed") }
             return status.allSatisfy { $0 == UInt8(ascii: "0") }
         }
         let gnu = try succeeded("gnu", line)

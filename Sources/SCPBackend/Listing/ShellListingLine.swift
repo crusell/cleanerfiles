@@ -87,7 +87,7 @@ struct ShellListingLine: Sendable {
     }
 
     /// Whether the name stays in the folder that is listed.
-    var isNameSafe: Bool { (try? VFSPath.root.appending(FileName(raw: Data(name)))) != nil }
+    var isNameSafe: Bool { FileName(raw: Data(name)).isPathComponent }
 
     /// For a line whose name is safe.
     func entry(backendSpecific: [String: String] = [:]) -> Entry {
@@ -174,14 +174,15 @@ extension ShellListingLine {
     private static func full(_ fields: inout Fields) -> ListedDate? {
         guard let date = fields.next(), let time = fields.next(), let zone = fields.next(),
             // A year before the year 0 starts with a minus.
-            let yearEnd = date.dropFirst().firstIndex(of: UInt8(ascii: "-")), let year = Year(date[..<yearEnd]),
+            let yearEnd = date.dropFirst().firstIndex(of: UInt8(ascii: "-")), let year = Self.year(date[..<yearEnd]),
             let day = numbers(date[(yearEnd + 1)...], 2, UInt8(ascii: "-")),
             let clock = numbers(time, 3, UInt8(ascii: ":")),
             let sign = zone.first, "+-".utf8.contains(sign), zone.count == 5,
             let hours = twoDigits(zone.dropFirst().prefix(2)), let minutes = twoDigits(zone.suffix(2))
         else { return nil }
         guard hours < 24, minutes < 60,
-            let local = seconds(year.number, day[0], day[1], clock[0], clock[1], clock[2])
+            let local = secondsSince1970(
+                year: year, month: day[0], day: day[1], hour: clock[0], minute: clock[1], second: clock[2])
         else { return ListedDate(modified: nil) }
         let offset = Int64(hours * 60 + minutes) * 60
         return ListedDate(modified: timestamp(sign == UInt8(ascii: "+") ? local - offset : local + offset, .second))
@@ -196,26 +197,25 @@ extension ShellListingLine {
             let last = fields.next()
         else { return nil }
         let month = index + 1
-        if let year = Year(last) {
-            return ListedDate(modified: timestamp(seconds(year.number, month, day, 0, 0, 0), .day))
+        if let year = Self.year(last) {
+            let start = secondsSince1970(year: year, month: month, day: day, hour: 0, minute: 0, second: 0)
+            return ListedDate(modified: timestamp(start, .day))
         }
         guard let clock = numbers(last, 2, UInt8(ascii: ":")) else { return nil }
         // The last such date up to a day from now. 29 February can be eight years back.
-        let found = (0...8).lazy.compactMap { seconds(format.latestYear - $0, month, day, clock[0], clock[1], 0) }
-            .first { $0 <= format.latest }
+        let found = (0...8).lazy.compactMap {
+            secondsSince1970(
+                year: format.latestYear - $0, month: month, day: day, hour: clock[0], minute: clock[1], second: 0)
+        }.first { $0 <= format.latest }
         return ListedDate(modified: timestamp(found, .minute))
     }
 
-    /// Four digits or more, and a sign, which some C libraries print outside the years 0 to 9999.
-    private struct Year {
-        /// nil for one that is far too large.
-        let number: Int?
-
-        init?(_ text: ArraySlice<UInt8>) {
-            let digits = text.first.map("+-".utf8.contains) == true ? text.dropFirst() : text
-            guard digits.count >= 4, digits.allSatisfy(isDigit) else { return nil }
-            number = Int(String(decoding: text, as: UTF8.self))
-        }
+    /// Four digits or more, and a sign, which some C libraries print outside the years 0 to 9999. `.max` for one that is
+    /// far too large.
+    private static func year(_ text: ArraySlice<UInt8>) -> Int? {
+        let digits = text.first.map("+-".utf8.contains) == true ? text.dropFirst() : text
+        guard digits.count >= 4, digits.allSatisfy(isDigit) else { return nil }
+        return Int(String(decoding: text, as: UTF8.self)) ?? .max
     }
 
     /// `count` numbers of two digits.
@@ -234,21 +234,6 @@ extension ShellListingLine {
         guard let seconds, (-62_135_596_800...253_402_300_799).contains(seconds) else { return nil }
         // The script sets the zone to UTC.
         return Timestamp(seconds: seconds, nanoseconds: 0, precision: precision, zoneKnown: true)
-    }
-
-    /// Since 1970. nil for a date or time that does not exist in the Gregorian calendar.
-    private static func seconds(
-        _ year: Int?, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int, _ second: Int
-    ) -> Int64? {
-        guard let year, (1...9999).contains(year), (1...12).contains(month) else { return nil }
-        let isLeap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
-        let lengths = [31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-        guard (1...lengths[month - 1]).contains(day), hour < 24, minute < 60, second < 60 else { return nil }
-        let before = year - 1
-        let days =
-            before * 365 + before / 4 - before / 100 + before / 400 + lengths[..<(month - 1)].reduce(0, +) + day - 1
-            - 719_162  // days from the year 1 to 1970
-        return Int64(((days * 24 + hour) * 60 + minute) * 60 + second)
     }
 }
 
@@ -325,7 +310,7 @@ extension ShellListingLine {
 private let space = UInt8(ascii: " ")
 private let arrow = Array(" -> ".utf8)
 
-private func isDigit(_ byte: UInt8) -> Bool { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte) }
+func isDigit(_ byte: UInt8) -> Bool { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte) }
 
 private func isOctalDigit(_ byte: UInt8) -> Bool { (UInt8(ascii: "0")...UInt8(ascii: "7")).contains(byte) }
 

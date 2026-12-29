@@ -11,6 +11,3 @@ ENTRYPOINT ["entrypoint.sh"]
 # sshd-nosftp: the legacy scp tests list with GNU ls there.
 FROM base AS nosftp
 RUN apk add --no-cache coreutils
-
-# Last, so that a build without a target gives the image of the other SSH services.
-FROM base
