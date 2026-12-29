@@ -8,6 +8,19 @@
     "password_authentication": true,
     "keyboard_interactive_authentication": true
   },
+  "ftpd": {
+    "bindings": [
+      {
+        "port": 2121,
+        "address": "",
+        "tls_mode": 0,
+        "certificate_file": "/etc/sftpgo/tls/localhost.pem",
+        "certificate_key_file": "/etc/sftpgo/tls/localhost.key",
+        "force_passive_ip": "127.0.0.1"
+      }
+    ],
+    "passive_port_range": { "start": 21190, "end": 21193 }
+  },
   "data_provider": {
     "create_default_admin": true
   },

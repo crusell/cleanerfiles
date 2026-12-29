@@ -293,7 +293,8 @@ import VFS
 private let corpus = [
     "basic-ftp-list", "basic-ftp-mlsd", "commons-net-mlsd", "commons-net-nt", "commons-net-nt-shift-jis",
     "commons-net-unix", "curl-dos", "curl-unix", "fluentftp-mlsd", "fluentftp-unix", "fluentftp-windows",
-    "jlaffaye-list", "jlaffaye-mlsd", "own-ambiguous", "own-legacy-names",
+    "jlaffaye-list", "jlaffaye-mlsd", "own-ambiguous", "own-legacy-names", "proftpd-1.3.9g", "sftpgo-2.8.0",
+    "vsftpd-3.0.5",
 ]
 
 /// "Now" for the expected years in the corpus.

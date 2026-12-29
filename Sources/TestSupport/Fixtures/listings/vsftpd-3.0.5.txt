@@ -1,0 +1,67 @@
+# Source: scripts/test-servers record, vsftpd 3.0.5
+# Licence: MIT, as this project
+# Taken: 2026-12-29
+# SYST: UNIX Type: L8
+# FEAT: EPRT
+# FEAT: EPSV
+# FEAT: MDTM
+# FEAT: PASV
+# FEAT: PBSZ
+# FEAT: PROT
+# FEAT: REST STREAM
+# FEAT: SIZE
+# FEAT: TVFS
+# FEAT: UTF8
+# Command: LIST
+drwxr-xr-x    2 1000     1000         4096 Jan 01  2020 empty
+=> directory	-	2020-01-01	-	empty
+lrwxrwxrwx    1 1000     1000            7 Jan 01  2020 link-dangling -> missing
+=> symlink	7	2020-01-01	missing	link-dangling
+lrwxrwxrwx    1 1000     1000            6 Jan 01  2020 link-good -> size-1
+=> symlink	6	2020-01-01	size-1	link-good
+lrwxrwxrwx    1 1000     1000            9 Jan 01  2020 link-loop -> link-loop
+=> symlink	9	2020-01-01	link-loop	link-loop
+drwxr-xr-x    2 1000     1000       135168 Jan 01  2020 many
+=> directory	-	2020-01-01	-	many
+drwxr-xr-x    2 1000     1000         4096 Jan 01  2020 names
+=> directory	-	2020-01-01	-	names
+-rw-r--r--    1 1000     1000            0 Jan 01  2020 size-0
+=> file	0	2020-01-01	-	size-0
+-rw-r--r--    1 1000     1000            1 Jan 01  2020 size-1
+=> file	1	2020-01-01	-	size-1
+-rw-r--r--    1 1000     1000       262143 Jan 01  2020 size-262143
+=> file	262143	2020-01-01	-	size-262143
+-rw-r--r--    1 1000     1000       262144 Jan 01  2020 size-262144
+=> file	262144	2020-01-01	-	size-262144
+-rw-r--r--    1 1000     1000       262145 Jan 01  2020 size-262145
+=> file	262145	2020-01-01	-	size-262145
+-rw-r--r--    1 1000     1000      8388608 Jan 01  2020 size-8388608
+=> file	8388608	2020-01-01	-	size-8388608
+-rw-r--r--    1 1000     1000           16 Jan 01  2020 -dash
+=> file	16	2020-01-01	-	-dash
+-rw-r--r--    1 1000     1000           16 Jan 01  2020 ampersand&
+=> file	16	2020-01-01	-	ampersand&
+-rw-r--r--    1 1000     1000           16 Jan 01  2020 back\slash
+=> file	16	2020-01-01	-	back\slash
+-rw-r--r--    1 1000     1000           16 Jan 01  2020 composed-é
+=> file	16	2020-01-01	-	composed-é
+-rw-r--r--    1 1000     1000           16 Jan 01  2020 decomposed-é
+=> file	16	2020-01-01	-	decomposed-é
+-rw-r--r--    1 1000     1000           16 Jan 01  2020 double"quote
+=> file	16	2020-01-01	-	double"quote
+-rw-r--r--    1 1000     1000           16 Jan 01  2020 emoji-😀
+=> file	16	2020-01-01	-	emoji-😀
+-rw-r--r--    1 1000     1000           16 Jan 01  2020 hash#
+=> file	16	2020-01-01	-	hash#
+-rw-r--r--    1 1000     1000           16 Jan 01  2020 nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn
+=> file	16	2020-01-01	-	nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn
+-rw-r--r--    1 1000     1000           16 Jan 01  2020 percent%41
+=> file	16	2020-01-01	-	percent%41
+-rw-r--r--    1 1000     1000           16 Jan 01  2020 plus+
+=> file	16	2020-01-01	-	plus+
+-rw-r--r--    1 1000     1000           16 Jan 01  2020 question?
+=> file	16	2020-01-01	-	question?
+-rw-r--r--    1 1000     1000           16 Jan 01  2020 single'quote
+=> file	16	2020-01-01	-	single'quote
+-rw-r--r--    1 1000     1000           16 Jan 01  2020 with some spaces
+=> file	16	2020-01-01	-	with some spaces
