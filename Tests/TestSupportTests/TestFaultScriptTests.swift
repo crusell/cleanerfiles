@@ -35,7 +35,7 @@ struct Unit_VFS_TestFaultScript {
         """
 
     /// Runs a copy of the script, which takes the folder above its own as the package root.
-    private func run(_ recorded: [Call], arguments: [String] = []) throws -> Run {
+    private func run(_ recorded: [Call], arguments: [String] = []) async throws -> Run {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent("test-fault-\(UUID().uuidString)")
         let scripts = root.appendingPathComponent("scripts")
@@ -44,11 +44,7 @@ struct Unit_VFS_TestFaultScript {
         try files.createDirectory(at: bin, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: root) }
         let script = scripts.appendingPathComponent("test-fault")
-        try files.copyItem(
-            at: URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-                .appendingPathComponent("scripts/test-fault"),
-            to: script)
+        try files.copyItem(at: packageRoot.appending(path: "scripts/test-fault"), to: script)
         let swift = bin.appendingPathComponent("swift")
         try Self.standIn.write(to: swift, atomically: true, encoding: .utf8)
         try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: swift.path)
@@ -59,22 +55,11 @@ struct Unit_VFS_TestFaultScript {
             try "\(call.status)".write(to: base.appendingPathExtension("status"), atomically: true, encoding: .utf8)
         }
 
-        let process = Process()
-        let pipe = Pipe()
-        process.executableURL = script
-        process.arguments = arguments
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = bin.path + ":" + (environment["PATH"] ?? "/usr/bin:/bin")
-        environment["CFM_TEST_FAULT"] = nil
-        process.environment = environment
-        process.standardOutput = pipe
-        process.standardError = pipe
-        try process.run()
-        let output = try pipe.fileHandleForReading.readToEnd() ?? Data()
-        process.waitUntilExit()
+        let (status, output) = try await runScript(
+            script, arguments, stubs: bin, environment: ["CFM_TEST_FAULT": nil])
         let calls = (try? String(contentsOf: bin.appendingPathComponent("calls"), encoding: .utf8)) ?? ""
         return Run(
-            status: process.terminationStatus, output: String(decoding: output, as: UTF8.self),
+            status: status, output: output,
             calls: calls.split(separator: "\n").map(String.init))
     }
 
@@ -173,8 +158,8 @@ struct Unit_VFS_TestFaultScript {
             status: insideFails ? 1 : 0)
     }
 
-    @Test func aPassingRunIsNotRepeated() throws {
-        let result = try run([Self.passingRun])
+    @Test func aPassingRunIsNotRepeated() async throws {
+        let result = try await run([Self.passingRun])
         #expect(result.status == 0, "\(result.output)")
         #expect(result.calls.count == 1)
         let call = try #require(result.calls.first)
@@ -184,8 +169,8 @@ struct Unit_VFS_TestFaultScript {
         #expect(!result.output.contains("flaky"))
     }
 
-    @Test func aTestThatPassesTheSecondTimeIsFlaky() throws {
-        let result = try run([Self.failingRun, Self.rerun(insideFails: false)])
+    @Test func aTestThatPassesTheSecondTimeIsFlaky() async throws {
+        let result = try await run([Self.failingRun, Self.rerun(insideFails: false)])
         #expect(result.status == 0, "\(result.output)")
         #expect(result.calls.count == 2)
         let call = try #require(result.calls.last)
@@ -207,8 +192,8 @@ struct Unit_VFS_TestFaultScript {
         #expect(!result.output.contains("\nfailed: "))
     }
 
-    @Test func aTestThatFailsTwiceFailsTheRun() throws {
-        let result = try run([Self.failingRun, Self.rerun(insideFails: true)])
+    @Test func aTestThatFailsTwiceFailsTheRun() async throws {
+        let result = try await run([Self.failingRun, Self.rerun(insideFails: true)])
         #expect(result.status == 1, "\(result.output)")
         #expect(result.calls.count == 2)
         #expect(result.output.contains("\nfailed: AlphaTests.Fault_Sample_Alpha.Nested/inside()\n"), "\(result.output)")
@@ -216,9 +201,9 @@ struct Unit_VFS_TestFaultScript {
         #expect(!result.output.contains("flaky: AlphaTests.Fault_Sample_Alpha.Nested"), "\(result.output)")
     }
 
-    @Test func aRerunThatRanNoTestFailsTheRun() throws {
+    @Test func aRerunThatRanNoTestFailsTheRun() async throws {
         let nothing = Call(output: "warning: No matching test cases were run\n", report: Self.report(""), status: 0)
-        let result = try run([Self.failingRun, nothing])
+        let result = try await run([Self.failingRun, nothing])
         #expect(result.status == 1, "\(result.output)")
         #expect(result.output.contains("\nnot rerun: AlphaTests.Fault_Sample_Alpha/sameName()\n"), "\(result.output)")
         #expect(!result.output.contains("flaky:"))
@@ -287,17 +272,17 @@ struct Unit_VFS_TestFaultScript {
         "build error", "crash", "issue of a suite", "failed run without a failed test", "cut off with exit code 0",
         "no test run", "every test skipped",
     ])
-    func aRunThatCannotBeTrustedFailsWithoutARerun(name: String) throws {
+    func aRunThatCannotBeTrustedFailsWithoutARerun(name: String) async throws {
         let call = try #require(Self.untrusted.first { $0.name == name }?.call)
         // A second recording that passes, so that a rerun would turn the run green.
-        let result = try run([call, Self.rerun(insideFails: false)])
+        let result = try await run([call, Self.rerun(insideFails: false)])
         #expect(result.status == 1, "\(result.output)")
         #expect(result.calls.count == 1, "\(result.output)")
         #expect(result.output.contains("test-fault: "), "\(result.output)")
     }
 
-    @Test func anArgumentPrintsTheUsage() throws {
-        let result = try run([], arguments: ["Fault_FTP_"])
+    @Test func anArgumentPrintsTheUsage() async throws {
+        let result = try await run([], arguments: ["Fault_FTP_"])
         #expect(result.status == 2, "\(result.output)")
         #expect(result.output.contains("usage: scripts/test-fault"), "\(result.output)")
         #expect(result.calls.isEmpty)

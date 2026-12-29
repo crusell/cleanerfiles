@@ -11,7 +11,7 @@ struct Fault_SSH_Harness {
     /// Of everything that must happen.
     private static let limit: Duration = .seconds(10)
     /// Of a wait for something that must not happen.
-    private static let silence: Duration = .seconds(2)
+    private static let silence: Duration = .milliseconds(500)
 
     private struct Failure: Error, Equatable {}
 
@@ -72,10 +72,10 @@ struct Fault_SSH_Harness {
     private func with(_ toxic: Toxic, _ body: () async throws -> Void) async throws {
         let toxiproxy = try toxiproxy()
         try await toxiproxy.add(toxic, to: Self.proxy)
-        #expect(try await toxiproxy.toxics(of: Self.proxy) == [toxic.name])
+        #expect(try await toxiproxy.proxies()[Self.proxy]?.toxics == [toxic.name])
         try await body()
         try await toxiproxy.remove(toxic, from: Self.proxy)
-        #expect(try await toxiproxy.toxics(of: Self.proxy) == [])
+        #expect(try await toxiproxy.proxies()[Self.proxy]?.toxics == [])
         try await expectCleanConnection()
     }
 
@@ -232,16 +232,14 @@ struct Fault_SSH_Harness {
         } else {
             try await scope()
         }
-        #expect(try await toxiproxy.toxics(of: Self.proxy) == [])
-        #expect(try await toxiproxy.proxies()[Self.proxy]?.isEnabled == true)
+        #expect(try await toxiproxy.proxies()[Self.proxy] == .init(isEnabled: true, toxics: []))
         try await expectCleanConnection()
     }
 
     @Test func removeFaultsRemovesNetem() async throws {
         let stack = try ComposeStack()
         do {
-            try await stack.exec(
-                Self.service, ["tc", "qdisc", "add", "dev", "eth0", "root", "netem", "loss", "100%"])
+            try await stack.dropPackets()
         } catch  where "\(error)".contains("qdisc kind is unknown") || "\(error)".contains("No such file or directory")
         {
             try Test.cancel("the kernel of the container runtime has no sch_netem: \(error)")

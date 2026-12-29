@@ -37,13 +37,13 @@ file_servers='sshd-main sshd-totp sshd-chroot sshd-bastion sshd-bastion-noforwar
 native_endpoints='sshd 2201 CFM_TEST_SSH_MAIN
 sftpgo 2209 CFM_TEST_SSH_SFTPGO'
 
-# The native servers, and every port that they listen on: <server> <port>
-native_servers='sshd sftpgo toxiproxy'
+# Every port that the native servers listen on: <server> <port>
 native_ports='sshd 2201
 sftpgo 2022
 sftpgo 8087
 toxiproxy 8474
 toxiproxy 2209'
+native_servers=$(cut -d ' ' -f 1 <<<"$native_ports" | uniq)
 
 usage() {
     cat >&2 <<'EOF'
@@ -319,6 +319,15 @@ line() {
     [ "$2" = healthy ] || unhealthy=1
 }
 
+# proxy_state <answer of toxiproxy about one proxy>: what is wrong with it, or nothing
+proxy_state() {
+    case $1 in
+    *'"enabled":true'*) ;;
+    '') echo "no proxy" ;;
+    *) echo "proxy off" ;;
+    esac
+}
+
 status() {
     local containers unhealthy=0 name port key proxy upstream state endpoint
     containers=$(compose ps --all --format '{{.Service}} {{.State}} {{.Health}}')
@@ -328,11 +337,8 @@ status() {
         endpoint=127.0.0.1:$port
         proxy=$(http "$toxiproxy/proxies/$name" 2>/dev/null) || proxy=
         upstream=$(printf '%s' "$proxy" | sed -n 's/.*"upstream":"\([^"]*\)".*/\1/p')
-        case $proxy in
-        *'"enabled":true'*) state=$(health "${upstream%%:*}") ;;
-        '') state="no proxy" ;;
-        *) state="proxy off" ;;
-        esac
+        state=$(proxy_state "$proxy")
+        [ -n "$state" ] || state=$(health "${upstream%%:*}")
         [ "$name" != ssh-swap ] || endpoint="$endpoint -> $upstream"
         [ "$name" != sftpgo ] || endpoint="$endpoint, REST API $sftpgo_admin"
         line "$name" "$state" "$endpoint"
@@ -368,31 +374,21 @@ read_versions() {
         fail "Tests/Servers/native/versions.txt is incomplete; nothing was downloaded or started.$problems"
 }
 
-# download_name <name> <version> <url>: the file in $downloads
-download_name() {
-    case $3 in
-    *.tar.xz) echo "$1-$2.tar.xz" ;;
-    *.tar.gz) echo "$1-$2.tar.gz" ;;
-    *) echo "$1-$2" ;;
-    esac
-}
-
-# Gets the files that are absent, then checks all of them, also those of an earlier run.
+# Gets the files that are absent, and checks all of them, also those of an earlier run: $downloads/<name>-<version>
 get_programs() {
     local name version url hash file actual
     mkdir -p "$downloads"
     while read -r name version url hash; do
-        file=$downloads/$(download_name "$name" "$version" "$url")
-        [ ! -e "$file" ] || continue
-        say "downloading $name $version"
-        if ! curl --disable --silent --show-error --fail --location --proto =https --output "$file.partial" "$url"; then
-            rm -f "$file.partial"
-            fail "could not download $name $version from $url"
+        file=$downloads/$name-$version
+        if [ ! -e "$file" ]; then
+            say "downloading $name $version"
+            if ! curl --disable --silent --show-error --fail --location --proto =https \
+                --output "$file.partial" "$url"; then
+                rm -f "$file.partial"
+                fail "could not download $name $version from $url"
+            fi
+            mv -f "$file.partial" "$file"
         fi
-        mv -f "$file.partial" "$file"
-    done <<<"$programs"
-    while read -r name version url hash; do
-        file=$downloads/$(download_name "$name" "$version" "$url")
         actual=$(shasum -a 256 <"$file")
         actual=${actual%% *}
         if [ "$actual" != "$hash" ]; then
@@ -408,13 +404,13 @@ get_programs() {
 unpack_programs() {
     local name version url hash file folder
     while read -r name version url hash; do
-        file=$(download_name "$name" "$version" "$url")
+        file=$downloads/$name-$version
         folder=$native/programs/$name
         mkdir -p "$folder"
-        case $file in
-        *.tar.xz | *.tar.gz) tar -xf "$downloads/$file" -C "$folder" ;;
+        case $url in
+        *.tar.xz | *.tar.gz) tar -xf "$file" -C "$folder" ;;
         *)
-            cp "$downloads/$file" "$folder/$name"
+            cp "$file" "$folder/$name"
             chmod 755 "$folder/$name"
             ;;
         esac
@@ -689,11 +685,8 @@ status_native() {
     line toxiproxy "$(native_health toxiproxy)" "$toxiproxy"
     line sshd "$(native_health sshd)" 127.0.0.1:2201
     proxy=$(http "$toxiproxy/proxies/sftpgo" 2>/dev/null) || proxy=
-    case $proxy in
-    *'"enabled":true'*) state=$(native_health sftpgo) ;;
-    '') state="no proxy" ;;
-    *) state="proxy off" ;;
-    esac
+    state=$(proxy_state "$proxy")
+    [ -n "$state" ] || state=$(native_health sftpgo)
     line sftpgo "$state" "127.0.0.1:2209, REST API $sftpgo_admin"
     return "$unhealthy"
 }

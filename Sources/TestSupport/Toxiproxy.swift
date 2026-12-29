@@ -82,10 +82,6 @@ public struct Toxiproxy: Sendable {
         }
     }
 
-    private struct ListedToxic: Decodable {
-        let name: String
-    }
-
     private let endpoint: URL
 
     public init(endpoint: URL) {
@@ -113,17 +109,14 @@ public struct Toxiproxy: Sendable {
         try await send("DELETE", "/proxies/\(proxy)/toxics/\(toxic.name)")
     }
 
-    /// The names of the toxics on `proxy`.
-    public func toxics(of proxy: String) async throws -> [String] {
-        let data = try await send("GET", "/proxies/\(proxy)/toxics")
-        return try JSONDecoder().decode([ListedToxic].self, from: data).map(\.name)
-    }
-
     /// Every proxy by its name.
     public func proxies() async throws -> [String: ProxyState] {
         struct Listed: Decodable {
+            struct Toxic: Decodable {
+                let name: String
+            }
             let enabled: Bool
-            let toxics: [ListedToxic]
+            let toxics: [Toxic]
         }
         return try JSONDecoder().decode([String: Listed].self, from: try await send("GET", "/proxies"))
             .mapValues { ProxyState(isEnabled: $0.enabled, toxics: $0.toxics.map(\.name)) }

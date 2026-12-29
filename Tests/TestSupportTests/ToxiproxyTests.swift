@@ -105,16 +105,6 @@ struct Unit_VFS_Toxiproxy {
         #expect(request.path == "/proxies/sshd-main/toxics/limit_data_downstream")
     }
 
-    @Test func toxicsReturnsTheNames() async throws {
-        let answer = #"[{"name":"latency_downstream","type":"latency"},{"name":"slicer_upstream","type":"slicer"}]"#
-        let request = try await record(answer: answer) {
-            let names = try await $0.toxics(of: "sftpgo")
-            #expect(names == ["latency_downstream", "slicer_upstream"])
-        }
-        #expect(request.method == "GET")
-        #expect(request.path == "/proxies/sftpgo/toxics")
-    }
-
     @Test func proxiesReturnsTheStateByName() async throws {
         let answer = """
             {"sftpgo":{"name":"sftpgo","listen":"[::]:2209","enabled":false,"toxics":[]},

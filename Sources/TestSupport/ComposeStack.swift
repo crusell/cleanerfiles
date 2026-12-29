@@ -20,9 +20,10 @@ public struct ComposeStack: Sendable {
     }
 
     /// `Tests/Servers` of this checkout.
-    private static let servers = URL(filePath: #filePath)  // <root>/Sources/TestSupport/ComposeStack.swift
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appending(path: "Tests/Servers").path
+    private static let servers = TestEndpoints.current.envFile.deletingLastPathComponent().path
+
+    /// The only service with NET_ADMIN, and its network device.
+    private static let netem = (service: "sshd-main", device: "eth0")
 
     private let run: Runner
 
@@ -43,41 +44,48 @@ public struct ComposeStack: Sendable {
 
     /// Docker then calls the service unhealthy until its next health check after the end of the pause, at most 30 s later.
     public func pause(_ service: String) async throws {
-        try await compose(.pause, service: service, [service])
+        try await compose(.pause, service: service)
     }
 
     public func unpause(_ service: String) async throws {
-        try await compose(.unpause, service: service, [service])
+        try await compose(.unpause, service: service)
     }
 
     /// Returns when the container runs again, not when its server answers.
     public func restart(_ service: String) async throws {
-        try await compose(.restart, service: service, [service])
+        try await compose(.restart, service: service)
     }
 
     /// Runs `command` as root in the container and returns its output.
     @discardableResult
     public func exec(_ service: String, _ command: [String]) async throws -> String {
-        try await compose(.exec, service: service, ["-T", "-u", "root", service] + command)
+        try await compose(.exec, options: ["-T", "-u", "root"], service: service, command: command)
     }
 
-    /// Unpauses paused services and removes netem rules from `sshd-main`.
+    /// Drops every packet that `sshd-main` sends, until `removeFaults`. Throws when the kernel has no `sch_netem`.
+    public func dropPackets() async throws {
+        try await exec(
+            Self.netem.service, ["tc", "qdisc", "add", "dev", Self.netem.device, "root", "netem", "loss", "100%"])
+    }
+
+    /// Unpauses paused services and removes the rule of `dropPackets`.
     public func removeFaults() async throws {
         // First, because exec fails in a paused container.
-        let paused = try await compose(.ps, ["--status", "paused", "--services"])
+        let paused = try await compose(.ps, options: ["--status", "paused", "--services"])
         for service in paused.split(whereSeparator: \.isNewline) {
             try await unpause(String(service))
         }
-        // The only service with NET_ADMIN.
-        let qdiscs = try await exec("sshd-main", ["tc", "qdisc", "show", "dev", "eth0"])
+        let qdiscs = try await exec(Self.netem.service, ["tc", "qdisc", "show", "dev", Self.netem.device])
         if qdiscs.contains("netem") {
-            try await exec("sshd-main", ["tc", "qdisc", "del", "dev", "eth0", "root"])
+            try await exec(Self.netem.service, ["tc", "qdisc", "del", "dev", Self.netem.device, "root"])
         }
     }
 
     /// Builds every compose command.
     @discardableResult
-    private func compose(_ verb: Verb, service: String? = nil, _ arguments: [String]) async throws -> String {
+    private func compose(
+        _ verb: Verb, options: [String] = [], service: String? = nil, command: [String] = []
+    ) async throws -> String {
         if let service, service.isEmpty || service.hasPrefix("-") {
             throw Refused(description: "not a service name: \"\(service)\"")
         }
@@ -86,7 +94,7 @@ public struct ComposeStack: Sendable {
             of: [
                 "compose", "--project-name", Self.project, "--project-directory", Self.servers,
                 "--file", Self.servers + "/compose.yaml", "--profile", "*", verb.rawValue,
-            ] + arguments, verb: verb.rawValue, service: service)
+            ] + options + [service].compactMap(\.self) + command, verb: verb.rawValue, service: service)
     }
 
     /// As `check_owner` of `scripts/test-servers`, but stricter: a folder that is gone does not pass either.

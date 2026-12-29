@@ -55,7 +55,7 @@ struct Unit_VFS_ComposeStack {
     }
 
     private enum Action: String, CaseIterable {
-        case pause, unpause, restart, exec, removeFaults
+        case pause, unpause, restart, exec, dropPackets, removeFaults
 
         func perform(on stack: ComposeStack, service: String = "sshd-main") async throws {
             switch self {
@@ -63,6 +63,7 @@ struct Unit_VFS_ComposeStack {
             case .unpause: try await stack.unpause(service)
             case .restart: try await stack.restart(service)
             case .exec: try await stack.exec(service, ["true"])
+            case .dropPackets: try await stack.dropPackets()
             case .removeFaults: try await stack.removeFaults()
             }
         }
@@ -140,6 +141,7 @@ struct Unit_VFS_ComposeStack {
         try await stack.unpause("sftpgo")
         try await stack.restart("sftpgo")
         try await stack.exec("sshd-main", ["ls", "-l", "/"])
+        try await stack.dropPackets()
         #expect(
             docker.composed.first == [
                 "compose", "--project-name", "cfmtest", "--project-directory", Self.servers, "--file",
@@ -149,6 +151,11 @@ struct Unit_VFS_ComposeStack {
             docker.actions == [
                 ["pause", "sftpgo"], ["unpause", "sftpgo"], ["restart", "sftpgo"],
                 ["exec", "-T", "-u", "root", "sshd-main", "ls", "-l", "/"],
+                [
+                    "exec", "-T", "-u", "root", "sshd-main", "tc", "qdisc", "add", "dev", "eth0", "root", "netem",
+                    "loss",
+                    "100%",
+                ],
             ])
     }
 

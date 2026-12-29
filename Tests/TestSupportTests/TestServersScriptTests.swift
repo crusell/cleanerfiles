@@ -21,33 +21,19 @@ struct Unit_VFS_TestServersScript {
             try Data(text.utf8).write(to: file)
         }
 
-        func run(_ arguments: [String]) throws -> (status: Int32, output: String) {
-            let process = Process()
-            let pipe = Pipe()
-            process.executableURL = root.appending(path: "scripts/test-servers")
-            process.arguments = arguments
+        func run(_ arguments: [String]) async throws -> (status: Int32, output: String) {
             // No Docker answers here, so no test can reach a real one.
-            var environment = ProcessInfo.processInfo.environment
-            environment["DOCKER_HOST"] = "unix:///nonexistent/docker.sock"
-            environment["PATH"] = stubs.path + ":" + (environment["PATH"] ?? "/usr/bin:/bin")
-            process.environment = environment
-            process.standardInput = FileHandle.nullDevice
-            process.standardOutput = pipe
-            process.standardError = pipe
-            try process.run()
-            let output = try pipe.fileHandleForReading.readToEnd() ?? Data()
-            process.waitUntilExit()
-            return (process.terminationStatus, String(decoding: output, as: UTF8.self))
+            try await runScript(
+                root.appending(path: "scripts/test-servers"), arguments, stubs: stubs,
+                environment: ["DOCKER_HOST": "unix:///nonexistent/docker.sock"])
         }
     }
 
     private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
 
     /// Runs `body` with a new copy, checks that nothing was downloaded, and removes the copy.
-    private func withCheckout(_ body: (Checkout) throws -> Void) throws {
+    private func withCheckout(_ body: (Checkout) async throws -> Void) async throws {
         let manager = FileManager.default
-        let source = URL(filePath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let checkout = Checkout(root: manager.temporaryDirectory.appending(path: "servers-\(UUID().uuidString)"))
         defer { try? manager.removeItem(at: checkout.root) }
 
@@ -55,9 +41,9 @@ struct Unit_VFS_TestServersScript {
             at: checkout.root.appending(path: "scripts"), withIntermediateDirectories: true)
         try manager.createDirectory(at: checkout.servers, withIntermediateDirectories: true)
         try manager.copyItem(
-            at: source.appending(path: "scripts/test-servers"),
+            at: packageRoot.appending(path: "scripts/test-servers"),
             to: checkout.root.appending(path: "scripts/test-servers"))
-        let servers = source.appending(path: "Tests/Servers")
+        let servers = packageRoot.appending(path: "Tests/Servers")
         for name in try manager.contentsOfDirectory(atPath: servers.path)
         where name != ".generated" && name != ".env.generated" {
             try manager.copyItem(at: servers.appending(path: name), to: checkout.servers.appending(path: name))
@@ -66,14 +52,14 @@ struct Unit_VFS_TestServersScript {
         try checkout.write("#!/bin/sh\n: >'\(checkout.curlMarker.path)'\nexit 1\n", to: stub)
         try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
 
-        try body(checkout)
+        try await body(checkout)
         #expect(!exists(checkout.curlMarker), "the script called curl")
     }
 
     @Test(arguments: [[], ["bogus"], ["up", "bogus"], ["up", "--native", "now"], ["status", "now"]])
-    func wrongArgumentsPrintTheUsage(arguments: [String]) throws {
-        try withCheckout { checkout in
-            let result = try checkout.run(arguments)
+    func wrongArgumentsPrintTheUsage(arguments: [String]) async throws {
+        try await withCheckout { checkout in
+            let result = try await checkout.run(arguments)
             #expect(result.status == 2)
             #expect(result.output.contains("usage:"), "\(result.output)")
             #expect(result.output.contains("--native"), "\(result.output)")
@@ -81,11 +67,24 @@ struct Unit_VFS_TestServersScript {
     }
 
     @Test(arguments: ["up", "status", "reset", "down"])
-    func withoutDockerItSaysSo(command: String) throws {
-        try withCheckout { checkout in
-            let result = try checkout.run([command])
+    func withoutDockerItSaysSo(command: String) async throws {
+        try await withCheckout { checkout in
+            let result = try await checkout.run([command])
             #expect(result.status == 1)
             #expect(result.output.contains("Docker is not available"), "\(result.output)")
+        }
+    }
+
+    /// Both tiers test the same servers.
+    @Test func theNativeVersionsAreThoseOfTheImages() throws {
+        let servers = packageRoot.appending(path: "Tests/Servers")
+        let images = try String(contentsOf: servers.appending(path: "compose.yaml"), encoding: .utf8)
+        let rows = try String(contentsOf: servers.appending(path: "native/versions.txt"), encoding: .utf8)
+            .split(separator: "\n").filter { !$0.hasPrefix("#") }.map { $0.split(separator: " ") }
+        #expect(rows.count == 2)
+        for row in rows {
+            let image = "/\(try #require(row.first)):\(try #require(row.dropFirst().first))@"
+            #expect(images.contains(image), "compose.yaml has no image \(image)")
         }
     }
 
@@ -98,15 +97,15 @@ struct Unit_VFS_TestServersScript {
         private func upNative(
             _ toxiproxy: String, _ sftpgo: String,
             _ check: (_ output: String, _ toxiproxy: URL, _ sftpgo: URL) -> Void
-        ) throws {
-            try withCheckout { checkout in
+        ) async throws {
+            try await withCheckout { checkout in
                 let files = ["toxiproxy-1.0", "sftpgo-v2.0"].map { checkout.programs.appending(path: $0) }
                 for file in files { try checkout.write("abc", to: file) }
                 try checkout.write(
                     "# a comment\ntoxiproxy 1.0 \(toxiproxy)\nsftpgo v2.0 \(sftpgo)\n",
                     to: checkout.servers.appending(path: "native/versions.txt"))
 
-                let result = try checkout.run(["up", "--native"])
+                let result = try await checkout.run(["up", "--native"])
                 #expect(result.status == 1)
                 #expect(!result.output.contains("Docker"), "\(result.output)")
                 #expect(!exists(checkout.environmentFile))
@@ -115,8 +114,8 @@ struct Unit_VFS_TestServersScript {
             }
         }
 
-        @Test func allRowsAreCheckedBeforeAnyHash() throws {
-            try upNative("https://example.invalid/toxiproxy \(Self.wrongHash)", "MISSING MISSING") {
+        @Test func allRowsAreCheckedBeforeAnyHash() async throws {
+            try await upNative("https://example.invalid/toxiproxy \(Self.wrongHash)", "MISSING MISSING") {
                 output, toxiproxy, sftpgo in
                 #expect(output.contains("versions.txt"), "\(output)")
                 #expect(output.contains("sftpgo"), "\(output)")
@@ -128,8 +127,8 @@ struct Unit_VFS_TestServersScript {
             }
         }
 
-        @Test func aWrongHashOfTheSecondProgramDeletesOnlyThatFile() throws {
-            try upNative(
+        @Test func aWrongHashOfTheSecondProgramDeletesOnlyThatFile() async throws {
+            try await upNative(
                 "https://example.invalid/toxiproxy \(Self.hashOfABC)",
                 "https://example.invalid/sftpgo \(Self.wrongHash)"
             ) { output, toxiproxy, sftpgo in
@@ -142,8 +141,8 @@ struct Unit_VFS_TestServersScript {
             }
         }
 
-        @Test func aWrongHashOfTheFirstProgramStopsBeforeTheSecond() throws {
-            try upNative(
+        @Test func aWrongHashOfTheFirstProgramStopsBeforeTheSecond() async throws {
+            try await upNative(
                 "https://example.invalid/toxiproxy \(Self.wrongHash)",
                 "https://example.invalid/sftpgo \(Self.hashOfABC)"
             ) { output, toxiproxy, sftpgo in
@@ -156,18 +155,18 @@ struct Unit_VFS_TestServersScript {
             }
         }
 
-        @Test func eachKindOfServerRefusesToStartBesideTheOther() throws {
-            try withCheckout { checkout in
+        @Test func eachKindOfServerRefusesToStartBesideTheOther() async throws {
+            try await withCheckout { checkout in
                 try checkout.write("CFM_TEST_RUNTIME=compose\n", to: checkout.environmentFile)
-                let native = try checkout.run(["up", "--native"])
+                let native = try await checkout.run(["up", "--native"])
                 #expect(native.status == 1)
                 #expect(native.output.contains("scripts/test-servers down"), "\(native.output)")
                 #expect(exists(checkout.environmentFile))
             }
-            try withCheckout { checkout in
+            try await withCheckout { checkout in
                 let record = checkout.native.appending(path: "sshd.pid")
                 try checkout.write("1\n", to: record)
-                let compose = try checkout.run(["up"])
+                let compose = try await checkout.run(["up"])
                 #expect(compose.status == 1)
                 #expect(compose.output.contains("scripts/test-servers down"), "\(compose.output)")
                 #expect(exists(record))
@@ -175,8 +174,8 @@ struct Unit_VFS_TestServersScript {
         }
 
         /// After a restart of the Mac a recorded process id can belong to any program.
-        @Test func downLeavesAForeignProcessAlone() throws {
-            try withCheckout { checkout in
+        @Test func downLeavesAForeignProcessAlone() async throws {
+            try await withCheckout { checkout in
                 let foreign = Process()
                 foreign.executableURL = URL(filePath: "/bin/sleep")
                 foreign.arguments = ["60"]
@@ -186,7 +185,7 @@ struct Unit_VFS_TestServersScript {
                     "\(foreign.processIdentifier)\n", to: checkout.native.appending(path: "sshd.pid"))
                 try checkout.write("CFM_TEST_RUNTIME=native\n", to: checkout.environmentFile)
 
-                let result = try checkout.run(["down"])
+                let result = try await checkout.run(["down"])
                 #expect(result.status == 0, "\(result.output)")
                 #expect(foreign.isRunning)
                 #expect(!exists(checkout.native))
