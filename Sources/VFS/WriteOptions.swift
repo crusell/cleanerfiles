@@ -9,12 +9,18 @@ public struct WriteOptions: Equatable, Codable, Sendable {
     public var expectedSize: UInt64?  // lets S3 choose part size, FTP send ALLO
     public var modified: Timestamp?  // applied on finish when the backend can
     public var permissions: UInt16?
+    /// The local file system marks the file as downloaded, with the quarantine attribute (security.md section 4.4).
+    public var isDownload: Bool
 
-    public init(mode: Mode, expectedSize: UInt64? = nil, modified: Timestamp? = nil, permissions: UInt16? = nil) {
+    public init(
+        mode: Mode, expectedSize: UInt64? = nil, modified: Timestamp? = nil, permissions: UInt16? = nil,
+        isDownload: Bool = false
+    ) {
         self.mode = mode
         self.expectedSize = expectedSize
         self.modified = modified
         self.permissions = permissions
+        self.isDownload = isDownload
     }
 }
 

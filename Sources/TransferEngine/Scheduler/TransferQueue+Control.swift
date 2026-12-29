@@ -87,6 +87,7 @@ extension TransferQueue {
     package func update(_ settings: EngineSettings) {
         ledger.runningItems = settings.runningItems
         speedLimit.set(settings.speedLimit)
+        quarantinesDownloads = settings.quarantinesDownloads
         schedule()
     }
 

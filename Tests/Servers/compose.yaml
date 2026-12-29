@@ -18,7 +18,21 @@ x-sshd: &sshd
   volumes: ["./.generated:/generated:ro", "./seed:/seed:ro"]
   healthcheck: { test: ["CMD", "nc", "-z", "127.0.0.1", "22"], <<: *health }
 
-x-sshd-environment: &sshd-environment
+# Only vsftpd-tls12 builds this image; the others use what it built. As process 1, vsftpd ends after its first session.
+x-vsftpd: &vsftpd
+  image: cfmtest-vsftpd
+  pull_policy: never
+  init: true
+  volumes: ["./.generated:/generated:ro", "./seed:/seed:ro"]
+  healthcheck: { test: ["CMD", "nc", "-z", "127.0.0.1", "21"], <<: *health }
+
+# Nightly profile. Only proftpd builds this image.
+x-proftpd: &proftpd
+  <<: *vsftpd
+  image: cfmtest-proftpd
+
+# Of every server with the test user.
+x-user-environment: &user-environment
   CFM_TEST_USER: ${CFM_TEST_USER:-}
   CFM_TEST_PASSWORD: ${CFM_TEST_PASSWORD:-}
 
@@ -38,66 +52,157 @@ services:
       - "127.0.0.1:2207:2207"
       - "127.0.0.1:2208:2208"
       - "127.0.0.1:2209:2209"
+      # FTP: the control ports, then the four passive ports of each server
+      - "127.0.0.1:2121-2124:2121-2124"
+      - "127.0.0.1:2126-2130:2126-2130"
+      - "127.0.0.1:2990:2990"
+      - "127.0.0.1:21100-21103:21100-21103"
+      - "127.0.0.1:21110-21113:21110-21113"
+      - "127.0.0.1:21120-21123:21120-21123"
+      - "127.0.0.1:21130-21133:21130-21133"
+      - "127.0.0.1:21140-21143:21140-21143"
+      - "127.0.0.1:21160-21163:21160-21163"
+      - "127.0.0.1:21170-21173:21170-21173"
+      - "127.0.0.1:21180-21183:21180-21183"
+      - "127.0.0.1:21190-21193:21190-21193"
+      # ProFTPD, nightly profile
+      - "127.0.0.1:2131:2131"
+      - "127.0.0.1:2991:2991"
+      - "127.0.0.1:21200-21203:21200-21203"
+      - "127.0.0.1:21210-21213:21210-21213"
     # The image has no shell.
     healthcheck: { test: ["CMD", "/toxiproxy-cli", "list"], <<: *health }
 
   sshd-main:
     <<: *sshd
     build: { context: ./images/sshd, target: base }
-    environment: { <<: *sshd-environment, SSHD_CONF: main }
+    environment: { <<: *user-environment, SSHD_CONF: main }
     tmpfs: ["/home/test/full:size=16m"]
     cap_add: [NET_ADMIN] # for netem in the fault tier
 
   sshd-totp:
     <<: *sshd
-    environment: { <<: *sshd-environment, SSHD_CONF: totp }
+    environment: { <<: *user-environment, SSHD_CONF: totp }
 
   sshd-chroot:
     <<: *sshd
-    environment: { <<: *sshd-environment, SSHD_CONF: chroot }
+    environment: { <<: *user-environment, SSHD_CONF: chroot }
 
   # Legacy scp only: no SFTP subsystem. Its image adds GNU coreutils to that of sshd-main.
   sshd-nosftp:
     <<: *sshd
     image: cfmtest-sshd-nosftp
     build: { context: ./images/sshd, target: nosftp }
-    environment: { <<: *sshd-environment, SSHD_CONF: nosftp }
+    environment: { <<: *user-environment, SSHD_CONF: nosftp }
 
   sshd-bastion:
     <<: *sshd
-    environment: { <<: *sshd-environment, SSHD_CONF: bastion }
+    environment: { <<: *user-environment, SSHD_CONF: bastion }
     networks: [default, inner]
 
   sshd-bastion-noforward:
     <<: *sshd
-    environment: { <<: *sshd-environment, SSHD_CONF: bastion-noforward }
+    environment: { <<: *user-environment, SSHD_CONF: bastion-noforward }
     networks: [default, inner]
 
   # Reached only through a bastion.
   sshd-inner:
     <<: *sshd
-    environment: { <<: *sshd-environment, SSHD_CONF: inner }
+    environment: { <<: *user-environment, SSHD_CONF: inner }
     networks: [inner]
 
   # Reached only when a test switches the proxy ssh-swap to it.
   sshd-altkey:
     <<: *sshd
-    environment: { <<: *sshd-environment, SSHD_CONF: altkey }
+    environment: { <<: *user-environment, SSHD_CONF: altkey }
 
   # Legacy scp against Dropbear and BusyBox ls, without an sftp-server.
   dropbear:
     <<: *sshd
     image: cfmtest-dropbear
     build: ./images/dropbear
-    environment: *sshd-environment
+    environment: *user-environment
 
-  # Runs as uid 1000. The login directory is /srv/sftpgo/data.
+  # For the mounts of macOS. Without toxiproxy, because a stalled mount can block system calls of the whole Mac.
+  samba:
+    build: ./images/samba
+    image: cfmtest-samba
+    pull_policy: never
+    environment: *user-environment
+    volumes: ["./seed:/seed:ro"]
+    ports: ["127.0.0.1:4450:445"]
+    healthcheck: { test: ["CMD", "nc", "-z", "127.0.0.1", "445"], <<: *health }
+
+  # Plain FTP and explicit TLS 1.2 on one listener.
+  vsftpd-tls12:
+    <<: *vsftpd
+    build: ./images/vsftpd
+    environment: { <<: *user-environment, VSFTPD_CONF: tls12 }
+
+  vsftpd-tls13:
+    <<: *vsftpd
+    environment: { <<: *user-environment, VSFTPD_CONF: tls13 }
+
+  vsftpd-noreuse:
+    <<: *vsftpd
+    environment: { <<: *user-environment, VSFTPD_CONF: noreuse }
+
+  vsftpd-implicit:
+    <<: *vsftpd
+    environment: { <<: *user-environment, VSFTPD_CONF: implicit }
+    healthcheck: { test: ["CMD", "nc", "-z", "127.0.0.1", "990"], <<: *health }
+
+  vsftpd-legacy:
+    <<: *vsftpd
+    environment: { <<: *user-environment, VSFTPD_CONF: legacy }
+
+  # Its answer to PASV has an address where nothing is, so it has no proxies.
+  vsftpd-badpasv:
+    <<: *vsftpd
+    environment: { <<: *user-environment, VSFTPD_CONF: badpasv }
+    ports: ["127.0.0.1:2125:21", "127.0.0.1:21150-21153:21150-21153"]
+
+  # It connects to the test process, which works on Linux hosts only.
+  vsftpd-active:
+    <<: *vsftpd
+    environment: { <<: *user-environment, VSFTPD_CONF: active }
+    profiles: [linux]
+
+  vsftpd-selfsigned:
+    <<: *vsftpd
+    environment: { <<: *user-environment, VSFTPD_CONF: selfsigned }
+
+  vsftpd-wronghost:
+    <<: *vsftpd
+    environment: { <<: *user-environment, VSFTPD_CONF: wronghost }
+
+  vsftpd-expired:
+    <<: *vsftpd
+    environment: { <<: *user-environment, VSFTPD_CONF: expired }
+
+  # Second FTP server, with MLSD. Plain FTP and explicit TLS on one listener.
+  proftpd:
+    <<: *proftpd
+    profiles: [nightly]
+    build: ./images/proftpd
+    environment: { <<: *user-environment, PROFTPD_CONF: explicit }
+
+  proftpd-implicit:
+    <<: *proftpd
+    profiles: [nightly]
+    environment: { <<: *user-environment, PROFTPD_CONF: implicit }
+    healthcheck: { test: ["CMD", "nc", "-z", "127.0.0.1", "990"], <<: *health }
+
+  # SFTP and FTP. Runs as uid 1000. The login directory is /srv/sftpgo/data.
   sftpgo:
     image: drakkan/sftpgo:v2.8.0@sha256:0696fa76dce518256ab2defbe64be3a2cc8ec3c64e419069ba35a877cc3f236a
     environment:
       SFTPGO_DEFAULT_ADMIN_USERNAME: admin
       SFTPGO_DEFAULT_ADMIN_PASSWORD: ${CFM_TEST_PASSWORD:-}
-    volumes: ["./config/sftpgo/sftpgo.json:/etc/sftpgo/sftpgo.json:ro", "./seed:/seed:ro"]
+    volumes:
+      - "./config/sftpgo/sftpgo.json:/etc/sftpgo/sftpgo.json:ro"
+      - "./.generated/pki/tls:/etc/sftpgo/tls:ro"
+      - "./seed:/seed:ro"
     ports: ["127.0.0.1:8087:8080"]
     healthcheck: { test: ["CMD", "sftpgo", "ping"], <<: *health }
 

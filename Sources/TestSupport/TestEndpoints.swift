@@ -15,6 +15,8 @@ extension TestServer {
     public static let sshNoSFTP = TestServer(name: "sshNoSFTP", key: "CFM_TEST_SSH_NOSFTP")
     public static let sshDropbear = TestServer(name: "sshDropbear", key: "CFM_TEST_SSH_DROPBEAR")
     public static let sshSFTPGo = TestServer(name: "sshSFTPGo", key: "CFM_TEST_SSH_SFTPGO")
+    public static let ftpMain = TestServer(name: "ftpMain", key: "CFM_TEST_FTP_MAIN")
+    public static let smbMain = TestServer(name: "smbMain", key: "CFM_TEST_SMB_MAIN")
 }
 
 /// Where the test servers are: each key from the environment, else from `.env.generated`.
@@ -36,6 +38,7 @@ public struct TestEndpoints: Sendable {
     public static var sshMain: String? { current.value(for: TestServer.sshMain.key) }
     public static var sshBastion: String? { current.value(for: TestServer.sshBastion.key) }
     public static var sshSwap: String? { current.value(for: TestServer.sshSwap.key) }
+    public static var ftpMain: String? { current.value(for: TestServer.ftpMain.key) }
     /// The account of the test servers, and the directory with its keys.
     public static var user: String? { current.value(for: "CFM_TEST_USER") }
     public static var password: String? { current.value(for: "CFM_TEST_PASSWORD") }

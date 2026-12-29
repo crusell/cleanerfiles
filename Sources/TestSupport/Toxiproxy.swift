@@ -122,6 +122,14 @@ public struct Toxiproxy: Sendable {
             .mapValues { ProxyState(isEnabled: $0.enabled, toxics: $0.toxics.map(\.name)) }
     }
 
+    /// Where each proxy connects to, as `host:port`, by the name of the proxy.
+    public func upstreams() async throws -> [String: String] {
+        struct Listed: Decodable {
+            let upstream: String
+        }
+        return try JSONDecoder().decode([String: Listed].self, from: try await state()).mapValues(\.upstream)
+    }
+
     /// Off is what `testing.md` calls `down`: no new connection, and the open ones are closed.
     public func setEnabled(_ enabled: Bool, proxy: String) async throws {
         try await send("POST", "/proxies/\(proxy)", body: try JSONEncoder().encode(["enabled": enabled]))

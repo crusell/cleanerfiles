@@ -1,5 +1,5 @@
 #!/bin/sh
-# Makes the SSH keys, the SSH certificate authorities and the TLS test CA.
+# Makes the SSH keys, the SSH certificate authorities, the TLS test CA and the certificates of the TLS servers.
 #
 # usage: make-pki.sh [<output directory>]
 #
@@ -74,10 +74,85 @@ ssh-keygen -q -s ssh_host_ca -h -I cfmtest-main -n 127.0.0.1,localhost,sshd-main
 new_key ../keys/id_cert -t ed25519
 ssh-keygen -q -s ssh_user_ca -I cfmtest-user -n "$CFM_TEST_USER" -V always:forever ../keys/id_cert.pub
 
-# --- TLS test CA ---
-(umask 077 && openssl ecparam -name prime256v1 -genkey -noout -out ca.key)
-openssl req -x509 -new -key ca.key -sha256 -days 3650 -subj "/CN=CleanerFiles test CA" \
-    -addext "keyUsage=critical,keyCertSign,cRLSign" -out ca.pem
+# --- TLS test CA and server certificates ---
+mkdir "$work/ca" tls
+
+# configure <common name> <subject alternative names>: writes the configuration for the next certificates. Not the one
+# of the system, because OpenSSL and LibreSSL ship different ones. The names are written into it, because LibreSSL reads
+# none from the environment and ignores -subj here.
+configure() {
+    cat >"$work/ca/openssl.cnf" <<EOF
+[req]
+distinguished_name = name
+prompt = no
+[name]
+CN = $1
+[root]
+basicConstraints = critical, CA:TRUE
+keyUsage = critical, keyCertSign, cRLSign
+subjectKeyIdentifier = hash
+[server]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature
+extendedKeyUsage = serverAuth
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+subjectAltName = $2
+[ca]
+default_ca = test_ca
+[test_ca]
+certificate = $work/pki/ca.pem
+private_key = $work/pki/ca.key
+database = $work/ca/index
+serial = $work/ca/serial
+new_certs_dir = $work/ca
+default_md = sha256
+policy = policy
+unique_subject = no
+x509_extensions = server
+[policy]
+commonName = supplied
+EOF
+}
+: >"$work/ca/index"
+# Random, because a client may remember a certificate of an earlier CA with the same name.
+echo "01$(openssl rand -hex 16)" >"$work/ca/serial"
+
+# tls_key <file>
+tls_key() {
+    (umask 077 && openssl ecparam -name prime256v1 -genkey -noout -out "$1")
+}
+
+# server_certificate <name> <validity as options of openssl ca>: signed by the test CA
+server_certificate() {
+    name=$1
+    shift
+    tls_key "tls/$name.key"
+    openssl req -new -config "$work/ca/openssl.cnf" -key "tls/$name.key" -out "$work/ca/request"
+    if ! openssl ca -batch -notext -config "$work/ca/openssl.cnf" "$@" -in "$work/ca/request" \
+        -out "tls/$name.pem" 2>"$work/ca/log"; then
+        cat "$work/ca/log" >&2
+        exit 1
+    fi
+}
+
+# A CA certificate has no names, so these are not used.
+configure "CleanerFiles test CA" DNS:unused.example.test
+tls_key ca.key
+openssl req -x509 -new -config "$work/ca/openssl.cnf" -extensions root -key ca.key -sha256 -days 3650 -out ca.pem
+
+# macOS refuses server certificates that are valid for more than 825 days.
+configure localhost DNS:localhost,IP:127.0.0.1
+server_certificate localhost -days 825
+server_certificate expired -startdate 20190101000000Z -enddate 20200101000000Z
+tls_key tls/selfsigned.key
+openssl req -x509 -new -config "$work/ca/openssl.cnf" -extensions server -key tls/selfsigned.key -sha256 -days 825 \
+    -out tls/selfsigned.pem
+configure wrong.example.test DNS:wrong.example.test
+server_certificate wronghost -days 825
+# SFTPGo runs as uid 1000 and could not read it otherwise. The key is worth nothing: only the tests trust its CA.
+chmod 644 tls/localhost.key
+rm -rf "$work/ca"
 
 cd "$output"
 mv "$work/pki" pki

@@ -15,6 +15,9 @@ struct ItemCopySetup: Sendable {
     var kind = JobItem.Kind.file
     var policy = ConflictPolicy.ask
     var removesSource = false
+    /// Changes what the job asks for.
+    var asks: @Sendable (inout JobSpec) -> Void = { _ in }
+    var quarantinesDownloads = true
     /// Those of the item when the run starts.
     var details: ItemDetails
     /// What the user chose for all conflicts of a kind.
@@ -45,16 +48,17 @@ struct ItemCopySetup: Sendable {
     }
 
     func run(chunkSize: Int = ItemCopy.chunkSize) async throws -> ItemDetails {
+        var spec = JobSpec(
+            operation: .copy(sources: [], destinationDirectory: Location(fileSystem: destination.id, path: .root)),
+            conflictPolicy: policy)
+        asks(&spec)
         let work = ItemWork(
-            item: item, phase: .start,
-            spec: JobSpec(
-                operation: .copy(sources: [], destinationDirectory: Location(fileSystem: destination.id, path: .root)),
-                conflictPolicy: policy),
-            source: source, destination: destination, control: control,
+            item: item, phase: .start, spec: spec, source: source, destination: destination, control: control,
             save: { [beforeSave, saved] details in
                 try await beforeSave(details)
                 saved.append(details)
-            }, rememberedChoices: remembered, collidesWithSibling: { [collides] _ in collides })
+            }, rememberedChoices: remembered, collidesWithSibling: { [collides] _ in collides },
+            quarantinesDownloads: quarantinesDownloads)
         return try await ItemCopy(work, removesSource: removesSource, chunkSize: chunkSize).run()
     }
 
@@ -86,6 +90,7 @@ struct Performing: Sendable {
     /// Another item of the folder has the same name but for the case. It is told whether the case counts.
     var collides: @Sendable (_ ignoringCase: Bool) -> Bool = { _ in false }
     var hasSkippedChildren = false
+    var hasFailedChildren = false
     var control = RunControl(speedLimit: nil)
     /// Runs before the details are recorded. An error means that they are not.
     var beforeSave: @Sendable (ItemDetails) async throws -> Void = { _ in }
@@ -111,7 +116,8 @@ struct Performing: Sendable {
             save: { [beforeSave, saved] details in
                 try await beforeSave(details)
                 saved.append(details)
-            }, rememberedChoices: remembered, collidesWithSibling: collides, hasSkippedChildren: hasSkippedChildren)
+            }, rememberedChoices: remembered, collidesWithSibling: collides, hasSkippedChildren: hasSkippedChildren,
+            hasFailedChildren: hasFailedChildren)
         return try await DataPath(chunkSize: chunkSize).perform(work)
     }
 

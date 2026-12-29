@@ -20,6 +20,9 @@ struct RecordingFileSystem: FileSystem {
 
     private final class Log: Sendable {
         let calls = Recorder<Call>()
+        let options = Recorder<WriteOptions>()
+        let changes = Recorder<AttributeChanges>()
+        let algorithms = Recorder<ChecksumAlgorithm>()
         let openStreams = Mutex(0)
         let writes = Mutex(0)
         let bytesWritten = Mutex<UInt64>(0)
@@ -34,6 +37,8 @@ struct RecordingFileSystem: FileSystem {
     var before: @Sendable (Call) async throws -> Void = { _ in }
     /// Runs when a `rename` has been done. The caller sees its error, as when the answer of a server is lost.
     var afterRename: @Sendable (Call) async throws -> Void = { _ in }
+    /// The same of the `finish` of a sink.
+    var afterFinish: @Sendable () async throws -> Void = {}
     /// What `stat` says instead of the entry.
     var stated: @Sendable (VFSPath, Entry) -> Entry = { $1 }
     /// What `trash` says instead of where the item is then.
@@ -52,6 +57,11 @@ struct RecordingFileSystem: FileSystem {
     var calls: [Call] { log.calls.values }
 
     func calls(_ operation: Operation) -> [Call] { calls.filter { $0.operation == operation } }
+
+    /// Of each `openWrite`, `setAttributes` and `checksum`.
+    var options: [WriteOptions] { log.options.values }
+    var changes: [AttributeChanges] { log.changes.values }
+    var algorithms: [ChecksumAlgorithm] { log.algorithms.values }
 
     /// Sources that were not closed, and sinks that were neither finished nor aborted.
     var openStreams: Int { log.openStreams.withLock { $0 } }
@@ -103,6 +113,7 @@ struct RecordingFileSystem: FileSystem {
     }
 
     func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
+        log.options.append(options)
         try await enter(.openWrite, path, mode: options.mode)
         let sink = try await wrapped.openWrite(path, options: options)
         return Stream(self, sink: sink, path: path)
@@ -125,6 +136,7 @@ struct RecordingFileSystem: FileSystem {
     }
 
     func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws {
+        log.changes.append(changes)
         try await enter(.setAttributes, path)
         try await wrapped.setAttributes(path, changes)
     }
@@ -146,6 +158,7 @@ struct RecordingFileSystem: FileSystem {
     }
 
     func checksum(_ path: VFSPath, algorithm: ChecksumAlgorithm) async throws -> Data {
+        log.algorithms.append(algorithm)
         try await enter(.checksum, path)
         return try await wrapped.checksum(path, algorithm: algorithm)
     }
@@ -211,6 +224,7 @@ struct RecordingFileSystem: FileSystem {
             try await fileSystem.enter(.finish, path)
             try await sink?.finish()
             ended()
+            try await fileSystem.afterFinish()
         }
 
         func abort() async {
