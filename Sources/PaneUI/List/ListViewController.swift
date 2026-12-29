@@ -386,7 +386,7 @@ public final class ListViewController: NSViewController {
     private func observeSettings() {
         track(for: self) {
             _ = tab.sort
-            _ = tab.columns
+            _ = tab.shownColumns
             _ = window.density
             _ = window.listTextSize
         } onChange: { controller in
@@ -435,11 +435,12 @@ public final class ListViewController: NSViewController {
     }
 
     private func showColumns() {
-        let identifiers = Set(tab.columns.map(\.field.identifier))
+        let columns = tab.shownColumns
+        let identifiers = Set(columns.map(\.field.identifier))
         for column in table.tableColumns where !identifiers.contains(column.identifier) {
             table.removeTableColumn(column)
         }
-        for (index, spec) in tab.columns.enumerated() {
+        for (index, spec) in columns.enumerated() {
             var current = table.column(withIdentifier: spec.field.identifier)
             if current < 0 {
                 table.addTableColumn(ListTableColumn(spec.field))
@@ -510,16 +511,17 @@ extension ListViewController: NSTableViewDelegate {
 
     public func tableViewColumnDidMove(_ notification: Notification) {
         guard !isChangingTable else { return }
-        tab.columns = table.tableColumns.compactMap { column in
-            tab.columns.first { $0.field.identifier == column.identifier }
+        let columns = tab.shownColumns
+        tab.shownColumns = table.tableColumns.compactMap { column in
+            columns.first { $0.field.identifier == column.identifier }
         }
     }
 
     public func tableViewColumnDidResize(_ notification: Notification) {
         guard !isChangingTable, let column = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
-            let index = tab.columns.firstIndex(where: { $0.field.identifier == column.identifier })
+            let index = tab.shownColumns.firstIndex(where: { $0.field.identifier == column.identifier })
         else { return }
-        tab.columns[index].width = Double(column.width)
+        tab.shownColumns[index].width = Double(column.width)
     }
 }
 

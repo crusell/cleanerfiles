@@ -185,6 +185,65 @@ struct Unit_App_Commands {
         #expect(tab.listing.state == .loaded, "It was complete")
     }
 
+    // MARK: - Search and filter
+
+    @Test("Find needs a folder on this Mac and says so elsewhere; Filter in Pane works everywhere")
+    func find() throws {
+        let finds = Recorder<Void>()
+        window.onFind = { finds.append(()) }
+        #expect(window.state(of: .find) == .enabled)
+        window.perform(.find)
+        #expect(finds.values.count == 1)
+
+        let archive = FileSystemID.archive(container: try location("a", "x.zip"))
+        for fileSystem in [.connection(ConnectionID()), archive] {
+            tab.navigate(to: try location("a", in: fileSystem))
+            #expect(window.state(of: .find) == .disabled(.searchIsLocalOnly))
+            #expect(window.menuState(of: .find) == .disabled(.searchIsLocalOnly))
+            window.perform(.find)
+            #expect(window.state(of: .filterInPane) == .enabled)
+        }
+        #expect(finds.values.count == 1)
+
+        window.perform(.switchPane)
+        #expect(window.state(of: .find) == .enabled, "Of the active pane")
+    }
+
+    @Test("Filter in Pane opens an empty filter, and keeps the text of one that is open")
+    func filterInPane() {
+        let requests = Recorder<String?>()
+        window.onFilterInPane = { [tab] in requests.append(tab.filter) }
+        window.perform(.filterInPane)
+        tab.filter = "x"
+        window.perform(.filterInPane)
+        #expect(requests.values == ["", "x"])
+    }
+
+    @Test("Cancel closes the filter, then ends the search, then leaves the folder that is being read")
+    func cancelSteps() throws {
+        let first = tab.location
+        #expect(window.state(of: .cancel) == .disabled(.nothingToCancel))
+        window.perform(.go(try location("x")))
+        window.perform(.filterInPane)
+        window.perform(.cancel)
+        #expect(tab.filter == nil)
+        #expect(tab.location == (try location("x")))
+        #expect(window.state(of: .cancel) == .enabled, "The folder has not been read")
+
+        tab.search(for: "text")
+        tab.setSearchScope(.thisFolder)
+        tab.search(for: "other")
+        #expect(window.state(of: .cancel) == .enabled)
+        window.perform(.cancel)
+        #expect(tab.search == nil)
+        #expect(tab.location == (try location("x")))
+        #expect(window.state(of: .cancel) == .disabled(.nothingToCancel), "Results do not lead back a folder")
+
+        window.perform(.go(first))
+        window.perform(.cancel)
+        #expect(tab.location == (try location("x")))
+    }
+
     // MARK: - Selection
 
     @Test("Select All and the focus row work on the rows that are shown")
@@ -362,6 +421,7 @@ struct Unit_App_Commands {
             "Select All", "Move Focus Row Up", "Down", "Toggle Focus Row", "Cancel loading or a long operation",
             "Home", "Desktop", "Documents", "Downloads", "Go to Folder…", "Same Folder in Other Pane",
             "Focus Next Region", "Focus Previous Region", "CleanerFiles Help", "Keyboard Shortcuts",
+            "Find", "Filter in Pane",
         ]
         for (item, commands) in CommandRow.commands where !works.contains(item) {
             for command in commands {

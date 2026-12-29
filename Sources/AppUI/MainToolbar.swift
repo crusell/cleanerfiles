@@ -4,6 +4,7 @@ import SwiftUI
 /// The toolbar of a main window (design-spec.md section 2.1). Its items act on the active pane.
 struct MainToolbar: CustomizableToolbarContent {
     let window: WindowModel
+    let search: SearchFieldModel
 
     var body: some CustomizableToolbarContent {
         // In a ControlGroup they would be to the right of the title.
@@ -49,8 +50,7 @@ struct MainToolbar: CustomizableToolbarContent {
         }
         ToolbarItem(id: "transfers") { button(.showTransfers, "arrow.up.arrow.down") }
         ToolbarItem(id: "terminal") { button(.showTerminal, "apple.terminal") }
-        // The search field itself is M4-T14.
-        ToolbarItem(id: "search") { button(.find, "magnifyingglass") }
+        ToolbarItem(id: "search") { ToolbarSearchField(model: search, window: window) }
         ToolbarItem(id: "inspector") { button(.showInspector, "sidebar.trailing") }
     }
 

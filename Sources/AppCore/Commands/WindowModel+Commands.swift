@@ -10,6 +10,10 @@ extension WindowModel {
         case .open:
             if let folder = tab.selectedFolder { tab.navigate(to: folder) } else { onOpen?() }
         case .quickLook: onQuickLook?()
+        case .find: onFind?()
+        case .filterInPane:
+            tab.openFilter()
+            onFilterInPane?()
         case .back: tab.goBack()
         case .forward: tab.goForward()
         case .enclosingFolder: tab.goToEnclosingFolder()
@@ -23,7 +27,7 @@ extension WindowModel {
         case .focusNextRegion: moveFocus(by: 1)
         case .focusPreviousRegion: moveFocus(by: -1)
         case .reload: tab.listing.reload()
-        case .cancel: tab.cancelLoading()
+        case .cancel: tab.cancel()
         case .selectAll: tab.selection.selectAll(in: tab.listing.rows.orderedNames)
         case .moveFocusRowUp: tab.selection.moveFocusRow(.up, in: tab.listing.rows.orderedNames)
         case .moveFocusRowDown: tab.selection.moveFocusRow(.down, in: tab.listing.rows.orderedNames)
@@ -43,11 +47,11 @@ extension WindowModel {
         }
     }
 
-    /// Does nothing when the pane shows the folder already: another visit would empty the history of Forward, the
-    /// selection and the filter.
+    /// When the pane shows the folder already, it only ends a search: another visit would empty the history of Forward,
+    /// the selection and the filter.
     private func go(to location: Location, in side: PaneSide? = nil) {
         let tab = pane(side ?? activePane).currentTab
-        if tab.location != location { tab.navigate(to: location) }
+        if tab.location != location { tab.navigate(to: location) } else { tab.endSearch() }
     }
 
     /// The home folder, or the folder of this name in it.
@@ -78,7 +82,8 @@ extension WindowModel {
         switch command {
         case .reload, .switchPane, .newWindow, .newTab, .closeTab, .closeWindow, .go, .selectAll, .moveFocusRowUp,
             .moveFocusRowDown, .toggleFocusRow, .home, .desktop, .documents, .downloads, .goToFolder,
-            .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion, .help, .keyboardShortcuts:
+            .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion, .filterInPane, .help,
+            .keyboardShortcuts:
             return .enabled
         // The other two come with their views (M4-T08 and M4-T09).
         case .setViewMode(.list):
@@ -102,10 +107,14 @@ extension WindowModel {
         case .enclosingFolder:
             return tab.location.path.parent == nil ? .disabled(.topFolder) : .enabled
         case .cancel:
-            return tab.canCancelLoading ? .enabled : .disabled(.nothingToCancel)
+            return tab.canCancel ? .enabled : .disabled(.nothingToCancel)
         case .quickLook:
             // Previews of files on servers are M3-T23.
             return tab.location.fileSystem == .local ? .enabled : .disabled(.notAvailableYet)
+        case .find:
+            // Not a capability: the kind of location says whether Spotlight and LocalFS can reach the path. The type of
+            // a backend is never asked for.
+            return tab.location.fileSystem == .local ? .enabled : .disabled(.searchIsLocalOnly)
         case .open:
             // Not from the kind of the item: the listing is not observable, so a menu would not see the item arrive.
             return tab.selection.names.isEmpty ? .disabled(.nothingSelected) : .enabled

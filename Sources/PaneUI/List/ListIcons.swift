@@ -154,8 +154,9 @@ package final class LocalIcons {
     /// Made by Core Foundation from the bytes, because a name need not be valid UTF-8 and `URL` would replace such
     /// bytes, and so name another item.
     private static func fileURL(_ entry: Entry, in directory: VFSPath) -> URL? {
+        // The name of a result of a search is its path.
         var path = Data()
-        for component in directory.components + [entry.name] {
+        for component in entry.name.resultPath?.components ?? directory.components + [entry.name] {
             path.append(UInt8(ascii: "/"))
             path.append(component.raw)
         }

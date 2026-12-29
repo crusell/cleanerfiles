@@ -44,6 +44,10 @@ public final class WindowModel {
     @ObservationIgnored public var onFocusFileView: (() -> Void)?
     /// Lets the user type a folder for the active pane.
     @ObservationIgnored public var onGoToFolder: (() -> Void)?
+    /// Moves the focus to the search field of the toolbar.
+    @ObservationIgnored public var onFind: (() -> Void)?
+    /// Moves the focus to the filter field of the active pane.
+    @ObservationIgnored public var onFilterInPane: (() -> Void)?
     /// Shows or hides the preview of what is selected in the active pane.
     @ObservationIgnored public var onQuickLook: (() -> Void)?
     /// Opens the selection of the active pane when it is not one folder.
@@ -73,7 +77,8 @@ public final class WindowModel {
         layout == .single ? [activePane] : [.first, .second]
     }
 
-    /// Held by the listings of all tabs, which are not observable. Setting it changes every tab of the window.
+    /// Held by the listings of all tabs, which are not observable. Setting it changes every tab of the window. A search
+    /// leaves hidden items out itself, so results are searched for again.
     public var showsHiddenFiles: Bool {
         get {
             access(keyPath: \.showsHiddenFiles)
@@ -82,7 +87,9 @@ public final class WindowModel {
         set {
             withMutation(keyPath: \.showsHiddenFiles) {
                 for tab in panes.first.tabs + panes.second.tabs {
+                    guard tab.listing.arrangement.showsHiddenFiles != newValue else { continue }
                     tab.listing.arrangement.showsHiddenFiles = newValue
+                    if tab.search?.showsResults == true { tab.listing.reload() }
                 }
             }
         }

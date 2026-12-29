@@ -15,26 +15,77 @@ struct PaneChrome: PaneChromeProvider {
         controller.sizingOptions = []
         return controller
     }
+
+    func searchBar(in folder: PaneFolder) -> NSViewController? {
+        guard folder.tab.search != nil else { return nil }
+        let controller = NSHostingController(rootView: SearchBar(folder: folder))
+        // The height is that of the bar, which grows with its note. The pane sets the width.
+        controller.sizingOptions = [.intrinsicContentSize]
+        controller.view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        controller.view.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        return controller
+    }
 }
 
 struct PaneStateView: View {
     enum Content: Equatable {
         case loading, emptyFolder
-        case noResults(filter: String)
+        case noResults(Sought)
         case accessNeeded(folder: String)
         case error(folder: String, VFSError)
+
+        /// What has matched nothing.
+        enum Sought: Equatable {
+            case filter(String)
+            case search(String)
+            case tag(String)
+        }
 
         /// nil for a state that shows the file list.
         @MainActor init?(_ state: PaneState, in folder: PaneFolder) {
             switch state {
             case .loading: self = .loading
             case .emptyFolder: self = .emptyFolder
-            case .noResults: self = .noResults(filter: folder.tab.filter ?? "")
+            case .noResults:
+                // A filter that is open over results is what has left none of them.
+                let filter = folder.tab.filter ?? ""
+                switch folder.tab.search?.subject {
+                case .name(let text) where !folder.tab.hasOpenFilter || filter.isEmpty:
+                    self = .noResults(.search(text))
+                case .tag(let tag) where filter.isEmpty: self = .noResults(.tag(tag))
+                default: self = .noResults(.filter(filter))
+                }
             case .accessNeeded: self = .accessNeeded(folder: folder.title)
             case .error(let error): self = .error(folder: folder.title, error)
             case .content, .loadingMore, .refreshing, .notConnected, .connecting, .reconnecting, .waitingForService,
                 .offline, .disconnected:
                 return nil
+            }
+        }
+    }
+
+    /// What a view without results offers to search in more places (design-spec.md section 9.2).
+    enum Widening: Equatable {
+        case scope
+        case search(String)
+
+        /// nil when there is nothing wider: in a folder on a server, and among results.
+        @MainActor init?(in folder: PaneFolder) {
+            let tab = folder.tab
+            guard tab.location.fileSystem == .local else { return nil }
+            if let search = tab.search {
+                guard search.scope == .thisFolder else { return nil }
+                self = .scope
+            } else {
+                guard let filter = tab.filter, !filter.allSatisfy(\.isWhitespace) else { return nil }
+                self = .search(filter)
+            }
+        }
+
+        @MainActor func perform(on tab: TabModel) {
+            switch self {
+            case .scope: tab.setSearchScope(.subfolders)
+            case .search(let text): tab.search(for: text)
             }
         }
     }
@@ -57,9 +108,17 @@ struct PaneStateView: View {
         case .loading: SkeletonRows()
         case .emptyFolder:
             ContentUnavailableView(String(localized: "state.empty.title", bundle: .module), systemImage: "folder")
-        case .noResults(let filter):
-            ContentUnavailableView(
-                String(localized: "state.noResults.title \(filter)", bundle: .module), systemImage: "magnifyingglass")
+        case .noResults(let sought):
+            ContentUnavailableView {
+                Label(Self.title(for: sought), systemImage: "magnifyingglass")
+            } actions: {
+                if let widening = Widening(in: folder) {
+                    Button(String(localized: "state.noResults.searchSubfolders", bundle: .module)) {
+                        folder.window.activePane = folder.side
+                        widening.perform(on: folder.tab)
+                    }
+                }
+            }
         case .accessNeeded(let name):
             ContentUnavailableView {
                 Label(String(localized: "state.access.title \(name)", bundle: .module), systemImage: "lock")
@@ -87,6 +146,14 @@ struct PaneStateView: View {
                     .disabled(folder.tab.history.back.isEmpty)
                 Button(String(localized: "state.error.tryAgain", bundle: .module)) { perform(.reload) }
             }
+        }
+    }
+
+    private static func title(for sought: Content.Sought) -> String {
+        switch sought {
+        case .filter(let text), .search(let text):
+            String(localized: "state.noResults.title \(text)", bundle: .module)
+        case .tag(let tag): String(localized: "state.noResults.tag \(tag)", bundle: .module)
         }
     }
 

@@ -3,6 +3,8 @@ public struct CommandState: Equatable, Sendable {
     /// The text for the user belongs to whoever shows it.
     public enum DisabledReason: Hashable, Sendable {
         case noEarlierFolder, noLaterFolder, topFolder, nothingSelected, nothingToCancel, readOnly, keyIsInUse
+        /// Servers and archives.
+        case searchIsLocalOnly
         case notAvailableYet
     }
 

@@ -28,6 +28,8 @@ public final class TabModel {
     public var filter: String? {
         didSet { listing.arrangement.filter = filter }
     }
+    /// nil without a search. `TabModel+Search.swift` changes it.
+    public internal(set) var search: TabSearch?
     public var columns = ColumnSpec.defaults
     public var selection = Selection()
     /// The name of the top visible row.
@@ -63,8 +65,8 @@ public final class TabModel {
     func folderMoved(to path: VFSPath) {
         show(
             HistoryEntry(
-                location: Location(fileSystem: location.fileSystem, path: path), scrollAnchor: scrollAnchor,
-                selection: selection))
+                location: Location(fileSystem: location.fileSystem, path: path), scrollAnchor: current.scrollAnchor,
+                selection: current.selection))
     }
 
     /// Always adds a history entry, also when `location` is the current one.
@@ -118,7 +120,7 @@ public final class TabModel {
     var selectedFolder: Location? {
         let rows = listing.rows
         guard selection.names.count == 1, let name = selection.names.first, let index = rows.indexByName[name],
-            rows.order.contains(index), rows.entries[Int(index)].isFolder, let path = try? location.path.appending(name)
+            rows.order.contains(index), rows.entries[Int(index)].isFolder, let path = path(of: rows.entries[Int(index)])
         else { return nil }
         return Location(fileSystem: location.fileSystem, path: path)
     }
@@ -136,14 +138,24 @@ public final class TabModel {
         show(entry)
     }
 
+    /// The folder as the history and a stored window keep it, also while results show in its place.
     var current: HistoryEntry {
-        HistoryEntry(location: location, scrollAnchor: scrollAnchor, selection: selection)
+        search?.folder ?? HistoryEntry(location: location, scrollAnchor: scrollAnchor, selection: selection)
+    }
+
+    /// The rows are about to come from elsewhere in the same place: results instead of the folder, or the folder again.
+    /// Not a navigation: the history, the capabilities and the bookmark stay.
+    func beginVisit() {
+        visit += 1
+        listing.stop()
+        cameFrom = nil  // so that Esc after a search does not go back a folder
     }
 
     private func show(_ entry: HistoryEntry) {
         visit += 1
         // Observers are called at each change, so the old folder's rows have to be gone before the location changes.
         listing.stop()
+        search = nil
         filter = nil
         capabilities = nil
         bookmark = nil

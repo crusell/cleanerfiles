@@ -245,8 +245,10 @@ extension Unit_App_PaneChrome {
             #expect(
                 frames([controller.tabStrip] + parts) == [
                     NSRect(x: 0, y: 472, width: 700, height: 28), NSRect(x: 0, y: 442, width: 700, height: 30),
-                    NSRect(x: 0, y: 22, width: 700, height: 420), NSRect(x: 0, y: 0, width: 700, height: 22),
+                    NSRect(x: 0, y: 22, width: 700, height: 388), NSRect(x: 0, y: 0, width: 700, height: 22),
                 ])
+            // A filter has its bar between the path bar and the file view.
+            #expect(frames([controller.filterBar]) == [NSRect(x: 0, y: 410, width: 700, height: 32)])
 
             // The parts follow the width of the pane, also the tab strip, which has been taken out and put back.
             for width: CGFloat in [320, 900] {

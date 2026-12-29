@@ -8,11 +8,14 @@ import VFS
 package struct PreviewList: Equatable {
     private let folder: VFSPath?
     private let names: [FileName]
+    /// Whether `names` stand for results of a search.
+    private let areResults: Bool
     private let isWaiting: Bool
 
     @MainActor package init(of tab: TabModel) {
         folder = tab.location.fileSystem == .local ? tab.location.path : nil
         names = folder == nil ? [] : tab.selectedEntries.map(\.name)
+        areResults = tab.search?.showsResults == true
         // The selection also keeps the names of items that are gone.
         let isRead =
             switch tab.listing.state {
@@ -33,6 +36,6 @@ package struct PreviewList: Equatable {
     /// Made when it is asked for, because a selection can be large.
     package func url(at index: Int) -> URL? {
         guard let folder, (0..<count).contains(index) else { return nil }
-        return names.isEmpty ? fileURL(folder) : (try? folder.appending(names[index])).flatMap(fileURL)
+        return names.isEmpty ? fileURL(folder) : folder.item(names[index], isResult: areResults).flatMap(fileURL)
     }
 }
