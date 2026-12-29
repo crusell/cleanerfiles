@@ -263,6 +263,17 @@ final class HTTPExchange: Sendable {
 
     // MARK: - Reading
 
+    /// The reader wants no more. Also when all has arrived, what is unread goes, so `error` tells the end of the body
+    /// from its middle.
+    func stopReading(_ error: VFSError?) {
+        end(error)
+        state.withLock { state in
+            state.chunks = []
+            state.unread = 0
+            state.result = .some(error)
+        }
+    }
+
     func read(upTo count: Int) async throws -> Data? {
         try await withTaskCancellationHandler {
             while true {
@@ -296,7 +307,7 @@ final class HTTPExchange: Sendable {
                 }
             }
         } onCancel: {
-            end(.cancelled)
+            stopReading(.cancelled)
         }
     }
 
@@ -332,8 +343,8 @@ private final class HTTPBody: ByteSource {
 
     init(exchange: HTTPExchange) { self.exchange = exchange }
 
-    deinit { exchange.end(nil) }
+    deinit { exchange.stopReading(nil) }
 
     func read(upTo count: Int) async throws -> Data? { try await exchange.read(upTo: count) }
-    func close() async { exchange.end(nil) }
+    func close() async { exchange.stopReading(nil) }
 }

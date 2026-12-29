@@ -48,12 +48,13 @@
         }
 
         @Test func aSlowReaderIsNotAheadByMoreThanOneRange() async throws {
-            let script = part(0, Self.first, total: 100 << 20) + "C: close"
+            let script = part(0, Self.first, total: 100 << 20)
             try await play(script) { transport, script in
                 let body = try await transport.send(download(script)).body
                 _ = try await body.read(upTo: 1)
+                try await waitUntil { script.server.bytesSent == Self.first }
+                // Time for a second request, which the script does not know.
                 try await Task.sleep(for: .milliseconds(300))
-                #expect(script.server.bytesSent <= Self.first)
                 await body.close()
                 #expect(try await body.read(upTo: 1) == nil)
             }

@@ -191,6 +191,25 @@ struct Unit_HTTP_Transport {
         }
     }
 
+    /// It must not look like a shorter body.
+    @Test func aCancelledReadOfAReceivedBodyFails() async throws {
+        let script = "C: GET / HTTP/1.1\nC:\nS: HTTP/1.1 200 OK\nS: Content-Length: {length}\nS:\nS: {bytes 100000}"
+        try await play(script) { transport, script in
+            let body = try await transport.send(HTTPRequest("GET", script.url("/"))).body
+            _ = try await body.read(upTo: 1)
+            try await script.server.finish()
+            try await Task.sleep(for: .milliseconds(200))
+            let reading = Task {
+                withUnsafeCurrentTask { $0?.cancel() }
+                _ = try await body.read(upTo: 1)
+                return try await body.read(upTo: 1)
+            }
+            await #expect(throws: VFSError.cancelled) { _ = try await reading.value }
+            await body.close()
+            #expect(try await body.read(upTo: 1) == nil)
+        }
+    }
+
     @Test func aBodyWithoutAReaderEndsTheRequest() async throws {
         let script = "C: GET / HTTP/1.1\nC:\nS: HTTP/1.1 200 OK\nS: Content-Type: a/b\nS:\nS: first\nC: close"
         let status = try await play(script) { transport, script in
@@ -266,7 +285,7 @@ struct Unit_HTTP_Transport {
     }
 
     @Test func theReplyLimitRunsFromTheEndOfTheBody() async throws {
-        let size = 8 << 20
+        let size = 16 << 20
         let listener = try LoopbackSocket.listen()
         let url = try #require(URL(string: "http://127.0.0.1:\(listener.port)/"))
         async let serving: Void = onDedicatedThread {
@@ -289,7 +308,7 @@ struct Unit_HTTP_Transport {
         }
         let transport = HTTPTransport()
         var request = HTTPRequest("PUT", url, body: .data(Data(count: size)))
-        request.replyTimeout = .milliseconds(700)
+        request.replyTimeout = .milliseconds(1500)
         let result: Result<HTTPResponse, any Error>
         do { result = .success(try await transport.send(request)) } catch { result = .failure(error) }
         transport.invalidate()
