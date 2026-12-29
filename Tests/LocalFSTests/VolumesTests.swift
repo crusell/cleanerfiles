@@ -75,9 +75,17 @@
                     Issue.record("Unexpected error: \(String(describing: error))")
                     return
                 }
-                #expect(
-                    await self.volume(at: mountPoint) != nil,
-                    "mounted: \(DiskImage.isMount(DiskFileSystem.filePath(mountPoint)))")
+                if await self.volume(at: mountPoint) == nil {
+                    // Seen twice on a busy Mac, with the volume still mounted. The cause is not known.
+                    let path = DiskFileSystem.filePath(mountPoint)
+                    let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil) ?? []
+                    let isListedAgain = await self.volume(at: mountPoint) != nil
+                    Issue.record(
+                        """
+                        The volume is not in the list. Mounted: \(DiskImage.isMount(path)), listed by the system: \
+                        \(urls.contains { $0.path == path }), in the list when read again: \(isListedAgain)
+                        """)
+                }
             }
         }
 
