@@ -35,7 +35,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if !event.modifierFlags.isDisjoint(with: [.command, .control, .option, .function]) {
+            // Not for a bare arrow key, which menus do not have and which also has the flag `.function`.
+            let functionKeys = NSEvent.SpecialKey.f1.rawValue...NSEvent.SpecialKey.f35.rawValue
+            if !event.modifierFlags.isDisjoint(with: [.command, .control, .option])
+                || event.specialKey.map({ functionKeys.contains($0.rawValue) }) == true
+            {
                 // AppKit calls the monitor on the main thread.
                 MainActor.assumeIsolated { NSApplication.shared.mainMenu?.refresh() }
             }

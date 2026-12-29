@@ -11,6 +11,13 @@ struct Unit_App_MenuBar {
         "Help": .help,
     ]
 
+    /// The commands whose items macOS or SwiftUI adds. Those of the Edit menu go along the responder chain, so that they
+    /// also work in text fields (ui.md section 1.5).
+    private static let systemCommands: [MenuBar.Menu: [Command]] = [
+        .app: [.hide, .hideOthers, .quit], .edit: [.undo, .redo, .cut, .copy, .paste, .selectAll],
+        .view: [.customiseToolbar, .enterFullScreen], .window: [.minimise, .zoom],
+    ]
+
     /// The identifiers of all commands in the menu.
     private func identifiers(in menu: MenuBar.Menu) -> [String] {
         let own = MenuBar.groups(in: menu).joined().flatMap { item in
@@ -20,7 +27,7 @@ struct Unit_App_MenuBar {
             case .submenu(let id, let commands): commands.isEmpty ? [id] : commands.map(\.id)
             }
         }
-        return own + MenuBar.systemCommands(in: menu).map(\.id)
+        return own + Self.systemCommands[menu, default: []].map(\.id)
     }
 
     @Test("Every command of ui.md section 3.1 is in exactly one menu, the one that the table names")

@@ -14,7 +14,6 @@ struct MainWindowView: View {
     }
 
     var body: some View {
-        let folder = window.folder(window.model.activePane)
         NavigationSplitView(columnVisibility: sidebar) {
             // The content of the sidebar is M1-T17.
             List {}
@@ -22,8 +21,7 @@ struct MainWindowView: View {
         } detail: {
             ContentAreaRepresentable(window: window)
                 .ignoresSafeArea(edges: .bottom)
-                .navigationTitle(folder.title)
-                .navigationSubtitle(folder.subtitle)
+                .modifier(WindowTitle(window: window))
         }
         .toolbar(id: "main") { MainToolbar(window: window.model) }
         .frame(minWidth: 760, minHeight: 480)
@@ -36,6 +34,18 @@ struct MainWindowView: View {
         } set: {
             window.model.sidebarVisible = $0 != .detailOnly
         }
+    }
+}
+
+/// Apart from the window, whose view would otherwise be evaluated for every change of the selection.
+private struct WindowTitle: ViewModifier {
+    let window: MainWindow
+
+    func body(content: Content) -> some View {
+        let folder = window.folder(window.model.activePane)
+        content
+            .navigationTitle(folder.title)
+            .navigationSubtitle(folder.subtitle)
     }
 }
 

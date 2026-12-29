@@ -12,10 +12,8 @@ final class PaneAreaViewController: NSSplitViewController {
     /// The length that was last divided between the panes.
     private var dividedLength: CGFloat = 0
     private var isPlacing = false
-    /// Replaced by tests. A drag of the edge of the window is another one.
-    lazy var isDragging: () -> Bool = { [weak self] in
-        NSApplication.shared.currentEvent?.type == .leftMouseDragged && self?.view.inLiveResize == false
-    }
+    /// Replaced by tests.
+    var isDragging: () -> Bool = { NSApplication.shared.currentEvent?.type == .leftMouseDragged }
 
     init(model: WindowModel, folders: [PaneFolder], chrome: any PaneChromeProvider) {
         self.model = model
@@ -46,7 +44,9 @@ final class PaneAreaViewController: NSSplitViewController {
     override func splitViewDidResizeSubviews(_ notification: Notification) {
         super.splitViewDidResizeSubviews(notification)
         // AppKit names the divider also when the app places it.
-        guard notification.userInfo?["NSSplitViewDividerIndex"] != nil, isDragging(), !isPlacing, showsBoth else {
+        guard notification.userInfo?["NSSplitViewDividerIndex"] != nil, isDragging(), !view.inLiveResize, !isPlacing,
+            showsBoth
+        else {
             return
         }
         let first = panes[0].view.frame
@@ -91,8 +91,12 @@ final class PaneAreaViewController: NSSplitViewController {
     private func placeDivider() {
         dividedLength = length
         guard showsBoth, length > 0 else { return }
+        let first = panes[0].view.frame
+        let position = (length * model.paneSplit).rounded()
+        // The user has just dragged it there.
+        guard position != (splitView.isVertical ? first.width : first.height) else { return }
         isPlacing = true
-        splitView.setPosition((length * model.paneSplit).rounded(), ofDividerAt: 0)
+        splitView.setPosition(position, ofDividerAt: 0)
         isPlacing = false
     }
 }

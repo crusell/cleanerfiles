@@ -56,44 +56,25 @@ struct PaneStateView: View {
         switch content {
         case .loading: SkeletonRows()
         case .emptyFolder:
-            ContentUnavailableView {
-                Label {
-                    Text("state.empty.title", bundle: .module)
-                } icon: {
-                    Image(systemName: "folder")
-                }
-            }
+            ContentUnavailableView(String(localized: "state.empty.title", bundle: .module), systemImage: "folder")
         case .noResults(let filter):
-            ContentUnavailableView {
-                Label {
-                    Text("state.noResults.title \(filter)", bundle: .module)
-                } icon: {
-                    Image(systemName: "magnifyingglass")
-                }
-            }
+            ContentUnavailableView(
+                String(localized: "state.noResults.title \(filter)", bundle: .module), systemImage: "magnifyingglass")
         case .accessNeeded(let name):
             ContentUnavailableView {
-                Label {
-                    Text("state.access.title \(name)", bundle: .module)
-                } icon: {
-                    Image(systemName: "lock")
-                }
+                Label(String(localized: "state.access.title \(name)", bundle: .module), systemImage: "lock")
             } description: {
                 Text("state.access.text", bundle: .module)
             } actions: {
-                Button {
+                Button(String(localized: "state.access.openSettings", bundle: .module)) {
                     NSWorkspace.shared.open(Self.privacySettings)
-                } label: {
-                    Text("state.access.openSettings", bundle: .module)
                 }
             }
         case .error(let name, let error):
             ContentUnavailableView {
-                Label {
-                    Text("state.error.title \(name)", bundle: .module)
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle")
-                }
+                Label(
+                    String(localized: "state.error.title \(name)", bundle: .module),
+                    systemImage: "exclamationmark.triangle")
             } description: {
                 switch error {
                 case .notFound: Text("state.error.notFound", bundle: .module)
@@ -101,22 +82,15 @@ struct PaneStateView: View {
                 default: Text("state.error.other", bundle: .module)
                 }
             } actions: {
-                Button {
-                    perform(.back)
-                } label: {
-                    Text("state.error.goBack", bundle: .module)
-                }
-                .disabled(!folder.window.state(of: .back).isEnabled)
-                Button {
-                    perform(.reload)
-                } label: {
-                    Text("state.error.tryAgain", bundle: .module)
-                }
+                // The state of the command is that of the active pane, which can be the other one.
+                Button(String(localized: "state.error.goBack", bundle: .module)) { perform(.back) }
+                    .disabled(folder.tab.history.back.isEmpty)
+                Button(String(localized: "state.error.tryAgain", bundle: .module)) { perform(.reload) }
             }
         }
     }
 
-    /// The click on the button has made this pane the active one.
+    /// A command acts on the active pane, and a click on a button does not make this one active.
     private func perform(_ command: Command) {
         folder.window.activePane = folder.side
         folder.window.perform(command)

@@ -44,18 +44,8 @@ struct MainToolbar: CustomizableToolbarContent {
             }
         }
         ToolbarItem(id: "connect") {
-            Button {
-                window.perform(.connectToServer)
-            } label: {
-                Label {
-                    Text("toolbar.connect", bundle: .module)
-                } icon: {
-                    Image(systemName: "network")
-                }
+            button(.connectToServer, "network", title: String(localized: "toolbar.connect", bundle: .module))
                 .labelStyle(.titleAndIcon)
-            }
-            .help(Command.connectToServer.title)
-            .disabled(!window.state(of: .connectToServer).isEnabled)
         }
         ToolbarItem(id: "transfers") { button(.showTransfers, "arrow.up.arrow.down") }
         ToolbarItem(id: "terminal") { button(.showTerminal, "apple.terminal") }
@@ -72,11 +62,12 @@ struct MainToolbar: CustomizableToolbarContent {
         }
     }
 
-    private func button(_ command: Command, _ symbol: String?) -> some View {
+    /// `title` stands in for that of the command.
+    private func button(_ command: Command, _ symbol: String?, title: String? = nil) -> some View {
         Button {
             window.perform(command)
         } label: {
-            if let symbol { Label(command.title, systemImage: symbol) } else { Text(command.title) }
+            if let symbol { Label(title ?? command.title, systemImage: symbol) } else { Text(command.title) }
         }
         .help(command.title)
         .disabled(!window.state(of: command).isEnabled)

@@ -19,12 +19,6 @@ private func location(_ components: String...) -> Location {
     Location(fileSystem: .local, path: try! VFSPath(components: components.map(name)))
 }
 
-/// Shows no state views, which would lie over the rows.
-private final class NoChrome: PaneChromeProvider {
-    func banner(for state: PaneState, in folder: PaneFolder) -> NSViewController? { nil }
-    func stateView(for state: PaneState, in folder: PaneFolder) -> NSViewController? { nil }
-}
-
 /// Both panes of a window, side by side: /a with the folder b and the files x and y, and /c with the file w.
 @MainActor private final class Panes {
     let model = WindowModel(
@@ -43,10 +37,7 @@ private final class NoChrome: PaneChromeProvider {
         for file in [["a", "x"], ["a", "y"], ["a", "b", "inner"], ["c", "w"]] {
             try await files.writeFile(VFSPath(components: file.map(name)), Data())
         }
-        let services = FolderServices(
-            fileSystem: { _ in files },
-            watch: { _ in FolderWatch(changes: AsyncStream { $0.finish() }, polls: false) { .unchanged } },
-            volumes: { AsyncStream { $0.finish() } }, isPrivacyDenial: { _ in false }, homeFolder: .root)
+        let services = quietServices(files)
         let model = model
         folders = [PaneSide.first, .second].map { PaneFolder(window: model, side: $0, services: services) }
         first = PaneViewController(folder: folders[0], chrome: NoChrome())

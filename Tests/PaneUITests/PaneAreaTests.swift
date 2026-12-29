@@ -7,11 +7,6 @@ import VFS
 
 @testable import PaneUI
 
-private final class NoChrome: PaneChromeProvider {
-    func banner(for state: PaneState, in folder: PaneFolder) -> NSViewController? { nil }
-    func stateView(for state: PaneState, in folder: PaneFolder) -> NSViewController? { nil }
-}
-
 /// The pane area of a window whose panes show an empty folder.
 @MainActor private final class Area {
     let model: WindowModel
@@ -20,10 +15,7 @@ private final class NoChrome: PaneChromeProvider {
 
     init() {
         let files = InMemoryFileSystem(id: .local)
-        let services = FolderServices(
-            fileSystem: { _ in files },
-            watch: { _ in FolderWatch(changes: AsyncStream { $0.finish() }, polls: false) { .unchanged } },
-            volumes: { AsyncStream { $0.finish() } }, isPrivacyDenial: { _ in false }, homeFolder: .root)
+        let services = quietServices(files)
         func pane() -> PaneModel { PaneModel(tab: TabModel(location: Location(fileSystem: .local, path: .root))) }
         let model = WindowModel(first: pane(), second: pane())
         self.model = model

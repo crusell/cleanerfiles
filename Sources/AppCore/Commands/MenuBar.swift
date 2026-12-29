@@ -65,18 +65,6 @@ public enum MenuBar {
         }
     }
 
-    /// The commands whose items macOS or SwiftUI adds. Those of the Edit menu go along the responder chain, so that they
-    /// also work in text fields (ui.md section 1.5).
-    public static func systemCommands(in menu: Menu) -> [Command] {
-        switch menu {
-        case .app: [.hide, .hideOthers, .quit]
-        case .edit: [.undo, .redo, .cut, .copy, .paste, .selectAll]
-        case .view: [.customiseToolbar, .enterFullScreen]
-        case .window: [.minimise, .zoom]
-        case .file, .go, .server, .help: []
-        }
-    }
-
     private static func commands(_ commands: Command...) -> [Item] {
         commands.map(Item.command)
     }

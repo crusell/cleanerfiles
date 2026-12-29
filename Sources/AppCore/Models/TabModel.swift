@@ -98,7 +98,8 @@ public final class TabModel {
     /// The selected items that are shown, in the order of the list.
     var selectedEntries: [Entry] {
         let rows = listing.rows
-        return rows.order.lazy.map { rows.entries[Int($0)] }.filter { selection.names.contains($0.name) }
+        let selected = Set(selection.names.compactMap { rows.indexByName[$0] })
+        return rows.order.filter(selected.contains).map { rows.entries[Int($0)] }
     }
 
     private func navigate(to entry: HistoryEntry) {

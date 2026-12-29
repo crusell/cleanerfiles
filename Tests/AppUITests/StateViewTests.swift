@@ -19,7 +19,7 @@ struct Unit_App_StateViews {
             fileSystem: { _ in files },
             watch: { _ in FolderWatch(changes: AsyncStream { $0.finish() }, polls: false) { .unchanged } },
             volumes: { AsyncStream { $0.finish() } }, isPrivacyDenial: { _ in false }, homeFolder: .root)
-        let path = try VFSPath(components: [FileName(raw: Data("folder".utf8))])
+        let path = try VFSPath.root.appending("folder")
         func pane() -> PaneModel { PaneModel(tab: TabModel(location: Location(fileSystem: .local, path: path))) }
         folder = PaneFolder(window: WindowModel(first: pane(), second: pane()), side: .first, services: services)
     }
