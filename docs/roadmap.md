@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T17` (one manual check of `M1-T12`, gap 18, and those of `M1-T16` and `M1-T17` open), `M3-T01`, `M3-T02` (its first criterion, the native servers, waits for a download that needs the product owner's agreement), `M3-T03`, `M3-T04`, `M3-T05`, `M3-T06` (its live server tests have not run on Linux), `M3-T09`, `M3-T12` and `M3-T13`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T05`, `M2-T09` to `M2-T13`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there, last checked with `M1-T16`. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T17` and `M1-T20` (one manual check of `M1-T12`, gap 18, and those of `M1-T16`, `M1-T17` and `M1-T20` open), `M3-T01`, `M3-T02` (its first criterion, the native servers, waits for a download that needs the product owner's agreement), `M3-T03`, `M3-T04`, `M3-T05`, `M3-T06` (its live server tests have not run on Linux), `M3-T09`, `M3-T12` and `M3-T13`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T05`, `M2-T09` to `M2-T13`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there, last checked with `M1-T16`. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -613,6 +613,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Journey 8: `Unit_App_QuickLookItems` (next item) is the unit-level check. Manual step on the debug bundle opened on a folder with two text files: select the first file and press Space, expected: the Quick Look panel opens and shows that file's text; press ↓, expected: the panel shows the second file; press Space, expected: the panel closes and the pane keeps keyboard focus.
   - [ ] `swift test --filter 'Unit_App_QuickLookItems'` passes: one preview item per selected entry in display order; with nothing selected, one item for the current folder; changing the selection updates the panel's items.
   - [ ] `CFM_PERF=1 CFM_PERF_STRICT=1 swift test -c release --filter 'Perf_Local_Listing'` passes on the reference Mac: first batch of a 100,000-entry APFS folder within 100 ms, stream finished within 2 s, memory for the listing at most 60 MB; the medians are written to `.build/perf/` and the accepted values to `Tests/Perf/baseline.json`.
+- **Note from `M1-T20`**: add the Quick Look topic to the Help (`ui.md` section 9.12).
 - **Out of scope**: Remote previews and the placeholder view (`M3-T23`); thumbnails in icon view (`M4-T09`).
 
 #### M1-T20: In-app Help
@@ -622,12 +623,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T16.
 - **Read first**: `ui.md` sections 3.1 and 9.12; DS 19.1.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_Help'` passes: every topic file loads, has a title and uses only the supported Markdown; search finds a topic by a word in its text; the Keyboard Shortcuts topic contains every row of `KeyBindingTable`, including a changed one.
-  - [ ] There are topics for browsing with two panes, tabs, the sidebar, hidden files, Quick Look and keyboard shortcuts, and none for a feature that does not exist yet.
+  - [x] `swift test --filter 'Unit_App_Help'` passes: every topic file loads, has a title and uses only the supported Markdown; search finds a topic by a word in its text; the Keyboard Shortcuts topic contains every row of `KeyBindingTable`, including a changed one.
+  - [x] There are topics for browsing with two panes, tabs, the sidebar, hidden files, Full Disk Access and keyboard shortcuts, and none for a feature that does not exist yet. The one for Quick Look comes with `M1-T19`.
   - [ ] Manual check on `build/CleanerFiles.app`: Help › CleanerFiles Help and Help › Keyboard Shortcuts open the window at the right topic, with networking off.
 - **Notes from `M1-T14`** for the topics: "Click anywhere in a pane to make it the active pane." "Choose View › Show Tab Bar (⇧⌘T) to keep the tab bar visible with one tab." "Go to Folder (⇧⌘G) lets you type a path; Return goes there and Esc cancels." "Local folders update by themselves. Folders on network volumes are checked every 10 seconds while CleanerFiles is active, and once more when you return to the app."
 - **Note from `M2-T13`**: for the topics, once transfers have an interface: a folder cannot be copied or moved into itself; copying into an existing folder merges the two; the original of a move stays if it has changed or could not be removed.
 - **Out of scope**: Onboarding (`M9-T01`); translations (`M9-T03`).
+- **Result**: both menu items opened the right topic in a copy of the app with extra code, not in the repository, also with every window closed. The items were chosen from code. Not done by a person: the manual check, the look of the window, typing in the search field and VoiceOver.
 
 ## Milestone 2: Engine and local operations
 
@@ -1532,6 +1534,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Manual check: select Commander-like, press F3 on a file (Quick Look opens), press Space on three rows (three rows are selected), then Restore Defaults returns Space to Quick Look. The shortcuts of all three presets can be typed on a Swedish keyboard layout.
 - **Out of scope**: A cursor-and-marks selection mode (deferred).
 - **Note**: `Selection.toggleFocusRow` does nothing until the focus row has been used, so without a change the first Space in the Commander-like preset would mark nothing.
+- **Note from `M1-T20`**: the Keyboard Shortcuts topic of the Help is built from the default table when the Help is first opened. It has to be built again when the shortcuts change.
 
 #### M4-T14: Search and Filter in Pane
 
