@@ -270,11 +270,10 @@ struct Transcript_FTP_Login {
     @Test func aReplyWithoutACommandEndsTheSession() async throws {
         try await play(login + "C: NOOP\nS: 200 OK\nS: 200 OK") { session in
             _ = try await session.command(CommandLine("NOOP"))
-            try await waitUntil {
-                do { _ = try await session.command(CommandLine("PWD")) } catch {
-                    return error as? VFSError == .protocolViolation(detail: "FTP reply without a command")
-                }
-                return false
+            // A command that is sent before the second reply arrives would take it for its own.
+            try await waitUntil { (try? await session.connection.addresses()) == nil }
+            await #expect(throws: VFSError.protocolViolation(detail: "FTP reply without a command")) {
+                _ = try await session.command(CommandLine("PWD"))
             }
         }
     }
