@@ -43,15 +43,8 @@ vsftpd-wronghost 2128 CFM_TEST_FTP_WRONGHOST
 vsftpd-expired 2129 CFM_TEST_FTP_EXPIRED
 sftpgo-ftp 2130 CFM_TEST_FTP_SFTPGO'
 
-# The servers of the nightly profile: as $proxies, and their services.
-nightly_proxies='proftpd 2131 CFM_TEST_FTP_PROFTPD
-proftpd-implicit 2991 CFM_TEST_FTPS_PROFTPD_IMPLICIT'
-nightly_servers='proftpd proftpd-implicit'
-
-# The services with an image to build, one of each image; those of the nightly profile are added by `up` when asked for.
-# compose() switches every profile on, so the services are named.
+# The services with an image to build, one of each image. compose() switches every profile on, so they are named.
 images='sshd-main sshd-nosftp dropbear vsftpd-tls12 pki'
-nightly_images='proftpd'
 
 # The same for the servers that have no proxy: <service> <published port> <key in .env.generated>
 direct='vsftpd-badpasv 2125 CFM_TEST_FTP_BADPASV'
@@ -60,6 +53,15 @@ direct='vsftpd-badpasv 2125 CFM_TEST_FTP_BADPASV'
 file_servers='sshd-main sshd-totp sshd-chroot sshd-nosftp sshd-bastion sshd-bastion-noforward sshd-inner sshd-altkey dropbear sftpgo'
 file_servers="$file_servers vsftpd-tls12 vsftpd-tls13 vsftpd-noreuse vsftpd-implicit vsftpd-legacy vsftpd-badpasv"
 file_servers="$file_servers vsftpd-selfsigned vsftpd-wronghost vsftpd-expired"
+
+# The servers of the nightly profile, which run together or not at all.
+add_nightly() {
+    proxies="$proxies
+proftpd 2131 CFM_TEST_FTP_PROFTPD
+proftpd-implicit 2991 CFM_TEST_FTPS_PROFTPD_IMPLICIT"
+    images="$images proftpd"
+    file_servers="$file_servers proftpd proftpd-implicit"
+}
 
 # Active FTP: the server connects to the test process, at the address of this host in the network of compose.yaml. On
 # macOS the address translation of the virtual machine is in the way, so the server does not run there. Its proxy is
@@ -305,12 +307,7 @@ up() {
     CFM_TEST_PASSWORD=$(new_password)
     export CFM_TEST_USER CFM_TEST_PASSWORD
 
-    if [ -n "$nightly" ]; then
-        proxies="$proxies
-$nightly_proxies"
-        file_servers="$file_servers $nightly_servers"
-        images="$images $nightly_images"
-    fi
+    [ -z "$nightly" ] || add_nightly
 
     step="building the images"
     say "$step"
@@ -356,16 +353,17 @@ has_service() {
     grep -q "^$1\( \|$\)" <<<"$2"
 }
 
-reset() {
-    local failed=0 running service
+# Sets $running, one service a line.
+check_running() {
     running=$(compose ps --status running --format '{{.Service}}')
-    if [ -z "$running" ]; then
-        fail "the test servers are not running; start them with scripts/test-servers up"
-    fi
+    [ -n "$running" ] || fail "the test servers are not running; start them with scripts/test-servers up"
+}
+
+reset() {
+    local failed=0 running
+    check_running
     restore_proxies "$servers/toxiproxy.json" || failed=1
-    for service in $nightly_servers; do
-        ! has_service "$service" "$running" || file_servers="$file_servers $service"
-    done
+    ! has_service proftpd "$running" || add_nightly
     seed_all || failed=1
     [ "$failed" -eq 0 ] || fail "reset failed; the servers are still running"
     say "the seed tree and the proxies are restored"
@@ -388,8 +386,7 @@ server_version() {
 # after its recording is complete and checked.
 record() {
     local running software service port version file new=$generated/listing.new
-    running=$(compose ps --status running --format '{{.Service}}')
-    [ -n "$running" ] || fail "the test servers are not running; start them with scripts/test-servers up"
+    check_running
     CFM_TEST_USER=$(sed -n 's/^CFM_TEST_USER=//p' "$env_file")
     CFM_TEST_PASSWORD=$(sed -n 's/^CFM_TEST_PASSWORD=//p' "$env_file")
     export CFM_TEST_USER CFM_TEST_PASSWORD
@@ -454,13 +451,7 @@ status() {
     local containers all_proxies unhealthy=0 name port key proxy upstream state endpoint passive
     containers=$(compose ps --all --format '{{.Service}} {{.State}} {{.Health}}')
     [ -n "$containers" ] || fail "the test servers are not running"
-    for name in $nightly_servers; do
-        if has_service "$name" "$containers"; then
-            proxies="$proxies
-$nightly_proxies"
-            break
-        fi
-    done
+    ! has_service proftpd "$containers" || add_nightly
     all_proxies=$(http "$toxiproxy/proxies" 2>/dev/null) || all_proxies=
     line toxiproxy "$(health toxiproxy)" "$toxiproxy"
     while read -r name port key; do

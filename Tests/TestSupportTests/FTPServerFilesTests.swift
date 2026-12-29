@@ -67,11 +67,13 @@ struct Unit_VFS_FTPServerFiles {
             })
     }
 
-    /// The configuration of each ProFTPD service (nightly profile), by service name, without the comments.
+    /// The configuration of each ProFTPD service (nightly profile), by service name, with the common settings and without
+    /// the comments.
     private func proFTPDConfigurations() throws -> [String: [[String]]] {
         let files = ["proftpd": "explicit", "proftpd-implicit": "implicit"]
         return try files.mapValues { name in
-            try text("images/proftpd/conf/\(name).conf").split(separator: "\n")
+            let lines = try text("images/proftpd/conf/common.inc") + text("images/proftpd/conf/\(name).conf")
+            return lines.split(separator: "\n")
                 .map { $0.split(whereSeparator: \.isWhitespace).map(String.init) }
                 .filter { $0.first?.hasPrefix("#") == false }
         }

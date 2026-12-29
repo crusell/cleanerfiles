@@ -265,24 +265,15 @@ struct Fault_SSH_Harness {
         #expect(try await stack.logs(Self.service, lines: 3).split(whereSeparator: \.isNewline).count == 3)
     }
 
-    /// The upstream of each proxy by its name.
-    private func upstreams() async throws -> [String: String] {
-        struct Listed: Decodable {
-            let upstream: String
-        }
-        return try JSONDecoder().decode([String: Listed].self, from: try await toxiproxy().state()).mapValues(
-            \.upstream)
-    }
-
     @Test func theUpstreamOfSshSwapIsSwitchedAndRestored() async throws {
         let endpoint = try #require(TestEndpoints.sshSwap)
         let port = try #require(endpoint.split(separator: ":").last.flatMap { UInt16($0) })
         try await toxiproxy().withUpstream("sshd-altkey:22", restoring: "sshd-main:22", of: "ssh-swap") {
-            #expect(try await upstreams()["ssh-swap"] == "sshd-altkey:22")
+            #expect(try await toxiproxy().upstreams()["ssh-swap"] == "sshd-altkey:22")
             try await expectBanner(
                 on: onDedicatedThread { try .connect(port: port, deadline: .now + Self.limit) })
         }
-        #expect(try await upstreams()["ssh-swap"] == "sshd-main:22")
+        #expect(try await toxiproxy().upstreams()["ssh-swap"] == "sshd-main:22")
     }
 
     // MARK: - The end
@@ -298,7 +289,7 @@ struct Fault_SSH_Harness {
         let configured = try JSONDecoder().decode([Configured].self, from: Data(contentsOf: file))
         try #require(!configured.isEmpty)
         let proxies = try await toxiproxy().proxies()
-        let upstreams = try await upstreams()
+        let upstreams = try await toxiproxy().upstreams()
         for proxy in configured {
             #expect(proxies[proxy.name] == .init(isEnabled: true, toxics: []), "\(proxy.name)")
             #expect(upstreams[proxy.name] == proxy.upstream, "\(proxy.name)")

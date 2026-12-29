@@ -28,11 +28,8 @@ x-vsftpd: &vsftpd
 
 # Nightly profile. Only proftpd builds this image.
 x-proftpd: &proftpd
+  <<: *vsftpd
   image: cfmtest-proftpd
-  pull_policy: never
-  init: true
-  volumes: ["./.generated:/generated:ro", "./seed:/seed:ro"]
-  healthcheck: { test: ["CMD", "nc", "-z", "127.0.0.1", "21"], <<: *health }
 
 # Of every server with the test user.
 x-user-environment: &user-environment

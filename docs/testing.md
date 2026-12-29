@@ -370,7 +370,7 @@ Tests/Servers/
     sshd/                   Dockerfile, entrypoint.sh, conf/{main,totp,chroot,nosftp,bastion,bastion-noforward,inner,altkey}.conf and common.inc
     dropbear/               Dockerfile, entrypoint.sh
     vsftpd/                 Dockerfile, entrypoint.sh, conf/common.inc and conf/{tls12,tls13,noreuse,implicit,legacy,badpasv,active,selfsigned,wronghost,expired}.conf
-    proftpd/                Dockerfile, entrypoint.sh, conf/{explicit,implicit}.conf (sftp.conf comes with mod_sftp)
+    proftpd/                Dockerfile, entrypoint.sh, conf/common.inc and conf/{explicit,implicit}.conf
     samba/                  Dockerfile, smb.conf
     pki/                    Dockerfile, make-pki.sh (one-shot service that writes the test CA, the certificates localhost, wronghost, expired
                             and selfsigned, and the SSH keys)

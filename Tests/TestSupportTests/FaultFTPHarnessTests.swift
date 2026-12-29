@@ -170,15 +170,12 @@ struct Fault_FTP_Harness {
     }
 
     @Test func eachPassivePortHasAProxyOfItsOwn() async throws {
-        struct Listed: Decodable {
-            let enabled: Bool
-            let upstream: String
-        }
-        let proxies = try JSONDecoder().decode([String: Listed].self, from: try await toxiproxy().state())
+        let proxies = try await toxiproxy().proxies()
+        let upstreams = try await toxiproxy().upstreams()
         for port in Self.passivePorts {
-            let proxy = try #require(proxies["\(Self.proxy)-\(port)"], "no proxy for port \(port)")
-            #expect(proxy.enabled, "port \(port)")
-            #expect(proxy.upstream == "\(Self.proxy):\(port)")
+            let name = "\(Self.proxy)-\(port)"
+            #expect(proxies[name]?.isEnabled == true, "port \(port)")
+            #expect(upstreams[name] == "\(Self.proxy):\(port)")
         }
     }
 }
