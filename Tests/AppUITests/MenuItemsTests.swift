@@ -101,10 +101,11 @@ struct Unit_App_MenuItems {
         #expect(menu.items[index].state == .on)
     }
 
-    @Test("Without a main window only New Window and the two that close a window are enabled")
+    @Test("Without a main window only New Window, the two that close a window and Help are enabled")
     func noWindow() {
         let enabled = MenuBar.Menu.allCases.flatMap { items($0, of: nil) }.filter { $0.isEnabled && $0.submenu == nil }
-        #expect(enabled.map(\.title) == [Command.newWindow, .closeTab, .closeWindow].map(\.title))
+        let expected = [Command.newWindow, .closeTab, .closeWindow, .help, .keyboardShortcuts]
+        #expect(enabled.map(\.title) == expected.map(\.title))
     }
 
     @Test("Before a key that an item can have, the menus are brought in line with the app, also a submenu")

@@ -53,6 +53,7 @@ Rules:
 | Folder sync | `WindowGroup(id: "sync", for: SyncSessionID.self)` | One window per sync session (section 9.3). |
 | Settings | `Settings` | DS 18.1. |
 | Onboarding | `Window("Welcome", id: "onboarding")` | Opened on first launch and from Help. |
+| Help | `Window("CleanerFiles Help", id: "help")` | Single instance, opened from the Help menu (section 9.12). |
 | Activity | `Window("Activity", id: "activity")` | Single instance, opened with Window › Activity (section 9.11). |
 | Command palette | Not a scene: a child `NSPanel` of the main window that opened it. | Section 9.10. |
 
@@ -431,7 +432,7 @@ This table is the complete default set ("CleanerFiles" preset). It is taken from
 | Window | Minimise / Zoom and tiling items | ⌘M / system |
 | Window | Show Previous Tab / Show Next Tab | ⌃⇧⇥ / ⌃⇥ |
 | Window | Move Tab to Other Pane / Move Tab to New Window | ⇧⌘M / none |
-| Help | CleanerFiles Help | ⇧⌘? (system) |
+| Help | CleanerFiles Help / Keyboard Shortcuts | ⇧⌘? / none |
 | (context) | Open context menu for the selection | ⌃↩ |
 | (context) | Cancel loading or a long operation | Esc and ⌘. |
 
@@ -729,9 +730,16 @@ These three surfaces are required by [security.md](security.md) (sections 6.1, 6
 
 Help › CleanerFiles Help opens a single-instance Help window: a list of topics on the left with a search field, the topic on the right (decided 2026-12-28). It works offline and sends nothing.
 
-- **Content.** One Markdown file per topic in `Sources/AppUI/Resources/Help/en-GB.lproj/`. A topic uses only headings, paragraphs, lists and inline styles, which the window renders itself, so no web view and no dependency is needed. A translation is another `.lproj` folder.
-- **Shortcuts.** The Keyboard Shortcuts topic is built from `KeyBindingTable`, never typed by hand, so it also shows the user's own changes. Help › Keyboard Shortcuts opens it.
+- **Content.** One Markdown file per topic in `Sources/AppUI/Resources/Help/en-GB.lproj/`. A topic uses only one title (level 1), headings (level 2), paragraphs, flat lists, bold, italic and code, which the window renders itself, so no web view and no dependency is needed. Links, images, tables and nested lists are refused, and a test reads every page. A translation is another `.lproj` folder with the same file names.
+- **Shortcuts.** The Keyboard Shortcuts topic is a short page followed by every row of `KeyBindingTable`, by menu, also the rows of commands that come later. It is never typed by hand. Until the shortcuts can be changed (section 3.3) it is built from the default table; the task that adds the change must rebuild it. Help › Keyboard Shortcuts opens it. It shows the keys of the table; on layouts where AppKit moves a key (section 3.2) the page sends the reader to the menu.
+- **Search.** A topic is found when each word of the search is in its title or text, case and diacritics aside.
 - **Upkeep.** A change that a user would notice updates its topic in the same change (roadmap.md section 1.2). Help describes only what the app can do now.
+
+To add a page:
+
+1. Add a file such as `45-quick-look.md`. The number only gives its place in the list; the rest is the topic's identifier, which must not change. The first line is `# ` and the title.
+2. Name a menu item by its full path in bold, for example `**Go › Go to Folder…**`, not by its shortcut, which the user may change. `Unit_App_Help` fails when there is no such item or it does not work yet. Keys that are not in section 3.1, such as the arrow keys, are written out.
+3. Add the identifier to the list in `Unit_App_Help`.
 
 ## 10. Liquid Glass
 

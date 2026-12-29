@@ -68,7 +68,7 @@ extension WindowModel {
         switch command {
         case .reload, .switchPane, .newWindow, .newTab, .closeTab, .closeWindow, .go, .selectAll, .moveFocusRowUp,
             .moveFocusRowDown, .toggleFocusRow, .home, .desktop, .documents, .downloads, .goToFolder,
-            .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion:
+            .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion, .help, .keyboardShortcuts:
             return .enabled
         // The other two come with their views (M4-T08 and M4-T09).
         case .setViewMode(.list):

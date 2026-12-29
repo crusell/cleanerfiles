@@ -101,6 +101,8 @@ public struct KeyBindingTable: Equatable, Sendable {
         .showNextTab: [KeyChord(.control, .tab)],
         .moveTabToOtherPane: [KeyChord([.shift, .command], "m")],
 
+        .help: [KeyChord([.shift, .command], "?")],
+
         .openContextMenu: [KeyChord(.control, .return)],
         .cancel: [KeyChord([], .escape), KeyChord(.command, ".")],
     ])
