@@ -13,3 +13,48 @@ package func secondsSince1970(year: Int, month: Int, day: Int, hour: Int, minute
         - 719_162  // days from the year 1 to 1970
     return Int64(((days * 24 + hour) * 60 + minute) * 60 + second)
 }
+
+extension Timestamp {
+    /// `2026-12-28T20:06:29Z`, with or without a fraction of a second, or with a zone as `+01:00` (RFC 3339). nil for
+    /// anything else. Digits after the ninth of the fraction are left out.
+    package init?(iso8601 text: String) {
+        let halves = text.split(separator: "T", omittingEmptySubsequences: false)
+        guard halves.count == 2 else { return nil }
+        let clock = halves[1].prefix { $0.isNumber || $0 == ":" }
+        var zone = halves[1].dropFirst(clock.count)
+        var nanoseconds: Int32?
+        if zone.first == "." {
+            let digits = zone.dropFirst().prefix { $0.isNumber }
+            zone = zone.dropFirst(1 + digits.count)
+            let nine = digits.prefix(9)
+            guard !nine.isEmpty, let value = Int32(nine + String(repeating: "0", count: 9 - nine.count)) else {
+                return nil
+            }
+            nanoseconds = value
+        }
+        let date = halves[0].split(separator: "-", omittingEmptySubsequences: false).map { Int($0) }
+        let time = clock.split(separator: ":", omittingEmptySubsequences: false).map { Int($0) }
+        guard date.count == 3, let year = date[0], let month = date[1], let day = date[2], time.count == 3,
+            let hour = time[0], let minute = time[1], let second = time[2], let offset = Self.offset(zone),
+            let seconds = secondsSince1970(
+                year: year, month: month, day: day, hour: hour, minute: minute, second: second)
+        else { return nil }
+        self.init(
+            seconds: seconds - offset, nanoseconds: nanoseconds ?? 0,
+            precision: nanoseconds == nil ? .second : .nanosecond, zoneKnown: true)
+    }
+
+    /// Of `Z` or `+01:00`, in seconds.
+    private static func offset(_ zone: Substring) -> Int64? {
+        if zone == "Z" { return 0 }
+        let parts = zone.dropFirst().split(separator: ":", omittingEmptySubsequences: false).map { Int64($0) }
+        guard let sign = zone.first, sign == "+" || sign == "-", parts.count == 2, let hours = parts[0],
+            let minutes = parts[1], (0...23).contains(hours), (0...59).contains(minutes)
+        else { return nil }
+        return (hours * 60 + minutes) * (sign == "+" ? 60 : -60)
+    }
+
+    package var wholeSeconds: Timestamp {
+        Timestamp(seconds: seconds, nanoseconds: 0, precision: .second, zoneKnown: zoneKnown)
+    }
+}

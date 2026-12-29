@@ -22,7 +22,8 @@ package struct ObjectListing {
         objects = try root.all("Contents").map {
             Object(
                 key: name(try $0.required("Key"), isEncoded: isEncoded), size: try $0.number("Size"),
-                modified: $0["LastModified"].flatMap(isoDate), etag: $0["ETag"], storageClass: $0["StorageClass"])
+                modified: $0["LastModified"].flatMap(Timestamp.init(iso8601:)), etag: $0["ETag"],
+                storageClass: $0["StorageClass"])
         }
         commonPrefixes = try root.all("CommonPrefixes").map { name(try $0.required("Prefix"), isEncoded: isEncoded) }
         // Otherwise the rest of the folder would be missing without a word.
@@ -81,7 +82,8 @@ package struct BucketListing {
             let name = FileName(raw: Data(try bucket.required("Name").utf8))
             guard name.isPathComponent else { return nil }
             return Entry(
-                name: name, kind: .directory, created: bucket["CreationDate"].flatMap(isoDate)?.wholeSeconds,
+                name: name, kind: .directory,
+                created: bucket["CreationDate"].flatMap(Timestamp.init(iso8601:))?.wholeSeconds,
                 isHidden: name.isHidden, backendSpecific: [:])
         }
         unsafeNames = buckets.count - entries.count
@@ -90,10 +92,4 @@ package struct BucketListing {
 
 extension FileName {
     fileprivate var isHidden: Bool { raw.first == UInt8(ascii: ".") }
-}
-
-extension Timestamp {
-    fileprivate var wholeSeconds: Timestamp {
-        Timestamp(seconds: seconds, nanoseconds: 0, precision: .second, zoneKnown: zoneKnown)
-    }
 }

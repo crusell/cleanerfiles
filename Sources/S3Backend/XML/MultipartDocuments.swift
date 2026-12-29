@@ -36,7 +36,7 @@ package struct UploadListing {
         uploads = try root.all("Upload").map {
             Upload(
                 key: name(try $0.required("Key"), isEncoded: isEncoded), id: try $0.required("UploadId"),
-                initiated: $0["Initiated"].flatMap(isoDate))
+                initiated: $0["Initiated"].flatMap(Timestamp.init(iso8601:)))
         }
         next =
             root["IsTruncated"] == "true"

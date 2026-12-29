@@ -10,6 +10,7 @@ final class XMLSource: InputStream {
     private static let declaration = Data("<?xml".utf8)
     private static let maximumDeclaration = 1024
     private static let maximumSilence = 4 * 1024 * 1024
+    private static let maximumAttributes = 2000
 
     /// Of `nextChunk`, or the refusal.
     private(set) var failure: (any Error)?
@@ -18,6 +19,7 @@ final class XMLSource: InputStream {
     /// The end of the bytes before `chunk`, which can hold the start of the words.
     private var tail = Data()
     private var silence = 0
+    private var attributes = 0
     private var isStarted = false
     private var isAtEnd = false
     private var status = Stream.Status.notOpen
@@ -92,8 +94,23 @@ final class XMLSource: InputStream {
         let seen = tail + next
         // XML has no zero bytes. UTF-16 does.
         guard seen.range(of: Self.doctype) == nil, !next.contains(0) else { throw Self.refusal }
+        try countAttributes(next)
         tail = Data(seen.suffix(Self.doctype.count - 1))
         return next
+    }
+
+    /// The parser of macOS compares each attribute of an element with all others, before the delegate can stop it:
+    /// 80,000 take 9 seconds. Counts "=" up to the next "<", so also those of a text.
+    private func countAttributes(_ next: Data) throws {
+        try next.withUnsafeBytes { bytes in
+            for byte in bytes {
+                if byte == UInt8(ascii: "<") { attributes = 0 }
+                if byte == UInt8(ascii: "=") { attributes += 1 }
+                guard attributes <= Self.maximumAttributes else {
+                    throw VFSError.protocolViolation(detail: "XML with too many attributes")
+                }
+            }
+        }
     }
 
     private static let refusal = VFSError.protocolViolation(detail: "XML with a document type or in another encoding")

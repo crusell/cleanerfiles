@@ -435,6 +435,15 @@ private func response(_ href: String, _ properties: String, status: String = "HT
         #expect(throws: violation("with too many responses")) {
             try parse(document(["/dir/a", "/dir/b"]), path: "/dir", limit: 2)
         }
+        let attributes = { (count: Int) in
+            document(body: "<a\((0..<count).map { " a\($0)=\"\"" }.joined())/>" + response("/dir", "<resourcetype/>"))
+        }
+        for size in [7, 100_000] {
+            #expect(try parse(attributes(2000), path: "/dir", chunkSize: size).entries.isEmpty)
+            #expect(throws: VFSError.protocolViolation(detail: "XML with too many attributes")) {
+                try parse(attributes(2001), path: "/dir", chunkSize: size)
+            }
+        }
         // The multistatus is the first of 32.
         let nested = { (depth: Int) in
             document(
