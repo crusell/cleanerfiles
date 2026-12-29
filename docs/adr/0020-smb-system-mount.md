@@ -71,6 +71,13 @@ None of these is verified. `M3-T26` records the answers here in a section "Measu
 7. Can a mount with a password and without a window run unattended under `swift test`?
 8. Is `DOMAIN;user` or `DOMAIN\user` the form that NetFS accepts in the user argument?
 
+## Measured results
+
+On macOS 27.2.1, with a small command-line program that calls `NetFSMountURLAsync` with a password and no window. The other questions are still open.
+
+- **Question 5, in part.** An unknown host name (`no-such-host.invalid`) gives 65 (`EHOSTUNREACH`), the same as a host that cannot be reached. A closed port on `127.0.0.1` gives 61 (`ECONNREFUSED`). Both arrive in the completion block, not as the return value of the call.
+- **Question 6, in part.** The closed port was 4450, so a high port in the URL is used. `kNetFSAllowLoopbackKey` made no difference up to this point.
+
 ## Sources
 
 All read on 2026-12-28.

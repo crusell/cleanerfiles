@@ -18,8 +18,6 @@ public final class EngineEventRouter {
 
     /// `jobProgress`, `jobStateChanged`, `conflictRaised` and `queueProblem`.
     public weak var jobs: (any EngineEventReceiver)?
-    /// `requestCancelled`.
-    public weak var prompts: (any EngineEventReceiver)?
     /// `logLine`.
     public weak var activityLog: (any EngineEventReceiver)?
     /// `measureTreeProgress`.
@@ -64,7 +62,7 @@ public final class EngineEventRouter {
         let lost = connections.states.filter { !$0.value.isDisconnected }.keys
         for connection in lost { _ = connections.change(connection, to: state) }
         for (fileSystem, listing) in listings() {
-            if let connection = fileSystem.connection {
+            if let connection = fileSystem.connectionID {
                 if lost.contains(connection) { listing.connectionStateChanged(state) }
             } else if listing.state != .loaded || listing.isRefreshing {
                 listing.connectionStateChanged(.disconnected(.failed(.connectionLost)))
@@ -74,7 +72,7 @@ public final class EngineEventRouter {
 
     /// No connection reports the return of the engine to a listing on the Mac that failed with it.
     private func relistWithoutConnection() {
-        for (fileSystem, listing) in listings() where fileSystem.connection == nil {
+        for (fileSystem, listing) in listings() where fileSystem.connectionID == nil {
             if case .disconnected = listing.state { listing.reload() }
         }
     }
@@ -84,7 +82,7 @@ public final class EngineEventRouter {
         switch event {
         case .connectionStateChanged(let change):
             guard connections.change(change.connection, to: change.state) else { return drop("connectionStateChanged") }
-            for (fileSystem, listing) in listings() where fileSystem.connection == change.connection {
+            for (fileSystem, listing) in listings() where fileSystem.connectionID == change.connection {
                 listing.connectionStateChanged(change.state)
             }
         case .connectionNotice(let notice):
@@ -93,12 +91,12 @@ public final class EngineEventRouter {
         case .jobStateChanged: route(event, to: jobs, "jobStateChanged")
         case .conflictRaised: route(event, to: jobs, "conflictRaised")
         case .queueProblem: route(event, to: jobs, "queueProblem")
-        case .requestCancelled: route(event, to: prompts, "requestCancelled")
         case .logLine: _ = activityLog?.receive(event)  // logging a dropped line could make another one
         case .measureTreeProgress: route(event, to: folderSizes, "measureTreeProgress")
         case .syncCompareProgress: route(event, to: sync, "syncCompareProgress")
         case .certificatePinIsStale: route(event, to: certificatePins, "certificatePinIsStale")
-        case .listingBatch: drop("listingBatch")  // `EngineClient` keeps these
+        case .listingBatch: drop("listingBatch")  // `EngineClient` keeps these two
+        case .requestCancelled: drop("requestCancelled")
         case .unknown(let name): log.warning("Dropped an unknown event of the engine: \(.public(name))")
         }
     }
@@ -115,16 +113,5 @@ public final class EngineEventRouter {
 extension ConnectionState {
     fileprivate var isDisconnected: Bool {
         if case .disconnected = self { true } else { false }
-    }
-}
-
-extension FileSystemID {
-    /// The connection this file system needs. An archive needs the one that its file is on.
-    var connection: ConnectionID? {
-        switch self {
-        case .local: nil
-        case .connection(let id): id
-        case .archive(let container): container.fileSystem.connection
-        }
     }
 }

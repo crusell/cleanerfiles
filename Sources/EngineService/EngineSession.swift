@@ -13,16 +13,23 @@ final class EngineSession: Sendable {
     private struct State {
         var isOpen = false  // `hello` has arrived
         var hasEnded = false
-        var running: [RequestID: Task<Void, Never>] = [:]
+        var running: [RequestID: Running] = [:]
+    }
+
+    private struct Running {
+        let task: Task<Void, Never>
+        let connecting: ConnectionID?  // set for `connect`
     }
 
     private let engine: Engine
     private let transport: any EngineTransport
+    private let prompts: PromptBroker
     private let state = Mutex(State())
 
     init(engine: Engine, transport: any EngineTransport) {
         self.engine = engine
         self.transport = transport
+        prompts = PromptBroker(transport: transport)
     }
 
     /// Called in arrival order on the transport's queue. Returns at once. `reply` is called exactly once, from any thread.
@@ -50,14 +57,17 @@ final class EngineSession: Sendable {
             engine.store(settings)
             reply(.done)
         case .cancelRequest(let id):
-            state.withLock { $0.running[id] }?.cancel()
+            state.withLock { $0.running[id] }?.task.cancel()
             reply(.done)
         case .disconnect(let id):
+            // Each `connect` that is under way ends, and with it the questions that it has asked.
+            let connects = state.withLock { $0.running.values.filter { $0.connecting == id } }
+            for connect in connects { connect.task.cancel() }
             backends.unregister(.connection(id))
             reply(.done)
         case .connect(let spec, certificatePin: _):
-            run(id, reply) {
-                try await backends.connect(spec)
+            run(id, reply, connecting: spec.id) { [prompts] in
+                try await backends.connect(spec, prompts: prompts)
                 return .done
             }
         case .list(let location, cursor: _):
@@ -107,19 +117,19 @@ final class EngineSession: Sendable {
             state.hasEnded = true
             return state.running.values
         }
-        for task in running { task.cancel() }
+        for request in running { request.task.cancel() }
     }
 
     /// Runs `work` in a task that `cancelRequest` and `end` can cancel from the moment this returns.
     private func run(
-        _ id: RequestID, _ reply: @escaping @Sendable (Reply) -> Void,
+        _ id: RequestID, _ reply: @escaping @Sendable (Reply) -> Void, connecting: ConnectionID? = nil,
         _ work: @escaping @Sendable () async throws -> Reply
     ) {
         let refusal: VFSError? = state.withLock { state in
             if state.hasEnded { return .cancelled }
             if state.running[id] != nil { return .protocolViolation(detail: "The request id is already in use.") }
             // A task that finishes at once waits for this lock before it removes itself.
-            state.running[id] = Task { [self] in
+            let task = Task { [self] in
                 let answer: Reply
                 do {
                     answer = try await work()
@@ -129,6 +139,7 @@ final class EngineSession: Sendable {
                 self.state.withLock { $0.running[id] = nil }
                 reply(answer)
             }
+            state.running[id] = Running(task: task, connecting: connecting)
             return nil
         }
         if let refusal { reply(.failure(refusal)) }

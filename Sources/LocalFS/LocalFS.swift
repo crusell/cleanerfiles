@@ -28,6 +28,10 @@ public struct LocalFS: FileSystem {
 
     public var id: FileSystemID { .local }
 
+    /// The user's home folder, as the system spells it.
+    public static let homeFolder =
+        (try? vfsPath(FileManager.default.homeDirectoryForCurrentUser.path.utf8)) ?? .root
+
     public func capabilities(at path: VFSPath) async throws -> Capabilities {
         #if canImport(Darwin)
             // Asking a network volume for its Trash takes round trips, so only this function does.

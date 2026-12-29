@@ -34,6 +34,7 @@ package struct SlotLedger: Sendable {
         return transfers[fileSystem, default: 0] < limit
     }
 
+    /// `fileSystems` are those on which the run takes a transfer slot.
     package mutating func take(_ priority: JobPriorityClass, on fileSystems: Set<FileSystemID>) {
         count(priority, on: fileSystems, by: 1)
     }

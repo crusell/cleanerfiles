@@ -102,7 +102,7 @@
                         }
                     }
                     let path: String
-                    let entities: [Entity]
+                    let entities: [Entity]?  // nil while the image is being attached, also by another program
 
                     enum CodingKeys: String, CodingKey {
                         case path = "image-path"
@@ -113,9 +113,10 @@
             }
             let info = try PropertyListDecoder().decode(Info.self, from: try await hdiutil(["info", "-plist"]))
             return info.images.filter { $0.path.hasPrefix(directory + "/") }.compactMap { image in
-                image.entities.lazy.compactMap(\.mountPoint).first
+                let entities = image.entities ?? []
+                return entities.lazy.compactMap(\.mountPoint).first
                     // The shortest, lowest name is the image's own disk, not a partition or an APFS container.
-                    ?? image.entities.compactMap(\.device).min { ($0.count, $0) < ($1.count, $1) }
+                    ?? entities.compactMap(\.device).min { ($0.count, $0) < ($1.count, $1) }
             }
         }
 

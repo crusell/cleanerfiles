@@ -53,7 +53,6 @@ struct Unit_App_EventRouter {
     ]
     nonisolated static let otherRoutes = [
         Route(event: .queueProblem(.journalUnavailable(.timedOut)), receiver: "jobs"),
-        Route(event: .requestCancelled(id), receiver: "prompts"),
         Route(
             event: .logLine(LogLine(date: .now, level: .warning, category: .engineService, segments: [])),
             receiver: "activityLog"),
@@ -79,12 +78,11 @@ struct Unit_App_EventRouter {
     }
 
     init() {
-        let names = ["jobs", "prompts", "activityLog", "folderSizes", "sync", "certificatePins"]
+        let names = ["jobs", "activityLog", "folderSizes", "sync", "certificatePins"]
         receivers = Dictionary(uniqueKeysWithValues: names.map { ($0, Receiver()) })
         router = EngineEventRouter(connections: connections) { [tabs] in tabs.listings }
         router.log = Log(.appCore) { [log] in log.append($0) }
         router.jobs = receivers["jobs"]
-        router.prompts = receivers["prompts"]
         router.activityLog = receivers["activityLog"]
         router.folderSizes = receivers["folderSizes"]
         router.sync = receivers["sync"]
@@ -138,7 +136,6 @@ struct Unit_App_EventRouter {
     @Test(arguments: jobRoutes + otherRoutes)
     func anEventWithoutItsModelIsDropped(_ route: Route) {
         router.jobs = nil
-        router.prompts = nil
         router.activityLog = nil
         router.folderSizes = nil
         router.sync = nil
@@ -146,6 +143,12 @@ struct Unit_App_EventRouter {
         router.receive(.event(route.event))
         #expect(received.isEmpty)
         #expect(!log.values.contains { $0.level != .debug })
+    }
+
+    @Test func anEventThatTheClientKeepsIsDropped() {
+        router.receive(.event(.requestCancelled(Self.id)))
+        router.receive(.event(.listingBatch(ListingBatch(requestID: Self.id, entries: []))))
+        #expect(received.isEmpty)
     }
 
     @Test func anUnknownEventIsLoggedWithItsNameAndDropped() throws {

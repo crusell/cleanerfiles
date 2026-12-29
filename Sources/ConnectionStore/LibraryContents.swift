@@ -87,17 +87,6 @@ public struct LibraryContents: Equatable, Sendable {
     }
 }
 
-extension FileSystemID {
-    /// The connection this file system is on, also through nested archives.
-    fileprivate var connectionID: ConnectionID? {
-        switch self {
-        case .local: nil
-        case .connection(let id): id
-        case .archive(let container): container.fileSystem.connectionID
-        }
-    }
-}
-
 extension Array {
     /// Positions of the matching elements in the order of their index, ties by position.
     func positions(by index: KeyPath<Element, Int>, where matches: (Element) -> Bool) -> [Int] {

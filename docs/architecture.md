@@ -145,7 +145,7 @@ flowchart TD
 |---|---|---|---|
 | `VFS` | Core types and the `FileSystem` protocol (section 4); `ConnectionSpec` with its options and validation, which the app stores, the engine receives and the backends read ([protocols.md](protocols.md) section 2.1); the trust prompts and credential requests that a backend raises. No I/O. | portable | Foundation |
 | `Diagnostics` | Logging facade (`os.Logger` on macOS, stderr on Linux) and the redacting wrapper type every module uses for values from the network or the user. | portable | Foundation, os (macOS only) |
-| `LocalFS` | `FileSystem` for local volumes. Portable core (list, stat, read, write, rename, remove through POSIX/Foundation) so Linux tests have an on-disk file system; Darwin-only extras behind `#if canImport(Darwin)`: `copyfile` with clone, trash, tags, xattrs, ACLs, `DirectoryWatcher` (FSEvents) and `VolumeList` (mounted volumes, DiskArbitration notifications, eject). `NetworkShareMounter` mounts SMB shares through NetFS. Only the app calls `NetworkShareMounter` and `VolumeList.eject`. | portable core, macOS extras | Foundation, Dispatch, Synchronization, Darwin, UniformTypeIdentifiers, CoreServices, DiskArbitration, NetFS (the last not used yet) |
+| `LocalFS` | `FileSystem` for local volumes. Portable core (list, stat, read, write, rename, remove through POSIX/Foundation) so Linux tests have an on-disk file system; Darwin-only extras behind `#if canImport(Darwin)`: `copyfile` with clone, trash, tags, xattrs, ACLs, `DirectoryWatcher` (FSEvents), `FolderBookmark` (finds a watched folder that was renamed) and `VolumeList` (mounted volumes, DiskArbitration notifications, eject). `NetworkShareMounter` mounts SMB shares through NetFS. Only the app calls `NetworkShareMounter` and `VolumeList.eject`. | portable core, macOS extras | Foundation, Dispatch, Synchronization, Darwin, UniformTypeIdentifiers, CoreServices, DiskArbitration, NetFS (the last not used yet) |
 | `SSHTransport` | Spawns and supervises `/usr/bin/ssh` ControlMasters, opens subsystem/exec channels as child processes, askpass socket server, `ssh_config` discovery. Children are started with `posix_spawn`, because Foundation `Process` cannot supervise a ControlMaster on Linux ([protocols.md](protocols.md) section 3.2). | portable (needs OpenSSH) | Foundation, Darwin or Glibc; Security for the peer check of the askpass socket, on macOS only |
 | `SFTPBackend` | SFTP v3 codec with pipelining and OpenSSH extensions; `FileSystem` over an `SSHTransport` channel. | portable | Foundation |
 | `SCPBackend` | Legacy `scp -t/-f` plus shell listing for servers without an SFTP subsystem. Reduced capabilities. | portable | Foundation |
@@ -166,7 +166,7 @@ flowchart TD
 | `TerminalUI` | SwiftTerm view wrapper and pty management. | macOS | AppKit, SwiftTerm |
 | `AppUI` | SwiftUI shell: window scenes, toolbar, sidebar, inspector, transfer panel, sheets, settings, command palette. | macOS | SwiftUI, AppKit (hosting glue only) |
 | `InMemoryFS` | In-memory `FileSystem` for tests and for the debug-only connection of the engine. It is apart from `TestSupport`, so that the engine does not link Testing. | portable | Foundation, CryptoKit where it exists (`canImport`), `VFS` |
-| `TestSupport` | The `FileSystem` conformance suite, scripted transcript server, fault-injecting `FileSystem` wrapper, a listing `FileSystem` whose batches a test releases, a manual clock, fixtures, the shared test tags. | portable | Foundation, Synchronization, Testing, Darwin or Glibc (`canImport`, POSIX sockets of the transcript server), CryptoKit where it exists (`canImport`), `InMemoryFS`, `VFS` |
+| `TestSupport` | The `FileSystem` conformance suite, scripted transcript server, fault-injecting `FileSystem` wrapper, a listing `FileSystem` whose batches a test releases, a manual clock, the resident memory of the process, fixtures, the shared test tags. | portable | Foundation, Synchronization, Testing, Darwin or Glibc (`canImport`, POSIX sockets of the transcript server), CryptoKit where it exists (`canImport`), `InMemoryFS`, `VFS` |
 
 Dependency rules. They follow from the package graph, but a plain `swift build` only warns when a module imports one it does not declare. They are **enforced only by building with `--explicit-target-dependency-import-check error`**, as CI does ([testing.md](testing.md) section 18). The check works only on macOS, so the `macos` job enforces the rules: on Linux the default build system accepts an undeclared import. It needs a clean full build; a `--target` build, and an incremental build after one, can miss an undeclared import (spike S8):
 
@@ -200,6 +200,7 @@ public enum FileSystemID: Hashable, Codable, Sendable {
     case local
     case connection(ConnectionID)                  // a saved or ad-hoc connection
     indirect case archive(container: Location)     // an archive file opened as a folder
+    public var connectionID: ConnectionID? { get } // the one it needs: an archive needs that of its file
 }
 
 public typealias ConnectionID = UUID
@@ -352,6 +353,13 @@ Owner and group are read-only in v1 ([ui.md](ui.md) section 9.8): they are shown
 
 `Entry.backendSpecific` is display-only for remote backends. `LocalFS` additionally uses three well-known keys that `AppCore` and `PaneUI` may read: `isPackage`, `isLocked` and `isDataless` (values `"1"`); the engines never depend on them ([local-files.md](local-files.md)).
 
+Gaps that `TransferEngine` has met and that are still open:
+
+- There is no operation for a directory's own metadata: extended attributes, ACL and creation date.
+- `Entry` has no `locked` or `tags`, so their old values cannot be recorded for undo.
+- A backend cannot state its chunk size, although section 9 and [transfers.md](transfers.md) section 6.1 say that it may ask for one.
+- `copyWithinFileSystem` does not say what it does with an existing target, so the engine never calls it with one.
+
 ### 4.4 Capabilities
 
 ```swift
@@ -378,7 +386,7 @@ public struct Capabilities: Equatable, Codable, Sendable {
 
 UI enables and disables commands from capabilities, never from the backend type.
 
-There is no per-directory writability hint in v1. A drop or paste is validated from `Capabilities` only; a destination that turns out not to accept the operation (for example the root of an S3 connection, where creating an entry would mean creating a bucket) fails in the job's pre-flight check with `VFSError.unsupported` before any bytes move.
+There is no per-directory writability hint in v1. A drop or paste is validated from `Capabilities` only; a destination that turns out not to accept the operation (for example the root of an S3 connection, where creating an entry would mean creating a bucket) fails item by item with `VFSError.unsupported` before any bytes move ([transfers.md](transfers.md) section 6.4).
 
 Single-entry mutations the UI needs beyond copy and move (new empty file, new symlink, change permissions or modification date, rename) are submitted as small jobs so they are journalled, undoable where local, and reported uniformly. Undo covers local move, rename, trash, new folder, new file, new symlink and attribute change; it never covers remote operations or permanent deletes. The `JobSpec` variants are listed in [transfers.md](transfers.md). Recursive search of remote trees is deferred; v1 search is specified in [local-files.md](local-files.md).
 
@@ -423,6 +431,8 @@ Error messages shown to users are built in `AppCore` from the case, not from ser
 | Events | engine to app | `listingBatch`, `jobProgress` (coalesced to at most 10 per second per job), `jobStateChanged`, `connectionStateChanged`, `conflictRaised`, `logLine`, `connectionNotice` (informational text from a session that needs no reply, for example "Touch your security key"), `requestCancelled` (next row), `measureTreeProgress` and `syncCompareProgress` (both name the request they belong to), `queueProblem` (the journal was replaced or is unavailable, or the cache is unavailable), `certificatePinIsStale(ConnectionID)` (the certificate is valid again, so the app deletes the pin) |
 | Engine-initiated requests | engine to app, app must reply | `needCredential(kind, fileSystem, prompt)`, `confirmHostKey(fingerprint, state)`, `confirmCertificate(chain summary)`. The engine sends the event `requestCancelled(requestID)` when a pending request is void (connection dropped, attempt timed out); the app then dismisses the prompt. |
 
+- In the engine, a backend asks through the `PromptBroker` of the session that sent `connect`. A question waits as long as the user does, because nothing may close a decision by itself ([ui.md](ui.md) section 8). It becomes void when the task that asks is cancelled, which `disconnect` and the end of the session do during a `connect`. A backend can set a limit, after which the question fails with `authenticationFailed`; only the debug connection does.
+- In the app, an `EngineRequestHandler` answers. `EngineClient` cancels the task of a call when its question is void, on `requestCancelled` and at the end of the session. So a question cannot be missed that is void before the handler has seen it, and an engine crash needs no rule of its own.
 - `RemoteFileSystem` in `EngineClient` implements `FileSystem` by sending these messages, so `AppCore` holds `any FileSystem` for every pane. `list`, `stat`, `capabilities` and `makeName` are sent to the engine. Everything else on the proxy fails with `unsupported` and sends nothing: `openRead` and `openWrite`, because the app never streams bytes, and every change and optional operation, because the app submits jobs or calls `fetchToCache`. `capabilities` therefore says what the file system in the engine can do, also through jobs, and not what the proxy's own functions accept. A name with a zero byte is refused with `nameInvalid` before it is sent.
 - `fetchToCache` runs as a job whose `JobID` is the id of the request, so the app can follow its `jobProgress` before the reply arrives. It is stopped with `cancelRequest`, not with `cancel(JobID)`.
 - There is no event for the progress of the whole queue. The app adds up the `jobProgress` of each job.
@@ -531,7 +541,7 @@ The engine's `Info.plist` carries an App Transport Security exception allowing p
 ## 9. Concurrency and performance rules
 
 - `PaneUI`, `AppUI`, `TerminalUI` and the observable model classes of `AppCore` are `@MainActor`. Value types and protocols in `AppCore` that carry no UI state of their own are nonisolated and `Sendable`, so that they can be compared, and used for sorting, off the main actor. Nothing on the main actor performs file or network I/O.
-- Each backend session is an `actor`. The queue actor starts one task for each run (one item, or one batch of small files) and one lister task for each job that is being expanded. It keeps these tasks and cancels them itself; they are not child tasks. Cancellation is Swift task cancellation end to end and must reach the socket or child process within 1 s.
+- Each backend session is an `actor`. The queue actor starts one task for each run (one item, or one batch of small files) and one lister task for each job that is being expanded. It keeps these tasks and cancels them itself; they are not child tasks. Cancellation is Swift task cancellation end to end and must reach the socket or child process within 1 s, except while a copy is being published ([transfers.md](transfers.md) section 5). The queue deletes the partial data of a cancelled item afterwards, over the browse session, and keeps the destination claimed until then.
 - Listings are streamed in batches; a 100,000-entry local folder must show its first rows within 100 ms and finish within 2 s on an internal SSD; sorting happens off the main actor.
 - Progress events are coalesced in the engine (10 Hz per job). The app adds them up for the whole queue.
 - No unbounded buffers: `ByteSource` to `ByteSink` copy uses a fixed chunk (default 256 KiB, backend may ask for another) with back-pressure from `write`.

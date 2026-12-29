@@ -54,7 +54,7 @@ extension PaneCondition {
     public init(listing: ListingModel, fileSystem: FileSystemID, connections: ConnectionStates) {
         self.init(listing: listing.state, fileSystem: fileSystem)
         isRefreshing = listing.isRefreshing
-        connection = fileSystem.connection.flatMap { connections.states[$0] }
+        connection = fileSystem.connectionID.flatMap { connections.states[$0] }
         entryCount = listing.entries.count
         visibleCount = listing.order.count
         isWaitingForService = connections.isWaitingForService

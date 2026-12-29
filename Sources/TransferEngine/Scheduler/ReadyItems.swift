@@ -5,15 +5,35 @@ import VFS
 package struct Lane: Hashable, Sendable {
     package var source: FileSystemID?
     package var destination: FileSystemID?
+    /// For the operations on single entries, which take no transfer slot (transfers.md section 6.7).
+    package var usesBrowseSession: Bool
 
     package init(_ item: TransferItem) {
         source = item.item.source?.fileSystem
         destination = item.item.destination?.fileSystem
+        usesBrowseSession =
+            switch item.item.action {
+            case .rename, .makeDirectory, .createFile, .createSymlink, .setAttributes: true
+            case .copy, .moveByRename, .removeSource, .delete, .trash: false
+            }
     }
 
     /// The distinct ones, `.local` included.
     package var fileSystems: Set<FileSystemID> {
         Set([source, destination].compactMap(\.self))
+    }
+
+    /// Those on which a run takes a transfer slot and opens a session of its own.
+    package var transferFileSystems: Set<FileSystemID> { usesBrowseSession ? [] : fileSystems }
+}
+
+extension TransferItem {
+    /// `removeMany` can do it, if the file system has that.
+    var isRemovalOfOneEntry: Bool { item.action == .delete && item.kind != .directory }
+
+    /// It can be written under a temporary name, also when a rename turns out to be impossible.
+    var isCopyOfOneEntry: Bool {
+        item.kind != .directory && (item.action == .copy || item.action == .moveByRename)
     }
 }
 
@@ -23,10 +43,15 @@ package struct ReadyItems: Sendable {
     package static let smallFile: UInt64 = 256 * 1024
     package static let batchItems = 64
     package static let batchBytes: UInt64 = 16 * 1024 * 1024
+    /// The most items of one `removeMany` (transfers.md section 6.6).
+    package static let removalItems = 1000
 
     private struct Entry: Sendable {
         var id: JobItemID
-        var smallSize: UInt64?  // nil if the item runs alone
+        /// Counts for a batch. Zero for a file or link to delete, whose size does not matter. Nil for all but these and
+        /// small files.
+        var smallSize: UInt64?
+        var isRemoval: Bool
     }
 
     /// Each lane is sorted by id and is not empty. A slice gives up its front without moving the rest.
@@ -42,8 +67,10 @@ package struct ReadyItems: Sendable {
     /// Inserting an id twice changes nothing.
     package mutating func insert(_ item: TransferItem) {
         let value = item.item
+        let isRemoval = item.isRemovalOfOneEntry
         let isSmall = value.kind == .file && value.state == .pending && value.size <= Self.smallFile
-        let entry = Entry(id: value.id, smallSize: isSmall ? value.size : nil)
+        let entry = Entry(
+            id: value.id, smallSize: isRemoval ? 0 : isSmall ? value.size : nil, isRemoval: isRemoval)
         Self.insert(entry, into: &queues[Lane(item), default: []])
     }
 
@@ -56,26 +83,38 @@ package struct ReadyItems: Sendable {
         if !queue.isEmpty { queues[lane] = queue }
     }
 
-    /// Takes the item with the lowest id among the allowed lanes and, if it is a small file, the small files that
-    /// follow it in its lane, up to a full batch. `claim` is asked once for each item, in order. An item it refuses
-    /// is taken out and does not end the batch, so the result can be empty. Nil means that nothing is allowed.
+    /// What one run performs.
+    package struct Batch: Sendable, Equatable {
+        package var ids: [JobItemID] = []
+        /// All of them are files and links that one call of `removeMany` deletes.
+        package var removesMany: Bool
+    }
+
+    /// Takes the item with the lowest id among the allowed lanes and, if it is a small file or a file or link to
+    /// delete, those that follow it in its lane, up to a full batch. In a lane that `removesMany`, files and links to
+    /// delete are taken together instead, up to `removalItems`. `claim` is asked once for each item, in order. An item
+    /// it refuses is taken out and does not end the batch, so the result can be empty. Nil means that nothing is
+    /// allowed.
     package mutating func take(
-        from allowed: (Lane) -> Bool, claim: (JobItemID) -> Bool
-    ) -> [JobItemID]? {
+        from allowed: (Lane) -> Bool, removesMany: (Lane) -> Bool, claim: (JobItemID) -> Bool
+    ) -> Batch? {
         let first = queues.compactMap { lane, queue in allowed(lane) ? queue.first.map { (lane, $0) } : nil }
             .min { $0.1.id < $1.1.id }
         guard let (lane, head) = first, var queue = queues.removeValue(forKey: lane) else { return nil }
-        var run: [JobItemID] = []
+        let removesMany = removesMany(lane)
+        var run = Batch(removesMany: removesMany && head.isRemoval)
         var bytes: UInt64 = 0
         var next: Entry? = head
         while let entry = next {
             queue.removeFirst()
             if claim(entry.id) {
-                run.append(entry.id)
+                run.ids.append(entry.id)
                 bytes += entry.smallSize ?? 0
             }
             next = queue.first.flatMap { following in
-                guard head.smallSize != nil, run.count < Self.batchItems, let size = following.smallSize,
+                guard (removesMany && following.isRemoval) == run.removesMany else { return nil }
+                if run.removesMany { return run.ids.count < Self.removalItems ? following : nil }
+                guard head.smallSize != nil, run.ids.count < Self.batchItems, let size = following.smallSize,
                     bytes + size <= Self.batchBytes
                 else { return nil }
                 return following

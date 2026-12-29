@@ -1,4 +1,5 @@
 #if DEBUG
+    import AppCore
     import EngineClient
     import EngineProtocol
     import Foundation
@@ -42,6 +43,8 @@
                 try await stay(hold)
             case .relaunch(let hold):
                 try await Relaunch(hello).run(hold: hold)
+            case .prompts:
+                try await Prompts.run(hello)
             case .serve:
                 let client = try await connect(hello)
                 defer { client.close() }
@@ -52,7 +55,7 @@
         /// Opens a session and releases it when it returns.
         private static func session(_ hello: Hello, closes: Int) async throws {
             let start = ContinuousClock.now
-            let client = EngineClient(hello: hello)
+            let client = try await connect(hello)
             try report(try await engine(of: client), since: start)
             for _ in 0..<closes { client.close() }
         }
@@ -93,7 +96,7 @@
 
         /// Opens the connection `spec`, if there is one.
         private static func connect(_ hello: Hello, _ spec: ConnectionSpec? = nil) async throws -> EngineClient {
-            let client = EngineClient(hello: hello)
+            let client = EngineClient(hello: hello, handler: PromptCoordinator())
             if let spec { _ = try await client.send(.connect(spec, certificatePin: nil)) }
             return client
         }

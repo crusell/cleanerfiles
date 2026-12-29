@@ -28,12 +28,21 @@ public final class ListingFileSystem: FileSystem {
     public let base: InMemoryFileSystem
     /// Listed instead of the folder of `base`.
     private let batches: [[Entry]]?
+    private let space: (@Sendable (VFSPath) throws -> UInt64)?
+    private let name: (@Sendable (String) throws -> FileName)?
     private let state = Mutex(State())
 
-    /// Lists `batches`, in this order, instead of the folder of `base`.
-    public init(_ base: InMemoryFileSystem, batches: [[Entry]]? = nil) {
+    /// Lists `batches`, in this order, instead of the folder of `base`. `freeSpace` and `makeName` answer the calls of
+    /// that name.
+    public init(
+        _ base: InMemoryFileSystem, batches: [[Entry]]? = nil,
+        freeSpace: (@Sendable (VFSPath) throws -> UInt64)? = nil,
+        makeName: (@Sendable (String) throws -> FileName)? = nil
+    ) {
         self.base = base
         self.batches = batches
+        space = freeSpace
+        name = makeName
     }
 
     // MARK: - What a test does
@@ -210,7 +219,7 @@ public final class ListingFileSystem: FileSystem {
 
     public func makeName(_ display: String) async throws -> FileName {
         trapIfAsked()
-        return try await base.makeName(display)
+        return if let name { try name(display) } else { try await base.makeName(display) }
     }
 
     public func openRead(_ path: VFSPath, offset: UInt64) async throws -> any ByteSource {
@@ -243,7 +252,7 @@ public final class ListingFileSystem: FileSystem {
         try await base.setAttributes(path, changes)
     }
 
-    // The optional operations are unsupported, as in a backend without them. They are written out so that they trap.
+    // The optional operations are unsupported, as in a backend without them, but for `freeSpace` when the test gives it. They are written out so that they trap.
 
     public func copyWithinFileSystem(
         _ from: VFSPath, to: VFSPath, progress: (@Sendable (_ bytesDone: UInt64) -> Void)?
@@ -259,7 +268,8 @@ public final class ListingFileSystem: FileSystem {
 
     public func freeSpace(at path: VFSPath) async throws -> UInt64 {
         trapIfAsked()
-        throw VFSError.unsupported(operation: "freeSpace")
+        guard let space else { throw VFSError.unsupported(operation: "freeSpace") }
+        return try space(path)
     }
 
     public func trash(_ path: VFSPath) async throws -> VFSPath? {

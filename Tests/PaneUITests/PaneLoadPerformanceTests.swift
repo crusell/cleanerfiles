@@ -452,7 +452,7 @@ struct Perf_App_PaneLoad {
 @MainActor
 private final class MeasuredPane {
     let tab: TabModel
-    let table = NSTableView()
+    let table = FileTable()
     let window: OffscreenWindow
     private let controller: ListViewController
 

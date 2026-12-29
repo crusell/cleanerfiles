@@ -1,6 +1,20 @@
 {
   "sourceLanguage" : "en-GB",
   "strings" : {
+    "pane.accessibility.first" : {
+      "comment" : "Accessibility label of the first pane of a window: the left one, or the upper one when the panes are stacked.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "First Pane" } }
+      }
+    },
+    "pane.accessibility.second" : {
+      "comment" : "Accessibility label of the second pane of a window: the right one, or the lower one when the panes are stacked.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Second Pane" } }
+      }
+    },
     "pane.column.created" : {
       "comment" : "Title of the list column that shows when an item was created.",
       "extractionState" : "manual",
@@ -83,6 +97,363 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Yesterday at %@" } }
+      }
+    },
+    "pane.path.goToFolder" : {
+      "comment" : "Accessibility label of the text field that Go to Folder shows in place of the path bar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Go to Folder" } }
+      }
+    },
+    "pane.path.label" : {
+      "comment" : "Accessibility label of the path bar, which shows the folders that lead to the current one.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Path" } }
+      }
+    },
+    "pane.status.accessNeeded" : {
+      "comment" : "Status bar when macOS does not let the app read the folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Access not granted" } }
+      }
+    },
+    "pane.status.busy" : {
+      "comment" : "Accessibility label of the spinner in the status bar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "In progress" } }
+      }
+    },
+    "pane.status.connecting" : {
+      "comment" : "Status bar while a connection to a server is being made.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connecting" } }
+      }
+    },
+    "pane.status.disconnected" : {
+      "comment" : "Status bar when the user or a time limit has closed the connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Disconnected" } }
+      }
+    },
+    "pane.status.error.alreadyExists" : {
+      "comment" : "Status bar: why a folder could not be shown.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Item already exists" } }
+      }
+    },
+    "pane.status.error.authenticationFailed" : {
+      "comment" : "Status bar: the server did not accept the credentials.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Authentication failed" } }
+      }
+    },
+    "pane.status.error.cancelled" : {
+      "comment" : "Status bar: the request was cancelled.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancelled" } }
+      }
+    },
+    "pane.status.error.certificateRejected" : {
+      "comment" : "Status bar: the certificate of the server was not trusted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Certificate not trusted" } }
+      }
+    },
+    "pane.status.error.connectionLost" : {
+      "comment" : "Status bar: the connection to the server dropped.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connection lost" } }
+      }
+    },
+    "pane.status.error.connectionRefused" : {
+      "comment" : "Status bar: the server refused the connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connection refused" } }
+      }
+    },
+    "pane.status.error.directoryNotEmpty" : {
+      "comment" : "Status bar: the folder still has contents.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Folder not empty" } }
+      }
+    },
+    "pane.status.error.hostKeyRejected" : {
+      "comment" : "Status bar: the host key of the server was not trusted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Host key not trusted" } }
+      }
+    },
+    "pane.status.error.hostNotFound" : {
+      "comment" : "Status bar: the name of the server could not be found.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server not found" } }
+      }
+    },
+    "pane.status.error.insufficientSpace" : {
+      "comment" : "Status bar: the volume is full.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not enough free space" } }
+      }
+    },
+    "pane.status.error.isADirectory" : {
+      "comment" : "Status bar: a file was expected, and there is a folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Is a folder" } }
+      }
+    },
+    "pane.status.error.nameInvalid" : {
+      "comment" : "Status bar: a name breaks a rule of the file system.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name not allowed" } }
+      }
+    },
+    "pane.status.error.notADirectory" : {
+      "comment" : "Status bar: a folder was expected, and there is something else.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not a folder" } }
+      }
+    },
+    "pane.status.error.notFound" : {
+      "comment" : "Status bar: the folder is not there.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not found" } }
+      }
+    },
+    "pane.status.error.other" : {
+      "comment" : "Status bar: an error without a phrase of its own. The first argument is the error domain, such as POSIX; the second is the error number.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Unexpected error (%1$@ %2$@)" } }
+      }
+    },
+    "pane.status.error.permissionDenied" : {
+      "comment" : "Status bar: the account may not read this.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Permission denied" } }
+      }
+    },
+    "pane.status.error.protocolViolation" : {
+      "comment" : "Status bar: the server sent something that could not be read.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Unexpected reply from the server" } }
+      }
+    },
+    "pane.status.error.quotaExceeded" : {
+      "comment" : "Status bar: the storage quota is used up.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Quota exceeded" } }
+      }
+    },
+    "pane.status.error.readOnly" : {
+      "comment" : "Status bar: the location cannot be changed.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Read-only" } }
+      }
+    },
+    "pane.status.error.serverBusy" : {
+      "comment" : "Status bar: the server is too busy to answer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server busy" } }
+      }
+    },
+    "pane.status.error.timedOut" : {
+      "comment" : "Status bar: the server did not answer in time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Timed out" } }
+      }
+    },
+    "pane.status.error.unsupported" : {
+      "comment" : "Status bar: this server or location cannot do the operation.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not supported here" } }
+      }
+    },
+    "pane.status.freeSpace" : {
+      "comment" : "Status bar. The first argument is the number of items, with the selection; the second is the free space of the volume, such as 412.6 GB.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ · %2$@ available" } }
+      }
+    },
+    "pane.status.items" : {
+      "comment" : "Status bar: the number of items in the folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld items" } }
+            }
+          }
+        }
+      }
+    },
+    "pane.status.label" : {
+      "comment" : "Accessibility label of the status bar of a pane.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Status" } }
+      }
+    },
+    "pane.status.loading" : {
+      "comment" : "Status bar while a folder is being read and nothing has arrived.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Loading…" } }
+      }
+    },
+    "pane.status.loadingMore" : {
+      "comment" : "Status bar while a folder is being read. The argument is the number of items read so far.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Loading… %lld item so far" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Loading… %lld items so far" } }
+            }
+          }
+        }
+      }
+    },
+    "pane.status.noResults" : {
+      "comment" : "Status bar when the filter matches nothing.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "0 results" } }
+      }
+    },
+    "pane.status.notConnected" : {
+      "comment" : "Status bar of a server tab that has not connected yet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not connected" } }
+      }
+    },
+    "pane.status.note" : {
+      "comment" : "Status bar. The first argument is a sentence about a folder or volume that is gone; the second is the number of items and the free space.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ · %2$@" } }
+      }
+    },
+    "pane.status.note.folderGone" : {
+      "comment" : "Status bar: the folder that was shown is gone, and the pane shows a folder above it. The argument is the name of the folder that is gone.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%@” is gone, showing the nearest folder that still exists" } }
+      }
+    },
+    "pane.status.note.volumeGone" : {
+      "comment" : "Status bar: the volume that was shown is gone, and the pane shows the home folder. The argument is the name of the volume.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The volume “%@” is gone, showing your home folder" } }
+      }
+    },
+    "pane.status.offline" : {
+      "comment" : "Status bar when the server cannot be reached.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Offline" } }
+      }
+    },
+    "pane.status.reconnecting" : {
+      "comment" : "Status bar while a dropped connection is being made again.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reconnecting" } }
+      }
+    },
+    "pane.status.selected" : {
+      "comment" : "Status bar. The first argument is the number of items, such as 12 items; the second is the number of selected items.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@, %2$lld selected" } }
+      }
+    },
+    "pane.status.selectedWithSize" : {
+      "comment" : "Status bar. The first argument is the number of items, such as 12 items; the second is the number of selected items; the third is their total size.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@, %2$lld selected (%3$@)" } }
+      }
+    },
+    "pane.status.updating" : {
+      "comment" : "Status bar while the shown folder is being read again.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Updating…" } }
+      }
+    },
+    "pane.status.waitingForService" : {
+      "comment" : "Status bar while the background service of the app does not answer yet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Waiting for the background service" } }
+      }
+    },
+    "pane.tab.close" : {
+      "comment" : "Accessibility label and tooltip of the button that closes a tab.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Close Tab" } }
+      }
+    },
+    "pane.tab.group" : {
+      "comment" : "Accessibility label of the tab strip of a pane.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Tabs" } }
+      }
+    },
+    "pane.tab.new" : {
+      "comment" : "Accessibility label and tooltip of the + button of the tab strip.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "New Tab" } }
+      }
+    },
+    "pane.tab.overflow" : {
+      "comment" : "Accessibility label and tooltip of the menu that lists all tabs when they do not fit.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "All Tabs" } }
+      }
+    },
+    "pane.tab.position" : {
+      "comment" : "Accessibility label of a tab. The first argument is the name of its folder, the second its position, the third the number of tabs.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@, tab %2$lld of %3$lld" } }
       }
     },
     "pane.value.missing" : {
