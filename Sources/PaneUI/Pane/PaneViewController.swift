@@ -58,7 +58,7 @@ public final class PaneViewController: NSViewController {
         waitingForLoadingView?.cancel()
     }
 
-    /// Go to Folder… (the command itself is M1-T17).
+    /// Go to Folder…
     public func goToFolder() {
         loadViewIfNeeded()
         pathBar.beginGoToFolder()

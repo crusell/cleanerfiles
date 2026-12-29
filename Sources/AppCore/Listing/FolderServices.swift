@@ -1,8 +1,9 @@
+import ConnectionStore
 import Foundation
 import LocalFS
 import VFS
 
-/// What a pane needs from the system. Tests replace it.
+/// What the panes and the sidebar need from the system. Tests replace it.
 public struct FolderServices: Sendable {
     /// nil for a file system that is not known.
     package var fileSystem: @Sendable (FileSystemID) -> (any FileSystem)?
@@ -12,19 +13,32 @@ public struct FolderServices: Sendable {
     package var volumes: @Sendable () -> AsyncStream<[VFSPath: MountedVolume]>
     package var isPrivacyDenial: @Sendable (VFSPath) async -> Bool
     package var homeFolder: VFSPath
+    /// Opens the stored connections and favourites, with these favourites when none were ever stored. For one caller:
+    /// two libraries on the same files would overwrite each other's changes.
+    package var library: @Sendable ([FavouriteFolder]) throws -> ConnectionLibrary
+    /// Unmounts the volume with this mount point.
+    package var eject: @Sendable (VFSPath) async throws -> Void
 
     package init(
         fileSystem: @escaping @Sendable (FileSystemID) -> (any FileSystem)?,
         watch: @escaping @Sendable (VFSPath) async throws -> FolderWatch,
         volumes: @escaping @Sendable () -> AsyncStream<[VFSPath: MountedVolume]>,
         isPrivacyDenial: @escaping @Sendable (VFSPath) async -> Bool,
-        homeFolder: VFSPath
+        homeFolder: VFSPath,
+        library: @escaping @Sendable ([FavouriteFolder]) throws -> ConnectionLibrary = { _ in
+            throw VFSError.unsupported(operation: "library")
+        },
+        eject: @escaping @Sendable (VFSPath) async throws -> Void = { _ in
+            throw VFSError.unsupported(operation: "eject")
+        }
     ) {
         self.fileSystem = fileSystem
         self.watch = watch
         self.volumes = volumes
         self.isPrivacyDenial = isPrivacyDenial
         self.homeFolder = homeFolder
+        self.library = library
+        self.eject = eject
     }
 
     public static let system: FolderServices = {
@@ -34,7 +48,18 @@ public struct FolderServices: Sendable {
             watch: { try await FolderWatch(system: $0) },
             volumes: mountedVolumes,
             isPrivacyDenial: { await local.isPrivacyDenial(at: $0) },
-            homeFolder: LocalFS.homeFolder)
+            homeFolder: LocalFS.homeFolder,
+            library: { favourites in
+                try ConnectionLibrary(
+                    directory: ConnectionLibrary.defaultDirectory, defaultFavourites: favourites)
+            },
+            eject: { path in
+                let list = VolumeList()
+                guard let volume = await list.volumes().first(where: { $0.path == path }) else {
+                    throw VFSError.notFound(path)
+                }
+                try await list.eject(volume)
+            })
     }()
 
     @Sendable private static func mountedVolumes() -> AsyncStream<[VFSPath: MountedVolume]> {
@@ -42,7 +67,7 @@ public struct FolderServices: Sendable {
             of: [VFSPath: MountedVolume].self, bufferingPolicy: .bufferingNewest(1))
         let reading = Task {
             for await volumes in VolumeList().updates() {
-                let pairs = volumes.map { ($0.path, MountedVolume(name: $0.name, uuid: $0.uuid)) }
+                let pairs = volumes.map { ($0.path, MountedVolume($0)) }
                 continuation.yield(Dictionary(pairs) { first, _ in first })
             }
             continuation.finish()
@@ -52,15 +77,21 @@ public struct FolderServices: Sendable {
     }
 }
 
-/// What a pane has to know of a volume.
+/// What a pane and the sidebar have to know of a volume.
 package struct MountedVolume: Equatable, Sendable {
     package let name: String
     /// nil when the system has none, as for some network volumes.
     package let uuid: UUID?
+    package let canEject: Bool
 
-    package init(name: String, uuid: UUID? = nil) {
+    package init(name: String, uuid: UUID? = nil, canEject: Bool = false) {
         self.name = name
         self.uuid = uuid
+        self.canEject = canEject
+    }
+
+    fileprivate init(_ volume: Volume) {
+        self.init(name: volume.name, uuid: volume.uuid, canEject: volume.isEjectable || !volume.isLocal)
     }
 }
 

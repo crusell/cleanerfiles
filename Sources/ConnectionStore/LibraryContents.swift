@@ -61,6 +61,11 @@ public struct LibraryContents: Equatable, Sendable {
         connections.positions(by: \.sortIndex) { $0.groupID == groupID }.map { connections[$0] }
     }
 
+    /// Sorted by `sortIndex`, ties by array position.
+    public var sortedFavourites: [FavouriteFolder] {
+        favourites.positions(by: \.sortIndex) { _ in true }.map { favourites[$0] }
+    }
+
     /// The one place that repairs references and order. A connection of an unknown group becomes the last ungrouped
     /// one, a favourite on an unknown connection is dropped, and everything is renumbered.
     package mutating func normalise() {

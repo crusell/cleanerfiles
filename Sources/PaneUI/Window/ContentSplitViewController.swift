@@ -30,6 +30,8 @@ public final class ContentSplitViewController: NSSplitViewController {
         splitView.dividerStyle = .thin
         addSplitViewItem(NSSplitViewItem(viewController: paneArea))
         window.model.onCloseRequest = { [weak self] in self?.view.window?.performClose(nil) }
+        window.model.onFocusFileView = { [weak self] in self?.paneArea.focusActivePane() }
+        window.model.onGoToFolder = { [weak self] in self?.paneArea.goToFolder() }
     }
 
     public override func viewDidAppear() {

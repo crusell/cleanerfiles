@@ -7,7 +7,7 @@ public enum MenuBar {
 
     public enum Item: Hashable, Sendable {
         case command(Command)
-        /// The identifier stands for the title. Without commands, the task that builds the submenu is still to come.
+        /// The identifier stands for the title. Without commands, the window has them (`commands(inSubmenu:)`).
         case submenu(String, [Command])
     }
 
@@ -74,6 +74,11 @@ extension WindowModel {
     /// Where the keys of the window go.
     public enum KeyFocus: Sendable { case fileView, text, elsewhere }
 
+    /// The items of a submenu that change with the app. Empty also when the task that builds it is still to come.
+    public func commands(inSubmenu id: String) -> [Command] {
+        id == "go.location" ? recentFolders.locations.map(Command.go) : []
+    }
+
     /// As `state(of:)`, but a menu item must not take a key from a view that needs it. Without modifiers, or with ⌥ or ⇧
     /// alone, a key belongs to every view but the file view. The arrow keys and ⌫ with ⌘ also edit text.
     public func menuState(of command: Command) -> CommandState {
@@ -82,6 +87,8 @@ extension WindowModel {
         let isTaken =
             switch chord.key {
             case .function: false
+            // Focus Next and Previous Region: any view but a text field has to let the focus go on.
+            case .tab where chord.modifiers.contains(.option): keyFocus == .text
             case _ where chord.modifiers.isSubset(of: [.option, .shift]): keyFocus != .fileView
             case .up, .down, .left, .right, .delete: keyFocus == .text
             default: false

@@ -59,8 +59,14 @@ final class PaneAreaViewController: NSSplitViewController {
         model.paneSplit = (splitView.isVertical ? first.width : first.height) / length
     }
 
+    private var activePane: PaneViewController { panes[model.activePane == .first ? 0 : 1] }
+
     func focusActivePane() {
-        panes[model.activePane == .first ? 0 : 1].focusFileView()
+        activePane.focusFileView()
+    }
+
+    func goToFolder() {
+        activePane.goToFolder()
     }
 
     // MARK: - Following the window

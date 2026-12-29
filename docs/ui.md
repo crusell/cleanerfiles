@@ -111,6 +111,9 @@ All UI state lives in `@MainActor @Observable` classes in `AppCore`. Views and c
     var listTextSize: Int                              // points, default 13; a value outside 10...18 (DS 5) is clamped
     var bottomPanel: BottomPanelState                  // M2-T20: hidden, or .transfers / .terminal, plus height
     var sidebarVisible: Bool                           // M1-T16
+    var hasRoomForSidebar: Bool                        // set by the shell; hidden regions are skipped
+    var sidebarHasFocus: Bool                          // follows the focus, and setting it moves the focus
+    let recentFolders: RecentFolders                   // shared by all windows, the last 10, not stored
     var inspectorVisible: Bool                         // M4-T10
     func perform(_ command: Command)
     func state(of command: Command) -> CommandState
@@ -493,12 +496,12 @@ SwiftUI brings a menu in line with the app only when the menu opens, but AppKit 
 
 ### 3.4 Focus rules
 
-- Focus regions of a main window, in cycle order: sidebar, first pane, second pane, bottom panel, inspector. Focus Next Region and Focus Previous Region move between visible regions.
+- Focus regions of a main window, in cycle order: sidebar, first pane, second pane, bottom panel, inspector. Focus Next Region and Focus Previous Region move between visible regions. The sidebar and the panes are built; the bottom panel and the inspector follow with `M4-T15`. Their keys are left to a text field.
 - Active pane: the pane whose file view is first responder, or was the last file view to be first responder while focus is in another region. Commands apply to the active pane. A left click anywhere in a pane, or ⇥ from a file view, makes it active. `PaneViewController` sees the click through a local event monitor before the clicked view does, so it also counts when the view keeps the click to itself (table header, SwiftUI state view) or when the file view has the focus already.
 - When the active pane changes while a file view has the focus, the focus moves to the file view of the new one. A focus elsewhere, such as in a text field, stays.
 - ⇥ switches panes only while a file view has focus, including with Full Keyboard Access on. Everywhere else ⇥ moves between controls as usual.
 - Path bar: Go to Folder… replaces the breadcrumb with a text field. Return navigates and returns focus to the file view; Esc cancels and returns focus. Crumbs, tabs and the connection badge are in the key view loop only when Full Keyboard Access is on.
-- Sidebar: arrows move, Return opens in the active pane, ⌘Return in a new tab, ⌥Return in the other pane. After opening, focus moves to the active pane's file view.
+- Sidebar: arrows move, Return opens in the active pane, ⌘Return in a new tab, ⌥Return in the other pane. After opening, focus moves to the active pane's file view. When nothing is selected as the sidebar gets the focus, its first row is, because the arrow keys do not start from an empty selection.
 - Search and Filter fields: Esc clears, closes and returns focus to the file view. ↓ from the field moves focus to the file view and keeps the filter.
 - Terminal: while focused it receives every key except ⌃` and menu key equivalents that include ⌘. ⇥ goes to the shell.
 - Transfer panel: the table takes focus when the panel is opened by shortcut; pressing the shortcut again hides the panel and returns focus to the active pane.
@@ -569,7 +572,10 @@ While a drag hovers over the same folder row, crumb, tab or sidebar item for the
 
 ## 5. Sidebar, toolbar and path bar
 
-- Sidebar (DS 2.2): a SwiftUI `List` in sidebar style over `SidebarModel`, which merges favourites and favourite servers from `ConnectionStore`, mounted volumes from `LocalFS`, and Finder tags. Opening an item sends `Command.go` or `Command.connect`. Favourites are reordered and added by drag.
+- Sidebar (DS 2.2): a SwiftUI `List` in sidebar style over `SidebarModel`, which merges favourites and favourite servers from `ConnectionStore`, mounted volumes from `LocalFS`, and Finder tags. One model serves all windows. `MainWindow.open` finds the folder of an item and navigates to it; a server will send `Command.connect` (`M3-T20`). Favourites are reordered by drag. The active pane's folder is added with the context menu; adding one by drag is `M2-T23`.
+- Default favourites, when none were ever stored: the home folder, Desktop, Documents and Downloads. They have no bookmark until they are first opened, so that the app touches no protected folder by itself.
+- Tags: the system's labels with their colours. Their rows cannot be chosen until the query for tagged items exists (`M4-T14`). Tags that the user has made up are not listed, because macOS has no public list of them.
+- Recent Folders: the folders that panes of any window have listed, newest first, each once. Not stored between launches.
 - Toolbar (DS 2.1): SwiftUI `.toolbar(id:)` so it is user-customisable. Every item sends a `Command` and takes its enabled state from `WindowModel.state(of:)`. The title and subtitle follow the active pane. Until the search field exists (`M4-T14`) a Find button is in its place.
 - Path bar (DS 2.3): `NSPathControl` built from the tab's `Location`: a crumb for the root and one for each component of the path. The first is the name of the root volume for a local folder and "/" for any other file system, until the server's name is shown (`M3-T20`). Go to Folder has no path completion yet; the connection badge is a button with a menu. Its states mirror the pool's connection state.
 - Search (DS 9.1): in a local pane the toolbar search field starts the name search of local-files.md section 8, which runs in the app (Spotlight, with an enumeration fallback) and needs no engine request; its results replace the listing. Recursive search of remote trees and inside archives is deferred (architecture.md section 4.4): in a remote or archive pane the search field offers only the "This Folder" scope, which filters the current listing like Filter in Pane, and the scope bar says that searching subfolders is not available for servers. Filter in Pane needs no request: it only filters `order` locally.

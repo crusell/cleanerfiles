@@ -46,6 +46,20 @@ struct Unit_App_MenuItems {
         }
     }
 
+    @Test("Recent Folders has the names of the folders, or cannot be opened when there are none")
+    func recentFolders() throws {
+        let title = Command.title(for: "go.location")
+        let empty = try #require(items(.go, of: window).first { $0.title == title })
+        #expect(empty.submenu == nil)
+        #expect(!empty.isEnabled)
+        for folder in ["one", "two"] {
+            window.recentFolders.add(Location(fileSystem: .local, path: try VFSPath.root.appending(folder)))
+        }
+        let item = try #require(items(.go, of: window).first { $0.title == title })
+        #expect(item.submenu?.items.map(\.title) == ["two", "one"])
+        #expect(item.submenu?.items.map(\.toolTip) == ["/two", "/one"])
+    }
+
     private func expect(_ item: NSMenuItem, _ command: Command) throws {
         #expect(item.title == command.title)
         #expect(item.title != "command.\(command.id)")

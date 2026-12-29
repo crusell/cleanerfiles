@@ -1,5 +1,7 @@
 import Foundation
+import LocalFS
 import Observation
+import VFS
 
 public typealias WindowID = UUID
 
@@ -21,18 +23,35 @@ public final class WindowModel {
     }
     private var textSize = 13
     public var sidebarVisible = true
+    /// False in a window that is too narrow for the sidebar. Set by whoever lays out the window.
+    public var hasRoomForSidebar = true
+    var showsSidebar: Bool { sidebarVisible && hasRoomForSidebar }
+    /// Follows the focus, and setting it moves the focus.
+    public var sidebarHasFocus = false
     /// The part of the pane area that the first pane has when both show, from 0 to 1.
     public var paneSplit = 0.5
     /// Set by whoever sees the first responder.
     public var keyFocus = KeyFocus.elsewhere
     /// Asks whoever shows the window to close it, which it may refuse.
     @ObservationIgnored public var onCloseRequest: (() -> Void)?
+    /// Moves the focus to the file view of the active pane.
+    @ObservationIgnored public var onFocusFileView: (() -> Void)?
+    /// Lets the user type a folder for the active pane.
+    @ObservationIgnored public var onGoToFolder: (() -> Void)?
     /// Opens the selection of the active pane when it is not one folder.
     @ObservationIgnored var onOpen: (() -> Void)?
 
-    public init(id: WindowID = WindowID(), first: PaneModel, second: PaneModel) {
+    let homeFolder: VFSPath
+    public let recentFolders: RecentFolders
+
+    public init(
+        id: WindowID = WindowID(), first: PaneModel, second: PaneModel, homeFolder: VFSPath = LocalFS.homeFolder,
+        recentFolders: RecentFolders = RecentFolders()
+    ) {
         self.id = id
         panes = (first, second)
+        self.homeFolder = homeFolder
+        self.recentFolders = recentFolders
     }
 
     public func pane(_ side: PaneSide) -> PaneModel {
@@ -58,6 +77,19 @@ public final class WindowModel {
                     tab.listing.arrangement.showsHiddenFiles = newValue
                 }
             }
+        }
+    }
+
+    /// Moves the focus by `step` among the visible regions: the sidebar and the panes. The bottom panel and the
+    /// inspector come with their views.
+    func moveFocus(by step: Int) {
+        let regions = (showsSidebar ? [nil] : []) + visiblePanes.map(Optional.some)
+        let current = regions.firstIndex(of: sidebarHasFocus ? nil : activePane) ?? 0
+        if let side = regions[(current + step + regions.count) % regions.count] {
+            activePane = side
+            onFocusFileView?()
+        } else {
+            sidebarHasFocus = true
         }
     }
 

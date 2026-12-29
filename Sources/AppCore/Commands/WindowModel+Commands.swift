@@ -13,6 +13,14 @@ extension WindowModel {
         case .forward: tab.goForward()
         case .enclosingFolder: tab.goToEnclosingFolder()
         case .go(let location): tab.navigate(to: location)
+        case .home: go(to: homeFolder)
+        case .desktop: go(to: try? homeFolder.appending("Desktop"))
+        case .documents: go(to: try? homeFolder.appending("Documents"))
+        case .downloads: go(to: try? homeFolder.appending("Downloads"))
+        case .goToFolder: onGoToFolder?()
+        case .sameFolderInOtherPane: pane(activePane.other).currentTab.navigate(to: tab.location)
+        case .focusNextRegion: moveFocus(by: 1)
+        case .focusPreviousRegion: moveFocus(by: -1)
         case .reload: tab.listing.reload()
         case .cancel: tab.cancelLoading()
         case .selectAll: tab.selection.selectAll(in: tab.listing.rows.orderedNames)
@@ -32,6 +40,10 @@ extension WindowModel {
         case .showSidebar: sidebarVisible.toggle()
         default: break
         }
+    }
+
+    private func go(to path: VFSPath?) {
+        if let path { tab.navigate(to: Location(fileSystem: .local, path: path)) }
     }
 
     /// An arrow key, with ⇧ if it extends. Returns the row it moves to.
@@ -55,8 +67,8 @@ extension WindowModel {
         if isReadOnly { return .disabled(.readOnly) }
         switch command {
         case .reload, .switchPane, .newWindow, .newTab, .closeTab, .closeWindow, .go, .selectAll, .moveFocusRowUp,
-            .moveFocusRowDown,
-            .toggleFocusRow:
+            .moveFocusRowDown, .toggleFocusRow, .home, .desktop, .documents, .downloads, .goToFolder,
+            .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion:
             return .enabled
         // The other two come with their views (M4-T08 and M4-T09).
         case .setViewMode(.list):

@@ -4,7 +4,11 @@ import SwiftUI
 
 public struct CleanerApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-    private let windows = MainWindows(arguments: CommandLine.arguments) { url in
+    private let windows = MainWindows(
+        arguments: CommandLine.arguments,
+        // The first one is "None".
+        tags: Array(NSWorkspace.shared.fileLabels.dropFirst())
+    ) { url in
         // Tells the user itself when no app can open the file.
         NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
     }
