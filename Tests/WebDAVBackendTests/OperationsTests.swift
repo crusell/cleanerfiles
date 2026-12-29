@@ -184,7 +184,7 @@ struct Transcript_WebDAV_Operations {
     @Test func aServerThatRefusesDuringTheUpload() async throws {
         try await play([
             Self.none("f"), Exchange("PUT /dav/f", status(413, "Connection: close") + "S: close\n"),
-            Exchange("DELETE /dav/f", status(204)),
+            look("/dav/f", multistatus(file("/dav/f", size: 0))), Exchange("DELETE /dav/f", status(204)),
         ]) { files async throws in
             await #expect(throws: VFSError.other(domain: "webdav", code: 413, message: "HTTP 413")) {
                 try await files.writeFile(
@@ -218,10 +218,22 @@ struct Transcript_WebDAV_Operations {
     @Test func anAbortedNewFileIsRemoved() async throws {
         let upload = Exchange(
             "PUT /dav/f", ["Content-Length: 500000"], "C: {bytes 100000}\nS: HTTP/1.1 100 Continue\nS:\nC: close\n")
-        try await play([Self.none("f"), upload, Exchange("DELETE /dav/f", status(204))]) { files async throws in
-            let sink = try await files.openWrite(Self.f, options: WriteOptions(mode: .create, expectedSize: 500_000))
-            try await sink.write(Data(count: 400_000))
-            await sink.abort()
+        let part = look("/dav/f", multistatus(file("/dav/f", size: 100_000)))
+        // What another client has put there meanwhile, on a server that shows an upload only when it is complete.
+        let other = look("/dav/f", multistatus(file("/dav/f", size: 500_000)))
+        let unknown = look("/dav/f", multistatus(folder("/dav/f").replacing("<D:collection/>", with: "")))
+        let made = look("/dav/f", multistatus(folder("/dav/f/")))
+        for remains in [
+            [part, Exchange("DELETE /dav/f", status(204))],
+            [part, Exchange("DELETE /dav/f", status(423)), part, Exchange("DELETE /dav/f", status(204))],
+            [part, Exchange("DELETE /dav/f", status(403))], [other], [unknown], [made], [Self.none("f")],
+        ] {
+            try await play([Self.none("f"), upload] + remains) { files async throws in
+                let sink = try await files.openWrite(
+                    Self.f, options: WriteOptions(mode: .create, expectedSize: 500_000))
+                try await sink.write(Data(count: 400_000))
+                await sink.abort()
+            }
         }
         // The old file can still be there.
         try await play([Self.isFile("f"), upload]) { files async throws in
@@ -329,15 +341,31 @@ struct Transcript_WebDAV_Operations {
                 await #expect(throws: VFSError.directoryNotEmpty(Self.d)) { try await files.remove(Self.d) }
             }
         }
-        // A server that does not say what it is.
-        let unknown = failed("/dav/d/", "403 Forbidden").replacing("<D:status>", with: "<D:propstat><D:status>")
-            .replacing("</D:status>", with: "</D:status></D:propstat>")
-        let asked = Exchange("PROPFIND /dav/d", ["Depth: 1"], multistatus(unknown + file("/dav/d/x")))
-        try await play([asked]) { files async throws in
+        // A server that does not know what it is.
+        let unknown = Self.kindless("/dav/d/", "404 Not Found") + file("/dav/d/x")
+        try await play([Exchange("PROPFIND /dav/d", ["Depth: 1"], multistatus(unknown))]) { files async throws in
             await #expect(throws: VFSError.directoryNotEmpty(Self.d)) { try await files.remove(Self.d) }
         }
         try await play([Self.fileToRemove, Exchange("DELETE /dav/f", status(204))]) { files async throws in
             try await files.remove(Self.f)
+        }
+    }
+
+    /// It can be a folder with something in it.
+    @Test func whatTheServerDoesNotTellTheKindOfIsLeftAlone() async throws {
+        let answer = multistatus(Self.kindless("/dav/d", "403 Forbidden"))
+        let refused = look("/dav/d", answer)
+        try await play([
+            Exchange("PROPFIND /dav/d", ["Depth: 1"], answer), Self.isFile("f"), refused, refused, refused, refused,
+        ]) { files async throws in
+            let error = VFSError.permissionDenied(Self.d)
+            await #expect(throws: error) { try await files.remove(Self.d) }
+            await #expect(throws: error) { try await files.rename(Self.f, to: Self.d, overwrite: true) }
+            await #expect(throws: error) { try await files.rename(Self.d, to: Self.f, overwrite: false) }
+            await #expect(throws: error) { _ = try await files.openRead(Self.d, offset: 0) }
+            await #expect(throws: error) {
+                _ = try await files.openWrite(Self.d, options: WriteOptions(mode: .truncate))
+            }
         }
     }
 
@@ -432,6 +460,12 @@ struct Transcript_WebDAV_Operations {
     private static func none(_ name: String) -> Exchange { look("/dav/\(name)", status(404)) }
     private static func isFile(_ name: String) -> Exchange {
         look("/dav/\(name)", multistatus(file("/dav/\(name)")))
+    }
+
+    /// The status is that of the property that tells a folder from a file.
+    private static func kindless(_ href: String, _ status: String) -> String {
+        "<D:response><D:href>\(href)</D:href><D:propstat><D:prop><D:resourcetype/></D:prop>"
+            + "<D:status>HTTP/1.1 \(status)</D:status></D:propstat></D:response>"
     }
 
     private static let fileToRemove = Exchange("PROPFIND /dav/f", ["Depth: 1"], multistatus(file("/dav/f")))

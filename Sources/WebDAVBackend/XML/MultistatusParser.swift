@@ -6,7 +6,8 @@ import VFS
 /// `VFSError.protocolViolation`, and one that only says why the requested file cannot be read throws `WebDAVRefusal`.
 package struct MultistatusParser {
     package struct Result {
-        /// The file or folder that the request named. Without a value if the server knew none of the properties.
+        /// The file or folder that the request named. Without a value if the server knew none of the properties: one
+        /// without a `resourcetype` is a file.
         package let requested: DAVResource
         /// Responses that were dropped because their href is on another host, outside the requested folder or no name.
         package let unsafeNames: Int
@@ -82,7 +83,7 @@ private final class MultistatusReader: XMLElementReader {
     }
 
     private(set) var requested: DAVResource?
-    /// The status of the requested file, if there is one in place of its properties.
+    /// The status of the requested file, if there is one in place of its properties or of its kind.
     private(set) var refusal: Int?
     private(set) var unsafeNames = 0
     private(set) var unreadable = 0
@@ -101,7 +102,10 @@ private final class MultistatusReader: XMLElementReader {
     private var status: Int?
     // Of the open propstat, whose status can follow its properties.
     private var properties = DAVResource()
-    private var isFound = false
+    private var propertiesStatus = 0
+    private var namesKind = false
+    /// Of the open response: why the server does not tell whether it is a folder.
+    private var kindRefusal: Int?
 
     init(options: MultistatusParser, onBatch: @escaping ([Entry]) throws -> Void) {
         self.options = options
@@ -132,11 +136,14 @@ private final class MultistatusReader: XMLElementReader {
             resource = nil
             hasProperties = false
             status = nil
+            kindRefusal = nil
             return true
         case .propstat:
             properties = DAVResource()
-            isFound = false
+            propertiesStatus = 0
+            namesKind = false
             hasProperties = true
+        case .property(.resourceType): namesKind = true
         case .collection: properties.isCollection = true
         default: break
         }
@@ -147,9 +154,11 @@ private final class MultistatusReader: XMLElementReader {
         switch open.last {
         case .response: try finishResponse()
         case .href: href = text
-        case .propstat where isFound: resource = resource?.merging(properties) ?? properties
+        case .propstat where isSuccess(propertiesStatus): resource = resource?.merging(properties) ?? properties
+        // A file may well be without the property.
+        case .propstat where namesKind && propertiesStatus != 404: kindRefusal = propertiesStatus
         case .responseStatus: status = statusCode(text)
-        case .status: isFound = isSuccess(statusCode(text))
+        case .status: propertiesStatus = statusCode(text)
         case .property(let property): properties.set(property, to: text.trimmingCharacters(in: .whitespacesAndNewlines))
         default: break
         }
@@ -161,6 +170,8 @@ private final class MultistatusReader: XMLElementReader {
         case (.unsafe, _): unsafeNames += 1
         // SabreDAV lists a name that is not UTF-8 under the href of the folder, after the folder itself.
         case (.requested, _) where requested != nil: unsafeNames += 1
+        // Taken for a file, a folder would be removed or replaced with all that is in it.
+        case (.requested, _) where kindRefusal != nil: refusal = kindRefusal
         case (.requested, _) where hasProperties: requested = resource ?? DAVResource()
         case (.member(let name), let resource?):
             batch.append(resource.entry(named: name))

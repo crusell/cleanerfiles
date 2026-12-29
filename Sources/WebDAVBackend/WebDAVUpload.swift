@@ -9,13 +9,13 @@ final class WebDAVUpload: ByteSink {
 
     private let content = UploadContent()
     private let request: Task<Void, any Error>
-    private let removeRemains: (@Sendable () async -> Void)?
+    private let removeRemains: (@Sendable (_ sent: UInt64) async -> Void)?
 
-    /// `send` reads the source to its end and returns when the server has the file. `removeRemains` removes what an
-    /// upload can have left that did not get to its end; without it that stays.
+    /// `send` reads the source to its end and returns when the server has the file. `removeRemains` gets the most that
+    /// the server can have, and removes what an upload can have left that did not get to its end; without it that stays.
     init(
         _ send: @escaping @Sendable (any ByteSource) async throws -> Void,
-        removeRemains: (@Sendable () async -> Void)?
+        removeRemains: (@Sendable (_ sent: UInt64) async -> Void)?
     ) {
         self.removeRemains = removeRemains
         request = Task { [content] in
@@ -44,7 +44,7 @@ final class WebDAVUpload: ByteSink {
             return
         }
         // Also if the task of the caller is cancelled.
-        await Task { await removeRemains() }.value
+        await Task { await removeRemains(content.taken) }.value
     }
 
     private func answer() async throws {
@@ -62,6 +62,7 @@ private final class UploadContent: ByteSource {
 
     private struct State {
         var piece = Data()
+        var taken: UInt64 = 0
         var isComplete = false
         var end: (any Error)?
         var reader: CheckedContinuation<Void, Never>?
@@ -69,6 +70,9 @@ private final class UploadContent: ByteSource {
     }
 
     private let state = Mutex(State())
+
+    /// How many bytes were read.
+    var taken: UInt64 { state.withLock { $0.taken } }
 
     func write(_ data: Data) async throws {
         try await withTaskCancellationHandler {
@@ -106,6 +110,7 @@ private final class UploadContent: ByteSource {
                     if let end = state.end { throw end }
                     let next = Data(state.piece.prefix(count))
                     state.piece = state.piece.dropFirst(count)
+                    state.taken += UInt64(next.count)
                     return (next, state.isComplete, state.piece.isEmpty ? state.writer.take() : nil)
                 }
                 writer?.resume()

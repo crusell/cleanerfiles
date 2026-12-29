@@ -500,6 +500,9 @@ private func response(_ href: String, _ properties: String, status: String = "HT
                             parsed += 1
                         } catch VFSError.protocolViolation {
                             refused += 1
+                        } catch is WebDAVRefusal {
+                            // A status that is no success any more.
+                            refused += 1
                         }
                     }
                     return (parsed, refused)

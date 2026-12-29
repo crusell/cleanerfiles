@@ -92,13 +92,13 @@ final class WebDAVClient: Sendable {
 
     /// `Depth: 1` if there is an `onMembers`, which gets what is in the folder from another thread.
     func properties(
-        _ names: [String], of path: VFSPath, isFolder: Bool = false,
+        _ names: [String], of path: VFSPath, isFolder: Bool = false, replyTimeout: Duration = .seconds(30),
         onMembers: (@Sendable ([Entry]) -> Void)? = nil
     ) async throws -> MultistatusParser.Result {
         let body =
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<propfind xmlns=\"DAV:\"><prop>"
             + names.map { "<\($0)/>" }.joined() + "</prop></propfind>"
-        var request = Request(method: "PROPFIND", path: path, isFolder: isFolder)
+        var request = Request(method: "PROPFIND", path: path, isFolder: isFolder, replyTimeout: replyTimeout)
         request.headers = ["Depth": onMembers == nil ? "0" : "1", "Content-Type": "application/xml; charset=utf-8"]
         request.body = .data(Data(body.utf8))
         // Linux would leave out the slash that this one is about.

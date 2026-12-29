@@ -188,12 +188,10 @@ final class WebDAVFileSystem: FileSystem {
         var request = WebDAVClient.Request(method: "PUT", path: path)
         request.replyTimeout = Self.replyTimeout(for: options.expectedSize ?? 0)
         if let size = options.expectedSize, size >= Self.sizeToAskFor { request.headers["Expect"] = "100-continue" }
-        var removeRemains: (@Sendable () async -> Void)?
+        var removeRemains: (@Sendable (UInt64) async -> Void)?
         if options.mode == .create {
             request.headers["If-None-Match"] = "*"
-            // The file is ours: there was none. A pause waits for this.
-            let removal = WebDAVClient.Request(method: "DELETE", path: path, replyTimeout: .seconds(5))
-            removeRemains = { [client] in _ = try? await client.perform(removal) }
+            removeRemains = { [client] in await Self.removeRemains(of: $0, at: path, client) }
         }
         return WebDAVUpload(
             { [self, request] content in
@@ -201,6 +199,27 @@ final class WebDAVFileSystem: FileSystem {
                 request.body = .stream(content, length: options.expectedSize)
                 try await put(request)
             }, removeRemains: removeRemains)
+    }
+
+    /// Removes what is left of an upload that has sent `sent` bytes. There was no file before it, but many servers show
+    /// one only when it is complete, so another client can have made one meanwhile. A larger one is not ours. A pause
+    /// waits for this.
+    private static func removeRemains(of sent: UInt64, at path: VFSPath, _ client: WebDAVClient) async {
+        let limit = Duration.seconds(5)
+        for _ in 0..<5 {
+            guard
+                let found = try? await client.properties(WebDAVClient.listed, of: path, replyTimeout: limit).requested,
+                !found.isCollection, let size = found.size, size <= sent
+            else { return }
+            do {
+                try await client.perform(.init(method: "DELETE", path: path, replyTimeout: limit))
+            } catch let refusal as WebDAVRefusal where refusal.status == 423 {
+                // SFTPGo has not ended the upload yet.
+                try? await Task.sleep(for: .milliseconds(200))
+                continue
+            } catch {}
+            return
+        }
     }
 
     /// A refusal with one of these statuses leaves no part of the file.
