@@ -24,19 +24,17 @@ extension FTPSession {
         let line = try Self.line(command, argument)
         try await takeTurn()
         let transfer: Transfer
+        var opened: DataConnection?
         do {
             let data = try await mode == .passive ? openPassively(direction) : listenActively(direction)
-            do {
-                let (first, last) = try await exchange { try await connection.start(line) }
-                guard first.code < 300 else { throw first.refusal(of: command) }
-                observe(last, of: data, direction, command: command)
-                transfer = Transfer(session: self, data: data, last: last, command: command)
-            } catch {
-                data.end(.connectionLost)
-                throw error
-            }
+            opened = data
+            let (first, last) = try await exchange { try await connection.start(line) }
+            guard first.code < 300 else { throw first.refusal(of: command) }
+            transfer = Transfer(session: self, data: data, last: last, command: command)
+            observe(last, of: data, direction, command: command)
         } catch {
             // `observe` has not been called.
+            opened?.end(.connectionLost)
             endTurn()
             throw error
         }
@@ -81,12 +79,16 @@ extension FTPSession {
 
     /// Tells the server where to dial.
     private func announce(_ address: SocketAddress, port: Int) async throws {
-        let eprt = try Self.line("EPRT", Array(extendedPortArgument(of: address, port: port).utf8))
-        var reply = try await exchange { try await connection.send(eprt) }
-        guard reply.code >= 300 else { return }
-        guard let argument = portArgument(of: address, port: port) else { throw reply.refusal(of: "EPRT") }
-        let line = try Self.line("PORT", Array(argument.utf8))
-        reply = try await exchange { try await connection.send(line) }
+        let argument = portArgument(of: address, port: port)
+        if !refusesEPRT {
+            let line = try Self.line("EPRT", Array(extendedPortArgument(of: address, port: port).utf8))
+            let reply = try await exchange { try await connection.send(line) }
+            guard reply.code >= 300 else { return }
+            guard argument != nil else { throw reply.refusal(of: "EPRT") }
+            refusesEPRT = true
+        }
+        let line = try Self.line("PORT", argument.map { Array($0.utf8) })
+        let reply = try await exchange { try await connection.send(line) }
         guard reply.code < 300 else { throw reply.refusal(of: "PORT") }
     }
 
@@ -103,16 +105,14 @@ extension FTPSession {
         }
         last.whenComplete { [weak self] result in
             keepAlive.cancel()
-            var isLost = false
             switch result {
             case .success(let reply) where reply.code >= 300: data.end(reply.refusal(of: command))
             // Does nothing if the upload has closed the data connection. If not, the file cannot be complete.
             case .success: if direction == .upload { data.end(.connectionLost) }
-            case .failure(let error):
-                isLost = true
-                data.end(vfsError(error))
+            case .failure(let error): data.end(vfsError(error))
             }
-            Task { [isLost] in await self?.endTransfer(isLost: isLost) }
+            let isLost = if case .failure = result { true } else { false }
+            Task { await self?.endTransfer(isLost: isLost) }
         }
     }
 }

@@ -41,7 +41,7 @@ struct Transcript_FTP_ActiveMode {
         #expect(received == Array(hello))
     }
 
-    /// The second transfer has a connection of its own and tries EPRT again.
+    /// The second transfer does not try EPRT again.
     @Test func aRefusedEPRTIsFollowedByPORT() async throws {
         let received = try await playTransfer(
             """
@@ -54,8 +54,14 @@ struct Transcript_FTP_ActiveMode {
             R: 5
             R: end
             S: 226 Done
-
-            """ + retrieve + "D: hello\nD: close\nS: 226 Done", mode: .active
+            C: PORT {client}
+            S: 200 OK
+            C: RETR a
+            S: 150 Opening
+            D: hello
+            D: close
+            S: 226 Done
+            """, mode: .active
         ) { session in
             let sink = try await session.upload("STOR", name)
             try await sink.write(hello)
@@ -138,46 +144,18 @@ struct Transcript_FTP_ActiveMode {
     // MARK: - Cancellation
 
     @Test func cancellingAWaitingDownloadKeepsTheSession() async throws {
-        try await cancelAtAQuietPoint(retrieve + "D: hello\nR: end\nS: 426 Aborted", mode: .active) {
-            session, isQuiet in
-            let source = try await session.download("RETR", Array("a".utf8))
-            #expect(try await source.read(upTo: 100)?.count == 7)
-            isQuiet()
-            _ = try await source.read(upTo: 100)
-        }
+        try await cancelAWaitingDownload(active, mode: .active)
     }
 
     @Test func cancellingAWaitingUploadKeepsTheSession() async throws {
-        try await cancelAtAQuietPoint(store + "R: 5\nR: end\nS: 426 Aborted", mode: .active) { session, isQuiet in
-            let sink = try await session.upload("STOR", Array("a".utf8))
-            try await sink.write(Data("hello".utf8))
-            isQuiet()
-            while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
-            try await sink.write(Data("hello".utf8))
-        }
+        try await cancelAWaitingUpload(active, mode: .active, inFinish: false)
     }
 
     @Test func cancellingADownloadInFlightLosesTheSession() async throws {
-        let text = String(repeating: "x", count: 32 << 20)
-        try await cancelInFlight(retrieve + "D: " + text, mode: .active) { session, isFlowing in
-            let source = try await session.download("RETR", Array("a".utf8))
-            var count = 0
-            while count < 1 << 20 { count += try await source.read(upTo: 256 * 1024)?.count ?? 0 }
-            isFlowing()
-            while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
-            while try await source.read(upTo: 256 * 1024) != nil {}
-        }
+        try await cancelADownloadInFlight(active, mode: .active)
     }
 
     @Test func cancellingAnUploadInFlightLosesTheSession() async throws {
-        try await cancelInFlight(store + "R[delay=1]: 1073741824", mode: .active) {
-            session, isFlowing in
-            let sink = try await session.upload("STOR", Array("a".utf8))
-            let piece = Data(count: 1 << 20)
-            for number in 1... {
-                try await sink.write(piece)
-                if number == 3 { isFlowing() }
-            }
-        }
+        try await cancelAnUploadInFlight(active, mode: .active)
     }
 }

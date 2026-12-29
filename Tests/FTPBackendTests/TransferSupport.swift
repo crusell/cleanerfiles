@@ -10,13 +10,8 @@ import VFS
 
 // Helpers for the suites that transfer data with a session that has logged in.
 
-/// The login as `demo` with the password `secret`, to a server without `FEAT`.
-let transferLogin = """
-    S: 220 Ready
-    C: USER demo
-    S: 331 Password
-    C: PASS secret
-    S: 230 Logged in
+/// The end of every login to a server without `FEAT`.
+let agreement = """
     C: FEAT
     S: 502 Unknown command
     C: TYPE I
@@ -27,13 +22,22 @@ let transferLogin = """
     S: 257 "/"
 
     """
+/// The login as `demo` with the password `secret`.
+let login = """
+    S: 220 Ready
+    C: USER demo
+    S: 331 Password
+    C: PASS secret
+    S: 230 Logged in
+
+    """ + agreement
 
 /// Shows that the session is still in step with the server.
 let transferPWD = "\nC: PWD\nS: 257 \"/\""
 
 /// The transcript server for a login and then `script`.
 func transferServer(_ script: String) throws -> TranscriptServer {
-    try TranscriptServer(Transcript(name: "inline", text: transferLogin + script))
+    try TranscriptServer(Transcript(name: "inline", text: login + script))
 }
 
 /// Logs in to a server on 127.0.0.1.
@@ -41,12 +45,8 @@ func transferSession(
     port: UInt16, mode: FTPDataMode = .passive, keepsAlive: Bool = true, limits: FTPTimeLimits = FTPTimeLimits(),
     clock: any Clock<Duration> = SuspendingClock()
 ) async throws -> FTPSession {
-    struct UnexpectedTLS: Error {}
-    var spec = ConnectionSpec(protocol: .ftp, host: "127.0.0.1")
-    spec.port = port
-    spec.user = "demo"
-    return try await FTPSession.connect(
-        to: spec, mode: mode, keepsAliveDuringTransfers: keepsAlive, makeTLSContext: { throw UnexpectedTLS() },
+    try await FTPSession.connect(
+        to: spec(port: port), mode: mode, keepsAliveDuringTransfers: keepsAlive, makeTLSContext: noTLS,
         needCredential: { _ in Secret(bytes: "secret".utf8) }, limits: limits, clock: clock)
 }
 
@@ -83,20 +83,61 @@ func readAll(_ source: any ByteSource) async throws -> [UInt8] {
 
 /// Bytes in which a lost or repeated piece shows.
 func transferPattern(_ count: Int) -> [UInt8] {
-    // It repeats after 2 MiB. Made once, because a debug build needs seconds for 32 MiB and holds up the other tests.
-    let period = (0..<min(count, 1 << 21)).map { UInt8(truncatingIfNeeded: $0 &* 31 ^ $0 >> 13) }
-    var bytes: [UInt8] = []
-    bytes.reserveCapacity(count)
-    while bytes.count < count { bytes += period.prefix(count - bytes.count) }
-    return bytes
+    Array(SeededContent(seed: 1).bytes(at: 0, count: count))
 }
 
 // MARK: - Cancellation
 
+/// `opening` is what the client and the server say before the command, also in the three below.
+func cancelAWaitingDownload(_ opening: String, mode: FTPDataMode) async throws {
+    let script = opening + "C: RETR a\nS: 150 Opening\nD: hello\nR: end\nS: 426 Aborted"
+    try await cancelAtAQuietPoint(script, mode: mode) { session, isQuiet in
+        let source = try await session.download("RETR", Array("a".utf8))
+        #expect(try await source.read(upTo: 100)?.count == 7)
+        isQuiet()
+        _ = try await source.read(upTo: 100)
+    }
+}
+
+func cancelAWaitingUpload(_ opening: String, mode: FTPDataMode, inFinish: Bool) async throws {
+    let script = opening + "C: STOR a\nS: 150 Go on\nR: 5\nR: end\nS: 426 Aborted"
+    try await cancelAtAQuietPoint(script, mode: mode) { session, isQuiet in
+        let sink = try await session.upload("STOR", Array("a".utf8))
+        try await sink.write(Data("hello".utf8))
+        isQuiet()
+        while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+        if inFinish { try await sink.finish() } else { try await sink.write(Data("hello".utf8)) }
+    }
+}
+
+func cancelADownloadInFlight(_ opening: String, mode: FTPDataMode) async throws {
+    let script = opening + "C: RETR a\nS: 150 Opening\nD: " + String(repeating: "x", count: 32 << 20)
+    try await cancelInFlight(script, mode: mode) { session, isFlowing in
+        let source = try await session.download("RETR", Array("a".utf8))
+        var count = 0
+        while count < 1 << 20 { count += try await source.read(upTo: 256 * 1024)?.count ?? 0 }
+        isFlowing()
+        while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+        while try await source.read(upTo: 256 * 1024) != nil {}
+    }
+}
+
+func cancelAnUploadInFlight(_ opening: String, mode: FTPDataMode) async throws {
+    let script = opening + "C: STOR a\nS: 150 Go on\nR[delay=1]: 1073741824"
+    try await cancelInFlight(script, mode: mode) { session, isFlowing in
+        let sink = try await session.upload("STOR", Array("a".utf8))
+        let piece = Data(count: 1 << 20)
+        for number in 1... {
+            try await sink.write(piece)
+            if number == 3 { isFlowing() }
+        }
+    }
+}
+
 /// Cancels a transfer while no data is on its way. `script` ends with `R: end` and the late reply of the server.
 /// `transfer` calls its second argument when everything has been sent, and then waits.
-func cancelAtAQuietPoint(
-    _ script: String, mode: FTPDataMode = .passive,
+private func cancelAtAQuietPoint(
+    _ script: String, mode: FTPDataMode,
     _ transfer: @escaping @Sendable (FTPSession, _ isQuiet: @Sendable () -> Void) async throws -> Void
 ) async throws {
     let server = try transferServer(script + transferPWD)
@@ -116,11 +157,11 @@ func cancelAtAQuietPoint(
 
 /// Cancels a transfer while data is on its way. The last line of `script` is the `D` or `R` step that is cut off.
 /// `transfer` calls its second argument when the data flows, and goes on.
-func cancelInFlight(
-    _ script: String, mode: FTPDataMode = .passive,
+private func cancelInFlight(
+    _ script: String, mode: FTPDataMode,
     _ transfer: @escaping @Sendable (FTPSession, _ isFlowing: @Sendable () -> Void) async throws -> Void
 ) async throws {
-    let lastLine = (transferLogin + script).utf8.count { $0 == UInt8(ascii: "\n") } + 1
+    let lastLine = (login + script).utf8.count { $0 == UInt8(ascii: "\n") } + 1
     let server = try transferServer(script)
     let session = try await transferSession(port: server.port, mode: mode)
     let isFlowing = Flag()

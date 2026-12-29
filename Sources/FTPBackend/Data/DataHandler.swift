@@ -23,8 +23,7 @@ final class DataHandler: ChannelInboundHandler {
 
     private var listener: (any Channel)?
     private var context: ChannelHandlerContext?
-    private var opening: EventLoopPromise<Void>?
-    private var isOpen = false
+    private let opening: EventLoopPromise<Void>
 
     /// Download: what has arrived and was not asked for yet. While the server has not closed the connection this is at
     /// most one piece. When it has, NIO reads all that the kernel still holds, whether it was asked to or not; the
@@ -39,6 +38,7 @@ final class DataHandler: ChannelInboundHandler {
     init(_ direction: DataConnection.Direction, loop: any EventLoop) {
         self.direction = direction
         self.loop = loop
+        opening = loop.makePromise()
     }
 
     // MARK: - Opening
@@ -103,10 +103,8 @@ final class DataHandler: ChannelInboundHandler {
     }
 
     func opened() -> EventLoopFuture<Void> {
+        // The connection can have been opened before the error.
         if let error { return loop.makeFailedFuture(error) }
-        if isOpen { return loop.makeSucceededVoidFuture() }
-        let opening = opening ?? loop.makePromise()
-        self.opening = opening
         return opening.futureResult
     }
 
@@ -161,8 +159,7 @@ final class DataHandler: ChannelInboundHandler {
         listener?.close(promise: nil)
         listener = nil
         context?.close(promise: nil)
-        opening?.fail(error)
-        opening = nil
+        opening.fail(error)
         reader?.fail(error)
         reader = nil
         return error
@@ -181,9 +178,7 @@ final class DataHandler: ChannelInboundHandler {
     func channelActive(context: ChannelHandlerContext) {
         listener?.close(promise: nil)
         listener = nil
-        isOpen = true
-        opening?.succeed()
-        opening = nil
+        opening.succeed()
     }
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {

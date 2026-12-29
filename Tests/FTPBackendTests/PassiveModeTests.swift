@@ -360,46 +360,20 @@ struct Transcript_FTP_PassiveMode {
     // MARK: - Cancellation
 
     @Test func cancellingAWaitingDownloadKeepsTheSession() async throws {
-        try await cancelAtAQuietPoint(retrieve + "D: hello\nR: end\nS: 426 Aborted") { session, isQuiet in
-            let source = try await session.download("RETR", Array("a".utf8))
-            #expect(try await source.read(upTo: 100)?.count == 7)
-            isQuiet()
-            _ = try await source.read(upTo: 100)
-        }
+        try await cancelAWaitingDownload(passive, mode: .passive)
     }
 
     @Test(arguments: [false, true])
     func cancellingAWaitingUploadKeepsTheSession(inFinish: Bool) async throws {
-        try await cancelAtAQuietPoint(store + "R: 5\nR: end\nS: 426 Aborted") { session, isQuiet in
-            let sink = try await session.upload("STOR", Array("a".utf8))
-            try await sink.write(Data("hello".utf8))
-            isQuiet()
-            while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
-            if inFinish { try await sink.finish() } else { try await sink.write(Data("hello".utf8)) }
-        }
+        try await cancelAWaitingUpload(passive, mode: .passive, inFinish: inFinish)
     }
 
     @Test func cancellingADownloadInFlightLosesTheSession() async throws {
-        let text = String(repeating: "x", count: 32 << 20)
-        try await cancelInFlight(retrieve + "D: " + text) { session, isFlowing in
-            let source = try await session.download("RETR", Array("a".utf8))
-            var count = 0
-            while count < 1 << 20 { count += try await source.read(upTo: 256 * 1024)?.count ?? 0 }
-            isFlowing()
-            while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
-            while try await source.read(upTo: 256 * 1024) != nil {}
-        }
+        try await cancelADownloadInFlight(passive, mode: .passive)
     }
 
     @Test func cancellingAnUploadInFlightLosesTheSession() async throws {
-        try await cancelInFlight(store + "R[delay=1]: 1073741824") { session, isFlowing in
-            let sink = try await session.upload("STOR", Array("a".utf8))
-            let piece = Data(count: 1 << 20)
-            for number in 1... {
-                try await sink.write(piece)
-                if number == 3 { isFlowing() }
-            }
-        }
+        try await cancelAnUploadInFlight(passive, mode: .passive)
     }
 
     /// The server has not taken all that was written. What it gets in the end is the beginning of the file.

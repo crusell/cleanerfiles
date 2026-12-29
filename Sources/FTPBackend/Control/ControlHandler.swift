@@ -35,6 +35,9 @@ final class ControlHandler: ChannelInboundHandler {
     /// How many `NOOP` commands of a transfer the server has not answered. Some servers do it only after the transfer.
     private var unansweredNOOPs = 0
 
+    /// The `1xx` of the transfer has come, and its final reply has not.
+    private var isTransferring: Bool { transfer != nil && transfer?.first == nil }
+
     private struct Transfer {
         /// nil once the first reply has come. If the transfer still runs then, that was a preliminary one.
         var first: EventLoopPromise<Reply>?
@@ -117,8 +120,8 @@ final class ControlHandler: ChannelInboundHandler {
     }
 
     func sendKeepAlive() {
-        guard let context, let transfer, transfer.first == nil, unansweredNOOPs < 2 else { return }
-        self.transfer?.hasSentNOOP = true
+        guard let context, isTransferring, unansweredNOOPs < 2 else { return }
+        transfer?.hasSentNOOP = true
         unansweredNOOPs += 1
         context.writeAndFlush(wrapOutboundOut(CommandLine("NOOP").bytes), promise: nil)
     }
@@ -203,9 +206,8 @@ final class ControlHandler: ChannelInboundHandler {
     private func receive(_ reply: Reply) {
         // Also comes unasked, when the server closes an idle connection.
         if reply.code == 421 { return end(isLoggedIn ? .connectionLost : .serverBusy) }
-        let isRunning = transfer.map { $0.first == nil } ?? false
         // The server answers in order: what a transfer left unanswered comes before the reply to the next command.
-        if !isRunning, unansweredNOOPs > 0 {
+        if !isTransferring, unansweredNOOPs > 0 {
             if reply.code >= 200 { unansweredNOOPs -= 1 }
             return
         }
@@ -216,7 +218,7 @@ final class ControlHandler: ChannelInboundHandler {
             first?.succeed(reply)
             return
         }
-        if isRunning, transfer?.hasSentNOOP == true, ![226, 250].contains(reply.code) {
+        if isTransferring, transfer?.hasSentNOOP == true, ![226, 250].contains(reply.code) {
             let isSuccess = reply.code < 300
             if unansweredNOOPs > 0, isSuccess || (500...503).contains(reply.code) {
                 unansweredNOOPs -= 1

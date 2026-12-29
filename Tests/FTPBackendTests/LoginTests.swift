@@ -8,27 +8,6 @@ import VFS
 
 @testable import FTPBackend
 
-/// The end of every login without `FEAT`.
-private let agreement = """
-    C: FEAT
-    S: 502 Unknown command
-    C: TYPE I
-    S: 200 Binary
-    C: SYST
-    S: 215 UNIX Type: L8
-    C: PWD
-    S: 257 "/"
-
-    """
-private let login = """
-    S: 220 Ready
-    C: USER demo
-    S: 331 Password
-    C: PASS secret
-    S: 230 Logged in
-
-    """ + agreement
-
 /// Each transcript also proves that the client sends nothing else and closes the connection in the end.
 @Suite(.tags(.ftp), .timeLimit(.minutes(1)))
 struct Transcript_FTP_Login {
@@ -555,7 +534,7 @@ struct Unit_FTP_ControlTLS {
     }
 }
 
-private func spec(_ protocol: ConnectionProtocol = .ftp, port: UInt16, user: String = "demo") -> ConnectionSpec {
+func spec(_ protocol: ConnectionProtocol = .ftp, port: UInt16, user: String = "demo") -> ConnectionSpec {
     var spec = ConnectionSpec(protocol: `protocol`, host: "127.0.0.1")
     spec.port = port
     spec.user = user
@@ -568,4 +547,4 @@ private let slowTLS: @Sendable () throws -> NIOSSLContext = {
     Thread.sleep(forTimeInterval: 0.3)
     return try NIOSSLContext(configuration: .makeClientConfiguration())
 }
-private let noTLS: @Sendable () throws -> NIOSSLContext = { throw UnexpectedTLS() }
+let noTLS: @Sendable () throws -> NIOSSLContext = { throw UnexpectedTLS() }

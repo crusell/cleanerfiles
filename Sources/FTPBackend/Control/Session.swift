@@ -52,6 +52,8 @@ actor FTPSession {
     private var isOpen = true
     /// The server has refused `EPSV`, which is not sent again then.
     var refusesEPSV = false
+    /// The same of `EPRT`, where `PORT` can be sent.
+    var refusesEPRT = false
     private var isBusy = false
     private var lastID = 0
     /// The commands that wait for their turn.

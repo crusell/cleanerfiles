@@ -1745,6 +1745,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_FTP_SessionOwnership'` passes with local NIO TLS servers: two control connections to one server each offer only their own TLS session; a refused session leads to exactly one new control connection and one repeat; a second refusal gives the error of `protocols.md` section 6.2; an upload that has already sent data fails with `connectionLost` instead.
   - [ ] A data connection with a full handshake that presents a different leaf certificate from the control connection fails the transfer (transcript-independent unit test with two local NIO TLS servers, `Unit_FTP_DataCertificate`).
   - [ ] A server that offers only TLS 1.1 is refused (local NIO TLS server in `Unit_FTP_TLSMinimum`).
+- **Notes from `M5-T06`**: `Data/Transfer.swift` turns a refusal into a `VFSError` where the reply arrives, and `425` becomes `connectionLost` like a real loss. The repeat after `425` or `522` needs the reply itself and whether data was sent, so change those places first. `networkError` in `Data/DataHandler.swift` knows no TLS errors: a rejected certificate has to go through the mapping of `ControlHandler`, or it would be retried as a lost connection.
 - **Out of scope**: The trust sheet and pins (`M5-T10`).
 
 #### M5-T09: `FTPBackend`: the `FileSystem` mapping
@@ -1761,6 +1762,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Integration_FTP_Basics'` passes against `vsftpd-tls12` and `vsftpd-legacy`: list, upload, download, rename, delete, with names in the legacy encodings round-tripping by `raw`.
 - **Note from `M5-T04`**: a command sends the bytes of a name as they are. RFC 959 wants the byte `0xFF` (`я` in windows-1251, `ÿ` in windows-1252) sent twice, as in Telnet, but a server that does not follow Telnet would then look for another name. Try it against `vsftpd-legacy`, SFTPGo and `proftpd` before choosing.
 - **Notes from `M5-T05`**: `ListingParser` needs a way in for the one line of an `MLST` reply, which can carry a full path, `type=cdir` and a leading space. `MDTM` can use `utc()` in `ListingLine.swift`. The parser gives the entries of each piece of input; the caller makes the batches of 1,000 and must not collect a whole listing, because 1,000,000 names of 8 KiB are several gigabytes.
+- **Notes from `M5-T06`**: `download` and `upload` take the turn of the session themselves. `REST`, `ALLO` and the `CWD` before a bare `LIST` must be sent in that same turn, or another command can come between: give the two functions the commands to send first.
 - **Out of scope**: Conformance and dialect coverage (`M5-T11`).
 
 #### M5-T10: TLS certificate trust: evaluation, exceptions and the certificate sheet
