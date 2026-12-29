@@ -353,6 +353,9 @@ extension TransferQueue {
         }
         try change(record) { $0.save(details, of: id) }
         runOfItem[id]?.saved.insert(id)
+        if details.step == .continuing, let target = record.items[id]?.target {
+            record.writers?[ClaimKey(target)] = id
+        }
     }
 
     /// Judged now: a stop that is requested later says nothing about this item. `isPerformed` is false if there was no

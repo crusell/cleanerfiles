@@ -267,7 +267,7 @@ struct Unit_Transfer_ConflictsResume: SchedulerFixtures {
             var copy = try await Case()
             copy.setup.policy = .resume
             copy.setup.details.sourceSnapshot = Snapshot(size: UInt64(content.count), modified: listed, etag: nil)
-            copy.setup.bytesDone = hasCopied ? 1 : 0
+            copy.setup.details.step = hasCopied ? .continuing : .none
             try await copy.destination.put(start, at: "to/file")
             if hasCopied {
                 #expect(try await copy.conflict().askedKind == .fileExists)
@@ -338,8 +338,8 @@ struct Unit_Transfer_ConflictsResume: SchedulerFixtures {
         try await copy.destination.put(old, at: "to/file")
         #expect(try await copy.conflict().askedKind == .fileExists)
         #expect(try await copy.destination.content("to/file") == old + content.dropFirst(old.count))
-        // Or the next run would check the file again and drop the answer.
-        #expect(copy.setup.item.step == .none)
+        // With `published` the next run would check the file again and drop the answer.
+        #expect(copy.setup.item.step == .continuing)
     }
 
     // MARK: A partial file of somebody else
@@ -486,21 +486,98 @@ struct Unit_Transfer_ConflictsResume: SchedulerFixtures {
         try await copy.checkResult()
     }
 
-    /// The server refused to go on from that file, so what fills the disk is the item's own.
-    @Test func aFullDiskKeepsNothingOfWhatStartedOver() async throws {
+    /// Nothing is written to it before it is open, so it is still not the item's own, in the next run too.
+    @Test func aPartialFileThatWasNeverOpenedIsNotDeleted() async throws {
         var copy = try await Case()
         try await copy.destination.put(start, at: partName)
         copy = try copy.answered(try await copy.conflict(), .resume)
-        var refusing = RecordingFileSystem(
-            FaultyFileSystem(copy.destination, faults: [.failWrite(afterBytes: 20, with: .insufficientSpace)]))
-        refusing.before = {
+        for error in [VFSError.connectionLost, .insufficientSpace, .insufficientSpace] {
+            copy.record { if $0.operation == .openWrite { throw error } }
+            let next = copy
+            await #expect(throws: error) { try await next.run() }
+            copy.setup = copy.setup.again()
+            #expect(copy.setup.details.tempName == nil)
+            #expect(try await copy.destination.content(partName) == start)
+        }
+        copy.record()
+        try await copy.run()
+        try await copy.checkResult()
+    }
+
+    @Test func whatTheServerRefusesToGoOnFromIsAskedAboutAgain() async throws {
+        var copy = try await Case()
+        try await copy.destination.put(start, at: partName)
+        copy = try copy.answered(try await copy.conflict(), .resume)
+        copy.record {
             if $0.mode == .resume(at: UInt64(start.count)) { throw VFSError.unsupported(operation: "resume") }
         }
-        copy.setup.destination = refusing
+        let question = try await copy.conflict()
+        #expect(question.askedKind == .partialExists)
+        #expect(!question.offersResume)
+        #expect(try await copy.destination.content(partName) == start)
+        copy = try copy.answered(question, .startOver)
+        try await copy.run()
+        try await copy.checkResult()
+    }
+
+    /// It would remove the source for a file whose beginning nobody knows.
+    @Test func aMoveDoesNotGoOnFromThePartialFileOfSomebodyElse() async throws {
+        var copy = try await Case()
+        copy.setup.removesSource = true
+        try await copy.destination.put(start, at: partName)
+        let question = try await copy.conflict()
+        #expect(question.askedKind == .partialExists)
+        #expect(!question.offersResume)
+    }
+
+    /// What others can read or write must not get the rest of a file that they could not read.
+    @Test(arguments: [(0o600, 0o600, true), (0o644, 0o600, false), (0o644, 0o644, true), (0o666, 0o666, false)])
+    func aPartialFileThatIsOpenToOthersIsNotContinued(_ mode: UInt16, _ sourceMode: UInt16, _ offers: Bool) async throws
+    {
+        let copy = try await Case()
+        try await copy.destination.put(start, at: partName)
+        try await copy.destination.setAttributes(path(partName), AttributeChanges(permissions: mode))
+        try await copy.source.setAttributes(path("from/file"), AttributeChanges(permissions: sourceMode))
+        #expect(try await copy.conflict().offersResume == offers)
+    }
+
+    /// The answer to replace is kept beside the open question about the partial data.
+    @Test func anOldFileIsNotTakenForTheCopyWhileAQuestionIsOpen() async throws {
+        let sameSize = bytes(content.count, seed: 9)
+        var copy = try await Case(
+            .temporaryFile, capabilities { ($0.setModified, $0.setModifiedOnWrite) = (false, false) })
+        copy.setup.resumesAutomatically = false
+        copy.setup.details.conflict = JobItem.ItemConflict(kind: .fileExists, decision: .replace)
+        try await copy.destination.put(sameSize, at: "to/file")
+        try await copy.interrupt()
+        copy.setup.details.conflict = JobItem.ItemConflict(
+            kind: .partialExists, decision: nil, canResume: true, earlier: .init(kind: .fileExists, decision: .replace))
+        try await copy.destination.remove(path(partName))
+        copy.setup.lastError = .connectionLost
+        try await copy.run()
+        #expect(try await copy.destination.content("to/file") == content)
+    }
+
+    /// Also after a full disk the item knows that it has written to the file, and which version.
+    @Test func anItemThatContinuedAFileNoticesAnotherVersionAfterAFullDisk() async throws {
+        var copy = try await Case()
+        copy.setup.policy = .resume
+        try await copy.destination.put(start, at: "to/file")
+        copy.setup.destination = FaultyFileSystem(
+            copy.destination, faults: [.failWrite(afterBytes: UInt64(chunk), with: .insufficientSpace)])
         let first = copy
         await #expect(throws: VFSError.insufficientSpace) { try await first.run() }
-        #expect(refusing.calls(.openWrite).count == 2)
-        #expect(try await copy.destination.names(in: "to") == [])
+        #expect(copy.setup.item.step == .continuing)
+        copy.setup = copy.setup.again()
+        copy.setup.destination = copy.destination
+        let same = copy
+        // Within the tolerance for a date that only the lister has seen.
+        let soon = Timestamp(seconds: longAgo.seconds + 1, nanoseconds: 0, precision: .nanosecond, zoneKnown: true)
+        try await copy.source.put(changed, at: "from/file", soon)
+        #expect(try await copy.conflict().askedKind == .fileExists)
+        try await copy.source.put(content, at: "from/file", longAgo)
+        try await same.run()
+        try await copy.checkResult()
     }
 
     @Test func anItemForgetsBothAnswersWhenAnotherWritesThere() throws {
@@ -516,6 +593,13 @@ struct Unit_Transfer_ConflictsResume: SchedulerFixtures {
         #expect(other.decisions == [.skip, .replace])
         item.forgetPartialData()
         #expect(item.item.conflict == nil)
+        // Nor does it know any more that it has written to the file.
+        details.conflict = nil
+        details.step = .continuing
+        item.apply(details)
+        #expect(item.dependsOnDestination)
+        item.forgetPartialData()
+        #expect(item.step == .none)
     }
 
     /// Another name has another temporary file.
@@ -539,6 +623,37 @@ struct Unit_Transfer_ConflictsResume: SchedulerFixtures {
     }
 
     // MARK: The queue
+
+    /// An item that has written a part of the file waits for a decision, and later gives up. Neither lets the other
+    /// one go on at its end.
+    @Test func aFileThatAWaitingItemHasContinuedIsNotContinuedByAnother() async throws {
+        let whole = bytes(3 * ItemCopy.chunkSize, seed: 5)
+        let source = try await fromAndTo(partSize: chunk)
+        try await source.put(whole, at: "from/a", longAgo)
+        try await source.put(bytes(4 * ItemCopy.chunkSize, seed: 6), at: "from/b", longAgo)
+        let memory = try await fromAndTo(far, partSize: chunk)
+        try await memory.put(start, at: "to/x")
+        let lost = FaultyFileSystem.Fault.failWrite(afterBytes: UInt64(ItemCopy.chunkSize + 1), with: .connectionLost)
+        let sessions = FakeSessions([source, FaultyFileSystem(memory, faults: [lost])])
+        var spec = try spec()
+        spec.conflictPolicy = .resume
+        try await withQueue(runningItems: 1, sessions: sessions, itemPerformer: DataPath()) {
+            [spec] test in
+            let items = [try file("a", to: far, as: "x"), try file("b", to: far, as: "x")]
+            let job = try await test.queue.submit(spec, items: items)
+            try await test.items(of: job) { $0[0].item.state == .retryWait }
+            try await source.put(changed + whole, at: "from/a", later)
+            let written = try await memory.content("to/x")
+            await test.passBackOff()
+            let question = try await test.conflicts(1)[0]
+            #expect(question.itemID == 1)
+            #expect(await test.queue.wait { $0.runs.isEmpty })
+            #expect(try await test.queue.items(of: job)[1].item.state == .pending)
+            try await test.answer(question, .skip)
+            #expect(try await test.conflicts(2)[1].itemID == 2)
+            #expect(try await memory.content("to/x") == written)
+        }
+    }
 
     /// Two sources of one name. The second must not go on at the end of the first.
     @Test(arguments: [false, true])

@@ -68,12 +68,12 @@ extension TransferQueue {
         return active.values.contains { $0.madeFolders[folder]?.contains { $0 != id } == true }
     }
 
-    /// What `ItemWork.isWrittenByOther` answers. Of a job from the journal only an item that has copied something can
-    /// know the file.
+    /// What `ItemWork.isWrittenByOther` answers. In a job from the journal only an item that was writing to the file
+    /// knows it.
     func isWritten(byOtherThan id: JobItemID, of job: JobID) throws -> Bool {
         if let haltError { throw haltError }
         guard let record = active[job], let item = record.items[id], let target = item.target else { return true }
-        guard let writers = record.writers else { return item.item.bytesDone == 0 }
+        guard let writers = record.writers else { return item.step != .continuing }
         return writers[ClaimKey(target)].map { $0 != id } ?? false
     }
 }

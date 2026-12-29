@@ -19,12 +19,12 @@ struct ItemCopySetup: Sendable {
     var asks: @Sendable (inout JobSpec) -> Void = { _ in }
     var quarantinesDownloads = true
     var resumesAutomatically = true
-    /// What the queue has counted of earlier runs.
-    var bytesDone: UInt64 = 0
     /// Those of the item when the run starts.
     var details: ItemDetails
     /// What the user chose for all conflicts of a kind.
     var remembered: [ConflictKind: ConflictDecision] = [:]
+    /// What ended the run before this one, if the queue has recorded it.
+    var lastError: VFSError?
     /// Another item of the folder has the same name but for the case.
     var collides = false
     var control = RunControl(speedLimit: nil)
@@ -44,10 +44,10 @@ struct ItemCopySetup: Sendable {
     var item: TransferItem {
         var item = runningItem(
             .copy, kind, from: Location(fileSystem: source.id, path: from),
-            to: Location(fileSystem: destination.id, path: to), bytesDone: bytesDone)
+            to: Location(fileSystem: destination.id, path: to))
         item.removeSourceAfter = removesSource
         item.apply(saved.values.last ?? details)
-        return item
+        return lastError.map { item.failed(with: $0) } ?? item
     }
 
     func run(chunkSize: Int = ItemCopy.chunkSize) async throws -> ItemDetails {
@@ -202,12 +202,12 @@ extension ConflictOutcome {
 /// An item as the queue holds it when it starts.
 func runningItem(
     _ action: JobItem.Action = .copy, _ kind: JobItem.Kind = .file, from: Location? = nil, to: Location? = nil,
-    size: UInt64 = 0, bytesDone: UInt64 = 0, id: JobItemID = 1
+    size: UInt64 = 0, id: JobItemID = 1
 ) -> TransferItem {
     TransferItem(
         item: JobItem(
             id: id, jobID: UUID(), kind: kind, action: action, source: from, destination: to, size: size,
-            bytesDone: bytesDone, state: .running, lastError: nil, conflict: nil, resultPath: nil, resultSnapshot: nil,
+            bytesDone: 0, state: .running, lastError: nil, conflict: nil, resultPath: nil, resultSnapshot: nil,
             wasServerSide: false, verification: .notRun, warnings: [], previousAttributes: nil))
 }
 

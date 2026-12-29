@@ -398,8 +398,8 @@ final class ActiveJob {
     /// The items that a pause or an interactive item stopped, and not a failure. They go on without a question. Only in
     /// memory: of a job from the journal nobody knows why its items stopped.
     var stoppedInOrder: Set<JobItemID> = []
-    /// Under the policy `resume`: which of the items that have ended may have written to a final name last. Nil if that
-    /// is not known, because the job is from the journal.
+    /// Under the policy `resume`: which item may have written to a final name last, if one has. Nil if that is not known,
+    /// because the job is from the journal.
     var writers: [ClaimKey: JobItemID]? = [:]
     var ready = ReadyItems()
     /// How many of `items` are `pending`.

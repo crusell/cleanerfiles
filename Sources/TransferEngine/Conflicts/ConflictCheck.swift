@@ -58,11 +58,11 @@ struct ConflictCheck: Sendable {
         return true
     }
 
-    /// The snapshot of a first run is that of the lister, which can know the date less exactly than `stat`, or not.
+    /// Before the item has written to the file, the snapshot is that of the lister, which can know the date less exactly than `stat`, or not.
     private func isSourceUnchanged(_ details: ItemDetails) -> Bool {
         guard let earlier = details.sourceSnapshot else { return true }
         let current = Snapshot(source)
-        if work.isRepeat || work.item.item.bytesDone > 0 { return earlier.isSameVersion(as: current) }
+        if details.step == .continuing { return earlier.isSameVersion(as: current) }
         guard earlier.size == current.size else { return false }
         return [.equal, .undetermined].contains(TimeOrder(of: current.modified, comparedTo: earlier.modified))
     }
@@ -70,11 +70,18 @@ struct ConflictCheck: Sendable {
     /// Whether the item can go on from a partial file that it has not written (transfers.md section 7.2).
     private func canResume(_ partial: Entry) async throws -> Bool {
         let current = Snapshot(source)
-        guard capabilities.resumeWrite, partial.kind == .file, let length = partial.size,
+        guard capabilities.resumeWrite, partial.kind == .file, isPrivateEnough(partial), let length = partial.size,
             Resume.offset(length: length, earlier: current, current: current) != nil,
             TimeOrder(of: partial.modified, comparedTo: source.modified) == .newer
         else { return false }
         return try await canReadOn()
+    }
+
+    /// Whether it is open to nobody who could not read a new file, and nobody else can write to it. So it is not the file
+    /// of another user either, which this one could not open then (security.md section 4.3).
+    private func isPrivateEnough(_ partial: Entry) -> Bool {
+        guard let mode = partial.permissions?.mode else { return true }
+        return mode & 0o077 & ~((source.permissions?.mode ?? 0o644) & 0o055) == 0
     }
 
     private func canReadOn() async throws -> Bool {
