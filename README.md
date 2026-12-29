@@ -36,7 +36,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Reading and changing local files: write, new folder, rename, delete, attributes, tags, checksums (no interface yet) | Done |
 | Copying local files and Move to Trash (no interface yet) | Done |
 | Watching local folders for changes, and the list of mounted volumes with eject (no interface yet) | Done |
-| FTP and FTPS: TLS, reading server replies and folder listings (no connection yet) | Done |
+| FTP and FTPS: signing in to a server, TLS, reading server replies and folder listings (not yet usable in the app) | Done |
 | SSH: logging in through the system's `ssh`, also through a jump host, checking and remembering host keys, and opening channels (not connected to the app yet) | Done |
 | Legacy SCP: reading the folder listings of servers without SFTP, the file transfer protocol and the shell commands (no connection yet) | Done |
 | SFTP: the protocol's packets, including the OpenSSH extensions, opening a session on a server, and reading and writing files with resume (not yet usable in the app) | Done |
