@@ -138,6 +138,15 @@ struct Unit_App_Help {
         #expect(help.topic?.id == "two-panes")
     }
 
+    @Test("The topic stays when the list has no selection")
+    func clearedSelection() {
+        let help = HelpModel { [topics] in topics }
+        help.show("sidebar")
+        help.selection = nil
+        #expect(help.selection == "sidebar")
+        #expect(help.topic?.id == "sidebar")
+    }
+
     // MARK: - Keyboard shortcuts
 
     private func rows(_ blocks: [HelpTopic.Block]) -> [String: [String]] {
@@ -162,12 +171,12 @@ struct Unit_App_Help {
             if case .heading(let text) = $0 { String(text.characters) } else { nil }
         }
         #expect(
-            headings == ["CleanerFiles", "File", "Edit", "View", "Go", "Server", "Window", "Help", "In a Pane"])
+            headings == ["CleanerFiles", "File", "Edit", "View", "Go", "Server", "Window", "In a Pane"])
     }
 
     @Test("A changed shortcut shows with its new keys")
     func changedShortcut() {
-        let changed = KeyBindingTable([.reload: [KeyChord([.control, .option], .function(12))], .help: []])
+        let changed = KeyBindingTable([.reload: [KeyChord([.control, .option], .function(12))], .share: []])
         #expect(rows(HelpTopic.shortcuts(changed)) == ["Reload": ["⌃⌥F12"]])
     }
 }

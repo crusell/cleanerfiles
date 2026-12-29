@@ -12,7 +12,7 @@ struct Unit_App_KeyBindings {
                 expected[command] = Set(chords)
             }
         }
-        #expect(expected.count == 76)
+        #expect(expected.count == 75)
         #expect(KeyBindingTable.cleaner.bindings.mapValues(Set.init) == expected)
     }
 

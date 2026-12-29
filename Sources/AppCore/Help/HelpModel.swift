@@ -6,7 +6,10 @@ public final class HelpModel {
     /// Read when the Help is first opened, not when the app starts.
     @ObservationIgnored public private(set) lazy var topics = load()
     @ObservationIgnored private let load: @MainActor () -> [HelpTopic]
-    public var selection: HelpTopic.ID?
+    /// Stays when a list clears it, which a click below the last row does.
+    public var selection: HelpTopic.ID? {
+        didSet { if selection == nil { selection = oldValue } }
+    }
     public var query = "" {
         didSet {
             let results = results
@@ -21,8 +24,7 @@ public final class HelpModel {
     /// The topics that match the query, all without one.
     public var results: [HelpTopic] { topics.filter { $0.matches(query) } }
 
-    /// A list can clear its selection; the topic then stays the first one.
-    public var topic: HelpTopic? { topics.first { $0.id == selection } ?? topics.first }
+    public var topic: HelpTopic? { topics.first { $0.id == selection } }
 
     /// The first topic without an identifier.
     public func show(_ id: HelpTopic.ID? = nil) {
