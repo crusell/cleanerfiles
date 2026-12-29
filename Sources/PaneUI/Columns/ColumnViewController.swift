@@ -9,7 +9,7 @@ package final class ColumnViewController: NSViewController, FileView {
     private let window: WindowModel
     /// Scrolls sideways. Its document view is set once and never replaced.
     package let scrollView = NSScrollView()
-    private let content = ColumnsView()
+    private let documentView = ColumnsView()
     /// In the order of `tab.folderColumns`.
     private(set) var columns: [ColumnView] = []
     let preview = PreviewColumnView()
@@ -34,6 +34,8 @@ package final class ColumnViewController: NSViewController, FileView {
     /// The column of the tab's folder.
     var activeColumn: ColumnView { columns.first(where: \.folder.isActive) ?? columns[0] }
 
+    package var content: any FileContentView { table }
+
     package var table: FileTable {
         loadViewIfNeeded()
         // The tab can have navigated just now.
@@ -44,13 +46,13 @@ package final class ColumnViewController: NSViewController, FileView {
     // MARK: - View
 
     package override func loadView() {
-        scrollView.documentView = content
+        scrollView.documentView = documentView
         scrollView.hasHorizontalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.verticalScrollElasticity = .none
         scrollView.setAccessibilityIdentifier("pane.columns")
         preview.isHidden = true
-        content.addSubview(preview)
+        documentView.addSubview(preview)
         view = scrollView
     }
 
@@ -118,7 +120,7 @@ package final class ColumnViewController: NSViewController, FileView {
         }
         column.onResize = { [weak self] in self?.layoutColumns() }
         addChild(list)
-        content.addSubview(column)
+        documentView.addSubview(column)
         return column
     }
 
@@ -162,7 +164,7 @@ package final class ColumnViewController: NSViewController, FileView {
             x += width
         }
         // Less than what shows now would scroll the columns away under the mouse.
-        content.setFrameSize(NSSize(width: max(x, scrollView.contentView.bounds.maxX), height: size.height))
+        documentView.setFrameSize(NSSize(width: max(x, scrollView.contentView.bounds.maxX), height: size.height))
         return x
     }
 
@@ -187,7 +189,7 @@ package final class ColumnViewController: NSViewController, FileView {
 
     private func scroll(toEnd end: CGFloat) {
         let clip = scrollView.contentView
-        content.setFrameSize(NSSize(width: max(end, clip.bounds.width), height: content.frame.height))
+        documentView.setFrameSize(NSSize(width: max(end, clip.bounds.width), height: documentView.frame.height))
         clip.scroll(to: NSPoint(x: max(0, end - clip.bounds.width), y: 0))
         scrollView.reflectScrolledClipView(clip)
     }

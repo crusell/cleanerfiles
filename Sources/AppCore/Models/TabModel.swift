@@ -21,6 +21,10 @@ public final class TabModel {
     public var viewMode = ViewMode.list {
         didSet { updateFolderColumns() }
     }
+    /// How many items the icon view shows in a line. Set by that view.
+    @ObservationIgnored package var iconsInLine = 1
+    /// The items from one line of the file view to the next, by which ↑ and ↓ move.
+    var lineLength: Int { viewMode == .icons ? iconsInLine : 1 }
     /// Whether the first item is to be selected when the folder has been read. Any other selection ends it.
     @ObservationIgnored private var selectsFirst = false
     /// The columns of the column view: the folders from the root to `location`, and the selected folder. Empty in the

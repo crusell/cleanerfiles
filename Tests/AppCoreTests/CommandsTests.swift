@@ -262,15 +262,30 @@ struct Unit_App_Commands {
         #expect(window.state(of: .showTabBar) == .enabled)
     }
 
-    @Test("List and columns can be chosen, and the icon view cannot until there is one")
+    @Test("Each view mode can be chosen, and the one that shows is checked")
     func viewModes() {
         #expect(window.state(of: .setViewMode(.list)) == CommandState(isChecked: true))
         #expect(window.state(of: .setViewMode(.columns)) == .enabled)
-        #expect(window.state(of: .setViewMode(.icons)) == .disabled(.notAvailableYet))
+        #expect(window.state(of: .setViewMode(.icons)) == .enabled)
         window.perform(.setViewMode(.columns))
         #expect(tab.viewMode == .columns)
         #expect(window.state(of: .setViewMode(.list)) == .enabled)
         #expect(window.state(of: .setViewMode(.columns)) == CommandState(isChecked: true))
+    }
+
+    @Test("Bigger and Smaller change the icons in icon view and the text in the other views, up to a limit")
+    func sizes() {
+        for _ in 0..<9 { window.perform(.bigger) }
+        #expect(window.listTextSize == 18)
+        window.perform(.smaller)
+        #expect(window.listTextSize == 17)
+        #expect(window.iconSize == 64)
+        window.perform(.setViewMode(.icons))
+        for _ in 0..<9 { window.perform(.bigger) }
+        #expect(window.iconSize == 128)
+        for _ in 0..<9 { window.perform(.smaller) }
+        #expect(window.iconSize == 48)
+        #expect(window.listTextSize == 17)
     }
 
     @Test("Show Sidebar is on at first, and Close Window asks the window to close")
@@ -359,7 +374,7 @@ struct Unit_App_Commands {
     func notYet() throws {
         let works: Set<String> = [
             "Open", "Quick Look", "Back", "Forward", "Enclosing Folder", "Switch Pane", "Reload", "New Tab",
-            "Close Tab", "as List", "as Columns",
+            "Close Tab", "as Icons", "as List", "as Columns", "Bigger", "Smaller",
             "New Window", "Close Window", "Show Sidebar", "Sort By items", "Show Hidden Files", "Recent Folders",
             "Single Pane",
             "Pane Layout: Side by Side, Stacked", "Density items", "Tab Bar",

@@ -12,7 +12,7 @@ import VFS
 /// hung and grew to 9.4 GB in spike S14, so this runs in a process of its own with limits on its memory and time.
 @Suite(.serialized, .tags(.unit, .app), .timeLimit(.minutes(2)))
 struct Unit_App_ViewModeSwitch {
-    @Test("With 100,000 rows each view mode is switched to and back 20 times", arguments: [ViewMode.columns])
+    @Test("With 100,000 rows each view mode is switched to and back 20 times", arguments: [ViewMode.columns, .icons])
     func switching(mode: ViewMode) async {
         await #expect(processExitsWith: .exitCode(finished)) { [mode = mode as ViewMode] in
             await Self.switchViewMode(to: mode)
@@ -36,9 +36,13 @@ struct Unit_App_ViewModeSwitch {
         let window = OffscreenWindow(showing: pane, deadline: .seconds(60), memoryLimit: 1_000_000_000)
         let tab = folder.tab
 
+        func rows() -> Int? {
+            let content = pane.fileViewController?.content
+            return (content as? FileTable)?.numberOfRows ?? (content as? IconGrid)?.numberOfItems(inSection: 0)
+        }
         func waitForRows() async {
             while pane.fileViewController?.tab.viewMode != tab.viewMode
-                || pane.fileViewController?.table.numberOfRows != many.count
+                || rows() != many.count
             {
                 try? await Task.sleep(for: .milliseconds(1))
                 window.update()
@@ -51,10 +55,11 @@ struct Unit_App_ViewModeSwitch {
                 model.perform(.setViewMode(next))
                 await updated()
                 #expect(pane.fileViewController is ColumnViewController == (next == .columns))
+                #expect(pane.fileViewController is IconViewController == (next == .icons))
                 await waitForRows()
-                pane.fileViewController?.table.scrollRowToVisible(many.count - 1)
+                pane.fileViewController?.content.scrollToRow(many.count - 1)
                 window.update()
-                #expect(pane.fileViewController?.table.selectedRowIndexes.count == 1)
+                #expect(pane.fileViewController?.content.shownSelectedRows.count == 1)
             }
         }
         window.close()

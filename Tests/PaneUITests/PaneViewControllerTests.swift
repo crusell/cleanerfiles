@@ -428,7 +428,11 @@ extension Unit_App_PaneChrome {
             await check()
             #expect(pane.window.firstResponder === pane.list.table, "The keyboard stays with the file view")
             pane.tab.viewMode = .icons
-            await check()
+            await updated()
+            let icons = try #require(pane.controller.fileViewController as? IconViewController)
+            #expect(pane.tables.isEmpty)
+            #expect(pane.controller.container.subviews == [icons.view])
+            #expect(pane.window.firstResponder === icons.grid)
             pane.tab.viewMode = .columns
             await updated()
             let columns = try #require(pane.controller.fileViewController as? ColumnViewController)
@@ -444,7 +448,7 @@ extension Unit_App_PaneChrome {
             await check()
             pane.model.closeTab(at: 1, in: .first)
             await check()
-            #expect(seen.count == 7)
+            #expect(seen.count == 6)
             #expect(first == nil)
         }
 
