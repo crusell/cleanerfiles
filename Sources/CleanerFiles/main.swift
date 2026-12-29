@@ -1,3 +1,3 @@
 import AppUI
 
-CleanerFilesApp.main()
+CleanerApp.main()

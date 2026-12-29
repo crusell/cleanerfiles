@@ -2,6 +2,9 @@ import Foundation
 import VFS
 
 extension VFSPath {
+    /// The name of the folder, "/" for the root.
+    public var name: String { components.last?.display ?? "/" }
+
     /// What the Go to Folder field shows: "/" and the display names.
     public var typed: String {
         "/" + components.map(\.display).joined(separator: "/")

@@ -15,6 +15,12 @@ public final class PaneModel {
         currentTab = tab
     }
 
+    init(_ snapshot: WindowSnapshot.Pane) {
+        let tabs = snapshot.tabs.map(TabModel.init)
+        self.tabs = tabs
+        currentTab = tabs[snapshot.selectedTab]
+    }
+
     /// Appends `tab` and selects it. It shows hidden files if the other tabs of the window do.
     public func addTab(_ tab: TabModel) {
         tab.listing.arrangement.showsHiddenFiles = currentTab.listing.arrangement.showsHiddenFiles

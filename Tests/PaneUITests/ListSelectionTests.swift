@@ -59,7 +59,9 @@ private final class Clicks {
     }
 
     /// Sends a click on a row, or a drag from it, straight to the table, as the window would.
-    func send(_ flags: NSEvent.ModifierFlags, to target: String, draggingOver others: [String] = []) {
+    func send(
+        _ flags: NSEvent.ModifierFlags, to target: String, draggingOver others: [String] = [], clickCount: Int = 1
+    ) {
         let targets = [target] + others
         let rows = targets.compactMap { pane.controller.dataSource.row(of: name($0)) }
         guard rows.count == targets.count else {
@@ -71,7 +73,8 @@ private final class Clicks {
             NSEvent.mouseEvent(
                 with: type, location: table.convert(NSPoint(x: 40, y: table.rect(ofRow: row).midY), to: nil),
                 modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: pane.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+                windowNumber: pane.window.windowNumber, context: nil, eventNumber: 0, clickCount: clickCount,
+                pressure: 1)!
         }
         let down = event(.leftMouseDown, rows[0])
         let following = rows.dropFirst().map { event(.leftMouseDragged, $0) } + [event(.leftMouseUp, rows.last!)]
@@ -112,6 +115,43 @@ private func insertingAbove(
 /// there, with exit code 0.
 @Suite(.serialized, .tags(.unit, .app), .timeLimit(.minutes(2)))
 struct Unit_App_ListSelection {
+    @Test("A double-click on a folder enters it, and a single one does not")
+    func doubleClick() async {
+        await #expect(processExitsWith: .exitCode(finished)) {
+            let clicks = await Clicks()
+            let folder = Entry(name: name("a"), kind: .directory, isHidden: false, backendSpecific: [:])
+            await clicks.pane.load([folder] + files("b"))
+            await MainActor.run {
+                let start = clicks.pane.tab.location
+                clicks.send([], to: "a")
+                #expect(clicks.pane.tab.location == start)
+                clicks.send([], to: "a", clickCount: 2)
+                #expect(clicks.pane.tab.location.path.components == start.path.components + [name("a")])
+                clicks.pane.close()
+            }
+            exit(finished)
+        }
+    }
+
+    @Test("A double-click that takes the row out of the selection opens nothing")
+    func commandDoubleClick() async {
+        await #expect(processExitsWith: .exitCode(finished)) {
+            let clicks = await Clicks()
+            let folder = Entry(name: name("a"), kind: .directory, isHidden: false, backendSpecific: [:])
+            await clicks.pane.load([folder] + files("b"))
+            await MainActor.run {
+                let start = clicks.pane.tab.location
+                clicks.send([], to: "a")
+                clicks.send(.command, to: "b")
+                clicks.send(.command, to: "b", clickCount: 2)
+                #expect(clicks.pane.tab.selection.names == [name("a")])
+                #expect(clicks.pane.tab.location == start)
+                clicks.pane.close()
+            }
+            exit(finished)
+        }
+    }
+
     @Test("⇧-click selects the run from the clicked row")
     func shiftClick() async {
         await #expect(processExitsWith: .exitCode(finished)) {

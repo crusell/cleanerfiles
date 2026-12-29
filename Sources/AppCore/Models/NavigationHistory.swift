@@ -1,7 +1,7 @@
 import VFS
 
 /// What Back and Forward restore.
-public struct HistoryEntry: Equatable, Sendable {
+public struct HistoryEntry: Equatable, Codable, Sendable {
     public var location: Location
     /// The name of the top visible row.
     public var scrollAnchor: FileName?
@@ -24,6 +24,11 @@ public struct NavigationHistory: Equatable, Sendable {
     public private(set) var forward: [HistoryEntry] = []
 
     public init() {}
+
+    init(back: [HistoryEntry], forward: [HistoryEntry]) {
+        self.back = back
+        self.forward = forward
+    }
 
     /// Records that `current` is being left for a new location.
     public mutating func push(_ current: HistoryEntry) {

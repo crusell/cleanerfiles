@@ -58,7 +58,7 @@ public final class PaneViewController: NSViewController {
         waitingForLoadingView?.cancel()
     }
 
-    /// Go to Folder… (the command itself is M1-T17).
+    /// Go to Folder…
     public func goToFolder() {
         loadViewIfNeeded()
         pathBar.beginGoToFolder()
@@ -230,7 +230,10 @@ public final class PaneViewController: NSViewController {
     }
 
     private func firstResponderChanged() {
-        if isInContainer(view.window?.firstResponder) { activate() }
+        let responder = view.window?.firstResponder
+        if isInContainer(responder) { activate() }
+        // Both panes see every change, and both come to the same answer.
+        folder.window.keyFocus = responder is FileTable ? .fileView : responder is NSText ? .text : .elsewhere
     }
 
     /// The keyboard follows the active pane from file view to file view, and stays where it is when it is elsewhere.
@@ -250,7 +253,7 @@ public final class PaneViewController: NSViewController {
         }
     }
 
-    private func focusFileView() {
+    func focusFileView() {
         view.window?.makeFirstResponder(fileViewController?.table)
     }
 

@@ -13,12 +13,12 @@ final class OffscreenWindow: NSWindow {
     /// `deadline`: the process ends when the window is still open after this time.
     init(
         showing controller: NSViewController, size: NSSize = NSSize(width: 700, height: 500),
-        deadline: Duration = .seconds(120)
+        styleMask: NSWindow.StyleMask = .borderless, deadline: Duration = .seconds(120)
     ) {
         NSApplication.shared.setActivationPolicy(.prohibited)
         watched = Watchdog.watch(for: deadline)
         super.init(
-            contentRect: NSRect(origin: NSPoint(x: -20_000, y: -20_000), size: size), styleMask: .borderless,
+            contentRect: NSRect(origin: NSPoint(x: -20_000, y: -20_000), size: size), styleMask: styleMask,
             backing: .buffered, defer: false)
         isReleasedWhenClosed = false
         animationBehavior = .none

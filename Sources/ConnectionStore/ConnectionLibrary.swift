@@ -18,13 +18,17 @@ public actor ConnectionLibrary {
     private let favouritesFile: StoreFile<[FavouriteFolder]>
     private let trustFile: StoreFile<[ConnectionTrust]>
 
-    /// Loads connections.json, favourites.json and trust.json. Missing files mean empty; nothing is created. Throws,
-    /// and overwrites nothing, only if a file cannot be read, is damaged or is newer. Records are NOT validated here.
-    public init(directory: URL) throws {
-        try self.init(directory: directory, home: NSHomeDirectory(), beforeRename: {})
+    /// Loads connections.json, favourites.json and trust.json. Missing files mean empty, or the default favourites;
+    /// nothing is created. Throws, and overwrites nothing, only if a file cannot be read, is damaged or is newer. Records are NOT validated here.
+    public init(directory: URL, defaultFavourites: [FavouriteFolder] = []) throws {
+        try self.init(
+            directory: directory, defaultFavourites: defaultFavourites, home: NSHomeDirectory(), beforeRename: {})
     }
 
-    package init(directory: URL, home: String, beforeRename: @escaping @Sendable () throws -> Void) throws {
+    package init(
+        directory: URL, defaultFavourites: [FavouriteFolder] = [], home: String,
+        beforeRename: @escaping @Sendable () throws -> Void
+    ) throws {
         self.home = home
         connectionsFile = StoreFile(
             url: directory.appendingPathComponent("connections.json"), beforeRename: beforeRename)
@@ -35,7 +39,7 @@ public actor ConnectionLibrary {
         let stored = try connectionsFile.load()
         var loaded = LibraryContents(
             connections: stored?.connections ?? [], groups: stored?.groups ?? [],
-            favourites: try favouritesFile.load() ?? [])
+            favourites: try favouritesFile.load() ?? defaultFavourites)
         loaded.normalise()
         contents = loaded
         let known = Set(loaded.connections.map(\.id))

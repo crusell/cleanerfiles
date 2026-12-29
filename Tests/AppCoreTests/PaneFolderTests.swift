@@ -456,9 +456,9 @@ struct Unit_App_PaneFolder {
         #expect(pane.files.listCount == list + 1)
 
         pane.finish(list)
-        try await pane.shows(.emptyFolder)
-        // No pause follows a first listing.
+        // No pause follows a first listing, so its end can pass unseen.
         if list == 2 {
+            try await pane.shows(.emptyFolder)
             await pane.clock.waitForSleeper()
             pane.clock.advance(by: .milliseconds(250))
         }
