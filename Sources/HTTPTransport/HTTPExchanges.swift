@@ -74,7 +74,8 @@ final class HTTPExchanges: NSObject, URLSessionDataDelegate {
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        running.withLock { $0.exchanges.removeValue(forKey: task.taskIdentifier) }?.complete(error)
+        running.withLock { $0.exchanges.removeValue(forKey: task.taskIdentifier) }?
+            .complete(error, task.response as? HTTPURLResponse)
     }
 
     func urlSession(

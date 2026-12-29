@@ -699,6 +699,18 @@ struct Transcript_HTTP_Errors {
         }
     #endif
 
+    /// Amazon answers so for a bucket in another region.
+    @Test(arguments: ["GET", "HEAD", "PUT"]) func aRedirectToNowhereIsTheAnswer(method: String) async throws {
+        let script =
+            "C: \(method) / HTTP/1.1\nC:\nS: HTTP/1.1 301 Moved Permanently\nS: X-Region: r\nS: Content-Length: 0\nS:"
+        try await play(script) { transport, script in
+            let response = try await transport.send(HTTPRequest(method, script.url("/")))
+            #expect(response.status == 301)
+            #expect(response["X-Region"] == "r")
+            #expect(try await response.data().isEmpty)
+        }
+    }
+
     @Test func aHeadHasNoBody() async throws {
         let script = "C: HEAD / HTTP/1.1\nC:\nS: HTTP/1.1 200 OK\nS: Content-Length: 1000\nS:"
         try await play(script) { transport, script in
