@@ -39,7 +39,7 @@ package struct DAVResource: Equatable {
         case .contentLength: size = UInt64(text)
         case .modified: modified = httpDate(text)
         // Nextcloud says 1970 when it does not know.
-        case .created: created = isoDate(text).flatMap { $0.seconds == 0 ? nil : $0 }
+        case .created: created = Timestamp(iso8601: text).flatMap { $0.seconds == 0 ? nil : $0.wholeSeconds }
         case .etag: details["etag"] = text
         // Nextcloud and ownCloud have negative numbers for "unknown" and "unlimited".
         case .availableBytes: availableBytes = UInt64(text)
@@ -72,33 +72,12 @@ private func httpDate(_ text: String) -> Timestamp? {
     let parts = text.split(separator: " ")
     let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     guard parts.count == 6, parts[5] == "GMT", let day = Int(parts[1]),
-        let month = months.firstIndex(of: String(parts[2])),
-        let year = Int(parts[3])
+        let month = months.firstIndex(of: String(parts[2])), let year = Int(parts[3])
     else { return nil }
-    return timestamp(year, month + 1, day, parts[4], offset: 0)
-}
-
-/// RFC 3339, as `2026-12-28T20:06:29Z` or with a zone as `+01:00`. A fraction of a second is left out.
-private func isoDate(_ text: String) -> Timestamp? {
-    let halves = text.split(separator: "T", omittingEmptySubsequences: false)
-    guard halves.count == 2 else { return nil }
-    let date = halves[0].split(separator: "-", omittingEmptySubsequences: false).map { Int($0) }
-    let time = halves[1].prefix { $0.isNumber || $0 == ":" }
-    var zone = halves[1].dropFirst(time.count)
-    if zone.first == "." { zone = zone.dropFirst().drop { $0.isNumber } }
-    guard date.count == 3, let year = date[0], let month = date[1], let day = date[2] else { return nil }
-    if zone == "Z" { return timestamp(year, month, day, time, offset: 0) }
-    let offset = zone.dropFirst().split(separator: ":").map { Int($0) }
-    guard let sign = zone.first, sign == "+" || sign == "-", offset.count == 2, let hours = offset[0],
-        let minutes = offset[1], (0...23).contains(hours), (0...59).contains(minutes)
-    else { return nil }
-    return timestamp(year, month, day, time, offset: (hours * 60 + minutes) * (sign == "+" ? 60 : -60))
-}
-
-private func timestamp(_ year: Int, _ month: Int, _ day: Int, _ time: Substring, offset: Int) -> Timestamp? {
-    let clock = time.split(separator: ":", omittingEmptySubsequences: false).map { Int($0) }
+    let clock = parts[4].split(separator: ":", omittingEmptySubsequences: false).map { Int($0) }
     guard clock.count == 3, let hour = clock[0], let minute = clock[1], let second = clock[2],
-        let seconds = secondsSince1970(year: year, month: month, day: day, hour: hour, minute: minute, second: second)
+        let seconds = secondsSince1970(
+            year: year, month: month + 1, day: day, hour: hour, minute: minute, second: second)
     else { return nil }
-    return Timestamp(seconds: seconds - Int64(offset), nanoseconds: 0, precision: .second, zoneKnown: true)
+    return Timestamp(seconds: seconds, nanoseconds: 0, precision: .second, zoneKnown: true)
 }

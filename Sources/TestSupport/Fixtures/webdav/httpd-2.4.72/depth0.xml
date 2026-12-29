@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <D:multistatus xmlns:D="DAV:" xmlns:ns0="DAV:">
 <D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/" xmlns:g0="DAV:">
-<D:href>/seed/</D:href>
+<D:href>/recording/seed/</D:href>
 <D:propstat>
 <D:prop>
 <lp1:resourcetype><D:collection/></lp1:resourcetype>
 <lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
-<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:creationdate>2026-12-29T10:04:34Z</lp1:creationdate>
 <lp1:getetag>"1000-612847c9e5c00"</lp1:getetag>
 </D:prop>
 <D:status>HTTP/1.1 200 OK</D:status>

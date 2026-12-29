@@ -1,8 +1,8 @@
 address: 0.0.0.0
-port: 6065
+port: 8084
 prefix: /
-directory: /data
+directory: /home/test
 permissions: CRUD
 users:
-  - username: "{env}DAV_USER"
-    password: "{env}HACDIAS_HASH"
+  - username: "{env}CFM_TEST_USER"
+    password: "{env}CFM_TEST_HACDIAS_HASH"
