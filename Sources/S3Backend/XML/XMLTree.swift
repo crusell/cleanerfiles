@@ -12,6 +12,7 @@ struct XMLTree {
     static let maximumSize = 16 * 1024 * 1024
     /// Ten elements for each of the 10,000 buckets that an account can have.
     static let maximumElements = 100_000
+    static let maximumAttributes = 2000
 
     let name: String
     fileprivate(set) var text = ""
@@ -72,8 +73,11 @@ private func checked(_ document: Data) throws -> Data {
     // XML has no zero bytes. UTF-16 does.
     guard content.first == UInt8(ascii: "<"), !content.contains(0), content.range(of: Data("<!DOCTYPE".utf8)) == nil
     else { throw refusal }
+    guard !hasTooManyAttributes(content) else {
+        throw VFSError.protocolViolation(detail: "XML with too many attributes")
+    }
     guard content.starts(with: Data("<?xml".utf8)) else { return content }
-    guard let end = content.range(of: Data("?>".utf8)) else { throw refusal }
+    guard let end = content.prefix(1024).range(of: Data("?>".utf8)) else { throw refusal }
     let words = String(decoding: content[..<end.lowerBound], as: UTF8.self).lowercased()
         .split(omittingEmptySubsequences: false) { $0 == "\"" || $0 == "'" }
     // Every second one is a value.
@@ -81,6 +85,20 @@ private func checked(_ document: Data) throws -> Data {
         guard ["1.0", "1.1", "utf-8", "utf8", "us-ascii", "yes", "no"].contains(word) else { throw refusal }
     }
     return content
+}
+
+/// The parser of macOS compares each attribute of an element with all others, before the delegate can stop it: 80,000
+/// take 9 seconds. Counts "=" up to the next "<", so also those of a text, which can be a key of 1,024 bytes.
+private func hasTooManyAttributes(_ document: Data) -> Bool {
+    document.withUnsafeBytes { bytes in
+        var count = 0
+        for byte in bytes {
+            if byte == UInt8(ascii: "<") { count = 0 }
+            if byte == UInt8(ascii: "=") { count += 1 }
+            if count > XMLTree.maximumAttributes { return true }
+        }
+        return false
+    }
 }
 
 private final class XMLTreeBuilder: NSObject, XMLParserDelegate {

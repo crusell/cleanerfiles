@@ -84,7 +84,8 @@ package func completeUploadBody(_ parts: [(number: Int, etag: String)]) -> Data 
 }
 
 /// The body of `DeleteObjects`. Only failures are to be reported. Nil if XML cannot hold one of the keys, which is
-/// then to be deleted on its own.
+/// then to be deleted on its own. So is a key with a carriage return: Garage writes it plain in its answer, where a
+/// parser reads a line feed, and the failure would be told of another key.
 package func deleteObjectsBody(_ keys: [Data]) -> Data? {
     var objects = ""
     for key in keys {
@@ -100,7 +101,7 @@ private let namespace = "http://s3.amazonaws.com/doc/2006-03-01/"
 
 private func isAllowedInXML(_ scalar: Unicode.Scalar) -> Bool {
     switch scalar.value {
-    case 0x9, 0xA, 0xD, 0x20...0xFFFD, 0x10000...: true
+    case 0x9, 0xA, 0x20...0xFFFD, 0x10000...: true
     default: false
     }
 }
@@ -109,7 +110,7 @@ private func escaped(_ text: String) -> String {
     var result = ""
     for scalar in text.unicodeScalars {
         switch scalar {
-        case "&", "<", ">", "\"", "\t", "\n", "\r": result += "&#\(scalar.value);"
+        case "&", "<", ">", "\"", "\t", "\n": result += "&#\(scalar.value);"
         default: result.unicodeScalars.append(scalar)
         }
     }

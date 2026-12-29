@@ -202,19 +202,19 @@ private func violation(_ reason: String) -> VFSError { .protocolViolation(detail
                 == "<CompleteMultipartUpload \(start)<Part><PartNumber>1</PartNumber><ETag>&#34;ab&#34;</ETag></Part>"
                 + "<Part><PartNumber>2</PartNumber><ETag>c</ETag></Part></CompleteMultipartUpload>")
         #expect(
-            deleteObjectsBody([Data("a&<b>\t\r\n å😀".utf8)]).map { String(decoding: $0, as: UTF8.self) }
-                == "<Delete \(start)<Quiet>true</Quiet><Object><Key>a&#38;&#60;b&#62;&#9;&#13;&#10; å😀</Key></Object>"
+            deleteObjectsBody([Data("a&<b>\t\n å😀".utf8)]).map { String(decoding: $0, as: UTF8.self) }
+                == "<Delete \(start)<Quiet>true</Quiet><Object><Key>a&#38;&#60;b&#62;&#9;&#10; å😀</Key></Object>"
                 + "</Delete>")
     }
 
-    @Test(arguments: [Data("a\u{1}".utf8), Data([0xFF]), Data("\u{FFFF}".utf8)])
+    @Test(arguments: [Data("a\u{1}".utf8), Data([0xFF]), Data("\u{FFFF}".utf8), Data("cr\r".utf8)])
     func aKeyThatXMLCannotHoldIsNotSent(_ key: Data) {
         #expect(deleteObjectsBody([Data("a".utf8), key]) == nil)
     }
 
     @Test func aWrittenKeyIsReadBackAsItWas() throws {
-        // A parser turns a plain line end into another one, and "e" with a mark must stay two letters.
-        let key = Data("a\r\nb\rc\td  e\u{301}&#38;]]> ".utf8)
+        // "e" with a mark must stay two letters.
+        let key = Data("a\nb\tc  e\u{301}&#38;]]> ".utf8)
         let body = try #require(deleteObjectsBody([key]))
         #expect(try XMLTree(body, root: "Delete").all("Object").map { $0["Key"].map { Data($0.utf8) } } == [key])
     }
@@ -280,6 +280,13 @@ private func violation(_ reason: String) -> VFSError { .protocolViolation(detail
         // The limit of a text is not for the indentation of a long list.
         let indented = listing(String(repeating: "\n        " + object("a"), count: 10_000))
         #expect(try ObjectListing(indented).objects.count == 10_000)
+        let attributes = { (count: Int) in
+            Data("<ListBucketResult\((0..<count).map { " a\($0)=\"\"" }.joined())/>".utf8)
+        }
+        #expect(try ObjectListing(attributes(2000)).objects.isEmpty)
+        #expect(throws: violation("XML with too many attributes")) { try ObjectListing(attributes(2001)) }
+        let quotes = Data("<?xml \(String(repeating: "\"", count: 2000))?><ListBucketResult/>".utf8)
+        #expect(throws: violation("XML with a document type or in another encoding")) { try ObjectListing(quotes) }
         let nested = { (depth: Int) in
             listing(String(repeating: "<a>", count: depth - 1) + String(repeating: "</a>", count: depth - 1))
         }
