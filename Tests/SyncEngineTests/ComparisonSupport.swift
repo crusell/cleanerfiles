@@ -5,12 +5,20 @@ import SyncEngine
 import TestSupport
 import VFS
 
-/// One side of a comparison: a tree in memory that is read-only during it, and whose listings can be changed.
+/// One side of a comparison: a tree in memory that is read-only during it unless `isWritable` is set, and whose listings
+/// can be changed.
 struct Side: FileSystem {
     let tree: InMemoryFileSystem
     var capabilities = Capabilities.inMemoryDefault
     var listed: @Sendable (VFSPath, [Entry]) async throws -> [Entry] = { $1 }
+    /// The same for `stat`, without that of the roots.
+    var described: @Sendable (VFSPath, Entry) async throws -> Entry = { $1 }
     let hashed = Recorder<VFSPath>()
+    let asked = Recorder<VFSPath>()
+    /// Leaves the view writable, so that a write would be noticed and not only refused.
+    var isWritable = false
+    /// Every call that changes something, also one that fails.
+    let changed = Recorder<String>()
     /// Instead of `capabilities`.
     var capabilitiesAt: (@Sendable (VFSPath) -> Capabilities)?
 
@@ -23,7 +31,7 @@ struct Side: FileSystem {
 
     private var view: InMemoryFileSystem {
         var capabilities = capabilities
-        capabilities.readOnly = true
+        if !isWritable { capabilities.readOnly = true }
         return tree.view(capabilities: capabilities)
     }
 
@@ -48,7 +56,10 @@ struct Side: FileSystem {
     }
 
     func stat(_ path: VFSPath, followSymlinks: Bool) async throws -> Entry {
-        try await view.stat(path, followSymlinks: followSymlinks)
+        let entry = try await view.stat(path, followSymlinks: followSymlinks)
+        if followSymlinks { return entry }
+        asked.append(path)
+        return try await described(path, entry)
     }
 
     func checksum(_ path: VFSPath, algorithm: ChecksumAlgorithm) async throws -> Data {
@@ -60,16 +71,46 @@ struct Side: FileSystem {
     func openRead(_ path: VFSPath, offset: UInt64) async throws -> any ByteSource {
         try await view.openRead(path, offset: offset)
     }
+
+    // Every requirement of `FileSystem` that changes something, so that no default implementation passes the recorder by.
+
     func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
-        try await view.openWrite(path, options: options)
+        changed.append("openWrite")
+        return try await view.openWrite(path, options: options)
     }
-    func createDirectory(_ path: VFSPath) async throws { try await view.createDirectory(path) }
-    func remove(_ path: VFSPath) async throws { try await view.remove(path) }
+    func createDirectory(_ path: VFSPath) async throws {
+        changed.append("createDirectory")
+        try await view.createDirectory(path)
+    }
+    func remove(_ path: VFSPath) async throws {
+        changed.append("remove")
+        try await view.remove(path)
+    }
+    func removeMany(_ paths: [VFSPath]) async throws -> [VFSPath: VFSError] {
+        changed.append("removeMany")
+        return try await view.removeMany(paths)
+    }
     func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
+        changed.append("rename")
         try await view.rename(from, to: to, overwrite: overwrite)
     }
     func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws {
+        changed.append("setAttributes")
         try await view.setAttributes(path, changes)
+    }
+    func createSymlink(at path: VFSPath, target: String) async throws {
+        changed.append("createSymlink")
+        try await view.createSymlink(at: path, target: target)
+    }
+    func copyWithinFileSystem(
+        _ from: VFSPath, to: VFSPath, progress: (@Sendable (_ bytesDone: UInt64) -> Void)?
+    ) async throws {
+        changed.append("copyWithinFileSystem")
+        try await view.copyWithinFileSystem(from, to: to, progress: progress)
+    }
+    func trash(_ path: VFSPath) async throws -> VFSPath? {
+        changed.append("trash")
+        return try await view.trash(path)
     }
 }
 
@@ -96,11 +137,14 @@ func link(_ name: String, to target: String) -> TreeNode { TreeNode(name, .symli
 
 func compare(
     _ left: some FileSystem, _ right: some FileSystem, by comparison: SyncSpec.Comparison = .sizeAndModified,
-    at root: VFSPath = .root, progress: @escaping TreeComparison.Progress = { _, _ in }
+    at root: VFSPath = .root, _ mode: SyncSpec.Mode = .oneWay, _ direction: SyncSpec.Direction = .leftToRight,
+    exclude: [String] = [], includeHidden: Bool = true, preserveModified: Bool = true,
+    progress: @escaping TreeComparison.Progress = { _, _ in }
 ) async throws -> TreeComparison.Result {
     let spec = SyncSpec(
         left: Location(fileSystem: .local, path: root),
-        right: Location(fileSystem: .connection(UUID()), path: root), compareBy: comparison)
+        right: Location(fileSystem: .connection(UUID()), path: root), mode: mode, direction: direction,
+        compareBy: comparison, exclude: exclude, includeHidden: includeHidden, preserveModified: preserveModified)
     return try await compare(spec, left, right, progress: progress)
 }
 
@@ -131,7 +175,7 @@ func manyFiles(directories: Int, files: Int) async throws -> InMemoryFileSystem 
 
 extension Entry {
     /// As a listing that knows no more gives it.
-    func with(size: UInt64? = nil, modified: Timestamp? = nil) -> Entry {
-        Entry(name: name, kind: kind, size: size, modified: modified, isHidden: false, backendSpecific: [:])
+    func with(size: UInt64? = nil, modified: Timestamp? = nil, isHidden: Bool = false) -> Entry {
+        Entry(name: name, kind: kind, size: size, modified: modified, isHidden: isHidden, backendSpecific: [:])
     }
 }
