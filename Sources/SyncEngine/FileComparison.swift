@@ -15,8 +15,11 @@ struct FileComparison: Sendable {
     init(spec: SyncSpec, left: Capabilities, right: Capabilities) {
         compareBy = spec.compareBy
         destination = spec.destination
-        leftKeepsTimes = spec.preserveModified && (left.setModified || left.setModifiedOnWrite)
-        rightKeepsTimes = spec.preserveModified && (right.setModified || right.setModifiedOnWrite)
+        // A copy between two local folders keeps the date whatever the option says (transfers.md section 11).
+        let isLocal = spec.left.fileSystem == .local && spec.right.fileSystem == .local
+        let preserves = isLocal || spec.preserveModified
+        leftKeepsTimes = preserves && (left.setModified || left.setModifiedOnWrite)
+        rightKeepsTimes = preserves && (right.setModified || right.setModifiedOnWrite)
     }
 
     /// Two-way with a side whose times say only when it was written.

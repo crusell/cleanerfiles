@@ -289,6 +289,15 @@ struct Unit_Sync_Rules {
         }
     }
 
+    @Test("Between local folders a copy keeps the date with the option off too", arguments: Run.all)
+    func localFoldersKeepTimes(run: Run) {
+        let comparison = FileComparison(
+            spec: spec(run.mode, run.direction, preserveModified: false, with: .local), left: .inMemoryDefault,
+            right: .inMemoryDefault)
+        #expect(comparison.difference(item(), item(time(noon + 600)), hasSameChecksum: nil) == .rightNewer)
+        #expect(comparison.difference(item(time(noon + 600)), item(), hasSameChecksum: nil) == .leftNewer)
+    }
+
     /// Decision 9.
     @Test(arguments: Run.all) func aSourceWithoutATime(run: Run) {
         let destination = run.destination ?? .right
@@ -458,10 +467,10 @@ struct Unit_Sync_Rules {
 
 private func spec(
     _ mode: SyncSpec.Mode, _ direction: SyncSpec.Direction, by compareBy: SyncSpec.Comparison = .sizeAndModified,
-    preserveModified: Bool = true
+    preserveModified: Bool = true, with other: FileSystemID = .connection(UUID())
 ) -> SyncSpec {
     SyncSpec(
-        left: Location(fileSystem: .local, path: .root), right: Location(fileSystem: .local, path: .root),
+        left: Location(fileSystem: .local, path: .root), right: Location(fileSystem: other, path: .root),
         mode: mode, direction: direction, compareBy: compareBy, preserveModified: preserveModified)
 }
 
