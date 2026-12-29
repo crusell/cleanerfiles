@@ -56,7 +56,7 @@ struct MainToolbar: CustomizableToolbarContent {
 
     private var viewMode: Binding<ViewMode> {
         Binding {
-            window.pane(window.activePane).currentTab.viewMode
+            window.pane(window.activePane).currentTab.shownViewMode
         } set: {
             window.perform(.setViewMode($0))
         }

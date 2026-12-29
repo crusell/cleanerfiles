@@ -333,14 +333,31 @@ Refresh triggers are those of architecture.md section 7.1: after any job that to
 | Mode | AppKit class | Notes |
 |---|---|---|
 | List (default) | View-based `NSTableView` with self-drawn cells, flat, in its own `NSScrollView` | `usesAutomaticRowHeights` off; one fixed `rowHeight` from density and text size (DS 8.4). Columns do not resize with the window; a wider set scrolls horizontally. No disclosure triangles in v1. `NSOutlineView` is reserved for tree expansion in a later version. |
-| Columns | A horizontal `NSScrollView` holding one single-column `NSTableView` per folder level, plus a preview column | Each column has its own `ListingModel`, so each loads and fails independently (DS 9.1). `NSBrowser` is not used (section 14, D2). |
+| Columns | A horizontal `NSScrollView` holding one single-column `NSTableView` per folder level, plus a preview column | Each column has its own `ListingModel`, so each loads and fails independently (DS 9.1). `NSBrowser` is not used (section 14, D2). See "Column view" below. |
 | Icons | `NSCollectionView` with `NSCollectionViewFlowLayout` and a fixed `itemSize`, in its own `NSScrollView`. A layout with computed frames was no faster in S14. | Local items show Quick Look thumbnails generated for visible items only; remote items show type icons (section 6). |
 
 All three share one data source object per listing (`ListingDataSource`), the selection model, drag and drop, the context menu, type-select, inline rename, Quick Look and the pane states.
 
+Column view:
+
+- The columns follow from the tab (`TabModel.folderColumns`): one for each folder from the root of the file system to `location`, and one for the selected item when that is a single folder. A single selected file has the preview column instead, with its thumbnail (for a server the icon of its type), name, kind, size and dates.
+- `location`, `listing` and `selection` of the tab are those of one column, the active one, so every command, the path bar and the status bar work as in list view. The table of that column has the focus. In a column before it the folder of the next one is selected.
+- Moving to another column, with → and ← or a click in it, is a navigation with an entry in the history. It takes over the listing that the column has, so no rows are read before they show. → selects the first item of a column in which nothing is selected, when the whole folder has been read; in an empty folder it selects nothing, also when an item appears there later. A column before that of the tab's folder scrolls to its selected folder while it is read for the first time, until the user scrolls it.
+- `PaneFolder` lists the active column as it does the folder of any tab, and `ColumnListings` the others: each has a watcher of its own while the pane shows, unless the volume has to be polled. The sort order, hidden files and Reload are for every column, and the filter for the active one.
+- A column shows its own spinner and its own error text, below the rows that were read before the error. A folder is read only when it has been selected for 100 ms, and a thumbnail made only then too, so that an arrow key that is held down does not start one for every row. The state views of the pane, with their buttons, are for the other view modes.
+- A column is 190 pt wide at first and at least 100 pt. After a change of the columns the view scrolls to the last one; after a click only when the time for a double-click has passed, and never while a divider is dragged, so that what is under the mouse stays there.
+
+Icon view:
+
+- The icons are 48, 64 (default), 96 or 128 pt. Bigger and Smaller step through these sizes in icon view, and through the text sizes in the other views. The size belongs to the window and is stored with it. The name has two lines and keeps its end; its text is 1 pt smaller than that of the list.
+- ← and → move by one item, also from line to line, and ↑ and ↓ by a line (`TabModel.lineLength`). ↓ goes to the last item when there is none right below. ⇧ and ⌥ work as in the list, with all four arrows.
+- A click on an item follows the rules of `Selection`, because `NSCollectionView` has others for ⇧. A drag from an empty place is left to AppKit.
+- Thumbnails are made for the visible local files, eight at a time, once scrolling has settled. Until then, and for folders and files without one, the item shows its icon. A file whose content is only in iCloud has none, because making it would download the file.
+- When another width or size changes the number of items in a line, the item that was at the top stays in the top line.
+
 ### 2.4 Columns, sorting, grouping, hidden files, folder sizes
 
-- Columns: the set, order and widths in DS 9.1. They are stored per tab and the last-used set is remembered per location type (local, and each connection protocol) in `UserDefaults` as the default for new tabs. Backend extras come from `Entry.backendSpecific`; a column is offered only when the first batch contains its key.
+- Columns: the set, order and widths in DS 9.1. They are stored per tab and the last-used set is remembered per location type (local, and each connection protocol) in `UserDefaults` as the default for new tabs. Backend extras come from `Entry.backendSpecific`; a column is offered only when the first batch contains its key. `nameIsUncertain` (legacy SCP) is not offered as a column.
 - Sorting: keys are Name, Date Modified, Date Created, Size and Kind, ascending or descending. Name order is the natural order of local-files.md section 3 (numbers by value, case and diacritics ignored first), which is the English order in every system language. Ties fall back to name and then to `FileName.raw` bytes, so the order is total and stable. Missing sizes and dates sort after present ones when ascending. Sort keys are computed once per entry, and all sorting runs off the main actor. `localizedStandardCompare` in the comparison is too slow (about 1 s for 100,000 names, against 0.17 s with precomputed keys).
 - Grouping: the only grouping in v1 is "folders first" (default on, Settings › General). There is no Group By.
 - Hidden files: a per-window toggle (default off). Hidden entries stay in `entries` and are left out of `order`, so toggling does not re-list.
@@ -371,7 +388,8 @@ A manual data source is used, not `NSTableViewDiffableDataSource`: building and 
 - Re-sort or filter change: compute the new `order` off the main actor, emit `.reset`, call `reloadData`, re-apply selection by name, and scroll the first selected row (or the previous top row if nothing is selected) back into view.
 - Refresh: the new listing accumulates in a shadow buffer. On completion a name-keyed diff is computed off the main actor and applied as one `removeRows`/`insertRows` group, after which the updated rows are rewritten in place. If more than 5,000 rows change, `.reset` is used instead.
 - Navigation: the controller takes the rows, the state and a new `changes` stream in one step, reloads once and then applies every update of that stream in order. Each navigation changes `TabModel.history`, also one to the same location. That makes the baseline stale at once: updates of the old folder that are still queued are dropped, nothing is written to the selection or the scroll anchor, and a new baseline is taken.
-- Icon view uses the same model with `insertItems(at:)` in `performBatchUpdates`. 1,000 items inserted at scattered places took 38 to 139 ms in S14, so the batch budget of section 2.7 does not hold there; `M4-T09` measures it again.
+- `FileViewController` does all this for the list, for each column and for the icon view. Its `FileContentView` is the table or the grid.
+- Icon view uses `insertItems(at:)` in `performBatchUpdates` for a change of at most 100 items only, which takes 1.3 ms in a folder of 100,000. A larger one is a `reloadData`, after which the selection is applied again: inserting the 14,000 items that a fast disk delivers at a time took up to 259 ms, and a reload takes at most 16 ms (`M4-T09`, M3). **Select All misses its budget** here too (section 2.7): 107 to 116 ms (median) on 100,000 items, against 65 ms in the list.
 
 ### 2.7 Performance targets
 
@@ -589,7 +607,7 @@ While a drag hovers over the same folder row, crumb, tab or sidebar item for the
 Design and states: DS 17, mockup [10-quick-look.html](design/mockups/10-quick-look.html).
 
 - `PaneViewController` implements `acceptsPreviewPanelControl(_:)`, `beginPreviewPanelControl(_:)` and `endPreviewPanelControl(_:)`, so the active pane controls the shared `QLPreviewPanel` through the responder chain. Its data source returns one `QLPreviewItem` per selected entry in display order; with nothing selected, one item for the current folder. The items follow the selection, the order of the list and the tab; there are none while the folder is read and the selected items are still to come.
-- Keys: the panel is the key window while it is open. ↑ and ↓ go to the file view and select there; Space, ⌘Y and F3 close the panel; it handles the others itself, such as ← and → for several items. It closes with the window of its pane.
+- Keys: the panel is the key window while it is open. ↑ and ↓ go to the file view and select there; Space, ⌘Y and F3 close the panel; in icon view ← and → go there too while one item is selected; it handles the others itself, such as ← and → for several items. It closes with the window of its pane.
 - Local files: `previewItemURL` is the file's URL. No engine involvement. On a server the command is disabled until `M3-T23`.
 - Remote files and archive members: `QLPreviewItem.previewItemURL` is the only content source ([research/platform.md](research/platform.md) section 3.6; whether non-file URLs work is unverified there and is assumed not to). The item's URL is nil until the file is in the engine cache. `QuickLookCache` in `AppCore` sends `fetchToCache(Location, purpose)` with the preview purpose (transfers.md section 2.1; the job has `showInQueue` false); the engine downloads into the cache directory of architecture.md section 7.4 and returns the local URL; the controller then calls `refreshCurrentPreviewItem()`.
 - Size threshold: default 50 MB (Settings › General). An entry larger than the threshold, or of unknown size, is not fetched until the user chooses Download and Preview.

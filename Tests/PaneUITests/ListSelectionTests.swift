@@ -16,8 +16,10 @@ private func files(_ letters: String) -> [Entry] {
 /// letters of its names in display order.
 @MainActor
 private final class Clicks {
-    let pane = TestPane()
+    let pane: TestPane
     private var model = Selection()
+
+    init(_ mode: ViewMode) { pane = TestPane(mode: mode) }
 
     private var order: [FileName] { pane.controller.dataSource.rows.names }
 
@@ -85,8 +87,8 @@ private final class Clicks {
 
 /// Takes these steps in a list of a to j, and ends the process.
 @MainActor
-private func inList(_ steps: @MainActor (Clicks) -> Void) async -> Never {
-    let clicks = Clicks()
+private func inList(_ mode: ViewMode, _ steps: @MainActor (Clicks) -> Void) async -> Never {
+    let clicks = Clicks(mode)
     await clicks.pane.load(files("abcdefghij"))
     steps(clicks)
     clicks.pane.close()
@@ -96,9 +98,9 @@ private func inList(_ steps: @MainActor (Clicks) -> Void) async -> Never {
 /// Lists k to t, takes `before`, inserts a to e above, takes `after`, and ends the process.
 @MainActor
 private func insertingAbove(
-    _ before: @MainActor (Clicks) -> Void, then after: @MainActor (Clicks) -> Void
+    _ mode: ViewMode, _ before: @MainActor (Clicks) -> Void, then after: @MainActor (Clicks) -> Void
 ) async -> Never {
-    let clicks = Clicks()
+    let clicks = Clicks(mode)
     let source = ListingFileSystem(InMemoryFileSystem(), batches: [files("klmnopqrst"), files("abcde")])
     clicks.pane.tab.listing.list(clicks.pane.tab.location.path, on: source)
     await clicks.pane.apply { source.release() }
@@ -115,10 +117,10 @@ private func insertingAbove(
 /// there, with exit code 0.
 @Suite(.serialized, .tags(.unit, .app), .timeLimit(.minutes(2)))
 struct Unit_App_ListSelection {
-    @Test("A double-click on a folder enters it, and a single one does not")
-    func doubleClick() async {
-        await #expect(processExitsWith: .exitCode(finished)) {
-            let clicks = await Clicks()
+    @Test("A double-click on a folder enters it, and a single one does not", arguments: fileViewModes)
+    func doubleClick(mode: ViewMode) async {
+        await #expect(processExitsWith: .exitCode(finished)) { [mode = mode as ViewMode] in
+            let clicks = await Clicks(mode)
             let folder = Entry(name: name("a"), kind: .directory, isHidden: false, backendSpecific: [:])
             await clicks.pane.load([folder] + files("b"))
             await MainActor.run {
@@ -133,10 +135,10 @@ struct Unit_App_ListSelection {
         }
     }
 
-    @Test("A double-click that takes the row out of the selection opens nothing")
-    func commandDoubleClick() async {
-        await #expect(processExitsWith: .exitCode(finished)) {
-            let clicks = await Clicks()
+    @Test("A double-click that takes the row out of the selection opens nothing", arguments: fileViewModes)
+    func commandDoubleClick(mode: ViewMode) async {
+        await #expect(processExitsWith: .exitCode(finished)) { [mode = mode as ViewMode] in
+            let clicks = await Clicks(mode)
             let folder = Entry(name: name("a"), kind: .directory, isHidden: false, backendSpecific: [:])
             await clicks.pane.load([folder] + files("b"))
             await MainActor.run {
@@ -152,10 +154,10 @@ struct Unit_App_ListSelection {
         }
     }
 
-    @Test("⇧-click selects the run from the clicked row")
-    func shiftClick() async {
-        await #expect(processExitsWith: .exitCode(finished)) {
-            await inList { clicks in
+    @Test("⇧-click selects the run from the clicked row", arguments: fileViewModes)
+    func shiftClick(mode: ViewMode) async {
+        await #expect(processExitsWith: .exitCode(finished)) { [mode = mode as ViewMode] in
+            await inList(mode) { clicks in
                 clicks.click("a", selects: "a", anchor: "a")
                 clicks.click("c", .shift, selects: "abc", anchor: "a")
                 clicks.click("b", .shift, selects: "ab", anchor: "a")
@@ -163,10 +165,12 @@ struct Unit_App_ListSelection {
         }
     }
 
-    @Test("⇧-click after ⌘-click keeps the rows selected elsewhere, on either side of the anchor")
-    func shiftClickAfterCommandClick() async {
-        await #expect(processExitsWith: .exitCode(finished)) {
-            await inList { clicks in
+    @Test(
+        "⇧-click after ⌘-click keeps the rows selected elsewhere, on either side of the anchor",
+        arguments: fileViewModes)
+    func shiftClickAfterCommandClick(mode: ViewMode) async {
+        await #expect(processExitsWith: .exitCode(finished)) { [mode = mode as ViewMode] in
+            await inList(mode) { clicks in
                 clicks.click("a", selects: "a", anchor: "a")
                 clicks.click("c", .command, selects: "ac", anchor: "c")
                 clicks.click("e", .shift, selects: "acde", anchor: "c")
@@ -182,10 +186,12 @@ struct Unit_App_ListSelection {
         }
     }
 
-    @Test("⌘-click that switches a row off moves the anchor to the next selected row, else to the one before")
-    func shiftClickAfterSwitchingOff() async {
-        await #expect(processExitsWith: .exitCode(finished)) {
-            await inList { clicks in
+    @Test(
+        "⌘-click that switches a row off moves the anchor to the next selected row, else to the one before",
+        arguments: fileViewModes)
+    func shiftClickAfterSwitchingOff(mode: ViewMode) async {
+        await #expect(processExitsWith: .exitCode(finished)) { [mode = mode as ViewMode] in
+            await inList(mode) { clicks in
                 clicks.click("a", selects: "a", anchor: "a")
                 clicks.click("b", .shift, selects: "ab", anchor: "a")
                 clicks.click("j", .command, selects: "abj", anchor: "j")
@@ -219,10 +225,11 @@ struct Unit_App_ListSelection {
         }
     }
 
-    @Test("A click clears the focus row, also on the only selected row, and ⌘-click leaves it")
-    func clickClearsFocusRow() async {
-        await #expect(processExitsWith: .exitCode(finished)) {
-            await inList { clicks in
+    @Test(
+        "A click clears the focus row, also on the only selected row, and ⌘-click leaves it", arguments: fileViewModes)
+    func clickClearsFocusRow(mode: ViewMode) async {
+        await #expect(processExitsWith: .exitCode(finished)) { [mode = mode as ViewMode] in
+            await inList(mode) { clicks in
                 clicks.click("a", selects: "a", anchor: "a")
                 clicks.pane.model.perform(.moveFocusRowDown)
                 clicks.send(.command, to: "d")
@@ -237,10 +244,10 @@ struct Unit_App_ListSelection {
         }
     }
 
-    @Test("⇧-click with nothing selected starts at the first row")
-    func shiftClickWithoutSelection() async {
-        await #expect(processExitsWith: .exitCode(finished)) {
-            await inList { clicks in
+    @Test("⇧-click with nothing selected starts at the first row", arguments: fileViewModes)
+    func shiftClickWithoutSelection(mode: ViewMode) async {
+        await #expect(processExitsWith: .exitCode(finished)) { [mode = mode as ViewMode] in
+            await inList(mode) { clicks in
                 clicks.click("d", .shift, selects: "abcd", anchor: "a")
                 clicks.click("f", .shift, selects: "abcdef", anchor: "a")
 
@@ -253,10 +260,12 @@ struct Unit_App_ListSelection {
         }
     }
 
-    @Test("⇧-click after a batch was inserted above extends from the anchor, wherever it is in the selection")
-    func shiftClickAfterBatch() async {
-        await #expect(processExitsWith: .exitCode(finished)) {
-            await insertingAbove { clicks in
+    @Test(
+        "⇧-click after a batch was inserted above extends from the anchor, wherever it is in the selection",
+        arguments: fileViewModes)
+    func shiftClickAfterBatch(mode: ViewMode) async {
+        await #expect(processExitsWith: .exitCode(finished)) { [mode = mode as ViewMode] in
+            await insertingAbove(mode) { clicks in
                 clicks.click("l", selects: "l", anchor: "l")
                 clicks.click("n", .shift, selects: "lmn", anchor: "l")
             } then: { clicks in
@@ -269,10 +278,10 @@ struct Unit_App_ListSelection {
         }
     }
 
-    @Test("⇧-click after the selection was set elsewhere extends from its anchor")
-    func shiftClickAfterSelectionFromModel() async {
-        await #expect(processExitsWith: .exitCode(finished)) {
-            await inList { clicks in
+    @Test("⇧-click after the selection was set elsewhere extends from its anchor", arguments: fileViewModes)
+    func shiftClickAfterSelectionFromModel(mode: ViewMode) async {
+        await #expect(processExitsWith: .exitCode(finished)) { [mode = mode as ViewMode] in
+            await inList(mode) { clicks in
                 clicks.click("i", selects: "i", anchor: "i")
                 clicks.set(Selection(names: Set("bcde".map { name(String($0)) }), anchor: name("c")))
                 #expect(clicks.selected == "bcde")
@@ -281,10 +290,10 @@ struct Unit_App_ListSelection {
         }
     }
 
-    @Test("A ⇧-drag extends to the row under the mouse and back")
-    func shiftDrag() async {
-        await #expect(processExitsWith: .exitCode(finished)) {
-            await insertingAbove { clicks in
+    @Test("A ⇧-drag extends to the row under the mouse and back", arguments: fileViewModes)
+    func shiftDrag(mode: ViewMode) async {
+        await #expect(processExitsWith: .exitCode(finished)) { [mode = mode as ViewMode] in
+            await insertingAbove(mode) { clicks in
                 clicks.click("l", selects: "l", anchor: "l")
                 clicks.click("n", .shift, selects: "lmn", anchor: "l")
             } then: { clicks in

@@ -1,0 +1,14 @@
+total 52
+drwxr-xr-x    2 1000     1000          4096 Nov 14  2023 .
+drwxr-xr-x    1 0        0             4096 Dec 28 10:31 ..
+-rw-r--r--    1 1000     1000             1 Jan  1  1970 epoch0
+-rw-r--r--    1 1000     1000             1 Feb 29  2024 leap2024
+-rw-r--r--    1 1000     1000             1 Dec 18 10:31 minus10d
+-rw-r--r--    1 1000     1000             1 Jul  2 10:31 minus179d
+-rw-r--r--    1 1000     1000             1 Jun 11  2026 minus200d
+-rw-r--r--    1 1000     1000             1 Dec 28  2026 plus2h
+-rw-r--r--    1 1000     1000             1 Oct 24  2027 plus300d
+-rw-r--r--    1 1000     1000             1 Feb 26  2027 plus60d
+-rw-r--r--    1 1000     1000             1 Dec  2  1969 y1969
+-rw-r--r--    1 1000     1000             1 Sep  9  2001 y2001
+-rw-r--r--    1 1000     1000             1 Jan  1  2100 y2100

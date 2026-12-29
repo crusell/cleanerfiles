@@ -7,12 +7,13 @@ import VFS
 @MainActor
 public final class PaneViewController: NSViewController {
     /// A folder that is read faster than this shows no loading view (design-spec.md section 9.2).
-    private static let loadingDelay = Duration.milliseconds(150)
+    static let loadingDelay = Duration.milliseconds(150)
 
     /// What the provider has been asked for. The number of items that are being read is no part of it.
     private struct Asked: Equatable {
         let tab: ObjectIdentifier
         let location: Location
+        let viewMode: ViewMode
         let state: PaneState
         /// What found nothing: the view names it.
         let search: TabSearch.Subject?
@@ -33,7 +34,8 @@ public final class PaneViewController: NSViewController {
     private let stack: NSStackView
 
     /// The only one, and it serves the current tab.
-    package private(set) var fileViewController: ListViewController?
+    package private(set) var fileViewController: (any FileView)?
+    private var shownViewMode: ViewMode?
     private(set) var stateViewController: NSViewController?
     private var bannerViewController: NSViewController?
     private var searchBarViewController: NSViewController?
@@ -149,8 +151,8 @@ public final class PaneViewController: NSViewController {
 
     private func observe() {
         let (tab, location, summary, rootName) = withObservationTracking {
-            // What the bars show.
-            _ = (folder.tab.filter, folder.tab.search)
+            // What the bars show, and the view mode.
+            _ = (folder.tab.filter, folder.tab.search, folder.tab.viewMode)
             return (folder.tab, folder.tab.location, folder.summary, folder.volumeNames[.root])
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
@@ -168,17 +170,23 @@ public final class PaneViewController: NSViewController {
         askForChrome(summary, of: tab, at: location)
     }
 
-    /// Every view mode shows the list until there are others.
     private func showFileView(of tab: TabModel) {
-        guard fileViewController?.tab !== tab else { return }
+        guard fileViewController?.tab !== tab || shownViewMode != tab.shownViewMode else { return }
+        shownViewMode = tab.shownViewMode
         let hadFocus = isInContainer(view.window?.firstResponder)
         // The old view goes with its scroll view. No scroll view gets another document view (ui.md section 1.3).
         remove(fileViewController)
-        let list = ListViewController(tab: tab, window: folder.window)
-        fileViewController = list
-        addChild(list)
-        container.addSubview(list.view)
-        pin(list.view, to: container)
+        let fileView: any FileView =
+            switch tab.shownViewMode {
+            case .columns: ColumnViewController(tab: tab, window: folder.window)
+            case .list: ListViewController(tab: tab, window: folder.window)
+            case .icons: IconViewController(tab: tab, window: folder.window)
+            }
+        fileViewController = fileView
+        addChild(fileView)
+        // Under a state view, which can be there already.
+        container.addSubview(fileView.view, positioned: .below, relativeTo: nil)
+        pin(fileView.view, to: container)
         if hadFocus { focusFileView() }
     }
 
@@ -187,7 +195,7 @@ public final class PaneViewController: NSViewController {
         if case .loadingMore = comparable { comparable = .loadingMore(count: 0) }
         let isEmpty = comparable == .noResults
         let now = Asked(
-            tab: ObjectIdentifier(tab), location: location, state: comparable,
+            tab: ObjectIdentifier(tab), location: location, viewMode: tab.shownViewMode, state: comparable,
             search: isEmpty ? tab.search?.subject : nil, filter: isEmpty ? tab.filter : nil)
         guard now != asked else { return }
         let isSameFolder = asked?.tab == now.tab && asked?.location == now.location
@@ -196,6 +204,10 @@ public final class PaneViewController: NSViewController {
         showBanner(chrome.banner(for: summary.state, in: folder))
 
         switch summary.state {
+        // Each column shows its own state, and the others stay usable.
+        case _ where tab.shownViewMode == .columns:
+            shown = nil
+            showStateView(nil)
         // A folder without rows would be left blank for the time of the refresh.
         case .refreshing where summary.itemCount == 0 && isSameFolder:
             break
@@ -208,7 +220,7 @@ public final class PaneViewController: NSViewController {
                 // The skeleton rows belong under the header of the list.
                 showStateView(
                     chrome.stateView(for: .loading, in: folder),
-                    below: fileViewController?.table.headerView?.frame.height ?? 0)
+                    below: (fileViewController?.content as? NSTableView)?.headerView?.frame.height ?? 0)
             }
         // The refresh above has ended as it began.
         case _ where now == shown:
@@ -306,7 +318,7 @@ public final class PaneViewController: NSViewController {
             updateQuickLook()
         }
         // Both panes see every change, and both come to the same answer.
-        folder.window.keyFocus = responder is FileTable ? .fileView : responder is NSText ? .text : .elsewhere
+        folder.window.keyFocus = responder is any FileContentView ? .fileView : responder is NSText ? .text : .elsewhere
     }
 
     /// The keyboard follows the active pane from file view to file view, and stays where it is when it is elsewhere.
@@ -318,7 +330,7 @@ public final class PaneViewController: NSViewController {
                 guard let controller else { return }
                 controller.observeActivePane()
                 if controller.folder.window.activePane == controller.folder.side,
-                    controller.view.window?.firstResponder is FileTable
+                    controller.view.window?.firstResponder is any FileContentView
                 {
                     controller.focusFileView()
                 }
@@ -327,7 +339,7 @@ public final class PaneViewController: NSViewController {
     }
 
     func focusFileView() {
-        view.window?.makeFirstResponder(fileViewController?.table)
+        view.window?.makeFirstResponder(fileViewController?.content)
     }
 
     // MARK: - Following the app

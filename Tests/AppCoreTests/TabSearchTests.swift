@@ -204,6 +204,46 @@ struct Unit_App_TabSearch {
         #expect(pane.tab.shownColumns[1] == ColumnSpec(.path))
     }
 
+    // MARK: - Icons and columns
+
+    @Test("Results are a list whatever the view mode is, and the commands say so", arguments: [ViewMode.icons, .columns])
+    func viewMode(mode: ViewMode) async throws {
+        let pane = try await SearchPane()
+        pane.window.perform(.setViewMode(mode))
+        try await pane.shows(try found("/a/b/readme"))
+        #expect(pane.tab.shownViewMode == .list)
+        #expect(pane.window.state(of: .setViewMode(.list)).isChecked)
+        #expect(pane.window.state(of: .setViewMode(mode)) == .disabled(.resultsAreAList))
+        #expect(WindowSnapshot(pane.window).first.tabs[0].viewMode == mode)
+
+        pane.tab.endSearch()
+        #expect(pane.tab.shownViewMode == mode)
+        #expect(pane.window.state(of: .setViewMode(mode)) == CommandState(isChecked: true))
+    }
+
+    @Test("The columns go while results show, and come back with their selection and their rows")
+    func columns() async throws {
+        let pane = try await SearchPane()
+        pane.tab.viewMode = .columns
+        pane.tab.selection.select(name("b"))
+        #expect(pane.tab.folderColumns.map(\.location.path.typed) == ["/", "/a", "/a/b"])
+        try await pane.shows(try found("/c/deep/folder/"))
+        #expect(pane.tab.folderColumns.isEmpty)
+        #expect(pane.tab.selection.names.isEmpty)
+
+        pane.tab.cancel()
+        try await pane.showsFolder()
+        #expect(pane.tab.folderColumns.map(\.location.path.typed) == ["/", "/a", "/a/b"])
+        #expect(pane.tab.folderColumns[1].listing === pane.tab.listing)
+
+        try await pane.shows(try found("/c/deep/folder/"))
+        pane.window.perform(.selectAll)
+        pane.window.perform(.open)
+        #expect(pane.tab.search == nil)
+        #expect(pane.tab.folderColumns.map(\.location.path.typed) == ["/", "/c", "/c/deep", "/c/deep/folder"])
+        #expect(pane.tab.listing.rows.names.isEmpty, "Not the results")
+    }
+
     // MARK: - The real folder of a result
 
     @Test("Open enters a folder where it is, and Back returns to the folder without the results")

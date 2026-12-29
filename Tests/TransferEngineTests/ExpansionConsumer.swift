@@ -1,3 +1,4 @@
+import Diagnostics
 import EngineProtocol
 import Foundation
 import TestSupport
@@ -44,6 +45,7 @@ actor ExpansionConsumer: ExpansionOwner {
     /// Continues the job if the journal in `directory` has it already, in the mode `idle` only. `isKnown` false leaves it out of the journal.
     init(
         journalIn directory: URL, job: TransferJob, isKnown: Bool = true, mode: Mode = .idle,
+        log: Log = Log(.transferEngine),
         fileSystem: @escaping @Sendable (FileSystemID) async throws -> any FileSystem,
         onHandOver: @escaping @Sendable (isolated ExpansionConsumer, HandOver) -> Void = { _, _ in }
     ) throws {
@@ -59,7 +61,8 @@ actor ExpansionConsumer: ExpansionOwner {
         self.mode = mode
         self.onHandOver = onHandOver
         expansion = Expansion(
-            job: job.job.id, pendingItems: items.values.count { $0.item.state == .pending }, fileSystem: fileSystem)
+            job: job.job.id, pendingItems: items.values.count { $0.item.state == .pending }, log: log,
+            fileSystem: fileSystem)
     }
 
     /// What `submit` does in the queue: it records a job that the consumer was made for with `isKnown` false.
@@ -75,6 +78,15 @@ actor ExpansionConsumer: ExpansionOwner {
     func currentItem(_ id: JobItemID) -> TransferItem {
         guard let item = items[id] else { preconditionFailure("The lister asked for an item that it never made") }
         return item
+    }
+
+    func isUndecided(_ directory: JobItemID) -> Bool {
+        var next: JobItemID? = directory
+        while let item = next.flatMap({ items[$0] }) {
+            if item.item.state == .needsDecision { return true }
+            next = item.parentItemID
+        }
+        return false
     }
 
     func expansionSaved(_ job: TransferJob, items changed: [TransferItem], listed: JobItemID?) {
@@ -149,6 +161,8 @@ actor ExpansionConsumer: ExpansionOwner {
 
     var pendingItems: Int { expansion.pendingItems }
 
+    var waitsForDecision: Bool { expansion.waitsForDecision }
+
     /// Pretends that items ended or started, without changing them.
     func setPendingItems(_ count: Int) {
         expansion.pendingItems = count
@@ -158,6 +172,15 @@ actor ExpansionConsumer: ExpansionOwner {
     func move(_ id: JobItemID, through states: [JobItem.State]) throws {
         var item = currentItem(id)
         for state in states { try change(&item, to: state) }
+        try journal.save(job, items: [item])
+    }
+
+    /// Changes what a decision changes: the conflict, the result path or the action.
+    func update(_ id: JobItemID, removeSourceAfter: Bool? = nil, _ change: (inout JobItem) -> Void) throws {
+        var item = currentItem(id)
+        try job.update(&item, change)
+        if let removeSourceAfter { item.removeSourceAfter = removeSourceAfter }
+        items[id] = item
         try journal.save(job, items: [item])
     }
 

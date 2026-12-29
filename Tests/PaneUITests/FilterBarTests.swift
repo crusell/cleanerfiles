@@ -59,7 +59,7 @@ import VFS
     let window: OffscreenWindow
 
     var tab: TabModel { folder.tab }
-    var list: ListViewController { controller.fileViewController! }
+    var list: ListViewController { controller.fileViewController as! ListViewController }
     var table: NSTableView { list.table }
     var field: SearchField { controller.filterBar.field }
     var status: String { controller.statusBar.label.stringValue }

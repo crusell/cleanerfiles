@@ -5,6 +5,8 @@ public struct CommandState: Equatable, Sendable {
         case noEarlierFolder, noLaterFolder, topFolder, nothingSelected, nothingToCancel, readOnly, keyIsInUse
         /// Servers and archives.
         case searchIsLocalOnly
+        /// Icons and columns, while the results of a search show.
+        case resultsAreAList
         case notAvailableYet
     }
 

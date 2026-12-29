@@ -5,6 +5,8 @@ import VFS
 public struct SSHRuntimePaths: Sendable, Equatable {
     public let controlPath: String
     public let configFile: String
+    /// The known_hosts file of a connection that trusts a key for one time only. Whoever uses it creates and removes it.
+    public let scratchKnownHostsFile: String
 
     /// The first letter of a control socket's name, by which `SSHStaleMasters` knows one.
     static let controlPrefix = "c"
@@ -21,5 +23,6 @@ public struct SSHRuntimePaths: Sendable, Equatable {
         guard controlPath.utf8.count <= Self.longestControlPath else { throw .nameInvalid(controlPath) }
         self.controlPath = controlPath
         self.configFile = "\(runtimeDirectory)/f\(name)"
+        self.scratchKnownHostsFile = "\(runtimeDirectory)/k\(name)"
     }
 }

@@ -22,6 +22,13 @@ public final class WindowModel {
         set { textSize = min(max(newValue, Self.listTextSizes.lowerBound), Self.listTextSizes.upperBound) }
     }
     private var textSize = 13
+    package static let iconSizes = [48, 64, 96, 128]
+    /// Of the icon view, in points, always one of `iconSizes`. Another value is ignored.
+    package var iconSize: Int {
+        get { sizeOfIcons }
+        set { if Self.iconSizes.contains(newValue) { sizeOfIcons = newValue } }
+    }
+    private var sizeOfIcons = 64
     public var sidebarVisible = true {
         didSet { leaveHiddenSidebar() }
     }
@@ -88,7 +95,7 @@ public final class WindowModel {
             withMutation(keyPath: \.showsHiddenFiles) {
                 for tab in panes.first.tabs + panes.second.tabs {
                     guard tab.listing.arrangement.showsHiddenFiles != newValue else { continue }
-                    tab.listing.arrangement.showsHiddenFiles = newValue
+                    for listing in tab.listings { listing.arrangement.showsHiddenFiles = newValue }
                     if tab.search?.showsResults == true { tab.listing.reload() }
                 }
             }

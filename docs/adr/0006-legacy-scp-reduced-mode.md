@@ -78,7 +78,7 @@ Details: [protocols.md](../protocols.md) section 13.
 - **Missing SFTP.** The text `subsystem request failed` never appears through a ControlMaster; the rule in decision 2 replaces it. The behaviour was measured, the detector is not built.
 - **Errors.** Matching ignores case, and scp's `not a regular file` is added.
 
-Open: a real BSD, macOS over SSH, older or vendor-built BusyBox, quota errors, zsh and ksh as login shells, races around rename; other locales were tried with GNU `ls` only. The fixtures are still in the spike folder; `M7-T08` copies them.
+Open: a real BSD, macOS over SSH, older or vendor-built BusyBox, quota errors, zsh and ksh as login shells, races around rename; other locales were tried with GNU `ls` only. `M7-T08` copied the listing captures to `Sources/TestSupport/Fixtures/shell-ls/`. The `scp` transcripts, the error and `r`-without-`x` captures and the probe output stay in `spikes/S12-scp-listing/fixtures/` until `M7-T09` and `M7-T10` take them.
 
 ## Sources
 

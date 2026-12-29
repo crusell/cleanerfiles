@@ -12,6 +12,10 @@ extension VFSError {
     static let copySizeUnknown = execution(4, "The size of the copy could not be read")
     static let linkTargetUnknown = execution(5, "The target of the symbolic link could not be read")
     static let copyHasWrongTarget = execution(6, "The copied symbolic link does not have the target of the original")
+    /// Replace Folder would remove what is to be copied.
+    static let replacedHoldsSource = execution(7, "The folder to be replaced contains the original")
+    /// Replace Folder would remove what another item is writing.
+    static let replacedIsInUse = execution(8, "Another transfer is writing to the folder to be replaced")
 
     private static func execution(_ code: Int, _ message: String) -> VFSError {
         .other(domain: executionDomain, code: code, message: message)
@@ -27,6 +31,12 @@ enum ItemWarning {
     static let sourceNotRemoved = "sourceNotRemoved"
     /// The replaced file is still there under its `.cfmold` name.
     static let replacedFileNotRemoved = "replacedFileNotRemoved"
+    /// Skipped by "replace if newer", because the dates do not say which file is newer.
+    static let dateUnclear = "dateUnclear"
+    /// Skipped, because the source and the destination are one file.
+    static let sameFile = "sameFile"
+    /// Skipped, because the destination has no symbolic links.
+    static let symlinkSkipped = "symlinkSkipped"
 }
 
 extension FileSystem {

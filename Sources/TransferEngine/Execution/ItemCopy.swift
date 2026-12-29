@@ -4,7 +4,8 @@ import VFS
 /// Copies one file or symbolic link, and removes the source if it is a move (transfers.md sections 6.1 to 6.5).
 ///
 /// At every moment the final name holds the complete old file or the complete new one. Only in the middle of a
-/// replacement without an atomic rename is it empty, and the step `replacing` is saved before.
+/// replacement without an atomic rename is it empty, and the step `replacing` is saved before. What has the final name
+/// already is judged by `ConflictCheck`.
 package struct ItemCopy: Sendable {
     package static let chunkSize = 256 * 1024
 
@@ -18,22 +19,28 @@ package struct ItemCopy: Sendable {
         self.chunkSize = chunkSize
     }
 
-    /// Returns the details to save with the end of the item.
-    package func run() async throws -> ItemDetails {
+    /// Returns the details to save with the end of the item. `details` are those of now, if they are no longer what the
+    /// item has.
+    package func run(from details: ItemDetails? = nil) async throws -> ItemDetails {
         let (source, from) = try work.requiredSource
         let (destination, to) = try work.requiredDestination
-        guard work.item.item.source != work.item.item.destination else { throw VFSError.alreadyExists(to) }
+        try await ConflictCheck.checkLocations(of: work)
         var attempt = Attempt(
             work: work, removesSource: removesSource, chunkSize: chunkSize, source: source, from: from,
             destination: destination, publication: try Publication(of: to, on: destination),
-            details: ItemDetails(work.item))
+            details: details ?? ItemDetails(work.item))
         try await attempt.run()
         return attempt.details
     }
 
     /// Deletes what a cancelled item has left at its destination.
     package static func discard(_ item: TransferItem, on destination: any FileSystem) async throws {
-        guard let final = item.item.destination?.path else { return }
+        guard let final = item.target?.path else { return }
+        if item.isInterruptedExchange, let source = item.item.source?.path {
+            let exchange = try Publication(of: final, on: destination, incoming: source)
+            if try await exchange.settle(moveOf: item) { try await destination.removeIfPresent(exchange.old) }
+            return
+        }
         let publication = try Publication(of: final, on: destination)
         let capabilities = try await destination.capabilities(at: publication.directory)
         if item.isDirectPartial {
@@ -63,10 +70,17 @@ private struct Attempt {
     let publication: Publication
     var details: ItemDetails
 
+    /// What to do with what has the final name. Nil if the name is free.
+    var resolution: ConflictCheck.Resolution?
+    /// `alreadyExists` then means that something has appeared since the look at the name.
+    var hasLookedFree = false
+    /// Where the source folder shows our temporary file if it is the destination folder too. Nil if that is no proof.
+    var proofOfOneFolder: VFSPath?
+
     var isLink: Bool { work.item.item.kind == .symlink }
 
     mutating func run() async throws {
-        if try await !isPublished() { try await copy() }
+        if try await !isPublished() { try await copyOrRaiseConflict() }
         if removesSource { try await removeSource() }
     }
 
@@ -86,23 +100,84 @@ private struct Attempt {
         return isPublished
     }
 
+    // MARK: Conflicts
+
+    /// Looking for a name and taking it are two calls. A name that is taken in between is judged once like one that was
+    /// taken before.
+    private mutating func copyOrRaiseConflict() async throws {
+        do {
+            do { try await copy() } catch VFSError.alreadyExists where hasLookedFree { try await copy() }
+        } catch let outcome as ConflictOutcome {
+            // The item can end with this, or go on under another name.
+            try await startOver()
+            throw outcome
+        }
+    }
+
+    /// Judges what has the final name. Nil if nothing has it any more.
+    private mutating func judge(
+        _ existing: Entry, _ check: ConflictCheck
+    ) async throws -> ConflictCheck.Resolution? {
+        let capabilities = check.capabilities
+        let publishes = capabilities.sinkPublishesAtomically
+        var names: [VFSPath] = []
+        if !publishes {
+            if details.tempName == nil { names.append(publication.temporary) }
+            if !capabilities.atomicRename, existing.isFileOrLink { names.append(publication.old) }
+        }
+        // The final name itself is opened, and that would follow a link. An upload there stays, since nothing is written.
+        let isRefused = publishes && (isLink || existing.kind == .symlink)
+        let resolution = try await check.resolution(
+            onto: existing, needing: names, upload: isRefused ? nil : resume(capabilities), &details)
+        guard publishes else { return resolution }
+        if isRefused { throw VFSError.alreadyExists(publication.final) }
+        if resolution == .remove {
+            try await giveUp(existing, check)
+            return nil
+        }
+        if removesSource, existing.canBeSameFile(as: check.source) { throw VFSError.alreadyExists(publication.final) }
+        return resolution
+    }
+
+    private mutating func giveUp(_ existing: Entry, _ check: ConflictCheck) async throws {
+        hasLookedFree = true
+        try await check.remove(existing, at: publication.final, &details)
+    }
+
+    /// A long copy leaves time for a newer file to appear. False if the final name is free by now.
+    private mutating func isStillToBeReplaced(_ check: ConflictCheck) async throws -> Bool {
+        guard resolution == .replace(ifNewer: true) else { return true }
+        guard let existing = try await destination.entryIfPresent(at: publication.final) else {
+            details.dropDecision()
+            return false
+        }
+        guard case .replace = try await check.resolution(onto: existing, details.conflict) else {
+            // Not a file any more.
+            hasLookedFree = true
+            throw VFSError.alreadyExists(publication.final)
+        }
+        return true
+    }
+
     // MARK: Copying
 
     private mutating func copy() async throws {
         let capabilities = try await destination.capabilities(at: publication.directory)
         if capabilities.readOnly { throw VFSError.readOnly }
-        if isLink, !capabilities.symlinks { throw VFSError.unsupported(operation: "createSymlink") }
-        let existing = try await existingToReplace(capabilities)
-        let replaces = existing != nil
+        if isLink, !capabilities.symlinks { throw ConflictOutcome.skip(warning: ItemWarning.symlinkSkipped) }
+        let existing = try await destination.entryIfPresent(at: publication.final)
+        hasLookedFree = existing == nil
+        if existing == nil { details.dropDecision() }
 
         let entry = try await source.stat(from, followSymlinks: false)
         // Opening a link would read its target.
         guard (entry.kind == .symlink) == isLink else { throw VFSError.sourceChanged }
-        if removesSource, capabilities.sinkPublishesAtomically, let existing, existing.canBeSameFile(as: entry) {
-            throw VFSError.alreadyExists(publication.final)
-        }
+        let check = ConflictCheck(work: work, destination: destination, capabilities: capabilities, source: entry)
+        resolution = nil
+        if let existing { resolution = try await judge(existing, check) }
+        let replaces = if case .replace = resolution { true } else { false }
         // A link appears at once and complete, so it needs a temporary name only to replace something.
-        let isTemporary = isLink ? replaces : !capabilities.sinkPublishesAtomically
+        let isTemporary = isLink ? resolution != nil : !capabilities.sinkPublishesAtomically
         let target = isTemporary ? publication.temporary : publication.final
 
         let snapshot = Snapshot(entry)
@@ -110,7 +185,22 @@ private struct Attempt {
         if !isLink, !copiesWithin(isTemporary, replaces, capabilities) {
             offset = try await resume(capabilities).offset(details, snapshot, of: source, at: from)
         }
-        if offset == nil { try await startOver(capabilities) }
+        // What the source folder shows before this run makes its temporary file proves nothing, so the look comes before.
+        proofOfOneFolder = nil
+        if replaces, !capabilities.sinkPublishesAtomically, check.canBeOneName(from, publication.final),
+            let shown = try from.parent?.appending(publication.tempName)
+        {
+            // The partial file of an earlier run can be what shows there.
+            var isShown = try await offset == nil ? true : source.entryIfPresent(at: shown) != nil
+            if isShown {
+                offset = nil
+                try await startOver(capabilities)
+                isShown = try await source.entryIfPresent(at: shown) != nil
+            }
+            if !isShown { proofOfOneFolder = shown }
+        } else if offset == nil {
+            try await startOver(capabilities)
+        }
         // Not the one from discovery: this describes the bytes that are copied now. And not before the data of an
         // earlier version is gone: the journal must never have the two together.
         details.sourceSnapshot = snapshot
@@ -121,38 +211,31 @@ private struct Attempt {
                 throw VFSError.linkTargetUnknown
             }
             let destination = self.destination
-            try await create(isTemporary) { try await destination.createSymlink(at: target, target: text) }
+            try await create(isTemporary, check) {
+                try await destination.createSymlink(at: target, target: text)
+            }
             if removesSource {
                 try await verify(target, isTemporary) { $0.symlinkTarget == text ? nil : .copyHasWrongTarget }
             }
         } else {
-            let copied = try await copyBytes(of: entry, to: target, isTemporary, replaces, capabilities, from: offset)
+            let copied = try await copyBytes(of: entry, to: target, isTemporary, replaces, check, from: offset)
             if removesSource { try await verifySize(of: target, isTemporary, copied) }
         }
-        if isTemporary { try await publish(replaces, atomically: capabilities.atomicRename) }
-    }
-
-    /// What has to be replaced, if anything. Throws if it must not be.
-    private func existingToReplace(_ capabilities: Capabilities) async throws -> Entry? {
-        guard let existing = try await destination.entryIfPresent(at: publication.final) else { return nil }
-        // Where the sink publishes, the final name itself is opened, and that would follow a link.
-        let isReplaceable =
-            capabilities.sinkPublishesAtomically
-            ? existing.kind == .file && !isLink : existing.kind == .file || existing.kind == .symlink
-        guard work.spec.conflictPolicy == .overwrite, isReplaceable else {
-            throw VFSError.alreadyExists(publication.final)
-        }
-        return existing
+        if isTemporary { try await publish(over: existing, check) }
+        if replaces, let existing { await check.correctSpelling(at: publication.final, after: existing) }
     }
 
     private func resume(_ capabilities: Capabilities) -> Resume {
         Resume(publication: publication, capabilities: capabilities)
     }
 
-    /// Removes what an earlier run of this item has left, or this one so far.
-    private mutating func startOver(_ capabilities: Capabilities) async throws {
+    /// Removes what an earlier run of this item has left, or this one so far. Without `capabilities` it asks for them,
+    /// if it needs any.
+    private mutating func startOver(_ known: Capabilities? = nil) async throws {
         try await removeOwnTemporary()
         if details.isDirectPartial {
+            let capabilities =
+                if let known { known } else { try await destination.capabilities(at: publication.directory) }
             try await resume(capabilities).dropUpload()
             details.isDirectPartial = false
             try await work.save(details)
@@ -167,13 +250,14 @@ private struct Attempt {
 
     /// Returns the number of bytes of the whole copy, if it is known. `offset` is where it goes on.
     private mutating func copyBytes(
-        of entry: Entry, to target: VFSPath, _ isTemporary: Bool, _ replaces: Bool, _ capabilities: Capabilities,
+        of entry: Entry, to target: VFSPath, _ isTemporary: Bool, _ replaces: Bool, _ check: ConflictCheck,
         from offset: UInt64?
     ) async throws -> UInt64? {
+        let capabilities = check.capabilities
         if copiesWithin(isTemporary, replaces, capabilities) {
             let (destination, from, control) = (self.destination, self.from, work.control)
             do {
-                try await create(isTemporary) {
+                try await create(isTemporary, check) {
                     try await destination.copyWithinFileSystem(from, to: target) { bytes in
                         control.bytesDone = bytes
                         control.holdWhilePaused()
@@ -193,7 +277,7 @@ private struct Attempt {
         }
         if let offset {
             do {
-                let count = try await stream(entry, to: target, isTemporary, replaces, capabilities, from: offset)
+                let count = try await stream(entry, to: target, isTemporary, replaces, check, from: offset)
                 // Of a move, every copy is verified.
                 if isTemporary, !removesSource { try await verifySize(of: target, isTemporary, count) }
                 return count
@@ -206,13 +290,14 @@ private struct Attempt {
                 throw error
             }
         }
-        return try await stream(entry, to: target, isTemporary, replaces, capabilities, from: nil)
+        return try await stream(entry, to: target, isTemporary, replaces, check, from: nil)
     }
 
     private mutating func stream(
-        _ entry: Entry, to target: VFSPath, _ isTemporary: Bool, _ replaces: Bool, _ capabilities: Capabilities,
+        _ entry: Entry, to target: VFSPath, _ isTemporary: Bool, _ replaces: Bool, _ check: ConflictCheck,
         from offset: UInt64?
     ) async throws -> UInt64 {
+        let capabilities = check.capabilities
         let start = offset ?? 0
         // An offset is never beyond the size.
         if let size = entry.size, size - start >= Self.sizeThatNeedsSpaceCheck, capabilities.freeSpace,
@@ -235,7 +320,7 @@ private struct Attempt {
                 // Not with `create`: if this fails, the partial data is still there and still ours.
                 output = try await destination.openWrite(target, options: options)
             } else {
-                output = try await create(isTemporary, upload: resume(capabilities)) {
+                output = try await create(isTemporary, check, upload: resume(capabilities)) {
                     try await destination.openWrite(target, options: options)
                 }
             }
@@ -252,6 +337,7 @@ private struct Attempt {
                 }
                 // The last chunk boundary is past, and `finish` can publish.
                 try throwIfCancelled()
+                if !isTemporary { _ = try await isStillToBeReplaced(check) }
                 try await output.finish()
                 if isReading { await input.close() }
                 if details.isDirectPartial {
@@ -287,18 +373,18 @@ private struct Attempt {
     /// if the file was not made: then one with that name belongs to somebody else. The same for an upload whose parts
     /// are kept.
     private mutating func create<Created: Sendable>(
-        _ isTemporary: Bool, upload: Resume? = nil, _ call: @Sendable () async throws -> Created
+        _ isTemporary: Bool, _ check: ConflictCheck, upload: Resume? = nil,
+        _ call: @Sendable () async throws -> Created
     ) async throws -> Created {
         if isTemporary {
             // The call finds it too. But if the item is cancelled meanwhile, the name cannot be forgotten any more, and
             // `discard` would delete the file.
-            if try await destination.entryIfPresent(at: publication.temporary) != nil {
-                throw VFSError.alreadyExists(publication.temporary)
-            }
+            try await check.clear(publication.temporary, &details)
             details.tempName = publication.tempName
         } else if let upload {
             // Here too the look comes before the save.
-            details.isDirectPartial = try await upload.startsUpload()
+            try await check.clear(upload, &details)
+            details.isDirectPartial = upload.keepsUpload
         }
         try await work.save(details)
         do {
@@ -308,6 +394,11 @@ private struct Attempt {
                 details.tempName = nil
                 details.isDirectPartial = false
                 try? await work.save(details)
+                if isTemporary, case VFSError.alreadyExists = error {
+                    // Somebody has made one since the look, and nothing of ours is there.
+                    hasLookedFree = true
+                    try await check.clear(publication.temporary, &details)
+                }
             }
             throw error
         }
@@ -341,21 +432,32 @@ private struct Attempt {
 
     // MARK: Publishing
 
-    private mutating func publish(_ replaces: Bool, atomically: Bool) async throws {
-        if replaces, removesSource, let parent = from.parent,
-            try await source.entryIfPresent(at: parent.appending(publication.tempName)) != nil
-        {
-            // Both sides are one folder, through two connections, two mount points or a link: the file would be
-            // replaced by its copy, and then removed as the source.
-            try? await removeOwnTemporary()
-            throw VFSError.alreadyExists(publication.final)
+    private mutating func publish(over existing: Entry?, _ check: ConflictCheck) async throws {
+        var replaces = false
+        if case .replace = resolution {
+            if let proofOfOneFolder, try await source.entryIfPresent(at: proofOfOneFolder) != nil {
+                // Both sides are one file, through two connections, two mount points or a link: it would be replaced by
+                // its copy, and by a move then removed as the source.
+                throw ConflictOutcome.skip(warning: ItemWarning.sameFile)
+            }
+            replaces = try await isStillToBeReplaced(check)
         }
         // A pause does not stop what is left to do.
         try throwIfCancelled()
+        // Only now, so that a copy that fails leaves it.
+        if resolution == .remove, let existing { try await giveUp(existing, check) }
+        if !replaces { hasLookedFree = true }
         // In a task of its own, which the cancellation of this one does not reach.
-        details = try await Task { [publication, details, save = work.save] in
-            try await publication.publish(replacing: replaces, atomically: atomically, details, save: save)
-        }.value
+        do {
+            details = try await Task {
+                [publication, details, replaces, atomically = check.capabilities.atomicRename, save = work.save] in
+                try await publication.publish(replacing: replaces, atomically: atomically, details, save: save)
+            }.value
+        } catch VFSError.alreadyExists(let path) where replaces && path == publication.old {
+            // Nothing has been changed yet: somebody has made a file with that name since the look.
+            hasLookedFree = true
+            throw VFSError.alreadyExists(path)
+        }
     }
 
     private func throwIfCancelled() throws {
@@ -413,7 +515,7 @@ extension Entry {
     /// Whether this can be `source` seen through another connection. For where no temporary file tells: a move that
     /// replaced a file by itself would then remove it. What is not known counts as the same, except a size that only
     /// this side lacks: then the copy cannot be verified, and the source stays.
-    fileprivate func canBeSameFile(as source: Entry) -> Bool {
+    func canBeSameFile(as source: Entry) -> Bool {
         guard let sourceSize = source.size else { return true }
         guard size == sourceSize else { return false }
         guard let modified, let other = source.modified, modified.zoneKnown, other.zoneKnown else { return true }

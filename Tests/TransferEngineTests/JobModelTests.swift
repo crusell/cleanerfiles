@@ -109,13 +109,59 @@ struct Unit_Transfer_JobModel {
         details.wasServerSide = true
         details.previousAttributes = AttributeChanges(locked: true)
         details.warnings = ["w"]
+        details.conflict = JobItem.ItemConflict(kind: .fileExists, decision: .replace)
         var changed = item
         changed.apply(details)
         #expect(changed != item)
+        #expect(changed.item.conflict == details.conflict)
         #expect(ItemDetails(changed) == details)
         // Nothing else has changed.
         changed.apply(ItemDetails(item))
         #expect(changed == item)
+    }
+
+    @Test func anItemWritesToTheNameThatKeepBothChose() throws {
+        let job = newJob()
+        var item = newItem(1, of: job, size: 10)
+        let folder = try VFSPath.root.appending("folder")
+        let destination = Location(fileSystem: .connection(UUID()), path: try folder.appending("a"))
+        let withDestination = TransferItem(
+            item: JobItem(
+                id: 1, jobID: job.job.id, kind: .file, action: .copy, source: place, destination: destination,
+                size: 1, bytesDone: 0, state: .pending, lastError: nil, conflict: nil, resultPath: nil,
+                resultSnapshot: nil, wasServerSide: false, verification: .notRun, warnings: [],
+                previousAttributes: nil))
+        #expect(withDestination.target == destination)
+
+        var renamed = ItemDetails(withDestination)
+        renamed.resultPath = try folder.appending("a 2")
+        item = withDestination
+        item.apply(renamed)
+        #expect(item.target == Location(fileSystem: destination.fileSystem, path: try folder.appending("a 2")))
+    }
+
+    @Test func anItemWithoutADestinationHasNoTarget() throws {
+        let job = newJob()
+        let trashed = TransferItem(
+            item: JobItem(
+                id: 1, jobID: job.job.id, kind: .file, action: .trash, source: place, destination: nil, size: 0,
+                bytesDone: 0, state: .pending, lastError: nil, conflict: nil,
+                resultPath: try VFSPath.root.appending("in the trash"), resultSnapshot: nil, wasServerSide: false,
+                verification: .notRun, warnings: [], previousAttributes: nil))
+        #expect(trashed.target == nil)
+    }
+
+    // A folder that fails in its listing can have children that wait for a decision.
+    @Test func anItemThatWaitsForADecisionCanBeFailed() throws {
+        var job = newJob()
+        var item = newItem(1, of: job, size: 10)
+        job.add(item)
+        try job.update(&item) { $0.state = .needsDecision }
+        try job.fail(&item, with: .cancelled)
+        #expect(item.item.state == .failed)
+        #expect(item.item.lastError == .cancelled)
+        #expect(job.job.counters.pendingDecisions == 0)
+        #expect(job.job.counters.itemsFailed == 1)
     }
 
     @Test func aRejectedMoveChangesNothing() {

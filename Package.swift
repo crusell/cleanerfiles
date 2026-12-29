@@ -91,7 +91,7 @@ var targets: [Target] = [
             [
                 "EngineProtocol", "TransferEngine", "SyncEngine", "SFTPBackend", "SCPBackend", "FTPBackend",
                 "S3Backend", "WebDAVBackend", "ArchiveBackend", "LocalFS",
-                "InMemoryFS",
+                "InMemoryFS", "SSHTransport",
             ],
             settings: peerSettings
         ),

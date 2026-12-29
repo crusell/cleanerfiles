@@ -41,8 +41,9 @@ extension TabModel {
             beginVisit()
             if showsResults { next?.folder = folder }
             search = next
-            selection = showsResults ? Selection() : folder.selection
+            // The columns, which come back with the selection, take the scroll position over.
             scrollAnchor = showsResults ? nil : folder.scrollAnchor
+            selection = showsResults ? Selection() : folder.selection
         } else {
             search = next
         }
@@ -82,6 +83,9 @@ extension TabModel {
     package func path(of entry: Entry) -> VFSPath? {
         location.path.item(entry.name, isResult: search?.showsResults == true)
     }
+
+    /// Results come from many folders, so they are a list with a Path column whatever `viewMode` is.
+    public var shownViewMode: ViewMode { search?.showsResults == true ? .list : viewMode }
 
     /// `columns`, and Path after Name while results show. Setting it stores everything but Path in `columns`; the width
     /// of Path lasts as long as the search.

@@ -226,6 +226,27 @@ package final class Journal {
         try select(Self.itemColumns, "FROM items WHERE job_id = ? ORDER BY id", [Value(job)], read: Self.item)
     }
 
+    /// Nil if the journal does not have it.
+    package func item(_ id: JobItemID) throws -> TransferItem? {
+        try select(Self.itemColumns, "FROM items WHERE id = ?", [.integer(id)], read: Self.item).first
+    }
+
+    /// The items of one directory, or those without one, that come after the item `last`, in the order of their ids and
+    /// at most `limit` of them. `name` is that of the destination as it was found, and nil without one.
+    package func destinationNames(
+        in directory: JobItemID?, of job: JobID, after last: JobItemID, limit: Int
+    ) throws -> [(id: JobItemID, name: FileName?)] {
+        // The plus keeps SQLite from using the index on `job_id`: that on the directory has the ids in order.
+        let place = directory == nil ? "parent_item_id IS NULL" : "parent_item_id = ?"
+        return try select(
+            ["id", "destination"], "FROM items WHERE \(place) AND id > ? AND +job_id = ? ORDER BY id LIMIT ?",
+            (directory.map { [.integer($0)] } ?? []) + [.integer(last), Value(job), Value(limit)]
+        ) {
+            let destination: Location? = try $0.optional("destination", $0.decoded)
+            return (try $0.integer("id"), destination?.path.components.last)
+        }
+    }
+
     /// The directories still to list, in the order in which expansion lists them.
     package func pendingDirectories(of job: JobID) throws -> [PendingDirectory] {
         try select(

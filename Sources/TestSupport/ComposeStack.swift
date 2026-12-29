@@ -7,12 +7,13 @@ import Foundation
 public struct ComposeStack: Sendable {
     public static let project = "cfmtest"
 
-    /// Takes the arguments of `docker`. The output is standard output, followed by standard error on failure.
+    /// Takes the arguments of `docker`. The output is standard output, followed by standard error on failure. For
+    /// `compose logs` it is both as they were written.
     package typealias Runner = @Sendable (_ arguments: [String]) async throws -> (status: Int32, output: String)
 
     /// Every verb that can reach `docker compose`.
     private enum Verb: String {
-        case ps, pause, unpause, restart, exec
+        case ps, pause, unpause, restart, exec, logs
     }
 
     private struct Refused: Error, CustomStringConvertible {
@@ -60,6 +61,11 @@ public struct ComposeStack: Sendable {
     @discardableResult
     public func exec(_ service: String, _ command: [String]) async throws -> String {
         try await compose(.exec, options: ["-T", "-u", "root"], service: service, command: command)
+    }
+
+    /// The last `lines` lines of the log of the service's container, its standard output and standard error.
+    public func logs(_ service: String, lines: Int = 200) async throws -> String {
+        try await compose(.logs, options: ["--no-color", "--no-log-prefix", "--tail", String(lines)], service: service)
     }
 
     /// Drops every packet that `sshd-main` sends, until `removeFaults`. Throws when the kernel has no `sch_netem`.
@@ -138,8 +144,12 @@ public struct ComposeStack: Sendable {
             process.executableURL = URL(filePath: "/usr/bin/env")
             process.arguments = ["docker"] + arguments
             process.standardInput = FileHandle.nullDevice
-            process.standardOutput = try FileHandle(forWritingTo: files[0])
-            process.standardError = try FileHandle(forWritingTo: files[1])
+            // Both streams of `compose logs` go to one file. sshd logs to its standard error, and `docker compose logs`
+            // may pass that on to its own (Compose 2.39 writes it to standard output).
+            let merged = arguments.contains(Verb.logs.rawValue)
+            let out = try FileHandle(forWritingTo: files[0])
+            process.standardOutput = out
+            process.standardError = merged ? out : try FileHandle(forWritingTo: files[1])
             let done = DispatchSemaphore(value: 0)
             process.terminationHandler = { _ in done.signal() }
             try process.run()
@@ -151,7 +161,7 @@ public struct ComposeStack: Sendable {
             // A process that still runs has no status.
             let status = late ? -1 : process.terminationStatus
             var output = String(decoding: try Data(contentsOf: files[0]), as: UTF8.self)
-            if status != 0 { output += String(decoding: try Data(contentsOf: files[1]), as: UTF8.self) }
+            if status != 0, !merged { output += String(decoding: try Data(contentsOf: files[1]), as: UTF8.self) }
             if late { output += "(terminated after 30 s)" }
             return (status, output)
         }

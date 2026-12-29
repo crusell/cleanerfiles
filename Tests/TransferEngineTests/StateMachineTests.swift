@@ -35,6 +35,8 @@ let drawnItemArrows: [(from: JobItem.State, to: JobItem.State)] = [
     (.needsDecision, .skipped),
     (.needsDecision, .cancelled),
     (.running, .pending),
+    (.running, .needsDecision),
+    (.running, .skipped),
     (.running, .verifying),
     (.running, .done),
     (.running, .awaitingChildren),
@@ -93,8 +95,8 @@ struct Unit_Transfer_StateMachine {
                 }
             }
         }
-        #expect(accepted == 31)
-        #expect(rejected == 113)
+        #expect(accepted == 33)
+        #expect(rejected == 111)
     }
 
     @Test func aJobIsTerminalOnceItHasAnOutcome() {

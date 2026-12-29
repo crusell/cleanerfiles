@@ -1,6 +1,8 @@
 import EngineProtocol
 import Foundation
+import InMemoryFS
 import TestSupport
+import Testing
 import TransferEngine
 import VFS
 
@@ -15,6 +17,10 @@ struct ItemCopySetup: Sendable {
     var removesSource = false
     /// Those of the item when the run starts.
     var details: ItemDetails
+    /// What the user chose for all conflicts of a kind.
+    var remembered: [ConflictKind: ConflictDecision] = [:]
+    /// Another item of the folder has the same name but for the case.
+    var collides = false
     var control = RunControl(speedLimit: nil)
     /// Runs before the details are recorded. An error means that they are not.
     var beforeSave: @Sendable (ItemDetails) async throws -> Void = { _ in }
@@ -48,7 +54,7 @@ struct ItemCopySetup: Sendable {
             save: { [beforeSave, saved] details in
                 try await beforeSave(details)
                 saved.append(details)
-            })
+            }, rememberedChoices: remembered, collidesWithSibling: { [collides] _ in collides })
         return try await ItemCopy(work, removesSource: removesSource, chunkSize: chunkSize).run()
     }
 
@@ -67,8 +73,102 @@ struct ItemCopySetup: Sendable {
     }
 }
 
+/// One item with its file systems, performed directly.
+struct Performing: Sendable {
+    var item: TransferItem
+    var source: (any FileSystem)?
+    var destination: (any FileSystem)?
+    /// Only the operations on single entries read the spec, and what looks for the sources of the job.
+    var operation = JobSpec.Operation.delete(targets: [])
+    var policy = ConflictPolicy.ask
+    /// What the user chose for all conflicts of a kind.
+    var remembered: [ConflictKind: ConflictDecision] = [:]
+    /// Another item of the folder has the same name but for the case. It is told whether the case counts.
+    var collides: @Sendable (_ ignoringCase: Bool) -> Bool = { _ in false }
+    var hasSkippedChildren = false
+    var control = RunControl(speedLimit: nil)
+    /// Runs before the details are recorded. An error means that they are not.
+    var beforeSave: @Sendable (ItemDetails) async throws -> Void = { _ in }
+    private(set) var saved = Recorder<ItemDetails>()
+
+    init(
+        _ action: JobItem.Action, _ kind: JobItem.Kind = .file, from: (any FileSystem, String)? = nil,
+        to: (any FileSystem, String)? = nil, size: UInt64 = 0
+    ) throws {
+        let location = { (end: (any FileSystem, String)?) in
+            try end.map { Location(fileSystem: $0.0.id, path: try path($0.1)) }
+        }
+        item = runningItem(action, kind, from: try location(from), to: try location(to), size: size)
+        source = from?.0
+        destination = to?.0
+    }
+
+    @discardableResult
+    func run(_ phase: ItemWork.Phase = .start, chunkSize: Int = ItemCopy.chunkSize) async throws -> ItemDetails {
+        let work = ItemWork(
+            item: item, phase: phase, spec: JobSpec(operation: operation, conflictPolicy: policy), source: source,
+            destination: destination, control: control,
+            save: { [beforeSave, saved] details in
+                try await beforeSave(details)
+                saved.append(details)
+            }, rememberedChoices: remembered, collidesWithSibling: collides, hasSkippedChildren: hasSkippedChildren)
+        return try await DataPath(chunkSize: chunkSize).perform(work)
+    }
+
+    /// As the queue holds it: with the details that were saved last.
+    var savedItem: TransferItem {
+        var item = item
+        if let last = saved.values.last { item.apply(last) }
+        return item
+    }
+
+    /// The same item in a new run, from what was saved last.
+    func again() -> Performing {
+        var next = self
+        next.item = savedItem
+        next.control = RunControl(speedLimit: nil)
+        next.beforeSave = { _ in }
+        next.saved = Recorder()
+        return next
+    }
+
+    /// The same item after the user has answered.
+    func decided(_ kind: ConflictKind, _ decision: ConflictDecision?) -> Performing {
+        var next = again()
+        var details = ItemDetails(next.item)
+        details.conflict = JobItem.ItemConflict(kind: kind, decision: decision)
+        next.item.apply(details)
+        return next
+    }
+
+    func discard() async throws {
+        try await DataPath().discard(savedItem, on: try #require(destination))
+    }
+}
+
 extension TransferItem {
     fileprivate var details: ItemDetails { ItemDetails(self) }
+}
+
+/// The conflict that `body` ends with.
+func raised<Success>(
+    _ comment: Comment? = nil, sourceLocation: SourceLocation = #_sourceLocation, _ body: () async throws -> Success
+) async throws -> ConflictOutcome {
+    var outcome: ConflictOutcome?
+    do { _ = try await body() } catch let raised as ConflictOutcome { outcome = raised }
+    return try #require(outcome, comment, sourceLocation: sourceLocation)
+}
+
+extension ConflictOutcome {
+    /// The kind that the user is asked about.
+    var askedKind: ConflictKind? {
+        if case .ask(let kind, _, _) = self { kind } else { nil }
+    }
+
+    /// The name of what the user is asked about.
+    var askedName: String? {
+        if case .ask(_, _, let destination) = self { destination?.name.display } else { nil }
+    }
 }
 
 /// An item as the queue holds it when it starts.

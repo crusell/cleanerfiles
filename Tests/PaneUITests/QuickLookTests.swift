@@ -108,8 +108,12 @@ final class Unit_App_QuickLookItems {
         await wait { self.paths(items) == ["/"] }
     }
 
-    @Test("The arrow keys of the panel select the next item, those of Quick Look are taken, and the others are its own")
-    func keys() async throws {
+    @Test(
+        "The arrow keys of the panel select the next item, those of Quick Look are taken, and the others are its own",
+        arguments: fileViewModes)
+    func keys(mode: ViewMode) async throws {
+        tab.viewMode = mode
+        await wait { self.pane.fileViewController is ColumnViewController == (mode == .columns) }
         select("x")
         let items = items()
         #expect(items.previewPanel(nil, handle: TestKey.down.event(in: window)))
@@ -118,6 +122,22 @@ final class Unit_App_QuickLookItems {
         #expect(items.previewPanel(nil, handle: TestKey.space.event(in: window)))
         #expect(items.previewPanel(nil, handle: TestKey.text("y").event(.command, in: window)))
         #expect(!items.previewPanel(nil, handle: TestKey.return.event(in: window)))
+    }
+
+    @Test("In icon view ← and → select the next item too, unless the panel has several to go through")
+    func keysOfIcons() async throws {
+        tab.viewMode = .icons
+        await wait { self.pane.fileViewController is IconViewController }
+        select("x")
+        let items = items()
+        #expect(items.previewPanel(nil, handle: TestKey.right.event(in: window)))
+        #expect(tab.selection.names == [name("y")])
+        await wait { self.paths(items) == ["/a/y"] }
+        #expect(items.previewPanel(nil, handle: TestKey.left.event(in: window)))
+        #expect(tab.selection.names == [name("x")])
+        select("x", "y")
+        await wait { self.paths(items).count == 2 }
+        #expect(!items.previewPanel(nil, handle: TestKey.right.event(in: window)))
     }
 
     @Test("The pane with the focus is where the panel finds its controller")

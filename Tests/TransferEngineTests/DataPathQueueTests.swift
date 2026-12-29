@@ -14,90 +14,7 @@ private let creatingOrTrashing: Set<FaultyFileSystem.Operation> = [
     .createDirectory, .openWrite, .createSymlink, .copyWithinFileSystem, .trash,
 ]
 
-/// Holds a call until the test opens it. A cancelled task goes on.
-private struct Gate: Sendable {
-    private let isReached = Watched(false)
-    private let isOpen = Watched(false)
-
-    func pass() async {
-        isReached.update { $0 = true }
-        await isOpen.wait { $0 }
-    }
-
-    func reached() async { await isReached.wait { $0 } }
-    func open() { isOpen.update { $0 = true } }
-}
-
-private enum Node: Equatable, Sendable {
-    case directory
-    case file(Data)
-    case link(String)
-    case unreadable
-}
-
-extension FileSystem {
-    /// Everything below `text`, by the path from there. Links are not followed.
-    fileprivate func tree(_ text: String = "") async throws -> [String: Node] {
-        var result: [String: Node] = [:]
-        try await add(path(text), "", to: &result)
-        return result
-    }
-
-    private func add(_ directory: VFSPath, _ prefix: String, to result: inout [String: Node]) async throws {
-        for entry in try await entries(directory) {
-            let path = try directory.appending(entry.name)
-            let name = prefix + entry.name.display
-            result[name] = try await node(at: path)
-            if entry.kind == .directory { try await add(path, name + "/", to: &result) }
-        }
-    }
-
-    fileprivate func node(at path: VFSPath) async throws -> Node {
-        let entry = try await stat(path, followSymlinks: false)
-        switch entry.kind {
-        case .directory: return .directory
-        case .symlink: return .link(entry.symlinkTarget ?? "")
-        case .file, .other:
-            do { return .file(try await readAll(path)) } catch VFSError.permissionDenied { return .unreadable }
-        }
-    }
-}
-
-extension VFSPath {
-    /// Without the slash of the root.
-    fileprivate var text: String { components.map(\.display).joined(separator: "/") }
-}
-
-/// As the pool will have to: `canRemoveMany` comes from the capabilities of the very file system that is served.
-private func setStatus(
-    of fileSystem: any FileSystem, isConnected: Bool = true, in sessions: FakeSessions
-) async throws {
-    sessions.setStatus(
-        of: fileSystem.id, isConnected: isConnected, slots: fileSystem.id == .local ? nil : 4,
-        canRemoveMany: try await fileSystem.capabilities(at: .root).bulkRemove)
-}
-
-/// Runs `body` with a queue on a new journal that performs its items with `DataPath` on `fileSystems`.
-private func withDataPath(
-    _ fileSystems: any FileSystem..., runningItems: Int = 4, _ body: (TestQueue) async throws -> Void
-) async throws {
-    let sessions = FakeSessions(fileSystems)
-    for fileSystem in fileSystems { try await setStatus(of: fileSystem, in: sessions) }
-    // The fake performer has no part in this.
-    try await withQueue(runningItems: runningItems, sessions: sessions, itemPerformer: DataPath(), body)
-}
-
-private typealias Ended = (job: Job, items: [TransferItem])
-
 extension TestQueue {
-    /// The job and its items as the journal has them when nothing is left to do.
-    fileprivate func run(_ operation: JobSpec.Operation, policy: ConflictPolicy = .ask) async throws -> Ended {
-        let id = try await queue.submit(JobSpec(operation: operation, conflictPolicy: policy))
-        let job = try await end(of: id)
-        #expect(await queue.wait { $0.isEmpty })
-        return (job, try await queue.items(of: id))
-    }
-
     /// The connection is lost or has come back, and the queue is told.
     fileprivate func setConnection(of fileSystem: any FileSystem, _ isConnected: Bool) async throws {
         try await setStatus(of: fileSystem, isConnected: isConnected, in: sessions)
@@ -283,8 +200,16 @@ struct Unit_Transfer_DataPathQueue: SchedulerFixtures {
         try await withDataPath(fileSystem) { test in
             let ended = try await test.run(
                 .move(sources: try await sources(in: memory), destinationDirectory: .at("to")), policy: .overwrite)
-            #expect(ended.job.state == .completedWithErrors)
-            #expect(ended.items.allSatisfy { $0.item.state == ($0.name == "empty" ? .done : .failed) })
+            // Each file and link is found to be itself. The folders around them merge and stay.
+            #expect(ended.job.state == .completed)
+            for item in ended.items {
+                let isFolder = item.item.kind == .directory
+                #expect(item.item.state == (isFolder ? .done : .skipped))
+                if !isFolder { #expect(item.item.warnings == [ItemWarning.sameFile]) }
+            }
+            // A folder that keeps a skipped child is not removed, and says so.
+            let kept = ended.items.filter { $0.item.warnings == [ItemWarning.sourceNotRemoved] }
+            #expect(kept.map(\.name).sorted() == ["a", "b"])
         }
         #expect(try await memory.tree() == before)
     }
@@ -467,15 +392,18 @@ struct Unit_Transfer_DataPathQueue: SchedulerFixtures {
         let to = route == .within ? from : try await folders([], id: far)
         try await to.put(old, at: "to/file")
         try await withDataPath(from, to) { test in
-            let ended = try await test.run(
-                .copy(sources: try await sources(in: from), destinationDirectory: .at("to", on: to.id)),
-                policy: policy)
-            if policy == .overwrite {
-                isDone(ended)
-            } else {
-                #expect(ended.job.state == .failed)
-                #expect(ended.items.map(\.item.lastError) == [.alreadyExists(try path("to/file"))])
-            }
+            let copy = JobSpec.Operation.copy(
+                sources: try await sources(in: from), destinationDirectory: try .at("to", on: to.id))
+            if policy == .overwrite { return isDone(try await test.run(copy, policy: policy)) }
+            let job = try await test.queue.submit(JobSpec(operation: copy, conflictPolicy: policy))
+            _ = try await test.settled(job)
+            let conflict = try await test.conflicts(1)[0]
+            #expect(conflict.kind == .fileExists)
+            #expect(try await test.queue.items(of: job).map(\.item.state) == [.needsDecision])
+            #expect(try await to.tree("to") == ["file": .file(old)])
+            try await test.answer(conflict, .skip)
+            #expect(try await test.ended(job).job.state == .completed)
+            #expect(try await test.queue.items(of: job).map(\.item.state) == [.skipped])
         }
         #expect(try await to.tree("to") == ["file": .file(policy == .overwrite ? content : old)])
         #expect(try await from.tree("from") == ["file": .file(content)])

@@ -130,6 +130,7 @@ flowchart TD
   EngineService --> TransferEngine
   EngineService --> SyncEngine
   EngineService --> InMemoryFS
+  EngineService --> SSHTransport
   InMemoryFS --> VFS
   TestSupport --> InMemoryFS
   EngineService --> SFTPBackend & SCPBackend & FTPBackend & S3Backend & WebDAVBackend & ArchiveBackend & LocalFS
@@ -144,7 +145,7 @@ flowchart TD
 
 | Module | Responsibility | Platform | May import |
 |---|---|---|---|
-| `VFS` | Core types and the `FileSystem` protocol (section 4); `ConnectionSpec` with its options and validation, which the app stores, the engine receives and the backends read ([protocols.md](protocols.md) section 2.1); the trust prompts and credential requests that a backend raises. No I/O. | portable | Foundation |
+| `VFS` | Core types and the `FileSystem` protocol (section 4); `ConnectionSpec` with its options and validation, which the app stores, the engine receives and the backends read ([protocols.md](protocols.md) section 2.1); the trust prompts and credential requests that a backend raises; a streaming digest for each checksum algorithm. No I/O. | portable | Foundation, CryptoKit where it exists (`canImport`) |
 | `Diagnostics` | Logging facade (`os.Logger` on macOS, stderr on Linux) and the redacting wrapper type every module uses for values from the network or the user. | portable | Foundation, os (macOS only) |
 | `LocalFS` | `FileSystem` for local volumes. Portable core (list, stat, read, write, rename, remove through POSIX/Foundation) so Linux tests have an on-disk file system; Darwin-only extras behind `#if canImport(Darwin)`: `copyfile` with clone, trash, tags, xattrs, ACLs, `DirectoryWatcher` (FSEvents), `FolderBookmark` (finds a watched folder that was renamed) and `VolumeList` (mounted volumes, DiskArbitration notifications, eject). `NetworkShareMounter` mounts SMB shares through NetFS. Only the app calls `NetworkShareMounter` and `VolumeList.eject`. | portable core, macOS extras | Foundation, Dispatch, Synchronization, Darwin, UniformTypeIdentifiers, CoreServices, DiskArbitration, NetFS (the last not used yet) |
 | `SSHTransport` | Spawns and supervises `/usr/bin/ssh` ControlMasters, opens subsystem/exec channels as child processes, askpass socket server, `ssh_config` discovery. Children are started with `posix_spawn`, because Foundation `Process` cannot supervise a ControlMaster on Linux ([protocols.md](protocols.md) section 3.2). | portable (needs OpenSSH) | Foundation, Darwin or Glibc; Security for the peer check of the askpass socket, on macOS only |
@@ -166,7 +167,7 @@ flowchart TD
 | `PaneUI` | AppKit file views (list, column, icon), the transfers table, path bar, drag and drop, inline rename. | macOS | AppKit, Observation, UniformTypeIdentifiers, os (`OSSignposter` only) |
 | `TerminalUI` | SwiftTerm view wrapper and pty management. | macOS | AppKit, SwiftTerm |
 | `AppUI` | SwiftUI shell: window scenes, toolbar, sidebar, inspector, transfer panel, sheets, settings, command palette. | macOS | SwiftUI, AppKit (hosting glue only) |
-| `InMemoryFS` | In-memory `FileSystem` for tests and for the debug-only connection of the engine. It is apart from `TestSupport`, so that the engine does not link Testing. | portable | Foundation, CryptoKit where it exists (`canImport`), `VFS` |
+| `InMemoryFS` | In-memory `FileSystem` for tests and for the debug-only connection of the engine. It is apart from `TestSupport`, so that the engine does not link Testing. | portable | Foundation, `VFS` |
 | `TestSupport` | The `FileSystem` conformance suite, scripted transcript server, fault-injecting `FileSystem` wrapper, a listing `FileSystem` whose batches a test releases, a manual clock, the resident memory of the process, fixtures, the shared test tags. | portable | Foundation, Synchronization, Testing, Darwin or Glibc (`canImport`, POSIX sockets of the transcript server), CryptoKit where it exists (`canImport`), `InMemoryFS`, `VFS` |
 
 Dependency rules. They follow from the package graph, but a plain `swift build` only warns when a module imports one it does not declare. They are **enforced only by building with `--explicit-target-dependency-import-check error`**, as CI does ([testing.md](testing.md) section 18). The check works only on macOS, so the `macos` job enforces the rules: on Linux the default build system accepts an undeclared import. It needs a clean full build; a `--target` build, and an incremental build after one, can miss an undeclared import (spike S8):
@@ -294,6 +295,7 @@ public protocol FileSystem: Sendable {
 
     func createDirectory(_ path: VFSPath) async throws
     func remove(_ path: VFSPath) async throws                     // file or empty directory
+    /// With `overwrite`, `alreadyExists` means only that both paths are hard links of one file.
     func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws
     func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws
 
@@ -354,7 +356,7 @@ public struct AttributeChanges: Equatable, Codable, Sendable {
 
 Owner and group are read-only in v1 ([ui.md](ui.md) section 9.8): they are shown from `Entry.permissions`, and every backend throws `unsupported` when `owner` or `group` is set.
 
-`Entry.backendSpecific` is display-only for remote backends. `LocalFS` additionally uses three well-known keys that `AppCore` and `PaneUI` may read: `isPackage`, `isLocked` and `isDataless` (values `"1"`); the engines never depend on them ([local-files.md](local-files.md)).
+`Entry.backendSpecific` is display-only for remote backends. `LocalFS` additionally uses three well-known keys that `AppCore` and `PaneUI` may read: `isPackage`, `isLocked` and `isDataless` (values `"1"`); the engines never depend on them ([local-files.md](local-files.md)). Legacy SCP sets `nameIsUncertain` (value `"1"`) on an entry that it keeps although its name or link target may be wrong ([protocols.md](protocols.md) section 5.5); it is for display only, and no code may branch on it.
 
 Gaps that `TransferEngine` has met and that are still open:
 
@@ -544,7 +546,7 @@ The engine's `Info.plist` carries an App Transport Security exception allowing p
 ## 9. Concurrency and performance rules
 
 - `PaneUI`, `AppUI`, `TerminalUI` and the observable model classes of `AppCore` are `@MainActor`. Value types and protocols in `AppCore` that carry no UI state of their own are nonisolated and `Sendable`, so that they can be compared, and used for sorting, off the main actor. Nothing on the main actor performs file or network I/O.
-- Each backend session is an `actor`. The queue actor starts one task for each run (one item, or one batch of small files) and one lister task for each job that is being expanded. It keeps these tasks and cancels them itself; they are not child tasks. Cancellation is Swift task cancellation end to end and must reach the socket or child process within 1 s, except while a copy is being published ([transfers.md](transfers.md) section 5). The queue deletes the partial data of a cancelled item afterwards, over the browse session, and keeps the destination claimed until then.
+- Each backend session is an `actor`. In SFTP the actor is `SFTPPipeline`, which owns all changing state of a session; `SFTPSession` is the immutable value with what was agreed at its start (extensions, limits, home folder) and holds the pipeline. The queue actor starts one task for each run (one item, or one batch of small files) and one lister task for each job that is being expanded. It keeps these tasks and cancels them itself; they are not child tasks. Cancellation is Swift task cancellation end to end and must reach the socket or child process within 1 s, except while a copy is being published ([transfers.md](transfers.md) section 5). The queue deletes the partial data of a cancelled item afterwards, over the browse session, and keeps the destination claimed until then.
 - Listings are streamed in batches; a 100,000-entry local folder must show its first rows within 100 ms and finish within 2 s on an internal SSD; sorting happens off the main actor.
 - Progress events are coalesced in the engine (10 Hz per job). The app adds them up for the whole queue.
 - No unbounded buffers: `ByteSource` to `ByteSink` copy uses a fixed chunk (default 256 KiB, backend may ask for another) with back-pressure from `write`.
@@ -594,7 +596,7 @@ All modules log through the `Diagnostics` facade, never `os.Logger` or `print` d
 - **Connection**: saved description of how to reach a remote (`ConnectionSpec`).
 - **Session**: a live authenticated link for a connection, owned by the engine.
 - **Engine**: the `CleanerFilesEngine.xpc` process.
-- **`cfm`**: a historical short prefix from the earlier working name. It survives in `cfm-askpass`, the `.cfmpart` and `.cfmold` file suffixes and the `CFM_` environment variables, and is not to be renamed.
+- **`cfm`**: a historical short prefix from the earlier working name. It survives in `cfm-askpass`, the `.cfmpart`, `.cfmold` and `.cfmmark` suffixes and the `CFM_` environment variables, and is not to be renamed.
 - **Job**: one user-visible unit in the transfer queue (for example "copy 3 items to X"); expands into **items** (one file or directory each).
 - **Location**: a file system id plus a path.
 - **Limited mode**: legacy SCP, where listing comes from parsing shell output and several operations are unavailable.

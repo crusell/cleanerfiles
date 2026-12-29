@@ -118,13 +118,37 @@ public struct Toxiproxy: Sendable {
             let enabled: Bool
             let toxics: [Toxic]
         }
-        return try JSONDecoder().decode([String: Listed].self, from: try await send("GET", "/proxies"))
+        return try JSONDecoder().decode([String: Listed].self, from: try await state())
             .mapValues { ProxyState(isEnabled: $0.enabled, toxics: $0.toxics.map(\.name)) }
     }
 
     /// Off is what `testing.md` calls `down`: no new connection, and the open ones are closed.
     public func setEnabled(_ enabled: Bool, proxy: String) async throws {
         try await send("POST", "/proxies/\(proxy)", body: try JSONEncoder().encode(["enabled": enabled]))
+    }
+
+    /// Where the proxy connects to, as `host:port`. toxiproxy closes the open connections of the proxy.
+    /// `reset` does not take this back.
+    public func setUpstream(_ upstream: String, proxy: String) async throws {
+        try await send("POST", "/proxies/\(proxy)", body: try JSONEncoder().encode(["upstream": upstream]))
+    }
+
+    /// Runs `body` with `upstream` and sets `original` afterwards, also after an error or a cancellation. The caller
+    /// gives `original`, because a run that crashed may have left another one on the server.
+    public func withUpstream(
+        _ upstream: String, restoring original: String, of proxy: String, _ body: () async throws -> Void
+    ) async throws {
+        try await withCleanup {
+            try await setUpstream(upstream, proxy: proxy)
+            try await body()
+        } cleanup: {
+            try await setUpstream(original, proxy: proxy)
+        }
+    }
+
+    /// The JSON that toxiproxy answers about all its proxies.
+    public func state() async throws -> Data {
+        try await send("GET", "/proxies")
     }
 
     /// Enables every proxy and removes every toxic.

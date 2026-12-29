@@ -22,7 +22,7 @@ import VFS
     var folder: PaneFolder { main.folders.first }
     var tab: TabModel { folder.tab }
     var controller: PaneViewController { content.paneArea.panes[0] }
-    var list: ListViewController { controller.fileViewController! }
+    var list: ListViewController { controller.fileViewController as! ListViewController }
     var table: NSTableView { list.table }
     var status: String { controller.statusBar.label.stringValue }
     var shown: [String] { list.dataSource.rows.order.indices.map { list.dataSource.entry(at: $0).name.display } }
@@ -112,6 +112,26 @@ import VFS
 @MainActor
 @Suite(.serialized, .tags(.unit, .app), .timeLimit(.minutes(1)))
 struct Unit_App_SearchJourney {
+    @Test("Results show as a list in place of icons and columns, which come back", arguments: [ViewMode.icons, .columns])
+    func otherViews(mode: ViewMode) async throws {
+        let journey = try await Journey()
+        defer { journey.close() }
+        journey.tab.viewMode = mode
+        try await eventually { !(journey.controller.fileViewController is ListViewController) }
+
+        journey.tab.search(for: "s")
+        try await eventually { journey.controller.fileViewController is ListViewController }
+        let search = try await journey.search(1)
+        search.yield(try journey.found(["a/b/same", "a/d/same"]))
+        search.finish()
+        try await journey.shows(["same", "same"])
+        #expect(journey.table.tableColumns.map(\.identifier.rawValue).contains("path"))
+
+        journey.model.perform(.cancel)
+        try await eventually { !(journey.controller.fileViewController is ListViewController) }
+        #expect(journey.tab.viewMode == mode)
+    }
+
     @Test("Results lead to their real folders, and Esc goes back one step at a time")
     func searchFilterEscape() async throws {
         let journey = try await Journey()

@@ -26,11 +26,11 @@ extension WindowModel {
         case .sameFolderInOtherPane: go(to: tab.location, in: activePane.other)
         case .focusNextRegion: moveFocus(by: 1)
         case .focusPreviousRegion: moveFocus(by: -1)
-        case .reload: tab.listing.reload()
+        case .reload: for listing in tab.listings { listing.reload() }
         case .cancel: tab.cancel()
         case .selectAll: tab.selection.selectAll(in: tab.listing.rows.orderedNames)
-        case .moveFocusRowUp: tab.selection.moveFocusRow(.up, in: tab.listing.rows.orderedNames)
-        case .moveFocusRowDown: tab.selection.moveFocusRow(.down, in: tab.listing.rows.orderedNames)
+        case .moveFocusRowUp: moveFocusRow(.up)
+        case .moveFocusRowDown: moveFocusRow(.down)
         case .toggleFocusRow: tab.selection.toggleFocusRow(in: tab.listing.rows.orderedNames)
         case .switchPane: switchPane()
         case .newTab: pane(activePane).addTab(TabModel(location: tab.location))
@@ -43,6 +43,8 @@ extension WindowModel {
         case .showHiddenFiles: showsHiddenFiles.toggle()
         case .showTabBar: showsTabBar.toggle()
         case .showSidebar: sidebarVisible.toggle()
+        case .bigger: changeSize(by: 1)
+        case .smaller: changeSize(by: -1)
         default: break
         }
     }
@@ -60,10 +62,32 @@ extension WindowModel {
         go(to: Location(fileSystem: .local, path: path))
     }
 
-    /// An arrow key, with ⇧ if it extends. Returns the row it moves to.
-    package func moveSelection(_ direction: Selection.Direction, extends: Bool) -> FileName? {
+    /// The icons in icon view, and the text in the other views.
+    private func changeSize(by step: Int) {
+        guard tab.shownViewMode == .icons else {
+            listTextSize += step
+            return
+        }
+        let sizes = Self.iconSizes
+        let index = sizes.firstIndex(of: iconSize)! + step
+        if sizes.indices.contains(index) { iconSize = sizes[index] }
+    }
+
+    /// An arrow key, with ⇧ if it extends. Returns the row it moves to. ↑ and ↓ move by a line, and ← and →, which only
+    /// the icon view has, by one item.
+    package func moveSelection(
+        _ direction: Selection.Direction, inLine: Bool = false, extends: Bool
+    ) -> FileName? {
         let names = tab.listing.rows.orderedNames
-        return extends ? tab.selection.extend(direction, in: names) : tab.selection.move(direction, in: names)
+        let step = inLine ? 1 : tab.lineLength
+        return extends
+            ? tab.selection.extend(direction, by: step, in: names) : tab.selection.move(direction, by: step, in: names)
+    }
+
+    /// ⌥ with an arrow key.
+    package func moveFocusRow(_ direction: Selection.Direction, inLine: Bool = false) {
+        tab.selection.moveFocusRow(
+            direction, by: inLine ? 1 : tab.lineLength, in: tab.listing.rows.orderedNames)
     }
 
     /// Selects the first row whose name starts with `text`, case and diacritics aside, and returns it.
@@ -83,11 +107,12 @@ extension WindowModel {
         case .reload, .switchPane, .newWindow, .newTab, .closeTab, .closeWindow, .go, .selectAll, .moveFocusRowUp,
             .moveFocusRowDown, .toggleFocusRow, .home, .desktop, .documents, .downloads, .goToFolder,
             .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion, .filterInPane, .help,
-            .keyboardShortcuts:
+            .keyboardShortcuts, .bigger, .smaller:
             return .enabled
-        // The other two come with their views (M4-T08 and M4-T09).
-        case .setViewMode(.list):
-            return CommandState(isChecked: tab.viewMode == .list)
+        case .setViewMode(let mode):
+            return CommandState(
+                disabledReason: mode != .list && tab.search?.showsResults == true ? .resultsAreAList : nil,
+                isChecked: tab.shownViewMode == mode)
         case .sortBy(let key):
             return CommandState(isChecked: tab.sort.key == key)
         case .setDensity(let density):

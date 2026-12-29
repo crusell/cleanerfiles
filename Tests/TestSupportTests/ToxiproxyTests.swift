@@ -10,15 +10,26 @@ struct Unit_VFS_Toxiproxy {
         let body: String
     }
 
+    private struct Failure: Error, Equatable {}
+
     /// Makes one call against an HTTP stub that answers it with `status` and `answer`, and returns the request.
     private func record(
         status: Int = 200, answer: String = "{}", _ call: (Toxiproxy) async throws -> Void
     ) async throws -> Request {
+        try #require(try await record(1, status: status, answer: answer, call).first)
+    }
+
+    /// As above, for a call that makes `count` requests.
+    private func record(
+        _ count: Int, status: Int = 200, answer: String = "{}", _ call: (Toxiproxy) async throws -> Void
+    ) async throws -> [Request] {
         let listener = try LoopbackSocket.listen()
-        async let request = onDedicatedThread { try Self.serve(listener, status: status, answer: answer) }
+        async let requests = onDedicatedThread {
+            try (0..<count).map { _ in try Self.serve(listener, status: status, answer: answer) }
+        }
         let endpoint = try #require(URL(string: "http://127.0.0.1:\(listener.port)"))
         try await call(Toxiproxy(endpoint: endpoint))
-        return try await request
+        return try await requests
     }
 
     private static func serve(_ listener: LoopbackSocket, status: Int, answer: String) throws -> Request {
@@ -128,6 +139,55 @@ struct Unit_VFS_Toxiproxy {
         #expect(request.method == "POST")
         #expect(request.path == "/proxies/ssh-swap")
         #expect(try canonical(request.body) == #"{"enabled":\#(enabled)}"#)
+    }
+
+    @Test func setUpstreamPostsTheUpstreamAlone() async throws {
+        let request = try await record { try await $0.setUpstream("sshd-altkey:22", proxy: "ssh-swap") }
+        #expect(request.method == "POST")
+        #expect(request.path == "/proxies/ssh-swap")
+        #expect(try canonical(request.body) == canonical(#"{"upstream":"sshd-altkey:22"}"#))
+    }
+
+    private enum End: CaseIterable { case success, error, cancellation }
+
+    @Test(arguments: End.allCases)
+    private func withUpstreamRestoresTheOriginal(end: End) async throws {
+        let ran = Recorder<String>()
+        let requests = try await record(2) { toxiproxy in
+            // A task of its own, so that the cancellation stays in it.
+            let task = Task {
+                try await toxiproxy.withUpstream("sshd-altkey:22", restoring: "sshd-main:22", of: "ssh-swap") {
+                    ran.append("body")
+                    switch end {
+                    case .success: return
+                    case .error: throw Failure()
+                    case .cancellation:
+                        withUnsafeCurrentTask { $0?.cancel() }
+                        try Task.checkCancellation()
+                    }
+                }
+            }
+            switch end {
+            case .success: try await task.value
+            case .error: await #expect(throws: Failure()) { try await task.value }
+            case .cancellation: await #expect(throws: CancellationError.self) { try await task.value }
+            }
+        }
+        #expect(ran.values == ["body"])
+        #expect(requests.map(\.path) == ["/proxies/ssh-swap", "/proxies/ssh-swap"])
+        #expect(
+            try requests.map { try canonical($0.body) }
+                == ["sshd-altkey:22", "sshd-main:22"].map { try canonical(#"{"upstream":"\#($0)"}"#) })
+    }
+
+    @Test func stateReturnsTheAnswerAsItIs() async throws {
+        let answer = #"{"ssh-swap":{"upstream":"sshd-main:22","enabled":true}}"#
+        let request = try await record(answer: answer) {
+            let state = try await $0.state()
+            #expect(state == Data(answer.utf8))
+        }
+        #expect(request.method == "GET")
+        #expect(request.path == "/proxies")
     }
 
     @Test func resetPosts() async throws {
