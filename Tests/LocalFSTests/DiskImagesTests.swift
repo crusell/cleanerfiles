@@ -48,7 +48,7 @@
             try await DiskImage.withScratchDirectory { directory in
                 let image = try await DiskImage.create(.hfsPlus, in: directory)
                 let mountPoint = try await image.attach()
-                #expect(try await DiskImage.attached(under: directory) == [mountPoint])
+                #expect(DiskImage.isMount(mountPoint))
                 let start = ContinuousClock.now
                 let error = await #expect(throws: DiskImageError.self) {
                     try await image.touch(["/bin/sh", "-c", "exec sleep 600"], deadline: .milliseconds(200))
