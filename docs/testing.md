@@ -408,7 +408,7 @@ services:
     build: ./images/sshd
     environment: { SSHD_CONF: main }
     volumes: ["./.generated:/generated:ro", "./seed:/seed:ro"]
-    tmpfs: ["/home/test/full:size=16m"]
+    tmpfs: ["/home/test/full:size=16m,mode=1777"] # without the mode, a restart makes it 755
     cap_add: [NET_ADMIN]            # for netem in the fault tier
     healthcheck:                    # each check writes to the server's log, so they are rare after the start
       test: ["CMD", "nc", "-z", "127.0.0.1", "22"]
