@@ -669,7 +669,10 @@ struct Unit_Transfer_ConflictsPolicies: SchedulerFixtures {
                         items = try await test.settled(id)
                     }
                     #expect(items.map(\.item.state) == [outcome == .replaced ? .done : .skipped], comment)
-                    #expect(items.map(\.item.warnings) == [warnings], comment)
+                    // Of the same size and an unclear date, the two can be one file: then the date stays behind.
+                    let leavesDate = outcome == .replaced && source == .file && route == .moveBetween
+                    let expected = leavesDate ? [ItemWarning.attributesDropped] : warnings
+                    #expect(items.map(\.item.warnings) == [expected], comment)
                     #expect(try await test.ended(id).job.state == .completed, comment)
                     try await world.expectTrees(
                         source: sourceTree(outcome, source, route),

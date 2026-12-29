@@ -70,11 +70,34 @@
         }
     }
 
+    /// For all lists, so that a share without an answer holds one thread only.
+    private let networkVolumes = NetworkVolumes(limit: .milliseconds(300)) { fileURL($0).flatMap(Volume.init) }
+
     /// Blocks. The URLs are new in each call, so no value comes from the cache of a URL.
     private func mountedVolumes(includesHidden: Bool) -> [Volume] {
-        let urls = FileManager.default.mountedVolumeURLs(
-            includingResourceValuesForKeys: nil, options: includesHidden ? [] : .skipHiddenVolumes)
-        return (urls ?? []).compactMap(Volume.init)
+        let mounts = mountedFileSystems().filter { includesHidden || $0.f_flags & UInt32(MNT_DONTBROWSE) == 0 }
+        let shares = networkVolumes.volumes(mounts.filter { $0.f_flags & UInt32(MNT_LOCAL) == 0 })
+        return mounts.compactMap { mount in
+            guard let path = mountPoint(of: mount) else { return nil }
+            guard mount.f_flags & UInt32(MNT_LOCAL) != 0 else { return shares[path] }
+            return fileURL(path).flatMap(Volume.init)
+        }
+    }
+
+    /// Not `FileManager.mountedVolumeURLs`, which can lack a volume for 8 to 17 ms after it was mounted (macOS 27.2.1).
+    func mountedFileSystems() -> [statfs] {
+        var volumes: [statfs] = []
+        var count = 0
+        repeat {
+            // With room for volumes that are mounted between the two calls.
+            volumes = Array(repeating: .init(), count: Int(max(0, getfsstat(nil, 0, MNT_NOWAIT))) + 16)
+            count = Int(getfsstat(&volumes, Int32(volumes.count * MemoryLayout<statfs>.stride), MNT_NOWAIT))
+        } while count == volumes.count
+        return Array(volumes.prefix(max(0, count)))
+    }
+
+    func mountPoint(of volume: statfs) -> VFSPath? {
+        withUnsafeBytes(of: volume.f_mntonname) { try? vfsPath($0.prefix { $0 != 0 }) }
     }
 
     extension Volume {
@@ -111,8 +134,7 @@
     private func isMountPoint(_ path: VFSPath) -> Bool {
         var volume = statfs()
         guard withFilePath(path, { statfs($0, &volume) }) == 0 else { return false }
-        let mountPoint = withUnsafeBytes(of: volume.f_mntonname) { try? vfsPath($0.prefix { $0 != 0 }) }
-        return mountPoint == path
+        return mountPoint(of: volume) == path
     }
 
     /// The context of the DiskArbitration callbacks. NSWorkspace has the same notifications, but it is AppKit, which the

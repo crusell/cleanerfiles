@@ -32,7 +32,8 @@
             if let path = try await mountPoint(of: connection, share) { return path }
 
             let (status, mountPoints) = try await MountRequest(system).run(
-                shareAddress(connection, share), connection.user)
+                // NetFS refuses "DOMAIN;user" (macOS 27.2.1).
+                shareAddress(connection, share), connection.user?.replacing(";", with: "\\"))
             // With EEXIST the share is mounted already.
             if status == 0 || status == EEXIST, let first = mountPoints.first { return try vfsPath(first.utf8) }
             if status == EEXIST, let path = try await mountPoint(of: connection, share) { return path }

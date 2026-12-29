@@ -30,8 +30,14 @@ package struct ListingContents: Sendable {
     /// The same entries, sorted and filtered another way.
     @concurrent package func arranged(by arrangement: ListingArrangement) async -> ListingContents {
         dispatchPrecondition(condition: .notOnQueue(.main))
-        var kinds = KindText()
-        let values = rows.entries.map { SortValue(of: $0, in: arrangement, &kinds) }
+        var values = values
+        // Not for each key typed into the filter.
+        if arrangement.sort.key != self.arrangement.sort.key
+            || arrangement.foldersFirst != self.arrangement.foldersFirst
+        {
+            var kinds = KindText()
+            values = rows.entries.map { SortValue(of: $0, in: arrangement, &kinds) }
+        }
         let order = Sorter(rows.entries, keys, values, arrangement).order(of: rows.entries.indices)
         return ListingContents(
             entries: rows.entries, order: order, indexByName: rows.indexByName, keys: keys, values: values,

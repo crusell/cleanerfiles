@@ -36,7 +36,7 @@ public final class ListingModel {
 
     private let clock: any Clock<Duration>
     private var contents = ListingContents()
-    private var source: (directory: VFSPath, fileSystem: any FileSystem)?
+    private var source: Source?
 
     /// Raised when the current listing is over, so that what still comes back from it is recognised.
     private var generation = 0
@@ -51,6 +51,13 @@ public final class ListingModel {
 
     private var consumers: [Int: AsyncStream<ListingUpdate>.Continuation] = [:]
     private var lastConsumer = 0
+
+    /// Where the rows come from.
+    private struct Source {
+        let entries: @MainActor () -> AsyncThrowingStream<[Entry], any Error>
+        /// Whether reading again after a lost connection would connect again.
+        let needsConnection: Bool
+    }
 
     public init(clock: any Clock<Duration> = ContinuousClock()) {
         self.clock = clock
@@ -81,7 +88,18 @@ public final class ListingModel {
 
     /// Always starts from scratch.
     public func list(_ directory: VFSPath, on fileSystem: any FileSystem) {
-        source = (directory, fileSystem)
+        list(
+            Source(
+                entries: { fileSystem.list(directory) }, needsConnection: fileSystem.id.connectionID != nil))
+    }
+
+    /// Rows that come from elsewhere than one folder. Read again by a refresh or a reload.
+    package func list(from stream: @escaping @MainActor () -> AsyncThrowingStream<[Entry], any Error>) {
+        list(Source(entries: stream, needsConnection: false))
+    }
+
+    private func list(_ source: Source) {
+        self.source = source
         restart(as: .loading)
         read()
     }
@@ -102,7 +120,7 @@ public final class ListingModel {
         case .disconnected:
             // The rows of a lost server stay until it is back, and a refresh, which can come on its own, does not connect
             // again. A local folder is disconnected only by an end of the engine, and no connection reports its return.
-            if source?.fileSystem.id.connectionID != nil { break }
+            if source?.needsConnection == true { break }
             relist()
         }
     }
@@ -141,7 +159,7 @@ public final class ListingModel {
 
     private func relist() {
         if let source {
-            list(source.directory, on: source.fileSystem)
+            list(source)
         }
     }
 
@@ -182,7 +200,7 @@ public final class ListingModel {
 
     private func read() {
         guard let source else { return }
-        let stream = source.fileSystem.list(source.directory)
+        let stream = source.entries()
         reader = Task { [weak self, generation] in
             do {
                 for try await batch in stream {

@@ -107,6 +107,16 @@ public final class SidebarModel {
         sections.lazy.flatMap(\.items).first { $0.location == location }?.id
     }
 
+    /// The name of the system's label at this place among the tags.
+    package func tag(_ index: Int) -> String? {
+        tags.indices.contains(index) ? tags[index] : nil
+    }
+
+    /// For the highlight while the items with a tag show.
+    public func item(taggedWith tag: String) -> SidebarItem.ID? {
+        tags.firstIndex(of: tag).map(SidebarItem.ID.tag)
+    }
+
     // MARK: - Favourites
 
     public func canAddFavourite(_ location: Location) -> Bool {

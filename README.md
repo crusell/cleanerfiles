@@ -30,14 +30,15 @@ It will need macOS 27 and a Mac with Apple silicon.
 | File list of a pane: columns, sorting, selection and icons for up to 100,000 files | Done |
 | Keyboard control of a pane: arrows, type to select, open a folder, switch pane | Done |
 | App window: two panes side by side, stacked or alone, menu bar, toolbar, opening files in their app, sidebar with favourites and volumes, Help window, windows that come back after a relaunch, Quick Look for local files, column view and icon view; most file commands are still disabled | Done |
-| Transfer queue: job and item model, the journal that keeps the queue through a crash, the expansion of folders into items, the scheduler with priorities, pause, resume, cancel, reordering and the speed limit, and carrying the items out: copy, move, delete, Move to Trash, new folders, files and links, and continuing an interrupted copy (no interface yet) | Done |
+| Search by name in a local folder and everything below it, items with a tag, and Filter in Pane | Done |
+| Transfer queue: job and item model, the journal that keeps the queue through a crash, the expansion of folders into items, the scheduler with priorities, pause, resume, cancel, reordering and the speed limit, and carrying the items out: copy, move, delete, Move to Trash, new folders, files and links, continuing an interrupted copy, answering conflicts, checking each copy, and keeping dates, permissions and locks (no interface yet) | Done |
 | Reading and changing local files: write, new folder, rename, delete, attributes, tags, checksums (no interface yet) | Done |
 | Copying local files and Move to Trash (no interface yet) | Done |
 | Watching local folders for changes, and the list of mounted volumes with eject (no interface yet) | Done |
 | FTP and FTPS: TLS, reading server replies and folder listings (no connection yet) | Done |
 | SSH: logging in through the system's `ssh`, also through a jump host, checking and remembering host keys, and opening channels (not connected to the app yet) | Done |
-| Legacy SCP: reading the folder listings of servers without SFTP (no connection yet) | Done |
-| SFTP: the protocol's packets, including the OpenSSH extensions, and opening a session on a server (not yet usable in the app) | Done |
+| Legacy SCP: reading the folder listings of servers without SFTP, the file transfer protocol and the shell commands (no connection yet) | Done |
+| SFTP: the protocol's packets, including the OpenSSH extensions, opening a session on a server, and reading and writing files with resume (not yet usable in the app) | Done |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
 
 ## Build from source

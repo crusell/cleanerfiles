@@ -319,8 +319,11 @@ public protocol ByteSource: Sendable {   // pull model, engine controls chunk si
 // length as proof that every byte before it is there.
 public protocol ByteSink: Sendable {
     func write(_ data: Data) async throws
-    func finish() async throws           // commits; for S3 completes the multipart upload
-    func abort() async                   // discards; leaves resumable state if the backend can
+    func finish() async throws           // commits; for S3 completes the multipart upload. Throws
+                                         // VFSError.attributesNotSet if all but the date or mode is done
+    func abort() async                   // discards; leaves resumable state if the backend can.
+                                         // After an error, also `cancelled`, the caller calls it before it uses the
+                                         // path again: until it returns, the sink may still cut or remove the file
 }
 
 public struct WriteOptions: Equatable, Codable, Sendable {
@@ -333,10 +336,11 @@ public struct WriteOptions: Equatable, Codable, Sendable {
     public var expectedSize: UInt64?     // lets S3 choose part size, FTP send ALLO
     public var modified: Timestamp?      // applied on finish when the backend can
     public var permissions: UInt16?
+    public var isDownload: Bool          // LocalFS sets the quarantine attribute
 }
 ```
 
-`WriteOptions.init` needs only the mode; the other fields default to `nil`. Every field of `AttributeChanges` (below) defaults to `nil`. `Capabilities.init` has no defaults, so that a new capability makes every backend decide. The optional operations have default implementations that throw `VFSError.unsupported`.
+`WriteOptions.init` needs only the mode; `isDownload` defaults to `false` and the other fields to `nil`. Every field of `AttributeChanges` (below) defaults to `nil`. `Capabilities.init` has no defaults, so that a new capability makes every backend decide. The optional operations have default implementations that throw `VFSError.unsupported`.
 
 Recursive operations (delete a tree, copy a tree) are not in the protocol: `TransferEngine` walks trees itself so progress, cancellation and conflict handling are uniform. A backend may offer a faster path through `Capabilities` (`bulkRemove`, `copyWithinFileSystem`) which the engine uses when present.
 
@@ -356,7 +360,7 @@ public struct AttributeChanges: Equatable, Codable, Sendable {
 
 Owner and group are read-only in v1 ([ui.md](ui.md) section 9.8): they are shown from `Entry.permissions`, and every backend throws `unsupported` when `owner` or `group` is set.
 
-`Entry.backendSpecific` is display-only for remote backends. `LocalFS` additionally uses three well-known keys that `AppCore` and `PaneUI` may read: `isPackage`, `isLocked` and `isDataless` (values `"1"`); the engines never depend on them ([local-files.md](local-files.md)). Legacy SCP sets `nameIsUncertain` (value `"1"`) on an entry that it keeps although its name or link target may be wrong ([protocols.md](protocols.md) section 5.5); it is for display only, and no code may branch on it.
+`Entry.backendSpecific` is display-only for remote backends. `LocalFS` additionally uses three well-known keys that `AppCore` and `PaneUI` may read: `isPackage`, `isLocked` and `isDataless` (values `"1"`); of these the engines use only `isLocked`, through `Entry.isLocked`, to lock a local copy of a locked item ([local-files.md](local-files.md)). Legacy SCP sets `nameIsUncertain` (value `"1"`) on an entry that it keeps although its name or link target may be wrong ([protocols.md](protocols.md) section 5.5); it is for display only, and no code may branch on it.
 
 Gaps that `TransferEngine` has met and that are still open:
 
@@ -546,10 +550,10 @@ The engine's `Info.plist` carries an App Transport Security exception allowing p
 ## 9. Concurrency and performance rules
 
 - `PaneUI`, `AppUI`, `TerminalUI` and the observable model classes of `AppCore` are `@MainActor`. Value types and protocols in `AppCore` that carry no UI state of their own are nonisolated and `Sendable`, so that they can be compared, and used for sorting, off the main actor. Nothing on the main actor performs file or network I/O.
-- Each backend session is an `actor`. In SFTP the actor is `SFTPPipeline`, which owns all changing state of a session; `SFTPSession` is the immutable value with what was agreed at its start (extensions, limits, home folder) and holds the pipeline. The queue actor starts one task for each run (one item, or one batch of small files) and one lister task for each job that is being expanded. It keeps these tasks and cancels them itself; they are not child tasks. Cancellation is Swift task cancellation end to end and must reach the socket or child process within 1 s, except while a copy is being published ([transfers.md](transfers.md) section 5). The queue deletes the partial data of a cancelled item afterwards, over the browse session, and keeps the destination claimed until then.
+- Each backend session is an `actor`. In SFTP the actor is `SFTPPipeline`, which owns all changing state of a session; `SFTPSession` is the immutable value with what was agreed at its start (extensions, limits, home folder) and holds the pipeline. Each open file is an actor for one handle, `SFTPFileSource` or `SFTPFileSink`. The clean-up of a sink runs in a task that outlives the sink and is not cancelled with its caller, because a cancelled task can send nothing. `SFTPGapRecord` outlives the sessions of a connection. The queue actor starts one task for each run (one item, or one batch of small files) and one lister task for each job that is being expanded. It keeps these tasks and cancels them itself; they are not child tasks. Cancellation is Swift task cancellation end to end and must reach the socket or child process within 1 s, except while a copy is being published ([transfers.md](transfers.md) section 5). The queue deletes the partial data of a cancelled item afterwards, over the browse session, and keeps the destination claimed until then.
 - Listings are streamed in batches; a 100,000-entry local folder must show its first rows within 100 ms and finish within 2 s on an internal SSD; sorting happens off the main actor.
 - Progress events are coalesced in the engine (10 Hz per job). The app adds them up for the whole queue.
-- No unbounded buffers: `ByteSource` to `ByteSink` copy uses a fixed chunk (default 256 KiB, backend may ask for another) with back-pressure from `write`.
+- No unbounded buffers: `ByteSource` to `ByteSink` copy uses a fixed chunk (256 KiB; a backend may ask for another once the contract has a field for it, section 4.3) with back-pressure from `write`.
 
 ## 10. Logging and diagnostics
 

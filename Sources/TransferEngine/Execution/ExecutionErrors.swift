@@ -17,6 +17,12 @@ extension VFSError {
     /// Replace Folder would remove what another item is writing.
     static let replacedIsInUse = execution(8, "Another transfer is writing to the folder to be replaced")
 
+    /// The checksums or the bytes differ.
+    static let copyDiffers = execution(9, "The copy failed verification")
+
+    /// The written data is not what was read. It is written once more.
+    var isMismatch: Bool { self == .copyHasWrongSize || self == .copyDiffers }
+
     private static func execution(_ code: Int, _ message: String) -> VFSError {
         .other(domain: executionDomain, code: code, message: message)
     }
@@ -37,6 +43,8 @@ enum ItemWarning {
     static let sameFile = "sameFile"
     /// Skipped, because the destination has no symbolic links.
     static let symlinkSkipped = "symlinkSkipped"
+    /// The date, the permissions or the lock of the source could not be kept.
+    static let attributesDropped = "attributesDropped"
 }
 
 extension FileSystem {

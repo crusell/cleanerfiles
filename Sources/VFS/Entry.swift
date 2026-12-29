@@ -18,6 +18,8 @@ public struct Entry: Equatable, Codable, Sendable, Identifiable {
     /// In `backendSpecific` of a directory that the system shows as one file.
     public static let packageAttribute = ["isPackage": "1"]
     public var isPackage: Bool { kind == .directory && backendSpecific["isPackage"] == "1" }
+    /// Has the user immutable flag. Only the local file system says so.
+    public var isLocked: Bool { backendSpecific["isLocked"] == "1" }
 
     public init(
         name: FileName, kind: Kind, size: UInt64? = nil, modified: Timestamp? = nil, created: Timestamp? = nil,

@@ -56,7 +56,9 @@ struct Unit_VFS_TestServersScript {
         #expect(!exists(checkout.curlMarker), "the script called curl")
     }
 
-    @Test(arguments: [[], ["bogus"], ["up", "bogus"], ["up", "--native", "now"], ["status", "now"]])
+    @Test(arguments: [
+        [], ["bogus"], ["up", "bogus"], ["up", "--native", "now"], ["status", "now"], ["record", "now"],
+    ])
     func wrongArgumentsPrintTheUsage(arguments: [String]) async throws {
         try await withCheckout { checkout in
             let result = try await checkout.run(arguments)
@@ -66,7 +68,7 @@ struct Unit_VFS_TestServersScript {
         }
     }
 
-    @Test(arguments: ["up", "status", "reset", "down"])
+    @Test(arguments: ["up", "status", "reset", "down", "record"])
     func withoutDockerItSaysSo(command: String) async throws {
         try await withCheckout { checkout in
             let result = try await checkout.run([command])

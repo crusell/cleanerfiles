@@ -8,4 +8,11 @@ public protocol PaneChromeProvider {
     func banner(for state: PaneState, in folder: PaneFolder) -> NSViewController?
     /// Asked for every state. nil: the file view alone, as for content and refreshing.
     func stateView(for state: PaneState, in folder: PaneFolder) -> NSViewController?
+    /// The bar above the file view while the tab is searched. Asked once per search bar that appears; the view follows
+    /// the search itself. nil: no bar.
+    func searchBar(in folder: PaneFolder) -> NSViewController?
+}
+
+extension PaneChromeProvider {
+    public func searchBar(in folder: PaneFolder) -> NSViewController? { nil }
 }

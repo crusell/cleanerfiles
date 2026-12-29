@@ -4,6 +4,7 @@ import TestSupport
 import Testing
 import VFS
 
+@testable import SFTPBackend
 @testable import SSHTransport
 
 /// Logs in to a server of `TestEndpoints` with a key, opens the sftp subsystem and gives the channel to `body`. Ends the
@@ -102,5 +103,19 @@ private func remainingProcesses(under root: String) async throws -> [String] {
         }
         if left.isEmpty || ContinuousClock.now >= end { return left }
         try await Task.sleep(for: .milliseconds(20))
+    }
+}
+
+extension SFTPSession {
+    var loginFolder: VFSPath {
+        get throws { try VFSPath(components: home.split(separator: UInt8(ascii: "/")).map { FileName(raw: Data($0)) }) }
+    }
+
+    /// A file that is not there is no error.
+    func remove(_ path: VFSPath) async throws {
+        let bytes = path.sftpBytes
+        let reply = try await pipeline.request { .remove(id: $0, path: bytes) }
+        if case .status(_, .noSuchFile, _) = reply { return }
+        try await pipeline.checkStatus(reply, path: path, operation: "REMOVE")
     }
 }
