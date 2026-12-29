@@ -123,6 +123,16 @@ services:
     build: ./images/dropbear
     environment: *user-environment
 
+  # For the mounts of macOS. Without toxiproxy, because a stalled mount can block system calls of the whole Mac.
+  samba:
+    build: ./images/samba
+    image: cfmtest-samba
+    pull_policy: never
+    environment: *user-environment
+    volumes: ["./seed:/seed:ro"]
+    ports: ["127.0.0.1:4450:445"]
+    healthcheck: { test: ["CMD", "nc", "-z", "127.0.0.1", "445"], <<: *health }
+
   # Plain FTP and explicit TLS 1.2 on one listener.
   vsftpd-tls12:
     <<: *vsftpd
