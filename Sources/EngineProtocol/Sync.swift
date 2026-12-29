@@ -92,7 +92,7 @@ public struct SyncPlanEntry: Codable, Sendable, Equatable {
         case copyToRight, copyToLeft, deleteLeft, deleteRight, skip
     }
 
-    /// What is in a directory that exists on one side only, at every depth.
+    /// What is in a directory that is not one on the other side, at every depth.
     public struct Contents: Codable, Sendable, Equatable {
         public var items: Int
         public var bytes: UInt64
@@ -104,8 +104,8 @@ public struct SyncPlanEntry: Codable, Sendable, Equatable {
     }
 
     public var index: Int
-    public var relativePath: [FileName]  // below the left root, or the right one for what exists only there
-    public var rightPath: [FileName]?  // below the right root, if a name on the way has other bytes there
+    public var relativePath: [FileName]  // below the left root, also of what is missing there
+    public var rightPath: [FileName]?  // below the right root, if a name in it has other bytes there
     public var kind: Entry.Kind  // of the left item if there is one
     public var left: Entry?  // snapshots taken during the comparison
     public var right: Entry?

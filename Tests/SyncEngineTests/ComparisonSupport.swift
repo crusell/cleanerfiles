@@ -8,13 +8,12 @@ import VFS
 /// One side of a comparison: a tree in memory that is read-only during it, and whose listings can be changed.
 struct Side: FileSystem {
     let tree: InMemoryFileSystem
-    var capabilities: Capabilities
+    var capabilities = Capabilities.inMemoryDefault
     var listed: @Sendable (VFSPath, [Entry]) async throws -> [Entry] = { $1 }
     let hashed = Recorder<VFSPath>()
 
-    init(_ nodes: [TreeNode] = [], capabilities: Capabilities = .inMemoryDefault) async throws {
+    init(_ nodes: [TreeNode] = []) async throws {
         tree = InMemoryFileSystem()
-        self.capabilities = capabilities
         try await TreeBuilder.build(nodes, in: .root, on: tree)
     }
 
@@ -112,14 +111,15 @@ extension TreeComparison.Result {
 
 /// Small files with names such as those of a camera.
 func manyFiles(directories: Int, files: Int) async throws -> InMemoryFileSystem {
-    let tree = InMemoryFileSystem()
-    let options = WriteOptions(mode: .create, modified: time(noon))
-    for directory in 0..<directories {
-        let parent = path("Folder \(directory)")
-        try await tree.createDirectory(parent)
-        for file in 0..<files {
-            try await tree.writeFile(try parent.appending("IMG_\(file).JPG"), Data([1]), options: options)
-        }
+    let nodes = (0..<directories).map { directory in
+        folder("Folder \(directory)", (0..<files).map { file("IMG_\($0).JPG") })
     }
-    return tree
+    return try await Side(nodes).tree
+}
+
+extension Entry {
+    /// As a listing that knows no more gives it.
+    func with(size: UInt64? = nil, modified: Timestamp? = nil) -> Entry {
+        Entry(name: name, kind: kind, size: size, modified: modified, isHidden: false, backendSpecific: [:])
+    }
 }

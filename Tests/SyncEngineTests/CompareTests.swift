@@ -98,9 +98,7 @@ struct Unit_Sync_Compare {
     func unknownSize() async throws {
         var left = try await Side([file("a")])
         left.listed = { _, entries in
-            entries.map {
-                Entry(name: $0.name, kind: $0.kind, modified: $0.modified, isHidden: false, backendSpecific: [:])
-            }
+            entries.map { $0.with(modified: $0.modified) }
         }
         let right = try await Side([file("a")])
         for (first, second) in [(left, left), (left, right), (right, left)] {
@@ -138,7 +136,7 @@ struct Unit_Sync_Compare {
     func linkTargets() async throws {
         var left = try await Side([link("same", to: "a"), link("other", to: "a")])
         left.listed = { _, entries in
-            entries.map { Entry(name: $0.name, kind: $0.kind, isHidden: false, backendSpecific: [:]) }
+            entries.map { $0.with() }
         }
         let right = try await Side([link("same", to: "a"), link("other", to: "b")])
         #expect(try await compare(left, right).differences == ["other: typeMismatch"])
@@ -161,6 +159,27 @@ struct Unit_Sync_Compare {
         let opposite = try await compare(right, left)
         #expect(opposite.differences == ["only: rightOnly", "both/x: rightOnly", "both/deep/y: rightOnly"])
         #expect(opposite.entries.first { $0.kind == .directory && $0.contents != nil }?.contents == only.contents)
+    }
+
+    @Test("Sizes that cannot be added up do no harm")
+    func hugeSizes() async throws {
+        var left = try await Side([folder("a", [file("x"), file("y")])])
+        left.listed = { directory, entries in
+            directory == .root ? entries : entries.map { $0.with(size: .max) }
+        }
+        let result = try await compare(left, try await Side())
+        #expect(result.entries.map(\.contents) == [SyncPlanEntry.Contents(items: 2, bytes: .max)])
+    }
+
+    @Test("A directory opposite a file has its contents too")
+    func directoryOppositeFile() async throws {
+        let left = try await Side([folder("a", [file("x", size: 3)])])
+        let right = try await Side([file("a")])
+        for (first, second) in [(left, right), (right, left)] {
+            let result = try await compare(first, second)
+            #expect(result.differences == ["a: typeMismatch"])
+            #expect(result.entries[0].contents == SyncPlanEntry.Contents(items: 1, bytes: 3))
+        }
     }
 
     @Test("A directory on one side only of which a part cannot be read is not copied by default")
@@ -249,11 +268,7 @@ struct Unit_Sync_Compare {
     private func side(modified: Timestamp) async throws -> Side {
         var side = try await Side([file("a")])
         side.listed = { _, entries in
-            entries.map {
-                Entry(
-                    name: $0.name, kind: $0.kind, size: $0.size, modified: modified, isHidden: false,
-                    backendSpecific: [:])
-            }
+            entries.map { $0.with(size: $0.size, modified: modified) }
         }
         return side
     }
@@ -307,7 +322,10 @@ struct Unit_Sync_Compare {
         #expect(entries.map(\.difference) == [.identical, .identical, .leftOnly, .rightOnly])
         #expect(entries[1].relativePath == path(Self.nfc, "both").components)
         #expect(entries[1].rightPath == path(Self.nfd, "both").components)
-        #expect(entries[3].relativePath == path(Self.nfd, "right").components)
+        // Where they would go on the other side.
+        #expect(entries[2].rightPath == path(Self.nfd, "left").components)
+        #expect(entries[3].relativePath == path(Self.nfc, "right").components)
+        #expect(entries[3].rightPath == path(Self.nfd, "right").components)
     }
 
     @Test("Several names of one side that are the same on the other are all conflicts")

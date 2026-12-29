@@ -1,8 +1,9 @@
 import Foundation
+import TransferEngine
 import VFS
 
 /// What belongs together in a left and a right directory (transfers.md section 18.3, step 3).
-enum NameMatch: Equatable {
+enum NameMatch {
     case left(Entry)
     case right(Entry)
     case pair(Entry, Entry)
@@ -38,17 +39,18 @@ func matchNames(_ left: [Entry], _ right: [Entry], ignoringCase: Bool) throws ->
     return groups.flatMap { $0.matches(ignoringCase: ignoringCase) }
 }
 
-/// Swift compares and hashes text by canonical equivalence, so no name has to be normalised.
+/// `String` compares by canonical equivalence, so no name has to be normalised.
 private enum NameKey: Hashable {
+    case folded(FoldedName)
     case text(String)
     case bytes(Data)
 
     init(_ name: FileName, ignoringCase: Bool) {
-        guard let text = String(validating: name.raw, as: UTF8.self) else {
-            self = .bytes(name.raw)
-            return
+        if ignoringCase {
+            self = .folded(FoldedName(name))
+        } else {
+            self = String(validating: name.raw, as: UTF8.self).map(Self.text) ?? .bytes(name.raw)
         }
-        self = .text(ignoringCase ? text.folding(options: .caseInsensitive, locale: nil) : text)
     }
 }
 
@@ -59,14 +61,14 @@ private struct NameGroup {
 
     func matches(ignoringCase: Bool) -> [NameMatch] {
         if left.count == 1, right.count == 1 {
-            let isSame =
-                NameKey(left[0].name, ignoringCase: false) == NameKey(right[0].name, ignoringCase: false)
+            let isSame = left[0].name == right[0].name || left[0].name.isEquivalent(to: right[0].name)
             return [isSame ? .pair(left[0], right[0]) : .collision(left[0], right[0])]
         }
         // Names that both sides hold side by side are no problem for either.
         let leftNames = Set(left.map(\.name))
-        let areUnique = leftNames.count == left.count && Set(right.map(\.name)).count == right.count
-        if areUnique, leftNames == Set(right.map(\.name)) {
+        let rightNames = Set(right.map(\.name))
+        let areUnique = leftNames.count == left.count && rightNames.count == right.count
+        if areUnique, leftNames == rightNames {
             return left.compactMap { entry in partner(of: entry).map { .pair(entry, $0) } }
         }
         if left.count + right.count == 1 || (areUnique && !ignoringCase && (left.isEmpty || right.isEmpty)) {

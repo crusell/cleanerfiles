@@ -716,11 +716,11 @@ struct SyncPlan {
 
 struct SyncPlanEntry {
     var index: Int
-    var relativePath: [FileName]             // below the left root, or the right one for what exists only there
-    var rightPath: [FileName]?               // below the right root, if a name on the way has other bytes there
+    var relativePath: [FileName]             // below the left root, also of what is missing there
+    var rightPath: [FileName]?               // below the right root, if a name in it has other bytes there
     var kind: Entry.Kind                     // of the left item if there is one
     var left: Entry?, right: Entry?          // snapshots taken during comparison
-    var contents: Contents?                  // items and bytes in a directory that exists on one side only
+    var contents: Contents?                  // items and bytes in a directory that is not one on the other side
     var difference: Difference               // identical, leftOnly, rightOnly, leftNewer, rightNewer,
                                              // differentUndetermined, typeMismatch, caseCollision, unreadable
     var action: Action                       // copyToRight, copyToLeft, deleteLeft, deleteRight, skip
@@ -749,7 +749,7 @@ Saved presets are `SyncSpec` values with a name, stored by `ConnectionStore` (ar
    - An unknown size is not equal to any other. `checksum` then hashes the files.
    - `checksum`: different sizes mean different without hashing; equal sizes are hashed on both sides with a common algorithm. This option is available only when both file systems share an algorithm in `Capabilities.checksums`. Checksums say that files differ, not which is newer; direction still comes from the times.
 6. A file opposite a directory, or a symbolic link opposite anything that is not an identical link, is a `typeMismatch`. The target of a link that the listing does not give is asked for with `stat`. Two items that are neither files, directories nor links count as identical, because nothing in them could be copied.
-   - A directory that cannot be listed, or that lists a name which is not a path component, is `unreadable`, and so is a directory on one side only if any part of it is. An error of the connection ends the comparison until step 9 is built (`M4-T03`).
+   - A directory that cannot be listed, or that lists a name which is not a path component, is `unreadable`, and so is one that is summed up if any part of it is. An error of the connection ends the comparison until step 9 is built (`M4-T03`).
 7. Each entry gets its default action from the mode:
 
 | Difference | One-way (source → destination) | Two-way | Mirror |
