@@ -736,10 +736,12 @@ Saved presets are `SyncSpec` values with a name, stored by `ConnectionStore` (ar
 
 ### 18.3 Comparison algorithm
 
-1. Both roots are checked with `stat`. A root that is missing or not a directory is an error shown in the setup step.
+1. Both roots are checked with `stat`. A root that is missing or not a directory is an error shown in the setup step. So is one that is the other root or lies in it (`unsupported`, "syncIntoItself"); links are not followed for this.
 2. The engine walks both trees together, breadth-first. For each pair of directories it lists the left and the right directory concurrently, then matches their entries by name.
 3. **Matching names**: first by identical raw bytes. If either side is case-insensitive, remaining entries are matched by case-folded name. Remaining entries whose names both decode as UTF-8 are matched by NFC-normalised name, because one side may store decomposed characters. If two entries on one side match the same entry on the other, all of them become `caseCollision` conflicts.
-   - A pair whose names differ by case is a `caseCollision` too, also when it is a pair of directories, and is not compared further. So are several names on one side that a case-insensitive other side could not hold side by side, even if it has none of them.
+   - A pair whose names differ by case is a `caseCollision` too, also when it is a pair of directories, and is not compared further. So are several names on one side that match each other, even if the other side has none of them, because it could not hold them side by side. Names that differ only in Unicode form count here on every file system: case-sensitive APFS ignores the form too, and no capability tells.
+   - A local directory has the case rule of its own volume, which need not be that of the root.
+   - Of a name that is listed twice the later entry counts, as in an archive that is still being read.
    - Several forms of a name that both sides have with the same bytes are ordinary pairs.
    - Only the directories that are compared are checked for this, not what is inside a directory that exists on one side only.
 4. A matched pair of directories is queued for the next level. A directory present on one side only is not listed pair-wise; it becomes one entry with a summary of its contents (item count and bytes, from a one-sided listing) and one action that applies to everything in it.
@@ -748,7 +750,7 @@ Saved presets are `SyncSpec` values with a name, stored by `ConnectionStore` (ar
    - `sizeOnly`: equal sizes mean identical.
    - An unknown size is not equal to any other. `checksum` then hashes the files.
    - `checksum`: different sizes mean different without hashing; equal sizes are hashed on both sides with a common algorithm. This option is available only when both file systems share an algorithm in `Capabilities.checksums`. Checksums say that files differ, not which is newer; direction still comes from the times.
-6. A file opposite a directory, or a symbolic link opposite anything that is not an identical link, is a `typeMismatch`. The target of a link that the listing does not give is asked for with `stat`. Two items that are neither files, directories nor links count as identical, because nothing in them could be copied.
+6. A file opposite a directory, or a symbolic link opposite anything that is not an identical link, is a `typeMismatch`. The target of a link that the listing does not give is asked for with `stat`. A target with a character that could not be decoded is not known, and so not equal to any other. Two items that are neither files, directories nor links count as identical, because nothing in them could be copied.
    - A directory that cannot be listed, or that lists a name which is not a path component, is `unreadable`, and so is one that is summed up if any part of it is. An error of the connection ends the comparison until step 9 is built (`M4-T03`).
 7. Each entry gets its default action from the mode:
 
@@ -764,7 +766,7 @@ Saved presets are `SyncSpec` values with a name, stored by `ConnectionStore` (ar
 
 8. The plan is complete only when both trees are fully walked. While comparing, the app receives `syncCompareProgress` events (request id, items compared, current path below both roots), and the plan afterwards; it stops a comparison with `cancelRequest`; a half-built plan is never exposed.
 9. If a connection drops, comparison pauses and continues with the directory pair it was on once the pool reports `connected`. The pool's reconnect attempts decide when it gives up. The plan records that a reconnect happened.
-10. Comparison runs at most 2 directory pairs at a time per connection and holds the plan in engine memory, about 300 bytes per entry. A plan is discarded when the sync window closes (the app sends `discardSyncPlan(PlanID)`), when it has been executed, or when the engine exits.
+10. Comparison runs at most 2 directory pairs at a time per connection, and no more operations than `maxConcurrentOperations` allows for both sides together if they are on one connection, and holds the plan in engine memory, about 300 bytes per entry. A plan is discarded when the sync window closes (the app sends `discardSyncPlan(PlanID)`), when it has been executed, or when the engine exits.
 
 ### 18.4 Exclusions
 

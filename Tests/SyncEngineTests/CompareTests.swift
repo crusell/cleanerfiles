@@ -2,6 +2,7 @@ import EngineProtocol
 import Foundation
 import InMemoryFS
 import SyncEngine
+import Synchronization
 import TestSupport
 import Testing
 import VFS
@@ -142,7 +143,69 @@ struct Unit_Sync_Compare {
         #expect(try await compare(left, right).differences == ["other: typeMismatch"])
     }
 
+    @Test("Link targets that cannot be decoded are not taken for equal ones")
+    func undecodableTargets() async throws {
+        let tree = [link("a", to: "x\u{FFFD}")]
+        #expect(try await compare(try await Side(tree), try await Side(tree)).differences == ["a: typeMismatch"])
+    }
+
     // MARK: - Directories
+
+    @Test("Of a name that is listed twice, the later entry counts")
+    func listedTwice() async throws {
+        var left = try await Side([file("a", size: 2), folder("b", [file("x", size: 2)])])
+        left.listed = { _, entries in entries.map { $0.with(size: 9) } + entries }
+        let right = try await Side([file("a", size: 2)])
+        let result = try await compare(left, right, by: .sizeOnly)
+        #expect(result.differences == ["b: leftOnly"])
+        #expect(result.entries.last?.contents == SyncPlanEntry.Contents(items: 1, bytes: 2))
+    }
+
+    @Test("Roots of which one is the other or lies in it are refused", arguments: [true, false])
+    func overlappingRoots(ignoringCase: Bool) async throws {
+        var side = try await Side([folder("a", [folder("b")]), folder("A"), folder("ab")])
+        side.capabilities.caseSensitive = !ignoringCase
+        func compareRoots(_ left: VFSPath, _ right: VFSPath) async throws {
+            let spec = SyncSpec(
+                left: Location(fileSystem: .local, path: left), right: Location(fileSystem: .local, path: right))
+            _ = try await compare(spec, side, side)
+        }
+        for (left, right) in [(path("a"), path("a", "b")), (path("a", "b"), .root), (path("a"), path("a"))] {
+            await #expect(throws: VFSError.unsupported(operation: "syncIntoItself")) {
+                try await compareRoots(left, right)
+            }
+        }
+        try await compareRoots(path("a"), path("ab"))
+        if ignoringCase {
+            await #expect(throws: VFSError.unsupported(operation: "syncIntoItself")) {
+                try await compareRoots(path("A"), path("a", "b"))
+            }
+        } else {
+            try await compareRoots(path("A"), path("a", "b"))
+        }
+    }
+
+    @Test("A connection gets no more operations at a time than it allows", arguments: [1, 2])
+    func operationLimit(limit: Int) async throws {
+        let folders = (0..<4).map { folder("\($0)", [file("x"), folder("only \($0)")]) }
+        var side = try await Side([folder("left", folders + [folder("more", folders)]), folder("right", folders)])
+        side.capabilities.maxConcurrentOperations = limit
+        let running = Mutex((now: 0, most: 0))
+        side.listed = { _, entries in
+            running.withLock {
+                $0.now += 1
+                $0.most = max($0.most, $0.now)
+            }
+            try await Task.sleep(for: .milliseconds(2))
+            running.withLock { $0.now -= 1 }
+            return entries
+        }
+        let id = FileSystemID.connection(UUID())
+        let spec = SyncSpec(
+            left: Location(fileSystem: id, path: path("left")), right: Location(fileSystem: id, path: path("right")))
+        #expect(try await compare(spec, side, side).differences == ["more: leftOnly"])
+        #expect(running.withLock { $0.most } == limit)
+    }
 
     @Test("What is inside a directory is compared, and one that is on one side only is one entry with its contents")
     func directories() async throws {
@@ -302,6 +365,21 @@ struct Unit_Sync_Compare {
                 == [.leftOnly, .rightOnly])
     }
 
+    @Test("A local folder on another volume has the case rule of that volume")
+    func caseOfOtherVolume() async throws {
+        let names = { (name: String) in [folder("disk", [file(name)]), file(name)] }
+        var left = try await Side(names("README"))
+        left.capabilitiesAt = { path in
+            var capabilities = Capabilities.inMemoryDefault
+            capabilities.caseSensitive = path == .root
+            return capabilities
+        }
+        let right = try await Side(names("ReadMe"))
+        #expect(
+            Set(try await compare(left, right).differences)
+                == ["README: leftOnly", "ReadMe: rightOnly", "disk/README: caseCollision"])
+    }
+
     @Test("Names in another normalisation are the same file", arguments: [true, false])
     func normalisation(ignoringCase: Bool) async throws {
         let entries = try await matched([Self.nfc], [Self.nfd], ignoringCase: ignoringCase)
@@ -337,6 +415,8 @@ struct Unit_Sync_Compare {
         #expect(try await matched(["A", "a"], [], ignoringCase: true).allSatisfy(\.isConflict))
         #expect(
             try await matched([Self.nfc, Self.nfd], [Self.nfc], ignoringCase: false).allSatisfy(\.isConflict))
+        // Of these, a Mac could hold only one.
+        #expect(try await matched([Self.nfc, Self.nfd], [], ignoringCase: false).allSatisfy(\.isConflict))
         // Both sides have both.
         #expect(
             try await matched(

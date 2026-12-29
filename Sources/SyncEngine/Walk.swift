@@ -3,51 +3,6 @@ import Foundation
 import TransferEngine
 import VFS
 
-/// One of the two trees. Paths are given by their names below its root.
-struct ComparedSide: Sendable {
-    let fileSystem: any FileSystem
-    let root: VFSPath
-
-    func path(_ names: [FileName]) throws -> VFSPath {
-        try VFSPath(components: root.components + names)
-    }
-
-    func checkRoot() async throws -> Capabilities {
-        guard try await fileSystem.stat(root, followSymlinks: true).kind == .directory else {
-            throw VFSError.notADirectory(root)
-        }
-        return try await fileSystem.capabilities(at: root)
-    }
-
-    /// Fails for a name that would lead out of the directory.
-    func list(_ directory: [FileName]) async throws -> [Entry] {
-        var entries: [Entry] = []
-        for try await batch in fileSystem.list(try path(directory)) {
-            for entry in batch where !entry.name.isPathComponent { throw VFSError.nameInvalid(entry.name.display) }
-            entries += batch
-        }
-        // A stream that is cancelled ends without an error.
-        try Task.checkCancellation()
-        return entries
-    }
-
-    /// Not every listing has the targets of its links.
-    func target(of link: Entry, at names: [FileName]) async throws -> [UInt8]? {
-        let target =
-            if let known = link.symlinkTarget {
-                known
-            } else {
-                try await fileSystem.stat(path(names), followSymlinks: false).symlinkTarget
-            }
-        // Two texts that only look the same are different targets.
-        return target.map { Array($0.utf8) }
-    }
-
-    func checksum(_ names: [FileName], _ algorithm: ChecksumAlgorithm) async throws -> Data {
-        try await fileSystem.checksum(path(names), algorithm: algorithm)
-    }
-}
-
 /// Walks both trees together, breadth-first, and finds the difference of every item.
 struct Walk: Sendable {
     /// How many directories, or pairs of them, are read at the same time.
@@ -56,7 +11,6 @@ struct Walk: Sendable {
     private let left: ComparedSide
     private let right: ComparedSide
     private let compareBy: SyncSpec.Comparison
-    private let ignoresCase: Bool
     /// Only for the comparison by checksum.
     private let checksum: ChecksumAlgorithm?
     private let counter: Counter
@@ -66,13 +20,17 @@ struct Walk: Sendable {
         compareBy: SyncSpec.Comparison, left: ComparedSide, right: ComparedSide,
         progress: @escaping TreeComparison.Progress
     ) async throws {
-        async let leftCapabilities = left.checkRoot()
-        async let rightCapabilities = right.checkRoot()
-        let (first, second) = (try await leftCapabilities, try await rightCapabilities)
+        var (left, right) = (left, right)
+        let (first, second) = (try await left.checkRoot(), try await right.checkRoot())
+        if left.location.fileSystem == right.location.fileSystem {
+            guard !Self.overlap(left.location.path, right.location.path, ignoringCase: !first.caseSensitive) else {
+                throw VFSError.unsupported(operation: "syncIntoItself")
+            }
+            right.shareLimit(with: left)
+        }
         self.left = left
         self.right = right
         self.compareBy = compareBy
-        ignoresCase = !first.caseSensitive || !second.caseSensitive
         counter = Counter(report: progress)
         guard compareBy == .checksum else {
             checksum = nil
@@ -84,6 +42,14 @@ struct Walk: Sendable {
             throw VFSError.unsupported(operation: "checksum")
         }
         self.checksum = checksum
+    }
+
+    /// Whether one is the other or lies in it: a sync would then copy or delete one of its own roots. Links are not
+    /// followed.
+    private static func overlap(_ first: VFSPath, _ second: VFSPath, ignoringCase: Bool) -> Bool {
+        zip(first.components, second.components).allSatisfy {
+            ignoringCase ? FoldedName($0) == FoldedName($1) : $0.isEquivalent(to: $1)
+        }
     }
 
     func entries() async throws -> [SyncPlanEntry] {
@@ -186,7 +152,11 @@ struct Walk: Sendable {
         await counter.reading(directory.left)
         async let leftEntries = left.list(directory.left)
         async let rightEntries = right.list(directory.right)
-        let matches = try matchNames(try await leftEntries, try await rightEntries, ignoringCase: ignoresCase)
+        async let leftIgnoresCase = left.ignoresCase(in: directory.left)
+        async let rightIgnoresCase = right.ignoresCase(in: directory.right)
+        let ignoresCase = (try await leftIgnoresCase, try await rightIgnoresCase)
+        let matches = try matchNames(
+            try await leftEntries, try await rightEntries, ignoringCase: ignoresCase.0 || ignoresCase.1)
         var items: [Item] = []
         items.reserveCapacity(matches.count)
         for (count, match) in matches.enumerated() {

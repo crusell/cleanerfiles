@@ -25,14 +25,14 @@ package struct TreeComparison: Sendable {
         self.right = right
     }
 
-    /// Throws for a root that is missing, not a directory or not readable, and for a connection that fails.
+    /// Throws for a root that is missing, not a directory, not readable or in the other one, and for a connection that fails.
     /// An item that cannot be read is an entry of its own.
     package func run(id: SyncPlanID, createdAt: Date, progress: @escaping Progress = { _, _ in }) async throws
         -> Result
     {
         let walk = try await Walk(
-            compareBy: spec.compareBy, left: ComparedSide(fileSystem: left, root: spec.left.path),
-            right: ComparedSide(fileSystem: right, root: spec.right.path), progress: progress)
+            compareBy: spec.compareBy, left: ComparedSide(fileSystem: left, location: spec.left),
+            right: ComparedSide(fileSystem: right, location: spec.right), progress: progress)
         var entries = try await walk.entries()
         for index in entries.indices { entries[index].decide() }
         let plan = SyncPlan(

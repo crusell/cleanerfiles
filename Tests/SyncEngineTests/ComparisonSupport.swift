@@ -11,6 +11,8 @@ struct Side: FileSystem {
     var capabilities = Capabilities.inMemoryDefault
     var listed: @Sendable (VFSPath, [Entry]) async throws -> [Entry] = { $1 }
     let hashed = Recorder<VFSPath>()
+    /// Instead of `capabilities`.
+    var capabilitiesAt: (@Sendable (VFSPath) -> Capabilities)?
 
     init(_ nodes: [TreeNode] = []) async throws {
         tree = InMemoryFileSystem()
@@ -25,7 +27,10 @@ struct Side: FileSystem {
         return tree.view(capabilities: capabilities)
     }
 
-    func capabilities(at path: VFSPath) async throws -> Capabilities { try await view.capabilities(at: path) }
+    func capabilities(at path: VFSPath) async throws -> Capabilities {
+        if let capabilitiesAt { return capabilitiesAt(path) }
+        return try await view.capabilities(at: path)
+    }
 
     func list(_ directory: VFSPath) -> AsyncThrowingStream<[Entry], any Error> {
         let batches = view.list(directory)
@@ -94,9 +99,16 @@ func compare(
     at root: VFSPath = .root, progress: @escaping TreeComparison.Progress = { _, _ in }
 ) async throws -> TreeComparison.Result {
     let spec = SyncSpec(
-        left: Location(fileSystem: left.id, path: root), right: Location(fileSystem: right.id, path: root),
-        compareBy: comparison)
-    return try await TreeComparison(spec: spec, left: left, right: right)
+        left: Location(fileSystem: .local, path: root),
+        right: Location(fileSystem: .connection(UUID()), path: root), compareBy: comparison)
+    return try await compare(spec, left, right, progress: progress)
+}
+
+func compare(
+    _ spec: SyncSpec, _ left: some FileSystem, _ right: some FileSystem,
+    progress: @escaping TreeComparison.Progress = { _, _ in }
+) async throws -> TreeComparison.Result {
+    try await TreeComparison(spec: spec, left: left, right: right)
         .run(id: UUID(), createdAt: Date(timeIntervalSince1970: 0), progress: progress)
 }
 

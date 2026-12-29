@@ -14,6 +14,9 @@ enum NameMatch {
 /// Two names are the same item when their bytes are equal, or their text in any Unicode normalisation. When one of the
 /// sides is case-insensitive, those that differ only by case cannot both exist there, so they are a collision.
 ///
+/// No volume of macOS can hold two names side by side that differ only in normalisation, and no capability tells, so those
+/// are a collision unless both sides have them. A listing has each name once.
+///
 /// In the order of the left listing, then of the right one.
 func matchNames(_ left: [Entry], _ right: [Entry], ignoringCase: Bool) throws -> [NameMatch] {
     var indices: [NameKey: Int] = [:]
@@ -36,7 +39,7 @@ func matchNames(_ left: [Entry], _ right: [Entry], ignoringCase: Bool) throws ->
     }
     try add(left, to: \.left)
     try add(right, to: \.right)
-    return groups.flatMap { $0.matches(ignoringCase: ignoringCase) }
+    return groups.flatMap { $0.matches() }
 }
 
 /// `String` compares by canonical equivalence, so no name has to be normalised.
@@ -59,20 +62,18 @@ private struct NameGroup {
     var left: [Entry] = []
     var right: [Entry] = []
 
-    func matches(ignoringCase: Bool) -> [NameMatch] {
+    func matches() -> [NameMatch] {
         if left.count == 1, right.count == 1 {
             let isSame = left[0].name == right[0].name || left[0].name.isEquivalent(to: right[0].name)
             return [isSame ? .pair(left[0], right[0]) : .collision(left[0], right[0])]
         }
+        if left.count + right.count == 1 {
+            return left.map { .left($0) } + right.map { .right($0) }
+        }
         // Names that both sides hold side by side are no problem for either.
         let leftNames = Set(left.map(\.name))
-        let rightNames = Set(right.map(\.name))
-        let areUnique = leftNames.count == left.count && rightNames.count == right.count
-        if areUnique, leftNames == rightNames {
+        if leftNames == Set(right.map(\.name)) {
             return left.compactMap { entry in partner(of: entry).map { .pair(entry, $0) } }
-        }
-        if left.count + right.count == 1 || (areUnique && !ignoringCase && (left.isEmpty || right.isEmpty)) {
-            return left.map { .left($0) } + right.map { .right($0) }
         }
         return left.map { .collision($0, partner(of: $0)) }
             + right.filter { !leftNames.contains($0.name) }.map { .collision(nil, $0) }

@@ -1414,7 +1414,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Case-insensitive against case-sensitive sides and NFC against NFD names are matched as `transfers.md` section 18.3 specifies, and a pair that differs only by case is reported as a conflict, never as two files.
   - [ ] Cancelling a comparison of two 100,000-entry trees returns within 1 s; the plan never contains a path outside the two roots.
   - [ ] `CFM_PERF=1 swift test -c release --filter 'Perf_Sync_Compare'` compares two in-memory trees of 100,000 files within the P12 budget scaled for memory-only I/O (the value is recorded in `Tests/Perf/baseline.json`).
-- **What is left**: every entry has the action `skip`, and `counts` has only identical items, conflicts and errors, until `M4-T02` adds the modes. An error of the connection ends the comparison; pausing and `reconnectedDuringCompare` need the pool (`M4-T03`).
+- **What is left**: every entry has the action `skip`, and `counts` has only identical items, conflicts and errors, until `M4-T02` adds the modes. An error of the connection ends the comparison; pausing and `reconnectedDuringCompare` need the pool (`M4-T03`). So does one busy answer or timeout of a server, because nothing is retried yet. A name that a server stores in another encoding than UTF-8 does not match the same name in UTF-8.
 - **Out of scope**: Modes and exclusions (`M4-T02`); execution (`M4-T03`).
 
 #### M4-T02: `SyncEngine`: modes, exclusions, edge cases and properties
