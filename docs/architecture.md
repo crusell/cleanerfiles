@@ -323,6 +323,8 @@ public protocol ByteSink: Sendable {
     func abort() async                   // discards; leaves resumable state if the backend can.
                                          // After an error, also `cancelled`, the caller calls it before it uses the
                                          // path again: until it returns, the sink may still cut or remove the file
+    var leavesGap: Bool { get async }    // asked after abort; true if what was left must not be continued although its
+                                         // length looks right. Default false; a sink that wraps another must pass it on
 }
 
 public struct WriteOptions: Equatable, Codable, Sendable {

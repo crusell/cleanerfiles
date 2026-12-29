@@ -172,22 +172,13 @@ package struct DataPath: ItemPerformer {
     private func makeDirectory(
         _ path: VFSPath, on destination: any FileSystem, _ work: ItemWork, _ details: inout ItemDetails
     ) async throws -> Bool {
-        details.step = .madeFolder
-        try await work.save(details)
         do {
-            try await destination.createDirectory(path)
+            try await work.journalled(.madeFolder, &details) { _ in try await destination.createDirectory(path) }
             return true
-        } catch {
-            if Publication.leavesStateUnknown(error) { throw error }
-            details.step = .none
-            if case VFSError.alreadyExists = error {
-                details.dropDecision()
-                try await work.save(details)
-                return false
-            }
-            // The error of the call says more than that of a journal that cannot be written.
-            try? await work.save(details)
-            throw error
+        } catch VFSError.alreadyExists {
+            details.dropDecision()
+            try await work.save(details)
+            return false
         }
     }
 

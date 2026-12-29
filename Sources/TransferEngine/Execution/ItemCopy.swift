@@ -146,10 +146,9 @@ private struct Attempt {
             if isComplete {
                 details.tempName = nil
                 details.isDirectPartial = false
-            }
-            if !isComplete, isDoubtful {
+            } else if isDoubtful {
                 giveUpDamaged()
-            } else if !isComplete {
+            } else {
                 // The decision was about the file that this one has replaced.
                 details.dropDecision()
                 try await work.save(details)
@@ -512,23 +511,6 @@ private struct Attempt {
         return entry
     }
 
-    /// Runs the call that gives the complete file its final name. The journal has the step before, so
-    /// that a lost answer does not leave the next run with a file that could be anybody's.
-    private mutating func publishing<Result: Sendable>(
-        _ call: (ItemDetails) async throws -> Result
-    ) async throws -> Result {
-        details.step = .published
-        try await work.save(details)
-        do { return try await call(details) } catch {
-            if !Publication.leavesStateUnknown(error) {
-                details.step = .none
-                // The error of the call says more than that of a journal that cannot be written.
-                try? await work.save(details)
-            }
-            throw error
-        }
-    }
-
     /// The next run then knows whose file it is. Not that of a move: nothing tells its file from another one of the same
     /// size, as a temporary file that is gone does, and the source would be removed for that. So a move asks what to do
     /// with it.
@@ -749,7 +731,7 @@ private struct Attempt {
                     if isTemporary || replaces || removesSource {
                         try await Self.finish(output)
                     } else {
-                        try await publishing { _ in try await Self.finish(output) }
+                        try await work.journalled(.published, &details) { _ in try await Self.finish(output) }
                     }
                 if !hasAttributes { details.warn(ItemWarning.attributesDropped) }
                 if isReading { await input.close() }
@@ -916,7 +898,7 @@ private struct Attempt {
         do {
             // A copy needs no proof that the file is its own, because nothing is removed for it.
             let needsProof = removesSource && !isLink && !isExchanging
-            details = try await needsProof ? publishing(publish) : publish(details)
+            details = try await needsProof ? work.journalled(.published, &details, publish) : publish(details)
         } catch VFSError.alreadyExists(let path) where replaces && path == publication.old {
             // Nothing has been changed yet: somebody has made a file with that name since the look.
             hasLookedFree = true

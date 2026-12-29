@@ -46,9 +46,12 @@ extension TransferQueue {
 
     /// It has its claim. Nil also after a halt.
     private func nextLeftover(of record: ActiveJob) -> TransferItem? {
-        let due = record.leftovers.values.filter { runOfItem[$0.item.id] == nil && isConnected($0.destinations) }
-        for item in due.sorted(by: { $0.item.id < $1.item.id }) {
-            if haltError != nil { return nil }
+        // One without a claim either gets it or is no leftover any more.
+        while haltError == nil,
+            let item = record.leftovers.values
+                .filter({ runOfItem[$0.item.id] == nil && isConnected($0.destinations) })
+                .min(by: { $0.item.id < $1.item.id })
+        {
             if record.claimed[item.item.id] != nil || claimLeftover(item, of: record) { return item }
         }
         return nil

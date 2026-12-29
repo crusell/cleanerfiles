@@ -214,11 +214,15 @@ package final class Journal {
 
     /// After an end without order. Only a run of the item takes the mark back, never an opening.
     private func markPartialData(hasRestarted: Bool) throws {
-        let ended = Self.list([JobItem.State.done, .skipped, .cancelled])
+        // By the states, so that it does not read the rows of all that has ended.
+        let unfinished = """
+            FROM items INDEXED BY items_by_job_and_state
+            WHERE job_id IN (SELECT id FROM jobs) AND state IN (\(Self.statesWithPartialData))
+            """
         if hasRestarted {
             // Whatever else the row says: after a power loss it can be older than what is on the disk or the server,
             // because only the opening waits for the disk.
-            try database.run("UPDATE items SET distrusts_partial_data = 1 WHERE state NOT IN (\(ended))")
+            try database.run("UPDATE items SET distrusts_partial_data = 1 WHERE id IN (SELECT id \(unfinished))")
             return
         }
         // What the engine wrote to a local file is there, although the process is gone. A server can lack a part in the
@@ -226,8 +230,7 @@ package final class Journal {
         let writing = try select(
             ["id", "destination"],
             """
-            FROM items WHERE job_id IN (SELECT id FROM jobs) AND state NOT IN (\(ended))
-            AND (temp_name IS NOT NULL AND step = '\(TransferItem.Step.none.rawValue)'
+            \(unfinished) AND (temp_name IS NOT NULL AND step = '\(TransferItem.Step.none.rawValue)'
                 OR step = '\(TransferItem.Step.continuing.rawValue)')
             """
         ) { row -> (id: JobItemID, destination: Location?) in
@@ -492,9 +495,8 @@ package final class Journal {
             Self.itemColumns,
             """
             FROM items WHERE job_id IN (\(job == nil ? Self.unfinishedJobs : "?"))
-            AND (state = '\(JobItem.State.failed.rawValue)'
-            OR state IN ('\(JobItem.State.done.rawValue)', '\(JobItem.State.skipped.rawValue)')
-            AND (warnings <> ? OR verification NOT IN (?, ?, ?))) ORDER BY id
+            AND state IN (\(Self.list([JobItem.State.failed, .done, .skipped])))
+            AND (state = '\(JobItem.State.failed.rawValue)' OR (warnings <> ? OR verification NOT IN (?, ?, ?))) ORDER BY id
             """, (job.map { [Value($0)] } ?? []) + [try encode([String]())] + silent.map { try encode($0) },
             read: Self.item)
     }

@@ -118,7 +118,6 @@ package actor TransferQueue: ExpansionOwner {
         let markerMayRemain = !job.job.counters.expansionComplete || job.expansionFailure != nil
         let record = ActiveJob(
             job, expansion: isExpanded ? makeExpansion(of: job.job.id, markerMayRemain: markerMayRemain) : nil)
-        record.isFromJournal = true
         record.writers = nil
         return record
     }
@@ -455,7 +454,7 @@ final class ActiveJob {
     /// earlier queue has cancelled.
     var leftovers: [JobItemID: TransferItem] = [:]
     /// Another run than those of this record can have been stopped with its engine, and have left a marker folder.
-    var isFromJournal = false
+    var isFromJournal: Bool { writers == nil }
     /// The job had ended before this queue began, and is here only for its `leftovers`.
     var isOfEarlierQueue = false
     /// The one of `leftovers` that `cleanUp` is at.
@@ -474,6 +473,12 @@ final class ActiveJob {
         progress = ReportedProgress(job.job)
         self.expansion = expansion
         fileSystems = Expansion.fileSystems(of: job.job.spec.operation)
+    }
+
+    /// A job that had ended, for the clean-up of `items`.
+    convenience init(_ job: TransferJob, owing items: [TransferItem]) {
+        self.init(job, expansion: nil)
+        for item in items { leftovers[item.item.id] = item }
     }
 
     /// Nil also if the directory of the item has ended.

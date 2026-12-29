@@ -30,13 +30,6 @@ private func stopping(
         after: { if $0 == operation, $1 == target, once.first() { throw VFSError.connectionLost } })
 }
 
-extension InMemoryFileSystem {
-    fileprivate func put(_ data: Data, at text: String, _ time: Timestamp) async throws {
-        try await put(data, at: text)
-        try await setAttributes(path(text), AttributeChanges(modified: time))
-    }
-}
-
 extension Performing {
     /// The engine or the Mac stops at the lost answer, so no error is recorded.
     fileprivate func stop(sourceLocation: SourceLocation = #_sourceLocation) async {

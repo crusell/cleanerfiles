@@ -45,9 +45,8 @@ extension TransferQueue {
         let owing = ended.filter { $0.left.contains(where: \.owesCleanUp) }
         try removeRows(of: ended.filter { !$0.left.contains(where: \.owesCleanUp) }.map(\.job.job.id))
         let records = owing.map { job, left in
-            let record = ActiveJob(job, expansion: nil)
+            let record = ActiveJob(job, owing: left.filter(\.owesCleanUp))
             record.isBeingRemoved = true
-            for item in left where item.owesCleanUp { record.leftovers[item.item.id] = item }
             active[job.job.id] = record
             return record
         }

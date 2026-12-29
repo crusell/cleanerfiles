@@ -319,6 +319,23 @@ extension ItemWork {
         if control.stop != nil { throw CancellationError() }
     }
 
+    /// Runs a call that makes something at the destination. The journal has `step` before, so that a lost answer does not
+    /// leave the next run with something that could be anybody's.
+    func journalled<Result: Sendable>(
+        _ step: TransferItem.Step, _ details: inout ItemDetails, _ call: (ItemDetails) async throws -> Result
+    ) async throws -> Result {
+        details.step = step
+        try await save(details)
+        do { return try await call(details) } catch {
+            if !Publication.leavesStateUnknown(error) {
+                details.step = .none
+                // The error of the call says more than that of a journal that cannot be written.
+                try? await save(details)
+            }
+            throw error
+        }
+    }
+
     var requiredSource: (fileSystem: any FileSystem, path: VFSPath) {
         get throws { try Self.required(source, item.item.source) }
     }

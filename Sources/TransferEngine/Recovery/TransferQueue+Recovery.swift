@@ -75,9 +75,8 @@ extension TransferQueue {
         for (id, items) in Dictionary(grouping: try journal.itemsOwedCleanUp(), by: \.item.jobID)
         where active[id] == nil {
             guard let job = try journal.job(id) else { continue }
-            let record = ActiveJob(job, expansion: nil)
+            let record = ActiveJob(job, owing: items)
             record.isOfEarlierQueue = true
-            for item in items { record.leftovers[item.item.id] = item }
             active[id] = record
         }
     }
