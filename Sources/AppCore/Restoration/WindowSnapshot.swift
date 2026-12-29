@@ -111,7 +111,7 @@ extension WindowModel {
         paneSplit = snapshot.paneSplit
         density = snapshot.density
         listTextSize = snapshot.listTextSize
-        if let size = snapshot.iconSize, Self.iconSizes.contains(size) { iconSize = size }
+        if let size = snapshot.iconSize { iconSize = size }
         showsTabBar = snapshot.showsTabBar
         showsHiddenFiles = snapshot.showsHiddenFiles
         sidebarVisible = snapshot.sidebarVisible

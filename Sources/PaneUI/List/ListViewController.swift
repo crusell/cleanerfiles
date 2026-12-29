@@ -11,9 +11,8 @@ public final class ListViewController: FileViewController {
 
     private var metrics: ListMetrics
     private let text = ListText()
-    private var kinds = KindText()
-    private let typeIcons = TypeIcons()
-    private let icons: LocalIcons
+    /// → (true) and ←. Set in column view.
+    var onSideways: ((_ isForward: Bool) -> Void)?
 
     public convenience init(tab: TabModel, window: WindowModel) {
         self.init(tab: tab, window: window, table: FileTable(), icons: LocalIcons())
@@ -25,9 +24,8 @@ public final class ListViewController: FileViewController {
     ) {
         isColumn = column != nil
         self.table = table
-        self.icons = icons
         metrics = ListMetrics(density: window.density, textSize: window.listTextSize)
-        super.init(tab: tab, window: window, folder: column ?? tab, content: table)
+        super.init(tab: tab, window: window, folder: column ?? tab, content: table, icons: icons)
     }
 
     // MARK: - View
@@ -85,7 +83,7 @@ public final class ListViewController: FileViewController {
         cell.show(
             ListCellView.Content(
                 text: field == .kind ? kinds.text(for: entry) : text.text(for: field, of: entry),
-                icon: isName ? icons.cached(for: entry) ?? typeIcons.icon(for: kinds.type(for: entry)) : nil,
+                icon: isName ? icon(for: entry) : nil,
                 isName: isName, isDimmed: isName && entry.isHidden, alignment: field.alignment,
                 hasChevron: isColumn && entry.isFolder),
             metrics: metrics)
@@ -106,20 +104,12 @@ public final class ListViewController: FileViewController {
         }
     }
 
-    override func forgetIcons() {
-        icons.removeAll()
-    }
+    override var iconSize: CGFloat { metrics.iconSize }
 
-    /// Asks for the icons of the visible rows.
-    override func loadIcons() {
-        guard folder.location.fileSystem == .local, !isStale else { return }
-        let visible = table.fileRows(in: table.visibleRect).map(dataSource.entry)
-        let drawing = LocalIcons.Drawing(
-            size: metrics.iconSize, scale: view.window?.backingScaleFactor ?? 1,
-            appearance: table.effectiveAppearance.name)
-        icons.load(visible, in: folder.location.path, for: drawing) { [weak self] name in
-            self?.rewriteItems { self?.dataSource.entry(at: $0).name == name }
-        }
+    override func moveSideways(isForward: Bool, _ modifiers: KeyChord.Modifiers) -> Bool {
+        guard modifiers.isEmpty, let onSideways else { return false }
+        onSideways(isForward)
+        return true
     }
 
     // MARK: - Settings

@@ -8,19 +8,15 @@ package final class IconViewController: FileViewController {
     package let grid = IconGrid()
     private let layout = NSCollectionViewFlowLayout()
     private var metrics: IconMetrics
-    private var kinds = KindText()
-    private let typeIcons = TypeIcons()
-    private let icons: LocalIcons
     private let thumbnails: LocalIcons
 
     package init(
         tab: TabModel, window: WindowModel, icons: LocalIcons = LocalIcons(),
         thumbnails: LocalIcons = LocalIcons(thumbnail: LocalIcons.quickLookThumbnail)
     ) {
-        self.icons = icons
         self.thumbnails = thumbnails
         metrics = IconMetrics(iconSize: window.iconSize, textSize: window.listTextSize)
-        super.init(tab: tab, window: window, folder: tab, content: grid)
+        super.init(tab: tab, window: window, folder: tab, content: grid, icons: icons)
     }
 
     // MARK: - View
@@ -57,19 +53,17 @@ package final class IconViewController: FileViewController {
 
     package override func viewDidLayout() {
         super.viewDidLayout()
-        showLineLength()
+        if itemsInLine != tab.iconsInLine {
+            keepTopRow { tab.iconsInLine = itemsInLine }
+        }
         loadIcons()
     }
 
-    /// Another number of items in a line moves them all, so what was at the top is put back there.
-    private func showLineLength() {
+    /// As the layout places them.
+    private var itemsInLine: Int {
         let space = grid.bounds.width - layout.sectionInset.left - layout.sectionInset.right
         let spacing = layout.minimumInteritemSpacing
-        let length = max(1, Int((space + spacing) / (layout.itemSize.width + spacing)))
-        guard length != tab.iconsInLine else { return }
-        let anchor = folder.scrollAnchor
-        tab.iconsInLine = length
-        if let anchor { restore([(anchor, 0)]) }
+        return max(1, Int((space + spacing) / (layout.itemSize.width + spacing)))
     }
 
     // MARK: - Settings
@@ -88,16 +82,16 @@ package final class IconViewController: FileViewController {
     private func showMetrics() {
         let metrics = IconMetrics(iconSize: window.iconSize, textSize: window.listTextSize)
         guard metrics != self.metrics else { return }
-        let anchor = folder.scrollAnchor
+        if metrics.iconSize != self.metrics.iconSize { forgetIcons() }
         self.metrics = metrics
-        forgetIcons()
-        changeView {
-            layout.itemSize = metrics.itemSize
-            grid.layoutSubtreeIfNeeded()
-            rewriteItems { _ in true }
+        keepTopRow {
+            changeView {
+                layout.itemSize = metrics.itemSize
+                grid.layoutSubtreeIfNeeded()
+                rewriteItems { _ in true }
+            }
+            tab.iconsInLine = itemsInLine
         }
-        showLineLength()
-        restore(anchor.map { [($0, 0)] } ?? [])
         loadIcons()
     }
 
@@ -106,8 +100,7 @@ package final class IconViewController: FileViewController {
     /// Reads only the entry and the caches.
     private func configure(_ item: IconItem, at row: Int) {
         let entry = dataSource.entry(at: row)
-        let icon =
-            thumbnails.cached(for: entry) ?? icons.cached(for: entry) ?? typeIcons.icon(for: kinds.type(for: entry))
+        let icon = thumbnails.cached(for: entry) ?? icon(for: entry)
         item.icon.show(
             IconItemView.Content(name: entry.name.display, icon: icon, isDimmed: entry.isHidden), metrics: metrics)
         item.icon.isEmphasized = grid.isEmphasized
@@ -124,25 +117,18 @@ package final class IconViewController: FileViewController {
         for case let item as IconItem in grid.visibleItems() { item.icon.isEmphasized = grid.isEmphasized }
     }
 
+    override var iconSize: CGFloat { metrics.iconSize }
+
     override func forgetIcons() {
-        icons.removeAll()
+        super.forgetIcons()
         thumbnails.removeAll()
     }
 
-    /// Nothing is read from a server for its icons (ui.md section 6), and nothing is fetched from iCloud.
-    override func loadIcons() {
-        guard folder.location.fileSystem == .local, !isStale else { return }
-        let visible = grid.fileRows(in: grid.visibleRect).map(dataSource.entry)
-        let drawing = LocalIcons.Drawing(
-            size: metrics.iconSize, scale: view.window?.backingScaleFactor ?? 1,
-            appearance: grid.effectiveAppearance.name)
-        let onLoad: @MainActor (FileName) -> Void = { [weak self] name in
-            guard let self, let row = dataSource.row(of: name) else { return }
-            rewriteItems { $0 == row }
-        }
-        icons.load(visible, in: folder.location.path, for: drawing, onLoad: onLoad)
-        let files = visible.filter { $0.kind == .file && $0.backendSpecific["isDataless"] != "1" }
-        thumbnails.load(files, in: folder.location.path, for: drawing, onLoad: onLoad)
+    /// Making a thumbnail of a file whose content is in iCloud would download it.
+    override func load(_ entries: [Entry], for drawing: LocalIcons.Drawing) {
+        super.load(entries, for: drawing)
+        let files = entries.filter { $0.kind == .file && $0.backendSpecific["isDataless"] != "1" }
+        thumbnails.load(files, in: folder.location.path, for: drawing) { [weak self] in self?.rewriteItem(of: $0) }
     }
 
     // MARK: - Clicks and keys
@@ -163,21 +149,16 @@ package final class IconViewController: FileViewController {
         if event.clickCount == 2, folder.selection.names.contains(name) { window.perform(.open) }
     }
 
-    /// ← and → go through the lines. With ⌥ they move the focus, as ⌥↑ and ⌥↓ do.
-    override func useArrow(_ chord: KeyChord) -> Bool {
-        let direction: Selection.Direction
-        switch chord.key {
-        case .left: direction = .up
-        case .right: direction = .down
-        default: return false
-        }
-        switch chord.modifiers {
-        case []: show(window.moveSelection(direction, inLine: true, extends: false))
-        case .shift: show(window.moveSelection(direction, inLine: true, extends: true))
-        case .option:
-            window.moveFocusInLine(direction)
+    /// They go on from line to line. With ⌥ they move the focus, as ⌥↑ and ⌥↓ do.
+    override func moveSideways(isForward: Bool, _ modifiers: KeyChord.Modifiers) -> Bool {
+        let direction: Selection.Direction = isForward ? .down : .up
+        if modifiers == .option {
+            window.moveFocusRow(direction, inLine: true)
             followSelection()
-        default: return false
+        } else if modifiers.isSubset(of: .shift) {
+            show(window.moveSelection(direction, inLine: true, extends: modifiers == .shift))
+        } else {
+            return false
         }
         return true
     }

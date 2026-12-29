@@ -55,8 +55,6 @@ package final class LocalIcons {
     }
 
     static let limit = 1_000
-    /// The images of the thumbnails kept take at most about this many bytes. Those on the screen take less.
-    private static let thumbnailBytes = 60_000_000
 
     /// The read can block, on a network volume for long, so it has a queue of its own and keeps the cooperative pool
     /// free.
@@ -76,7 +74,7 @@ package final class LocalIcons {
     /// The system decodes an icon when it is first drawn, which took up to 110 ms for an app, and keeps the result. So
     /// the first draw is made here, off the main thread. The image stays the system's own, because icons differ between
     /// light and dark.
-    private nonisolated static func decode(_ icon: NSImage, for drawing: Drawing) async {
+    private nonisolated static func decode(_ icon: NSImage, for drawing: Drawing, on queue: DispatchQueue) async {
         await withCheckedContinuation { continuation in
             queue.async {
                 let pixels = Int((drawing.size * drawing.scale).rounded(.up))
@@ -100,23 +98,34 @@ package final class LocalIcons {
     private let loadIcon: Draw
     /// How many are made at the same time.
     private let width: Int
-    private var limit = LocalIcons.limit
+    /// The images kept take at most about this many bytes. Those on the screen take less.
+    private let maxBytes: Int
+    private let decoding: DispatchQueue
     private var icons: [Key: NSImage] = [:]
     /// The keys of `icons`, oldest first.
     private var order: [Key] = []
+    /// What has none. Forgotten with the icons.
+    private var failed: Set<Key> = []
     private var requested: [Entry] = []
-    private var request: Task<Void, Never>?
+    private var waiting: ArraySlice<Entry> = []
+    private var running: [Key: Task<Void, Never>] = [:]
 
     package init(load: @escaping Load = LocalIcons.effectiveIcon) {
         loadIcon = { url, _ in await load(url) }
         width = 1
+        maxBytes = .max
+        decoding = Self.queue
     }
 
     /// Quick Look makes several thumbnails at once, and a slow one must not hold up the others.
     package init(thumbnail: @escaping Draw) {
         loadIcon = thumbnail
         width = 8
+        maxBytes = 60_000_000
+        decoding = DispatchQueue(label: "org.crusell.cleanerfiles.thumbnails", qos: .userInitiated)
     }
+
+    isolated deinit { cancel() }
 
     package nonisolated static let quickLookThumbnail: Draw = { url, drawing in
         // Not changed any more, and the generator can be called from any thread.
@@ -135,54 +144,70 @@ package final class LocalIcons {
         icons[Key(entry)]
     }
 
-    /// Replaces and cancels the previous request, unless that was for the same entries, and skips the cached entries. `onLoad` is called once for each icon
-    /// that arrives.
+    /// Replaces the previous request, unless that was for the same entries. What is being made and is still wanted goes
+    /// on. `onLoad` is called once for each icon that arrives.
     package func load(
         _ entries: [Entry], in directory: VFSPath, for drawing: Drawing, onLoad: @escaping @MainActor (FileName) -> Void
     ) {
         guard entries != requested else { return }
         requested = entries
-        request?.cancel()
-        let wanted = entries.filter { cached(for: $0) == nil }
-        if width > 1 {
-            let pixels = Int(drawing.size * drawing.scale)
-            limit = min(Self.limit, Self.thumbnailBytes / (4 * pixels * pixels))
+        let keys = Set(entries.map(Key.init))
+        for (key, task) in running where !keys.contains(key) {
+            task.cancel()
+            running[key] = nil
         }
-        request = Task { [width] in
-            await withTaskGroup(of: Void.self) { group in
-                for (index, entry) in wanted.enumerated() {
-                    if index >= width { await group.next() }
-                    guard !Task.isCancelled else { return }
-                    guard let url = Self.fileURL(entry, in: directory) else { continue }
-                    group.addTask { await self.make(Key(entry), from: url, for: drawing, onLoad: onLoad) }
+        waiting =
+            entries.filter {
+                let key = Key($0)
+                return icons[key] == nil && running[key] == nil && !failed.contains(key)
+            }[...]
+        start(in: directory, for: drawing, onLoad: onLoad)
+    }
+
+    private func start(
+        in directory: VFSPath, for drawing: Drawing, onLoad: @escaping @MainActor (FileName) -> Void
+    ) {
+        while running.count < width, let entry = waiting.popFirst() {
+            guard let url = Self.fileURL(entry, in: directory) else { continue }
+            let key = Key(entry)
+            running[key] = Task { [weak self, loadIcon, decoding] in
+                let icon = await loadIcon(url, drawing)
+                if let icon { await Self.decode(icon, for: drawing, on: decoding) }
+                // A task that has been cancelled is no longer in `running`.
+                guard !Task.isCancelled, let self else { return }
+                running[key] = nil
+                if let icon {
+                    store(icon, for: key, drawing)
+                    onLoad(key.name)
+                } else {
+                    failed.insert(key)
                 }
+                start(in: directory, for: drawing, onLoad: onLoad)
             }
         }
     }
 
-    private func make(
-        _ key: Key, from url: URL, for drawing: Drawing, onLoad: @MainActor (FileName) -> Void
-    ) async {
-        guard let icon = await loadIcon(url, drawing) else { return }
-        await Self.decode(icon, for: drawing)
-        guard !Task.isCancelled else { return }
-        store(icon, for: key)
-        onLoad(key.name)
+    private func cancel() {
+        for task in running.values { task.cancel() }
+        running = [:]
+        waiting = []
     }
 
     /// For another folder, or another size.
     package func removeAll() {
-        request?.cancel()
+        cancel()
         requested = []
         icons = [:]
         order = []
+        failed = []
     }
 
-    private func store(_ icon: NSImage, for key: Key) {
+    private func store(_ icon: NSImage, for key: Key, _ drawing: Drawing) {
         if icons.updateValue(icon, forKey: key) == nil {
             order.append(key)
         }
-        if order.count > limit {
+        let pixels = Int(drawing.size * drawing.scale)
+        if order.count > min(Self.limit, maxBytes / (4 * pixels * pixels)) {
             icons[order.removeFirst()] = nil
         }
     }

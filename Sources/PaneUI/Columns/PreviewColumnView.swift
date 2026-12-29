@@ -1,7 +1,6 @@
 import AppCore
 import AppKit
 import LocalFS
-import QuickLookThumbnailing
 import VFS
 
 /// The last column when one file is selected: its picture, name, kind, size and dates (design-spec.md section 9.1). Of a
@@ -70,14 +69,13 @@ final class PreviewColumnView: NSView {
         guard location.fileSystem == .local, let path = try? location.path.appending(entry.name),
             let url = fileURL(path)
         else { return }
-        loading = Task { [weak self, scale = window?.backingScaleFactor ?? 1] in
+        let drawing = LocalIcons.Drawing(
+            size: Self.pictureSize, scale: window?.backingScaleFactor ?? 1, appearance: effectiveAppearance.name)
+        loading = Task { [weak self] in
             try? await Task.sleep(for: Self.pause)
             guard !Task.isCancelled else { return }
-            let request = QLThumbnailGenerator.Request(
-                fileAt: url, size: CGSize(width: Self.pictureSize, height: Self.pictureSize), scale: scale,
-                representationTypes: .thumbnail)
-            let thumbnail = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request)
-            if !Task.isCancelled, let thumbnail { self?.picture.image = thumbnail.nsImage }
+            let thumbnail = await LocalIcons.quickLookThumbnail(url, drawing)
+            if !Task.isCancelled, let thumbnail { self?.picture.image = thumbnail }
         }
     }
 

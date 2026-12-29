@@ -9,7 +9,6 @@ package final class IconGrid: NSCollectionView, FileContentView, NSUserInterface
     /// The focus or the key window has changed.
     var onFocusChange: (() -> Void)?
     private static let smallChange = 100
-    private var focusRow: Int?
 
     package override func keyDown(with event: NSEvent) {
         if actions.onKeyDown?(event) != true { super.keyDown(with: event) }
@@ -118,9 +117,7 @@ package final class IconGrid: NSCollectionView, FileContentView, NSUserInterface
     package func scrollToRow(_ row: Int) { scrollToVisible(frame(ofRow: row)) }
 
     package func showFocusRow(_ row: Int?) {
-        let old = focusRow
-        focusRow = row
-        for row in Set([old, row].compactMap { $0 }) { iconItem(at: row)?.icon.isFocusRow = row == focusRow }
+        for path in indexPathsForVisibleItems() { iconItem(at: path.item)?.icon.isFocusRow = path.item == row }
     }
 
     func iconItem(at row: Int) -> IconItem? {

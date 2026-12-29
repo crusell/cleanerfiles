@@ -2,7 +2,6 @@ import AppCore
 import AppKit
 import Foundation
 import InMemoryFS
-import Synchronization
 import TestSupport
 import Testing
 import VFS
@@ -72,10 +71,13 @@ private func files(_ numbers: some Sequence<Int>) -> [Entry] {
         window.update()
     }
 
-    func apply(_ action: () -> Void, until isLast: (ListingUpdate) -> Bool = { $0.change != .stateChanged }) async {
+    func apply(
+        _ action: () -> Void, until isLast: (ListingUpdate) -> Bool = { $0.change != .stateChanged },
+        at location: SourceLocation = #_sourceLocation
+    ) async {
         let count = applied.count
         action()
-        await wait { applied.dropFirst(count).contains(where: isLast) }
+        await wait(until: { applied.dropFirst(count).contains(where: isLast) }, at: location)
     }
 
     func load(_ batches: [Entry]...) async {
@@ -93,10 +95,7 @@ private func files(_ numbers: some Sequence<Int>) -> [Entry] {
     func click(_ row: Int, _ flags: NSEvent.ModifierFlags = [], count: Int = 1) {
         let frame = grid.frame(ofRow: row)
         let place = grid.convert(NSPoint(x: frame.midX, y: frame.midY), to: nil)
-        grid.mouseDown(
-            with: NSEvent.mouseEvent(
-                with: .leftMouseDown, location: place, modifierFlags: flags, timestamp: 1,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1)!)
+        grid.mouseDown(with: mouse(.leftMouseDown, at: place, in: window, clicks: count, flags))
     }
 
     /// The selection of the grid, which must be that of the tab.
@@ -185,10 +184,10 @@ struct Unit_App_IconView {
 
     @Test("An entry on a server or in iCloud starts no thumbnail, and one on the Mac does")
     func thumbnails() async throws {
-        let asked = Mutex<[String]>([])
+        let asked = Recorder<String>()
         func thumbnails() -> LocalIcons {
             LocalIcons(thumbnail: { url, _ in
-                asked.withLock { $0.append(url.lastPathComponent) }
+                asked.append(url.lastPathComponent)
                 return NSImage(size: NSSize(width: 20, height: 10))
             })
         }
@@ -197,21 +196,21 @@ struct Unit_App_IconView {
         defer { server.close() }
         await server.load(entries)
         try await Task.sleep(for: .milliseconds(200))
-        #expect(asked.withLock { $0 }.isEmpty)
+        #expect(asked.values.isEmpty)
 
         let local = Icons(thumbnails: thumbnails())
         defer { local.close() }
         await local.load(entries)
         await local.wait { local.grid.iconItem(at: 1)?.icon.content?.icon.size.width == 20 }
-        #expect(asked.withLock { $0 } == ["photo.jpg"])
+        #expect(asked.values == ["photo.jpg"])
     }
 
     @Test("Thumbnails are made for the visible items only, and a slow one holds up no other")
     func visibleThumbnails() async {
-        let asked = Mutex<Set<String>>([])
+        let asked = Recorder<String>()
         let icons = Icons(
             thumbnails: LocalIcons(thumbnail: { url, _ in
-                asked.withLock { _ = $0.insert(url.lastPathComponent) }
+                asked.append(url.lastPathComponent)
                 if url.lastPathComponent == "0000" { try? await Task.sleep(for: .seconds(60)) }
                 return NSImage(size: NSSize(width: 20, height: 10))
             }))
@@ -221,7 +220,7 @@ struct Unit_App_IconView {
         await icons.wait {
             visible.dropFirst().allSatisfy { icons.grid.iconItem(at: $0)?.icon.content?.icon.size.width == 20 }
         }
-        #expect(asked.withLock { $0 } == Set(files(visible).map(\.name.display)))
+        #expect(asked.values.sorted() == files(visible).map(\.name.display))
     }
 
     @Test("A real picture shows its thumbnail within a second")
@@ -237,6 +236,54 @@ struct Unit_App_IconView {
         let image = await LocalIcons.quickLookThumbnail(
             folder.appending(path: "a.png"), LocalIcons.Drawing(size: 64, scale: 2, appearance: .aqua))
         #expect(image?.size == NSSize(width: 64, height: 32))
+    }
+
+    @Test(
+        "What is still wanted is not made anew, what has no thumbnail is asked for once, and the rest ends with the view"
+    )
+    func requests() async {
+        let asked = Recorder<String>()
+        let ended = Recorder<String>()
+        var thumbnails: LocalIcons? = LocalIcons(thumbnail: { url, _ in
+            asked.append(url.lastPathComponent)
+            if url.lastPathComponent == "0000" { return nil }
+            try? await Task.sleep(for: .seconds(60))
+            ended.append(url.lastPathComponent)
+            return nil
+        })
+        let drawing = LocalIcons.Drawing(size: 64, scale: 1, appearance: .aqua)
+        func load(_ numbers: Range<Int>) { thumbnails?.load(files(numbers), in: .root, for: drawing) { _ in } }
+        func wait(until condition: () -> Bool) async {
+            while !condition(), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(1)) }
+        }
+        load(0..<3)
+        await wait { asked.values.count == 3 }
+        try? await Task.sleep(for: .milliseconds(20))
+        load(0..<2)
+        await wait { ended.values == ["0002"] }
+        load(0..<4)
+        await wait { asked.values.count == 5 }
+        #expect(asked.values.sorted() == ["0000", "0001", "0002", "0002", "0003"])
+        thumbnails = nil
+        await wait { ended.values.count == 4 }
+        #expect(ended.values.sorted() == ["0001", "0002", "0002", "0003"])
+    }
+
+    @Test("Items that arrive above the focus row leave one ring, at its name")
+    func ringAfterInsert() async throws {
+        let icons = Icons()
+        defer { icons.close() }
+        let source = InMemoryFileSystem()
+        for number in [2, 4, 6, 8] { try await source.writeFile(path("000\(number)"), Data()) }
+        await icons.apply(
+            { icons.tab.listing.list(.root, on: source) }, until: { $0.state == .loaded && !$0.isRefreshing })
+        icons.tab.selection.focusRow = name("0004")
+        await icons.wait { icons.grid.iconItem(at: 1)?.icon.isFocusRow == true }
+        try await source.writeFile(path("0001"), Data())
+        await icons.apply({ icons.tab.listing.refresh() }, until: { !$0.isRefreshing })
+        icons.press(.down, .option)
+        let rings = (0..<5).filter { icons.grid.iconItem(at: $0)?.icon.isFocusRow == true }
+        #expect(rings.map { icons.controller.dataSource.entry(at: $0).name } == [icons.tab.selection.focusRow])
     }
 
     // MARK: - Keys and clicks

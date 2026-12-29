@@ -23,8 +23,12 @@ public final class WindowModel {
     }
     private var textSize = 13
     package static let iconSizes = [48, 64, 96, 128]
-    /// Of the icon view, in points. One of `iconSizes`.
-    package var iconSize = 64
+    /// Of the icon view, in points, always one of `iconSizes`. Another value is ignored.
+    package var iconSize: Int {
+        get { sizeOfIcons }
+        set { if Self.iconSizes.contains(newValue) { sizeOfIcons = newValue } }
+    }
+    private var sizeOfIcons = 64
     public var sidebarVisible = true {
         didSet { leaveHiddenSidebar() }
     }

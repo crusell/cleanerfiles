@@ -44,8 +44,6 @@ public class FileViewController: NSViewController, FileView {
 
     /// Called with every baseline and after every update.
     var onRowsChange: (() -> Void)?
-    /// → (true) and ←, which the list itself does not use.
-    var onSideways: ((_ isForward: Bool) -> Void)?
     /// Called before the view deals with a click, and before a selection made in another way in a column that is not
     /// the active one.
     var onUse: (() -> Void)?
@@ -65,11 +63,18 @@ public class FileViewController: NSViewController, FileView {
     private var pendingAnchor: FileName?
     private var settling: Task<Void, Never>?
 
-    init(tab: TabModel, window: WindowModel, folder: any ShownFolder, content: any FileContentView) {
+    var kinds = KindText()
+    private let typeIcons = TypeIcons()
+    private let icons: LocalIcons
+
+    init(
+        tab: TabModel, window: WindowModel, folder: any ShownFolder, content: any FileContentView, icons: LocalIcons
+    ) {
         self.tab = tab
         self.window = window
         self.folder = folder
         self.content = content
+        self.icons = icons
         dataSource = ListingDataSource(listing: folder.listing)
         super.init(nibName: nil, bundle: nil)
     }
@@ -98,17 +103,43 @@ public class FileViewController: NSViewController, FileView {
 
     // MARK: - What the views do differently
 
-    /// Asks for the icons of the visible rows.
-    func loadIcons() {}
-
-    /// For another folder.
-    func forgetIcons() {}
+    /// The size at which icons are drawn.
+    var iconSize: CGFloat { 0 }
 
     /// Updates the cells or items that exist, which are a few more than the visible ones.
     func rewriteItems(_ isIncluded: (Int) -> Bool) {}
 
-    /// Returns whether the view has used an arrow key, before the rules for all views.
-    func useArrow(_ chord: KeyChord) -> Bool { false }
+    /// Asks for the icons of these local files.
+    func load(_ entries: [Entry], for drawing: LocalIcons.Drawing) {
+        icons.load(entries, in: folder.location.path, for: drawing) { [weak self] in self?.rewriteItem(of: $0) }
+    }
+
+    /// For another folder, or another size.
+    func forgetIcons() { icons.removeAll() }
+
+    /// Returns whether the view has used ← or →, alone or with a modifier.
+    func moveSideways(isForward: Bool, _ modifiers: KeyChord.Modifiers) -> Bool { false }
+
+    // MARK: - Icons
+
+    /// Reads only the caches (ui.md section 2.6).
+    func icon(for entry: Entry) -> NSImage {
+        icons.cached(for: entry) ?? typeIcons.icon(for: kinds.type(for: entry))
+    }
+
+    func rewriteItem(of name: FileName) {
+        rewriteItems { dataSource.entry(at: $0).name == name }
+    }
+
+    /// Asks for the icons of the visible rows. Nothing is read from a server for them (ui.md section 6).
+    func loadIcons() {
+        guard folder.location.fileSystem == .local, !isStale else { return }
+        load(
+            content.fileRows(in: content.visibleRect).map(dataSource.entry),
+            for: LocalIcons.Drawing(
+                size: iconSize, scale: view.window?.backingScaleFactor ?? 1,
+                appearance: content.effectiveAppearance.name))
+    }
 
     /// Text would let ⇧⌘M start the service "Open man Page in Terminal" (ui.md section 3.2).
     public override func validRequestor(
@@ -256,12 +287,16 @@ public class FileViewController: NSViewController, FileView {
         scroll(to: 0)
     }
 
+    private var shownRows: Range<Int> {
+        let height = scrollView.contentView.bounds.height - headerHeight
+        return content.fileRows(in: NSRect(x: 0, y: top, width: content.bounds.width, height: height))
+    }
+
     /// The visible rows from the top, and how far below the header each begins. Empty when the list is at its top.
     func topRows() -> [(name: FileName, offset: CGFloat)] {
         let top = top
         guard top > 0.5 else { return [] }
-        let height = scrollView.contentView.bounds.height - headerHeight
-        return content.fileRows(in: NSRect(x: 0, y: top, width: content.bounds.width, height: height)).map {
+        return shownRows.map {
             (dataSource.entry(at: $0).name, content.frame(ofRow: $0).minY - top)
         }
     }
@@ -278,6 +313,14 @@ public class FileViewController: NSViewController, FileView {
                 return
             }
         }
+    }
+
+    /// For a change that moves every row: the top row stays in the top line. Before the change, because afterwards other
+    /// rows are there.
+    func keepTopRow(_ change: () -> Void) {
+        let anchor = folder.scrollAnchor
+        change()
+        if let anchor { restore([(anchor, 0)]) }
     }
 
     private func scrollToPendingAnchor(isComplete: Bool) {
@@ -300,7 +343,7 @@ public class FileViewController: NSViewController, FileView {
     /// Keeps the anchor of a folder that is not that far yet.
     private func recordScrollAnchor() {
         guard pendingAnchor == nil else { return }
-        let anchor = topRows().first?.name
+        let anchor = top > 0.5 ? shownRows.first.map { dataSource.entry(at: $0).name } : nil
         if folder.scrollAnchor != anchor {
             folder.scrollAnchor = anchor
         }

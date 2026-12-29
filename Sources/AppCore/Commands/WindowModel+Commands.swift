@@ -25,8 +25,8 @@ extension WindowModel {
         case .reload: for listing in tab.listings { listing.reload() }
         case .cancel: tab.cancelLoading()
         case .selectAll: tab.selection.selectAll(in: tab.listing.rows.orderedNames)
-        case .moveFocusRowUp: tab.selection.moveFocusRow(.up, by: tab.lineLength, in: tab.listing.rows.orderedNames)
-        case .moveFocusRowDown: tab.selection.moveFocusRow(.down, by: tab.lineLength, in: tab.listing.rows.orderedNames)
+        case .moveFocusRowUp: moveFocusRow(.up)
+        case .moveFocusRowDown: moveFocusRow(.down)
         case .toggleFocusRow: tab.selection.toggleFocusRow(in: tab.listing.rows.orderedNames)
         case .switchPane: switchPane()
         case .newTab: pane(activePane).addTab(TabModel(location: tab.location))
@@ -65,8 +65,8 @@ extension WindowModel {
             return
         }
         let sizes = Self.iconSizes
-        let index = (sizes.firstIndex(of: iconSize) ?? 0) + step
-        iconSize = sizes[min(max(index, 0), sizes.count - 1)]
+        let index = sizes.firstIndex(of: iconSize)! + step
+        if sizes.indices.contains(index) { iconSize = sizes[index] }
     }
 
     /// An arrow key, with ⇧ if it extends. Returns the row it moves to. ↑ and ↓ move by a line, and ← and →, which only
@@ -80,9 +80,10 @@ extension WindowModel {
             ? tab.selection.extend(direction, by: step, in: names) : tab.selection.move(direction, by: step, in: names)
     }
 
-    /// ⌥← and ⌥→ in icon view.
-    package func moveFocusInLine(_ direction: Selection.Direction) {
-        tab.selection.moveFocusRow(direction, in: tab.listing.rows.orderedNames)
+    /// ⌥ with an arrow key.
+    package func moveFocusRow(_ direction: Selection.Direction, inLine: Bool = false) {
+        tab.selection.moveFocusRow(
+            direction, by: inLine ? 1 : tab.lineLength, in: tab.listing.rows.orderedNames)
     }
 
     /// Selects the first row whose name starts with `text`, case and diacritics aside, and returns it.

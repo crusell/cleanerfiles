@@ -29,6 +29,7 @@ struct Perf_App_IconView {
         var scrollBlocks: [Duration] = []
         var loadTimes: [Duration] = []
         var applies: [Duration] = []
+        var selectAll: [Duration] = []
         for _ in 0..<Self.runs {
             let tab = TabModel(location: location)
             tab.viewMode = .icons
@@ -76,8 +77,18 @@ struct Perf_App_IconView {
                 try await Task.sleep(for: .milliseconds(2))
             }
             scrollBlocks.append(await pinger.stop().wall)
+
+            selectAll.append(
+                ContinuousClock().measure {
+                    controller.grid.selectAll(nil)
+                    window.update()
+                })
+            #expect(controller.grid.selectionIndexes.count == Self.count)
         }
-        try report(["load.block": loadBlocks, "scroll.block": scrollBlocks, "load.total": loadTimes, "apply": applies])
+        try report([
+            "load.block": loadBlocks, "scroll.block": scrollBlocks, "load.total": loadTimes, "apply": applies,
+            "selectAll": selectAll,
+        ])
         if Self.isStrict {
             #expect((loadBlocks + scrollBlocks).max()! <= .milliseconds(100))
         }

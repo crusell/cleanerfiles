@@ -18,14 +18,12 @@ extension FileViewController {
         if !isTypedSpace(event), let command = chord.flatMap(KeyBindingTable.cleaner.command) {
             typeSelect = TypeSelect()
             if command == .cancel { content.cancelOperation(nil) } else { perform(command) }
-        } else if let chord, useArrow(chord) {
-            typeSelect = TypeSelect()
         } else if let (direction, extends) = chord.flatMap(Self.step(for:)) {
             typeSelect = TypeSelect()
             show(window.moveSelection(direction, extends: extends))
-        } else if let onSideways, let isForward = chord.flatMap(Self.isForward) {
+        } else if let chord, let isForward = Self.isForward(chord), moveSideways(isForward: isForward, chord.modifiers)
+        {
             typeSelect = TypeSelect()
-            onSideways(isForward)
         } else if let text = typeSelect.add(event) {
             show(window.selectFirst(startingWith: text))
         } else {
@@ -62,9 +60,9 @@ extension FileViewController {
 
     /// nil for a key other than → and ←.
     private static func isForward(_ chord: KeyChord) -> Bool? {
-        switch chord {
-        case KeyChord([], .right): true
-        case KeyChord([], .left): false
+        switch chord.key {
+        case .right: true
+        case .left: false
         default: nil
         }
     }
