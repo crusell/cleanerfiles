@@ -13,7 +13,7 @@ public struct CleanerApp: App {
         NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
     }
 
-    private let help = HelpModel(topics: HelpTopic.pages(bindings: .cleaner))
+    private let help = HelpModel { HelpTopic.pages(bindings: .cleaner) }
 
     public init() {}
 

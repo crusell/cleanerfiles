@@ -8,11 +8,12 @@ struct HelpWindow: View {
     @Bindable var model: HelpModel
 
     var body: some View {
+        let results = model.results
         NavigationSplitView {
-            List(model.results, selection: $model.selection) { Text($0.title) }
+            List(results, selection: $model.selection) { Text($0.title) }
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
                 .overlay {
-                    if model.results.isEmpty { ContentUnavailableView.search(text: model.query) }
+                    if results.isEmpty { ContentUnavailableView.search(text: model.query) }
                 }
                 .searchable(text: $model.query, placement: .sidebar)
         } detail: {

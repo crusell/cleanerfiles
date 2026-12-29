@@ -3,7 +3,9 @@ import Observation
 /// What the Help window shows.
 @MainActor @Observable
 public final class HelpModel {
-    public let topics: [HelpTopic]
+    /// Read when the Help is first opened, not when the app starts.
+    @ObservationIgnored public private(set) lazy var topics = load()
+    @ObservationIgnored private let load: @MainActor () -> [HelpTopic]
     public var selection: HelpTopic.ID?
     public var query = "" {
         didSet {
@@ -12,9 +14,8 @@ public final class HelpModel {
         }
     }
 
-    public init(topics: [HelpTopic]) {
-        self.topics = topics
-        selection = topics.first?.id
+    public init(load: @escaping @MainActor () -> [HelpTopic]) {
+        self.load = load
     }
 
     /// The topics that match the query, all without one.

@@ -24,9 +24,6 @@ public struct HelpTopic: Identifiable, Equatable, Sendable {
         case unsupported(String)
     }
 
-    /// The topic that Help › Keyboard Shortcuts opens.
-    public static let keyboardShortcuts = "keyboard-shortcuts"
-
     public let id: String
     public let title: String
     public var blocks: [Block]

@@ -25,8 +25,7 @@ struct Unit_App_Help {
         let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".md") }
         #expect(HelpTopic.files.map(\.lastPathComponent) == names.sorted())
         for file in HelpTopic.files {
-            let topic = try HelpTopic(
-                id: HelpTopic.identifier(of: file), markdown: String(contentsOf: file, encoding: .utf8))
+            let topic = try HelpTopic(file: file)
             #expect(!topic.title.isEmpty && !topic.blocks.isEmpty, "\(file.lastPathComponent)")
         }
         #expect(
@@ -43,7 +42,7 @@ struct Unit_App_Help {
             first: PaneModel(tab: TabModel(location: root)), second: PaneModel(tab: TabModel(location: root)))
         var paths: Set<String> = []
         for menu in MenuBar.Menu.allCases {
-            let menuTitle = Bundle.module.localizedString(forKey: "menu.\(menu)", value: nil, table: nil)
+            let menuTitle = MenuBar.title(for: "\(menu)")
             func add(_ command: Command, _ parents: [String]) {
                 guard window.state(of: command) != .disabled(.notAvailableYet) else { return }
                 paths.insert((parents + [command.title]).joined(separator: " › "))
@@ -61,7 +60,11 @@ struct Unit_App_Help {
         var count = 0
         for topic in topics {
             for block in topic.blocks {
-                guard case .paragraph(let text) = block.asParagraph else { continue }
+                let text: AttributedString
+                switch block {
+                case .heading(let part), .paragraph(let part), .item(_, let part): text = part
+                case .shortcut: continue
+                }
                 for run in text.runs where run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true {
                     let name = String(text[run.range].characters)
                     guard name.contains("›") else { continue }
@@ -108,7 +111,7 @@ struct Unit_App_Help {
 
     @Test("The search finds a topic by words of its text, case and diacritics aside")
     func search() throws {
-        let help = HelpModel(topics: topics)
+        let help = HelpModel { [topics] in topics }
         #expect(help.results == topics)
         help.query = "network VOLUMES"
         #expect(help.results.map(\.id) == ["browsing"])
@@ -124,8 +127,9 @@ struct Unit_App_Help {
 
     @Test("Showing a topic ends the search")
     func show() {
-        let help = HelpModel(topics: topics)
-        #expect(help.topic?.id == "two-panes")
+        let help = HelpModel { [topics] in topics }
+        help.show()
+        #expect(help.selection == "two-panes")
         help.query = "network volumes"
         help.show(HelpTopic.keyboardShortcuts)
         #expect(help.query.isEmpty)
@@ -165,15 +169,5 @@ struct Unit_App_Help {
     func changedShortcut() {
         let changed = KeyBindingTable([.reload: [KeyChord([.control, .option], .function(12))], .help: []])
         #expect(rows(HelpTopic.shortcuts(changed)) == ["Reload": ["⌃⌥F12"]])
-    }
-}
-
-extension HelpTopic.Block {
-    /// Any text block as a paragraph.
-    fileprivate var asParagraph: Self {
-        switch self {
-        case .heading(let text), .item(_, let text): .paragraph(text)
-        default: self
-        }
     }
 }

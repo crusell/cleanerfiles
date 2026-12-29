@@ -116,3 +116,10 @@ extension Command {
         Bundle.module.localizedString(forKey: "command.\(id)", value: nil, table: nil)
     }
 }
+
+extension MenuBar {
+    /// Of a menu, or "context" for the commands that are in none.
+    static func title(for menu: String) -> String {
+        Bundle.module.localizedString(forKey: "menu.\(menu)", value: nil, table: nil)
+    }
+}
