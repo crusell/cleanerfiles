@@ -97,7 +97,7 @@ struct CommandRow {
         "Minimise": [.minimise], "Zoom and tiling items": [.zoom],
         "Show Previous Tab": [.showPreviousTab], "Show Next Tab": [.showNextTab],
         "Move Tab to Other Pane": [.moveTabToOtherPane], "Move Tab to New Window": [.moveTabToNewWindow],
-        "CleanerFiles Help": [.help],
+        "CleanerFiles Help": [.help], "Keyboard Shortcuts": [.keyboardShortcuts],
         "Open context menu for the selection": [.openContextMenu],
         "Cancel loading or a long operation": [.cancel],
     ]

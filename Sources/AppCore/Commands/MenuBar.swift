@@ -61,7 +61,7 @@ public enum MenuBar {
                     .clearCompletedTransfers),
             ]
         case .window: [commands(.showPreviousTab, .showNextTab, .moveTabToOtherPane, .moveTabToNewWindow)]
-        case .help: [commands(.help)]
+        case .help: [commands(.help, .keyboardShortcuts)]
         }
     }
 

@@ -13,6 +13,8 @@ public struct CleanerApp: App {
         NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
     }
 
+    private let help = HelpModel { HelpTopic.pages(bindings: .cleaner) }
+
     public init() {}
 
     public var body: some Scene {
@@ -25,7 +27,16 @@ public struct CleanerApp: App {
         .windowResizability(.contentMinSize)
         // Until M1-T18 stores what a window shows.
         .restorationBehavior(.disabled)
-        .commands { AppCommands() }
+        .commands { AppCommands(help: help) }
+
+        Window(Text("command.help.help", bundle: .module), id: HelpWindow.sceneID) {
+            HelpWindow(model: help)
+        }
+        .defaultSize(width: 860, height: 620)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        // It has its items in the Help menu.
+        .commandsRemoved()
     }
 }
 
