@@ -65,6 +65,7 @@ final class Unit_App_Restoration {
         window.paneSplit = 0.3
         window.density = .compact
         window.listTextSize = 15
+        window.iconSize = 96
         window.showsTabBar = true
         window.showsHiddenFiles = true
         window.sidebarVisible = false
@@ -81,6 +82,7 @@ final class Unit_App_Restoration {
         #expect(again.paneSplit == 0.3)
         #expect(again.density == .compact)
         #expect(again.listTextSize == 15)
+        #expect(again.iconSize == 96)
         #expect(again.showsTabBar)
         #expect(again.showsHiddenFiles)
         #expect(again.panes.first.tabs.allSatisfy { $0.listing.arrangement.showsHiddenFiles })

@@ -394,7 +394,7 @@ struct Perf_App_PaneLoad {
         }
     }
 
-    private static func makeLargeFolder(_ folder: URL, count: Int) throws {
+    static func makeLargeFolder(_ folder: URL, count: Int) throws {
         let repository = URL(filePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let script = Process()
@@ -406,7 +406,7 @@ struct Perf_App_PaneLoad {
     }
 
     /// Without symbolic links, which `URL` leaves in the path of a temporary directory.
-    private static func path(_ folder: URL) throws -> VFSPath {
+    static func path(_ folder: URL) throws -> VFSPath {
         let resolved = try #require(realpath(folder.path(percentEncoded: false), nil))
         defer { free(resolved) }
         return try DiskFileSystem.path(String(cString: resolved))
@@ -567,7 +567,7 @@ private final class MeasuredPane {
 
 /// The longest time in which the main queue did not get to a block, measured from a thread of its own, and the CPU time
 /// that the main thread spent in it. The rest of a block is time that the main thread waited for a core or for a lock.
-private final class Pinger: Sendable {
+final class Pinger: Sendable {
     struct Block {
         var wall = Duration.zero
         var cpu = Duration.zero

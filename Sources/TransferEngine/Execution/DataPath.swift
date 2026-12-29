@@ -3,8 +3,8 @@ import VFS
 
 /// What the queue performs its items with (transfers.md section 6).
 ///
-/// It creates nothing where nothing can be created, and merges, replaces or removes only what it is asked to. Errors of
-/// the backend go through unchanged.
+/// It creates nothing where nothing can be created, and merges, replaces or removes only what it is asked to. What has
+/// the name of a copied or moved item already is judged by `ConflictCheck`. Errors of the backend go through unchanged.
 package struct DataPath: ItemPerformer {
     private let chunkSize: Int
 
@@ -14,8 +14,7 @@ package struct DataPath: ItemPerformer {
 
     package func perform(_ work: ItemWork) async throws -> ItemDetails {
         if work.phase == .start { return try await start(work) }
-        try await finish(work)
-        return ItemDetails(work.item)
+        return try await finish(work)
     }
 
     package func removeMany(
@@ -47,7 +46,7 @@ package struct DataPath: ItemPerformer {
             guard item.item.kind == .directory else {
                 return try await ItemCopy(work, removesSource: item.removeSourceAfter, chunkSize: chunkSize).run()
             }
-            try await createOrMergeDirectory(work)
+            return try await createOrMergeDirectory(work)
         case .moveByRename:
             return try await move(work)
         case .rename:
@@ -83,44 +82,64 @@ package struct DataPath: ItemPerformer {
         return details
     }
 
-    /// One rename. Only where that is not possible at all is the item copied, verified and removed.
+    /// One rename if the name is free. Only where that is not possible at all is the item copied, verified and removed.
     private func move(_ work: ItemWork) async throws -> ItemDetails {
         let item = work.item
-        let copy = ItemCopy(work, removesSource: true, chunkSize: chunkSize)
-        // An earlier run has started to copy.
-        if item.step != .none || item.hasPartialData { return try await copy.run() }
-        let (source, from) = try work.requiredSource
-        do {
-            try await source.rename(from, to: try work.requiredDestination.path, overwrite: false)
-        } catch VFSError.unsupported {
-            if item.item.kind == .directory { throw NeedsExpansion() }
-            return try await copy.run()
+        // An earlier run has started to copy. An interrupted exchange is none of that: `ItemCopy` would take the missing
+        // temporary file for a published one, and remove the source.
+        if !item.isInterruptedExchange, item.step != .none || item.hasPartialData {
+            return try await ItemCopy(work, removesSource: true, chunkSize: chunkSize).run()
         }
-        var details = ItemDetails(item)
-        details.wasServerSide = true
-        work.control.bytesDone = item.item.size
-        return details
+        try await ConflictCheck.checkLocations(of: work)
+        let (source, from) = try work.requiredSource
+        var move = MoveByRename(
+            work: work, fileSystem: source, from: from, to: try work.requiredDestination.path,
+            details: ItemDetails(item))
+        if try await move.run() { return move.details }
+        if item.item.kind == .directory { throw NeedsExpansion() }
+        return try await ItemCopy(work, removesSource: true, chunkSize: chunkSize).run(from: move.details)
     }
 
-    /// An existing folder is merged: each child is judged by itself (transfers.md section 9.4). Parents are not made.
-    private func createOrMergeDirectory(_ work: ItemWork) async throws {
+    /// An existing folder is merged only if that was decided: then each child is judged by itself (transfers.md section
+    /// 9.4). Parents are not made.
+    private func createOrMergeDirectory(_ work: ItemWork) async throws -> ItemDetails {
         let (destination, path) = try work.requiredDestination
         // Merged into itself, a move would remove the folders that it takes for copied.
-        guard work.item.item.source != work.item.item.destination else { throw VFSError.alreadyExists(path) }
-        _ = try await capabilities(forCreating: path, on: destination)
-        do {
-            try await destination.createDirectory(path)
-        } catch let error as VFSError {
-            // A link to a folder is not one: the copies would go to its target.
-            guard case .alreadyExists = error, try await destination.entryIfPresent(at: path)?.kind == .directory
-            else { throw error }
+        try await ConflictCheck.checkLocations(of: work)
+        let capabilities = try await capabilities(forCreating: path, on: destination)
+        var details = ItemDetails(work.item)
+        // What takes the name after a look at it, or after a removal, is judged once more.
+        var attemptsLeft = 2
+        while true {
+            attemptsLeft -= 1
+            do {
+                try await destination.createDirectory(path)
+                return details
+            } catch VFSError.alreadyExists {
+                if let existing = try await destination.entryIfPresent(at: path) {
+                    let (source, from) = try work.requiredSource
+                    let check = ConflictCheck(
+                        work: work, destination: destination, capabilities: capabilities,
+                        source: try await source.stat(from, followSymlinks: false))
+                    if try await check.resolution(onto: existing, details.conflict) == .merge { return details }
+                    guard attemptsLeft > 0 else { throw VFSError.alreadyExists(path) }
+                    try await check.remove(existing, at: path, &details)
+                } else {
+                    guard attemptsLeft > 0 else { throw VFSError.alreadyExists(path) }
+                    details.dropDecision()
+                    try await work.save(details)
+                }
+            }
         }
     }
 
     /// An empty file is complete as soon as it exists, so it gets no temporary name (transfers.md section 6.7).
     private func createFile(_ work: ItemWork) async throws {
         let (destination, path) = try work.requiredDestination
-        _ = try await capabilities(forCreating: path, on: destination)
+        let capabilities = try await capabilities(forCreating: path, on: destination)
+        // Without this look, the sink would drop the parts of somebody else's upload.
+        let upload = Resume(publication: try Publication(of: path, on: destination), capabilities: capabilities)
+        if try await upload.uploadLength() != nil { throw VFSError.alreadyExists(path) }
         let sink = try await destination.openWrite(path, options: WriteOptions(mode: .create, expectedSize: 0))
         do {
             try await sink.finish()
@@ -167,12 +186,18 @@ package struct DataPath: ItemPerformer {
     // MARK: Finishing
 
     /// The children of a directory have all ended. One that failed is still there, and keeps the folder.
-    private func finish(_ work: ItemWork) async throws {
+    private func finish(_ work: ItemWork) async throws -> ItemDetails {
         let item = work.item
+        var details = ItemDetails(item)
         switch item.item.action {
         case .delete:
             let (source, path) = try work.requiredSource
             try await source.removeIfPresent(path)
+        case .copy where item.removeSourceAfter && work.hasSkippedChildren:
+            // What was skipped is still in it.
+            if !details.warnings.contains(ItemWarning.sourceNotRemoved) {
+                details.warnings.append(ItemWarning.sourceNotRemoved)
+            }
         case .copy where item.removeSourceAfter:
             let (source, from) = try work.requiredSource
             if let original = try await source.entryIfPresent(at: from) {
@@ -188,6 +213,7 @@ package struct DataPath: ItemPerformer {
             .setAttributes:
             break
         }
+        return details
     }
 
     // MARK: Helpers
@@ -197,5 +223,171 @@ package struct DataPath: ItemPerformer {
         let capabilities = try await fileSystem.capabilities(at: path.parent ?? path)
         if capabilities.readOnly { throw VFSError.readOnly }
         return capabilities
+    }
+}
+
+/// A move within one file system, without a copy (transfers.md section 6.5).
+private struct MoveByRename {
+    private enum Answer {
+        case moved, taken, impossible
+    }
+
+    let work: ItemWork
+    let fileSystem: any FileSystem
+    let from: VFSPath
+    let to: VFSPath
+    var details: ItemDetails
+
+    /// False if the file system cannot rename between the two paths. The item is then as it was.
+    mutating func run() async throws -> Bool {
+        if details.step == .replacing {
+            let exchange = try exchange
+            if try await exchange.settle(moveOf: work.item) {
+                if try await !exchange.removeOld() { details.warnings.append(ItemWarning.replacedFileNotRemoved) }
+                end()
+                return true
+            }
+            try await forgetStep()
+        }
+        // What takes the name after a look at it, or after a removal, is judged once more.
+        var attemptsLeft = 2
+        while true {
+            attemptsLeft -= 1
+            var answer = try await rename(overwrite: false)
+            if answer == .taken {
+                if let existing = try await fileSystem.entryIfPresent(at: to) {
+                    answer = try await take(the: existing, mayRemove: attemptsLeft > 0)
+                } else {
+                    details.dropDecision()
+                    try await work.save(details)
+                }
+            }
+            switch answer {
+            case .moved:
+                end()
+                return true
+            case .impossible: return false
+            case .taken: break
+            }
+            guard attemptsLeft > 0 else { throw VFSError.alreadyExists(to) }
+        }
+    }
+
+    /// `taken` if the name is to be tried again.
+    private mutating func take(the existing: Entry, mayRemove: Bool) async throws -> Answer {
+        let capabilities = try await fileSystem.capabilities(at: to.parent ?? to)
+        let source = try await fileSystem.stat(from, followSymlinks: false)
+        guard (source.kind == .directory) == (work.item.item.kind == .directory) else { throw VFSError.sourceChanged }
+        let check = ConflictCheck(work: work, destination: fileSystem, capabilities: capabilities, source: source)
+        let isExchange = !capabilities.atomicRename && source.kind != .directory && existing.isFileOrLink
+        let names = isExchange ? [try exchange.old] : []
+
+        switch try await check.resolution(onto: existing, needing: names, &details) {
+        case .merge:
+            details.conflict = JobItem.ItemConflict(kind: .directoryExists, decision: .merge)
+            try await work.save(details)
+            throw NeedsExpansion()
+        case .remove:
+            guard mayRemove else { return .taken }
+            // A folder is copied after the removal in any case (transfers.md section 9.4).
+            if source.kind != .directory, try await !canRenameBetweenFolders() { return .impossible }
+            try await check.remove(existing, at: to, &details)
+            return .taken
+        case .replace:
+            let answer = capabilities.atomicRename ? try await replaceAtOnce() : try await exchangeFiles(source)
+            if answer == .moved { await check.correctSpelling(at: to, after: existing) }
+            return answer
+        }
+    }
+
+    /// Some file systems say that a name is taken before they say that they cannot rename to it, as macOS does between
+    /// two volumes. What has the name must not go before that is known, because the copy that follows then can fail.
+    /// So an empty folder goes first.
+    private func canRenameBetweenFolders() async throws -> Bool {
+        guard let start = from.parent, let end = to.parent, start != end else { return true }
+        let name = work.markerName
+        let (origin, target) = (try start.appending(name), try end.appending(name))
+        do {
+            // The outer one removes what the rename has made, on every way out.
+            return try await FolderMarker.within(end, on: fileSystem, named: name) { [fileSystem] in
+                try await FolderMarker.within(start, on: fileSystem, named: name) {
+                    try await fileSystem.removeIfPresent(target)
+                    try await fileSystem.rename(origin, to: target, overwrite: false)
+                    return true
+                }
+            }
+        } catch VFSError.unsupported {
+            return false
+        } catch VFSError.notFound {
+            // Both are one folder through two mount points. A copy finds that out.
+            return false
+        }
+    }
+
+    private func replaceAtOnce() async throws -> Answer {
+        let answer = try await rename(overwrite: true)
+        // Two hard links of one file are refused. For one file under two paths the call reports success and does
+        // nothing. If this look fails, the move has succeeded as far as anybody can tell.
+        let isUnchanged = answer == .moved ? (try? await fileSystem.entryIfPresent(at: from)) != nil : answer == .taken
+        if isUnchanged { throw ConflictOutcome.skip(warning: ItemWarning.sameFile) }
+        return answer
+    }
+
+    /// Never a rename that overwrites: some servers remove the target first, and that can be the source itself.
+    private mutating func exchangeFiles(_ source: Entry) async throws -> Answer {
+        let exchange = try exchange
+        // It tells an interrupted exchange that has happened from one that has not.
+        details.sourceSnapshot = Snapshot(size: source.size, modified: source.modified, etag: nil)
+        do {
+            // In a task of its own, which the cancellation of this one does not reach.
+            details = try await Task { [details, save = work.save] in
+                try await exchange.publish(replacing: true, atomically: false, details, save: save)
+            }.value
+            return .moved
+        } catch VFSError.alreadyExists(exchange.old) {
+            // Somebody has made a file with that name since the look.
+            return .taken
+        } catch VFSError.alreadyExists {
+            try await undo(exchange)
+            // The name was free, and still it was refused: these are two names of one file.
+            throw ConflictOutcome.skip(warning: ItemWarning.sameFile)
+        } catch VFSError.unsupported {
+            try await undo(exchange)
+            return .impossible
+        }
+    }
+
+    /// Makes sure that the old file is back.
+    private mutating func undo(_ exchange: Publication) async throws {
+        var item = work.item
+        item.apply(details)
+        if try await exchange.settle(moveOf: item) { throw VFSError.sourceChanged }
+        try await forgetStep()
+    }
+
+    private mutating func forgetStep() async throws {
+        details.step = .none
+        try await work.save(details)
+    }
+
+    private var exchange: Publication {
+        get throws { try Publication(of: to, on: fileSystem, incoming: from) }
+    }
+
+    private func rename(overwrite: Bool) async throws -> Answer {
+        do {
+            try await fileSystem.rename(from, to: to, overwrite: overwrite)
+            return .moved
+        } catch VFSError.alreadyExists {
+            return .taken
+        } catch VFSError.unsupported {
+            return .impossible
+        }
+    }
+
+    private mutating func end() {
+        details.step = .none
+        details.wasServerSide = true
+        work.control.bytesDone = work.item.item.size
     }
 }

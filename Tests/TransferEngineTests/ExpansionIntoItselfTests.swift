@@ -167,40 +167,65 @@ struct Unit_Transfer_ExpansionIntoItself {
 
     // MARK: What it costs
 
-    @Test func filesLinksAndOtherFileSystemsAreNotResolved() async throws {
+    @Test func filesAndLinksAreNotResolved() async throws {
         let asked = Recorder<VFSPath>()
         let near = HookedFileSystem(
             wrapped: try await memory(tree), beforeStat: { asked.append($0) },
             beforeCapabilities: { asked.append($0) })
-        let away = try await memory([], id: far)
-        for (sources, directory) in try [
-            ([here("link")], here("top/child")), ([here("top/file")], here("top/child")),
-            ([here("top")], there("in")),
-        ] {
+        for source in ["link", "top/file"] {
             let before = asked.values.count
             try await withJournalDirectory { journal in
                 // A move, so that the link on one file system is not asked about links at the destination.
                 let consumer = try ExpansionConsumer(
-                    journalIn: journal, job: job(move: true, sources, into: directory),
-                    fileSystem: provider(near, away))
+                    journalIn: journal, job: job(move: true, [here(source)], into: here("top/child")),
+                    fileSystem: provider(near))
                 try await consumer.run()
             }
             // The `stat` of the source itself.
-            #expect(asked.values.dropFirst(before).first == sources[0].path)
-            #expect(asked.values.dropFirst(before).count == 1)
+            #expect(try asked.values.dropFirst(before) == [path(source)])
+        }
+    }
+
+    /// A second route could lead from one to the other.
+    @Test func theDestinationOnAnotherFileSystemIsLookedForInADirectory() async throws {
+        let asked = Recorder<Location>()
+        let near = HookedFileSystem(
+            wrapped: try await memory(tree), beforeStat: { asked.append(Location(fileSystem: .local, path: $0)) })
+        let away = HookedFileSystem(
+            wrapped: try await memory([TreeNode("in", .directory([]))], id: far),
+            beforeStat: { asked.append(Location(fileSystem: far, path: $0)) })
+        // A date of its own, so that it cannot be the source.
+        let old = Timestamp(seconds: 1, nanoseconds: 0, precision: .nanosecond, zoneKnown: true)
+        try await away.setAttributes(path("in"), AttributeChanges(modified: old))
+        try await withJournalDirectory { journal in
+            let consumer = try ExpansionConsumer(
+                journalIn: journal, job: job(move: true, [here("other")], into: there("in")),
+                fileSystem: provider(near, away))
+            try await consumer.run()
+            // The source, where the destination leads, whether the source has it, and the dates of both.
+            let expected = try [
+                here("other"), there("in"), here("other/in"), there("in"), here("other"), there("in"),
+            ]
+            #expect(asked.values == expected)
+            #expect(await consumer.all.map(\.item.state) == [.pending, .pending])
         }
     }
 
     @Test func theDestinationIsResolvedOnce() async throws {
         let asked = Recorder<VFSPath>()
         let fileSystem = HookedFileSystem(wrapped: try await memory(tree), beforeStat: { asked.append($0) })
+        // A date of its own, so that it cannot be one of the sources.
+        let old = Timestamp(seconds: 1, nanoseconds: 0, precision: .nanosecond, zoneKnown: true)
+        try await fileSystem.setAttributes(path("topmost"), AttributeChanges(modified: old))
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
                 journalIn: directory, job: job(move: false, [here("top"), here("other")], into: here("topmost")),
                 fileSystem: provider(fileSystem))
             try await consumer.run()
-            #expect(asked.values.count == 3)
-            #expect(asked.values.count { $0 == (try? path("topmost")) } == 1)
+            // Once to resolve it, and its date twice for each of the two batches. For each source the source itself,
+            // the destination below it, and its date.
+            #expect(asked.values.count { $0 == (try? path("topmost")) } == 1 + 2 * 2)
+            #expect(asked.values.count == 5 + 2 * 3)
         }
     }
 

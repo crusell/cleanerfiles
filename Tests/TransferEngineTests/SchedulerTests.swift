@@ -584,14 +584,14 @@ struct Unit_Transfer_Scheduler: SchedulerFixtures {
     }
 
     @Test func anUnknownErrorFailsTheDirectoriesThatAreLeftWithoutItsText() async throws {
-        let calls = Watched(0)
+        let queue = Watched<TransferQueue?>(nil)
         let source = try await memory([TreeNode("a", .directory([small("x")])), TreeNode("b", .directory([]))])
         let sessions = FakeSessions([source]) { _ in
-            calls.update { $0 += 1 }
-            // The first two calls are for the sources.
-            if calls.value > 2 { throw ForeignError() }
+            // Both sources have been added.
+            if try await queue.value?.jobs().first?.counters.itemsTotal == 2 { throw ForeignError() }
         }
         try await withQueue(sessions: sessions) { test in
+            queue.update { $0 = test.queue }
             let job = try await test.queue.submit(copy("a", "b"))
             #expect(try await test.end(of: job).state == .failed)
             let items = try await test.queue.items(of: job)

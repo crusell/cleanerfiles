@@ -295,6 +295,7 @@ public protocol FileSystem: Sendable {
 
     func createDirectory(_ path: VFSPath) async throws
     func remove(_ path: VFSPath) async throws                     // file or empty directory
+    /// With `overwrite`, `alreadyExists` means only that both paths are hard links of one file.
     func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws
     func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws
 
@@ -595,7 +596,7 @@ All modules log through the `Diagnostics` facade, never `os.Logger` or `print` d
 - **Connection**: saved description of how to reach a remote (`ConnectionSpec`).
 - **Session**: a live authenticated link for a connection, owned by the engine.
 - **Engine**: the `CleanerFilesEngine.xpc` process.
-- **`cfm`**: a historical short prefix from the earlier working name. It survives in `cfm-askpass`, the `.cfmpart` and `.cfmold` file suffixes and the `CFM_` environment variables, and is not to be renamed.
+- **`cfm`**: a historical short prefix from the earlier working name. It survives in `cfm-askpass`, the `.cfmpart`, `.cfmold` and `.cfmmark` suffixes and the `CFM_` environment variables, and is not to be renamed.
 - **Job**: one user-visible unit in the transfer queue (for example "copy 3 items to X"); expands into **items** (one file or directory each).
 - **Location**: a file system id plus a path.
 - **Limited mode**: legacy SCP, where listing comes from parsing shell output and several operations are unavailable.
