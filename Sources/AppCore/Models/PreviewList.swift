@@ -15,7 +15,7 @@ package struct PreviewList: Equatable {
     @MainActor package init(of tab: TabModel) {
         folder = tab.location.fileSystem == .local ? tab.location.path : nil
         names = folder == nil ? [] : tab.selectedEntries.map(\.name)
-        areResults = tab.search?.showsResults == true
+        areResults = tab.showsResults
         // The selection also keeps the names of items that are gone.
         let isRead =
             switch tab.listing.state {

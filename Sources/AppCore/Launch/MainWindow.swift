@@ -56,10 +56,8 @@ public final class MainWindow {
         guard let location = await sidebar.locate(item), pane.currentTab === tab, tab.visit == visit else { return }
         if target == .newTab {
             pane.addTab(TabModel(location: location))
-        } else if tab.location != location {
-            tab.navigate(to: location)
         } else {
-            tab.endSearch()
+            tab.open(location)
         }
         model.onFocusFileView?()
     }

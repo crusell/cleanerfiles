@@ -138,17 +138,17 @@ private func finish(
         let model = ListingModel(clock: ManualClock())
         let changes = model.changes
         listing(model, from: streams)
-        await readerTurns()
+        await mainActorTurns()
         listing(model, from: streams)
         streams.continuations[0].yield([entry("old")])
         finish(streams.continuations[1], with: [entry("new")])
         #expect(try await shownNames(changes) { $0.state == .loaded } == ["new"])
 
         listing(model, from: streams)
-        await readerTurns()
+        await mainActorTurns()
         model.stop()
         streams.continuations[2].yield([entry("late")])
-        await readerTurns()
+        await mainActorTurns()
         #expect(model.state == .idle && model.entries.isEmpty)
     }
 
@@ -190,12 +190,5 @@ private func finish(
     func summary() {
         #expect(!PaneSummary().isSearch)
         #expect(PaneSummary(isSearch: true).isSearch)
-    }
-}
-
-/// Time for the reader and the worker of a model.
-@MainActor private func readerTurns() async {
-    for _ in 0..<20 {
-        await Task {}.value
     }
 }

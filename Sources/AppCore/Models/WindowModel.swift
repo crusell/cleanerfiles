@@ -96,7 +96,7 @@ public final class WindowModel {
                 for tab in panes.first.tabs + panes.second.tabs {
                     guard tab.listing.arrangement.showsHiddenFiles != newValue else { continue }
                     for listing in tab.listings { listing.arrangement.showsHiddenFiles = newValue }
-                    if tab.search?.showsResults == true { tab.listing.reload() }
+                    if tab.showsResults { tab.listing.reload() }
                 }
             }
         }

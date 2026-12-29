@@ -169,7 +169,7 @@ struct Unit_App_ResultList {
         pane.tab.search(for: "w")
         let search = try await pane.search(1)
         try await eventually { pane.status == "Searching…" }
-        search.yield(try pane.found(["c/w", "a/x"]))
+        search.yield(try found(["c/w", "a/x"]))
         try await eventually { pane.status == "Searching… 2 found so far" }
         search.finish()
         try await eventually { pane.status.hasPrefix("2 items") }

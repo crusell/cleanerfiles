@@ -96,7 +96,7 @@ private final class RunningQuery: @unchecked Sendable {
             let paths = (deliveredCount..<end).compactMap { index -> VFSPath? in
                 let item = query.result(at: index) as? NSMetadataItem
                 guard let path = item?.value(forAttribute: NSMetadataItemPathKey) as? String else { return nil }
-                return try? VFSPath(components: path.utf8.split(separator: 0x2F).map { FileName(raw: Data($0)) })
+                return try? vfsPath(path.utf8)
             }
             deliveredCount = end
             // The reader has what it needs, and the stop waits behind this in the queue.

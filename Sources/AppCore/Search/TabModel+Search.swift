@@ -29,13 +29,22 @@ extension TabModel {
         if search != nil { show(nil) }
     }
 
+    /// Goes to the folder. When the tab is there already, it only ends a search: another visit would empty the history of
+    /// Forward, the selection and the filter.
+    func open(_ location: Location) {
+        if self.location != location { navigate(to: location) } else { endSearch() }
+    }
+
+    /// Whether the rows are results of a search and not those of the folder.
+    var showsResults: Bool { search?.showsResults == true }
+
     private func show(_ next: TabSearch?) {
         var next = next
         next?.pathWidth = search?.pathWidth
         let showsResults = next?.showsResults == true
         // Results are local items, whose paths mean nothing on a server or in an archive.
         guard !showsResults || location.fileSystem == .local else { return }
-        if showsResults || search?.showsResults == true {
+        if showsResults || self.showsResults {
             let folder = current
             // Observers are called at each change, so the old rows have to be gone before anything else changes.
             beginVisit()
@@ -81,11 +90,11 @@ extension TabModel {
     /// The only way from a row to its item: the real path of a result, else the name in the folder. nil for a name that
     /// no path can hold.
     package func path(of entry: Entry) -> VFSPath? {
-        location.path.item(entry.name, isResult: search?.showsResults == true)
+        location.path.item(entry.name, isResult: showsResults)
     }
 
     /// Results come from many folders, so they are a list with a Path column whatever `viewMode` is.
-    public var shownViewMode: ViewMode { search?.showsResults == true ? .list : viewMode }
+    public var shownViewMode: ViewMode { showsResults ? .list : viewMode }
 
     /// `columns`, and Path after Name while results show. Setting it stores everything but Path in `columns`; the width
     /// of Path lasts as long as the search.

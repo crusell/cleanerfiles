@@ -244,8 +244,8 @@ struct Unit_App_SearchViews {
     }
 
     private func waitUntilShown(_ item: SidebarItem.ID, in sidebar: SidebarModel) async throws {
-        while !sidebar.sections.contains(where: { $0.items.contains { $0.id == item } }) {
-            try await Task.sleep(for: .milliseconds(5))
+        try await waitUntil {
+            await MainActor.run { sidebar.sections.contains { $0.items.contains { $0.id == item } } }
         }
     }
 

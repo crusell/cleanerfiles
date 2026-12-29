@@ -49,11 +49,8 @@ extension WindowModel {
         }
     }
 
-    /// When the pane shows the folder already, it only ends a search: another visit would empty the history of Forward,
-    /// the selection and the filter.
     private func go(to location: Location, in side: PaneSide? = nil) {
-        let tab = pane(side ?? activePane).currentTab
-        if tab.location != location { tab.navigate(to: location) } else { tab.endSearch() }
+        pane(side ?? activePane).currentTab.open(location)
     }
 
     /// The home folder, or the folder of this name in it.
@@ -111,7 +108,7 @@ extension WindowModel {
             return .enabled
         case .setViewMode(let mode):
             return CommandState(
-                disabledReason: mode != .list && tab.search?.showsResults == true ? .resultsAreAList : nil,
+                disabledReason: mode != .list && tab.showsResults ? .resultsAreAList : nil,
                 isChecked: tab.shownViewMode == mode)
         case .sortBy(let key):
             return CommandState(isChecked: tab.sort.key == key)

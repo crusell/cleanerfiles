@@ -453,7 +453,7 @@ This table is the complete default set ("CleanerFiles" preset). It is taken from
 | Window | Move Tab to Other Pane / Move Tab to New Window | ⇧⌘M / none |
 | Help | CleanerFiles Help / Keyboard Shortcuts | ⇧⌘? (system) / none |
 | (context) | Open context menu for the selection | ⌃↩ |
-| (context) | Cancel: close the filter, end the search, stop loading or a long operation | Esc and ⌘. |
+| (context) | Cancel loading or a long operation | Esc and ⌘. |
 
 Keys that depend on focus, not in the table above: in the Transfers table, Space pauses or resumes, ⌫ cancels or removes, ↩ reveals the destination. In the terminal, ⌘K clears scrollback, ⌘F finds in scrollback and ⌃⇥ cycles sessions. In the palette, ↑ ↓ move, ↩ runs, ⌘↩ runs in the other pane, ⌘1 to ⌘9 pick by position. F-keys need fn held when the keyboard is set to use them as media keys.
 

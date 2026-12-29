@@ -48,6 +48,19 @@ import VFS
     }
 }
 
+/// Files of 1 byte at these paths.
+func found(_ paths: [String]) throws -> SearchEvent {
+    .found(
+        try paths.map { text in
+            let path = try DiskFileSystem.path("/" + text)
+            return FoundItem(
+                path: path,
+                entry: Entry(
+                    name: try #require(path.components.last), kind: .file, size: 1, isHidden: false,
+                    backendSpecific: [:]))
+        })
+}
+
 /// The first pane of a window at /a, which has the files x and y and the folder b, in an off-screen window. A search
 /// finds what the test sends.
 @MainActor final class SearchedPane {
@@ -122,18 +135,6 @@ import VFS
         }
         await updated()
         window.update()
-    }
-
-    func found(_ paths: [String]) throws -> SearchEvent {
-        .found(
-            try paths.map { text in
-                let path = try VFSPath(components: text.split(separator: "/").map { name(String($0)) })
-                return FoundItem(
-                    path: path,
-                    entry: Entry(
-                        name: try #require(path.components.last), kind: .file, size: 1, isHidden: false,
-                        backendSpecific: [:]))
-            })
     }
 
     func type(_ text: String) {

@@ -173,7 +173,7 @@ public final class PaneViewController: NSViewController {
     private func showFileView(of tab: TabModel) {
         guard fileViewController?.tab !== tab || shownViewMode != tab.shownViewMode else { return }
         shownViewMode = tab.shownViewMode
-        let hadFocus = isInContainer(view.window?.firstResponder)
+        let hadFocus = isFocused(container)
         // The old view goes with its scroll view. No scroll view gets another document view (ui.md section 1.3).
         remove(fileViewController)
         let fileView: any FileView =
@@ -268,8 +268,8 @@ public final class PaneViewController: NSViewController {
         if hadFocus { focusFileView() }
     }
 
-    private func isFocused(_ bar: NSView) -> Bool {
-        (view.window?.firstResponder as? NSView)?.isDescendant(of: bar) == true
+    private func isFocused(_ ancestor: NSView) -> Bool {
+        (view.window?.firstResponder as? NSView)?.isDescendant(of: ancestor) == true
     }
 
     private func insert(_ bar: NSViewController, above next: NSView) {
@@ -307,13 +307,9 @@ public final class PaneViewController: NSViewController {
         folder.window.activePane = folder.side
     }
 
-    private func isInContainer(_ responder: NSResponder?) -> Bool {
-        (responder as? NSView)?.isDescendant(of: container) == true
-    }
-
     private func firstResponderChanged() {
         let responder = view.window?.firstResponder
-        if isInContainer(responder) {
+        if isFocused(container) {
             activate()
             updateQuickLook()
         }

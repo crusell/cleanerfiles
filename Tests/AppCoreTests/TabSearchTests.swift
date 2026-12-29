@@ -49,15 +49,11 @@ final class FakeSearch: Sendable {
     }
 }
 
-private func vfsPath(_ text: String) throws -> VFSPath {
-    try VFSPath(components: text.split(separator: "/").map { name(String($0)) })
-}
-
 /// Files of 1 byte at these paths, and folders where a path ends in a slash.
 func found(_ paths: String...) throws -> SearchEvent {
     .found(
         try paths.map { text in
-            let path = try vfsPath(text)
+            let path = try DiskFileSystem.path(text)
             let isFolder = text.hasSuffix("/")
             return FoundItem(
                 path: path,
@@ -84,10 +80,10 @@ func found(_ paths: String...) throws -> SearchEvent {
 
     init() async throws {
         let base = InMemoryFileSystem(id: .local)
-        for folder in ["/a", "/a/b", "/c", "/home"] { try await base.createDirectory(vfsPath(folder)) }
+        for folder in ["/a", "/a/b", "/c", "/home"] { try await base.createDirectory(DiskFileSystem.path(folder)) }
         for (file, size) in [("/a/x", 1), ("/a/y", 2), ("/a/Résumé", 4), ("/a/.hidden", 8), ("/c/v", 16), ("/c/w", 32)]
         {
-            try await base.writeFile(vfsPath(file), Data(count: size))
+            try await base.writeFile(DiskFileSystem.path(file), Data(count: size))
         }
         files = ListingFileSystem(base)
         for list in 1...20 { files.release(3, ofList: list) }
@@ -97,7 +93,8 @@ func found(_ paths: String...) throws -> SearchEvent {
                 watched.append(path)
                 return FolderWatch(changes: AsyncStream { $0.finish() }, polls: false) { .unchanged }
             },
-            volumes: { [volumes] in volumes.stream }, isPrivacyDenial: { _ in false }, homeFolder: try vfsPath("/home"),
+            volumes: { [volumes] in volumes.stream }, isPrivacyDenial: { _ in false },
+            homeFolder: try DiskFileSystem.path("/home"),
             search: { [search] in search.events(for: $0) })
         window = WindowModel(
             first: PaneModel(tab: TabModel(location: try location("a"))),
@@ -131,11 +128,6 @@ func found(_ paths: String...) throws -> SearchEvent {
 @MainActor
 @Suite(.tags(.unit, .app), .timeLimit(.minutes(1)))
 struct Unit_App_TabSearch {
-    /// Lets everything run that waits for the main actor now.
-    private func mainActorTurns() async {
-        for _ in 0..<20 { await Task {}.value }
-    }
-
     // MARK: - Results
 
     @Test("Results take the place of the rows while the search goes on, and two items of one name both show")

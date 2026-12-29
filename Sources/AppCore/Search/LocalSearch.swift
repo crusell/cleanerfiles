@@ -83,9 +83,9 @@ package struct LocalSearch: Sendable {
                 var found: [FoundItem] = []
                 for path in paths[start..<min(start + 100, paths.count)] where !Task.isCancelled {
                     // What has vanished or cannot be read is left out.
-                    guard let entry = try? await fileSystem.stat(path, followSymlinks: false),
-                        request.includesHidden || !entry.isHidden,
-                        await isReachable(path, for: request, &closed)
+                    guard await isReachable(path, for: request, &closed),
+                        let entry = try? await fileSystem.stat(path, followSymlinks: false),
+                        request.includesHidden || !entry.isHidden
                     else { continue }
                     found.append(FoundItem(path: path, entry: entry))
                 }
@@ -133,13 +133,12 @@ package struct LocalSearch: Sendable {
                 for try await batch in fileSystem.list(folder) {
                     var found: [FoundItem] = []
                     for entry in batch.prefix(limits.entries - examined) where includesHidden || !entry.isHidden {
-                        let path = try folder.appending(entry.name)
                         if entry.name.display.range(of: text, options: [.caseInsensitive, .diacriticInsensitive]) != nil
                         {
-                            found.append(FoundItem(path: path, entry: entry))
+                            found.append(FoundItem(path: try folder.appending(entry.name), entry: entry))
                         }
                         if entry.kind == .directory, !entry.isPackage {
-                            folders.append(path)
+                            folders.append(try folder.appending(entry.name))
                         }
                     }
                     delivery.send(found)

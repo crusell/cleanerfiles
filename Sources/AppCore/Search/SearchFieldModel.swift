@@ -36,8 +36,7 @@ import Observation
         adopt()
         guard state.isEnabled else { return }
         self.text = text
-        waiting?.cancel()
-        waiting = nil
+        stopWaiting()
         if text.allSatisfy(\.isWhitespace) {
             if tab?.search?.text != nil { tab?.endSearch() }
             remember()
@@ -53,8 +52,7 @@ import Observation
     /// Searches at once.
     public func submit() {
         adopt()
-        waiting?.cancel()
-        waiting = nil
+        stopWaiting()
         // A blank text has ended the search already, and the field of a tag search is empty.
         guard state.isEnabled, !text.allSatisfy(\.isWhitespace) else { return }
         tab?.search(for: text)
@@ -64,8 +62,7 @@ import Observation
     /// Esc: ends the search and moves the focus to the file view.
     public func cancel() {
         adopt()
-        waiting?.cancel()
-        waiting = nil
+        stopWaiting()
         text = ""
         tab?.endSearch()
         remember()
@@ -96,11 +93,15 @@ import Observation
     private func adopt() {
         let active = activeTab
         guard active !== tab || active.visit != visit || active.search?.text != searched else { return }
-        waiting?.cancel()
-        waiting = nil
+        stopWaiting()
         tab = active
         remember()
         text = searched ?? ""
+    }
+
+    private func stopWaiting() {
+        waiting?.cancel()
+        waiting = nil
     }
 
     /// What the field has done itself is no reason to reset what is being typed.

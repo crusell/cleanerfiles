@@ -94,19 +94,6 @@ import VFS
         window.sendEvent(key.event(in: window))
         await settle()
     }
-
-    /// Files of 1 byte at these paths.
-    func found(_ paths: [String]) throws -> SearchEvent {
-        .found(
-            try paths.map { text in
-                let path = try VFSPath(components: text.split(separator: "/").map { name(String($0)) })
-                return FoundItem(
-                    path: path,
-                    entry: Entry(
-                        name: try #require(path.components.last), kind: .file, size: 1, isHidden: false,
-                        backendSpecific: [:]))
-            })
-    }
 }
 
 @MainActor
@@ -124,7 +111,7 @@ struct Unit_App_SearchJourney {
         journey.tab.search(for: "s")
         try await eventually { journey.controller.fileViewController is ListViewController }
         let search = try await journey.search(1)
-        search.yield(try journey.found(["a/b/same", "a/d/same"]))
+        search.yield(try found(["a/b/same", "a/d/same"]))
         search.finish()
         try await journey.shows(["same", "same"])
         #expect(journey.table.tableColumns.map(\.identifier.rawValue).contains("path"))
@@ -143,7 +130,7 @@ struct Unit_App_SearchJourney {
 
         journey.tab.search(for: "s")
         let search = try await journey.search(1)
-        search.yield(try journey.found(["a/b/same", "a/d/same", "a/b/others"]))
+        search.yield(try found(["a/b/same", "a/d/same", "a/b/others"]))
         search.finish()
         try await journey.shows(["others", "same", "same"])
         #expect(journey.tab.selection.names.isEmpty)
@@ -201,14 +188,14 @@ struct Unit_App_SearchJourney {
         defer { journey.close() }
         journey.tab.search(for: "o")
         let first = try await journey.search(1)
-        first.yield(try journey.found(["a/b/one"]))
+        first.yield(try found(["a/b/one"]))
         try await eventually { journey.shown == ["one"] }
 
         journey.tab.search(for: "w")
         let second = try await journey.search(2)
-        first.yield(try journey.found(["a/b/late"]))
+        first.yield(try found(["a/b/late"]))
         first.yield(.note(.incomplete))
-        second.yield(try journey.found(["a/d/two"]))
+        second.yield(try found(["a/d/two"]))
         second.finish()
         try await journey.shows(["two"])
         first.finish()
@@ -227,12 +214,12 @@ struct Unit_App_SearchJourney {
         await journey.main.open(.tag(0))
         let search = try await journey.search(1)
         #expect(journey.requests.values == [SearchRequest(.tag("Red"), includesHidden: false)])
-        search.yield(try journey.found(["c/tagged"]))
+        search.yield(try found(["c/tagged"]))
         // While the search is still delivering.
         try await eventually { journey.shown == ["tagged"] }
 
         await journey.main.open(volume)
-        search.yield(try journey.found(["c/late"]))
+        search.yield(try found(["c/late"]))
         search.finish()
         try await journey.shows(["z"])
         #expect(journey.tab.search == nil)
@@ -247,12 +234,12 @@ struct Unit_App_SearchJourney {
         defer { journey.close() }
         journey.tab.search(for: "o")
         let search = try await journey.search(1)
-        search.yield(try journey.found(["a/b/one"]))
+        search.yield(try found(["a/b/one"]))
         try await eventually { journey.shown == ["one"] }
 
         journey.model.perform(.newTab)
         try await journey.showsA()
-        search.yield(try journey.found(["a/d/two"]))
+        search.yield(try found(["a/d/two"]))
         await journey.settle()
         #expect(journey.shown == ["b", "d", "x", "y"])
 
@@ -262,7 +249,7 @@ struct Unit_App_SearchJourney {
 
         journey.model.perform(.closeTab)
         try await journey.showsA()
-        let late = try journey.found(["a/b/late"])
+        let late = try found(["a/b/late"])
         try await eventually {
             if case .terminated = search.yield(late) { true } else { false }
         }

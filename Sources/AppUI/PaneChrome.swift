@@ -21,7 +21,6 @@ struct PaneChrome: PaneChromeProvider {
         let controller = NSHostingController(rootView: SearchBar(folder: folder))
         // The height is that of the bar, which grows with its note. The pane sets the width.
         controller.sizingOptions = [.intrinsicContentSize]
-        controller.view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         controller.view.setContentHuggingPriority(.defaultLow, for: .horizontal)
         return controller
     }

@@ -1,4 +1,5 @@
 import Foundation
+import LocalFS
 import VFS
 
 extension FileName {
@@ -19,7 +20,7 @@ extension FileName {
     /// The path of such a row; nil for the name of an item in a folder.
     package var resultPath: VFSPath? {
         guard raw.first == UInt8(ascii: "/") else { return nil }
-        return try? VFSPath(components: raw.split(separator: UInt8(ascii: "/")).map { FileName(raw: Data($0)) })
+        return try? vfsPath(raw)
     }
 }
 

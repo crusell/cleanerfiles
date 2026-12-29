@@ -18,11 +18,6 @@ struct Unit_App_SearchFieldModel {
         pane.window.onFocusFileView = { [focused] in focused.append(()) }
     }
 
-    /// Lets everything run that waits for the main actor now.
-    private func mainActorTurns() async {
-        for _ in 0..<20 { await Task {}.value }
-    }
-
     /// Types `text` and lets the pause pass.
     private func searches(_ text: String) async throws {
         field.type(text)
