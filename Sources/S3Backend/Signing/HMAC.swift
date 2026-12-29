@@ -7,7 +7,8 @@ import VFS
 func hmacSHA256(key: Secret, _ message: Data) -> Data {
     let blockSize = 64
     if key.withUnsafeBytes({ $0.count > blockSize }) {
-        return hmacSHA256(key: Secret(bytes: digest(of: key, Data())), message)
+        var hash = digest(of: key, Data())
+        return hmacSHA256(key: Secret(erasing: &hash), message)
     }
     func padded(_ pad: UInt8) -> Secret {
         key.withUnsafeBytes { bytes in
@@ -15,6 +16,14 @@ func hmacSHA256(key: Secret, _ message: Data) -> Data {
         }
     }
     return digest(of: padded(0x5C), digest(of: padded(0x36), message))
+}
+
+extension Secret {
+    /// Moves a computed key out of `bytes`.
+    convenience init(erasing bytes: inout Data) {
+        self.init(bytes: bytes)
+        bytes.resetBytes(in: bytes.startIndex..<bytes.endIndex)
+    }
 }
 
 private func digest(of secret: Secret, _ rest: Data) -> Data {

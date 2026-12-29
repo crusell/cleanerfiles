@@ -233,13 +233,20 @@ private func vectorNames() throws -> [String] {
     }
 
     @Test func noSecretIsLoggedOrDescribed() throws {
-        let lines = Recorder<String>()
-        let log = Log(.s3Backend) { lines.append("\($0)") }
+        let lines = Recorder<Log.Line>()
+        let log = Log(.s3Backend) { lines.append($0) }
         let signer = exampleSigner(token: "planted-token", log: log)
         let signature = try #require(authorization(sign(signer)).components(separatedBy: "Signature=").last)
+        // The text of each value, which a description of the line leaves out.
+        let logged = lines.values.flatMap(\.segments).map { segment in
+            switch segment {
+            case .literal(let text): text
+            case .value(let value): value.text
+            }
+        }
         var dumped = ""
         dump(signer, to: &dumped)
-        let texts = lines.values + [dumped, "\(signer)", String(reflecting: signer)]
+        let texts = logged + [dumped, "\(signer)", String(reflecting: signer)]
         #expect(lines.values.count == 1)
         let key = SigningScope(seconds: exampleTime, region: "us-east-1", service: "s3").key(
             of: signer.secretKey

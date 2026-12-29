@@ -71,8 +71,7 @@ struct SigningScope {
         }
         return [day, region, service, "aws4_request"].reduce(start) { key, part in
             var code = hmacSHA256(key: key, Data(part.utf8))
-            defer { code.resetBytes(in: code.startIndex..<code.endIndex) }
-            return Secret(bytes: code)
+            return Secret(erasing: &code)
         }
     }
 }
