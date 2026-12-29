@@ -36,7 +36,10 @@ struct Unit_SSH_StaleMasters {
             // Asked one after the other, the first `ssh` would have ended before the last one started.
             return (connections, areSideBySide: connections.allSatisfy { kill($0.peer, 0) == 0 })
         }
+        let start = ContinuousClock.now
         await SSHStaleMasters.end(in: directory)
+        // Each master is given two seconds; the rest is for a busy computer.
+        #expect(ContinuousClock.now - start < .seconds(10))
         let (connections, areSideBySide) = try await asked
         #expect(areSideBySide)
 

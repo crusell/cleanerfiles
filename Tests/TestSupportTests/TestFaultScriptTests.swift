@@ -20,11 +20,12 @@ struct Unit_VFS_TestFaultScript {
     }
 
     /// Call n replays n.out, n.xml and n.status, and adds its arguments to the file `calls`.
+    /// `printenv` sees only what the script exports, as `swift` does.
     private static func standIn(in folder: URL) -> String {
         """
         swift() (
         cd '\(folder.path)'
-        echo "$CFM_TEST_FAULT $*" >> calls
+        echo "$(printenv CFM_TEST_FAULT) $*" >> calls
         n=$(($(wc -l < calls)))
         cat "$n.out"
         while [ $# -gt 0 ]; do
