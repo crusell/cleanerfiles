@@ -12,6 +12,8 @@ extension TestServer {
     public static let sshBastion = TestServer(name: "sshBastion", key: "CFM_TEST_SSH_BASTION")
     /// The proxy `ssh-swap`: `sshd-main`, until a test of the fault tier switches it.
     public static let sshSwap = TestServer(name: "sshSwap", key: "CFM_TEST_SSH_SWAP")
+    public static let sshNoSFTP = TestServer(name: "sshNoSFTP", key: "CFM_TEST_SSH_NOSFTP")
+    public static let sshDropbear = TestServer(name: "sshDropbear", key: "CFM_TEST_SSH_DROPBEAR")
     public static let sshSFTPGo = TestServer(name: "sshSFTPGo", key: "CFM_TEST_SSH_SFTPGO")
 }
 

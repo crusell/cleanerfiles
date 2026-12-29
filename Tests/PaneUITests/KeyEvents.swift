@@ -4,7 +4,7 @@ import AppKit
 
 /// Keys as the window server describes them.
 enum TestKey {
-    case up, down, tab, space, `return`, escape, enter, help, f5
+    case up, down, left, right, tab, space, `return`, escape, enter, help, f5
     case text(String)
 
     var isText: Bool { if case .text = self { true } else { false } }
@@ -13,6 +13,8 @@ enum TestKey {
         switch self {
         case .up: ("\u{F700}", 126)
         case .down: ("\u{F701}", 125)
+        case .left: ("\u{F702}", 123)
+        case .right: ("\u{F703}", 124)
         case .tab: ("\t", 48)
         case .space: (" ", 49)
         case .return: ("\r", 36)

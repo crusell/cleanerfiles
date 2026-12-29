@@ -81,8 +81,8 @@ public final class WindowModel {
         }
         set {
             withMutation(keyPath: \.showsHiddenFiles) {
-                for tab in panes.first.tabs + panes.second.tabs {
-                    tab.listing.arrangement.showsHiddenFiles = newValue
+                for listing in (panes.first.tabs + panes.second.tabs).flatMap(\.listings) {
+                    listing.arrangement.showsHiddenFiles = newValue
                 }
             }
         }

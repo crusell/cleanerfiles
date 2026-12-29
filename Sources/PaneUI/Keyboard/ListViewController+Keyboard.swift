@@ -22,6 +22,9 @@ extension ListViewController {
         } else if let (direction, extends) = chord.flatMap(Self.step(for:)) {
             typeSelect = TypeSelect()
             show(window.moveSelection(direction, extends: extends))
+        } else if let onSideways, let isForward = chord.flatMap(Self.isForward) {
+            typeSelect = TypeSelect()
+            onSideways(isForward)
         } else if let text = typeSelect.add(event) {
             show(window.selectFirst(startingWith: text))
         } else {
@@ -40,8 +43,8 @@ extension ListViewController {
         window.perform(command)
         // To look up 100,000 names takes a third of the time of Select All.
         let isEveryRow =
-            command == .selectAll && tab.selection.names.count == dataSource.rows.order.count
-            && dataSource.shows(tab.listing.rows)
+            command == .selectAll && folder.selection.names.count == dataSource.rows.order.count
+            && dataSource.shows(folder.listing.rows)
         followSelection(in: isEveryRow ? IndexSet(dataSource.rows.order.indices) : nil)
     }
 
@@ -56,8 +59,17 @@ extension ListViewController {
         }
     }
 
+    /// nil for a key other than → and ←.
+    private static func isForward(_ chord: KeyChord) -> Bool? {
+        switch chord {
+        case KeyChord([], .right): true
+        case KeyChord([], .left): false
+        default: nil
+        }
+    }
+
     /// Whether the keys are for this tab. One that comes after ⇥ and before the focus has moved is for the other pane.
-    private var isActive: Bool { window.pane(window.activePane).currentTab === tab }
+    private var isActive: Bool { window.pane(window.activePane).currentTab === tab && folder.isActive }
 
     /// Shows a selection that a key has just made in the active pane, whose view follows it by itself if it is another.
     private func show(_ name: FileName?) {
@@ -67,9 +79,10 @@ extension ListViewController {
 
     /// The table reports no change for a click on the only selected row, but that clears the focus row too.
     private func willClick(with event: NSEvent) {
+        onUse?()
         typeSelect = TypeSelect()
-        if !event.modifierFlags.contains(.command), tab.selection.focusRow != nil {
-            tab.selection.focusRow = nil
+        if !event.modifierFlags.contains(.command), folder.selection.focusRow != nil {
+            folder.selection.focusRow = nil
             followSelection()
         }
     }
@@ -84,7 +97,7 @@ extension ListViewController {
 
     /// The focus row, if it is to be drawn: only in the active pane.
     var shownFocusRow: FileName? {
-        isActive ? tab.selection.focusRow : nil
+        isActive ? folder.selection.focusRow : nil
     }
 
     func showFocusRow() {

@@ -22,7 +22,7 @@ extension WindowModel {
         case .sameFolderInOtherPane: go(to: tab.location, in: activePane.other)
         case .focusNextRegion: moveFocus(by: 1)
         case .focusPreviousRegion: moveFocus(by: -1)
-        case .reload: tab.listing.reload()
+        case .reload: for listing in tab.listings { listing.reload() }
         case .cancel: tab.cancelLoading()
         case .selectAll: tab.selection.selectAll(in: tab.listing.rows.orderedNames)
         case .moveFocusRowUp: tab.selection.moveFocusRow(.up, in: tab.listing.rows.orderedNames)
@@ -80,9 +80,9 @@ extension WindowModel {
             .moveFocusRowDown, .toggleFocusRow, .home, .desktop, .documents, .downloads, .goToFolder,
             .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion, .help, .keyboardShortcuts:
             return .enabled
-        // The other two come with their views (M4-T08 and M4-T09).
-        case .setViewMode(.list):
-            return CommandState(isChecked: tab.viewMode == .list)
+        // The icon view is M4-T09.
+        case .setViewMode(let mode) where mode != .icons:
+            return CommandState(isChecked: tab.viewMode == mode)
         case .sortBy(let key):
             return CommandState(isChecked: tab.sort.key == key)
         case .setDensity(let density):

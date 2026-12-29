@@ -13,7 +13,7 @@ Read through `Fixtures`. The subdirectories of `docs/testing.md` section 4.5 are
   - `encrypted-links.zip`: `file` and the link `link`, encrypted with ZipCrypto and the password `password`.
   - `unreadable-link.zip`: `before`, `link` and `after`, encrypted with AES and the same password. `link` was turned into a link afterwards, so libarchive fails for it.
   - `text-1MiB.zst`: 1 MiB of made-up words, for the benchmark.
-- `shell-ls/` (legacy SCP)
+- `shell-ls/` (legacy SCP): `ls` output of five userlands; see below.
 
 ## `askpass/`
 
@@ -29,3 +29,37 @@ Each file starts with lines `# Source:`, `# Licence:`, `# Taken:` and `# Command
 - `=> unsafe`: dropped because of its name.
 
 The licence texts of the sources are in `listings-licences/`, unchanged.
+
+## `shell-ls/`
+
+Captured by spike S12 on 28 December 2026 and made for this project. Each `.txt` file is the exact output of the listing command between the two marker lines, byte for byte: some hold invalid UTF-8, ESC, CR and DEL, so do not open and save one in an editor.
+
+A file is `<userland>/<listing>.<variant>.txt`. The listing is the seeded folder that was listed (`names`, `dates` or `large`); `names-C`, `names-en_US` and `names-sv_SE` are `names` listed in that locale (UTF-8 for the last two). The variant is what parses the file.
+
+| Userland | System | How it was run |
+|---|---|---|
+| `gnu` | Debian 13, GNU coreutils 9.7, OpenSSH 10.0p1 | over SSH |
+| `dropbear` | Alpine 3.23, BusyBox 1.37.0, Dropbear 2025.88 | over SSH |
+| `openwrt` | OpenWrt 24.10.4, BusyBox 1.36.1, Dropbear 2024.86 | over SSH |
+| `chimera` | Chimera Linux, FreeBSD `ls` and `sh` ported to Linux, OpenSSH 10.6p2 | over SSH |
+| `macos` | macOS 27.2.1 | local `/bin/sh -c`, not over SSH |
+
+| Variant | Command (`protocols.md` section 5.5) |
+|---|---|
+| `gnu` | `ls -lan --time-style=+%s --quoting-style=c -- <dir>/` |
+| `bsd` | `ls -lan -B -D %s -- <dir>/` |
+| `busybox` | `ls -lan --full-time -- <dir>/` |
+| `plain` | `ls -lan -- <dir>/` |
+| `recover` | the BusyBox recovery pass: for each link and each name with a `?` or a byte outside printable ASCII, the raw name, a `/`, one `ls -land --full-time` line and, for a link, its target |
+
+The `gnu`, `bsd`, `busybox` and `recover` files were taken with `LC_ALL=C` and `TZ=UTC0`, and the `plain` files with `LC_ALL=C` and no `TZ` (the systems run in UTC). The `names-<locale>` files were taken with `LC_ALL` set to that locale and no `TZ`.
+
+`expected.json` holds the seeded entries of the folders `names` and `dates`, under those keys: `name` and `target` (links only) in hexadecimal; `type` as in the mode string; `mode` as a decimal number; `size` (files and links only); `dev` as major and minor (devices only); `mtime` in seconds since 1970. `names` includes names with a newline, which the `plain` variant cannot list. It does not cover the `large` files: `s2g` is 2147483647 bytes, `s4g1` is 4294967297 and `s1t` is 1099511627776. `meta.json` holds `captured_at`, which is "now" for dates without a year, and `uid`, the owner of the seeded entries.
+
+Left in `spikes/S12-scp-listing/fixtures/`:
+
+- `locale.C.new` and `locale.en_US.UTF-8.new` of `gnu`: the same bytes as `gnu/names.gnu.txt` and `gnu/names-sv_SE.gnu.txt`.
+- `locale.*.long-iso`: no variant uses that date format.
+- `names.doc` of `dropbear` and `openwrt`: BusyBox prints `?` for bytes of the names, and `names.doc-utf8` was taken with `LC_ALL=C.UTF-8`, which the backend does not use.
+- the other `*.doc` files of `gnu` and `macos`: plain `ls` on userlands that are listed with their own variant.
+- `errors.txt`, `probe.txt`, `r-without-x.txt` and `scp-transcript.txt`: error texts, probe replies, an unreadable folder and the `scp` protocol, not listings for the parser.
