@@ -206,7 +206,9 @@ struct Unit_App_TabSearch {
 
     // MARK: - Icons and columns
 
-    @Test("Results are a list whatever the view mode is, and the commands say so", arguments: [ViewMode.icons, .columns])
+    @Test(
+        "Results are a list whatever the view mode is, and the commands say so",
+        arguments: [ViewMode.icons, .columns])
     func viewMode(mode: ViewMode) async throws {
         let pane = try await SearchPane()
         pane.window.perform(.setViewMode(mode))

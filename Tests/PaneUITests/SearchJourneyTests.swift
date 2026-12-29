@@ -112,7 +112,9 @@ import VFS
 @MainActor
 @Suite(.serialized, .tags(.unit, .app), .timeLimit(.minutes(1)))
 struct Unit_App_SearchJourney {
-    @Test("Results show as a list in place of icons and columns, which come back", arguments: [ViewMode.icons, .columns])
+    @Test(
+        "Results show as a list in place of icons and columns, which come back",
+        arguments: [ViewMode.icons, .columns])
     func otherViews(mode: ViewMode) async throws {
         let journey = try await Journey()
         defer { journey.close() }
