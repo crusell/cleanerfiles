@@ -53,6 +53,7 @@ Rules:
 | Folder sync | `WindowGroup(id: "sync", for: SyncSessionID.self)` | One window per sync session (section 9.3). |
 | Settings | `Settings` | DS 18.1. |
 | Onboarding | `Window("Welcome", id: "onboarding")` | Opened on first launch and from Help. |
+| Help | `Window("CleanerFiles Help", id: "help")` | Single instance, opened from the Help menu (section 9.12). |
 | Activity | `Window("Activity", id: "activity")` | Single instance, opened with Window › Activity (section 9.11). |
 | Command palette | Not a scene: a child `NSPanel` of the main window that opened it. | Section 9.10. |
 
@@ -111,6 +112,9 @@ All UI state lives in `@MainActor @Observable` classes in `AppCore`. Views and c
     var listTextSize: Int                              // points, default 13; a value outside 10...18 (DS 5) is clamped
     var bottomPanel: BottomPanelState                  // M2-T20: hidden, or .transfers / .terminal, plus height
     var sidebarVisible: Bool                           // M1-T16
+    var hasRoomForSidebar: Bool                        // set by the shell; hidden regions are skipped
+    var sidebarHasFocus: Bool                          // follows the focus, and setting it moves the focus
+    let recentFolders: RecentFolders                   // shared by all windows, the last 10, not stored
     var inspectorVisible: Bool                         // M4-T10
     func perform(_ command: Command)
     func state(of command: Command) -> CommandState
@@ -178,6 +182,9 @@ classDiagram
     id
     activePane
     layout
+    paneSplit
+    sidebarVisible
+    keyFocus
     bottomPanel
   }
   class PaneModel {
@@ -258,17 +265,18 @@ Dispatch:
 1. The source resolves the target window. Menu items and the toolbar read the key main window's `WindowModel` through a SwiftUI focused value; file views and the palette already know their window.
 2. `WindowModel.perform(_:)` handles window-level commands (layout, panels, new tab) and forwards the rest to the active pane's selected tab. Commands that need the other pane (Copy to Other Pane) read it from the window.
 3. The standard Edit actions (`cut:`, `copy:`, `paste:`, `selectAll:`, `delete:`, undo and redo) stay ordinary responder-chain actions so that they keep working in text fields. File views implement them by translating to the matching `Command`. This is the only use of the responder chain for commands.
-4. `WindowModel.state(of:)` is the single source for enabling, check marks and the "why disabled" text. It reads `Capabilities`, the connection state and the selection; it never looks at the backend type (architecture.md section 4.4). Items that do not apply are disabled, not hidden. `perform` does nothing for a disabled command. A command that no task has wired yet is disabled as `notAvailableYet`. The reason is a case, not a text: the view that shows it takes the text from its String Catalog.
+4. `WindowModel.state(of:)` is the single source for enabling, check marks and the "why disabled" text. It reads `Capabilities`, the connection state and the selection; it never looks at the backend type (architecture.md section 4.4). Items that do not apply are disabled, not hidden. `MenuBar` in `AppCore` says which command is in which menu. `perform` does nothing for a disabled command. A command that no task has wired yet is disabled as `notAvailableYet`. The reason is a case, not a text: the view that shows it takes the text from its String Catalog.
 5. A command that changes files builds a `JobSpec` and submits it through `EngineClient` (section 9). A command never mutates the file system in the app process.
 
 Undo: each main window has one `UndoManager` (20 levels, not persisted). When an undoable job completes, `AppCore` registers one undo action that submits the reverse job. Which operations are undoable (in v1, on the local file system only: move, rename and batch rename, move to Trash, new folder, new file, new symbolic link and attribute changes) and how the reverse job is built are decided in transfers.md section 17. Undo is disabled, not hidden, when the last job is not undoable.
 
 ### 1.6 State restoration
 
-- Each main window's `WindowID` is the scene value, so SwiftUI scene restoration (which is AppKit window restoration underneath) reopens windows with their frame and their `WindowID`.
-- `AppCore` writes a Codable `WindowSnapshot` per window to `UserDefaults` under `window.<WindowID>`, 1 s after the last change: layout, active pane, split positions, panel state, sidebar and inspector visibility, and for each tab its `Location`, view mode, sort, columns, the last 20 history entries, the scroll anchor (name of the top visible row) and up to 1,000 selected names.
-- A snapshot is deleted when its window is closed by the user. It is kept on quit.
-- On launch, if the system restored no window and Settings › General "New windows open with" is "last session" (the default), `AppCore` opens one window per stored snapshot.
+- Each main window's `WindowID` is the scene value. SwiftUI's own scene restoration is off: it brings back the frames but not the scene values (macOS 27.2.1). `AppCore` stores and restores the windows, whatever System Settings says about closing windows when quitting.
+- `AppCore` writes a Codable `WindowSnapshot` per window to `UserDefaults` under `window.<WindowID>`, 1 s after a change, together with all changes in that second: the frame, layout, active pane, split position, density, text size, tab bar, hidden files and sidebar visibility, and for each tab its `Location` with a bookmark, view mode, sort, columns, the last 20 history entries of each direction, the scroll anchor (name of the top visible row) and up to 1,000 selected names over all its history entries. The windows open in the order in which they were last used, so that the same one is in front. Panels and the inspector follow with the tasks that add them.
+- A snapshot is deleted when its window is closed by the user. It is kept on quit, which also writes the last changes.
+- On launch `AppCore` opens one window per stored snapshot, or a new one when there is none. The setting "New windows open with" comes with `M4-T12`. When launch arguments name the folders, the app opens one window with them, and restores and stores nothing.
+- A restored tab is looked at only when it is first shown: until then its folder is neither read nor searched for. If the folder is gone, local-files.md section 10 says where the tab goes, and the status bar says why.
 - Remote tabs restore in the Not connected state and connect only when the tab is first shown and the connection has "Reconnect automatically" on (DS 9.2). Restoring never raises a prompt sheet by itself (section 8).
 - Not restored: sheets, the palette, Quick Look, filter text, terminal scrollback, in-progress inline rename. The transfer queue is restored by the engine from its journal, not by the UI.
 
@@ -425,17 +433,29 @@ This table is the complete default set ("CleanerFiles" preset). It is taken from
 | Window | Minimise / Zoom and tiling items | ⌘M / system |
 | Window | Show Previous Tab / Show Next Tab | ⌃⇧⇥ / ⌃⇥ |
 | Window | Move Tab to Other Pane / Move Tab to New Window | ⇧⌘M / none |
-| Help | CleanerFiles Help | ⇧⌘? (system) |
+| Help | CleanerFiles Help / Keyboard Shortcuts | ⇧⌘? (system) / none |
 | (context) | Open context menu for the selection | ⌃↩ |
 | (context) | Cancel loading or a long operation | Esc and ⌘. |
 
 Keys that depend on focus, not in the table above: in the Transfers table, Space pauses or resumes, ⌫ cancels or removes, ↩ reveals the destination. In the terminal, ⌘K clears scrollback, ⌘F finds in scrollback and ⌃⇥ cycles sessions. In the palette, ↑ ↓ move, ↩ runs, ⌘↩ runs in the other pane, ⌘1 to ⌘9 pick by position. F-keys need fn held when the keyboard is set to use them as media keys.
 
+⇧⌘? is the system's own shortcut for opening the Help menu, so CleanerFiles Help has no key of its own.
+
 ### 3.2 Collisions with system shortcuts, and the fixes
 
 The design spec's defaults were checked against the macOS default system shortcuts (Apple's published list of Mac keyboard shortcuts and the defaults in System Settings › Keyboard › Keyboard Shortcuts). Spike S14 compared the table with the system shortcuts, the symbolic hot keys and the Services menu of a Mac on macOS 27.2.1 and confirmed the fixes below. It used a US keyboard layout only. A fresh account was not checked.
 
-`M1-T12` checked the menu shortcuts on the Swedish layout (macOS 27.2.1) by giving a test menu every combination of key and modifiers. Each of them can be typed, but three need extra keys, because the character does not have a key of its own: Back `⌘[` is ⌥⌘8, Forward `⌘]` is ⌥⌘9 and Show Terminal ``⌃` `` is ⌃⇧´. ⌥⌘8 is also the accessibility shortcut that turns Zoom on or off, which is off by default. macOS has a hidden shortcut of its own on ⌃⌘S (Show Sidebar); Finder uses the same keys for its sidebar. **Open:** the events were synthetic, so nobody has pressed the keys, and Esc was left out.
+`M1-T12` checked the menu shortcuts on the Swedish layout (macOS 27.2.1) by giving a test menu every combination of key and modifiers: each of them can be typed. macOS has a hidden shortcut of its own on ⌃⌘S (Show Sidebar); Finder uses the same keys for its sidebar.
+
+Three characters have no key of their own on that layout. In the real menu bar (`M1-T16`) AppKit moves those shortcuts to the key in the same place and shows them there:
+
+| Command | US layout | Swedish layout |
+|---|---|---|
+| Back | ⌘[ | ⌘Ö |
+| Forward | ⌘] | ⌘Ä |
+| Show Terminal | ⌃` | ⌃< |
+
+**Open:** the events were synthetic, so nobody has pressed the keys, and Esc was left out.
 
 | Design-spec default | Collides with | Fix |
 |---|---|---|
@@ -474,16 +494,18 @@ The selection model is the same in every preset (section 13, question 2). In the
 
 Storage: `UserDefaults` key `shortcuts.preset` holds `cleaner`, `finder` or `commander`; key `shortcuts.overrides` holds a dictionary from `Command.id` to an array of chord strings (for example `"ctrl+cmd+p"`; an empty array means unbound). The effective table is the preset overlaid with the overrides, built by `KeyBindingTable` in `AppCore`. Restore Defaults deletes the overrides. Recording a chord that is already used shows the conflict inline (DS 18.1) and replaces on confirmation. Chords reserved by the system (section 3.2, left column, plus ⌘Tab, ⌘Space, ⌘Q and ⌘H) cannot be recorded.
 
-How bindings reach commands: chords with ⌘ or ⌃, and function keys, are installed as menu key equivalents. Bare keys (⇥, Space, ↩, ⌫, arrows, Insert) and ⌥-arrow chords are looked up in `KeyBindingTable` by the focused file view's `keyDown` (`FileTable`), which also performs any other chord that no menu has taken. Their menu items show the key for discoverability and are enabled only while a file view is first responder, so they can never fire while a text field has focus.
+How bindings reach commands: chords with ⌘ or ⌃, and function keys, are installed as menu key equivalents. Bare keys (⇥, Space, ↩, ⌫, arrows, Insert) and ⌥-arrow chords are looked up in `KeyBindingTable` by the focused file view's `keyDown` (`FileTable`), which also performs any other chord that no menu has taken. Their menu items show the key for discoverability and are enabled only while a file view is first responder, so they can never fire while a text field has focus. ⌘ with an arrow or ⌫ also edits text, so those items are disabled while text is edited. `WindowModel.menuState(of:)` applies both rules, from `keyFocus`, which the panes keep up to date.
+
+SwiftUI brings a menu in line with the app only when the menu opens, but AppKit compares a key with the items as they are. The application delegate therefore refreshes the menus before every key that an item can have, which leaves out letters and arrow keys by themselves.
 
 ### 3.4 Focus rules
 
-- Focus regions of a main window, in cycle order: sidebar, first pane, second pane, bottom panel, inspector. Focus Next Region and Focus Previous Region move between visible regions.
+- Focus regions of a main window, in cycle order: sidebar, first pane, second pane, bottom panel, inspector. Focus Next Region and Focus Previous Region move between visible regions. The sidebar and the panes are built; the bottom panel and the inspector follow with `M4-T15`. Their keys are left to a text field.
 - Active pane: the pane whose file view is first responder, or was the last file view to be first responder while focus is in another region. Commands apply to the active pane. A left click anywhere in a pane, or ⇥ from a file view, makes it active. `PaneViewController` sees the click through a local event monitor before the clicked view does, so it also counts when the view keeps the click to itself (table header, SwiftUI state view) or when the file view has the focus already.
 - When the active pane changes while a file view has the focus, the focus moves to the file view of the new one. A focus elsewhere, such as in a text field, stays.
 - ⇥ switches panes only while a file view has focus, including with Full Keyboard Access on. Everywhere else ⇥ moves between controls as usual.
 - Path bar: Go to Folder… replaces the breadcrumb with a text field. Return navigates and returns focus to the file view; Esc cancels and returns focus. Crumbs, tabs and the connection badge are in the key view loop only when Full Keyboard Access is on.
-- Sidebar: arrows move, Return opens in the active pane, ⌘Return in a new tab, ⌥Return in the other pane. After opening, focus moves to the active pane's file view.
+- Sidebar: arrows move, Return opens in the active pane, ⌘Return in a new tab, ⌥Return in the other pane. After opening, focus moves to the active pane's file view. When nothing is selected as the sidebar gets the focus, its first row is, because the arrow keys do not start from an empty selection.
 - Search and Filter fields: Esc clears, closes and returns focus to the file view. ↓ from the field moves focus to the file view and keeps the filter.
 - Terminal: while focused it receives every key except ⌃` and menu key equivalents that include ⌘. ⇥ goes to the shell.
 - Transfer panel: the table takes focus when the panel is opened by shortcut; pressing the shortcut again hides the panel and returns focus to the active pane.
@@ -554,8 +576,11 @@ While a drag hovers over the same folder row, crumb, tab or sidebar item for the
 
 ## 5. Sidebar, toolbar and path bar
 
-- Sidebar (DS 2.2): a SwiftUI `List` in sidebar style over `SidebarModel`, which merges favourites and favourite servers from `ConnectionStore`, mounted volumes from `LocalFS`, and Finder tags. Opening an item sends `Command.go` or `Command.connect`. Favourites are reordered and added by drag.
-- Toolbar (DS 2.1): SwiftUI `.toolbar(id:)` so it is user-customisable. Every item sends a `Command` and takes its enabled state from `WindowModel.state(of:)`. The title and subtitle follow the active pane.
+- Sidebar (DS 2.2): a SwiftUI `List` in sidebar style over `SidebarModel`, which merges favourites and favourite servers from `ConnectionStore`, mounted volumes from `LocalFS`, and Finder tags. One model serves all windows. `MainWindow.open` finds the folder of an item and navigates to it; a server will send `Command.connect` (`M3-T20`). Favourites are reordered by drag or with Move Up and Move Down in the context menu. The active pane's folder is added with the context menu; adding one by drag is `M2-T23`.
+- Default favourites, when none were ever stored: the home folder, Desktop, Documents and Downloads. They have no bookmark until they are first opened, so that the app touches no protected folder by itself.
+- Tags: the system's labels with their colours. Their rows cannot be chosen until the query for tagged items exists (`M4-T14`). Tags that the user has made up are not listed, because macOS has no public list of them.
+- Recent Folders: the folders that panes of any window have listed, newest first, each once. Not stored between launches.
+- Toolbar (DS 2.1): SwiftUI `.toolbar(id:)` so it is user-customisable. It is on the detail part of the split view: on the split view itself, opening a second window ends the app, because SwiftUI adds its sidebar button twice (macOS 27.2.1). Every item sends a `Command` and takes its enabled state from `WindowModel.state(of:)`. The title and subtitle follow the active pane. Until the search field exists (`M4-T14`) a Find button is in its place.
 - Path bar (DS 2.3): `NSPathControl` built from the tab's `Location`: a crumb for the root and one for each component of the path. The first is the name of the root volume for a local folder and "/" for any other file system, until the server's name is shown (`M3-T20`). Go to Folder has no path completion yet; the connection badge is a button with a menu. Its states mirror the pool's connection state.
 - Search (DS 9.1): in a local pane the toolbar search field starts the name search of local-files.md section 8, which runs in the app (Spotlight, with an enumeration fallback) and needs no engine request; its results replace the listing. Recursive search of remote trees and inside archives is deferred (architecture.md section 4.4): in a remote or archive pane the search field offers only the "This Folder" scope, which filters the current listing like Filter in Pane, and the scope bar says that searching subfolders is not available for servers. Filter in Pane needs no request: it only filters `order` locally.
 
@@ -563,8 +588,9 @@ While a drag hovers over the same folder row, crumb, tab or sidebar item for the
 
 Design and states: DS 17, mockup [10-quick-look.html](design/mockups/10-quick-look.html).
 
-- `PaneViewController` implements `acceptsPreviewPanelControl(_:)`, `beginPreviewPanelControl(_:)` and `endPreviewPanelControl(_:)`, so the active pane controls the shared `QLPreviewPanel` through the responder chain. Its data source returns one `QLPreviewItem` per selected entry in display order; with nothing selected, one item for the current folder.
-- Local files: `previewItemURL` is the file's URL. No engine involvement.
+- `PaneViewController` implements `acceptsPreviewPanelControl(_:)`, `beginPreviewPanelControl(_:)` and `endPreviewPanelControl(_:)`, so the active pane controls the shared `QLPreviewPanel` through the responder chain. Its data source returns one `QLPreviewItem` per selected entry in display order; with nothing selected, one item for the current folder. The items follow the selection, the order of the list and the tab; there are none while the folder is read and the selected items are still to come.
+- Keys: the panel is the key window while it is open. ↑ and ↓ go to the file view and select there; Space, ⌘Y and F3 close the panel; it handles the others itself, such as ← and → for several items. It closes with the window of its pane.
+- Local files: `previewItemURL` is the file's URL. No engine involvement. On a server the command is disabled until `M3-T23`.
 - Remote files and archive members: `QLPreviewItem.previewItemURL` is the only content source ([research/platform.md](research/platform.md) section 3.6; whether non-file URLs work is unverified there and is assumed not to). The item's URL is nil until the file is in the engine cache. `QuickLookCache` in `AppCore` sends `fetchToCache(Location, purpose)` with the preview purpose (transfers.md section 2.1; the job has `showInQueue` false); the engine downloads into the cache directory of architecture.md section 7.4 and returns the local URL; the controller then calls `refreshCurrentPreviewItem()`.
 - Size threshold: default 50 MB (Settings › General). An entry larger than the threshold, or of unknown size, is not fetched until the user chooses Download and Preview.
 - Progress: while a fetch runs, the panel shows the placeholder with a determinate bar driven by that job's `jobProgress` events, after a 200 ms delay. The job has the request's id as its `JobID`, so the events can be matched before the reply arrives.
@@ -708,9 +734,16 @@ These three surfaces are required by [security.md](security.md) (sections 6.1, 6
 
 Help › CleanerFiles Help opens a single-instance Help window: a list of topics on the left with a search field, the topic on the right (decided 2026-12-28). It works offline and sends nothing.
 
-- **Content.** One Markdown file per topic in `Sources/AppUI/Resources/Help/en-GB.lproj/`. A topic uses only headings, paragraphs, lists and inline styles, which the window renders itself, so no web view and no dependency is needed. A translation is another `.lproj` folder.
-- **Shortcuts.** The Keyboard Shortcuts topic is built from `KeyBindingTable`, never typed by hand, so it also shows the user's own changes. Help › Keyboard Shortcuts opens it.
+- **Content.** One Markdown file per topic in `Sources/AppUI/Resources/Help/en-GB.lproj/`. A topic uses only one title (level 1), headings (level 2), paragraphs, flat lists, bold, italic and code, which the window renders itself, so no web view and no dependency is needed. Links, images, tables and nested lists are refused, and a test reads every page. A translation is another `.lproj` folder with the same file names.
+- **Shortcuts.** The Keyboard Shortcuts topic is a short page followed by every row of `KeyBindingTable`, by menu, also the rows of commands that come later. It is never typed by hand. Until the shortcuts can be changed (section 3.3) it is built from the default table; the task that adds the change must rebuild it. Help › Keyboard Shortcuts opens it. It shows the keys of the table; on layouts where AppKit moves a key (section 3.2) the page sends the reader to the menu.
+- **Search.** A topic is found when each word of the search is in its title or text, case and diacritics aside.
 - **Upkeep.** A change that a user would notice updates its topic in the same change (roadmap.md section 1.2). Help describes only what the app can do now.
+
+To add a page:
+
+1. Add a file such as `45-quick-look.md`. The number only gives its place in the list; the rest is the topic's identifier, which must not change. The first line is `# ` and the title.
+2. Name a menu item by its full path in bold, for example `**Go › Go to Folder…**`, not by its shortcut, which the user may change. `Unit_App_Help` fails when there is no such item or it does not work yet. Keys that are not in section 3.1, such as the arrow keys, are written out.
+3. Add the identifier to the list in `Unit_App_Help`.
 
 ## 10. Liquid Glass
 
@@ -846,7 +879,7 @@ Each item states what the design spec says, what is built instead, and why. D1 t
 
 | ID | Design spec | Built instead | Reason |
 |---|---|---|---|
-| D1 | DS 2: window is an `NSSplitViewController` with `NSToolbar`, an `NSOutlineView` sidebar and `NSWindowRestoration` | SwiftUI `NavigationSplitView`, `.inspector`, `.toolbar` and scene restoration; only the content area is AppKit | architecture.md sections 1 and 3: SwiftUI shell, `AppUI` owns toolbar, sidebar and inspector. |
+| D1 | DS 2: window is an `NSSplitViewController` with `NSToolbar`, an `NSOutlineView` sidebar and `NSWindowRestoration` | SwiftUI `NavigationSplitView`, `.inspector` and `.toolbar`, and the window snapshots of section 1.6; only the content area is AppKit | architecture.md sections 1 and 3: SwiftUI shell, `AppUI` owns toolbar, sidebar and inspector. |
 | D2 | DS 9.1: column view is `NSBrowser` | One `NSTableView` per column in a horizontal scroll view | architecture.md section 1 names the pane classes; it also gives each column the shared data source and independent loading. |
 | D3 | DS 12.2 and 13.2: transfers and sync preview tables are `NSOutlineView` | Transfers: `NSTableView` with expandable rows in `PaneUI`. Sync preview: SwiftUI `Table` in `AppUI` | S14: a SwiftUI `Table` took 17 to 22 ms per progress update, against a budget of 8 ms. The sync preview does not update continuously. |
 | D4 | DS 12.2 and 18.1: simultaneous transfers per server, default 3, global setting | Per-connection option, default 4, range 1 to 8; the global setting is the default for new connections | architecture.md section 6. |

@@ -32,7 +32,7 @@ public enum Command: Hashable, Sendable {
 
     case minimise, zoom, showPreviousTab, showNextTab, moveTabToOtherPane, moveTabToNewWindow
 
-    case help
+    case help, keyboardShortcuts
 
     case openContextMenu, cancel
 
@@ -143,6 +143,7 @@ public enum Command: Hashable, Sendable {
         case .moveTabToOtherPane: "window.moveTabToOtherPane"
         case .moveTabToNewWindow: "window.moveTabToNewWindow"
         case .help: "help.help"
+        case .keyboardShortcuts: "help.keyboardShortcuts"
         case .openContextMenu: "context.openContextMenu"
         case .cancel: "context.cancel"
         }

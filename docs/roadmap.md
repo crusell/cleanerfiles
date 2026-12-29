@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T15` (one manual check of `M1-T12` open, gap 18), `M3-T01`, `M3-T02` (its first criterion, the native servers, waits for a download that needs the product owner's agreement), `M3-T03`, `M3-T04`, `M3-T05`, `M3-T06` (its Linux runs are open), `M3-T09`, `M3-T12` and `M3-T13`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T05`, `M2-T09` to `M2-T13`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package built on Linux arm64 (Swift 6.4.2) and `swift test` passed there before `M2-T13`, `M3-T02` and `M3-T06`, which have not been built on Linux. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T20` (one manual check of `M1-T12`, gap 18, and those of `M1-T16` to `M1-T20` open), `M3-T01`, `M3-T02` (its first criterion, the native servers, waits for a download that needs the product owner's agreement), `M3-T03`, `M3-T04`, `M3-T05`, `M3-T06` (its live server tests have not run on Linux), `M3-T09`, `M3-T12`, `M3-T13` and `M3-T14` (not yet built on Linux); `M7-T01` to `M7-T03`; `M2-T01` to `M2-T05`, `M2-T09` to `M2-T14`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there, last checked with `M1-T16`. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -351,7 +351,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - [ ] `CFM_WARNINGS_AS_ERRORS=1 swift build --explicit-target-dependency-import-check error` and `CODESIGN_IDENTITY=- scripts/bundle.sh` succeed, and `ci.yml` is green on the main branch.
 - [ ] `swift test --filter 'Unit_|LocalDisk_'` passes, including `Unit_VFS_InMemoryConformance`.
 - [ ] `swift test --filter 'Unit_App_(WindowLaunch|PaneKeyboard|QuickLookItems)'` passes, and the manual steps for journeys 1, 2 and 8 in `M1-T16` and `M1-T19` pass on the debug bundle.
-- [ ] `CFM_PERF=1 swift test -c release --filter 'Perf_Local_Listing'` reports first rows of a 100,000-entry folder within 100 ms and the complete listing within 2 s.
+- [x] `CFM_PERF=1 swift test -c release --filter 'Perf_Local_Listing'` reports first rows of a 100,000-entry folder within 100 ms and the complete listing within 2 s.
 
 #### M1-T01: Repository, package scaffold, tooling and commands
 
@@ -567,14 +567,16 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Journey 1: `swift test --filter 'Unit_App_WindowLaunch'` passes: given the two launch arguments, `AppCore` creates one window model with two pane models located at those folders, and both listings reach `loaded`; without the arguments both panes show the home folder. Manual step: create two temporary folders with three files each, build the debug bundle and open it with the two launch arguments; expected: one window with two panes appears within 5 s (stopwatch), the left pane lists the first folder's three files and the right pane the second folder's.
   - [ ] Journey 2: `swift test --filter 'Unit_App_PaneKeyboard'` passes (from `M1-T15`). Manual step, in the window of the step above, with a subfolder added to the left folder: press ↓ twice, expected: the third row is selected; select the subfolder and press ⌘↓, expected: the pane shows the subfolder and the path bar ends with its name; press ⌘↑, expected: the parent is shown with the subfolder selected; press ⇥, expected: the right pane becomes the active pane and arrow keys now move its selection.
   - [ ] Manual check: open each menu of `ui.md` section 3.1; every listed item is present; items whose command is not implemented yet are disabled, not hidden.
-  - [ ] `swift test --filter 'Unit_App_MenuBar'` passes: every `Command` row of `ui.md` section 3.1 appears in exactly one menu and its key equivalent equals the `KeyBindingTable` entry.
-  - [ ] Open on a selected local file or package opens it in its default app; with several items selected it opens each file, as Finder does (`M1-T12` left Open enabled without effect for them). Open on a symbolic link to a folder, local or on a server, enters it and keeps the link's path (`local-files.md` section 2); `stat` with `followSymlinks` decides, and `M1-T12` does nothing for a link. A unit test checks both with a fake opener.
-  - [ ] Swedish keyboard layout (gap 18): the keys for Back, Forward and Show Terminal in the real menu bar are recorded in `ui.md` section 3.2.
-  - [ ] `TextEditingCommands` and `InspectorCommands` of SwiftUI are not adopted, because they bring shortcuts of their own (`ui.md` section 3.2).
-  - [ ] A string from `AppUI`'s String Catalog appears in the app opened from `build/CleanerFiles.app`, not its key.
+  - [x] `swift test --filter 'Unit_App_MenuBar'` passes: every `Command` row of `ui.md` section 3.1 appears in exactly one menu and its key equivalent equals the `KeyBindingTable` entry.
+  - [x] Open on a selected local file or package opens it in its default app; with several items selected it opens each file, as Finder does (`M1-T12` left Open enabled without effect for them). Open on a symbolic link to a folder, local or on a server, enters it and keeps the link's path (`local-files.md` section 2); `stat` with `followSymlinks` decides, and `M1-T12` does nothing for a link. A unit test checks both with a fake opener.
+  - [x] Swedish keyboard layout (gap 18): the keys for Back, Forward and Show Terminal in the real menu bar are recorded in `ui.md` section 3.2.
+  - [x] `TextEditingCommands` and `InspectorCommands` of SwiftUI are not adopted, because they bring shortcuts of their own (`ui.md` section 3.2).
+  - [x] A string from `AppUI`'s String Catalog appears in the app opened from `build/CleanerFiles.app`, not its key.
   - [ ] Manual check: with View, Show Hidden Files toggled, dot-files appear and disappear without a new listing (the status bar item count changes at once).
 - **Out of scope**: Sidebar content (`M1-T17`); inspector (`M4-T10`); bottom panel (`M2-T20`); settings (`M4-T12`); command palette (`M4-T11`).
 - **Note**: set `WindowModel.onCloseRequest` without a retain cycle; while it is nil, closing a pane's only tab does nothing.
+- **Result**: both suites of the first two criteria pass. Their manual steps, the look at each menu and the check of Show Hidden Files have not been done by a person. A copy of the app with extra code, not in the repository, sent itself the keys and got the expected folders, selection and item counts, but it gave the menus their window directly. So the first thing to try by hand is whether the menus follow the window in front.
+- **Left for later tasks**: as Icons and as Columns are disabled until `M4-T09` and `M4-T08`; Find is a disabled button until `M4-T14`; there is no asset catalogue yet, so `scripts/bundle.sh` compiles none; windows are not restored until `M1-T18`; the state views of a connection and all banners are `M3-T20`; New Window works from the menu only, and the command palette (`M4-T11`) needs it from `WindowModel.perform`; Open on a very large selection opens every file without asking.
 
 #### M1-T17: Sidebar and Go commands
 
@@ -583,10 +585,11 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T16.
 - **Read first**: `ui.md` sections 3.4 (sidebar rule) and 5; `local-files.md` sections 7, 10 and 12; DS 2.2.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_Sidebar'` passes: sections and order of DS 2.2; a volume appears and disappears with mount events; favourites can be added, removed and reordered and are stored as bookmarks that follow a renamed folder (`local-files.md` section 10).
+  - [x] `swift test --filter 'Unit_App_Sidebar'` passes: sections and order of DS 2.2; a volume appears and disappears with mount events; favourites can be added, removed and reordered and are stored as bookmarks that follow a renamed folder (`local-files.md` section 10).
   - [ ] Manual check: move focus to the sidebar with ⌥⇥, select a favourite with the arrow keys and press Return; the active pane shows that folder and the file view has keyboard focus again.
-  - [ ] `swift test --filter 'Unit_App_GoCommands'` passes for each Go command, including Same Folder in Other Pane.
+  - [x] `swift test --filter 'Unit_App_GoCommands'` passes for each Go command, including Same Folder in Other Pane.
 - **Out of scope**: The Servers section (`M3-T20`); dropping files on the sidebar (`M2-T23`); eject UI beyond a context-menu item that calls `VolumeList`.
+- **Result**: the manual check has not been done by a person. In a copy of the app with extra code, not in the repository, sent keys moved through the sidebar and Return, ⌘Return and ⌥Return opened the right folder, but the ⌥⇥ key itself was not tested. Also open: dragging a favourite to another place (sent events could not start a drag), ⌘-click and ⌥-click, the context menus and the remove button of a favourite that is not found.
 
 #### M1-T18: Window state restoration
 
@@ -595,9 +598,11 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T17.
 - **Read first**: `ui.md` sections 1.2, 1.6 and 17 (decision 3).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_Restoration'` passes: a snapshot round-trips layout, active pane, split positions, sidebar visibility and, per tab, `Location`, view mode, sort, columns, the last 20 history entries, the scroll anchor and up to 1,000 selected names; a snapshot is deleted when its window is closed by the user and kept on quit; a tab whose folder no longer exists restores to the nearest existing parent.
-  - [ ] Manual check: navigate both panes to different folders, select two files in each, quit with ⌘Q and relaunch; both panes show the same folders, the same selection and the same scroll position.
-  - [ ] Restoring never calls `list` for a tab that is not visible (asserted with a counting file system).
+  - [x] `swift test --filter 'Unit_App_Restoration'` passes: a snapshot round-trips layout, active pane, split positions, sidebar visibility and, per tab, `Location`, view mode, sort, columns, the last 20 history entries, the scroll anchor and up to 1,000 selected names; a snapshot is deleted when its window is closed by the user and kept on quit; a tab whose folder no longer exists restores to the nearest existing parent.
+  - [ ] Manual check: navigate both panes to different folders, select two files in each, quit with ⌘Q and relaunch; both panes show the same folders, the same selection and the same scroll position. With two windows, the one that was used last is in front again.
+  - [x] Restoring never calls `list` for a tab that is not visible (asserted with a counting file system).
+  - [ ] Manual check of two windows, which no test covers because SwiftUI adds the sidebar button only to windows that it opens itself: choose File › New Window, expected: a second window opens and the app keeps running; click the sidebar button in each window, expected: only that window's sidebar hides and comes back; close one window and choose New Window again, expected: two windows. Remove a toolbar item with View › Customise Toolbar… or the toolbar's context menu, quit and open the app, expected: the item is still gone in every window.
+- **Result**: Tried in a copy of the app with code that opens and closes the windows, over several relaunches: two windows came back with frame, layout, split, tabs, active pane, selection and scroll position, one that was closed stayed closed, and a removed toolbar item stayed removed. Not tried: a click on the sidebar button, whether the window that was used last is in front, full screen, and a real share that is not mounted. The width of the sidebar is not stored.
 - **Out of scope**: Remote tabs (`M3-T20` adds the "Not connected" restore rule); transfer queue restore (the engine's journal, `M2-T19`).
 
 #### M1-T19: Quick Look for local files, manual journey checks and the listing benchmark
@@ -607,9 +612,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T16.
 - **Read first**: `ui.md` section 6 (local files and panel control only); `local-files.md` sections 9 and 13; `testing.md` sections 13 and 14; DS 17.
 - **Acceptance criteria**:
-  - [ ] Journey 8: `Unit_App_QuickLookItems` (next item) is the unit-level check. Manual step on the debug bundle opened on a folder with two text files: select the first file and press Space, expected: the Quick Look panel opens and shows that file's text; press ↓, expected: the panel shows the second file; press Space, expected: the panel closes and the pane keeps keyboard focus.
-  - [ ] `swift test --filter 'Unit_App_QuickLookItems'` passes: one preview item per selected entry in display order; with nothing selected, one item for the current folder; changing the selection updates the panel's items.
-  - [ ] `CFM_PERF=1 CFM_PERF_STRICT=1 swift test -c release --filter 'Perf_Local_Listing'` passes on the reference Mac: first batch of a 100,000-entry APFS folder within 100 ms, stream finished within 2 s, memory for the listing at most 60 MB; the medians are written to `.build/perf/` and the accepted values to `Tests/Perf/baseline.json`.
+  - [ ] Journey 8: `Unit_App_QuickLookItems` (next item) is the unit-level check. Manual step on the debug bundle opened on a folder with two text files: select the first file and press Space, expected: the Quick Look panel opens and shows that file's text; press ↓, expected: the panel shows the second file; press Space, expected: the panel closes and the pane keeps keyboard focus. Then, which no test covers because the panel looks for its pane only when a window is active: ⌘Y and F3 open and close it too; with the panel open, move the focus to the sidebar with ⌥⇥ and click the panel, expected: it still shows the file; change and save the file in another app, expected: the panel shows the new text.
+  - [x] `swift test --filter 'Unit_App_QuickLookItems'` passes: one preview item per selected entry in display order; with nothing selected, one item for the current folder; changing the selection updates the panel's items.
+  - [x] `CFM_PERF=1 CFM_PERF_STRICT=1 swift test -c release --filter 'Perf_Local_Listing'` passes on the reference Mac: first batch of a 100,000-entry APFS folder within 100 ms, stream finished within 2 s, memory for the listing at most 60 MB; the medians are written to `.build/perf/` and the accepted values to `Tests/Perf/baseline.json`.
+- **Result** (2026-12-29, Mac mini M1, while other builds ran): first batch 2.6 ms, complete 0.27 s, 35 MB. Right after the volume was attached the first batch took 114 ms and the listing 1.2 s; the limits apply to the medians of the five runs after that. Measure the baseline again on a quiet Mac in `M9`. The manual step (journey 8) is open.
 - **Out of scope**: Remote previews and the placeholder view (`M3-T23`); thumbnails in icon view (`M4-T09`).
 
 #### M1-T20: In-app Help
@@ -619,12 +625,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T16.
 - **Read first**: `ui.md` sections 3.1 and 9.12; DS 19.1.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_Help'` passes: every topic file loads, has a title and uses only the supported Markdown; search finds a topic by a word in its text; the Keyboard Shortcuts topic contains every row of `KeyBindingTable`, including a changed one.
-  - [ ] There are topics for browsing with two panes, tabs, the sidebar, hidden files, Quick Look and keyboard shortcuts, and none for a feature that does not exist yet.
+  - [x] `swift test --filter 'Unit_App_Help'` passes: every topic file loads, has a title and uses only the supported Markdown; search finds a topic by a word in its text; the Keyboard Shortcuts topic contains every row of `KeyBindingTable`, including a changed one.
+  - [x] There are topics for browsing with two panes, tabs, the sidebar, hidden files, Full Disk Access and keyboard shortcuts, and none for a feature that does not exist yet. The one for Quick Look comes with `M1-T19`.
   - [ ] Manual check on `build/CleanerFiles.app`: Help › CleanerFiles Help and Help › Keyboard Shortcuts open the window at the right topic, with networking off.
 - **Notes from `M1-T14`** for the topics: "Click anywhere in a pane to make it the active pane." "Choose View › Show Tab Bar (⇧⌘T) to keep the tab bar visible with one tab." "Go to Folder (⇧⌘G) lets you type a path; Return goes there and Esc cancels." "Local folders update by themselves. Folders on network volumes are checked every 10 seconds while CleanerFiles is active, and once more when you return to the app."
 - **Note from `M2-T13`**: for the topics, once transfers have an interface: a folder cannot be copied or moved into itself; copying into an existing folder merges the two; the original of a move stays if it has changed or could not be removed.
 - **Out of scope**: Onboarding (`M9-T01`); translations (`M9-T03`).
+- **Result**: both menu items opened the right topic in a copy of the app with extra code, not in the repository, also with every window closed. The items were chosen from code. Not done by a person: the manual check, the look of the window, typing in the search field and VoiceOver.
 
 ## Milestone 2: Engine and local operations
 
@@ -813,12 +820,12 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M2-T14: `TransferEngine`: resume and its validation
 
 - **Goal**: An interrupted item continues from its partial data when the backend allows it and the source is unchanged, and restarts from zero otherwise.
-- **Modules and files**: `Sources/TransferEngine/Execution/Resume.swift` (per-backend resume decision from `Capabilities`, `resumableWriteOffset`, snapshot comparison, the `unsupported(operation: "resume")` restart rule); `Tests/TransferEngineTests/`.
+- **Modules and files**: `Sources/TransferEngine/Execution/Resume.swift` (per-backend resume decision from `Capabilities`, `resumableWriteOffset`, snapshot comparison, dropping the item's own upload); `Execution/ItemCopy.swift` (the `unsupported(operation: "resume")` restart rule); `Tests/TransferEngineTests/`.
 - **Depends on**: M2-T13.
 - **Read first**: `transfers.md` sections 7.1, 7.2 and 24 (decision 8); `protocols.md` section 2.8; `architecture.md` section 4.3 (`resumableWriteOffset`); `testing.md` section 9 (resume correctness).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_Transfer_Resume'` passes: for sizes 0, 1, 256 KiB and 10 MiB plus 3, with a failure injected after every chunk boundary and at three offsets inside a chunk, the resumed destination's SHA-256 and length equal the source's and no more than one chunk is written twice (counted by the in-memory sink).
-  - [ ] A source whose snapshot changed between attempts restarts from zero; a backend with `resumeWrite` false restarts from zero; a backend that answers `unsupported(operation: "resume")` restarts from zero without consuming an extra attempt; a backend that reports an offset through `resumableWriteOffset` (in-memory imitation of S3 multipart) resumes at that offset.
+  - [x] `swift test --filter 'Unit_Transfer_Resume'` passes: for sizes 0, 1, 256 KiB and 10 MiB plus 3, with a failure injected after every chunk boundary and at three offsets inside a chunk, the resumed destination's SHA-256 and length equal the source's and no more than one chunk is written twice (counted by the recording wrapper around the in-memory sink).
+  - [x] A source whose snapshot changed between attempts restarts from zero; a backend with `resumeWrite` false restarts from zero; a backend that answers `unsupported(operation: "resume")` restarts from zero without consuming an extra attempt; a backend that reports an offset through `resumableWriteOffset` (in-memory imitation of S3 multipart) resumes at that offset.
 - **Notes from `M2-T13`**: (1) Resume goes where `ItemCopy` removes its own temporary file today (`removeOwnTemporary` before the copy). (2) On a sink that publishes on finish, `ItemCopy.discard` drops any resumable upload for the key of a cancelled item, also one that the item did not start. Record on the item that it started the upload, and drop only that: `isDirectPartial` exists for this in the model and the journal, but nothing sets it, and the queue takes `bytesDone` above 0 as the sign of partial data.
 - **Out of scope**: Resume across an engine restart (`M2-T18`); backend-specific resume mechanics (each backend's tasks).
 
@@ -836,6 +843,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Notes from `M2-T11`**: A merging move must expand its directory. The destinations of children are fixed when they are found and must follow a keep-both name of their directory. The lister does not detect `caseCollision`.
 - **Notes from `M2-T13`**: (1) A move by rename uses `overwrite` false under every policy; Replace needs a rename with `overwrite`, or copy and remove. (2) Replace on a move goes through the same-folder check of `transfers.md` section 6.3; keep it, and explain in the conflict that both sides are the same file. (3) `partialExists`: a foreign `.cfmpart` or `.cfmold` fails with `alreadyExists` until this task. A creating call that lost its connection can leave a `.cfmpart` that no item knows. The kind also covers a leftover `.X.cfmpart` that is a source beside `X` in one job: it is normally published first, and `X` then fails with `alreadyExists` for that name. Nothing is lost, but the user needs a way out. (4) Only `overwrite` replaces, and a copy merges folders under every policy. (5) The lister skips links by asking the job's destination directory once; the links that it cannot judge (`transfers.md` section 9.6) still fail with `unsupported`. (6) The notes of `M2-T17` on a repeated move and on the temporary name of a failed item concern conflicts too.
 - **Note from `M2-T13`, before `M2-T22` offers copies**: a folder that is copied into itself by a second route is not recognised, and the lister then follows its own copies until the path is too long or the disk is full. Routes: two connections to one server, two mount points of one share, a firmlink such as `/System/Volumes/Data/Users`. The check compares paths of one file system only. Device and file number answer it for local folders. For two connections, look in the source for a folder with the end of the destination's path, and only if it is there, make a marker in the destination and look for it through the source.
+- **Notes from `M2-T14`**: (1) `partialExists` also covers a foreign resumable upload for the final name, which fails with `alreadyExists` until this task. (2) `DataPath.createFile` opens the final name with `.create` without looking for such an upload first; ask `resumableWriteOffset`, as `ItemCopy` does. (3) The setting "Resume interrupted transfers automatically" is not read, and a changed source under the policy `ask` restarts from zero without a question.
 - **Out of scope**: The conflict sheet (`M2-T21`); sync-specific comparison (`M4-T01`).
 
 #### M2-T16: `TransferEngine`: verification and attribute preservation
@@ -879,7 +887,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] A queue of 100,000 pending items is scheduling again within 2 s of opening the journal (target P10; `CFM_PERF=1 swift test -c release --filter 'Perf_Transfer_Recovery'`).
 - **Notes from `M2-T10`**: (1) `Journal.previousRun` is known only in the run that opened the journal, because opening overwrites `clean_shutdown` and `last_opened_at`. Recovery therefore records on the item itself that its local partial data may be damaged (`transfers.md` section 7.2, check 4), in the same transaction in which it marks the item as interrupted; a test quits in order before a paused job is recovered and expects a restart from zero. This adds a column. (2) Renaming a damaged journal, `quick_check` and `queueProblem` are still to be built. (3) Nothing calls `removeOldItems()`, `jobsOverLimit()` and `remove(_:)` yet. (4) `jobs()` and `items(of:)` load everything at once, which is not measured against P10.
 - **Notes from `M2-T12`**: `ActiveJob.expansionFailed` is only in memory. A job whose expansion ended early, and whose engine is killed before its last item ends, would be recovered as if its expansion had been complete and could end as `completed`. Record it in the journal. After a refused journal write the queue is halted until the engine ends (`transfers.md` section 14.2). Report it with `queueProblem` and recover by opening the journal again without a new engine process; a test fills the journal's disk, frees it, and expects the jobs to go on.
-- **Notes from `M2-T13`**: (1) Run the clean-ups that are owed: cancelled rows with a `tempName`. One that gave up, for example because the connection was back too soon, leaves such a row and frees the destination. Recovery must claim the destination and the temporary names before it discards, or it can delete the temporary file of a later item. (2) Never use `Journal.remove` or `removeOldItems` on a job that is still in `active`.
+- **Notes from `M2-T13`**: (1) Run the clean-ups that are owed: cancelled rows with a `tempName` or with `isDirectPartial`. One that gave up, for example because the connection was back too soon, leaves such a row and frees the destination. Recovery must claim the destination and the temporary names before it discards, or it can delete the temporary file of a later item. (2) Never use `Journal.remove` or `removeOldItems` on a job that is still in `active`.
+- **Note from `M2-T14`**: `bytesDone` can be lower than the length of the partial data. The rule of `transfers.md` section 7.2, check 4, for a Mac that has restarted is not built.
 - **Out of scope**: Process-level recovery through XPC (`M2-T19`).
 
 #### M2-T19: Jobs through the engine: messages, events and queue restore
@@ -909,7 +918,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] One update of the transfers table takes at most 8 ms on the main actor with 5,000 rows, 10 updates per second and the panel at its default height and at twice that height (`CFM_PERF=1 swift test -c release --filter 'Perf_App_TransfersTable'`). Spike S14 measured 5.9 to 7.4 ms with 7 visible rows, so the margin is thin. No `reloadData` is called for a progress event.
   - [ ] Journey 3: `Unit_App_TransferQueueModel` (above) is the unit-level check. Manual step on the debug bundle with two temporary folders: select a file in the left pane and press F5 (Copy to Other Pane), expected: the transfer panel shows one job that reaches "Completed", and the file appears in the right pane without a manual refresh.
   - [ ] Journey 9: `swift test --filter 'Unit_App_QuitGate'` passes with a fake engine: with an active job, `applicationShouldTerminate` is answered "later" and the confirmation model offers Quit When Transfers Finish, Quit Now and Cancel; with no active job the app quits at once; Quit When Transfers Finish quits exactly once when the queue becomes idle. Manual step: set the speed limit to 100 KiB/s, copy a 50 MB file between the panes and press ⌘Q, expected: the "transfers are active" prompt appears and Cancel leaves the transfer running.
+  - [ ] `swift test --filter 'Unit_App_Eject'` passes with a fake engine and a fake volume list: with an active job on the volume the question is asked first, and Cancel leaves the job and the volume alone; a volume in use gives the alert, and Try Again ejects it once it is free.
   - [ ] Manual check: with a job running, Space on its row pauses and resumes it, ⌫ cancels it, and ⇧⌘J hides the panel and returns focus to the active pane.
+- **Note from `M1-T17`**: Eject in the sidebar only calls `VolumeList.eject` and logs a failure. The rest of `local-files.md` section 12 belongs here: the question "Cancel N transfers and eject?" while a job uses the volume, panes and tabs on it going home first, and the alert with Try Again when the volume is in use.
 - **Notes from `M2-T13`**: The English texts of the six `VFSError.other` errors in `Sources/TransferEngine/Execution/ExecutionErrors.swift` (domain `TransferEngine`, codes 1 to 6) are not in a String Catalog. Map them by domain and code before a view shows them. The warnings `sourceNotRemoved` and `replacedFileNotRemoved` need entries too.
 - **Out of scope**: Conflict sheet (`M2-T21`); the terminal tab of the bottom panel (`M7-T06`).
 
@@ -1076,7 +1087,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Read first**: `protocols.md` sections 2.3, 2.4, 3.2, 3.3, 3.5 and 3.6; `architecture.md` sections 6 and 9; ADR 0005 (including "Spike result", S1 and S8).
 - **Acceptance criteria**:
   - [x] `swift test --filter 'Unit_SSH_Arguments'` passes with the new ControlMaster template for both channels, `sftp` and `cat`.
-  - [ ] (macOS passes, Linux not run) `swift test --filter 'Unit_SSH_ChildProcess'` passes on macOS and Linux: the end of a child is reported while another child that has closed all its descriptors still runs; `SIGTERM` ends a child that does not handle it; a child inherits no descriptor above 2.
+  - [x] `swift test --filter 'Unit_SSH_ChildProcess'` passes on macOS and Linux: the end of a child is reported while another child that has closed all its descriptors still runs; `SIGTERM` ends a child that does not handle it; a child inherits no descriptor above 2.
   - [x] `swift test --filter 'Integration_SSH_Auth'` passes against `sshd-main` with a scripted prompt handler: password; ed25519, ECDSA and RSA keys; the same keys with a passphrase; a wrong password gives `authenticationFailed`; an unreachable port gives `connectionRefused`; an unknown name gives `hostNotFound`.
   - [x] The same suite opens the `sftp` subsystem and an exec channel, exchanges 1 GiB over the exec channel (`cat`) with matching SHA-256, and reads the remote exit status.
   - [x] Cancelling during connect, during authentication and during a read terminates the `ssh` children within 1 s (`kill -0` fails), and no child remains after `disconnect` or after the test process exits, a jump host's `ssh` included. Closing an exec channel whose remote command ignores end of input (`sleep 60`) ends its `ssh` within 1 s.
@@ -1186,19 +1197,22 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M3-T13, M3-T06.
 - **Read first**: `protocols.md` sections 2.4, 4.2 and 4.5; `architecture.md` section 9.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_SFTP_Pipeline'` passes with the channel double: replies arriving in any order reach the right callers; never more than 64 requests or 8 MiB outstanding; a reply time-out yields `timedOut`; a cancelled caller frees its slot and a late reply for it is discarded; end of file on the channel fails every pending request with `connectionLost`.
-  - [ ] Session establishment: a version other than 3 is `protocolViolation`; request sizes follow `limits@openssh.com` capped at 256 KiB, or 32 KiB without it; the home folder comes from `REALPATH`.
-  - [ ] `swift test --filter 'Integration_SFTP_Session'` passes against `sshd-main` and `sftpgo`: handshake, negotiated extensions recorded, 1,000 concurrent `LSTAT` requests complete.
+  - [x] `swift test --filter 'Unit_SFTP_Pipeline'` passes with the channel double: replies arriving in any order reach the right callers; never more than 64 requests or 8 MiB outstanding; a reply time-out yields `timedOut`; a cancelled caller frees its slot and a late reply for it is discarded; end of file on the channel fails every pending request with `connectionLost`.
+  - [x] Session establishment: a version other than 3 is `protocolViolation`; request sizes follow `limits@openssh.com` capped at 256 KiB, or 32 KiB without it; the home folder comes from `REALPATH`.
+  - [x] `swift test --filter 'Integration_SFTP_Session'` passes against `sshd-main` and `sftpgo`: handshake, negotiated extensions recorded, 1,000 concurrent `LSTAT` requests complete.
+- **Result**: `sshd-main` gives 261,120 bytes for `READ` and `WRITE`; SFTPGo 2.8.0 has no `limits@openssh.com`, so 32 KiB. The two unit suites also pass 20 times in a row and under the thread sanitiser. Not run on Linux, with `up --native`, or against a server without SFTP.
 - **Out of scope**: File data (`M3-T15`); `FileSystem` mapping (`M3-T16`).
 
 #### M3-T15: SFTP file handles: pipelined reads and writes
 
 - **Goal**: `ByteSource` and `ByteSink` over SFTP handles read and write with pipelining, at explicit offsets, with resume.
 - **Modules and files**: `Sources/SFTPBackend/Session/FileIO.swift` (`OPEN` flags per write mode, `FSTAT`, pipelined `READ` with short-read handling and reordering, pipelined `WRITE`, `finish` waiting for every status then optional `fsync` and `CLOSE`, `abort`, `FSETSTAT` for modification time and permissions on finish); `Tests/SFTPBackendTests/`.
+- **Note from `M3-T14`**: a control request without any byte from the server for 30 s ends the whole session, so `fsync@openssh.com` after a large upload needs a longer limit of its own; decide it here and record it in `protocols.md` section 2.4. A cancelled task can send nothing, and a handle that arrived before the cancellation is returned to it, so `CLOSE` has to come from another task. A payload of more than 256 KiB stops the process (precondition): use `SFTPSession.readLength` and `writeLength`.
 - **Depends on**: M3-T14.
-- **Read first**: `protocols.md` sections 4.3 (rows `openRead` and `openWrite`), 4.4 and 4.6; `architecture.md` sections 4.3 (`ByteSource`, `ByteSink`, `WriteOptions`) and 9; `transfers.md` section 6.1.
+- **Read first**: `protocols.md` sections 2.4, 4.2, 4.3 (rows `openRead` and `openWrite`), 4.4 and 4.6; `architecture.md` sections 4.3 (`ByteSource`, `ByteSink`, `WriteOptions`) and 9; `transfers.md` section 6.1.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_SFTP_FileIO'` passes with the channel double: bytes are delivered in order although `READ` replies arrive out of order; a short read is completed by a follow-up request; `read(upTo:)` never returns more than asked; a failed `WRITE` status surfaces from `write` or `finish`; `.resume(at:)` fails with `unsupported(operation: "resume")` when `FSTAT` shows another size.
+  - [ ] A `WRITE` that the server refuses while later ones succeed leaves no gap: after `abort` the file ends where the refused `WRITE` began, or is gone (`Unit_SFTP_FileIO`). `M2-T14` continues a partial file by its length and would publish the gap as zeros. Decide what happens if the connection is lost between the refusal and the cut.
   - [ ] `swift test --filter 'Integration_SFTP_FileIO'` passes against `sshd-main`: upload and download of 0 bytes, 1 byte and 64 MiB with matching SHA-256; resume of a 64 MiB upload at 20 MiB; cancellation during read and during write returns within 1 s and the session stays usable.
   - [ ] With the `latency` toxic of 300 ms, pipelining gives at least 5 times the throughput of a window of one request on a 64 MiB file (part of `M3-T22`, written here as a disabled test with that reference).
 - **Out of scope**: Listing and metadata operations (`M3-T16`).
@@ -1207,8 +1221,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 - **Goal**: `SFTPBackend` implements `FileSystem` over a session, with capabilities from the negotiated extensions and the documented error mapping.
 - **Modules and files**: `Sources/SFTPBackend/` (`list` with two outstanding `READDIR`s and dropped unsafe names, `stat`, `makeName`, `createDirectory`, `remove`, `rename` with and without `posix-rename`, `setAttributes`, `copyWithinFileSystem` through `copy-data`, `freeSpace`, `createSymlink`, capabilities, status-to-`VFSError` table, registration in the engine's backend factory); `Tests/SFTPBackendTests/`.
+- **Note from `M3-T14`**: `copy-data` is one request for the whole copy and can take longer than the 30 s after which the session ends; it needs the longer limit of `M3-T15`, or a copy in ranges.
 - **Depends on**: M3-T15, M3-T10.
-- **Read first**: `protocols.md` sections 4.3, 4.4, 4.5, 4.6, 4.7 and 10; `security.md` sections 4.2 and 16 (names and paths; parsing and limits); `testing.md` section 15 (row `Unit_Security_ListingTraversal`).
+- **Read first**: `protocols.md` sections 2.4, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7 and 10; `security.md` sections 4.2 and 16 (names and paths; parsing and limits); `testing.md` section 15 (row `Unit_Security_ListingTraversal`).
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_SFTP_Mapping'` passes with the channel double: each row of the operation table in `protocols.md` section 4.3 sends the listed wire operations; each row of the error table in section 4.5 maps as listed; capabilities follow the offered extensions.
   - [ ] `swift test --filter 'Unit_Security_ListingTraversal'` passes for SFTP: `READDIR` names that are empty, `.`, `..`, contain `/` or a zero byte are dropped and counted, and no `VFSPath` outside the listed directory is produced.
@@ -1251,6 +1266,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_ConnectionEditor'` passes: every common field and every SFTP option of `protocols.md` sections 2.1, 3.7 and 4.7 has a control of the mapped type with the documented default; the "Local Folder" field is stored as `ConnectionSpec.localFolder` (`protocols.md` section 2.1) and the other pane navigates to it on connect, or stays unchanged when the folder is missing; an invalid value is not saved and reports its message; changing Protocol keeps values whose option exists in both; a typed secret goes to `Credentials` and is not present in the draft afterwards; a marker typed as a secret in the draft is absent from the store files and from an export.
   - [ ] `swift test --filter 'Unit_App_TestConnection'` passes against a fake engine: the sequence `connect`, `stat`, `disconnect`; cancellation by an edit; failure after 30 s (injected clock); the result never navigates a pane.
   - [ ] Manual check against `scripts/test-servers up --native`: create an SFTP connection to `127.0.0.1:2201`, press Test Connection, accept the host key in the sheet attached to the Connections window, see "Connection succeeded"; Export, delete, Import restores the connection without a password.
+- **Note from `M1-T17`**: `FolderServices.library` opens a new `ConnectionLibrary` on each call, and two of them overwrite each other's changes. The Connections window and, in `M3-T20`, the Servers section must use the one that `SidebarModel` has.
 - **Out of scope**: Editor forms for other protocols (`M3-T27`, `M5-T13`, `M6-T14`); the iCloud section (`M8-T04`).
 
 #### M3-T20: Quick connect, remote pane states and sidebar servers
@@ -1526,17 +1542,19 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Manual check: select Commander-like, press F3 on a file (Quick Look opens), press Space on three rows (three rows are selected), then Restore Defaults returns Space to Quick Look. The shortcuts of all three presets can be typed on a Swedish keyboard layout.
 - **Out of scope**: A cursor-and-marks selection mode (deferred).
 - **Note**: `Selection.toggleFocusRow` does nothing until the focus row has been used, so without a change the first Space in the Commander-like preset would mark nothing.
+- **Note from `M1-T20`**: the Keyboard Shortcuts topic of the Help is built from the default table when the Help is first opened. It has to be built again when the shortcuts change.
 
 #### M4-T14: Search and Filter in Pane
 
 - **Goal**: ⌘F searches by name in the current local folder and below; ⌥⌘F filters the current listing.
-- **Modules and files**: `Sources/AppCore/Search/` (`NSMetadataQuery` search scoped to the pane's directory, the enumeration fallback with its limits, results as a flat listing with a Path column, the 10,000-result cap; the filter on `order`); `Sources/AppUI/` (toolbar search field, scope bar with "This Folder"); `Sources/PaneUI/` (filter field); `Tests/AppCoreTests/`.
+- **Modules and files**: `Sources/AppCore/Search/` (`NSMetadataQuery` search scoped to the pane's directory, the enumeration fallback with its limits, results as a flat listing with a Path column, the 10,000-result cap; the filter on `order`); `Sources/AppUI/` (toolbar search field, scope bar with "This Folder"; a tag chosen in the sidebar, which `M1-T17` only lists, shows the items with that tag, `local-files.md` section 7); `Sources/PaneUI/` (filter field); `Tests/AppCoreTests/`.
 - **Depends on**: M1-T16.
 - **Read first**: `local-files.md` section 8; `ui.md` sections 2.4, 3.4 (search and filter fields) and 5 (search bullet; follow `local-files.md` and `architecture.md` section 4.4: there is no engine search request in v1); DS 9.1.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'LocalDisk_Local_Search'` passes: in a folder Spotlight does not index (a disk image with indexing off) the fallback finds names ignoring case and diacritics, skips package contents and hidden entries unless shown, and stops after 200,000 entries or 10 s with "Search incomplete" (injected limits).
   - [ ] `swift test --filter 'Unit_App_Filter'` passes: the filter changes `order` only, causes no listing, and "No results" is reported when nothing matches; Esc clears it.
   - [ ] ⌘F is disabled with a reason in a remote pane (`Unit_App_Commands`).
+  - [ ] Choosing a tag in the sidebar shows the items with that tag as a flat listing with a Path column (`local-files.md` section 7).
   - [ ] Manual check: ⌘F in the home folder, type "readme"; results appear within 500 ms with a Path column and update while the query gathers.
 - **Out of scope**: Content search, "This Mac" scope, saved searches, remote search (deferred).
 
@@ -1548,7 +1566,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Read first**: `ui.md` sections 2.1, 3.1, 3.4 and 9.10; DS 19.1 and 6.2.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_App_CommandCoverage'` passes: for every `Command` case, `perform` has an implementation that changes a model or submits a request (a table in the test lists each case and its observable effect), except the cases owned by later milestones (Extract Here, Extract to Other Pane, Open Terminal Here), which return a disabled state with a reason.
-  - [ ] `swift test --filter 'Unit_App_SelectByPattern'` and `swift test --filter 'Unit_App_FocusRegions'` pass: Select by Pattern supports `*` and `?` and reports the number of matches; Focus Next Region cycles sidebar, first pane, second pane, bottom panel and inspector, skipping hidden regions.
+  - [ ] `swift test --filter 'Unit_App_SelectByPattern'` and `swift test --filter 'Unit_App_FocusRegions'` pass: Select by Pattern supports `*` and `?` and reports the number of matches; Focus Next Region cycles sidebar, first pane, second pane, bottom panel and inspector, skipping hidden regions (`M1-T17` builds it for the sidebar and the two panes).
   - [ ] Manual check: drag a tab out of a pane to create a new window; ⌘U swaps the panes' contents; Share… opens the system share picker for a local file.
 - **Out of scope**: Commands of milestones 7 and 8.
 
@@ -1826,6 +1844,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Peak resident memory during a 1 GiB upload from `SyntheticFileSystem` stays within 64 MiB plus one part of the baseline.
   - [ ] `CFM_TEST_NIGHTLY=1 swift test --filter 'Nightly_S3_LargeCopy'` copies an object over 5 GiB with UploadPartCopy against `seaweedfs`.
 - **Out of scope**: Aborting stale uploads on the server automatically (not in v1).
+- **Notes from `M2-T14`**: (1) The engine records per item that it started an upload for a key, not the upload id, and it sees only what `resumableWriteOffset` counts. An upload for which that returns nil can belong to somebody else, so `.create` must not abort it. Abort only when the engine opens with `.truncate` and then calls `abort`, or put the upload id in the journal. (2) `Entry` has no ETag, so the engine's snapshot never has one. S3 and WebDAV (`M6-T10`) need a field in `VFS` for the comparison.
 - **Note**: `.resume(at:)` on a complete object throws `unsupported(operation: "resume")` (`protocols.md` section 7.4); conformance check C17 expects this from every sink that publishes atomically. A single CopyObject reports no progress and may take 120 s (`protocols.md` section 2.4); time one of nearly 5 GiB, and lower the size from which UploadPartCopy is used if it comes close.
 
 #### M6-T07: `S3Backend` passes the `FileSystem` conformance suite; real AWS
@@ -2607,7 +2626,7 @@ This section records places where the documents were silent or contradicted each
 | 15 | The ControlMaster carries an `sftp` or `cat` channel instead of `-N` (S8). A server without SFTP, or one that refuses `cat`, ends that channel and with it the master. `protocols.md` section 4.2 then starts a second master, which means a second login, and a second one-time code where the server asks for one. A server with `MaxSessions 1` has no session left for the engine. | Open: `M7-T10` measures the servers without SFTP (`sshd-nosftp`, `dropbear`) and decides whether the second login can be avoided. Until then the tasks follow `protocols.md` sections 3.2 and 4.2. |
 | 16 | Name order is the English one in every system language (`M1-T11`): Swedish and Danish letters sort with a and o instead of after z, and typographic punctuation, þ and other scripts come after z by their UTF-8 bytes, unlike in Finder. `localizedStandardCompare` alone is too slow (about 1.1 s for 100,000 names), and mixing it with precomputed keys does not give a consistent order. | Open: the product owner accepts this or asks for keys per language. |
 | 17 | Changes are refused in a folder that was entered through a symbolic link (`M2-T06`, ADR 0018): a provider's link in the home folder such as `~/Dropbox`, or `/Volumes/<startup disk>`. | Open: the product owner decides. Recommended: the folder that the user opens is resolved once, and the strict rule applies below it. |
-| 18 | On a Swedish keyboard, Back, Forward and Show Terminal need extra keys (⌥⌘8, ⌥⌘9 and ⌃⇧´; `ui.md` section 3.2), and ⌥⌘8 also turns the accessibility Zoom on or off once its shortcuts are enabled (`M1-T12`). | Open: checked with synthetic events only. `M1-T16` checks on the real menu bar which keys AppKit shows and accepts there, because it can adapt key equivalents to the layout; the product owner then presses them once and decides whether the defaults change. |
+| 18 | On a Swedish keyboard, Back, Forward and Show Terminal have no key of their own. In the real menu bar AppKit moves them to ⌘Ö, ⌘Ä and ⌃< and shows them there (`M1-T16`; `ui.md` section 3.2). | Open: checked with synthetic events only. The product owner presses them once and decides whether the defaults change. |
 | 19 | Select All on 100,000 rows takes 65 ms (median) and up to 130 ms, above the budget of 50 ms in `ui.md` section 2.7 (`M1-T13`). Building the set of names alone costs about 30 ms. | Open: the product owner accepts a higher budget, or the selection gets another representation. |
 | 20 | The Kind column shows the type description of the system as it is, in lower case ("folder", "text"), unlike Finder (`M1-T13`). | Open: product owner. |
 | 21 | No task supplies the data of the Tags column, or remembers columns per location type and offers columns for backend extras (`ui.md` section 2.4). | Open: assign them when `M4` is planned in detail. |

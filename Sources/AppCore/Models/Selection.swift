@@ -2,7 +2,7 @@ import VFS
 
 /// The selection of one tab, held as names so that it survives sorting, batches and refresh
 /// (ui.md section 2.5).
-public struct Selection: Equatable, Sendable {
+public struct Selection: Equatable, Codable, Sendable {
     public enum Direction: Sendable { case up, down }
 
     public var names: Set<FileName>

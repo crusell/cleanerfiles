@@ -42,6 +42,10 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers"
 cp scripts/Info.plist "$APP/Contents/Info.plist"
 cp scripts/Engine-Info.plist "$ENGINE/Contents/Info.plist"
 cp design/icon/AppIcon.icns "$APP/Contents/Resources/"
+# Where Bundle.module of each module looks. The build folder may also have the one of the tests.
+for resources in "$BIN"/*.bundle; do
+    case "$resources" in */CleanerFiles_TestSupport.bundle | */\*.bundle) ;; *) cp -R "$resources" "$APP/Contents/Resources/" ;; esac
+done
 cp "$BIN/CleanerFiles" "$APP/Contents/MacOS/"
 cp "$BIN/CleanerFilesEngine" "$ENGINE/Contents/MacOS/"
 cp "$BIN/cfm-askpass" "$APP/Contents/Helpers/"

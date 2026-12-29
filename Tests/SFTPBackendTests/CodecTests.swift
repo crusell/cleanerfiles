@@ -609,11 +609,11 @@ func captured(_ name: String, _ direction: Direction) throws -> Data {
 
 private let countTooLarge = VFSError.protocolViolation(detail: "SFTP packet is too short for its count of entries")
 
-private func isProtocolViolation(_ error: VFSError?) -> Bool {
+func isProtocolViolation(_ error: VFSError?) -> Bool {
     if case .protocolViolation = error { true } else { false }
 }
 
-private func bytes(_ text: String) -> [UInt8] { Array(text.utf8) }
+func bytes(_ text: String) -> [UInt8] { Array(text.utf8) }
 
 private func zeros(_ count: Int) -> [UInt8] { [UInt8](repeating: 0, count: count) }
 

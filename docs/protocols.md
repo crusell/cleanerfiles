@@ -110,6 +110,8 @@ Rules:
 
 Every timeout maps to `VFSError.timedOut`.
 
+SFTP: the clock of a request starts when it is given to the channel; waiting for the window does not count. A control request (every request but `READ` and `WRITE`, `INIT` included) expires 30 s after the later of that moment and the last byte read from the channel, so a small request behind megabytes of replies on a slow link does not expire. `READ` and `WRITE` follow the data-stall row: 60 s after the latest of that moment, the last byte read and the last completed write. A write that the server does not take is under the same 60 s, even when its reply has arrived. A timeout ends the SFTP session, also when the caller was cancelled: every pending request fails with `timedOut` and the channel is closed; the SSH connection stays. The time in which the Mac sleeps does not count, so that a session whose connection survives a short sleep goes on. No prompt can fall within these limits, because the channel is opened on a connection that has logged in. No request has a longer limit yet: `fsync@openssh.com` and `copy-data`, which answer only after the work is done, will need one (`M3-T15`, `M3-T16`).
+
 ### 2.5 Proxies
 
 SOCKS5 and HTTP CONNECT are two ways of asking an intermediate proxy host to open a TCP connection on the client's behalf.
@@ -133,7 +135,7 @@ SOCKS5 and HTTP CONNECT are two ways of asking an intermediate proxy host to ope
 
 - Each protocol section has a table from native errors to `VFSError`. Anything not in the table maps to `other(domain:code:message:)` with the domain given in that section.
 - Connection-phase failures: a host name that does not resolve maps to `hostNotFound(<host>)` and a refused TCP connection to `connectionRefused` (architecture section 4.5). Neither is retryable by `TransferEngine`; the pool's reconnect back-off retries them (section 2.3). Connection-phase failures that `VFSError` has no case for (network unreachable, no route to host) map to `other(domain: "network", code: <errno>, message:)` and are not retryable.
-- When a write cannot be resumed as asked (`WriteOptions.mode == .resume(at:)` and the backend cannot continue at exactly that offset), the backend throws `unsupported(operation: "resume")` and leaves the remote state untouched. `TransferEngine` then restarts the item from zero.
+- When a write cannot be resumed as asked (`WriteOptions.mode == .resume(at:)` and the backend cannot continue at exactly that offset), the backend throws `unsupported(operation: "resume")` and leaves the remote state untouched. `TransferEngine` then restarts the item from zero in the same run, without using up an attempt. The same applies when the source refuses `openRead` at an offset with `unsupported`.
 - Server text is attached only as the `message` or `detail` payload and is treated as untrusted (architecture section 4.5).
 
 ## 3. SSH transport (`SSHTransport`)
@@ -311,14 +313,16 @@ Our own implementation of SFTP protocol version 3 (the version OpenSSH speaks), 
 
 ### 4.2 Session establishment
 
-1. Open the subsystem channel. The master itself carries an `sftp` channel (section 3.2), so on a server without SFTP it should end right after login. When the master ends there without a failure that section 3.6 names, the engine starts it once more with `cat`, which logs in a second time, and opens the subsystem channel again (derived from section 3.2, not tested; [roadmap.md](roadmap.md) section 9, item 14). If that channel ends before the server's `VERSION` packet and `ssh -O check` says that the master is alive, the server has no SFTP. The text `subsystem request failed` cannot be used: it never appears through a ControlMaster, and Dropbear accepts the request and then fails to start the program (spike S12, which measured the behaviour; the detection itself is not built). Then, when `ssh.fallBackToSCP` is true the engine switches the connection to legacy SCP mode (section 5); otherwise it fails with `unsupported(operation: "sftp subsystem")`.
+1. Open the subsystem channel. The master itself carries an `sftp` channel (section 3.2), so on a server without SFTP it should end right after login. When the master ends there without a failure that section 3.6 names, the engine starts it once more with `cat`, which logs in a second time, and opens the subsystem channel again (derived from section 3.2, not tested; [roadmap.md](roadmap.md) section 9, item 14). If the output of that channel ends before the server's `VERSION` packet, the server has no SFTP: the session fails with `unsupported(operation: "sftp subsystem")`. The channel's own check takes the place of `ssh -O check`: its `read` throws, instead of reporting the end, when the connection was lost, when the server refused another session (`serverBusy`) and when its `ssh` ended with status 255 and text. A write that fails before `VERSION` decides nothing, because a server without SFTP closes its input first. The text `subsystem request failed` cannot be used: it never appears through a ControlMaster, and Dropbear accepts the request and then fails to start the program (spike S12). The detection is tested with a channel double only, not against a server without SFTP; the second start of the master with `cat` and the switch to SCP are not built. Then, when `ssh.fallBackToSCP` is true the engine switches the connection to legacy SCP mode (section 5); otherwise it fails with `unsupported(operation: "sftp subsystem")`.
 2. Send `SSH_FXP_INIT` with version 3. Read `SSH_FXP_VERSION`; record the extension names and versions it lists. A version other than 3 is a `protocolViolation`.
-3. If `limits@openssh.com` is offered, request it and record the maximum read length, write length and open handles.
-4. Send `SSH_FXP_REALPATH "."` to learn the home folder, used when `initialPath` is nil.
+3. If `limits@openssh.com` is offered, request it and record the maximum read length, write length and open handles. Any `STATUS` reply means that there are no limits; a reply of another type or a malformed one is a `protocolViolation`. A length of 0 means that none is stated, and gives 32 KiB.
+4. Send `SSH_FXP_REALPATH "."` to learn the home folder, used when `initialPath` is nil. It is kept as bytes. The reply must hold exactly one name that is not empty, otherwise it is a `protocolViolation`.
 
 Packet framing: a 4-byte big-endian length, a 1-byte type, a 4-byte request id, then the type-specific fields. A packet longer than 256 KiB plus 1 KiB is a `protocolViolation`. The length must be at least 1. An unknown packet type, a string or count that does not fit in the packet, an unknown attribute flag, and bytes after the last field are also a `protocolViolation`, after which the stream is not read further. A `STATUS` reply may end after the code or after the message; both are accepted.
 
 Pipelining: the session keeps at most 64 requests or 8 MiB of payload outstanding, whichever is reached first. The request size for `READ` and `WRITE` is the length from `limits@openssh.com` capped at 256 KiB (OpenSSH gives 261,120 bytes, not 262,144; the backend asks the engine for a chunk of the same size, so that no chunk is split), or 32 KiB when the extension is absent. A `READ` that returns fewer bytes than requested, but is not at end of file, is followed by a request for the remainder. Replies are matched by request id and may arrive in any order.
+
+Requests enter the window in the order of the calls. Cancelling one request leaves the session usable, and its caller gets `cancelled` at once. A request that was not yet sent is dropped. One that was sent leaves the window, and its late reply is discarded; a handle in the late reply to an `OPEN` or `OPENDIR` is closed by the session. While 64 or more replies are still to be discarded, no new request is sent. A full window can be cancelled on top of 63 of them, so at most 127 discarded replies are due, for which the server may still send just under 24 MiB; none of it is buffered. Request ids wrap around and skip those in use.
 
 ### 4.3 Operation mapping
 
@@ -327,7 +331,7 @@ Pipelining: the session keeps at most 64 requests or 8 MiB of payload outstandin
 | `list` | `OPENDIR`, then `READDIR` repeatedly (two outstanding) until status `EOF`, then `CLOSE`. `.` and `..` are dropped. Each reply becomes one batch; attributes come from the reply, with no extra `STAT` per entry. For a symbolic link, `symlinkTarget` is filled lazily by `stat`. |
 | `stat` | `STAT` when `followSymlinks`, else `LSTAT`; `READLINK` in addition when the entry is a symbolic link. |
 | `openRead(offset:)` | `OPEN` (read), `FSTAT` for the size, pipelined `READ` from `offset`, `CLOSE`. |
-| `openWrite` | `OPEN` with flags `WRITE|CREAT|EXCL` for `.create`, `WRITE|CREAT|TRUNC` for `.truncate`, `WRITE` for `.resume(at:)` (after `FSTAT` confirms the size equals `at`). Pipelined `WRITE` at explicit offsets. `finish`: wait for every acknowledgement, `fsync@openssh.com` if offered and `sftp.fsyncAfterUpload` is on, `FSETSTAT` for `modified` and `permissions`, `CLOSE`. `abort`: `CLOSE`; the partial file stays, so the write can be resumed. |
+| `openWrite` | `OPEN` with flags `WRITE|CREAT|EXCL` for `.create`, `WRITE|CREAT|TRUNC` for `.truncate`, `WRITE` for `.resume(at:)` (after `FSTAT` confirms the size equals `at`). Pipelined `WRITE` at explicit offsets. `finish`: wait for every acknowledgement, `fsync@openssh.com` if offered and `sftp.fsyncAfterUpload` is on, `FSETSTAT` for `modified` and `permissions`, `CLOSE`. `abort`: `CLOSE`; the partial file stays, so the write can be resumed. If the server has refused a `WRITE` while later ones were outstanding, those can have left a gap: after the last reply and before `CLOSE` the file is cut with `FSETSTAT` at the start of the first `WRITE` that failed, or removed if that is refused. |
 | `createDirectory` | `MKDIR`. On status `FAILURE`, `LSTAT` the path: if it exists, `alreadyExists`. |
 | `remove` | `REMOVE`. If it fails with `FAILURE` or `PERMISSION_DENIED`, `LSTAT`; if the path is a directory, `RMDIR`. A `FAILURE` from `RMDIR` is `directoryNotEmpty`. |
 | `rename(overwrite: true)` | `posix-rename@openssh.com` when offered. Otherwise `RENAME`; if that fails and the target exists, `REMOVE` the target and `RENAME` again (not atomic). |
@@ -346,7 +350,7 @@ Pipelining: the session keeps at most 64 requests or 8 MiB of payload outstandin
 
 ### 4.4 Capabilities
 
-See the matrix in section 10. `atomicRename`, `copyWithinFileSystem` and `freeSpace` depend on the extensions the server offered. `maxConcurrentOperations` is 8: the session actor accepts eight `FileSystem` operations at a time and multiplexes them by request id.
+See the matrix in section 10. `atomicRename`, `copyWithinFileSystem` and `freeSpace` depend on the extensions the server offered. `maxConcurrentOperations` is 8: the `FileSystem` type (`M3-T16`) accepts eight operations at a time. The session actor below it bounds requests, not operations (section 4.2), and matches replies by request id.
 
 ### 4.5 Errors
 
@@ -359,6 +363,10 @@ See the matrix in section 10. `atomicRename`, `copyWithinFileSystem` and `freeSp
 | `NO_CONNECTION` (6), `CONNECTION_LOST` (7), channel end of file | `connectionLost` |
 | `OP_UNSUPPORTED` (8) | `unsupported` |
 
+A reply to no request (an unknown id, or a request not yet sent) and a second `VERSION` are a `protocolViolation`; only the reply to a cancelled request is discarded. An error thrown by the channel's `read` is passed on as it is and is not an end of file. The first failure of the session is final: every pending request fails once with that error, later ones get it too, and the channel is closed.
+
+A `STATUS` in reply to the `REALPATH "."` of section 4.2 has no path of the user, so codes 2 and 3 give `other(domain: "sftp", code:, message:)` there.
+
 OpenSSH's server reports most errno values as plain `FAILURE` **(unverified**, from memory), which is why several rows probe with `LSTAT`.
 
 ### 4.6 Names, timestamps, quirks
@@ -369,7 +377,7 @@ OpenSSH's server reports most errno values as plain `FAILURE` **(unverified**, f
 - Servers without `limits@openssh.com` get 32 KiB requests, which every server accepts.
 - The SSH channel window is managed by `ssh`, not by us. With 80 ms of latency it is probably what limits one channel: spike S4 reached 20 to 22 MB/s, and so did `/usr/bin/sftp`.
 - Rekeying during long transfers is handled inside `ssh`. In spike S4, 12 transfers of 1 GiB with `RekeyLimit 1M` all kept their checksum.
-- SFTPGo 2.7.6 offers only `statvfs@openssh.com` (version 2) of the extensions that we support: no `limits@openssh.com`, `hardlink@openssh.com`, `copy-data`, `posix-rename@openssh.com` or `fsync@openssh.com`. It refused `SYMLINK` (spike S4).
+- SFTPGo 2.7.6 (spike S4) and 2.8.0 (`Integration_SFTP_Session`) offer only `statvfs@openssh.com` (version 2) of the extensions that we support: no `limits@openssh.com`, `hardlink@openssh.com`, `copy-data`, `posix-rename@openssh.com` or `fsync@openssh.com`. 2.7.6 refused `SYMLINK` (spike S4).
 - An extension counts as supported only if the server offers it with our name and our version: "2" for `statvfs@openssh.com`, "1" for the others. Any other offer is ignored.
 
 ### 4.7 Options the connection editor exposes
@@ -698,9 +706,9 @@ AWS documents the parameter for `200` responses only, and a ranged read is a `20
 
 ### 7.4 Multipart resume
 
-`abort` on a sink leaves the upload id and its parts on the server. For `.resume(at: n)` the backend calls ListMultipartUploads with the key as prefix, takes the newest upload for exactly that key, and calls ListParts. `Initiated` can have whole-second precision (SeaweedFS); when two uploads for the key share the newest time, the backend treats this as nothing to continue. If the parts are numbered 1 to k without gaps, all but possibly the last have the same size, and their sizes add up to exactly `n`, the upload continues with part k+1 and the recorded part size. In every other case the backend throws `unsupported(operation: "resume")`; before a restart from zero, the stale upload (both, when two share the newest time) is aborted with AbortMultipartUpload. `404 NoSuchUpload` from AbortMultipartUpload counts as success, because Garage drops the older uploads of a key when another one completes. A part that was cut off is not listed and is sent again in full.
+`abort` on a sink leaves the upload id and its parts on the server. For `.resume(at: n)` the backend calls ListMultipartUploads with the key as prefix, takes the newest upload for exactly that key, and calls ListParts. `Initiated` can have whole-second precision (SeaweedFS); when two uploads for the key share the newest time, the backend treats this as nothing to continue. If the parts are numbered 1 to k without gaps, all but possibly the last have the same size, and their sizes add up to exactly `n`, the upload continues with part k+1 and the recorded part size. In every other case the backend throws `unsupported(operation: "resume")`; before a restart from zero that the engine opens with `.truncate`, the stale upload (both, when two share the newest time) is aborted with AbortMultipartUpload. `404 NoSuchUpload` from AbortMultipartUpload counts as success, because Garage drops the older uploads of a key when another one completes. A part that was cut off is not listed and is sent again in full.
 
-`TransferEngine` learns `n`, the number of bytes the server holds, from `resumableWriteOffset(path)` (architecture section 4.3). The backend answers it with the same steps: ListMultipartUploads for the key, the newest upload, ListParts; if the parts pass the checks above it returns the sum of their sizes, otherwise nil. The engine then opens the sink with `.resume(at: n)`.
+`TransferEngine` learns `n`, the number of bytes the server holds, from `resumableWriteOffset(path)` (architecture section 4.3). The backend answers it with the same steps: ListMultipartUploads for the key, the newest upload, ListParts; if the parts pass the checks above it returns the sum of their sizes, otherwise nil. The engine then opens the sink with `.resume(at: n)`. It drops an upload that it started by opening the key with `.truncate` and calling `abort` before any byte is written; the published object stays. An upload that `resumableWriteOffset` does not count can belong to somebody else, and `.create` leaves it alone (note of roadmap task `M6-T06`).
 
 ### 7.5 Capabilities and errors
 

@@ -182,22 +182,22 @@ public final class ListingFileSystem: FileSystem {
             remaining = batches
         }
 
-        /// The wrapped file system has no packages.
-        private static func markPackage(_ entry: Entry) -> Entry {
-            guard entry.name.display.hasSuffix(".app") else { return entry }
-            return Entry(name: entry.name, kind: entry.kind, isHidden: false, backendSpecific: Entry.packageAttribute)
-        }
-
         func next() async throws -> [Entry]? {
             if remaining == nil {
                 var batches: [[Entry]] = []
                 for try await batch in base.list(directory) {
-                    batches.append(batch.map(Self.markPackage))
+                    batches.append(batch.map(ListingFileSystem.markPackage))
                 }
                 remaining = batches
             }
             return remaining?.isEmpty == false ? remaining?.removeFirst() : nil
         }
+    }
+
+    /// The wrapped file system has no packages.
+    private static func markPackage(_ entry: Entry) -> Entry {
+        guard entry.name.display.hasSuffix(".app") else { return entry }
+        return Entry(name: entry.name, kind: entry.kind, isHidden: false, backendSpecific: Entry.packageAttribute)
     }
 
     // MARK: - Everything else
@@ -214,7 +214,7 @@ public final class ListingFileSystem: FileSystem {
 
     public func stat(_ path: VFSPath, followSymlinks: Bool) async throws -> Entry {
         trapIfAsked()
-        return try await base.stat(path, followSymlinks: followSymlinks)
+        return Self.markPackage(try await base.stat(path, followSymlinks: followSymlinks))
     }
 
     public func makeName(_ display: String) async throws -> FileName {

@@ -4,7 +4,8 @@ import VFS
 /// Deletes what cancelled items have left at their destinations, with and without a run (transfers.md section 5).
 ///
 /// The performer never deletes because of a cancel. Until `ItemPerformer.discard` has returned, the destination of the
-/// item stays claimed and its job stays in `active`. A cancelled row with a `tempName` means that a clean-up is owed.
+/// item stays claimed and its job stays in `active`. A cancelled row with a `tempName` or with `isDirectPartial` means
+/// that a clean-up is owed.
 extension TransferQueue {
     /// Does nothing if there is nothing to clean up now. `schedule` calls this after every event, so what waits for a
     /// run or a connection is not missed.
@@ -62,6 +63,7 @@ extension TransferQueue {
         var clean = item
         clean.tempName = nil
         clean.step = .none
+        clean.isDirectPartial = false
         if clean == item || saveEnded(clean, of: record) { release(item, of: record) }
     }
 
@@ -98,7 +100,7 @@ extension TransferQueue {
 
 extension TransferItem {
     /// Something of it can be at the destination, also without a run.
-    var hasPartialData: Bool { tempName != nil || step == .replacing || item.bytesDone > 0 }
+    var hasPartialData: Bool { tempName != nil || step == .replacing || isDirectPartial }
 
     fileprivate var destinations: Set<FileSystemID> { Set([item.destination?.fileSystem].compactMap(\.self)) }
 }

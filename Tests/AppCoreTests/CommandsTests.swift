@@ -226,10 +226,10 @@ struct Unit_App_Commands {
         #expect(requests.values.count == 1)
     }
 
-    @Test("View mode, sort key and layout are set, and the current one has a check mark")
+    @Test("Sort key, density and layout are set, and the current one has a check mark")
     func checkMarks() {
         for (command, old) in [
-            (Command.setViewMode(.icons), Command.setViewMode(.list)), (.sortBy(.size), .sortBy(.name)),
+            (Command.sortBy(.size), Command.sortBy(.name)),
             (.setDensity(.compact), .setDensity(.regular)),
             (.setLayout(.single), .setLayout(.sideBySide)),
         ] {
@@ -239,7 +239,6 @@ struct Unit_App_Commands {
             #expect(window.state(of: command) == CommandState(isChecked: true))
             #expect(window.state(of: old) == .enabled)
         }
-        #expect(tab.viewMode == .icons)
         #expect(tab.sort == SortDescriptor(key: .size))
         #expect(window.layout == .single)
     }
@@ -261,6 +260,26 @@ struct Unit_App_Commands {
         window.perform(.showTabBar)
         #expect(!window.showsTabBar)
         #expect(window.state(of: .showTabBar) == .enabled)
+    }
+
+    @Test("Only the list view can be chosen until there are others")
+    func viewModes() {
+        #expect(window.state(of: .setViewMode(.list)) == CommandState(isChecked: true))
+        #expect(window.state(of: .setViewMode(.icons)) == .disabled(.notAvailableYet))
+        #expect(window.state(of: .setViewMode(.columns)) == .disabled(.notAvailableYet))
+    }
+
+    @Test("Show Sidebar is on at first, and Close Window asks the window to close")
+    func sidebarAndWindow() {
+        #expect(window.state(of: .showSidebar) == CommandState(isChecked: true))
+        window.perform(.showSidebar)
+        #expect(!window.sidebarVisible)
+        #expect(window.state(of: .showSidebar) == .enabled)
+
+        let requests = Recorder<Void>()
+        window.onCloseRequest = { requests.append(()) }
+        window.perform(.closeWindow)
+        #expect(requests.values.count == 1)
     }
 
     // MARK: - Hidden files
@@ -335,10 +354,14 @@ struct Unit_App_Commands {
     @Test("Commands that nothing carries out yet are disabled with a reason, and do nothing")
     func notYet() throws {
         let works: Set<String> = [
-            "Open", "Back", "Forward", "Enclosing Folder", "Switch Pane", "Reload", "New Tab", "Close Tab", "as Icons",
-            "as List", "as Columns", "Sort By items", "Show Hidden Files", "Recent Folders", "Single Pane",
+            "Open", "Quick Look", "Back", "Forward", "Enclosing Folder", "Switch Pane", "Reload", "New Tab",
+            "Close Tab", "as List",
+            "New Window", "Close Window", "Show Sidebar", "Sort By items", "Show Hidden Files", "Recent Folders",
+            "Single Pane",
             "Pane Layout: Side by Side, Stacked", "Density items", "Tab Bar",
             "Select All", "Move Focus Row Up", "Down", "Toggle Focus Row", "Cancel loading or a long operation",
+            "Home", "Desktop", "Documents", "Downloads", "Go to Folder…", "Same Folder in Other Pane",
+            "Focus Next Region", "Focus Previous Region", "CleanerFiles Help", "Keyboard Shortcuts",
         ]
         for (item, commands) in CommandRow.commands where !works.contains(item) {
             for command in commands {

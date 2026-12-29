@@ -1,6 +1,6 @@
 /// One column of the list view (design-spec.md section 9.1).
-public struct ColumnSpec: Hashable, Sendable {
-    public enum Field: Hashable, Sendable {
+public struct ColumnSpec: Hashable, Codable, Sendable {
+    public enum Field: Hashable, Codable, Sendable {
         case name, modified, size, kind, created, permissions, owner, tags
         /// A key of `Entry.backendSpecific`.
         case backendSpecific(String)

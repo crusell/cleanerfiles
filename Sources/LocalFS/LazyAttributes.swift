@@ -68,7 +68,7 @@
 
     /// Made by Core Foundation, which keeps bytes that are not UTF-8; `URL` itself would replace them, and so name
     /// another item.
-    func fileURL(_ path: VFSPath) -> URL? {
+    package func fileURL(_ path: VFSPath) -> URL? {
         withFilePath(path) { path in
             let count = strlen(path)
             return path.withMemoryRebound(to: UInt8.self, capacity: count) {

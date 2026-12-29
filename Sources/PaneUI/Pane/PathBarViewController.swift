@@ -33,7 +33,7 @@ final class PathBarViewController: NSViewController {
     var rootName = "/" {
         didSet { showCrumbs() }
     }
-    /// The field has closed, by Return or Esc.
+    /// The field has closed while it had the focus.
     var onEndEditing: (() -> Void)?
 
     let pathControl = PathControl()
@@ -128,7 +128,9 @@ final class PathBarViewController: NSViewController {
             Task { @MainActor [weak self] in self?.observe() }
         }
         if let edit, !isCurrent(edit) {
+            let hadFocus = field.currentEditor() != nil
             closeField()
+            if hadFocus { onEndEditing?() }
         }
         showCrumbs()
     }

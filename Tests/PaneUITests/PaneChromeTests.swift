@@ -547,7 +547,7 @@ struct Unit_App_PaneChrome {
         #expect(!bar.isEditing)
         #expect(pane.currentTab.location == location)
         #expect(bar.tab.location.path != path("c"))
-        #expect(bar.ended == 0)
+        #expect(bar.ended == 1, "The focus does not stay in the field")
         #expect(bar.beeps == 0)
     }
 

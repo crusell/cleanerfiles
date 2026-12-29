@@ -5,6 +5,8 @@ import VFS
 
 /// The table of ui.md section 3.1, which is authoritative, with the command of each of its items.
 struct CommandRow {
+    /// As the table names it.
+    var menu: String
     /// As the table names them.
     var items: [String]
     /// The shortcuts of each item, or empty for those that macOS owns.
@@ -24,7 +26,7 @@ struct CommandRow {
             let items = cells[1].components(separatedBy: " / ")
             let defaults = cells[2] == "none" ? items.map { _ in "none" } : cells[2].components(separatedBy: " / ")
             try #require(items.count == defaults.count, "\(line)")
-            return CommandRow(items: items, chords: try defaults.map(chords))
+            return CommandRow(menu: cells[0], items: items, chords: try defaults.map(chords))
         }
     }
 
@@ -95,7 +97,7 @@ struct CommandRow {
         "Minimise": [.minimise], "Zoom and tiling items": [.zoom],
         "Show Previous Tab": [.showPreviousTab], "Show Next Tab": [.showNextTab],
         "Move Tab to Other Pane": [.moveTabToOtherPane], "Move Tab to New Window": [.moveTabToNewWindow],
-        "CleanerFiles Help": [.help],
+        "CleanerFiles Help": [.help], "Keyboard Shortcuts": [.keyboardShortcuts],
         "Open context menu for the selection": [.openContextMenu],
         "Cancel loading or a long operation": [.cancel],
     ]
