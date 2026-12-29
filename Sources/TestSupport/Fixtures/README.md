@@ -6,7 +6,8 @@ Read through `Fixtures`. The subdirectories of `docs/testing.md` section 4.5 are
 - `transcripts/`
 - `sftp/` (packet captures)
 - `sigv4/`
-- `webdav/<server>-<version>/`: replies of real servers, captured by spike S11 (December 2026). `<request>.headers` has the status line and the headers, `<request>.xml` the 207 document, `<request>.body` any other body. `depth0` and `depth1` are of one folder with 18 entries, the same on every server; `depth1-odd` has names that some servers change or leave out. Host names are replaced by `dav.example`; cookies and nonces are redacted.
+- `s3/<server>-<version>/` (S3): XML documents of real servers; see below.
+- `webdav/<server>-<version>/`: replies of real WebDAV servers; see below.
 - `askpass/`
 - `archives/`: all made for this project.
   - `seed.*`: `SeedTree` in each format, with the time 2017-07-14 02:40:01 UTC, modes 644, 755 and 777, and the owner `owner` (501) and group `group` (20) where the format has them. The zip, tar.gz and tar.bz2 are compressed once more with xz, because they are large; the tar is inside `seed.tar.xz`. `seed.7z` is written by our own libarchive: the `bsdtar` of macOS changes accented names.
@@ -34,6 +35,24 @@ The expectations:
 - `=> unsafe`: dropped because of its name.
 
 The licence texts of the sources are in `listings-licences/`, unchanged.
+
+## `s3/`
+
+Response bodies of SeaweedFS and Garage, one file for each operation or error provoked: `<Operation or Error-Code>-<status>.xml`. There are no added header lines, because a comment would change the document.
+
+`scripts/test-servers record` writes 15 documents for each server that runs (Garage needs the nightly profile): `ListBuckets`, `GetBucketLocation`, `ListObjectsV2-page` (with a continuation token), `-delimiter` and `-empty` (`encoding-type=url`; keys with a space, `+` and a non-ASCII letter), `CreateMultipartUpload`, `ListParts` (first page of two small parts), `ListMultipartUploads`, `CompleteMultipartUpload`, `CopyObject`, `DeleteObjects` and the errors `NoSuchKey`, `NoSuchBucket`, `NoSuchUpload` and `WrongSecret`. It replaces these files one by one, and never removes or changes a file in these directories that it did not write.
+
+- Source: the test servers of `Tests/Servers`, asked with requests signed by `curl`. Recorded on 2026-12-29.
+- Versions: SeaweedFS 4.59 (Apache-2.0) and Garage 2.6.0 (AGPL-3.0, used as a test server only). The documents are the answers to our own requests.
+- Redacted: the access key id is `REDACTED` wherever it appears, host and port are `s3.example`, and `SignatureProvided`, `StringToSign`, `StringToSignBytes`, `CanonicalRequest` and `CanonicalRequestBytes` are `REDACTED`. The secret key appears nowhere.
+
+## `webdav/`
+
+`<request>.headers` has the line `METHOD /path -> HTTP <status>`, with the path of the request, and then the headers as sent. `<request>.xml` is a 207 document, `<request>.body` any other body. `depth0` and `depth1` are of one folder with 18 entries, the same on every server; `depth1-odd` has names that some servers change or leave out.
+
+- `httpd`, `nginx`, `hacdias`, `sftpgo` and `nextcloud` (nightly profile) are written by `scripts/test-servers record`, which replaces a directory as a whole. It makes the two folders as `recording/seed` and `recording/seed-odd` with `Tests/Servers/seed/recording.sh`, which is not the seed tree of the other tests, and removes them afterwards. Recorded on 2026-12-29 from Apache httpd 2.4.72 (Apache-2.0), nginx 1.31.11 with dav-ext (BSD-2-Clause), hacdias/webdav 6.0.2 (MIT), SFTPGo 2.8.0 (AGPL-3.0) and Nextcloud 35.0.4 (AGPL-3.0); the servers under AGPL are test servers only.
+- `owncloud`, `rclone` and `sabredav` were captured by spike S11 (December 2026); their paths are `/seed/`.
+- Redacted: host and port are `dav.example`; cookies, content security policies, nonces, opaque values, request ids, the Nextcloud instance id and the password are replaced.
 
 ## `shell-ls/`
 

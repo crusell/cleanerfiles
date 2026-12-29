@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="UTF-8"?><CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Location>https://cfmtest.s3.example/record-1b4d3cd1/one%20part%2B%C3%A5.bin</Location><Bucket>cfmtest</Bucket><Key>record-1b4d3cd1/one part+å.bin</Key><ETag>&quot;496e3d87d1723822c46f1ffe2e15c1a6-1&quot;</ETag></CompleteMultipartUploadResult>

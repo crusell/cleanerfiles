@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <D:multistatus xmlns:D="DAV:">
 <D:response>
-<D:href>/seed/a%20b.txt</D:href>
+<D:href>/recording/seed/a%20b.txt</D:href>
 <D:propstat>
 <D:prop>
 <D:getcontentlength>11</D:getcontentlength>

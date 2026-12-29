@@ -1,0 +1,10 @@
+{
+  "identities": [
+    {
+      "name": "cfm",
+      "credentials": [{ "accessKey": "@KEY@", "secretKey": "@SECRET@" }],
+      "actions": ["Admin", "Read", "List", "Tagging", "Write"],
+      "policyNames": ["CfmFullAccess"]
+    }
+  ]
+}
