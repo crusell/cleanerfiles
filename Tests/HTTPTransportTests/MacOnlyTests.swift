@@ -175,6 +175,27 @@
 
     @Suite(.timeLimit(.minutes(1)))
     struct Transcript_HTTP_SlowSourceRelay {
+        /// The body is whole when the source has ended, not when enough bytes have come.
+        @Test func theLastChunkWaitsForTheEndOfTheSource() async throws {
+            struct Pausing: ByteSource {
+                let source = CountingSource(length: 1001)
+                func read(upTo count: Int) async throws -> Data? {
+                    if source.count == 1000 { try await Task.sleep(for: .milliseconds(300)) }
+                    return try await source.read(upTo: source.count == 0 ? 1000 : count)
+                }
+                func close() async {}
+            }
+            let script = try HTTPScript("C: PUT / HTTP/1.1\nC:\nC: {bytes 1000000}\nC: close")
+            defer { script.server.stop() }
+            await #expect(
+                throws: VFSError.other(domain: "http", code: 0, message: "The size of the source has changed")
+            ) {
+                _ = try await HTTPTransport().send(
+                    HTTPRequest("PUT", script.url("/"), body: .stream(Pausing(), length: 1000)))
+            }
+            #expect(script.server.bodyBytesReceived == 0)
+        }
+
         /// The body of one transport is the source of an upload on another.
         @Test func aSlowSourceDoesNotStopItsOwnRelay() async throws {
             let source = try HTTPScript(

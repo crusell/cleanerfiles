@@ -103,25 +103,6 @@ struct Unit_HTTP_Transport {
         try await waitUntil { source.closes == 1 }
     }
 
-    /// The body is whole when the source has ended, not when enough bytes have come.
-    @Test func theLastChunkWaitsForTheEndOfTheSource() async throws {
-        struct Pausing: ByteSource {
-            let source = CountingSource(length: 1001)
-            func read(upTo count: Int) async throws -> Data? {
-                if source.count == 1000 { try await Task.sleep(for: .milliseconds(300)) }
-                return try await source.read(upTo: source.count == 0 ? 1000 : count)
-            }
-            func close() async {}
-        }
-        let script = try HTTPScript("C: PUT / HTTP/1.1\nC:\nC: {bytes 1000000}\nC: close")
-        defer { script.server.stop() }
-        await #expect(throws: VFSError.other(domain: "http", code: 0, message: "The size of the source has changed")) {
-            _ = try await HTTPTransport().send(
-                HTTPRequest("PUT", script.url("/"), body: .stream(Pausing(), length: 1000)))
-        }
-        #expect(script.server.bodyBytesReceived == 0)
-    }
-
     /// Without a length only the last chunk tells a whole body from one that was given up.
     @Test func aChunkedBodyThatFailsHasNoEnd() async throws {
         struct Failing: ByteSource {
@@ -482,7 +463,17 @@ struct Unit_HTTP_Transport {
     /// Requests on one connection share its question, but only one of them is asked.
     @Test func aRefusedCertificateReachesTheOthers() async throws {
         let (exchange, trust, result) = try waitingExchange(replyTimeout: .seconds(20))
-        trust.refuse(.certificateRejected(reason: "no"), at: exchange.origin)
+        // The second is given up, which refuses nothing.
+        for error in [VFSError.certificateRejected(reason: "no"), .cancelled] {
+            let asker = HTTPExchange(request: exchange.request, trust: trust)
+            let refused = AsyncStream<Void>.makeStream()
+            asker.ask(aboutServer: true) {
+                throw error
+            } orElse: {
+                refused.continuation.finish()
+            }
+            for await _ in refused.stream {}
+        }
         exchange.complete(URLError(.cancelled))
         await #expect(throws: VFSError.certificateRejected(reason: "no")) { _ = try await result.value }
     }
