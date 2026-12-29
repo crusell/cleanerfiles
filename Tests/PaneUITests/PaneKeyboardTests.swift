@@ -281,8 +281,11 @@ struct Unit_App_PaneKeyboard {
 
         panes.press(.tab)
         #expect(panes.model.activePane == .second)
-        await panes.wait { panes.hasFocus(panes.second) }
+        // At once, before the focus has moved.
         panes.press(.down)
+        await panes.wait { panes.hasFocus(panes.second) && panes.selected(panes.second) == ["w"] }
+        panes.press(.down)
+        panes.press(.text("w"))
         #expect(panes.selected(panes.second) == ["w"])
         #expect(panes.selected(panes.first) == ["b"])
         panes.press(.tab)
@@ -331,6 +334,20 @@ struct Unit_App_PaneKeyboard {
         default: pane.table.cancelOperation(nil)
         }
         #expect(pane.tab.location.path == .root)
+    }
+
+    @Test("Esc with nothing to cancel goes on to the next responder", arguments: [TestKey.escape, .text(".")])
+    func cancelNothing(key: TestKey) async {
+        final class Catcher: NSResponder {
+            var count = 0
+            override func cancelOperation(_ sender: Any?) { count += 1 }
+        }
+        let pane = await pane()
+        defer { pane.close() }
+        let catcher = Catcher()
+        pane.controller.scrollView.nextResponder = catcher
+        pane.press(key, key.isText ? .command : [])
+        #expect(catcher.count == 1)
     }
 
     @Test("A navigation that the table has not shown yet makes ⇧-arrows do nothing")

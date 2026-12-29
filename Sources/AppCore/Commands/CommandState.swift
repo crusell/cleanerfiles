@@ -2,7 +2,7 @@
 public struct CommandState: Equatable, Sendable {
     /// The text for the user belongs to whoever shows it.
     public enum DisabledReason: Hashable, Sendable {
-        case noEarlierFolder, noLaterFolder, topFolder, nothingSelected, readOnly, notAvailableYet
+        case noEarlierFolder, noLaterFolder, topFolder, nothingSelected, nothingToCancel, readOnly, notAvailableYet
     }
 
     /// Why the command is disabled; nil when it is enabled.

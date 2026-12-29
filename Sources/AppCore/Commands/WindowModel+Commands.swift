@@ -38,7 +38,7 @@ extension WindowModel {
         }
         if isReadOnly { return .disabled(.readOnly) }
         switch command {
-        case .reload, .switchPane, .newTab, .closeTab, .go, .cancel, .selectAll, .moveFocusRowUp, .moveFocusRowDown,
+        case .reload, .switchPane, .newTab, .closeTab, .go, .selectAll, .moveFocusRowUp, .moveFocusRowDown,
             .toggleFocusRow:
             return .enabled
         case .setViewMode(let mode):
@@ -59,6 +59,8 @@ extension WindowModel {
             return tab.history.forward.isEmpty ? .disabled(.noLaterFolder) : .enabled
         case .enclosingFolder:
             return tab.location.path.parent == nil ? .disabled(.topFolder) : .enabled
+        case .cancel:
+            return tab.canCancelLoading ? .enabled : .disabled(.nothingToCancel)
         case .open:
             // Not from the kind of the item: the listing is not observable, so a menu would not see the item arrive.
             return tab.selection.names.isEmpty ? .disabled(.nothingSelected) : .enabled

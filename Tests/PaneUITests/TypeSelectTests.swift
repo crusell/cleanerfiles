@@ -99,6 +99,22 @@ struct Unit_App_TypeSelect {
         #expect(pane.table.rows(in: pane.table.visibleRect).contains(300))
     }
 
+    @Test("An arrow, a command and a click end the text")
+    func otherKeys() async {
+        let pane = await pane("alpha", "b x", "beta", "eta")
+        defer { pane.close() }
+        pane.press(.text("b"))
+        pane.press(.down)
+        pane.press(.text("e"))
+        #expect(pane.selected == ["eta"], "Not beta")
+        pane.press(.text("b"), at: 5)
+        pane.press(.down, .option, at: 5)
+        pane.press(.space, at: 5)
+        #expect(pane.selected == ["b x"])
+        pane.press(.text("e"), at: 5)
+        #expect(pane.selected == ["eta"])
+    }
+
     @Test("A navigation ends the text")
     func navigation() async {
         let pane = await pane("beta")

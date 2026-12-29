@@ -179,6 +179,24 @@ struct Unit_App_ListSelection {
         }
     }
 
+    @Test("A click clears the focus row, also on the only selected row, and ⌘-click leaves it")
+    func clickClearsFocusRow() async {
+        await #expect(processExitsWith: .exitCode(finished)) {
+            await inList { clicks in
+                clicks.click("a", selects: "a", anchor: "a")
+                clicks.pane.model.perform(.moveFocusRowDown)
+                clicks.send(.command, to: "d")
+                #expect(clicks.pane.tab.selection.focusRow == name("b"))
+                clicks.send([], to: "f")
+                clicks.send([], to: "a")
+                clicks.pane.model.perform(.moveFocusRowDown)
+                #expect(clicks.pane.tab.selection.focusRow != nil)
+                clicks.send([], to: "a")
+                #expect(clicks.pane.tab.selection == Selection(names: [name("a")], anchor: name("a")))
+            }
+        }
+    }
+
     @Test("⇧-click with nothing selected starts at the first row")
     func shiftClickWithoutSelection() async {
         await #expect(processExitsWith: .exitCode(finished)) {

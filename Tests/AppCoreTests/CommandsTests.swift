@@ -142,8 +142,10 @@ struct Unit_App_Commands {
         #expect(tab.location == first, "There is no folder before it")
 
         window.perform(.go(second))
+        #expect(window.state(of: .cancel) == .enabled, "Also when the reading has not begun, which can take time")
         window.perform(.cancel)
-        #expect(tab.location == second, "Not being read yet")
+        #expect(tab.location == first)
+        window.perform(.forward)
         read()
         window.perform(.cancel)
         #expect(tab.location == first)
@@ -151,6 +153,7 @@ struct Unit_App_Commands {
         read()
         window.perform(.cancel)
         #expect(tab.location == first, "Not back to the folder that was cancelled")
+        #expect(window.state(of: .cancel) == .disabled(.nothingToCancel))
 
         window.perform(.forward)
         window.perform(.back)

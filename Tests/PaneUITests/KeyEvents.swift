@@ -7,6 +7,8 @@ enum TestKey {
     case up, down, tab, space, `return`, escape, enter, help, f5
     case text(String)
 
+    var isText: Bool { if case .text = self { true } else { false } }
+
     private var characters: String {
         switch self {
         case .up: "\u{F700}"

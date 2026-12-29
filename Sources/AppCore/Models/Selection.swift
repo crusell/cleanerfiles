@@ -92,8 +92,9 @@ public struct Selection: Equatable, Sendable {
         return (order[order.index(start, offsetBy: end + (down ? 1 : -1), limitedBy: limit) ?? limit], true)
     }
 
-    /// The first row becomes the anchor.
+    /// The first row becomes the anchor. Does nothing without rows, because the names may still arrive.
     public mutating func selectAll(in order: some RandomAccessCollection<FileName>) {
+        if order.isEmpty { return }
         self = Selection(names: Set(order), anchor: order.first)
     }
 

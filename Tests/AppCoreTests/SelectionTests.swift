@@ -180,6 +180,11 @@ struct Unit_App_Selection {
         var selection = Selection(names: [gone], anchor: c, focusRow: b)
         selection.selectAll(in: rows)
         #expect(selection == Selection(names: Set(rows), anchor: a))
+
+        // The folder just left is selected before its row has arrived.
+        selection = Selection(names: [gone], anchor: gone)
+        selection.selectAll(in: [FileName]())
+        #expect(selection == Selection(names: [gone], anchor: gone))
     }
 
     @Test("Toggling a focus row that is no longer listed does nothing")

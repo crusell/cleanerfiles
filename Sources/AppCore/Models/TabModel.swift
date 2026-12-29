@@ -59,12 +59,16 @@ public final class TabModel {
         }
     }
 
-    /// Returns from a folder that is still being read to the one before it. Does nothing when there is none.
-    func cancelLoading() {
+    /// Whether the folder is still being read, or waits to be, and there is one before it.
+    var canCancelLoading: Bool {
         switch listing.state {
-        case .loading, .partial: break
-        case .idle, .loaded, .error, .disconnected: return
+        case .idle, .loading, .partial: cameFrom != nil
+        case .loaded, .error, .disconnected: false
         }
+    }
+
+    /// Returns from a folder that is still being read to the one before it.
+    func cancelLoading() {
         switch cameFrom {
         case .back: goBack()
         case .forward: goForward()
