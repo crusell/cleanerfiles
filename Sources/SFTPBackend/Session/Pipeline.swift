@@ -1,6 +1,7 @@
 import Diagnostics
 import Foundation
 import SSHTransport
+import Synchronization
 import VFS
 
 private let log = Log(.sftpBackend)
@@ -9,6 +10,70 @@ private let log = Log(.sftpBackend)
 struct SFTPTimeLimits: Sendable {
     var reply: Duration = .seconds(30)
     var dataStall: Duration = .seconds(60)
+    /// Of a request that is answered only after the work is done: fsync@openssh.com.
+    var slowReply: Duration = .seconds(120)
+    /// How long an abort waits for its clean-up, so that it returns within the 1 s of a cancellation.
+    var abort: Duration = .milliseconds(500)
+}
+
+/// The reply to a request that is started now and waited for later. The caller makes it, so that it can note it down
+/// before it starts the request. It keeps the reply.
+final class SFTPPendingReply: Sendable {
+    private struct State {
+        /// Of the request; nil until it is started.
+        var id: UInt32?
+        var result: Result<SFTPReply, VFSError>?
+        var waiters: [Int: CheckedContinuation<SFTPReply, any Error>] = [:]
+        var lastWaiter = 0
+    }
+
+    private let state = Mutex(State())
+
+    init() {}
+
+    /// Throws only VFSError. A cancelled caller gets `cancelled` at once, also when the reply is there; the request goes
+    /// on. Can be called again, and by several tasks at the same time.
+    func value() async throws -> SFTPReply {
+        let waiter = state.withLock { state in
+            state.lastWaiter += 1
+            return state.lastWaiter
+        }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let result = state.withLock { state -> Result<SFTPReply, VFSError>? in
+                    // Under the lock, because the handler below finds only a waiter that is in the list.
+                    if Task.isCancelled { return .failure(.cancelled) }
+                    if state.result == nil { state.waiters[waiter] = continuation }
+                    return state.result
+                }
+                if let result { continuation.resume(with: result) }
+            }
+        } onCancel: {
+            let continuation = state.withLock { $0.waiters.removeValue(forKey: waiter) }
+            continuation?.resume(throwing: VFSError.cancelled)
+        }
+    }
+
+    /// For tests.
+    var waiterCount: Int { state.withLock { $0.waiters.count } }
+
+    fileprivate var id: UInt32? { state.withLock { $0.id } }
+    fileprivate var hasEnded: Bool { state.withLock { $0.result != nil } }
+
+    fileprivate func started(as id: UInt32) {
+        state.withLock { $0.id = id }
+    }
+
+    /// Only the first result counts.
+    fileprivate func end(with result: Result<SFTPReply, VFSError>) {
+        let waiters = state.withLock { state in
+            guard state.result == nil else { return [CheckedContinuation<SFTPReply, any Error>]() }
+            state.result = result
+            defer { state.waiters = [:] }
+            return Array(state.waiters.values)
+        }
+        for waiter in waiters { waiter.resume(with: result) }
+    }
 }
 
 /// The session actor of SFTP (architecture.md section 9). It sends requests over one channel, a limited number at a
@@ -63,11 +128,13 @@ actor SFTPPipeline {
         time = { start.duration(to: clock.now) }
     }
 
-    /// The tasks hold the pipeline weakly. Cancelling the reader ends the `ssh`.
+    /// The tasks hold the pipeline weakly. Cancelling the reader ends the `ssh`. The caller of `request` holds the
+    /// pipeline, but whoever waits for a started request may not.
     deinit {
         reader?.cancel()
         writer?.cancel()
         timer?.task.cancel()
+        for call in calls.all { call.caller?.end(with: .failure(.connectionLost)) }
     }
 
     /// For tests.
@@ -91,7 +158,7 @@ actor SFTPPipeline {
                 await self?.end(with: error as? VFSError ?? .connectionLost)
             }
         }
-        let reply = try await reply(to: .initialize(version: 3, extensions: []), id: nil)
+        let reply = try await reply(to: .initialize(version: 3, extensions: []), id: nil, isSlow: false)
         guard case .version(let version, let extensions) = reply else {
             preconditionFailure("Only VERSION has no id")
         }
@@ -99,16 +166,17 @@ actor SFTPPipeline {
     }
 
     /// The reply as the server sent it, a STATUS of any code included. Throws only VFSError. `make` gets the id.
+    /// `isSlow`: the limit is `slowReply`.
     ///
     /// A cancelled caller gets `cancelled` at once. The reply to a request that was already sent is discarded, and a
     /// handle in it is closed here. But a reply that arrives before the cancellation is returned, a HANDLE included:
     /// then the caller has to close it, and not in its own task, because a cancelled task can send no CLOSE.
-    func request(_ make: @Sendable (UInt32) -> SFTPRequest) async throws -> SFTPReply {
+    func request(isSlow: Bool = false, _ make: @Sendable (UInt32) -> SFTPRequest) async throws -> SFTPReply {
         let id = takeID()
-        return try await reply(to: make(id), id: id)
+        return try await reply(to: make(id), id: id, isSlow: isSlow)
     }
 
-    private func reply(to request: SFTPRequest, id: UInt32?) async throws -> SFTPReply {
+    private func reply(to request: SFTPRequest, id: UInt32?, isSlow: Bool) async throws -> SFTPReply {
         precondition(request.payload <= Self.maximumRequestPayload)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -118,14 +186,69 @@ actor SFTPPipeline {
                     // The handler below may have looked for the call already.
                     continuation.resume(throwing: VFSError.cancelled)
                 } else {
-                    calls[id] = Call(request, continuation)
-                    waiting.append(id)
-                    admit()
+                    add(Call(request, .request(continuation), isSlow: isSlow), id: id)
                 }
             }
         } onCancel: {
             Task { await self.cancel(id) }
         }
+    }
+
+    /// The request is behind all earlier ones when this returns, so requests that one caller starts one after the other
+    /// are sent in that order. Ignores the cancellation of the caller. Sends nothing if `reply` was withdrawn before. A
+    /// reply is used for one request only.
+    ///
+    /// The request is outstanding until its reply comes, whether or not anybody waits. So a handle in the reply is for
+    /// the caller to close.
+    func start(_ reply: SFTPPendingReply, _ make: @Sendable (UInt32) -> SFTPRequest) {
+        precondition(reply.id == nil, "A reply is used for one request only")
+        guard !reply.hasEnded else { return }
+        if let failure { return reply.end(with: .failure(failure)) }
+        let id = takeID()
+        let request = make(id)
+        precondition(request.payload <= Self.maximumRequestPayload)
+        reply.started(as: id)
+        add(Call(request, .started(reply)), id: id)
+    }
+
+    /// Takes back, in one step, those of these requests that were not given to the channel yet, also those that have not
+    /// been started yet: they end with `cancelled` and are never sent. The others stay, and their replies still come.
+    ///
+    /// The caller is another actor, so a `start` of it can be on its way while this runs. It must send nothing, or a
+    /// WRITE would go out behind withdrawn ones and leave a gap in the file.
+    func withdraw(_ replies: [SFTPPendingReply]) {
+        var withdrawn: Set<UInt32?> = []
+        // The id of a reply that has ended may belong to another call by now.
+        for reply in replies where !reply.hasEnded {
+            if let id = reply.id {
+                if case .written = calls[id]?.stage { continue }
+                calls[id] = nil
+                withdrawn.insert(id)
+            }
+            reply.end(with: .failure(.cancelled))
+        }
+        waiting.removeAll { withdrawn.contains($0) }
+        queue.removeAll { withdrawn.contains($0) }
+        admit()
+    }
+
+    /// Whether `task` ended within timeLimits.abort by the clock of the pipeline. Does not cancel `task`. Works, and
+    /// waits, in a cancelled caller too.
+    nonisolated func endsInTime(_ task: Task<Void, Never>) async -> Bool {
+        // Tasks of their own, because the cancellation of the caller would reach the children of a group.
+        let timer = Task { [clock, limit = timeLimits.abort] in (try? await clock.sleep(for: limit)) != nil }
+        Task {
+            await task.value
+            timer.cancel()
+        }
+        let isTimeUp = await timer.value
+        return !isTimeUp
+    }
+
+    private func add(_ call: Call, id: UInt32?) {
+        calls[id] = call
+        waiting.append(id)
+        admit()
     }
 
     private func takeID() -> UInt32 {
@@ -135,7 +258,7 @@ actor SFTPPipeline {
     }
 
     private func cancel(_ id: UInt32?) {
-        guard var call = calls[id], let continuation = call.continuation else { return }
+        guard var call = calls[id], let caller = call.caller else { return }
         switch call.stage {
         case .waiting:
             waiting.removeAll { $0 == id }
@@ -144,10 +267,10 @@ actor SFTPPipeline {
             queue.removeAll { $0 == id }
             calls[id] = nil
         case .written:
-            call.continuation = nil
+            call.caller = nil
             calls[id] = call
         }
-        continuation.resume(throwing: VFSError.cancelled)
+        caller.end(with: .failure(.cancelled))
         admit()
     }
 
@@ -231,8 +354,10 @@ actor SFTPPipeline {
             throw VFSError.protocolViolation(detail: "SFTP reply to no request")
         }
         calls[reply.id] = nil
-        if let continuation = call.continuation {
-            continuation.resume(returning: reply)
+        // The timer may be set for the slow request, and the others are back at their own limits.
+        if call.isSlow { checkDeadlines() }
+        if let caller = call.caller {
+            caller.end(with: .success(reply))
         } else if call.opensHandle, case .handle(_, let handle) = reply {
             // Nobody else knows the handle, and it would stay open as long as the session. The CLOSE takes the place of
             // the cancelled call, so it waits for no window.
@@ -259,6 +384,7 @@ actor SFTPPipeline {
 
     private func deadline(of call: Call) -> Duration? {
         guard case .written(let start) = call.stage else { return nil }
+        if call.isSlow { return max(start, lastRead) + timeLimits.slowReply }
         return call.isData ? stallDeadline(from: start) : max(start, lastRead) + timeLimits.reply
     }
 
@@ -279,9 +405,14 @@ actor SFTPPipeline {
     private func checkDeadlines() {
         timer?.task.cancel()
         timer = nil
-        var deadlines = calls.all.compactMap(deadline)
-        // The reply to a packet may come before all of it is written.
-        if let writeStart { deadlines.append(stallDeadline(from: writeStart)) }
+        // OpenSSH answers one request of a channel after the other, and takes no more input meanwhile. So as long as a
+        // slow request has no reply, silence says nothing about the others, and its deadline is the only one.
+        var deadlines = calls.all.filter(\.isSlow).compactMap(deadline)
+        if deadlines.isEmpty {
+            deadlines = calls.all.compactMap(deadline)
+            // The reply to a packet may come before all of it is written.
+            if let writeStart { deadlines.append(stallDeadline(from: writeStart)) }
+        }
         guard let earliest = deadlines.min() else { return }
         if earliest <= time() {
             end(with: .timedOut)
@@ -324,7 +455,7 @@ actor SFTPPipeline {
         timer = nil
         // Ends the reader and the writer too.
         closing = Task { [channel] in _ = await channel.close() }
-        for call in ended { call.continuation?.resume(throwing: error) }
+        for call in ended { call.caller?.end(with: .failure(error)) }
     }
 }
 
@@ -340,21 +471,37 @@ private struct Call {
         case written(at: Duration)
     }
 
+    enum Caller {
+        case request(CheckedContinuation<SFTPReply, any Error>)
+        case started(SFTPPendingReply)
+
+        func end(with result: Result<SFTPReply, VFSError>) {
+            switch self {
+            case .request(let continuation): continuation.resume(with: result)
+            case .started(let reply): reply.end(with: result)
+            }
+        }
+    }
+
     /// nil once it was given to the channel, so that the table does not keep the data of a WRITE.
     var request: SFTPRequest?
-    /// nil if the reply is to be discarded. It is resumed only after the call has left the table or lost it.
-    var continuation: CheckedContinuation<SFTPReply, any Error>?
+    /// nil if the reply is to be discarded, which is never so for a started request. It is ended only after the call has
+    /// left the table or lost it.
+    var caller: Caller?
     var stage = Stage.waiting
     let payload: Int
     /// READ and WRITE.
     let isData: Bool
+    /// Its limit is `slowReply`.
+    let isSlow: Bool
     /// OPEN and OPENDIR. A HANDLE in reply to anything else, our own CLOSE included, is not closed, or a server could
     /// keep the session busy for ever.
     let opensHandle: Bool
 
-    init(_ request: SFTPRequest, _ continuation: CheckedContinuation<SFTPReply, any Error>?) {
+    init(_ request: SFTPRequest, _ caller: Caller?, isSlow: Bool = false) {
         self.request = request
-        self.continuation = continuation
+        self.caller = caller
+        self.isSlow = isSlow
         payload = request.payload
         switch request {
         case .read, .write: (isData, opensHandle) = (true, false)
@@ -387,7 +534,7 @@ private struct CallTable {
     private mutating func count(_ call: Call?, _ sign: Int) {
         guard let call else { return }
         if case .waiting = call.stage { return }
-        if call.continuation == nil {
+        if call.caller == nil {
             discarded += sign
         } else {
             outstanding += sign
