@@ -1,5 +1,8 @@
 import VFS
 
+/// The channel that the master itself carries (protocols.md section 3.2, "Lifetime of the master").
+public enum SSHMasterChannel: Sendable, CaseIterable { case sftp, cat }
+
 /// Every `ssh` command line of one connection. This is the only place that builds one, and nothing gets in
 /// without a check: `ssh` would read a value that begins with `-` as an option.
 public struct SSHInvocation: Sendable {
@@ -60,15 +63,25 @@ public struct SSHInvocation: Sendable {
             knownHostsFile: knownHostsFile, homeDirectory: homeDirectory, useUserConfig: useUserConfig)
     }
 
-    public func controlMaster() -> [String] {
-        ["/usr/bin/ssh", "-M", "-N", "-S", paths.controlPath, "-F", paths.configFile]
-            + port + user + jumpHost + agent + authentication + ["--", host]
+    /// Not with `-N`: such a master outlives an engine that is killed. It carries `channel` on a pipe of ours instead,
+    /// and ends when the pipe closes. The options before `-p` keep a user's config away from that pipe.
+    public func controlMaster(_ channel: SSHMasterChannel) -> [String] {
+        let start = [
+            "/usr/bin/ssh", "-M", "-T", "-S", paths.controlPath, "-F", paths.configFile,
+            "-o", "RemoteCommand=none", "-o", "StdinNull=no",
+        ]
+        let carried =
+            switch channel {
+            case .sftp: ["-s", "--", host, "sftp"]
+            case .cat: ["-o", "SessionType=default", "--", host, "cat"]
+            }
+        return start + port + user + jumpHost + agent + authentication + carried
     }
 
     /// Makes `ssh` print, without a connection, what it would use for the master: input for `SSHResolvedHost`.
-    public func resolve() -> [String] {
+    public func resolve(_ channel: SSHMasterChannel) -> [String] {
         // The master's own arguments, because a `Match` in the user's config can look at them.
-        ["/usr/bin/ssh", "-G"] + controlMaster().dropFirst()
+        ["/usr/bin/ssh", "-G"] + controlMaster(channel).dropFirst()
     }
 
     /// The same for one of `SSHResolvedHost.jumpHosts`: `[user@]host[:port]` or a URI. It is split here because, as a
@@ -90,6 +103,12 @@ public struct SSHInvocation: Sendable {
         }
         if isBracketed { host = host.dropFirst().dropLast() }
         return command + options + ["--", String(host)]
+    }
+
+    /// `ssh -O <command>` for a control socket. It reads no configuration of the user.
+    static func control(_ command: String, controlPath: String) -> [String] {
+        // ssh wants a host, but a control path without tokens does not depend on it.
+        ["/usr/bin/ssh", "-F", "/dev/null", "-S", controlPath, "-O", command, "--", "x"]
     }
 
     public func subsystem(_ name: String) throws(VFSError) -> [String] {

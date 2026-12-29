@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import VFS
 
@@ -11,6 +12,10 @@ public final class TabModel {
     public private(set) var history = NavigationHistory()
     /// Raised by every navigation, also one to the same location, before anything else changes.
     package private(set) var visit = 0
+    /// Where the history has the folder that the tab showed before this one. nil also after `cancelLoading`, so that a
+    /// second one does not go back to the folder that the first one left.
+    @ObservationIgnored private var cameFrom: HistoryDirection?
+    private enum HistoryDirection { case back, forward }
     public let listing: ListingModel
     public var viewMode = ViewMode.list
     public var sort = SortDescriptor() {
@@ -30,9 +35,36 @@ public final class TabModel {
     /// What the file system allows in this folder. nil until whoever lists the folder has set it.
     public var capabilities: Capabilities?
 
+    /// Of the folder at `location`, to find it again after it has been moved. nil until the folder has been listed.
+    package var bookmark: Data?
+    /// Whether the tab comes from an earlier run of the app and has not shown since, so that nobody knows whether its
+    /// folder is still there.
+    @ObservationIgnored var isUnchecked = false
+
     public init(location: Location, listing: ListingModel = ListingModel()) {
         self.location = location
         self.listing = listing
+    }
+
+    convenience init(_ snapshot: WindowSnapshot.Tab) {
+        self.init(location: snapshot.current.location)
+        history = NavigationHistory(back: snapshot.back, forward: snapshot.forward)
+        selection = snapshot.current.selection
+        scrollAnchor = snapshot.current.scrollAnchor
+        bookmark = snapshot.bookmark
+        viewMode = snapshot.viewMode
+        sort = snapshot.sort
+        foldersFirst = snapshot.foldersFirst
+        columns = snapshot.columns
+        isUnchecked = true
+    }
+
+    /// The folder has another path now. Not a navigation: the history, the selection and the scroll position stay.
+    func folderMoved(to path: VFSPath) {
+        show(
+            HistoryEntry(
+                location: Location(fileSystem: location.fileSystem, path: path), scrollAnchor: scrollAnchor,
+                selection: selection))
     }
 
     /// Always adds a history entry, also when `location` is the current one.
@@ -43,14 +75,34 @@ public final class TabModel {
     public func goBack() {
         // Also a call that changes nothing would tell the observers of `history`.
         if !history.back.isEmpty, let entry = history.goBack(from: current) {
+            cameFrom = .forward
             show(entry)
         }
     }
 
     public func goForward() {
         if !history.forward.isEmpty, let entry = history.goForward(from: current) {
+            cameFrom = .back
             show(entry)
         }
+    }
+
+    /// Whether the folder is still being read, or waits to be, and there is one before it.
+    var canCancelLoading: Bool {
+        switch listing.state {
+        case .idle, .loading, .partial: cameFrom != nil
+        case .loaded, .error, .disconnected: false
+        }
+    }
+
+    /// Returns from a folder that is still being read to the one before it.
+    func cancelLoading() {
+        switch cameFrom {
+        case .back: goBack()
+        case .forward: goForward()
+        case nil: return
+        }
+        cameFrom = nil
     }
 
     /// Selects the folder just left. Does nothing at the root of a file system.
@@ -71,12 +123,20 @@ public final class TabModel {
         return Location(fileSystem: location.fileSystem, path: path)
     }
 
+    /// The selected items that are shown, in the order of the list.
+    var selectedEntries: [Entry] {
+        let rows = listing.rows
+        let selected = Set(selection.names.compactMap { rows.indexByName[$0] })
+        return rows.order.filter(selected.contains).map { rows.entries[Int($0)] }
+    }
+
     private func navigate(to entry: HistoryEntry) {
         history.push(current)
+        cameFrom = .back
         show(entry)
     }
 
-    private var current: HistoryEntry {
+    var current: HistoryEntry {
         HistoryEntry(location: location, scrollAnchor: scrollAnchor, selection: selection)
     }
 
@@ -86,6 +146,8 @@ public final class TabModel {
         listing.stop()
         filter = nil
         capabilities = nil
+        bookmark = nil
+        isUnchecked = false
         location = entry.location
         scrollAnchor = entry.scrollAnchor
         selection = entry.selection

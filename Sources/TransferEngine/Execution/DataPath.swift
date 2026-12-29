@@ -87,7 +87,7 @@ package struct DataPath: ItemPerformer {
         let item = work.item
         // An earlier run has started to copy. An interrupted exchange is none of that: `ItemCopy` would take the missing
         // temporary file for a published one, and remove the source.
-        if !item.isInterruptedExchange, item.step != .none || item.tempName != nil {
+        if !item.isInterruptedExchange, item.step != .none || item.hasPartialData {
             return try await ItemCopy(work, removesSource: true, chunkSize: chunkSize).run()
         }
         try await ConflictCheck.checkLocations(of: work)
@@ -136,7 +136,10 @@ package struct DataPath: ItemPerformer {
     /// An empty file is complete as soon as it exists, so it gets no temporary name (transfers.md section 6.7).
     private func createFile(_ work: ItemWork) async throws {
         let (destination, path) = try work.requiredDestination
-        _ = try await capabilities(forCreating: path, on: destination)
+        let capabilities = try await capabilities(forCreating: path, on: destination)
+        // Without this look, the sink would drop the parts of somebody else's upload.
+        _ = try await Resume(publication: Publication(of: path, on: destination), capabilities: capabilities)
+            .startsUpload()
         let sink = try await destination.openWrite(path, options: WriteOptions(mode: .create, expectedSize: 0))
         do {
             try await sink.finish()

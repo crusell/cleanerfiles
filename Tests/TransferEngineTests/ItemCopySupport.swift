@@ -199,6 +199,10 @@ func fromAndTo(
     return fileSystem
 }
 
+func bytes(_ count: Int, seed: UInt64) -> Data {
+    SeededContent(seed: seed).bytes(at: 0, count: count)
+}
+
 extension FileSystem {
     func put(_ data: Data, at text: String) async throws {
         try await writeFile(path(text), data, options: WriteOptions(mode: .truncate))

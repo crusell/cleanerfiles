@@ -92,6 +92,7 @@ Rules:
 4. **XPC carries control messages and small payloads only** (listings in batches, progress, errors). Bulk bytes for Quick Look and remote editing are written by the engine into a cache directory that the app reads (section 8).
 5. **Engine lifetime**: `CleanerFilesEngine.xpc` is a bundled XPC service whose life follows the app's. The engine exits by itself when its last session has been gone for 2 seconds. It does not exit at once, because launchd holds the relaunch of a service that ended early (section 5.1), so an engine that exits between two sessions would make the second one wait. The app therefore refuses to quit silently while transfers are active: it asks, and offers "Quit when transfers finish". A launch agent that outlives the app is deferred ([ADR 0001](adr/0001-process-model-xpc-engine.md)).
 6. **Crash isolation**: if the engine crashes, the app shows panes as disconnected, makes a new session on the next request, which relaunches the engine, and the transfer queue resumes from its journal (see [transfers.md](transfers.md)). Recovery takes at most 2 s when the crashed engine had run for at least 10 s; otherwise it can take about 11 s, and the UI shows a waiting state (section 5.1).
+7. **Open files**: the engine raises its soft limit of open files to 10,240 when it starts, because launchd sets 256 and every channel of an SSH connection takes seven descriptors.
 
 ## 3. Modules
 
@@ -104,7 +105,7 @@ One SwiftPM package at the repo root (`Package.swift`) holds everything: the lib
 | `cfm-askpass` | The askpass helper that `/usr/bin/ssh` runs. | `Contents/Helpers/cfm-askpass` (`scripts/Askpass-Info.plist` is embedded in the binary as its `__info_plist` section, which gives it a signing identifier) |
 | `EngineProbe` | Test helper for the XPC tier ([testing.md](testing.md) section 12): connects to the bundled engine and prints results. | `Contents/MacOS/EngineProbe`, in debug bundles only; never in a release. It cannot be in `Contents/Helpers/`: from there it does not find the XPC service (spike S13) |
 
-`scripts/bundle.sh` assembles `CleanerFiles.app` from the products of `swift build -c release` (or the debug products with `BUNDLE_CONFIG=debug`). It copies `scripts/Info.plist` and the executables to the places above, embeds `Sparkle.framework` from `.build/artifacts` with `ditto` and adds the `@executable_path/../Frameworks` run path as the siblings do, copies each module's resource bundle into `Contents/Resources/`, where `Bundle.module` looks for it, compiles the asset catalogue with `actool`, embeds `scripts/embedded.provisionprofile` when that file is present (CloudKit and the synchronizable Keychain need a Developer ID provisioning profile; spike S6), and signs every item separately from the inside out with its entitlements file from `scripts/Entitlements/`. It is steered by environment variables, as in the siblings: `BUNDLE_APP` (output path, default `build/CleanerFiles.app`), `CODESIGN_IDENTITY` (default `Apple Development`; `-` for ad hoc), `BUILD_FLAGS`, `SIGN_FLAGS` (`scripts/release.sh` passes `-o runtime --timestamp`) and `BUNDLE_CONFIG`. It writes the absolute path of the bundle to `build/bundle.env` as `CFM_APP_BUNDLE=<path>`. It removes the old file before it assembles the new bundle, so after a failure the file never names an unfinished one. `swift build` itself compiles the String Catalogs of the modules to `.lproj` files; `xcstringstool` is needed only for a catalogue outside a SwiftPM target. The copying of resource bundles and catalogues is added to the script by the first task that brings a resource (roadmap task `M1-T16`). Spike S13 showed that such a bundle launches its XPC service, finds a module's resource bundle and String Catalog strings and loads the Sparkle framework, signed for development. A Developer ID signature and notarisation are still open ([ADR 0016](adr/0016-toolchain-and-dependency-policy.md)).
+`scripts/bundle.sh` assembles `CleanerFiles.app` from the products of `swift build -c release` (or the debug products with `BUNDLE_CONFIG=debug`). It copies `scripts/Info.plist` and the executables to the places above, embeds `Sparkle.framework` from `.build/artifacts` with `ditto` and adds the `@executable_path/../Frameworks` run path as the siblings do, copies each module's resource bundle into `Contents/Resources/`, where `Bundle.module` looks for it, compiles the asset catalogue with `actool`, embeds `scripts/embedded.provisionprofile` when that file is present (CloudKit and the synchronizable Keychain need a Developer ID provisioning profile; spike S6), and signs every item separately from the inside out with its entitlements file from `scripts/Entitlements/`. It is steered by environment variables, as in the siblings: `BUNDLE_APP` (output path, default `build/CleanerFiles.app`), `CODESIGN_IDENTITY` (default `Apple Development`; `-` for ad hoc), `BUILD_FLAGS`, `SIGN_FLAGS` (`scripts/release.sh` passes `-o runtime --timestamp`) and `BUNDLE_CONFIG`. It writes the absolute path of the bundle to `build/bundle.env` as `CFM_APP_BUNDLE=<path>`. It removes the old file before it assembles the new bundle, so after a failure the file never names an unfinished one. `swift build` itself compiles the String Catalogs of the modules to `.lproj` files; `xcstringstool` is needed only for a catalogue outside a SwiftPM target. The script also copies the resource bundles of the packages, which hold privacy manifests, but not the one of `TestSupport`. There is no asset catalogue yet, so it does not run `actool`. Spike S13 showed that such a bundle launches its XPC service, finds a module's resource bundle and String Catalog strings and loads the Sparkle framework, signed for development. A Developer ID signature and notarisation are still open ([ADR 0016](adr/0016-toolchain-and-dependency-policy.md)).
 
 One compile-time flag relaxes a security check: `CFM_ADHOC_PEERS` drops the XPC peer requirement. Only `scripts/bundle.sh` sets it, and only for a debug bundle that is signed ad hoc ([security.md](security.md) section 13.1).
 
@@ -293,6 +294,7 @@ public protocol FileSystem: Sendable {
 
     func createDirectory(_ path: VFSPath) async throws
     func remove(_ path: VFSPath) async throws                     // file or empty directory
+    /// With `overwrite`, `alreadyExists` means only that both paths are hard links of one file.
     func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws
     func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws
 
@@ -312,6 +314,8 @@ public protocol ByteSource: Sendable {   // pull model, engine controls chunk si
     func read(upTo count: Int) async throws -> Data?   // nil at end
     func close() async
 }
+// What it leaves for .resume(at:) has no gap, also after a write that failed: the engine takes its
+// length as proof that every byte before it is there.
 public protocol ByteSink: Sendable {
     func write(_ data: Data) async throws
     func finish() async throws           // commits; for S3 completes the multipart upload
@@ -532,7 +536,7 @@ The engine downloads into `~/Library/Caches/org.crusell.cleanerfiles/Remote/<Con
 | TLS certificate exceptions and the acknowledgement of an unencrypted connection | `ConnectionStore`, `Store/trust.json`, per connection; exceptions by SHA-256 of the leaf certificate | Not synced, exported or duplicated. Forgotten when the protocol, host or port changes. |
 | Transfer journal | `~/Library/Application Support/org.crusell.cleanerfiles/Transfers/journal.sqlite` (SQLite through the system library), owned by the engine | Survives crashes and relaunch. |
 | Prepared transfers and saved transfer lists | `~/Library/Application Support/org.crusell.cleanerfiles/Store/transfer-lists.json` through `ConnectionStore` | Locations and names only, no secrets. Not synced in v1. See [transfers.md](transfers.md) section 5.1. |
-| Settings, window state | `UserDefaults`, AppKit state restoration | |
+| Settings, window state | `UserDefaults` | |
 | Runtime sockets (ssh ControlPath sockets, askpass socket) | A directory the engine creates with mode 0700 under the per-user temporary directory (`confstr(_CS_DARWIN_USER_TEMP_DIR)`), removed on engine exit | Kept there, not in Application Support, because Unix socket paths are limited to 104 bytes. See [security.md](security.md). |
 | Remote file cache, archive indexes | `~/Library/Caches/org.crusell.cleanerfiles/` | Size-capped, cleared on quit for edit/preview files unless an edit is unsaved-to-server. |
 
@@ -541,7 +545,7 @@ The engine's `Info.plist` carries an App Transport Security exception allowing p
 ## 9. Concurrency and performance rules
 
 - `PaneUI`, `AppUI`, `TerminalUI` and the observable model classes of `AppCore` are `@MainActor`. Value types and protocols in `AppCore` that carry no UI state of their own are nonisolated and `Sendable`, so that they can be compared, and used for sorting, off the main actor. Nothing on the main actor performs file or network I/O.
-- Each backend session is an `actor`. The queue actor starts one task for each run (one item, or one batch of small files) and one lister task for each job that is being expanded. It keeps these tasks and cancels them itself; they are not child tasks. Cancellation is Swift task cancellation end to end and must reach the socket or child process within 1 s, except while a copy is being published ([transfers.md](transfers.md) section 5). The queue deletes the partial data of a cancelled item afterwards, over the browse session, and keeps the destination claimed until then.
+- Each backend session is an `actor`. In SFTP the actor is `SFTPPipeline`, which owns all changing state of a session; `SFTPSession` is the immutable value with what was agreed at its start (extensions, limits, home folder) and holds the pipeline. The queue actor starts one task for each run (one item, or one batch of small files) and one lister task for each job that is being expanded. It keeps these tasks and cancels them itself; they are not child tasks. Cancellation is Swift task cancellation end to end and must reach the socket or child process within 1 s, except while a copy is being published ([transfers.md](transfers.md) section 5). The queue deletes the partial data of a cancelled item afterwards, over the browse session, and keeps the destination claimed until then.
 - Listings are streamed in batches; a 100,000-entry local folder must show its first rows within 100 ms and finish within 2 s on an internal SSD; sorting happens off the main actor.
 - Progress events are coalesced in the engine (10 Hz per job). The app adds them up for the whole queue.
 - No unbounded buffers: `ByteSource` to `ByteSink` copy uses a fixed chunk (default 256 KiB, backend may ask for another) with back-pressure from `write`.
@@ -591,7 +595,7 @@ All modules log through the `Diagnostics` facade, never `os.Logger` or `print` d
 - **Connection**: saved description of how to reach a remote (`ConnectionSpec`).
 - **Session**: a live authenticated link for a connection, owned by the engine.
 - **Engine**: the `CleanerFilesEngine.xpc` process.
-- **`cfm`**: a historical short prefix from the earlier working name. It survives in `cfm-askpass`, the `.cfmpart` and `.cfmold` file suffixes and the `CFM_` environment variables, and is not to be renamed.
+- **`cfm`**: a historical short prefix from the earlier working name. It survives in `cfm-askpass`, the `.cfmpart`, `.cfmold` and `.cfmmark` suffixes and the `CFM_` environment variables, and is not to be renamed.
 - **Job**: one user-visible unit in the transfer queue (for example "copy 3 items to X"); expands into **items** (one file or directory each).
 - **Location**: a file system id plus a path.
 - **Limited mode**: legacy SCP, where listing comes from parsing shell output and several operations are unavailable.

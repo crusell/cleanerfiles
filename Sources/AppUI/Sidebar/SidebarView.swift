@@ -1,0 +1,189 @@
+import AppCore
+import AppKit
+import SwiftUI
+import VFS
+
+/// The sidebar of a main window (design-spec.md section 2.2, ui.md section 5).
+struct SidebarView: View {
+    let window: MainWindow
+
+    /// Follows the active pane, except while the user moves it with the arrow keys.
+    @State private var selection: SidebarItem.ID?
+    @State private var collapsed: Set<SidebarSection.Kind> = []
+    @FocusState private var hasFocus: Bool
+
+    private var sidebar: SidebarModel { window.sidebar }
+    private var model: WindowModel { window.model }
+    private var location: Location { model.pane(model.activePane).currentTab.location }
+    private var shownItem: SidebarItem.ID? { sidebar.item(at: location) }
+
+    var body: some View {
+        List(selection: $selection) {
+            ForEach(sidebar.sections, id: \.kind) { section in
+                Section(isExpanded: isExpanded(section.kind)) {
+                    ForEach(section.items) { item in row(item) }
+                        .onMove(perform: section.kind == .favourites ? { move(section.items, $0, $1) } : nil)
+                } header: {
+                    Text(section.kind.title)
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .contextMenu { addButton }
+        .focused($hasFocus)
+        .onKeyPress(keys: [.return], phases: .down) { press in
+            guard let selection, isVisible(selection) else { return .ignored }
+            open(selection, Self.target(press.modifiers.contains(.command), press.modifiers.contains(.option)))
+            return .handled
+        }
+        .onChange(of: shownItem, initial: true) { selection = $1 }
+        .onChange(of: model.sidebarHasFocus) { hasFocus = $1 }
+        .onChange(of: hasFocus) {
+            model.sidebarHasFocus = $1
+            // The arrow keys do not start from an empty selection.
+            if !$1 { selection = shownItem } else if !isVisible(selection) { selection = visibleItems.first?.id }
+        }
+    }
+
+    private var visibleItems: [SidebarItem] {
+        sidebar.sections.filter { !collapsed.contains($0.kind) && $0.kind != .tags }.flatMap(\.items)
+    }
+
+    private func isVisible(_ id: SidebarItem.ID?) -> Bool { visibleItems.contains { $0.id == id } }
+
+    // MARK: - Rows
+
+    @ViewBuilder private func row(_ item: SidebarItem) -> some View {
+        switch item.id {
+        case .favourite(let id):
+            HStack {
+                link(item, symbol: "folder")
+                    .opacity(item.isMissing ? 0.5 : 1)
+                if item.isMissing {
+                    Text("sidebar.notFound", bundle: .module).font(.caption).foregroundStyle(.secondary)
+                    Button {
+                        remove(id)
+                    } label: {
+                        Label {
+                            Text("sidebar.remove", bundle: .module)
+                        } icon: {
+                            Image(systemName: "minus.circle")
+                        }
+                        .labelStyle(.iconOnly)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(Text("sidebar.remove", bundle: .module))
+                }
+            }
+            .contextMenu {
+                moveButton(id, by: -1, Text("sidebar.moveUp", bundle: .module))
+                moveButton(id, by: 1, Text("sidebar.moveDown", bundle: .module))
+                Divider()
+                Button {
+                    remove(id)
+                } label: {
+                    Text("sidebar.remove", bundle: .module)
+                }
+                addButton
+            }
+        case .volume(let path):
+            link(item, symbol: path == .root ? "internaldrive" : "externaldrive")
+                .contextMenu {
+                    if item.canEject {
+                        Button {
+                            Task { await sidebar.eject(path) }
+                        } label: {
+                            Text("sidebar.eject", bundle: .module)
+                        }
+                    }
+                    addButton
+                }
+        case .tag(let index):
+            Label {
+                Text(item.name)
+            } icon: {
+                Image(systemName: "circle.fill").foregroundStyle(Self.tagColor(index))
+            }
+            // Until the query for tagged items (M4-T14).
+            .selectionDisabled()
+        }
+    }
+
+    private func link(_ item: SidebarItem, symbol: String) -> some View {
+        Label(item.name, systemImage: symbol)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            // Beside the list, which still has to select and drag the row.
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    let modifiers = NSEvent.modifierFlags
+                    open(item.id, Self.target(modifiers.contains(.command), modifiers.contains(.option)))
+                }
+            )
+            .accessibilityAddTraits(.isButton)
+    }
+
+    private static func tagColor(_ index: Int) -> Color {
+        let colors = NSWorkspace.shared.fileLabelColors.dropFirst()
+        return colors.dropFirst(index).first.map(Color.init(nsColor:)) ?? .secondary
+    }
+
+    // MARK: - Actions
+
+    private static func target(_ command: Bool, _ option: Bool) -> MainWindow.Target {
+        command ? .newTab : option ? .otherPane : .activePane
+    }
+
+    private func open(_ item: SidebarItem.ID, _ target: MainWindow.Target) {
+        Task { await window.open(item, in: target) }
+    }
+
+    private func remove(_ id: UUID) {
+        Task { await sidebar.removeFavourite(id) }
+    }
+
+    private func move(_ items: [SidebarItem], _ source: IndexSet, _ destination: Int) {
+        guard let position = source.first, case .favourite(let id) = items[position].id else { return }
+        // The list counts the row itself, which the model does not.
+        Task { await sidebar.moveFavourite(id, to: destination > position ? destination - 1 : destination) }
+    }
+
+    /// The way to reorder without a drag.
+    private func moveButton(_ id: UUID, by step: Int, _ title: Text) -> some View {
+        let favourites = sidebar.sections.first { $0.kind == .favourites }?.items ?? []
+        let target = favourites.firstIndex { $0.id == .favourite(id) }.map { $0 + step }
+        return Button {
+            if let target { Task { await sidebar.moveFavourite(id, to: target) } }
+        } label: {
+            title
+        }
+        .disabled(target.map { !favourites.indices.contains($0) } ?? true)
+    }
+
+    private var addButton: some View {
+        Button {
+            Task { await sidebar.addFavourite(location) }
+        } label: {
+            Text("sidebar.addFolder \(window.folder(model.activePane).title)", bundle: .module)
+        }
+        .disabled(!sidebar.canAddFavourite(location))
+    }
+
+    private func isExpanded(_ kind: SidebarSection.Kind) -> Binding<Bool> {
+        Binding {
+            !collapsed.contains(kind)
+        } set: { isExpanded in
+            if isExpanded { collapsed.remove(kind) } else { collapsed.insert(kind) }
+        }
+    }
+}
+
+extension SidebarSection.Kind {
+    fileprivate var title: String {
+        switch self {
+        case .favourites: String(localized: "sidebar.favourites", bundle: .module)
+        case .locations: String(localized: "sidebar.locations", bundle: .module)
+        case .tags: String(localized: "sidebar.tags", bundle: .module)
+        }
+    }
+}

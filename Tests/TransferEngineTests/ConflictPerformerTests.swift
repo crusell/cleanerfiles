@@ -10,10 +10,6 @@ import VFS
 
 private typealias Call = RecordingFileSystem.Call
 
-private func bytes(_ count: Int, seed: UInt64) -> Data {
-    SeededContent(seed: seed).bytes(at: 0, count: count)
-}
-
 /// Chunks and parts are small, so that a small file has several of both.
 private let chunk = 16
 /// Of one size, so that only the date tells an old file from a new one.

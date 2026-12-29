@@ -1,9 +1,9 @@
 /// How a window shows its two panes. `single` shows only the active one.
-public enum PaneLayout: Hashable, Sendable {
+public enum PaneLayout: String, Codable, Sendable {
     case sideBySide, stacked, single
 }
 
-public enum PaneSide: Hashable, Sendable {
+public enum PaneSide: String, Codable, Sendable {
     case first, second
 
     public var other: PaneSide {

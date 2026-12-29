@@ -1,7 +1,7 @@
 import VFS
 
 /// What `ssh -G` prints about one host: the names that `ssh` will use in its prompts. The arguments come from
-/// `SSHInvocation.resolve()` and `resolve(jumpHost:)`.
+/// `SSHInvocation.resolve(_:)` and `resolve(jumpHost:)`.
 public struct SSHResolvedHost: Sendable, Equatable {
     let user: String
     /// The name in prompts: `HostKeyAlias` if it is set, otherwise the resolved host name.

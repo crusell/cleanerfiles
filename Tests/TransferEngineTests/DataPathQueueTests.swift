@@ -521,6 +521,87 @@ struct Unit_Transfer_DataPathQueue: SchedulerFixtures {
         }
     }
 
+    @Test func aResumedCopyGoesOnWhereItsPartEnds() async throws {
+        try await withLargeFiles { to, inFile, beforeRemoval, test in
+            beforeRemoval.open()
+            let job = try await test.queue.submit(copyToX("one"))
+            try await pause(job, at: inFile, to, in: test)
+            let length = try #require(await to.stat(path("to/.x.cfmpart"), followSymlinks: false).size)
+            try await test.queue.resume(job)
+            #expect(try await test.end(of: job).state == .completed)
+            #expect(to.calls(.openWrite).map(\.mode) == [.create, .resume(at: length)])
+            #expect(try await to.tree("to") == ["x": large(seed: 1)])
+            #expect(await test.queue.wait { $0.isEmpty })
+        }
+    }
+
+    /// `one` in `from`, and a destination whose sink publishes on finish and keeps the parts of an upload.
+    private func foldersForAnUpload() async throws -> (from: InMemoryFileSystem, to: InMemoryFileSystem) {
+        let from = try await folders([TreeNode("one", .file(size: UInt64(Self.largeSize), seed: 1))])
+        let to = try await folders([], id: far)
+        return (from, to.view(capabilities: capabilities { $0.sinkPublishesAtomically = true }))
+    }
+
+    /// The item has a run, and is cancelled before it comes to whose upload is there: the clean-up must not take it.
+    @Test func aCancelledCopyThatStartedNoUploadLeavesAForeignOne() async throws {
+        let (from, memory) = try await foldersForAnUpload()
+        let key = try path("to/x")
+        let sink = try await memory.openWrite(key, options: WriteOptions(mode: .create))
+        try await sink.write(SeededContent(seed: 3).bytes(at: 0, count: 2 * 64 * 1024))
+        await sink.abort()
+        let foreign = try #require(await memory.resumableWriteOffset(key))
+
+        let atFinalName = Gate()
+        var recorded = RecordingFileSystem(memory)
+        recorded.before = { if $0.operation == .stat, $0.paths == [key] { await atFinalName.pass() } }
+        let to = recorded
+        try await withDataPath(from, to) { test in
+            let job = try await test.queue.submit(copyToX("one"))
+            await atFinalName.reached()
+            try await test.item(of: job, in: .running)
+            let asked = to.calls(.capabilities).count
+            try await test.queue.cancel(job)
+            atFinalName.open()
+            #expect(await test.queue.wait { $0.isEmpty })
+            // The run does not ask again: this is the clean-up, in `ItemCopy.discard`.
+            #expect(to.calls(.capabilities).count > asked)
+            #expect(try await !test.item(of: job, in: .cancelled).isDirectPartial)
+        }
+        #expect(try await memory.resumableWriteOffset(key) == foreign)
+        #expect(to.calls(.openWrite).isEmpty)
+        #expect(to.openStreams == 0)
+    }
+
+    @Test(arguments: [true, false])
+    func aCancelledCopyRemovesItsOwnUpload(isPaused: Bool) async throws {
+        let (from, memory) = try await foldersForAnUpload()
+        let key = try path("to/x")
+        let inFile = Gate()
+        let hook = FaultyFileSystem.Fault.hook(.write, atBytes: UInt64(Self.stopsAt), { await inFile.pass() })
+        let to = RecordingFileSystem(FaultyFileSystem(memory, faults: [hook]))
+        try await withDataPath(from, to) { test in
+            let job = try await test.queue.submit(copyToX("one"))
+            await inFile.reached()
+            // At least one part.
+            #expect(to.bytesWritten >= 64 * 1024)
+            if isPaused {
+                try await test.queue.pause(job)
+                inFile.open()
+                #expect(try await test.item(of: job, in: .paused).isDirectPartial)
+                #expect(await test.queue.wait { $0.runs.isEmpty })
+            }
+            try await test.queue.cancel(job)
+            inFile.open()
+            #expect(await test.queue.wait { $0.isEmpty })
+            #expect(try await !test.item(of: job, in: .cancelled).isDirectPartial)
+        }
+        // The second opening is the one that drops the parts, and there is none without them.
+        #expect(to.calls(.openWrite).map(\.mode) == [.create, .truncate])
+        #expect(try await memory.resumableWriteOffset(key) == nil)
+        #expect(try await memory.tree("to") == [:])
+        #expect(to.openStreams == 0)
+    }
+
     // MARK: A lost connection
 
     @Test(arguments: [false, true])
@@ -562,6 +643,39 @@ struct Unit_Transfer_DataPathQueue: SchedulerFixtures {
             #expect(try await test.queue.items(of: job).map(\.tempName) == [nil])
         }
         #expect(try await memory.tree("to") == ["x": .file(isCancelled ? old : content)])
+        #expect(to.openStreams == 0)
+    }
+
+    @Test func aCopyThatLosesItsConnectionGoesOnFromItsPart() async throws {
+        let from = try await folders([TreeNode("one", .file(size: UInt64(Self.largeSize), seed: 1))])
+        let memory = try await folders([], id: far)
+        try await memory.put(old, at: "to/x")
+        let inFile = Gate()
+        let twoChunks = UInt64(2 * ItemCopy.chunkSize)
+        // The third write of all, so it does not fail again in the second run.
+        let faulty = FaultyFileSystem(
+            memory,
+            faults: [
+                .hook(.write, atBytes: twoChunks, { await inFile.pass() }),
+                .failCall(.write, number: 3, with: .connectionLost),
+            ])
+        let to = RecordingFileSystem(faulty)
+        try await withDataPath(from, to) { test in
+            let job = try await test.queue.submit(copyToX("one"))
+            await inFile.reached()
+            try await test.setConnection(of: to, false)
+            inFile.open()
+            try await test.item(of: job, in: .waitingForConnection)
+            #expect(try await memory.stat(path("to/.x.cfmpart"), followSymlinks: false).size == twoChunks)
+            #expect(try await memory.content("to/x") == old)
+
+            try await test.setConnection(of: to, true)
+            #expect(try await test.end(of: job).state == .completed)
+            #expect(await test.queue.wait { $0.isEmpty })
+        }
+        #expect(to.calls(.openWrite).map(\.mode) == [.create, .resume(at: twoChunks)])
+        #expect(to.bytesWritten == UInt64(Self.largeSize))
+        #expect(try await memory.tree("to") == ["x": large(seed: 1)])
         #expect(to.openStreams == 0)
     }
 }

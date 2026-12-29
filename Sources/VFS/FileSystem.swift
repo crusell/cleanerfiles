@@ -82,6 +82,8 @@ public protocol ByteSource: Sendable {  // pull model, engine controls chunk siz
     func close() async
 }
 
+/// What it leaves for `.resume(at:)` has no gap, also after a write that failed: the engine takes its length as proof
+/// that every byte before it is there.
 public protocol ByteSink: Sendable {
     func write(_ data: Data) async throws
     func finish() async throws  // commits; for S3 completes the multipart upload

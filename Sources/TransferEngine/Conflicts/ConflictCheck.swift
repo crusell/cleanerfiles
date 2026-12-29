@@ -45,7 +45,7 @@ struct ConflictCheck: Sendable {
     /// them is asked about before `existing` is: later, two conflicts of one item would ask in turns for ever. An item
     /// that is skipped or gets another name does not need them.
     func resolution(
-        onto existing: Entry, needing names: [VFSPath], _ details: inout ItemDetails
+        onto existing: Entry, needing names: [VFSPath], upload: Resume? = nil, _ details: inout ItemDetails
     ) async throws -> Resolution {
         let answer: Result<Resolution, any Error>
         do {
@@ -54,7 +54,25 @@ struct ConflictCheck: Sendable {
             answer = .failure(ConflictOutcome.ask(kind, source: source, destination: destination))
         }
         for name in names { try await clear(name, &details) }
+        if let upload { try await clear(upload, &details) }
         return try answer.get()
+    }
+
+    /// The same as for a partial file, for an unfinished upload of somebody else to the final name.
+    func clear(_ upload: Resume, _ details: inout ItemDetails) async throws {
+        guard !details.isDirectPartial, let size = try await upload.uploadLength(),
+            let name = upload.publication.final.components.last
+        else { return }
+        switch action(for: .partialExists, details.conflict, .undetermined) {
+        case .startOver:
+            try await upload.dropUpload()
+            details.conflict = nil
+            try await work.save(details)
+        case .skip: throw ConflictOutcome.skip(warning: nil)
+        default:
+            let partial = Entry(name: name, kind: .file, size: size, isHidden: false, backendSpecific: [:])
+            throw ConflictOutcome.ask(.partialExists, source: source, destination: partial)
+        }
     }
 
     /// Looks for a partial file of somebody else at `path`, which is a temporary name. Returns when the name is free:

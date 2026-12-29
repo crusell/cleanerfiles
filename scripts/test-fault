@@ -1,0 +1,91 @@
+#!/bin/bash
+# Runs the fault tier and reruns the failed tests once (docs/testing.md section 17). Works with bash 3.2 (macOS) and
+# on Linux, from any folder. A test that passes the second time is reported as "flaky" and does not fail the run.
+# Exit code 0: no test failed twice. 1: a test failed twice, every test was skipped, or the output cannot be trusted.
+# 2: wrong arguments.
+set -uo pipefail
+
+[ $# -eq 0 ] || { echo "usage: scripts/test-fault" >&2; exit 2; }
+cd "$(dirname "$0")/.." || exit 1
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+
+die() { echo "test-fault: $*" >&2; exit 1; }
+
+# run <name> [argument]...: one run of the tier. The output goes to the terminal and to <name>.log, the xUnit report
+# of Swift Testing to <name>-swift-testing.xml. Sets status, and how many test runs (one per test target) started,
+# passed and failed.
+run() {
+    local name=$1
+    shift
+    CFM_TEST_FAULT=1 swift test --no-parallel --xunit-output "$tmp/$name.xml" "$@" 2>&1 | tee "$tmp/$name.log"
+    status=${PIPESTATUS[0]}
+    started=$(grep -a -c 'Test run started' "$tmp/$name.log")
+    passed=$(grep -a -c 'Test run with .* passed after' "$tmp/$name.log")
+    failed=$(grep -a -c 'Test run with .* failed after' "$tmp/$name.log")
+}
+
+# One line for each test case of a report: passed, failed or skipped, the class name and the test name, with tabs
+# between. Failure messages are escaped there, so they cannot look like a test case.
+results() {
+    [ -f "$1" ] || return 0
+    awk '
+        function emit() { if (name != "") print result "\t" class "\t" name; name = "" }
+        /<testcase classname="/ {
+            class = $0; sub(/.*<testcase classname="/, "", class); sub(/" name=".*/, "", class)
+            name = $0; sub(/.*" name="/, "", name); sub(/" time=".*|"\/?>.*/, "", name)
+            result = "passed"
+            if ($0 ~ /\/>$/) emit()
+            next
+        }
+        /<failure / { result = "failed" }
+        /<skipped/ { result = "skipped" }
+        /<\/testcase>/ { emit() }
+    ' "$1"
+}
+
+# A regular expression that matches the text only.
+literal() { printf '%s' "$1" | sed 's/[][(){}.*+?^$|\\]/\\&/g'; }
+
+run first --filter 'Fault_'
+if [ "$status" -eq 0 ]; then
+    # A test process can end with exit code 0 in the middle of a run.
+    [ "$started" -gt 0 ] && [ "$started" -eq "$passed" ] ||
+        die "exit code 0, but $started test runs started and $passed passed: cut-off output, or no test ran"
+    # Without the servers every fault test is skipped, and Swift Testing calls that a passed run.
+    [ "$(results "$tmp/first-swift-testing.xml" | grep -c '^passed')" -gt 0 ] ||
+        die "every fault test was skipped; start the servers with scripts/test-servers up"
+    exit 0
+fi
+
+results "$tmp/first-swift-testing.xml" | grep '^failed' > "$tmp/failures"
+# A rerun is safe only when every failure has the name of a test. There is no report after a build error or a crash,
+# and an issue of a suite or of no test is not in it.
+[ -s "$tmp/failures" ] && [ "$started" -eq $((passed + failed)) ] &&
+    [ "$failed" -le "$(cut -f2 "$tmp/failures" | cut -d. -f1 | sort -u | grep -c .)" ] &&
+    ! grep -a -q -E '(Suite .*|«unknown») recorded an issue' "$tmp/first.log" ||
+    die "swift test failed (exit code $status), and not every failure names a test (build error, crash, cut-off" \
+        "output or an issue outside a test): no rerun"
+
+filters=()
+while IFS=$'\t' read -r _ class name; do
+    # A class name is the module and the suites with dots between; a test identifier has a slash after the first suite.
+    filters+=(--filter "^$(literal "$class" | sed 's|\\\.|[./]|g')[./]$(literal "$name")(/|\$)")
+done < "$tmp/failures"
+
+echo "test-fault: running the failed tests once more"
+run second --skip-build "${filters[@]}"
+results "$tmp/second-swift-testing.xml" > "$tmp/again"
+
+echo
+twice=0
+while IFS=$'\t' read -r _ class name; do
+    outcome=$(awk -F '\t' -v class="$class" -v name="$name" '
+        $2 == class && $3 == name { seen[$1] = 1 }
+        END { print seen["failed"] ? "failed" : seen["passed"] ? "flaky" : "not rerun" }' "$tmp/again")
+    echo "$outcome: $class/$name"
+    [ "$outcome" = flaky ] || twice=1
+done < "$tmp/failures"
+[ "$twice" -eq 0 ] || exit 1
+[ "$status" -eq 0 ] && [ "$started" -eq "$passed" ] ||
+    die "the rerun failed outside the tests (exit code $status)"

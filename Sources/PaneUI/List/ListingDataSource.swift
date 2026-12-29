@@ -17,9 +17,14 @@ package final class ListingDataSource {
         self.rows = rows
     }
 
+    /// Whether these are the rows shown. Fast, because the arrays are then the same ones.
+    func shows(_ rows: ListingRows) -> Bool {
+        self.rows.order == rows.order && self.rows.entries == rows.entries
+    }
+
     /// In display order.
     package var names: some RandomAccessCollection<FileName> {
-        rows.order.lazy.map { [entries = rows.entries] in entries[Int($0)].name }
+        rows.orderedNames
     }
 
     package func entry(at row: Int) -> Entry {

@@ -1,0 +1,150 @@
+import Foundation
+import LocalFS
+import VFS
+
+/// A main window with what lists its two panes. Whoever shows the window keeps it alive.
+@MainActor
+public final class MainWindow {
+    public let model: WindowModel
+    public let folders: (first: PaneFolder, second: PaneFolder)
+    public let sidebar: SidebarModel
+    private let services: FolderServices
+    private let openFile: @MainActor (URL) -> Void
+    private let store: WindowStore?
+
+    init(
+        model: WindowModel, services: FolderServices, sidebar: SidebarModel, store: WindowStore?,
+        openFile: @escaping @MainActor (URL) -> Void
+    ) {
+        self.model = model
+        self.store = store
+        folders = (
+            PaneFolder(window: model, side: .first, services: services),
+            PaneFolder(window: model, side: .second, services: services)
+        )
+        self.services = services
+        self.sidebar = sidebar
+        self.openFile = openFile
+        model.onOpen = { [weak self] in self?.openSelection() }
+    }
+
+    public func folder(_ side: PaneSide) -> PaneFolder {
+        side == .first ? folders.first : folders.second
+    }
+
+    /// The window is on the screen.
+    public func didOpen() { store?.opened(model) }
+
+    public func didBecomeKey() { store?.becameKey(model.id) }
+
+    /// The user has closed the window, or the app quits.
+    public func willClose() { store?.closed(model.id) }
+
+    public enum Target: Sendable { case activePane, newTab, otherPane }
+
+    /// Opens an item of the sidebar and moves the focus to the active pane. Does nothing when the pane has gone elsewhere
+    /// before the folder was found.
+    public func open(_ item: SidebarItem.ID, in target: Target = .activePane) async {
+        let pane = model.pane(target == .otherPane ? model.activePane.other : model.activePane)
+        let (tab, visit) = (pane.currentTab, pane.currentTab.visit)
+        guard let location = await sidebar.locate(item), pane.currentTab === tab, tab.visit == visit else { return }
+        if target == .newTab {
+            pane.addTab(TabModel(location: location))
+        } else if tab.location != location {
+            tab.navigate(to: location)
+        }
+        model.onFocusFileView?()
+    }
+
+    /// Opens the selected files in their default apps. A symbolic link to a folder is entered if nothing else is
+    /// selected, and keeps its own path (local-files.md section 2.4).
+    private func openSelection() {
+        let tab = model.pane(model.activePane).currentTab
+        let (location, visit, entries) = (tab.location, tab.visit, tab.selectedEntries)
+        guard let fileSystem = services.fileSystem(location.fileSystem) else { return }
+        Task {
+            for entry in entries where !entry.isFolder {
+                guard let path = try? location.path.appending(entry.name) else { continue }
+                // A link that leads nowhere is left to macOS, which says so.
+                if entry.kind == .symlink, let target = try? await fileSystem.stat(path, followSymlinks: true),
+                    target.isFolder
+                {
+                    if entries.count == 1, tab.visit == visit {
+                        tab.navigate(to: Location(fileSystem: location.fileSystem, path: path))
+                    }
+                } else if location.fileSystem == .local, let url = fileURL(path) {
+                    openFile(url)
+                }
+            }
+        }
+    }
+}
+
+/// The main windows by the identifier of their scene.
+@MainActor
+public final class MainWindows {
+    private struct Weak {
+        weak var window: MainWindow?
+    }
+
+    private var windows: [WindowID: Weak] = [:]
+    private var launchFolders: LaunchFolders?
+    /// nil when windows are not stored.
+    private let store: WindowStore?
+    /// The windows of the last run that are still to be opened.
+    private var toRestore: [WindowID]
+    private let sidebar: SidebarModel
+    private let recentFolders = RecentFolders()
+    private let services: FolderServices
+    private let openFile: @MainActor (URL) -> Void
+
+    /// `tags` are the names of the system's labels, and `openFile` opens a file in its default app. AppCore does not
+    /// import AppKit. The windows are kept in `defaults`, but not when the arguments name the folders to open.
+    public init(
+        arguments: [String], services: FolderServices = .system, tags: [String] = [], defaults: UserDefaults? = nil,
+        openFile: @escaping @MainActor (URL) -> Void
+    ) {
+        launchFolders = LaunchFolders(arguments: arguments, homeFolder: services.homeFolder)
+        store = launchFolders == nil ? defaults.map { WindowStore($0) } : nil
+        toRestore = store?.storedWindows() ?? []
+        sidebar = SidebarModel(services: services, tags: tags)
+        self.services = services
+        self.openFile = openFile
+    }
+
+    /// For a window that nobody has asked for: the first of the last run, or a new one. SwiftUI can ask more than once
+    /// for the same window.
+    public func nextWindow() -> WindowID { toRestore.first ?? WindowID() }
+
+    /// The other windows of the last run, once.
+    public func otherWindows() -> [WindowID] {
+        defer { toRestore = [] }
+        return toRestore.filter { windows[$0]?.window == nil }
+    }
+
+    public func appWillQuit() { store?.appWillQuit() }
+
+    /// The same window for as long as somebody holds it. One of the last run is as it was. The first one gets the folders
+    /// of the launch arguments, and any other the home folder.
+    public func window(_ id: WindowID) -> MainWindow {
+        if let window = windows[id]?.window { return window }
+        let window = MainWindow(
+            model: model(id), services: services, sidebar: sidebar, store: store, openFile: openFile)
+        windows = windows.filter { $0.value.window != nil }
+        windows[id] = Weak(window: window)
+        return window
+    }
+
+    private func model(_ id: WindowID) -> WindowModel {
+        if let snapshot = store?.snapshot(of: id) {
+            return WindowModel(snapshot, id: id, homeFolder: services.homeFolder, recentFolders: recentFolders)
+        }
+        defer { launchFolders = nil }
+        func pane(_ path: VFSPath?) -> PaneModel {
+            PaneModel(tab: TabModel(location: Location(fileSystem: .local, path: path ?? services.homeFolder)))
+        }
+        return WindowModel(
+            id: id, first: pane(launchFolders?.left), second: pane(launchFolders?.right),
+            homeFolder: services.homeFolder, recentFolders: recentFolders)
+    }
+}

@@ -1,0 +1,35 @@
+# The private sshd of `scripts/test-servers up --native`: /usr/sbin/sshd of macOS, run by the current user without sudo.
+# A template: the script replaces the names between @ signs and writes the result to .generated/native/sshd/.
+#   @GENERATED@ is Tests/Servers/.generated, @SSHD@ the folder of the result, @HOME@ the test directory and
+#   @USER@ the current user.
+ListenAddress 127.0.0.1
+Port 2201
+PidFile "@SSHD@/listener.pid"
+HostKey "@GENERATED@/pki/hostkeys/main"
+HostCertificate "@GENERATED@/pki/hostkeys/main-cert.pub"
+
+# Only the current user, and only with the generated keys: the files in ~/.ssh play no part.
+AllowUsers @USER@
+PermitRootLogin no
+PubkeyAuthentication yes
+AuthorizedKeysFile "@GENERATED@/keys/authorized_keys"
+# The principal of the shared user certificate is not the name of the current user.
+TrustedUserCAKeys "@GENERATED@/pki/ssh_user_ca.pub"
+AuthorizedPrincipalsFile "@SSHD@/principals"
+# Without root, sshd can check neither a password nor PAM.
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+
+# Every session starts in the test directory, never in the real home. HOME is set here and not in the ForceCommand,
+# because sshd runs that through the login shell of the account, which reads its startup files from HOME first.
+SetEnv "HOME=@HOME@"
+ForceCommand '@SSHD@/session'
+PermitUserRC no
+PermitUserEnvironment no
+Subsystem sftp /usr/libexec/sftp-server
+
+# As in images/sshd/conf/common.inc, for many test connections from one address.
+UseDNS no
+PerSourcePenalties no
+MaxStartups 1000:30:1000

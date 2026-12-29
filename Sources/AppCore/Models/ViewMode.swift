@@ -1,3 +1,3 @@
-public enum ViewMode: Hashable, Sendable {
+public enum ViewMode: String, Codable, Sendable {
     case list, columns, icons
 }

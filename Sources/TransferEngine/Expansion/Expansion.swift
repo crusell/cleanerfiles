@@ -622,7 +622,7 @@ package final class Expansion {
                 kind = .file
                 size = entry.size ?? 0
             }
-            snapshot = Snapshot(size: entry.size, modified: entry.modified, etag: nil)
+            snapshot = Snapshot(entry)
         }
 
         /// A directory that can hold the folder that it is put into.

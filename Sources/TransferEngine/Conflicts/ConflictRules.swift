@@ -17,7 +17,7 @@ package enum ConflictRules {
         }
     }
 
-    /// What `resolveConflict` accepts. `resume` is in none of them until M2-T14 builds it.
+    /// What `resolveConflict` accepts. `resume` is in none of them until M2-T27 builds it.
     package static func decisions(for kind: ConflictKind) -> Set<ConflictDecision> {
         switch kind {
         case .fileExists: [.skip, .keepBoth, .replace, .replaceIfNewer, .stop]

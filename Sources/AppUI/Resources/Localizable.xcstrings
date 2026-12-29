@@ -1,0 +1,1007 @@
+{
+  "sourceLanguage" : "en-GB",
+  "strings" : {
+    "command.app.hide" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Hide CleanerFiles" } }
+      }
+    },
+    "command.app.hideOthers" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Hide Others" } }
+      }
+    },
+    "command.app.quit" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Quit CleanerFiles" } }
+      }
+    },
+    "command.app.settings" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Settings…" } }
+      }
+    },
+    "command.context.cancel" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel Loading" } }
+      }
+    },
+    "command.context.openContextMenu" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Open Context Menu" } }
+      }
+    },
+    "command.edit.copy" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy" } }
+      }
+    },
+    "command.edit.copyPath" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy Path" } }
+      }
+    },
+    "command.edit.copyURL" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy URL" } }
+      }
+    },
+    "command.edit.cut" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cut" } }
+      }
+    },
+    "command.edit.deselectAll" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Deselect All" } }
+      }
+    },
+    "command.edit.filterInPane" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Filter in Pane" } }
+      }
+    },
+    "command.edit.find" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Find" } }
+      }
+    },
+    "command.edit.invertSelection" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Invert Selection" } }
+      }
+    },
+    "command.edit.moveFocusRowDown" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move Focus Row Down" } }
+      }
+    },
+    "command.edit.moveFocusRowUp" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move Focus Row Up" } }
+      }
+    },
+    "command.edit.moveItemHere" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move Item Here" } }
+      }
+    },
+    "command.edit.paste" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Paste" } }
+      }
+    },
+    "command.edit.redo" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Redo" } }
+      }
+    },
+    "command.edit.selectAll" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Select All" } }
+      }
+    },
+    "command.edit.selectByPattern" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Select by Pattern…" } }
+      }
+    },
+    "command.edit.toggleFocusRow" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Toggle Focus Row" } }
+      }
+    },
+    "command.edit.undo" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Undo" } }
+      }
+    },
+    "command.file.batchRename" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Rename Items…" } }
+      }
+    },
+    "command.file.closeTab" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Close Tab" } }
+      }
+    },
+    "command.file.closeWindow" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Close Window" } }
+      }
+    },
+    "command.file.copyToOtherPane" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy to Other Pane" } }
+      }
+    },
+    "command.file.duplicate" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Duplicate" } }
+      }
+    },
+    "command.file.editInExternalEditor" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Edit in External Editor" } }
+      }
+    },
+    "command.file.extractHere" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Extract Here" } }
+      }
+    },
+    "command.file.extractToOtherPane" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Extract to Other Pane" } }
+      }
+    },
+    "command.file.getInfo" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Get Info" } }
+      }
+    },
+    "command.file.moveToOtherPane" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move to Other Pane" } }
+      }
+    },
+    "command.file.newFile" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "New File" } }
+      }
+    },
+    "command.file.newFolder" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "New Folder" } }
+      }
+    },
+    "command.file.newTab" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "New Tab" } }
+      }
+    },
+    "command.file.newWindow" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "New Window" } }
+      }
+    },
+    "command.file.open" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Open" } }
+      }
+    },
+    "command.file.openWith" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Open With" } }
+      }
+    },
+    "command.file.prepareCopyToOtherPane" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Prepare Copy to Other Pane" } }
+      }
+    },
+    "command.file.prepareMoveToOtherPane" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Prepare Move to Other Pane" } }
+      }
+    },
+    "command.file.quickLook" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Quick Look" } }
+      }
+    },
+    "command.file.rename" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Rename" } }
+      }
+    },
+    "command.file.share" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Share…" } }
+      }
+    },
+    "command.file.trashOrDelete" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move to Trash" } }
+      }
+    },
+    "command.go.back" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Back" } }
+      }
+    },
+    "command.go.desktop" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Desktop" } }
+      }
+    },
+    "command.go.documents" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Documents" } }
+      }
+    },
+    "command.go.downloads" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Downloads" } }
+      }
+    },
+    "command.go.enclosingFolder" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Enclosing Folder" } }
+      }
+    },
+    "command.go.focusNextRegion" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Focus Next Region" } }
+      }
+    },
+    "command.go.focusPreviousRegion" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Focus Previous Region" } }
+      }
+    },
+    "command.go.forward" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Forward" } }
+      }
+    },
+    "command.go.goToFolder" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Go to Folder…" } }
+      }
+    },
+    "command.go.home" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Home" } }
+      }
+    },
+    "command.go.location" : {
+      "comment" : "Title of a submenu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Recent Folders" } }
+      }
+    },
+    "command.go.reload" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reload" } }
+      }
+    },
+    "command.go.sameFolderInOtherPane" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Same Folder in Other Pane" } }
+      }
+    },
+    "command.go.switchPane" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Switch Pane" } }
+      }
+    },
+    "command.help.help" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles Help" } }
+      }
+    },
+    "command.help.keyboardShortcuts" : {
+      "comment" : "Item of the Help menu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Keyboard Shortcuts" } }
+      }
+    },
+    "command.server.clearCompletedTransfers" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Clear Completed" } }
+      }
+    },
+    "command.server.connect" : {
+      "comment" : "Title of a submenu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Favourite Servers" } }
+      }
+    },
+    "command.server.connectToServer" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect to Server…" } }
+      }
+    },
+    "command.server.connections" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connections…" } }
+      }
+    },
+    "command.server.disconnect" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Disconnect" } }
+      }
+    },
+    "command.server.openTerminalHere" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Open Terminal Here" } }
+      }
+    },
+    "command.server.pauseAllTransfers" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Pause All Transfers" } }
+      }
+    },
+    "command.server.reconnect" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reconnect" } }
+      }
+    },
+    "command.server.resumeAllTransfers" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Resume All Transfers" } }
+      }
+    },
+    "command.server.runSyncPreset" : {
+      "comment" : "Title of a submenu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Sync Presets" } }
+      }
+    },
+    "command.server.startPreparedTransfers" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Start Prepared Transfers" } }
+      }
+    },
+    "command.server.synchroniseFolders" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Synchronise Folders…" } }
+      }
+    },
+    "command.server.transferLists" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Transfer Lists" } }
+      }
+    },
+    "command.view.asColumns" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "as Columns" } }
+      }
+    },
+    "command.view.asIcons" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "as Icons" } }
+      }
+    },
+    "command.view.asList" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "as List" } }
+      }
+    },
+    "command.view.bigger" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Bigger" } }
+      }
+    },
+    "command.view.commandPalette" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Command Palette…" } }
+      }
+    },
+    "command.view.density" : {
+      "comment" : "Title of a submenu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Density" } }
+      }
+    },
+    "command.view.density.comfortable" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Comfortable" } }
+      }
+    },
+    "command.view.density.compact" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Compact" } }
+      }
+    },
+    "command.view.density.regular" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Regular" } }
+      }
+    },
+    "command.view.equalisePanes" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Equalise Panes" } }
+      }
+    },
+    "command.view.layout" : {
+      "comment" : "Title of a submenu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Pane Layout" } }
+      }
+    },
+    "command.view.layout.sideBySide" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Side by Side" } }
+      }
+    },
+    "command.view.layout.single" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Single Pane" } }
+      }
+    },
+    "command.view.layout.stacked" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Stacked" } }
+      }
+    },
+    "command.view.showHiddenFiles" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Hidden Files" } }
+      }
+    },
+    "command.view.showInspector" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Inspector" } }
+      }
+    },
+    "command.view.showSidebar" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Sidebar" } }
+      }
+    },
+    "command.view.showTabBar" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Tab Bar" } }
+      }
+    },
+    "command.view.showTerminal" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Terminal" } }
+      }
+    },
+    "command.view.showTransfers" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Transfers" } }
+      }
+    },
+    "command.view.smaller" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Smaller" } }
+      }
+    },
+    "command.view.sortBy" : {
+      "comment" : "Title of a submenu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Sort By" } }
+      }
+    },
+    "command.view.sortBy.created" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Date Created" } }
+      }
+    },
+    "command.view.sortBy.kind" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Kind" } }
+      }
+    },
+    "command.view.sortBy.modified" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Date Modified" } }
+      }
+    },
+    "command.view.sortBy.name" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name" } }
+      }
+    },
+    "command.view.sortBy.size" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Size" } }
+      }
+    },
+    "command.view.swapPanes" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Swap Panes" } }
+      }
+    },
+    "command.window.minimise" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Minimise" } }
+      }
+    },
+    "command.window.moveTabToNewWindow" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move Tab to New Window" } }
+      }
+    },
+    "command.window.moveTabToOtherPane" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move Tab to Other Pane" } }
+      }
+    },
+    "command.window.showNextTab" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Next Tab" } }
+      }
+    },
+    "command.window.showPreviousTab" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Previous Tab" } }
+      }
+    },
+    "key.escape" : {
+      "comment" : "Name of a key in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Esc" } }
+      }
+    },
+    "key.insert" : {
+      "comment" : "Name of a key in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Insert" } }
+      }
+    },
+    "key.space" : {
+      "comment" : "Name of a key in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Space" } }
+      }
+    },
+    "menu.app" : {
+      "comment" : "Heading in the Keyboard Shortcuts topic of the Help: a menu, or the commands that are in no menu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles" } }
+      }
+    },
+    "menu.context" : {
+      "comment" : "Heading in the Keyboard Shortcuts topic of the Help: a menu, or the commands that are in no menu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "In a Pane" } }
+      }
+    },
+    "menu.edit" : {
+      "comment" : "Heading in the Keyboard Shortcuts topic of the Help: a menu, or the commands that are in no menu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Edit" } }
+      }
+    },
+    "menu.file" : {
+      "comment" : "Heading in the Keyboard Shortcuts topic of the Help: a menu, or the commands that are in no menu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "File" } }
+      }
+    },
+    "menu.go" : {
+      "comment" : "Title of the menu with the commands that change the folder of a pane.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Go" } }
+      }
+    },
+    "menu.help" : {
+      "comment" : "Heading in the Keyboard Shortcuts topic of the Help: a menu, or the commands that are in no menu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Help" } }
+      }
+    },
+    "menu.server" : {
+      "comment" : "Title of the menu with the commands for connections, sync and transfers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server" } }
+      }
+    },
+    "menu.view" : {
+      "comment" : "Heading in the Keyboard Shortcuts topic of the Help: a menu, or the commands that are in no menu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "View" } }
+      }
+    },
+    "menu.window" : {
+      "comment" : "Heading in the Keyboard Shortcuts topic of the Help: a menu, or the commands that are in no menu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Window" } }
+      }
+    },
+    "sidebar.addFolder %@" : {
+      "comment" : "Item of the context menu of the sidebar. The argument is the name of the folder that the active pane shows.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Add “%@” to Favourites" } }
+      }
+    },
+    "sidebar.eject" : {
+      "comment" : "Item of the context menu of a volume in the sidebar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Eject" } }
+      }
+    },
+    "sidebar.favourites" : {
+      "comment" : "Title of the sidebar section with the user's favourite folders.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Favourites" } }
+      }
+    },
+    "sidebar.locations" : {
+      "comment" : "Title of the sidebar section with the mounted volumes.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Locations" } }
+      }
+    },
+    "sidebar.moveDown" : {
+      "comment" : "Item of the context menu of a favourite in the sidebar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move Down" } }
+      }
+    },
+    "sidebar.moveUp" : {
+      "comment" : "Item of the context menu of a favourite in the sidebar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move Up" } }
+      }
+    },
+    "sidebar.notFound" : {
+      "comment" : "Shown beside a favourite in the sidebar whose folder does not exist.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not Found" } }
+      }
+    },
+    "sidebar.remove" : {
+      "comment" : "Item of the context menu of a favourite in the sidebar, and the label of the button that removes a favourite whose folder does not exist.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Remove from Favourites" } }
+      }
+    },
+    "sidebar.tags" : {
+      "comment" : "Title of the sidebar section with the tags of Finder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Tags" } }
+      }
+    },
+    "state.access.openSettings" : {
+      "comment" : "Button that opens the privacy settings of macOS.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Open System Settings" } }
+      }
+    },
+    "state.access.text" : {
+      "comment" : "Explains what to do when macOS does not let the app read the folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "macOS protects this folder. Turn on Full Disk Access for CleanerFiles in System Settings, then come back and choose Go › Reload." } }
+      }
+    },
+    "state.access.title %@" : {
+      "comment" : "Shown in place of the file list when macOS does not let the app read the folder. The argument is the name of the folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles Needs Access to “%@”" } }
+      }
+    },
+    "state.empty.title" : {
+      "comment" : "Shown in place of the file list when the folder has no items to show.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Folder Is Empty" } }
+      }
+    },
+    "state.error.goBack" : {
+      "comment" : "Button that returns to the previous folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Go Back" } }
+      }
+    },
+    "state.error.notFound" : {
+      "comment" : "Why the folder cannot be shown: it is not there.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "It may have been moved, renamed or deleted." } }
+      }
+    },
+    "state.error.other" : {
+      "comment" : "Why the folder cannot be shown, for every other reason.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Something went wrong while it was being read. The status bar says what." } }
+      }
+    },
+    "state.error.permissionDenied" : {
+      "comment" : "Why the folder cannot be shown: the account of the user may not read it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "You don’t have permission to see what is in it." } }
+      }
+    },
+    "state.error.title %@" : {
+      "comment" : "Shown in place of the file list when the folder cannot be read. The argument is the name of the folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Can’t Open “%@”" } }
+      }
+    },
+    "state.error.tryAgain" : {
+      "comment" : "Button that reads the folder again.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Try Again" } }
+      }
+    },
+    "state.noResults.title %@" : {
+      "comment" : "Shown in place of the file list when the filter matches nothing. The argument is the text of the filter.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No Results for “%@”" } }
+      }
+    },
+    "toolbar.connect" : {
+      "comment" : "Label of the toolbar button that opens the Connect to Server sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect" } }
+      }
+    },
+    "toolbar.more" : {
+      "comment" : "Name of the toolbar item with a menu of further commands.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "More" } }
+      }
+    },
+    "toolbar.view" : {
+      "comment" : "Name of the toolbar item that chooses icons, list or columns, shown when the toolbar is customised.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "View" } }
+      }
+    },
+    "window.subtitle %@ %@" : {
+      "comment" : "Subtitle of a window. The first argument is the name of the volume, the second the free space on it, such as “120 GB”.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ — %2$@ available" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

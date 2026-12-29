@@ -110,6 +110,7 @@ package struct ItemDetails: Sendable, Equatable {
     package var previousAttributes: AttributeChanges?
     package var warnings: [String]
     package var conflict: JobItem.ItemConflict?
+    package var isDirectPartial: Bool
 
     package init(_ item: TransferItem) {
         tempName = item.tempName
@@ -120,6 +121,7 @@ package struct ItemDetails: Sendable, Equatable {
         previousAttributes = item.item.previousAttributes
         warnings = item.item.warnings
         conflict = item.item.conflict
+        isDirectPartial = item.isDirectPartial
     }
 }
 

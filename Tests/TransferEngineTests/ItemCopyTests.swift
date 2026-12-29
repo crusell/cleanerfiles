@@ -7,10 +7,6 @@ import VFS
 
 private typealias Operation = FaultyFileSystem.Operation
 
-private func bytes(_ count: Int, seed: UInt64) -> Data {
-    SeededContent(seed: seed).bytes(at: 0, count: count)
-}
-
 private let withoutAtomicRename = capabilities { $0.atomicRename = false }
 private let publishingOnFinish = capabilities { $0.sinkPublishesAtomically = true }
 
@@ -543,7 +539,7 @@ struct Unit_Transfer_DataPathCopy {
         var setup = try setup(source, recorded)
         setup.kind = .symlink
         #expect(try await raised { try await setup.run() } == .skip(warning: "symlinkSkipped"))
-        #expect(recorded.calls.map(\.operation) == [.capabilities])
+        #expect(Set(recorded.calls.map(\.operation)) == [.capabilities])
     }
 
     @Test(arguments: [(64 << 20, true), (64 << 20 - 1, false)] as [(UInt64, Bool)])
