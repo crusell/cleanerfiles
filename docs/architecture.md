@@ -354,7 +354,7 @@ public struct AttributeChanges: Equatable, Codable, Sendable {
 
 Owner and group are read-only in v1 ([ui.md](ui.md) section 9.8): they are shown from `Entry.permissions`, and every backend throws `unsupported` when `owner` or `group` is set.
 
-`Entry.backendSpecific` is display-only for remote backends. `LocalFS` additionally uses three well-known keys that `AppCore` and `PaneUI` may read: `isPackage`, `isLocked` and `isDataless` (values `"1"`); the engines never depend on them ([local-files.md](local-files.md)).
+`Entry.backendSpecific` is display-only for remote backends. `LocalFS` additionally uses three well-known keys that `AppCore` and `PaneUI` may read: `isPackage`, `isLocked` and `isDataless` (values `"1"`); the engines never depend on them ([local-files.md](local-files.md)). Legacy SCP sets `nameIsUncertain` (value `"1"`) on an entry that it keeps although its name or link target may be wrong ([protocols.md](protocols.md) section 5.5); it is for display only, and no code may branch on it.
 
 Gaps that `TransferEngine` has met and that are still open:
 

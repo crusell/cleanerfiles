@@ -36,8 +36,8 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Watching local folders for changes, and the list of mounted volumes with eject (no interface yet) | Done |
 | FTP and FTPS: TLS, reading server replies and folder listings (no connection yet) | Done |
 | SSH: logging in through the system's `ssh`, also through a jump host, and opening channels (not connected to the app yet) | Done |
+| Legacy SCP: reading the folder listings of servers without SFTP (no connection yet) | Done |
 | SFTP: reading and writing the protocol's packets, including the OpenSSH extensions (no connection yet) | Done |
-| Windows that come back after a restart | Next |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
 
 ## Build from source
