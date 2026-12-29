@@ -6,7 +6,8 @@ public struct HTTPRequest: Sendable {
     public enum Body: Sendable {
         case data(Data)
         /// Read once and closed at the end. Without a `length` the body is sent in chunks. With one, a source that has
-        /// more or less fails the request.
+        /// more or less fails the request. A challenge to it is not asked about, because it cannot be sent again: the
+        /// caller gets the `401`, and another request has to answer the challenge first.
         case stream(any ByteSource, length: UInt64?)
     }
 

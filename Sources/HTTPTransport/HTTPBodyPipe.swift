@@ -45,9 +45,18 @@ import Synchronization
         }
 
         /// The end of the body.
-        func finish() { close() }
+        func finish() {
+            queue.async { [self] in
+                guard !hasEnded else { return }
+                end()
+                // Without this the reader waits for ever if nothing was written.
+                if !isOpen { output.open() }
+                output.close()
+            }
+        }
 
-        /// Safe to call twice.
+        /// Gives the body up. The stream stays open until the pipe goes, because the session would take its end for the
+        /// end of the body and complete the request. Safe to call twice.
         func close() { queue.async { [self] in end() } }
 
         func stream(_ stream: Stream, handle event: Stream.Event) {
@@ -78,9 +87,6 @@ import Synchronization
             // It keeps no strong reference to its delegate.
             output.delegate = nil
             CFWriteStreamSetDispatchQueue(output as CFWriteStream, nil)
-            // Without this the reader waits for ever if nothing was written.
-            if !isOpen { output.open() }
-            output.close()
             writer?.resume(throwing: Closed())
             writer = nil
         }

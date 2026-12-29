@@ -10,13 +10,15 @@ import VFS
 final class HTTPExchange: Sendable {
     /// What the exchange waits for, which decides how long.
     private enum Phase {
-        case waitingForSource, sending, waitingForReply, asking, receiving
+        case waitingForSource, sending, waitingForReply, receiving
     }
 
     private struct State {
         var task: URLSessionTask?
         var phase: Phase
-        var hook: Task<Void, Never>?
+        /// The questions that are open. Meanwhile the clock stands still.
+        var questions = 0
+        var hooks: [Task<Void, Never>] = []
         var watchdog: Task<Void, Never>?
         var lastActivity = SuspendingClock.now
 
@@ -33,6 +35,7 @@ final class HTTPExchange: Sendable {
 
     private let request: HTTPRequest
     private let upload: HTTPUpload?
+    private let trust: HTTPTrustQuestions
     private let state: Mutex<State>
     /// One signal for each time that the reader has made room, or the exchange has ended.
     private let room = DispatchSemaphore(value: 0)
@@ -40,8 +43,9 @@ final class HTTPExchange: Sendable {
     /// The callback of the session waits while the reader has this much before it.
     private static let mostUnread = 256 << 10
 
-    init(request: HTTPRequest) {
+    init(request: HTTPRequest, trust: HTTPTrustQuestions) {
         self.request = request
+        self.trust = trust
         if case .stream(let source, let length) = request.body {
             upload = HTTPUpload(source: source, length: length)
         } else {
@@ -97,7 +101,7 @@ final class HTTPExchange: Sendable {
             defer {
                 state.caller = nil
                 state.reader = nil
-                state.hook = nil
+                state.hooks = []
             }
             if isAborted {
                 state.chunks = []
@@ -107,7 +111,7 @@ final class HTTPExchange: Sendable {
         }
         guard let ended else { return }
         ended.watchdog?.cancel()
-        ended.hook?.cancel()
+        for hook in ended.hooks { hook.cancel() }
         upload?.end()
         if isAborted, let task = ended.task { onSessionCalls { task.cancel() } }
         ended.caller?.resume(throwing: error ?? .connectionLost)
@@ -119,7 +123,7 @@ final class HTTPExchange: Sendable {
 
     /// Whether a redirect stays at the origin and can be repeated as it was.
     func mayFollow(_ redirected: URLRequest) -> Bool {
-        guard request.followsRedirects, upload == nil, redirected.httpMethod == request.method, let url = redirected.url
+        guard request.followsRedirects, canRepeat, redirected.httpMethod == request.method, let url = redirected.url
         else { return false }
         return Origin(url) == origin
     }
@@ -130,6 +134,9 @@ final class HTTPExchange: Sendable {
     }
 
     var origin: Origin { Origin(request.url) }
+
+    /// A source cannot be read again for a second attempt.
+    var canRepeat: Bool { upload == nil }
 
     struct Origin: Hashable {
         let scheme: String?
@@ -148,20 +155,20 @@ final class HTTPExchange: Sendable {
     func ask(_ hook: @escaping @Sendable () async throws -> Void, orElse refuse: @escaping @Sendable () -> Void) {
         let hasEnded = state.withLock { state in
             guard state.result == nil else { return true }
-            let phase = state.phase
-            state.phase = .asking
-            state.hook = Task { [self] in
-                do {
-                    try await hook()
+            state.questions += 1
+            state.hooks.append(
+                Task { [self] in
+                    do {
+                        try await hook()
+                    } catch {
+                        end(vfsError(error, host: ""))
+                        refuse()
+                    }
                     self.state.withLock { state in
-                        if state.phase == .asking { state.phase = phase }
+                        state.questions -= 1
                         state.lastActivity = .now
                     }
-                } catch {
-                    end(vfsError(error, host: ""))
-                    refuse()
-                }
-            }
+                })
             return false
         }
         if hasEnded { refuse() }
@@ -237,7 +244,13 @@ final class HTTPExchange: Sendable {
     }
 
     func complete(_ error: (any Error)?) {
-        if let error { return settle(vfsError(error, host: request.url.host() ?? ""), isAborted: false) }
+        if let error {
+            var error = vfsError(error, host: request.url.host() ?? "")
+            // Nobody here has cancelled it, or the exchange would have ended. So another request on the same connection
+            // was refused the server's certificate, or the session has gone.
+            if error == .cancelled { error = trust.refusal(at: origin) ?? .connectionLost }
+            return settle(error, isAborted: false)
+        }
         let (held, isCut) = state.withLock { state in
             (state.caller == nil ? nil : state.response, Self.isCut(state, method: request.method))
         }
@@ -249,7 +262,7 @@ final class HTTPExchange: Sendable {
     /// URLSession does not report every body that ends too early. The length of a decoded body says nothing.
     private static func isCut(_ state: State, method: String) -> Bool {
         guard let response = state.response, method != "HEAD", ![204, 304].contains(response.statusCode),
-            response.value(forHTTPHeaderField: "Content-Encoding") == nil,
+            (response.value(forHTTPHeaderField: "Content-Encoding") ?? "identity").lowercased() == "identity",
             let length = response.value(forHTTPHeaderField: "Content-Length").flatMap(UInt64.init)
         else { return false }
         return state.received < length
@@ -319,16 +332,18 @@ final class HTTPExchange: Sendable {
         let left = state.withLock { state -> Duration? in
             guard state.result == nil else { return nil }
             let shortest = min(request.dataStall, request.replyTimeout)
+            guard state.questions == 0, !trust.isOpen(at: origin) else { return shortest }
             let limit: Duration
             switch state.phase {
-            case .asking, .waitingForSource: return shortest
+            case .waitingForSource: return shortest
             // A reader or a source that takes its time is not the fault of the server.
             case .receiving where state.reader == nil: return shortest
             case .sending, .receiving: limit = request.dataStall
             case .waitingForReply: limit = request.replyTimeout
             }
             // Another phase can begin at any moment, with a shorter limit.
-            return min(limit - state.lastActivity.duration(to: .now), shortest)
+            let start = max(state.lastActivity, trust.lastAnswer(at: origin) ?? state.lastActivity)
+            return min(limit - start.duration(to: .now), shortest)
         }
         guard let left else { return nil }
         guard left <= .zero else { return left }

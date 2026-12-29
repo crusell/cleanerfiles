@@ -103,6 +103,34 @@ struct Unit_HTTP_Transport {
         try await waitUntil { source.closes == 1 }
     }
 
+    /// Without a length only the last chunk tells a whole body from one that was given up.
+    @Test func aChunkedBodyThatFailsHasNoEnd() async throws {
+        struct Failing: ByteSource {
+            let source = CountingSource(length: 200_000)
+            func read(upTo count: Int) async throws -> Data? {
+                guard let data = try await source.read(upTo: count) else { throw VFSError.timedOut }
+                return data
+            }
+            func close() async {}
+        }
+        for _ in 1...20 {
+            let listener = try LoopbackSocket.listen()
+            let url = try #require(URL(string: "http://127.0.0.1:\(listener.port)/"))
+            async let received = onDedicatedThread {
+                let end = ContinuousClock.now + .seconds(10)
+                let client = try listener.accept(deadline: end)
+                var tail: [UInt8] = []
+                while let bytes = try? client.read(deadline: end), !bytes.isEmpty { tail = (tail + bytes).suffix(5) }
+                return tail
+            }
+            await #expect(throws: VFSError.timedOut) {
+                _ = try await HTTPTransport().send(
+                    HTTPRequest("PUT", url, body: .stream(Failing(), length: nil)))
+            }
+            #expect(try await received != Array("0\r\n\r\n".utf8))
+        }
+    }
+
     @Test func anErrorOfTheSourceIsTheErrorOfTheRequest() async throws {
         struct Broken: ByteSource {
             func read(upTo count: Int) async throws -> Data? { throw VFSError.permissionDenied(.root) }
@@ -304,7 +332,6 @@ struct Unit_HTTP_Transport {
                 }
             }
             try client.write(Array("HTTP/1.1 204 No Content\r\n\r\n".utf8), deadline: end)
-            _ = try client.read(deadline: end)
         }
         let transport = HTTPTransport()
         var request = HTTPRequest("PUT", url, body: .data(Data(count: size)))
@@ -399,6 +426,16 @@ struct Unit_HTTP_Transport {
         }
     }
 
+    /// The credential would come too late: the source cannot be read again.
+    @Test func aStreamedBodyIsNotAskedAbout() async throws {
+        let transport = HTTPTransport(answerChallenge: { _ in .credential(user: "demo", password: secret("x")) })
+        try await play(Self.challenge.replacing("GET", with: "PUT"), with: transport) { transport, script in
+            let body = HTTPRequest.Body.stream(CountingSource(length: 10), length: 10)
+            let response = try await transport.send(HTTPRequest("PUT", script.url("/1"), body: body))
+            #expect(response.status == 401)
+        }
+    }
+
     @Test func aHookThatThrowsFailsTheRequest() async throws {
         let transport = HTTPTransport(answerChallenge: { _ in throw VFSError.authenticationFailed(reason: "no") })
         try await play(Self.challenge, with: transport) { transport, script in
@@ -419,6 +456,52 @@ struct Unit_HTTP_Transport {
             let response = try await transport.send(request)
             #expect(response.status == 401)
         }
+    }
+
+    // MARK: - Questions about a certificate
+
+    /// Requests on one connection share its question, but only one of them is asked.
+    @Test func aRefusedCertificateReachesTheOthers() async throws {
+        let (exchange, trust, result) = try waitingExchange(replyTimeout: .seconds(20))
+        trust.ask(at: exchange.origin)
+        trust.answer(at: exchange.origin, refusal: .certificateRejected(reason: "no"))
+        exchange.complete(URLError(.cancelled))
+        await #expect(throws: VFSError.certificateRejected(reason: "no")) { _ = try await result.value }
+    }
+
+    @Test func aCancelThatNobodyAskedForIsALostConnection() async throws {
+        let (exchange, _, result) = try waitingExchange(replyTimeout: .seconds(20))
+        exchange.complete(URLError(.cancelled))
+        await #expect(throws: VFSError.connectionLost) { _ = try await result.value }
+    }
+
+    @Test func theTimeOfAQuestionDoesNotCountForTheOthers() async throws {
+        let (exchange, trust, result) = try waitingExchange(replyTimeout: .milliseconds(400))
+        trust.ask(at: exchange.origin)
+        try await Task.sleep(for: .milliseconds(1100))
+        let answered = ContinuousClock.now
+        trust.answer(at: exchange.origin, refusal: nil)
+        await #expect(throws: VFSError.timedOut) { _ = try await result.value }
+        #expect(answered.duration(to: .now) >= .milliseconds(380))
+    }
+
+    /// An exchange that waits for a server that says nothing.
+    private func waitingExchange(
+        replyTimeout: Duration
+    ) throws -> (HTTPExchange, HTTPTrustQuestions, Task<HTTPResponse, any Error>) {
+        let listener = try LoopbackSocket.listen()
+        let url = try #require(URL(string: "http://127.0.0.1:\(listener.port)/"))
+        var request = HTTPRequest("GET", url)
+        request.replyTimeout = replyTimeout
+        let trust = HTTPTrustQuestions()
+        let exchange = HTTPExchange(request: request, trust: trust)
+        let session = URLSession(configuration: .ephemeral)
+        let task = session.dataTask(with: url)
+        let result = Task {
+            defer { listener.close() }
+            return try await exchange.start(task)
+        }
+        return (exchange, trust, result)
     }
 
     // MARK: - Errors
@@ -456,6 +539,14 @@ struct Unit_HTTP_Transport {
         }
     }
 
+    @Test func aBodyOutlivesItsTransportAsALostConnection() async throws {
+        let script = try HTTPScript(
+            "C: GET / HTTP/1.1\nC:\nS: HTTP/1.1 200 OK\nS: Content-Type: a/b\nS:\nS: first\nC: close")
+        let body = try await HTTPTransport().send(HTTPRequest("GET", script.url("/"))).body
+        await #expect(throws: VFSError.connectionLost) { while try await body.read(upTo: 100) != nil {} }
+        try await script.server.finish()
+    }
+
     @Test func invalidatingEndsEveryRequest() async throws {
         try await play("C: GET / HTTP/1.1\nC:\nC: close") { transport, script in
             let request = Task { try await transport.send(HTTPRequest("GET", script.url("/"))) }
@@ -480,6 +571,7 @@ struct Transcript_HTTP_Errors {
             S: HTTP/1.1 200 OK
             S: Content-Type: a/b
             S: Content-Length: 1000
+            S: Content-Encoding: identity
             S:
             S: only this
             S[delay=200]: \(ending)

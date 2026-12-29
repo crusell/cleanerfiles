@@ -81,6 +81,17 @@
             }
         }
 
+        @Test func aRangeOfUnknownLengthIsNotTheWhole() async throws {
+            let script =
+                "C: GET / HTTP/1.1\nC: Range: *\nC:\nS: HTTP/1.1 206 Partial Content\n"
+                + "S: Content-Range: bytes 0-3/*\nS: Content-Length: {length}\nS:\nS: ab\n"
+                + "C: GET / HTTP/1.1\nC: no Range\n" + okReply
+            try await play(script) { transport, script in
+                let text = try await transport.send(download(script)).text()
+                #expect(text == "done\r\n")
+            }
+        }
+
         @Test func aServerWithoutRangesSendsAll() async throws {
             let script = "C: GET / HTTP/1.1\nC:\nS: HTTP/1.1 200 OK\nS: Content-Length: 6\nS:\nS: done"
             try await play(script) { transport, script in

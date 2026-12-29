@@ -11,6 +11,7 @@ import VFS
 final class HTTPExchanges: NSObject, URLSessionDataDelegate {
     private let answerChallenge: HTTPTransport.ChallengeHook?
     private let checkServer: HTTPTransport.ServerTrustHook?
+    let trust = HTTPTrustQuestions()
     /// By task. nil after `end`.
     private let running = Mutex<[Int: HTTPExchange]?>([:])
 
@@ -83,7 +84,12 @@ final class HTTPExchanges: NSObject, URLSessionDataDelegate {
         _ session: URLSession, task: URLSessionTask,
         needNewBodyStream completionHandler: @escaping @Sendable (InputStream?) -> Void
     ) {
-        exchange(task)?.end(.connectionLost)
+        // It is asked for after a challenge that URLSession has answered from memory.
+        if let response = task.response as? HTTPURLResponse, response.statusCode == 401 {
+            exchange(task)?.leaveUnanswered(response)
+        } else {
+            exchange(task)?.end(.connectionLost)
+        }
         completionHandler(nil)
     }
 
@@ -122,7 +128,7 @@ final class HTTPExchanges: NSObject, URLSessionDataDelegate {
             #endif
             completionHandler(.performDefaultHandling, nil)
         }
-        guard let answerChallenge, exchange.isFor(space) else { return leave() }
+        guard let answerChallenge, exchange.isFor(space), exchange.canRepeat else { return leave() }
         let question = HTTPChallenge(
             method: method, realm: space.realm, previousFailures: challenge.previousFailureCount)
         exchange.ask {
@@ -156,16 +162,26 @@ final class HTTPExchanges: NSObject, URLSessionDataDelegate {
             _ space: URLProtectionSpace, for exchange: HTTPExchange?,
             _ completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
         ) {
-            guard let checkServer else { return completionHandler(.performDefaultHandling, nil) }
-            guard let trust = space.serverTrust, let exchange, !space.isProxy() else {
+            guard let checkServer, !space.isProxy() else { return completionHandler(.performDefaultHandling, nil) }
+            guard let trust = space.serverTrust, let exchange else {
                 return completionHandler(.cancelAuthenticationChallenge, nil)
             }
             let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate] ?? []
             let identity = HTTPServerIdentity(
                 host: space.host, port: space.port, certificates: chain.map { SecCertificateCopyData($0) as Data })
             let credential = URLCredential(trust: trust)
-            exchange.ask {
-                try await checkServer(identity)
+            let origin = exchange.origin
+            exchange.ask { [trust = self.trust] in
+                trust.ask(at: origin)
+                do {
+                    try await checkServer(identity)
+                } catch {
+                    // A cancelled question refuses nothing.
+                    let error = vfsError(error, host: "")
+                    trust.answer(at: origin, refusal: error == .cancelled ? nil : error)
+                    throw error
+                }
+                trust.answer(at: origin, refusal: nil)
                 completionHandler(.useCredential, credential)
             } orElse: {
                 completionHandler(.cancelAuthenticationChallenge, nil)

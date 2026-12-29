@@ -33,7 +33,7 @@ public final class HTTPTransport: Sendable {
         session = URLSession(configuration: Self.configuration(), delegate: exchanges, delegateQueue: queue)
     }
 
-    deinit { onSessionCalls { [session] in session.invalidateAndCancel() } }
+    deinit { invalidate() }
 
     /// Cancels every request. A request after that fails with `connectionLost`.
     public func invalidate() {
@@ -52,7 +52,7 @@ public final class HTTPTransport: Sendable {
     }
 
     private func exchange(_ request: HTTPRequest) async throws -> HTTPResponse {
-        let exchange = HTTPExchange(request: request)
+        let exchange = HTTPExchange(request: request, trust: exchanges.trust)
         do {
             let message = try urlRequest(request, body: exchange.takeStream())
             let made = await withCheckedContinuation { made in

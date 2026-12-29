@@ -21,14 +21,13 @@
             let range = request.headers.first { $0.key.lowercased() == "range" }?.value
             guard let start = range.map(openStart) ?? .some(0) else { return try await send(request) }
             let response = try await send(ranged(request, from: start, to: start + rangeSize))
-            // No byte lies in the first range of an empty file.
-            if response.status == 416, range == nil {
+            let content = ContentRange(response)
+            // No byte lies in the first range of an empty file, and a part of unknown length does not tell what is left.
+            if response.status == 416 && range == nil || response.status == 206 && content?.start != start {
                 await response.body.close()
                 return try await send(request)
             }
-            guard response.status == 206, let content = ContentRange(response), content.start == start else {
-                return response
-            }
+            guard response.status == 206, let content else { return response }
             var headers = response.headers
             headers["content-length"] = String(content.total - start)
             headers["content-range"] = range == nil ? nil : "bytes \(start)-\(content.total - 1)/\(content.total)"
