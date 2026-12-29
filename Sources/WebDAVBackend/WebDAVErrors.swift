@@ -7,7 +7,9 @@ struct WebDAVRefusal: Error, Equatable {
 }
 
 /// The table of protocols.md section 8.4. `target` is where a `MOVE` or `COPY` goes.
-func vfsError(_ error: any Error, _ method: String, at path: VFSPath, target: VFSPath? = nil) -> VFSError {
+func vfsError(
+    _ error: any Error, _ method: String, at path: VFSPath, target: VFSPath? = nil, profile: WebDAVProfile = .generic
+) -> VFSError {
     let refusal: WebDAVRefusal
     switch error {
     case let error as VFSError: return error
@@ -26,6 +28,8 @@ func vfsError(_ error: any Error, _ method: String, at path: VFSPath, target: VF
     case 412: return .alreadyExists(target ?? path)
     // 502 and 504 come from a proxy in front of the server.
     case 429, 502, 503, 504: return .serverBusy
+    // Of the user, not of the disk.
+    case 507 where profile.isCloud: return .quotaExceeded
     case 507: return .insufficientSpace
     case 300..<400:
         return .other(domain: "webdav", code: refusal.status, message: "The server redirects to another address")

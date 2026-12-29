@@ -1980,10 +1980,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] A full and a ranged `GET` of a file that the server sends with `Content-Encoding: gzip` give the file's own bytes or a clear error, never wrong content; the choice is recorded in section 9, item 14.
 - **Out of scope**: Quirk profiles and Nextcloud chunking (`M6-T11`); NTLM beyond the macOS-only transcript test of `M6-T01` if S11 records it as unsupported in the engine.
 - **Settled**: every read asks for the kind first, one round trip more, because three of the five servers answer the `GET` of a folder with a page. A file that is stored with a content coding is refused (section 9, item 14).
-- **Left for later**: the registration of the backend factory and the pool, as for S3. The backend behaves as on the profile Generic on every server until `M6-T11`, so `507` is `insufficientSpace` on Nextcloud too.
+- **Left for later**: the registration of the backend factory and the pool, as for S3.
 - **Open, before the backend is registered** (found by reading, not reproduced):
   - In the engine: the space check before a file of 64 MiB or more has to go on after `unsupported`. A server can tell the free space of the root and not that of a folder in it (external storage in Nextcloud), and the upload into that folder now fails.
-  - `502` to `MOVE` and `COPY` can also mean that the server does not accept the `Destination`, as Apache behind a proxy that ends TLS. It is `serverBusy` like every `502`, so the engine repeats it in vain. A path without scheme and host as `Destination` may be a way out (RFC 4918 allows it); `M6-T11` should try it on the servers.
 - **In the engine, no change needed**: the upload id and the kind of the item in `remove`, which `M6-T05` and `M6-T06` ask for, are not needed here. Two limits stay (found by reading, not reproduced). `DELETE` is recursive: a file that another client adds to a folder between the look and the `DELETE` goes too. A `MOVE` that the server makes by copying has 120 s; after that it is `timedOut`, although the server goes on.
 - **Note for `M6-T12`** (the conformance checks were run once by hand on five servers): nginx answers `500` to a `PUT` into a missing folder (C22, C38); SFTPGo does not find a name with a backslash again and Nextcloud refuses it with `400` (C32, C41); `makeName` gives NFC, which the subject has to declare (C41); the links of the seed tree are listed as files, on SFTPGo also broken ones (C03, C07). `C04` was left out on Nextcloud.
 
@@ -1998,6 +1997,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Transcript_WebDAV_NextcloudChunks'` passes: an upload of 64 MiB or more sends `MKCOL` of the upload folder, numbered chunk `PUT`s of the documented size and the final `MOVE`; `abort` deletes the upload folder; `.resume` stays `unsupported`.
   - [ ] `CFM_TEST_NIGHTLY=1 swift test --filter 'Integration_WebDAV_Nextcloud'` passes against the nightly `nextcloud` service: app password login, chunked upload of 80 MiB, `X-OC-Mtime` honoured, quota mapped to `quotaExceeded`.
 - **Out of scope**: ownCloud chunking, TUS, SabreDAV `PATCH`, `LOCK` (deferred).
+- **Settled**: `502` to `MOVE` and `COPY` can mean that the server does not accept the `Destination` behind a proxy. The request is then sent again with other forms of it (`protocols.md` section 8.3). Tried on `httpd` behind a proxy that ends TLS and on `hacdias` behind one that changes the host.
+- **Open, in the engine**: a backend cannot tell that it has not kept the date of one file. Nextcloud takes no time up to the end of 1970-01-01, so such a file gets the time of the upload without the warning `attributesDropped`, and a mirror by date uploads it again each time (found by reading).
+- **Not tested**: ownCloud, SabreDAV and rclone are known from the recorded answers only, because the test servers do not have them.
 
 #### M6-T12: `WebDAVBackend` passes the `FileSystem` conformance suite
 

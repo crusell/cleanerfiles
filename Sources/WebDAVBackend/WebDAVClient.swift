@@ -19,7 +19,7 @@ final class WebDAVClient: Sendable {
     }
 
     /// Of a document that is no listing.
-    private static let largestDocument = 1 << 20
+    static let largestDocument = 1 << 20
 
     let address: WebDAVAddress
     let answers: PasswordAnswers
@@ -36,6 +36,15 @@ final class WebDAVClient: Sendable {
         transport = HTTPTransport(
             answerChallenge: { try await answers.answer($0) }, checkServer: checkServer)
     }
+
+    private init(_ other: WebDAVClient, at address: WebDAVAddress) {
+        self.address = address
+        answers = other.answers
+        transport = other.transport
+    }
+
+    /// For another folder of the same server, with the same connections and password. `folder` is its whole path.
+    func at(_ folder: VFSPath) -> WebDAVClient { WebDAVClient(self, at: address.moved(to: folder)) }
 
     func invalidate() {
         transport.invalidate()
@@ -73,7 +82,7 @@ final class WebDAVClient: Sendable {
         return response
     }
 
-    private func contents(of response: HTTPResponse, upTo limit: Int) async throws -> Data {
+    func contents(of response: HTTPResponse, upTo limit: Int) async throws -> Data {
         var data = Data()
         while let part = try await response.body.read(upTo: 64 << 10) {
             data += part
@@ -95,6 +104,15 @@ final class WebDAVClient: Sendable {
         _ names: [String], of path: VFSPath, isFolder: Bool = false, replyTimeout: Duration = .seconds(30),
         onMembers: (@Sendable ([Entry]) -> Void)? = nil
     ) async throws -> MultistatusParser.Result {
+        try await answer(names, of: path, isFolder: isFolder, replyTimeout: replyTimeout, onMembers: onMembers)
+            .properties
+    }
+
+    /// With the headers of the server.
+    func answer(
+        _ names: [String], of path: VFSPath, isFolder: Bool, replyTimeout: Duration = .seconds(30),
+        onMembers: (@Sendable ([Entry]) -> Void)? = nil
+    ) async throws -> (response: HTTPResponse, properties: MultistatusParser.Result) {
         let body =
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<propfind xmlns=\"DAV:\"><prop>"
             + names.map { "<\($0)/>" }.joined() + "</prop></propfind>"
@@ -119,7 +137,7 @@ final class WebDAVClient: Sendable {
         let parser = MultistatusParser(
             path: try address.full(path), host: address.host,
             endsInSlash: response.url.absoluteString.hasSuffix("/"))
-        return try await read(response.body, with: parser, onMembers ?? { _ in })
+        return (response, try await read(response.body, with: parser, onMembers ?? { _ in }))
     }
 
     /// `XMLParser` blocks its thread until the next bytes are there, so it gets one outside of Swift's own.

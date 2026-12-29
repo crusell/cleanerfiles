@@ -145,14 +145,121 @@ struct Integration_WebDAV_Operations {
     }
 }
 
+/// What only Nextcloud does.
+@Suite(.serialized, .timeLimit(.minutes(5)))
+struct Integration_WebDAV_Nextcloud {
+    private static let size = 80 << 20
+    private static let date = Timestamp(seconds: 1_500_000_000, nanoseconds: 0, precision: .second, zoneKnown: true)
+    private static let large = WriteOptions(mode: .create, expectedSize: UInt64(size), modified: date)
+
+    @Test(.requires(.davNextcloud)) func aLargeFileWithItsDate() async throws {
+        let app = try await askAdministrator("GET", "core/getapppassword")
+        let password = try #require(app["apppassword"] as? String)
+        let files = try await connect(.davNextcloud, password: password)
+        defer { files.disconnect() }
+        #expect(files.profile == .nextcloud)
+        let folder = path("nextcloud-\(UUID().uuidString)")
+        try await files.createDirectory(folder)
+        try await withCleanup {
+            let content = SeededContent(seed: 7).bytes(at: 0, count: Self.size)
+            // As the engine does it: under another name first. One that ends in ".part" is refused.
+            let part = try folder.appending(".é.cfmpart")
+            try await files.writeFile(part, content, options: Self.large)
+            let file = try folder.appending("é")
+            try await files.rename(part, to: file, overwrite: false)
+            #expect(try await files.readAll(file) == content)
+            #expect(try await files.stat(file, followSymlinks: true).modified == Self.date)
+
+            await #expect(throws: VFSError.alreadyExists(file)) {
+                try await files.writeFile(file, content, options: Self.large)
+            }
+            let changed = SeededContent(seed: 8).bytes(at: 0, count: Self.size)
+            var options = Self.large
+            options.mode = .truncate
+            try await files.writeFile(file, changed, options: options)
+            #expect(try await files.readAll(file) == changed)
+
+            let small = try folder.appending("small")
+            try await files.writeFile(small, Data("x".utf8), options: WriteOptions(mode: .create, modified: Self.date))
+            #expect(try await files.stat(small, followSymlinks: true).modified == Self.date)
+
+            let aborted = named("cleaner-files-aborted", files)
+            let sink = try await aborted.openWrite(folder.appending("aborted"), options: Self.large)
+            try await sink.write(content.prefix(Self.size / 2))
+            await sink.abort()
+            #expect(try await files.entries(folder).count == 2)
+            try await expectNoFolder(named: "cleaner-files-aborted", files)
+        } cleanup: {
+            try? await files.removeTree(folder)
+        }
+    }
+
+    @Test(.requires(.davNextcloud)) func aFullQuotaIsNoFullDisk() async throws {
+        let user = "quota-\(UUID().uuidString.lowercased())"
+        let password = UUID().uuidString
+        try await askAdministrator("POST", "cloud/users", ["userid": user, "password": password, "quota": "1 MB"])
+        try await withCleanup {
+            let files = named("large", try await connect(.davNextcloud, user: user, password: password))
+            defer { files.disconnect() }
+            for size in [2 << 20, Self.size] {
+                await #expect(throws: VFSError.quotaExceeded, "\(size)") {
+                    try await files.writeFile(
+                        path("large"), Data(count: size),
+                        options: WriteOptions(mode: .create, expectedSize: UInt64(size)))
+                }
+            }
+            #expect(try await files.entries(.root).contains { $0.name.display == "large" } == false)
+            try await expectNoFolder(named: "large", files)
+        } cleanup: {
+            try await askAdministrator("DELETE", "cloud/users/\(user)")
+        }
+    }
+
+    /// The same with a known name for the folder of an upload.
+    private func named(_ name: String, _ files: WebDAVFileSystem) -> WebDAVFileSystem {
+        WebDAVFileSystem(
+            id: files.id, client: files.client, profile: files.profile, hasFreeSpace: true, uploadName: { name })
+    }
+
+    private func expectNoFolder(named name: String, _ files: WebDAVFileSystem) async throws {
+        let folder = try #require(try CloudPaths(files.client.address.full(.root))?.uploads).appending(name)
+        await #expect(throws: WebDAVRefusal(status: 404)) {
+            try await files.client.at(folder).properties(["resourcetype"], of: .root, isFolder: true)
+        }
+    }
+
+    /// Returns the data of the answer. The user of the test servers is the administrator.
+    @discardableResult
+    private func askAdministrator(
+        _ method: String, _ path: String, _ values: [String: String] = [:]
+    ) async throws -> [String: Any] {
+        let address = try #require(TestEndpoints.current.value(for: TestServer.davNextcloud.key))
+        let login = Data("\(try #require(TestEndpoints.user)):\(try #require(TestEndpoints.password))".utf8)
+        let transport = HTTPTransport()
+        defer { transport.invalidate() }
+        let answer = try await transport.send(
+            HTTPRequest(
+                method, try #require(URL(string: "http://\(address)/ocs/v2.php/\(path)?format=json")),
+                headers: [
+                    "Authorization": "Basic " + login.base64EncodedString(), "OCS-APIRequest": "true",
+                    "Content-Type": "application/json",
+                ], body: values.isEmpty ? nil : .data(try JSONEncoder().encode(values))))
+        var data = Data()
+        while let part = try await answer.body.read(upTo: 1 << 16) { data += part }
+        try #require(answer.status == 200, "\(path): \(answer.status)")
+        let document = try JSONSerialization.jsonObject(with: data) as? [String: [String: Any]]
+        return document?["ocs"]?["data"] as? [String: Any] ?? [:]
+    }
+}
+
 // MARK: - Helpers
 
 private func connect(
     _ server: TestServer, _ folder: String = "", authentication: WebDAVConfiguration.Authentication = .automatic,
-    password: String? = nil, prompts: Recorder<CredentialRequest> = Recorder()
+    user: String? = nil, password: String? = nil, prompts: Recorder<CredentialRequest> = Recorder()
 ) async throws -> WebDAVFileSystem {
     let address = try #require(TestEndpoints.current.value(for: server.key))
-    let user = try #require(TestEndpoints.user)
+    let user = try user ?? #require(TestEndpoints.user)
     let scheme = server.key == TestServer.davApacheTLS.key ? "https" : "http"
     let root = server.key == TestServer.davNextcloud.key ? "remote.php/dav/files/\(user)/" : ""
     var configuration = WebDAVConfiguration(

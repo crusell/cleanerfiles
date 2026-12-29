@@ -57,12 +57,16 @@ func path(_ text: String) -> VFSPath {
 
 func secret(_ text: String) -> Secret { Secret(bytes: Array(text.utf8)) }
 
-/// Plays the exchanges to `body`, with the root at `/dav/`. Reports what the server has seen before what the client
+/// Plays the exchanges to `body`, with the root at `/dav/` or `root`. Reports what the server has seen before what the client
 /// made of it.
-func play(_ exchanges: [Exchange], _ body: (WebDAVFileSystem) async throws -> Void) async throws {
+func play(
+    _ exchanges: [Exchange], root: String = "dav", profile: WebDAVProfile = .generic,
+    _ body: (WebDAVFileSystem) async throws -> Void
+) async throws {
     try await withServer(exchanges) { port in
-        let client = try WebDAVClient(configuration(port: port)) { secret("password") }
-        let files = WebDAVFileSystem(id: .local, client: client, hasFreeSpace: true)
+        let client = try WebDAVClient(configuration(port: port, root: root)) { secret("password") }
+        let files = WebDAVFileSystem(
+            id: .local, client: client, profile: profile, hasFreeSpace: true, uploadName: { "new" })
         defer { files.disconnect() }
         try await body(files)
     }
@@ -79,6 +83,6 @@ func withServer(_ exchanges: [Exchange], _ body: (UInt16) async throws -> Void) 
     try result.get()
 }
 
-func configuration(port: UInt16) -> WebDAVConfiguration {
-    WebDAVConfiguration(url: URL(string: "http://127.0.0.1:\(port)/dav")!, user: "demo")
+func configuration(port: UInt16, root: String = "dav") -> WebDAVConfiguration {
+    WebDAVConfiguration(url: URL(string: "http://127.0.0.1:\(port)/\(root)")!, user: "demo")
 }

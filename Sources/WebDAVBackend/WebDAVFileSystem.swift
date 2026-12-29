@@ -1,6 +1,7 @@
 import Diagnostics
 import Foundation
 import HTTPTransport
+import Synchronization
 import VFS
 
 /// The files of a WebDAV server below the folder of its URL (protocols.md section 8).
@@ -12,13 +13,25 @@ final class WebDAVFileSystem: FileSystem {
 
     let id: FileSystemID
     let client: WebDAVClient
+    let profile: WebDAVProfile
     private let hasFreeSpace: Bool
+    private let uploadName: @Sendable () -> String
+    /// The forms of the address to try in a `Destination`, until one has helped: a proxy may have changed the host or the
+    /// scheme, which the server compares with its own.
+    private let destinations: Mutex<[WebDAVAddress]>
     private let log: Log
 
-    init(id: FileSystemID, client: WebDAVClient, hasFreeSpace: Bool, log: Log = Log(.webDAVBackend)) {
+    init(
+        id: FileSystemID, client: WebDAVClient, profile: WebDAVProfile = .generic, hasFreeSpace: Bool,
+        uploadName: @escaping @Sendable () -> String = { "cleaner-files-" + UUID().uuidString.lowercased() },
+        log: Log = Log(.webDAVBackend)
+    ) {
         self.id = id
         self.client = client
+        self.profile = profile
         self.hasFreeSpace = hasFreeSpace
+        self.uploadName = uploadName
+        destinations = Mutex(client.address.formsOfDestination)
         self.log = log
     }
 
@@ -32,24 +45,30 @@ final class WebDAVFileSystem: FileSystem {
             try await needCredential(CredentialRequest(kind: .password, fileSystem: id, prompt: configuration.user))
         }
         do {
-            return WebDAVFileSystem(id: id, client: client, hasFreeSpace: try await check(client))
+            let (answer, hasFreeSpace) = try await check(client)
+            let profile =
+                if let chosen = configuration.profile { chosen } else {
+                    try await WebDAVProfile(of: client, header: { answer[$0] })
+                }
+            return WebDAVFileSystem(id: id, client: client, profile: profile, hasFreeSpace: hasFreeSpace)
         } catch {
             client.invalidate()
             throw error
         }
     }
 
-    /// Whether the server tells the free space.
-    private static func check(_ client: WebDAVClient) async throws -> Bool {
+    /// The answer about the root, and whether the server tells the free space.
+    private static func check(_ client: WebDAVClient) async throws -> (HTTPResponse, hasFreeSpace: Bool) {
         do {
             let options = try await client.perform(.init(method: "OPTIONS", path: .root, isFolder: true))
             let methods = options["Allow"]?.uppercased().split { $0 == "," || $0 == " " }
             if options["DAV"] == nil, methods?.contains("PROPFIND") == false {
                 throw VFSError.unsupported(operation: "PROPFIND")
             }
-            let root = try await client.properties(["resourcetype"] + WebDAVClient.quota, of: .root, isFolder: true)
+            let (response, root) = try await client.answer(
+                ["resourcetype"] + WebDAVClient.quota, of: .root, isFolder: true)
             guard root.requested.isCollection else { throw VFSError.notADirectory(.root) }
-            return root.requested.availableBytes != nil
+            return (response, root.requested.availableBytes != nil)
         } catch {
             // A server that refuses `OPTIONS` counts as one without `PROPFIND`.
             throw vfsError(error, "PROPFIND", at: .root)
@@ -63,7 +82,8 @@ final class WebDAVFileSystem: FileSystem {
         Capabilities(
             caseSensitive: true, resumeRead: true, resumeWrite: false, atomicRename: false,
             sinkPublishesAtomically: false, bulkRemove: false, copyWithinFileSystem: true, checksums: [],
-            setModifiedOnWrite: false, setModified: false, posixPermissions: false, symlinks: false, trash: false,
+            setModifiedOnWrite: profile.isCloud, setModified: false, posixPermissions: false, symlinks: false,
+            trash: false,
             freeSpace: hasFreeSpace, maxConcurrentOperations: 4, readOnly: false, limited: false)
     }
 
@@ -82,7 +102,7 @@ final class WebDAVFileSystem: FileSystem {
                     try await list(directory) { continuation.yield($0) }
                     continuation.finish()
                 } catch {
-                    continuation.finish(throwing: vfsError(error, "PROPFIND", at: directory))
+                    continuation.finish(throwing: failure(error, "PROPFIND", at: directory))
                 }
             }
             continuation.onTermination = { _ in task.cancel() }
@@ -185,31 +205,69 @@ final class WebDAVFileSystem: FileSystem {
             if existing.isCollection { throw VFSError.isADirectory(path) }
             if options.mode == .create { throw VFSError.alreadyExists(path) }
         }
-        var request = WebDAVClient.Request(method: "PUT", path: path)
+        var date: [String: String] = [:]
+        // Nextcloud refuses the first day of 1970, and what is before it.
+        if profile.isCloud, let modified = options.modified, modified.seconds > 86_400 {
+            date["X-OC-Mtime"] = String(modified.seconds)
+        }
+        if profile == .nextcloud, let size = options.expectedSize, size >= ChunkedUpload.smallestFile,
+            let uploads = try CloudPaths(client.address.full(path))?.uploads
+        {
+            return try sendInChunks(path, size, options.mode, uploads, date)
+        }
+        var request = WebDAVClient.Request(method: "PUT", path: path, headers: date)
         request.replyTimeout = Self.replyTimeout(for: options.expectedSize ?? 0)
         if let size = options.expectedSize, size >= Self.sizeToAskFor { request.headers["Expect"] = "100-continue" }
         var removeRemains: (@Sendable (UInt64) async -> Void)?
         if options.mode == .create {
             request.headers["If-None-Match"] = "*"
-            removeRemains = { [client] in await Self.removeRemains(of: $0, at: path, client) }
+            removeRemains = { [client] in await Self.removeRemains(of: 0...$0, at: path, client) }
         }
         return WebDAVUpload(
-            { [self, request] content in
+            { [self, request, date] content in
                 var request = request
                 request.body = .stream(content, length: options.expectedSize)
-                try await put(request)
+                do { checkDate(try await client.perform(request), date) } catch let refusal as WebDAVRefusal
+                    where Self.makesNothing.contains(refusal.status)
+                { throw WebDAVUpload.NothingMade(error: await uploadError(refusal, at: path)) } catch {
+                    throw failure(error, "PUT", at: path)
+                }
             }, removeRemains: removeRemains)
     }
 
-    /// Removes what is left of an upload that has sent `sent` bytes. There was no file before it, but many servers show
-    /// one only when it is complete, so another client can have made one meanwhile. A larger one is not ours. A pause
-    /// waits for this.
-    private static func removeRemains(of sent: UInt64, at path: VFSPath, _ client: WebDAVClient) async {
+    private func sendInChunks(
+        _ path: VFSPath, _ size: UInt64, _ mode: WriteOptions.Mode, _ uploads: VFSPath,
+        _ date: [String: String]
+    ) throws -> WebDAVUpload {
+        let upload = try ChunkedUpload(client, to: path, size: size, uploads: uploads, name: uploadName())
+        return WebDAVUpload(
+            { [self] content in
+                do {
+                    let response = try await upload.send(content, headers: date) {
+                        guard mode != .create, let existing = try await existing(path) else { return false }
+                        // It has come to be there in the meantime, and would go with all that is in it.
+                        if existing.isCollection { throw VFSError.isADirectory(path) }
+                        return true
+                    }
+                    if let response { checkDate(response, date) }
+                } catch { throw await uploadError(error, at: path) }
+            },
+            removeRemains: { [client] _ in
+                // The server shows the file only when it has all of it.
+                guard await upload.removeFolder(), mode == .create else { return }
+                await Self.removeRemains(of: size...size, at: path, client)
+            })
+    }
+
+    /// Removes what is left of an upload, if it has one of `sizes`. There was no file before it, but many servers show
+    /// one only when it is complete, so another client can have made one meanwhile. One of another size is not ours. A
+    /// pause waits for this.
+    private static func removeRemains(of sizes: ClosedRange<UInt64>, at path: VFSPath, _ client: WebDAVClient) async {
         let limit = Duration.seconds(5)
         for _ in 0..<5 {
             guard
                 let found = try? await client.properties(WebDAVClient.listed, of: path, replyTimeout: limit).requested,
-                !found.isCollection, let size = found.size, size <= sent
+                !found.isCollection, let size = found.size, sizes.contains(size)
             else { return }
             do {
                 try await client.perform(.init(method: "DELETE", path: path, replyTimeout: limit))
@@ -222,16 +280,20 @@ final class WebDAVFileSystem: FileSystem {
         }
     }
 
+    private func checkDate(_ response: HTTPResponse, _ date: [String: String]) {
+        guard !date.isEmpty, response["X-OC-MTime"] != "accepted" else { return }
+        log.warning("The server did not take the modification date of an upload")
+    }
+
     /// A refusal with one of these statuses leaves no part of the file.
     private static let makesNothing: Set<Int> = [401, 403, 404, 405, 409, 412, 423, 429, 501]
 
-    private func put(_ request: WebDAVClient.Request) async throws {
-        do { try await client.perform(request) } catch let refusal as WebDAVRefusal
-            where Self.makesNothing.contains(refusal.status)
-        {
-            let error = refusal.status == 401 ? await answerChallenge(refusal) : refusal
-            throw WebDAVUpload.NothingMade(error: vfsError(error, "PUT", at: request.path))
-        } catch { throw vfsError(error, "PUT", at: request.path) }
+    /// Answers the challenge if there is one.
+    private func uploadError(_ error: any Error, at path: VFSPath) async -> VFSError {
+        guard let refusal = error as? WebDAVRefusal, refusal.status == 401 else {
+            return failure(error, "PUT", at: path)
+        }
+        return failure(await answerChallenge(refusal), "PUT", at: path)
     }
 
     /// The server lets everybody read, so nobody has been asked yet, or the login has run out. The folder exists: this
@@ -281,9 +343,27 @@ final class WebDAVFileSystem: FileSystem {
     ) async throws {
         var request = WebDAVClient.Request(method: method, path: from, isFolder: isFolder)
         request.replyTimeout = Self.replyTimeout(for: size)
-        request.headers["Destination"] = client.address.text(to, isFolder: isFolder)
         request.headers["Overwrite"] = overwrite ? "T" : "F"
-        try await reporting(method, from, target: to) { [request] in try await client.perform(request) }
+        try await reporting(method, from, target: to) { [request] in
+            var refusal: WebDAVRefusal?
+            for address in destinations.withLock({ $0 }) {
+                var request = request
+                request.headers["Destination"] = address.text(to, isFolder: isFolder)
+                do {
+                    try await client.perform(request)
+                    if refusal != nil { destinations.withLock { $0 = [address] } }
+                    return
+                } catch let next as WebDAVRefusal where refusal != nil || next.status == 502 {
+                    refusal = refusal ?? next
+                    if [400, 502].contains(next.status) { continue }
+                    // The server takes this form, but its answer can also come from the first request having been carried
+                    // out. So that one counts, and the next try gets the right error.
+                    destinations.withLock { $0 = [address] }
+                    break
+                }
+            }
+            if let refusal { throw refusal }
+        }
     }
 
     /// For a server that copies the file, or passes it on when all of it is there: 10 MB/s at least.
@@ -312,11 +392,15 @@ final class WebDAVFileSystem: FileSystem {
 
     // MARK: - Helpers
 
+    private func failure(_ error: any Error, _ method: String, at path: VFSPath, target: VFSPath? = nil) -> VFSError {
+        vfsError(error, method, at: path, target: target, profile: profile)
+    }
+
     @discardableResult
     private func reporting<Result>(
         _ method: String, _ path: VFSPath, target: VFSPath? = nil, _ body: () async throws -> Result
     ) async throws -> Result {
-        do { return try await body() } catch { throw vfsError(error, method, at: path, target: target) }
+        do { return try await body() } catch { throw failure(error, method, at: path, target: target) }
     }
 }
 

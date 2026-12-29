@@ -40,7 +40,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | SSH: logging in through the system's `ssh`, also through a jump host, checking and remembering host keys, and opening channels (not connected to the app yet) | Done |
 | Legacy SCP: reading the folder listings of servers without SFTP, the file transfer protocol and the shell commands (no connection yet) | Done |
 | SFTP: the protocol's packets, including the OpenSSH extensions, opening a session on a server, and reading and writing files with resume (not yet usable in the app) | Done |
-| S3 and WebDAV: the shared HTTP client, the file operations of S3 with uploads that can be resumed, and those of WebDAV (not yet usable in the app) | Done |
+| S3 and WebDAV: the shared HTTP client, the file operations of S3 with uploads that can be resumed, and those of WebDAV, with large uploads to Nextcloud in chunks (not yet usable in the app) | Done |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
 
 ## Build from source

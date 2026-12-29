@@ -309,6 +309,43 @@ struct Transcript_WebDAV_Operations {
         }
     }
 
+    /// A proxy can hide from the server which address the client uses.
+    @Test(arguments: ["MOVE", "COPY"]) func anotherDestinationIsTriedBehindAProxy(method: String) async throws {
+        func go(_ destination: String, _ code: Int) -> Exchange {
+            Exchange("\(method) /dav/f", ["Destination: \(destination)", "Overwrite: F"], status(code))
+        }
+        let first = [Self.isFile("f"), go("http://127.0.0.1:*", 502)]
+        for (second, error) in [
+            (201, nil), (400, VFSError.serverBusy), (502, .serverBusy), (404, .serverBusy),
+        ] {
+            try await play(first + [go("/dav/g", second)]) { files async throws in
+                var result: VFSError?
+                do { try await transfer(method, files, to: path("g")) } catch { result = error as? VFSError }
+                #expect(result == error)
+            }
+        }
+        // The first request can have been carried out, so the error of the second is not told. The next try tells it.
+        try await play(first + [go("/dav/g", 412), Self.isFile("f"), go("/dav/g", 412)]) { files async throws in
+            await #expect(throws: VFSError.serverBusy) { try await transfer(method, files, to: path("g")) }
+            await #expect(throws: VFSError.alreadyExists(path("g"))) {
+                try await transfer(method, files, to: path("g"))
+            }
+        }
+        // Without a `502` it is not about the address.
+        try await play([Self.isFile("f"), go("http://127.0.0.1:*", 400)]) { files async throws in
+            await #expect(throws: VFSError.other(domain: "webdav", code: 400, message: "HTTP 400")) {
+                try await transfer(method, files, to: path("g"))
+            }
+        }
+        // The form that has helped comes first from then on.
+        try await play(first + [go("/dav/g", 201), Self.isFile("f"), go("/dav/g", 201)]) { files async throws in
+            for _ in 0..<2 { try await transfer(method, files, to: path("g")) }
+        }
+        let addresses = try WebDAVAddress(URL(string: "https://dav.example:81/a")!).formsOfDestination
+        #expect(
+            addresses.dropFirst().map { $0.text(path("b"), isFolder: true) } == ["/a/b/", "http://dav.example:81/a/b/"])
+    }
+
     @Test func aLargeFileGetsMoreTime() {
         #expect(WebDAVFileSystem.replyTimeout(for: 0) == .seconds(120))
         #expect(WebDAVFileSystem.replyTimeout(for: 100_000_000_000) == .seconds(10_120))

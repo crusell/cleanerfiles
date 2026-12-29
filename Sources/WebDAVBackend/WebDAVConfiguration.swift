@@ -9,6 +9,8 @@ struct WebDAVConfiguration: Sendable {
     var url: URL
     var user: String
     var authentication = Authentication.automatic
+    /// Without one the server is looked at.
+    var profile: WebDAVProfile?
 }
 
 /// The addresses of the files below the root.
@@ -16,8 +18,8 @@ struct WebDAVAddress: Sendable {
     /// Without brackets around an IPv6 address.
     let host: String
     /// Scheme, host and port.
-    private let origin: String
-    private let base: VFSPath
+    private var origin: String
+    private var base: VFSPath
 
     init(_ url: URL) throws {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -36,6 +38,23 @@ struct WebDAVAddress: Sendable {
 
     /// The path that a server sees, decoded.
     func full(_ path: VFSPath) throws -> VFSPath { try VFSPath(components: base.components + path.components) }
+
+    /// The address of another folder of the same server.
+    func moved(to base: VFSPath) -> WebDAVAddress {
+        var address = self
+        address.base = base
+        return address
+    }
+
+    /// This one, and as a server behind a proxy may know it: without a host, and without TLS.
+    var formsOfDestination: [WebDAVAddress] {
+        var pathOnly = self
+        pathOnly.origin = ""
+        guard origin.hasPrefix("https:") else { return [self, pathOnly] }
+        var plain = self
+        plain.origin = "http" + origin.dropFirst(5)
+        return [self, pathOnly, plain]
+    }
 
     /// Some servers want the slash after a folder.
     func text(_ path: VFSPath, isFolder: Bool) -> String {
