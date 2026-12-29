@@ -289,9 +289,8 @@ struct Unit_Transfer_DataPathCopy {
             // The sink had published when the check of the copy failed. The next run finds a file that it must not
             // replace without being told to.
             #expect(copy.way.moves, comment)
-            await #expect(throws: VFSError.alreadyExists(copy.setup.to), comment) {
-                _ = try await next.run(chunkSize: chunk)
-            }
+            let outcome = try await raised(comment) { try await next.run(chunkSize: chunk) }
+            #expect(outcome.askedKind == .fileExists, comment)
             try await copy.checkNothingIsLost(comment)
         } else {
             let details = try await next.run(chunkSize: chunk)
@@ -418,7 +417,6 @@ struct Unit_Transfer_DataPathCopy {
     @Test(arguments: [false, true], [false, true])
     func aForeignPartialFileIsLeftAlone(isOneFileSystem: Bool, isLate: Bool) async throws {
         var copy = try await Case(Way(isOneFileSystem: isOneFileSystem))
-        let part = try path("to/.file.cfmpart")
         if isLate {
             var recorded = copy.recordedDestination
             recorded.before = { [destination = copy.destination] call in
@@ -429,7 +427,9 @@ struct Unit_Transfer_DataPathCopy {
         } else {
             try await copy.destination.put(foreign, at: "to/.file.cfmpart")
         }
-        await #expect(throws: VFSError.alreadyExists(part)) { _ = try await copy.setup.run(chunkSize: chunk) }
+        let outcome = try await raised { try await copy.setup.run(chunkSize: chunk) }
+        #expect(outcome.askedKind == .partialExists)
+        #expect(outcome.askedName == ".file.cfmpart")
         #expect(copy.setup.item.tempName == nil)
         try await copy.setup.discard()
         #expect(try await copy.destination.content("to/.file.cfmpart") == foreign)
@@ -444,7 +444,7 @@ struct Unit_Transfer_DataPathCopy {
         copy.setup.beforeSave = { [saved = copy.setup.saved] _ in
             if !saved.values.isEmpty { throw CancellationError() }
         }
-        await #expect(throws: VFSError.self) { _ = try await copy.setup.run(chunkSize: chunk) }
+        #expect(try await raised { try await copy.setup.run(chunkSize: chunk) }.askedKind == .partialExists)
         try await copy.setup.discard()
         #expect(try await copy.destination.content("to/.file.cfmpart") == foreign)
     }
@@ -457,7 +457,7 @@ struct Unit_Transfer_DataPathCopy {
         var setup = try setup(destination, destination)
         setup.kind = .symlink
         setup.policy = .overwrite
-        await #expect(throws: VFSError.alreadyExists(try path("to/.file.cfmpart"))) { _ = try await setup.run() }
+        #expect(try await raised { try await setup.run() }.askedName == ".file.cfmpart")
         #expect(try await destination.content("to/.file.cfmpart") == foreign)
         #expect(try await destination.content("to/file") == old)
     }
@@ -465,9 +465,9 @@ struct Unit_Transfer_DataPathCopy {
     @Test func aForeignOldFileIsLeftAlone() async throws {
         let copy = try await Case(Way(replaces: true, renamesAtomically: false))
         try await copy.destination.put(foreign, at: "to/.file.cfmold")
-        await #expect(throws: VFSError.alreadyExists(try path("to/.file.cfmold"))) {
-            _ = try await copy.setup.run(chunkSize: chunk)
-        }
+        let outcome = try await raised { try await copy.setup.run(chunkSize: chunk) }
+        #expect(outcome.askedKind == .partialExists)
+        #expect(outcome.askedName == ".file.cfmold")
         #expect(copy.setup.saved.values.allSatisfy { $0.step == .none })
         #expect(try await copy.destination.content("to/file") == old)
         try await copy.setup.discard()
@@ -490,7 +490,7 @@ struct Unit_Transfer_DataPathCopy {
         var setup = ItemCopySetup(
             source: recorded, try path("to/file"), destination: recorded, try path("to/file"))
         setup.policy = .overwrite
-        await #expect(throws: VFSError.alreadyExists(try path("to/file"))) { _ = try await setup.run() }
+        #expect(try await raised { try await setup.run() } == .skip(warning: "sameFile"))
         #expect(recorded.calls.isEmpty)
         #expect(setup.saved.values.isEmpty)
     }
@@ -499,9 +499,17 @@ struct Unit_Transfer_DataPathCopy {
     func anExistingFileIsReplacedOnlyByOverwrite(policy: ConflictPolicy) async throws {
         var copy = try await Case(Way(replaces: true))
         copy.setup.policy = policy
-        await #expect(throws: VFSError.alreadyExists(copy.setup.to)) { _ = try await copy.setup.run() }
-        #expect(copy.recordedSource.calls.isEmpty)
-        #expect(copy.recordedDestination.calls.map(\.operation) == [.capabilities, .stat])
+        let outcome = try await raised { try await copy.setup.run() }
+        switch policy {
+        // The source is older.
+        case .skip, .overwriteIfNewer: #expect(outcome == .skip(warning: nil))
+        case .keepBoth: #expect(outcome == .rename(to: try path("to/file 2")))
+        default: #expect(outcome.askedKind == .fileExists)
+        }
+        #expect(copy.recordedSource.calls.map(\.operation) == [.stat])
+        #expect(copy.recordedDestination.calls.allSatisfy { [.capabilities, .stat].contains($0.operation) })
+        #expect(copy.setup.saved.values.isEmpty)
+        #expect(try await copy.destination.names(in: "to") == ["file"])
         #expect(try await copy.destination.content("to/file") == old)
     }
 
@@ -509,7 +517,7 @@ struct Unit_Transfer_DataPathCopy {
         var copy = try await Case(Way())
         copy.setup.policy = .overwrite
         try await copy.destination.createDirectory(copy.setup.to)
-        await #expect(throws: VFSError.alreadyExists(copy.setup.to)) { _ = try await copy.setup.run() }
+        #expect(try await raised { try await copy.setup.run() }.askedKind == .typeMismatch)
         #expect(try await copy.destination.names(in: "to") == ["file"])
     }
 
@@ -523,14 +531,14 @@ struct Unit_Transfer_DataPathCopy {
         #expect(copy.setup.saved.values.isEmpty)
     }
 
-    @Test func aDestinationWithoutLinksIsRefused() async throws {
+    @Test func aLinkIsSkippedWhereThereAreNone() async throws {
         let source = try await fromAndTo(partSize: chunk)
         try await source.createSymlink(at: path("from/file"), target: "elsewhere")
         let recorded = RecordingFileSystem(
             try await fromAndTo(far, capabilities { $0.symlinks = false }, partSize: chunk))
         var setup = try setup(source, recorded)
         setup.kind = .symlink
-        await #expect(throws: VFSError.unsupported(operation: "createSymlink")) { _ = try await setup.run() }
+        #expect(try await raised { try await setup.run() } == .skip(warning: "symlinkSkipped"))
         #expect(recorded.calls.map(\.operation) == [.capabilities])
     }
 
@@ -622,7 +630,7 @@ struct Unit_Transfer_DataPathCopy {
         var setup = try setup(isOneFileSystem ? recorded : source, recorded)
         setup.policy = .overwrite
         await #expect(throws: VFSError.alreadyExists(setup.to)) { _ = try await setup.run(chunkSize: chunk) }
-        #expect(recorded.calls.map(\.operation) == [.capabilities, .stat])
+        #expect(recorded.calls.map(\.operation) == [.capabilities, .stat] + (isOneFileSystem ? [.stat] : []))
         #expect(try await destination.target("to/file") == "other")
         #expect(try await destination.content("to/other") == foreign)
     }
@@ -764,7 +772,12 @@ struct Unit_Transfer_DataPathCopy {
             destination: RecordingFileSystem(server, id: .connection(UUID())), file)
         setup.policy = .overwrite
         setup.removesSource = true
-        await #expect(throws: VFSError.alreadyExists(file)) { _ = try await setup.run(chunkSize: chunk) }
+        if publishesOnFinish {
+            // Size and date say only that they can be one file.
+            await #expect(throws: VFSError.alreadyExists(file)) { _ = try await setup.run(chunkSize: chunk) }
+        } else {
+            #expect(try await raised { try await setup.run(chunkSize: chunk) } == .skip(warning: "sameFile"))
+        }
         #expect(setup.item.tempName == nil)
         #expect(try await server.content("to/file") == new)
         #expect(try await server.names(in: "to") == ["file"])
@@ -781,7 +794,7 @@ struct Unit_Transfer_DataPathCopy {
         var setup = try setup(server, server)
         setup.policy = .overwrite
         setup.removesSource = true
-        await #expect(throws: VFSError.alreadyExists(setup.to)) { _ = try await setup.run(chunkSize: chunk) }
+        #expect(try await raised { try await setup.run(chunkSize: chunk) } == .skip(warning: "sameFile"))
         #expect(setup.item.tempName == nil)
         #expect(try await server.content("from/file") == new)
         #expect(try await server.names(in: "from") == ["file"])

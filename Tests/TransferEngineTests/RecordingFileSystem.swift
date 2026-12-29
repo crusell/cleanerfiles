@@ -32,6 +32,8 @@ struct RecordingFileSystem: FileSystem {
     var unsupported: Set<Operation> = []
     /// Runs after the call is listed and before it is passed on.
     var before: @Sendable (Call) async throws -> Void = { _ in }
+    /// Runs when a `rename` has been done. The caller sees its error, as when the answer of a server is lost.
+    var afterRename: @Sendable (Call) async throws -> Void = { _ in }
     /// What `stat` says instead of the entry.
     var stated: @Sendable (VFSPath, Entry) -> Entry = { $1 }
     /// What `trash` says instead of where the item is then.
@@ -119,6 +121,7 @@ struct RecordingFileSystem: FileSystem {
     func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
         try await enter(.rename, from, to, overwrite: overwrite)
         try await wrapped.rename(from, to: to, overwrite: overwrite)
+        try await afterRename(Call(operation: .rename, paths: [from, to], overwrite: overwrite))
     }
 
     func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws {

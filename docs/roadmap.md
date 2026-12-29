@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T20` (one manual check of `M1-T12`, gap 18, and those of `M1-T16` to `M1-T20` open), `M3-T01`, `M3-T02` (its first criterion, the native servers, waits for a download that needs the product owner's agreement), `M3-T03`, `M3-T04`, `M3-T05`, `M3-T06` (its live server tests have not run on Linux), `M3-T09`, `M3-T12`, `M3-T13` and `M3-T14` (not yet built on Linux); `M7-T01` to `M7-T03`; `M2-T01` to `M2-T05`, `M2-T09` to `M2-T14`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there, last checked with `M1-T16`. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T20` (one manual check of `M1-T12`, gap 18, and those of `M1-T16` to `M1-T20` open), `M3-T01`, `M3-T02` (its first criterion, the native servers, waits for a download that needs the product owner's agreement), `M3-T03`, `M3-T04`, `M3-T05`, `M3-T06` (its live server tests have not run on Linux), `M3-T07`, `M3-T09`, `M3-T12`, `M3-T13` and `M3-T14`; `M7-T01` to `M7-T03` and `M7-T08`; `M2-T01` to `M2-T05`, `M2-T09` to `M2-T15`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`; `M4-T08` (its manual check is open, and drag and drop and the context menu in columns come with `M2-T22` and `M2-T23`); `M4-T09` (its measurement on the reference Mac and its manual check are open; drag and drop and the context menu as for `M4-T08`); `M4-T01`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there, last checked at `c0de153`, which has everything above but `M4-T09`; tests that need the servers were not run there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -310,7 +310,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `spikes/S12-scp-listing/run.sh` prints `PASS` or `FAIL` per userland (BusyBox with Dropbear, GNU, BSD, macOS) for: every entry except names with newlines is listed correctly, including names with spaces, quotes, non-ASCII bytes, symbolic links and devices; uploads and downloads with `scp -t` and `scp -f` are byte-identical; each command of `protocols.md` section 5.3 runs; each error maps to its row in section 5.6. Not met in full: macOS was tested without ssh and without the permission and disk-full errors, no real BSD was used (a FreeBSD userland on Linux was), and quota errors were not tested. Everything that was run passes with the corrected commands, names with newlines included.
   - [x] After the injection names of `testing.md` section 15 are listed, uploaded, downloaded and deleted, no file named `pwned` exists on the server.
   - [x] ADR 0006 has a "Spike result" section stating whether legacy SCP stays in v1 and in which shape.
-- **Still open**: the fixtures, images and first test suite are in the spike folder only; `M7-T08` and `M7-T10` bring them in.
+- **Still open**: the first test suite (shell injection) is in the spike folder only; `M7-T10` brings it in. `M7-T08` brought in the listing fixtures and the images.
 - **Out of scope**: `SCPBackend`. Fallback: narrow the mode (for example require the GNU variant, or add a `cat` fallback) or move legacy SCP out of v1, in which case tasks `M7-T08` to `M7-T11` move to section 5, "Deferred".
 
 #### M0-S13: XPCSession bidirectional requests, event throughput, crash recovery, and the script-assembled bundle
@@ -836,14 +836,15 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M2-T13.
 - **Read first**: `transfers.md` sections 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7 and 24 (decisions 9, 10, 11); `architecture.md` section 4.2 (timestamp precision).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_Transfer_Conflicts'` passes: each policy of `transfers.md` section 9.1 against each combination of source kind and existing target kind, with newer, older and equal timestamps at each precision; the test asserts the resulting tree and the raised conflicts.
-  - [ ] "Apply to all" is remembered per job and per conflict kind; type mismatches and case collisions are never resolved by an overwrite policy; keep-both produces `name 2.ext`, `name 3.ext` and keeps the listed double extensions together.
-  - [ ] An unknown time zone makes differences up to 14 hours undetermined, and undetermined counts as "not newer".
-  - [ ] A job with a pending decision keeps running its other items (asserted with the scheduler).
+  - [x] `swift test --filter 'Unit_Transfer_Conflicts'` passes: each policy of `transfers.md` section 9.1 against each combination of source kind and existing target kind, with newer, older and equal timestamps at each precision; the test asserts the resulting tree and the raised conflicts.
+  - [x] "Apply to all" is remembered per job and per conflict kind; type mismatches and case collisions are never resolved by an overwrite policy; keep-both produces `name 2.ext`, `name 3.ext` and keeps the listed double extensions together.
+  - [x] An unknown time zone makes differences up to 14 hours undetermined, and undetermined counts as "not newer".
+  - [x] A job with a pending decision keeps running its other items (asserted with the scheduler).
 - **Notes from `M2-T11`**: A merging move must expand its directory. The destinations of children are fixed when they are found and must follow a keep-both name of their directory. The lister does not detect `caseCollision`.
 - **Notes from `M2-T13`**: (1) A move by rename uses `overwrite` false under every policy; Replace needs a rename with `overwrite`, or copy and remove. (2) Replace on a move goes through the same-folder check of `transfers.md` section 6.3; keep it, and explain in the conflict that both sides are the same file. (3) `partialExists`: a foreign `.cfmpart` or `.cfmold` fails with `alreadyExists` until this task. A creating call that lost its connection can leave a `.cfmpart` that no item knows. The kind also covers a leftover `.X.cfmpart` that is a source beside `X` in one job: it is normally published first, and `X` then fails with `alreadyExists` for that name. Nothing is lost, but the user needs a way out. (4) Only `overwrite` replaces, and a copy merges folders under every policy. (5) The lister skips links by asking the job's destination directory once; the links that it cannot judge (`transfers.md` section 9.6) still fail with `unsupported`. (6) The notes of `M2-T17` on a repeated move and on the temporary name of a failed item concern conflicts too.
 - **Note from `M2-T13`, before `M2-T22` offers copies**: a folder that is copied into itself by a second route is not recognised, and the lister then follows its own copies until the path is too long or the disk is full. Routes: two connections to one server, two mount points of one share, a firmlink such as `/System/Volumes/Data/Users`. The check compares paths of one file system only. Device and file number answer it for local folders. For two connections, look in the source for a folder with the end of the destination's path, and only if it is there, make a marker in the destination and look for it through the source.
-- **Notes from `M2-T14`**: (1) `partialExists` also covers a foreign resumable upload for the final name, which fails with `alreadyExists` until this task. (2) `DataPath.createFile` opens the final name with `.create` without looking for such an upload first; ask `resumableWriteOffset`, as `ItemCopy` does. (3) The setting "Resume interrupted transfers automatically" is not read, and a changed source under the policy `ask` restarts from zero without a question.
+- **Notes from `M2-T14`**: (1) `partialExists` also covers a foreign resumable upload for the final name, which fails with `alreadyExists` until this task. (2) `DataPath.createFile` opens the final name with `.create` without looking for such an upload first; ask `resumableWriteOffset`, as `ItemCopy` does. (3) The setting "Resume interrupted transfers automatically" is not read, and a changed source under the policy `ask` restarts from zero without a question. This third point is now `M2-T27`.
+- **Done differently**: that both sides are one file is told by the warning `sameFile` after the answer, not in the question, because `Entry` has no file id.
 - **Out of scope**: The conflict sheet (`M2-T21`); sync-specific comparison (`M4-T01`).
 
 #### M2-T16: `TransferEngine`: verification and attribute preservation
@@ -873,6 +874,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Note**: `TransferJob.move` must take the `JobSummary` together with the terminal state and clear it on Retry, as it does with `pauseReason` and `finishedAt`; Retry also sets `attempts` to 0. Retry of a directory whose listing failed puts it back in `pending_dirs`, sets `expansionComplete` back to false and rebuilds `DirectoryOrder`, which forgets a directory that has ended.
 - **Notes from `M2-T12`**: (1) If the lister ends with a final error before a source has become an item, the job ends `failed` or `completedWithErrors` with `itemsFailed` 0 and without an error; the job summary must carry that error, and Retry must run the expansion again. (2) Until this task, the lister tries again every second without end after a retryable or connection-level error while the connection is reported as connected, also after `authenticationFailed` and `hostKeyRejected`; it needs the attempt limit and back-off. (3) `failExpansion` writes to the journal once per directory that is not listed yet.
 - **Notes from `M2-T13`**: (1) A failed item keeps its `tempName` but not its claim, and can leave its `.cfmpart`. If another item then puts a file under that name, a retry of the first would delete it as its own (`removeOwnTemporary`). Before a retry deletes or continues that file, make sure that it is still its own. (2) If a move to a publishing sink has published and fails before the step `copied` is saved, a repeated run finds its own file and fails with `alreadyExists`; with `overwrite` it does so when the copy has the source's size and a date within about a second. Both files stay. (3) An item with step `copied` whose source has changed or whose copy is gone fails on every retry. (4) A rename or trash that succeeded but reported an interruption fails with `notFound` when it is repeated. (5) Trash and delete count in `bytesTotal`, but their `bytesDone` stays 0.
+- **Note from `M2-T15`**: a keep-both item that is repeated after a lost answer finds its own `name 2` and takes `name 3`, which leaves an empty folder or a second copy.
 - **Out of scope**: Pool-level reconnection (`M3-T10`).
 
 #### M2-T18: `TransferEngine`: recovery after a crash
@@ -888,6 +890,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Notes from `M2-T10`**: (1) `Journal.previousRun` is known only in the run that opened the journal, because opening overwrites `clean_shutdown` and `last_opened_at`. Recovery therefore records on the item itself that its local partial data may be damaged (`transfers.md` section 7.2, check 4), in the same transaction in which it marks the item as interrupted; a test quits in order before a paused job is recovered and expects a restart from zero. This adds a column. (2) Renaming a damaged journal, `quick_check` and `queueProblem` are still to be built. (3) Nothing calls `removeOldItems()`, `jobsOverLimit()` and `remove(_:)` yet. (4) `jobs()` and `items(of:)` load everything at once, which is not measured against P10.
 - **Notes from `M2-T12`**: `ActiveJob.expansionFailed` is only in memory. A job whose expansion ended early, and whose engine is killed before its last item ends, would be recovered as if its expansion had been complete and could end as `completed`. Record it in the journal. After a refused journal write the queue is halted until the engine ends (`transfers.md` section 14.2). Report it with `queueProblem` and recover by opening the journal again without a new engine process; a test fills the journal's disk, frees it, and expects the jobs to go on.
 - **Notes from `M2-T13`**: (1) Run the clean-ups that are owed: cancelled rows with a `tempName` or with `isDirectPartial`. One that gave up, for example because the connection was back too soon, leaves such a row and frees the destination. Recovery must claim the destination and the temporary names before it discards, or it can delete the temporary file of a later item. (2) Never use `Journal.remove` or `removeOldItems` on a job that is still in `active`.
+- **Note from `M2-T15`**: rebuild what is only in memory: skipped children of a moved folder, the counts of held items, the sibling names and the open conflicts (`raiseConflictsAgain` asks again). Sweep the marker folders that a cancelled or ended job left (`transfers.md` section 3).
 - **Note from `M2-T14`**: `bytesDone` can be lower than the length of the partial data. The rule of `transfers.md` section 7.2, check 4, for a Mac that has restarted is not built.
 - **Out of scope**: Process-level recovery through XPC (`M2-T19`).
 
@@ -928,12 +931,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 - **Goal**: Conflicts raised by the engine appear as a sheet on the right window, one at a time, and the answer flows back with "apply to all".
 - **Modules and files**: `Sources/AppCore/Prompts/` (`PromptCoordinator` queueing rules: one sheet per window, arrival order, identical requests share one answer, background requests cancelled after 2 minutes, loss of connection cancels the open prompt; `ConflictModel`); `Sources/AppUI/Sheets/` (conflict sheet and resume sheet); `Tests/AppCoreTests/`.
-- **Depends on**: M2-T20, M2-T04.
+- **Depends on**: M2-T20, M2-T04, M2-T27.
 - **Read first**: `ui.md` sections 8 (queueing, which window, time-outs), 9.2 and 17 (decision 11); `transfers.md` sections 9.1, 9.2 and 9.3; DS 12.3 and 12.4; mockup `06-transfers.html`.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_App_PromptQueue'` passes with an injected clock: one prompt per window at a time; per-window arrival order; two identical requests are shown once and both receive the answer; a background request is answered "cancel" after 2 minutes; the end of the task in which the engine asked closes its prompt; on quit every outstanding request is answered "cancel".
   - [ ] `swift test --filter 'Unit_App_ConflictModel'` passes: a conflict goes to the window that submitted the job, or the frontmost main window if that one is closed; with no window open the attention state is set and the sheet appears when a window opens.
   - [ ] Journey 4: `Unit_App_ConflictModel` (above) is the unit-level check. Manual step, directly after the manual step of journey 3 in `M2-T20`: copy the same file again, expected: the conflict sheet appears and names the file; choose Skip, expected: the job completes with one skipped item and the target file's modification date is unchanged (`stat` before and after).
+- **Note from `M2-T15`**: the warnings `sameFile`, `dateUnclear` and `symlinkSkipped` and the refusals `replacedHoldsSource` and `replacedIsInUse` need user-visible text. The app's Help gets a page on Replace, Keep Both, Merge, Replace Folder and "Apply to all".
 - **Out of scope**: Credential and trust sheets (`M3-T11`), which reuse this queue.
 
 #### M2-T22: File commands: copy, move, trash, delete, rename, new folder, new file, duplicate
@@ -997,6 +1001,17 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_TransferLists'` passes: a saved list returns its entries and conflict policy after a restart; opening it twice adds each entry once; opening it leaves the list unchanged; saving is refused with a reason while a move is prepared; saving under an existing name asks first; rename and delete work.
   - [ ] Manual step on the debug bundle: save a list with "Replace", start it, change a source file, open the list again and press Go, expected: the destination has the changed file and no question is asked.
 - **Out of scope**: iCloud sync of lists; starting lists at a set time.
+
+#### M2-T27: `TransferEngine`: resume as a choice
+
+- **Goal**: The user decides about partial data where the documents say so, instead of the engine always resuming or starting over.
+- **Modules and files**: `Sources/TransferEngine/Conflicts/`, `Sources/TransferEngine/Execution/Resume.swift`; `Tests/TransferEngineTests/`.
+- **Depends on**: M2-T15.
+- **Read first**: `transfers.md` sections 7.2, 9.1 and 9.2; DS 12.4.
+- **Acceptance criteria**:
+  - [ ] `swift test --filter 'Unit_Transfer_ConflictsResume'` passes: with "Resume interrupted transfers automatically" off, an interrupted item raises `partialExists` and keeps its partial data until the answer; Resume continues at its end and Start Over begins at zero; under the policy `ask` a changed source raises the same conflict, for which `resume` is refused; the policy `resume` continues an existing smaller file and asks otherwise; a foreign partial file can be resumed only under check 3 and if it is newer than the source.
+  - [ ] The conflict carries whether Resume is possible, so that the sheet of `M2-T21` can disable the button.
+- **Out of scope**: The resume sheet (`M2-T21`).
 
 ## Milestone 3: SSH and SFTP
 
@@ -1107,12 +1122,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M3-T06, M2-T04.
 - **Read first**: `security.md` sections 6.1, 6.2, 6.3 and 19 (decisions 1 to 4); ADR 0017; `architecture.md` section 8; `testing.md` section 8.2 (F14).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Integration_SSH_HostKey'` passes: first contact raises `confirmHostKey` with state "unknown" and the SHA-256 fingerprint; "trust" appends the key to the app-owned file and connects; "connect once" connects and leaves the file unchanged; "cancel" gives `hostKeyRejected` and no authentication attempt reaches the server (checked in the `sshd` log through the compose helper).
-  - [ ] Through the `ssh-swap` proxy, a second connection after the upstream is switched raises `confirmHostKey` with state "changed"; refusal gives `hostKeyRejected`; replacing the key works only for a key in the app-owned file.
-  - [ ] `swift test --filter 'Unit_SSH_KnownHosts'` passes: the file is created with mode 0600 in a 0700 directory; concurrent edits are serialised; Forget removes entries from the app-owned file only; `~/.ssh/known_hosts` is never written; `listKnownHosts` returns host, key type, SHA-256 fingerprint and trust date for each entry of the app-owned file and nothing from `~/.ssh/known_hosts`.
-  - [ ] Decided and tested here (open since spike S1): whether `GlobalKnownHostsFile`, `KnownHostsCommand` and `VerifyHostKeyDNS` are forced. Today a key in a global file that the user's config names is trusted without a question. `security.md` section 6.1 and ADR 0017 are updated with the answer.
-  - [ ] A known-hosts file that cannot be written gives a notice that the key was not saved; ssh itself connects and only prints a warning.
-  - [ ] A failed integration or fault test attaches the toxiproxy state and the last 200 lines of the server's log (`testing.md` section 17).
+  - [x] `swift test --filter 'Integration_SSH_HostKey'` passes: first contact raises `confirmHostKey` with state "unknown" and the SHA-256 fingerprint; "trust" appends the key to the app-owned file and connects; "connect once" connects and leaves the file unchanged; "cancel" gives `hostKeyRejected` and no authentication attempt reaches the server (checked in the `sshd` log through the compose helper).
+  - [x] Through the `ssh-swap` proxy, a second connection after the upstream is switched raises `confirmHostKey` with state "changed"; refusal gives `hostKeyRejected`; replacing the key works only for a key in the app-owned file.
+  - [x] `swift test --filter 'Unit_SSH_KnownHosts'` passes: the file is created with mode 0600 in a 0700 directory; concurrent edits are serialised; Forget removes entries from the app-owned file only; `~/.ssh/known_hosts` is never written; `listKnownHosts` returns host, key type, SHA-256 fingerprint and trust date for each entry of the app-owned file and nothing from `~/.ssh/known_hosts`.
+  - [x] Decided and tested here (was open since spike S1): whether `GlobalKnownHostsFile`, `KnownHostsCommand` and `VerifyHostKeyDNS` are forced. All are. `security.md` section 6.1 and ADR 0017 are updated with the answer.
+  - [x] A known-hosts file that cannot be written gives a notice that the key was not saved; ssh itself connects and only prints a warning.
+  - [x] A failed integration or fault test attaches the toxiproxy state and the last 200 lines of the server's log (`testing.md` section 17).
+- **Still open**: nothing has been built or run on Linux; its `ssh` can print the changed-key text in another form. Before a release, check that the `ssh` of macOS 27.0 knows `NoHostAuthenticationForProxyCommand`: with an option that it does not know it refuses the whole file. A chain of jump hosts still has `ConnectTimeout 20` in the middle.
 - **Out of scope**: The sheets (`M3-T11`); the "Manage Known Hosts" table (`M4-T12`).
 
 #### M3-T08: `Credentials`: Keychain wrapper with endpoint binding
@@ -1151,6 +1167,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Integration_SSH_Pool'` passes against `sshd-main`: four transfer sessions share one ControlMaster (one authentication in the `sshd` log); killing the ControlMaster moves the connection to `reconnecting` and back to `connected`.
   - [ ] `disconnect` closes every session and child process within 1 s.
 - **Note from `M2-T13`**: Fill `SessionStatus.canRemoveMany` from `Capabilities.bulkRemove` and from nothing else. For each file the engine asks `capabilities(at:)` once and looks up the final name, the source and the temporary name one after the other. Measure target P3 with a real delay; then answer capabilities from memory and make those calls at the same time.
+- **Note from `M3-T07`**: Pass `engine.knownHosts` to `SSHTransportSettings(knownHosts:)` and implement `confirmHostKey` and `hostKeyNotSaved` of `SSHPromptHandler`. Give `connectionNotice` a kind for a key that could not be saved, so that the app has its own text for it. `hostKeyNotSaved` is called before the state becomes `connected`, and a notice goes away when the state changes (`ui.md` section 8), so send it after that change.
 - **Out of scope**: SFTP itself (the pool is tested with a fake backend and with raw exec channels).
 
 #### M3-T11: Credential and host-key prompts end to end
@@ -1164,6 +1181,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_TrustPrompts'` passes: the first-use default is Trust and Connect; on a changed key Return and Esc disconnect and no key equivalent replaces the key; buttons are inactive for 0.75 s after the sheet appears (injected clock); server-supplied prompt text is shown as quoted plain text.
   - [ ] A background-origin request raises no sheet and sets the banner; Review starts a foreground attempt.
   - [ ] Journey 6: `Unit_App_CredentialPrompts` and `Unit_App_TrustPrompts` (above) are the unit-level checks. Manual step after `scripts/test-servers up --native`: open Connect to Server, enter the SFTPGo address and user from `Tests/Servers/.env.generated`, expected: the first-use host-key sheet appears with the server's fingerprint; choose Trust and Connect and enter the password from the same file, expected: the pane reaches "connected" (and shows the remote listing once `M3-T16` is done).
+- **Note from `M3-T07`**: Connect Once can end in `hostKeyRejected` for a host that a `ProxyCommand` of the user reaches with an `ssh` of its own (`security.md` section 6.2).
 - **Out of scope**: Certificate sheets (`M5-T10`); S3 key and archive password sheets (`M6-T14`, `M7-T05`).
 
 #### M3-T12: SFTP codec: packet framing and version 3 packet types
@@ -1200,7 +1218,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] `swift test --filter 'Unit_SFTP_Pipeline'` passes with the channel double: replies arriving in any order reach the right callers; never more than 64 requests or 8 MiB outstanding; a reply time-out yields `timedOut`; a cancelled caller frees its slot and a late reply for it is discarded; end of file on the channel fails every pending request with `connectionLost`.
   - [x] Session establishment: a version other than 3 is `protocolViolation`; request sizes follow `limits@openssh.com` capped at 256 KiB, or 32 KiB without it; the home folder comes from `REALPATH`.
   - [x] `swift test --filter 'Integration_SFTP_Session'` passes against `sshd-main` and `sftpgo`: handshake, negotiated extensions recorded, 1,000 concurrent `LSTAT` requests complete.
-- **Result**: `sshd-main` gives 261,120 bytes for `READ` and `WRITE`; SFTPGo 2.8.0 has no `limits@openssh.com`, so 32 KiB. The two unit suites also pass 20 times in a row and under the thread sanitiser. Not run on Linux, with `up --native`, or against a server without SFTP.
+- **Result**: `sshd-main` gives 261,120 bytes for `READ` and `WRITE`; SFTPGo 2.8.0 has no `limits@openssh.com`, so 32 KiB. The two unit suites also pass 20 times in a row and under the thread sanitiser. The unit suites pass on Linux arm64. The integration suite was not run there, with `up --native`, or against a server without SFTP.
 - **Out of scope**: File data (`M3-T15`); `FileSystem` mapping (`M3-T16`).
 
 #### M3-T15: SFTP file handles: pipelined reads and writes
@@ -1281,6 +1299,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] A restored remote tab stays in "Not connected" and connects only when first shown and "Reconnect automatically" is on; restoring raises no sheet (unit test with a fake engine).
   - [ ] Journey 10: `Unit_App_PaneState` (above) covers the Disconnected and Reconnecting rows from scripted events, including `disconnected(.engineRestarted)`. Manual step with a pane connected to the native SFTPGo: run `pkill -KILL CleanerFilesEngine` in Terminal, expected: within 2 s the remote pane shows the reconnect banner; choose Reconnect, expected: the listing returns without a host-key sheet.
 - **Notes from `M2-T05`**: The app creates one `EngineClient` with its `PromptCoordinator` as handler (`M2-T04`), reads its `updates` for as long as it runs and passes each to the `EngineEventRouter`. The relaunched engine knows no connection, so Reconnect calls `ConnectionStates.add`, sends `connect`, and the listings of that connection start again at `connected`. `stopped` needs the banner with Try Again (`allowRelaunch()`; transfers.md section 16). A connection added in the instant after a crash can show Reconnecting until its next state event.
+- **Note from `M4-T08`**: the `listings` closure of the `EngineEventRouter` has to return every element of `TabModel.listings` for each tab, not only `TabModel.listing`: in column view each column has a listing of its own, and all of them lose the connection.
 - **Out of scope**: Dropping files on a sidebar server (works through `M2-T23` once the pane is connected; the "connect first" path is checked manually here).
 
 #### M3-T21: Remote transfers with resume
@@ -1391,10 +1410,11 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M2-T15.
 - **Read first**: `transfers.md` sections 18.1, 18.2, 18.3, 9.7 and 24 (decision 20); `architecture.md` sections 3 (rules for `SyncEngine`) and 4.2; `testing.md` section 10.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_Sync_Compare'` passes against `InMemoryFileSystem` pairs: identical trees give an empty plan for every capability combination; each difference kind of `transfers.md` section 18.2 is produced by a minimal example; the timestamp cases of `testing.md` section 10 (seconds against minutes or days, 2 s granularity, no year, exactly six months old) are treated as unchanged when sizes match.
-  - [ ] Case-insensitive against case-sensitive sides and NFC against NFD names are matched as `transfers.md` section 18.3 specifies, and a pair that differs only by case is reported as a conflict, never as two files.
-  - [ ] Cancelling a comparison of two 100,000-entry trees returns within 1 s; the plan never contains a path outside the two roots.
+  - [x] `swift test --filter 'Unit_Sync_Compare'` passes against `InMemoryFileSystem` pairs: identical trees give an empty plan for every capability combination; each difference kind of `transfers.md` section 18.2 is produced by a minimal example; the timestamp cases of `testing.md` section 10 (seconds against minutes or days, 2 s granularity, no year, exactly six months old) are treated as unchanged when sizes match.
+  - [x] Case-insensitive against case-sensitive sides and NFC against NFD names are matched as `transfers.md` section 18.3 specifies, and a pair that differs only by case is reported as a conflict, never as two files.
+  - [x] Cancelling a comparison of two 100,000-entry trees returns within 1 s; the plan never contains a path outside the two roots.
   - [ ] `CFM_PERF=1 swift test -c release --filter 'Perf_Sync_Compare'` compares two in-memory trees of 100,000 files within the P12 budget scaled for memory-only I/O (the value is recorded in `Tests/Perf/baseline.json`).
+- **What is left**: every entry has the action `skip`, and `counts` has only identical items, conflicts and errors, until `M4-T02` adds the modes. An error of the connection ends the comparison; pausing and `reconnectedDuringCompare` need the pool (`M4-T03`). So does one busy answer or timeout of a server, because nothing is retried yet. A name that a server stores in another encoding than UTF-8 does not match the same name in UTF-8.
 - **Out of scope**: Modes and exclusions (`M4-T02`); execution (`M4-T03`).
 
 #### M4-T02: `SyncEngine`: modes, exclusions, edge cases and properties
@@ -1477,10 +1497,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T15.
 - **Read first**: `ui.md` sections 2.3, 2.6 and 14 (D2); DS 9.1; mockup `02-views-and-inspector.html`.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_ColumnView'` passes with off-screen views: selecting a folder appends a column with its own listing; selecting a file shows the preview column; ← and → move between columns; an error in one column leaves the others usable; switching to list view and back keeps location and selection.
-  - [ ] `swift test --filter 'Unit_App_ViewModeSwitch'` passes: with 100,000 rows loaded, each view mode is switched to and back 20 times in a child process whose memory is capped at 1 GB and whose time is capped at 60 s. Replacing the `documentView` of a populated table twice hung and grew to 9.4 GB in spike S14; each view mode therefore has its own scroll view, which is removed as a whole. `M4-T09` adds the icon view to this test.
-  - [ ] Selection, type-select, drag and drop, context menu and Quick Look behave as in list view (the shared tests of `M1-T15` and `M2-T23` are parameterised over the view mode).
-  - [ ] Manual check: ⌘3 switches to columns in a folder four levels deep; the scroll view shows the last columns and resizing a column divider works.
+  - [x] `swift test --filter 'Unit_App_ColumnView'` passes with off-screen views: selecting a folder appends a column with its own listing; selecting a file shows the preview column; ← and → move between columns; an error in one column leaves the others usable; switching to list view and back keeps location and selection.
+  - [x] `swift test --filter 'Unit_App_ViewModeSwitch'` passes: with 100,000 rows loaded, each view mode is switched to and back 20 times in a child process whose memory is capped at 1 GB and whose time is capped at 60 s. Replacing the `documentView` of a populated table twice hung and grew to 9.4 GB in spike S14; each view mode therefore has its own scroll view, which is removed as a whole. `M4-T09` adds the icon view to this test.
+  - [ ] Selection, type-select, drag and drop, context menu and Quick Look behave as in list view (the shared tests of `M1-T15` and `M2-T23` are parameterised over the view mode). Left: drag and drop and the context menu, which list view does not have yet. `M2-T23` runs its tests for columns too (`fileViewModes` in `Tests/PaneUITests/`).
+  - [ ] Manual check: ⌘3 switches to columns in a folder four levels deep; the scroll view shows the last columns and resizing a column divider works. Then: click a file, expected: a preview with its thumbnail; click a folder in the first column, expected: the columns after it go and the path bar follows; scroll sideways with two fingers over a column, expected: the columns move, and up and down only that column.
 - **Out of scope**: Tree expansion in list view (deferred).
 
 #### M4-T09: Icon view
@@ -1490,10 +1510,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T15, M0-S14.
 - **Read first**: `ui.md` sections 2.3, 2.6 (last bullet) and 6 (thumbnails); ADR 0003 ("Spike result"); DS 9.1 and 8.4; mockup `02-views-and-inspector.html`.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_IconView'` passes with an off-screen collection view: after any sequence of listing changes the item count and names equal the model's `order`; selection by name survives inserts and re-sorts; a remote entry never triggers a fetch for a thumbnail (asserted with a fake engine).
-  - [ ] `CFM_PERF=1 swift test -c release --filter 'Perf_App_IconView'` passes: with the 100,000-entry generator folder and an off-screen collection view, loading and a scripted scroll through the whole folder show no main-thread block longer than 100 ms (the median is recorded in `Tests/Perf/baseline.json`). Inserting 1,000 items at scattered places took 38 to 139 ms in spike S14; if a batch exceeds 100 ms, batches are split.
-  - [ ] `Unit_App_ViewModeSwitch` covers the icon view.
+  - [x] `swift test --filter 'Unit_App_IconView'` passes with an off-screen collection view: after any sequence of listing changes the item count and names equal the model's `order`; selection by name survives inserts and re-sorts; a remote entry never triggers a fetch for a thumbnail (asserted with a fake engine).
+  - [ ] `CFM_PERF=1 swift test -c release --filter 'Perf_App_IconView'` passes: with the 100,000-entry generator folder and an off-screen collection view, loading and a scripted scroll through the whole folder show no main-thread block longer than 100 ms (the median is recorded in `Tests/Perf/baseline.json`). Inserting 1,000 items at scattered places took 38 to 139 ms in spike S14; if a batch exceeds 100 ms, batches are split. (On an M3 six of seven strict runs passed, and one had a single block of 101.6 ms while the Mac was busy. The medians are not in `baseline.json` yet: they wait for a quiet reference Mac.)
+  - [x] `Unit_App_ViewModeSwitch` covers the icon view.
   - [ ] Manual check: ⌘1 switches to icons; ⌘+ and ⌘− change the icon size; image files in a local folder show thumbnails within 1 s of becoming visible.
+- **Differs from the text above**: a batch of more than 100 items reloads the view and is not split. Splitting would only spread the time, up to 259 ms for 14,000 items, and a reload takes at most 16 ms.
+- **What is left**: drag and drop (`M2-T23`) and the context menu, as for `M4-T08`. A click on one of several selected items selects it at once; `M2-T23` has to wait for the mouse to go up, so that all of them can be dragged.
+- **More manual steps**: draw a frame with the mouse from an empty place, also with ⇧ and ⌘; make the window narrower while scrolled down, expected: the same items stay in view; choose ⌘+ in list view, expected: larger text.
 - **Out of scope**: Remote thumbnails (deferred).
 
 #### M4-T10: Inspector, folder sizes and attribute changes
@@ -1528,6 +1551,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_App_Settings'` passes: every setting of DS 18.1 that `ui.md` section 14 keeps has a typed key with the documented default; the removed "keep local copies for" setting does not exist; settings the "Secure defaults" table of `security.md` section 15 marks as not changeable are shown read-only or absent; a change is observed by its consumer without relaunch (one test per consumer listed above, using fakes); a change of any field of `EngineSettings` sends one `updateSettings` with all of them. `swift test --filter 'Unit_App_KnownHosts'` passes with a fake engine: opening the sheet sends `listKnownHosts`; Forget sends one `forgetKnownHost(entry)` per selected row and reloads.
   - [ ] Manual check: Settings (⌘,) shows the tabs of DS 18.1; changing "When a file exists" to Skip makes the next conflicting copy skip without a sheet; Settings, Connections, Manage Known Hosts… lists `127.0.0.1` with port 2201 after an SFTP connection to the native server of `scripts/test-servers up --native` was trusted, and Forget removes the row; the next connection shows the host-key sheet again.
+- **Note from `M3-T07`**: The engine answers `listKnownHosts` and `forgetKnownHost(entry)` already.
 - **Out of scope**: The Shortcuts tab's recording UI (`M4-T13`); onboarding (`M9-T01`).
 
 #### M4-T13: Shortcut presets and customisation
@@ -1831,6 +1855,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] A bucket name containing a dot is addressed path-style even with virtual-hosted addressing selected.
 - **Out of scope**: Multipart (`M6-T06`); presets and editor (`M6-T14`).
 - **Open**: conformance check C43 expects `notFound` for a missing key in `removeMany`, but DeleteObjects reports a missing key as deleted. This task settles which of the two changes. Section 9, item 14 (objects stored with a content coding), is also open.
+- **Note from `M2-T15`**: Replace Folder on a destination without a Trash removes the old folder entry by entry (`ReplacedEntry`). Where `bulkRemove` is true it should use `removeMany` in batches of 1,000, with a test here.
 
 #### M6-T06: `S3Backend`: multipart upload with resume
 
@@ -2055,9 +2080,10 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M0-S12, M3-T06.
 - **Read first**: `protocols.md` sections 5.1, 5.2, 5.5, 5.6 and 14 (decision 15); ADR 0006 (including "Spike result"); `testing.md` sections 5 (row `Unit_SCP_ShellListing`) and 6 (rows `sshd-nosftp`, `dropbear`).
 - **Acceptance criteria**:
-  - [ ] `scripts/test-servers up` lists `sshd-nosftp` (port 2204) and `dropbear` (port 2208) as healthy, and `sftp -P 2204 …` fails while `scp -O -P 2204 …` works. (Through a ControlMaster the text "subsystem request failed" never appears; `protocols.md` section 4.2 step 1.)
-  - [ ] `swift test --filter 'Unit_SCP_ShellListing'` passes with one parameterised test per file in `Fixtures/shell-ls/` (GNU coreutils in several locales, BusyBox, a FreeBSD userland and macOS): names with newlines, spaces, quotes and non-ASCII bytes, symbolic links with targets, devices, sizes and timestamps with the documented precision.
-  - [ ] `swift test --filter 'Unit_Security_ListingTraversal'` passes for legacy SCP `ls` output; a name with a newline is one entry in the GNU, BSD and BusyBox variants, and entries of a failed BusyBox recovery pass are kept and marked, never dropped silently.
+  - [x] `scripts/test-servers up` lists `sshd-nosftp` (port 2204) and `dropbear` (port 2208) as healthy, and `sftp -P 2204 …` fails while `scp -O -P 2204 …` works. (Through a ControlMaster the text "subsystem request failed" never appears; `protocols.md` section 4.2 step 1.)
+  - [x] `swift test --filter 'Unit_SCP_ShellListing'` passes with one parameterised test per file in `Fixtures/shell-ls/` (GNU coreutils in several locales, BusyBox, a FreeBSD userland and macOS): names with newlines, spaces, quotes and non-ASCII bytes, symbolic links with targets, devices, sizes and timestamps with the documented precision.
+  - [x] `swift test --filter 'Unit_Security_ListingTraversal'` passes for legacy SCP `ls` output; a name with a newline is one entry in the GNU, BSD and BusyBox variants, and entries of a failed BusyBox recovery pass are kept and marked, never dropped silently.
+- **Still open**: the parser has not been built on Linux.
 - **Out of scope**: Running commands (`M7-T09`).
 
 #### M7-T09: Legacy SCP: wire protocol and shell command construction
@@ -2072,6 +2098,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] A finished command longer than 9,000 bytes is refused before it is sent, because Dropbear then closes the whole connection.
   - [ ] No code path builds a shell command outside the template function (`grep -rn '"sh -c' Sources/SCPBackend | wc -l` shows one definition site).
 - **Note from `M3-T06`**: On an exec channel a remote command that ends with 255 and writes to standard error makes `read` throw `other(domain: "ssh", code: 255)`: take the status from `close()`. `read` can wait up to 1 s at the end of the output. `SSHChannel` cannot close only its input, and `close()` ends a command that needs more than 500 ms after the end of its input, which matters for uploads.
+- **Note from `M7-T08`**: `scp-transcript.txt` is still only in `spikes/S12-scp-listing/fixtures/<server>/`; copy it for `Unit_SCP_Wire`. `probe.txt` there has an older probe format: capture a new one when the probe command is settled, with its fixed string, which `ServerProbe` takes as a parameter until then. The caller strips the output markers before `ServerProbe` and `ShellListingParser` read: everything after the `df=` line is taken as the home folder. The recovery script prints a record exactly for links and for names with `?` or a byte outside 0x20 to 0x7E, as `ShellListingLine.isListedAgain` assumes; otherwise entries appear twice. It ends with a status other than 0 when it fails: the script of spike S12 ends with `true` and never does.
 - **Out of scope**: The `FileSystem` mapping (`M7-T10`).
 
 #### M7-T10: `SCPBackend`: `FileSystem` mapping, conformance and shell-injection tests
@@ -2087,6 +2114,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Integration_SCP_Fallback'` passes: an SFTP connection to `sshd-nosftp` with `ssh.fallBackToSCP` true becomes a limited-mode session, detected as `protocols.md` section 4.2 step 1 says (section 9, item 14, is settled here); with it false the connection fails with `unsupported`.
   - [ ] An overwriting rename onto a symbolic link to a folder fails and moves nothing into that folder.
   - [ ] Manual check: the SCP part of the milestone's exit check.
+- **Note from `M7-T08`**: `errors.txt` and `r-without-x.txt`, for the error table of `protocols.md` section 5.6, are still only in `spikes/S12-scp-listing/fixtures/<server>/`. Read standard error before trusting a listing: a folder without `x` gives `protocolViolation` from the GNU parser and an empty listing from the others. The recovery script must print the target or at least a newline after every `ls` line that starts with `l`, also when the link has vanished, or the next record is read as its target. Pass `succeeded: false` to `RecoveryPass.finish` if the end marker is missing. The `dropbear` test server allows 5 connections at a time from one address that have not logged in, and all tests share one address. Remove an entry of the first pass when a record of the recovery pass has the same name, because `Entry.id` must be unique in a folder. After `parse` has thrown, the listing has failed: do not call `finish`. The two rules for the script in the note of `M7-T09` apply here too.
 - **Out of scope**: Resume, a `cat` fallback, servers without POSIX `sh` (deferred).
 
 #### M7-T11: Fault tier for legacy SCP and damaged archives
@@ -2631,3 +2659,4 @@ This section records places where the documents were silent or contradicted each
 | 20 | The Kind column shows the type description of the system as it is, in lower case ("folder", "text"), unlike Finder (`M1-T13`). | Open: product owner. |
 | 21 | No task supplies the data of the Tags column, or remembers columns per location type and offers columns for backend extras (`ui.md` section 2.4). | Open: assign them when `M4` is planned in detail. |
 | 22 | `M3-T12` asks for packets captured from `sshd-main`; the fixtures were captured in spike S4 from OpenSSH 10.0p2 (Debian 13) and SFTPGo 2.7.6. | Open: `testing.md` section 5. Capture again from `sshd-main` only if its packets differ. |
+| 23 | `LocalFS.stat` returns the spelling that it was asked for, not the stored one, so after Replace on a volume that ignores case the old spelling stays (`transfers.md` section 9.5), and the conflict sheet would show the wrong one. | Open: small change in `LocalFS`, before `M2-T21`. |

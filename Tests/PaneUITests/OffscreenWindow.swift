@@ -10,13 +10,15 @@ import Synchronization
 final class OffscreenWindow: NSWindow {
     private let watched: Watchdog.ID
 
-    /// `deadline`: the process ends when the window is still open after this time.
+    /// `deadline` and `memoryLimit`: the process ends when the window is still open after this time, or when it uses more
+    /// bytes than this.
     init(
         showing controller: NSViewController, size: NSSize = NSSize(width: 700, height: 500),
-        styleMask: NSWindow.StyleMask = .borderless, deadline: Duration = .seconds(120)
+        styleMask: NSWindow.StyleMask = .borderless, deadline: Duration = .seconds(120),
+        memoryLimit: UInt64 = 1_500_000_000
     ) {
         NSApplication.shared.setActivationPolicy(.prohibited)
-        watched = Watchdog.watch(for: deadline)
+        watched = Watchdog.watch(for: deadline, memoryLimit: memoryLimit)
         super.init(
             contentRect: NSRect(origin: NSPoint(x: -20_000, y: -20_000), size: size), styleMask: styleMask,
             backing: .buffered, defer: false)
@@ -103,17 +105,16 @@ enum Watchdog {
 
     private struct State {
         var lastID = 0
-        var deadlines: [ID: ContinuousClock.Instant] = [:]
+        var limits: [ID: (deadline: ContinuousClock.Instant, memory: UInt64)] = [:]
         var isRunning = false
     }
 
-    private static let memoryLimit: UInt64 = 1_500_000_000
     private static let state = Mutex(State())
 
-    static func watch(for duration: Duration) -> ID {
+    static func watch(for duration: Duration, memoryLimit: UInt64) -> ID {
         let (id, isRunning) = state.withLock { state in
             state.lastID += 1
-            state.deadlines[state.lastID] = .now + duration
+            state.limits[state.lastID] = (.now + duration, memoryLimit)
             defer { state.isRunning = true }
             return (state.lastID, state.isRunning)
         }
@@ -124,16 +125,18 @@ enum Watchdog {
     }
 
     static func stopWatching(_ id: ID) {
-        state.withLock { $0.deadlines[id] = nil }
+        state.withLock { $0.limits[id] = nil }
     }
 
     private static func run() {
         while true {
-            let deadline = state.withLock { state in
-                state.isRunning = !state.deadlines.isEmpty
-                return state.deadlines.values.min()
+            let limits = state.withLock { state in
+                state.isRunning = !state.limits.isEmpty
+                return state.limits.values.map { $0 }
             }
-            guard let deadline else { return }
+            guard let deadline = limits.map(\.deadline).min(), let memoryLimit = limits.map(\.memory).min() else {
+                return
+            }
             let footprint = memory().phys_footprint
             if footprint > memoryLimit {
                 stop("the process uses \(footprint / 1_000_000) MB, more than \(memoryLimit / 1_000_000) MB")

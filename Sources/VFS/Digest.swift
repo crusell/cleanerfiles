@@ -1,5 +1,4 @@
 import Foundation
-import VFS
 
 #if canImport(CryptoKit)
     import CryptoKit

@@ -45,8 +45,8 @@ func withSFTPChannel(to server: TestServer, _ body: (any SSHChannel) async throw
     spec.options = .sftp(options)
 
     let settings = SSHTransportSettings(
-        runtimeDirectory: "\(root)/run", knownHostsFile: "\(root)/known_hosts", homeDirectory: "\(root)/home",
-        userName: "test", authSocket: nil, askpassPath: askpassTool.path)
+        runtimeDirectory: "\(root)/run", knownHosts: KnownHostsStore(path: "\(root)/known_hosts"),
+        homeDirectory: "\(root)/home", userName: "test", authSocket: nil, askpassPath: askpassTool.path)
     let transport = SSHProcessTransport(settings: settings, connection: UUID(), peerCheck: .none)
     do {
         try await transport.connect(spec, prompts: HostKeyApproval())
@@ -62,10 +62,11 @@ func withSFTPChannel(to server: TestServer, _ body: (any SSHChannel) async throw
 
 /// Accepts the key of the host and refuses every other question.
 private struct HostKeyApproval: SSHPromptHandler {
-    func answer(_ question: PromptClass, text: String) async -> Secret? {
-        guard case .hostKey(let key) = question else { return nil }
-        return Secret(bytes: key.fingerprint.utf8)
-    }
+    func answer(_ question: PromptClass, text: String) async -> Secret? { nil }
+
+    func confirmHostKey(_ request: HostKeyRequest) async -> HostKeyDecision { .trust }
+
+    func hostKeyNotSaved(host: String, port: UInt16) async {}
 
     func notice(_ text: String) async {}
 }

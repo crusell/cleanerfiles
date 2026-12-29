@@ -25,13 +25,15 @@ sftpgo_admin=http://127.0.0.1:8087
 proxies='sshd-main 2201 CFM_TEST_SSH_MAIN
 sshd-totp 2202 CFM_TEST_SSH_TOTP
 sshd-chroot 2203 CFM_TEST_SSH_CHROOT
+sshd-nosftp 2204 CFM_TEST_SSH_NOSFTP
 sshd-bastion 2205 CFM_TEST_SSH_BASTION
 sshd-bastion-noforward 2206 CFM_TEST_SSH_BASTION_NOFWD
 ssh-swap 2207 CFM_TEST_SSH_SWAP
+dropbear 2208 CFM_TEST_SSH_DROPBEAR
 sftpgo 2209 CFM_TEST_SSH_SFTPGO'
 
 # The services that hold files of the test user.
-file_servers='sshd-main sshd-totp sshd-chroot sshd-bastion sshd-bastion-noforward sshd-inner sshd-altkey sftpgo'
+file_servers='sshd-main sshd-totp sshd-chroot sshd-nosftp sshd-bastion sshd-bastion-noforward sshd-inner sshd-altkey dropbear sftpgo'
 
 # The same for the native servers. sshd is reached directly.
 native_endpoints='sshd 2201 CFM_TEST_SSH_MAIN

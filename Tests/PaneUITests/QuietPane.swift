@@ -16,3 +16,8 @@ final class NoChrome: PaneChromeProvider {
         watch: { _ in FolderWatch(changes: AsyncStream { $0.finish() }, polls: false) { .unchanged } },
         volumes: { AsyncStream { $0.finish() } }, isPrivacyDenial: { _ in false }, homeFolder: .root)
 }
+
+extension FileView {
+    /// Of a list or a column view.
+    var table: FileTable { content as! FileTable }
+}

@@ -433,6 +433,51 @@ struct Unit_Transfer_Journal {
         }
     }
 
+    @Test func theNamesOfOneFolderComeInSteps() throws {
+        try withDirectory { directory in
+            let journal = try open(directory)
+            let jobs = [try newJob(), try newJob(position: 2)]
+            for job in jobs { try journal.add(job) }
+            let folder = journal.makeItemID()
+            var all: [TransferItem] = []
+            // Of two jobs and two places, one after the other.
+            for index in 0..<12 {
+                var item = try newItem(journal.makeItemID(), of: jobs[index % 2], state: .done)
+                if index % 3 == 0 { item.parentItemID = folder }
+                all.append(item)
+            }
+            for (index, job) in jobs.enumerated() {
+                try journal.save(job, items: all.indices.filter { $0 % 2 == index }.map { all[$0] })
+            }
+
+            for job in jobs.map(\.job.id) {
+                for place in [nil, folder] {
+                    let expected = all.filter { $0.item.jobID == job && $0.parentItemID == place }
+                    #expect(expected.count >= 2)
+                    let first = try journal.destinationNames(in: place, of: job, after: 0, limit: 1)
+                    let rest = try journal.destinationNames(in: place, of: job, after: first[0].id, limit: 100)
+                    #expect((first + rest).map(\.id) == expected.map(\.item.id))
+                    #expect((first + rest).map(\.name) == expected.map(\.item.destination?.path.components.last))
+                    #expect(
+                        try journal.destinationNames(
+                            in: place, of: job, after: try #require(rest.last).id, limit: 100
+                        ).isEmpty)
+                }
+            }
+        }
+    }
+
+    @Test func oneItemIsFoundByItsID() throws {
+        try withDirectory { directory in
+            let journal = try open(directory)
+            let job = try newJob()
+            let items = try (0..<3).map { _ in try newItem(journal.makeItemID(), of: job) }
+            try journal.add(job, items: items)
+            #expect(try journal.item(items[1].item.id) == items[1])
+            #expect(try journal.item(99) == nil)
+        }
+    }
+
     // MARK: Opening
 
     @Test func thePreviousRunIsKnown() throws {

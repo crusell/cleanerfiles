@@ -35,11 +35,18 @@ directory: it asks the server for that directory and never uses `/` or `/home/te
 `CFM_TEST_USER` is the current account here, on both servers. The login directories are in `.generated/native/`, which
 `down` removes; the keys and the downloads stay. There is no `full` directory.
 
+**Legacy scp.** Two servers in containers have no SFTP, so that `scp -O` is the only file transfer: `sshd-nosftp` (port
+2204) is the OpenSSH server without a `Subsystem` line, in an image that adds the GNU coreutils `ls`; `dropbear` (port 2208)
+is Dropbear with the `ls` of BusyBox and no `sftp-server`. Both take the password and the keys of `authorized_keys`.
+Dropbear allows five connections at a time from one address that have not logged in yet, and behind toxiproxy every test
+has the same address. There is neither server in the native tier.
+
 **Login directory** (`/home/test`, on SFTPGo `/srv/sftpgo/data`), made by `seed/seed.sh`:
 
 - `seed`: the tree of `SeedTree.swift`; `scratch`: empty, for the tests to write in
 - `denied`: `file` and `directory`, which the test user can neither read nor list
 - `full`: a file system of 16 MB, on `sshd-main` only
+- `.ssh`: `authorized_keys`, on `dropbear` only, made by its entrypoint, because Dropbear reads the keys nowhere else
 
 `reset` makes the first three anew and empties `full`. It does not touch anything else that a test left in the login
 directory, nor `tc` rules in a container; `down` and `up` do.
@@ -60,4 +67,5 @@ Nothing secret is in the repository: the password is new for each `up`, and `.ge
 by git.
 
 Licences: toxiproxy MIT; SFTPGo AGPL-3.0, the unmodified upstream image or program; our own images are Alpine with its packages of
-OpenSSH, OpenSSL, google-authenticator, iproute2 and Perl. All of it is for tests only and never shipped with the app.
+OpenSSH, Dropbear (MIT), OpenSSL, google-authenticator, iproute2, Perl and, in `sshd-nosftp` only, GNU coreutils
+(GPL-3.0). All of it is for tests only and never shipped with the app.

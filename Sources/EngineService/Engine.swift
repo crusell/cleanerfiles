@@ -1,4 +1,5 @@
 import EngineProtocol
+import SSHTransport
 import Synchronization
 
 /// How a session sends to its app. The XPC peer implements it; tests use a double.
@@ -15,6 +16,7 @@ protocol EngineTransport: Sendable {
 final class Engine: Sendable {
     let backends: BackendRegistry
     private let latestHello = Mutex<Hello?>(nil)
+    private let latestKnownHosts = Mutex<KnownHostsStore?>(nil)
 
     init(backends: BackendRegistry = BackendRegistry()) {
         self.backends = backends
@@ -24,12 +26,18 @@ final class Engine: Sendable {
     /// The engine takes these values from nowhere else, in particular not from its own environment.
     var hello: Hello? { latestHello.withLock { $0 } }
 
+    /// The app-owned known-hosts file in the support folder of `hello`. nil before the first `hello`. One actor for all
+    /// sessions, because it makes all edits of the file (security.md section 6.3).
+    var knownHosts: KnownHostsStore? { latestKnownHosts.withLock { $0 } }
+
     func makeSession(transport: any EngineTransport) -> EngineSession {
         EngineSession(engine: self, transport: transport)
     }
 
     func store(_ hello: Hello) {
         latestHello.withLock { $0 = hello }
+        let path = "\(hello.supportDirectory)/known_hosts"
+        latestKnownHosts.withLock { if $0?.path != path { $0 = KnownHostsStore(path: path) } }
     }
 
     func store(_ settings: EngineSettings) {

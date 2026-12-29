@@ -35,6 +35,9 @@ extension ListingRows {
 /// A system without volumes and without changes in its folders, unless the test says so.
 func testServices(
     _ files: any FileSystem, home: VFSPath = .root,
+    watch: @escaping @Sendable (VFSPath) async throws -> FolderWatch = { _ in
+        FolderWatch(changes: AsyncStream { $0.finish() }, polls: false) { .unchanged }
+    },
     volumes: @escaping @Sendable () -> AsyncStream<[VFSPath: MountedVolume]> = { AsyncStream { $0.finish() } },
     library: @escaping @Sendable ([FavouriteFolder]) throws -> ConnectionLibrary = { _ in
         throw VFSError.unsupported(operation: "library")
@@ -43,6 +46,6 @@ func testServices(
 ) -> FolderServices {
     FolderServices(
         fileSystem: { $0 == files.id ? files : nil },
-        watch: { _ in FolderWatch(changes: AsyncStream { $0.finish() }, polls: false) { .unchanged } },
+        watch: watch,
         volumes: volumes, isPrivacyDenial: { _ in false }, homeFolder: home, library: library, eject: eject)
 }

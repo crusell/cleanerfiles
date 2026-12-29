@@ -34,9 +34,12 @@ private func host(_ view: NSView, width: CGFloat = 700) -> OffscreenWindow {
 }
 
 @MainActor
-func mouse(_ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow, clicks: Int = 1) -> NSEvent {
+func mouse(
+    _ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow, clicks: Int = 1,
+    _ flags: NSEvent.ModifierFlags = []
+) -> NSEvent {
     NSEvent.mouseEvent(
-        with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+        with: type, location: point, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
         windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)!
 }
 

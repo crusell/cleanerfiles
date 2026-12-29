@@ -66,7 +66,7 @@ private func files(_ count: Int) -> [Entry] {
     let window: OffscreenWindow
 
     var tab: TabModel { folder.tab }
-    var list: ListViewController { controller.fileViewController! }
+    var list: ListViewController { controller.fileViewController as! ListViewController }
 
     init(batches: [[Entry]]? = nil, chrome prepare: (RecordingChrome) -> Void = { _ in }) async throws {
         let base = InMemoryFileSystem(id: .local)
@@ -427,17 +427,28 @@ extension Unit_App_PaneChrome {
             pane.folder.pane.addTab(Pane.tab("c"))
             await check()
             #expect(pane.window.firstResponder === pane.list.table, "The keyboard stays with the file view")
-            for mode in [ViewMode.columns, .icons, .list] {
-                pane.tab.viewMode = mode
-                await check()
-            }
+            pane.tab.viewMode = .icons
+            await updated()
+            let icons = try #require(pane.controller.fileViewController as? IconViewController)
+            #expect(pane.tables.isEmpty)
+            #expect(pane.controller.container.subviews == [icons.view])
+            #expect(pane.window.firstResponder === icons.grid)
+            pane.tab.viewMode = .columns
+            await updated()
+            let columns = try #require(pane.controller.fileViewController as? ColumnViewController)
+            #expect(pane.tables.isEmpty)
+            #expect(pane.controller.container.subviews == [columns.view])
+            #expect(pane.window.firstResponder === columns.table, "And with the column of the folder")
+            pane.tab.viewMode = .list
+            await check()
+            #expect(pane.window.firstResponder === pane.list.table)
             pane.folder.pane.selectTab(at: 0)
             await check()
             pane.folder.pane.selectTab(at: 1)
             await check()
             pane.model.closeTab(at: 1, in: .first)
             await check()
-            #expect(seen.count == 5)
+            #expect(seen.count == 6)
             #expect(first == nil)
         }
 

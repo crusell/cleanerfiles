@@ -528,8 +528,10 @@ struct Unit_Transfer_Resume {
             try? await destination.put(foreign, at: "to/file")
         }
         copy.recordedSource = RecordingFileSystem(FaultyFileSystem(copy.source, faults: [appear]))
-        await #expect(throws: VFSError.alreadyExists(copy.setup.to)) { _ = try await copy.run() }
-        #expect(copy.modes == [.resume(at: copy.held)])
+        let conflict = try await raised { [copy] in try await copy.run() }
+        #expect(conflict.askedKind == .fileExists)
+        // The second one drops the item's own upload.
+        #expect(copy.modes == [.resume(at: copy.held), .truncate])
         #expect(try await copy.destination.content("to/file") == foreign)
         try await copy.setup.discard()
         #expect(try await copy.destination.content("to/file") == foreign)
@@ -547,9 +549,8 @@ struct Unit_Transfer_Resume {
         let recorded = RecordingFileSystem(destination)
         var setup = ItemCopySetup(source: source, try path("from/file"), destination: recorded, try path("to/file"))
         setup.details.sourceSnapshot = Snapshot(size: UInt64(content.count), modified: longAgo, etag: nil)
-        await #expect(throws: VFSError.alreadyExists(try path("to/.file.cfmpart"))) {
-            _ = try await setup.run(chunkSize: chunk)
-        }
+        let conflict = try await raised { [setup] in try await setup.run(chunkSize: chunk) }
+        #expect(conflict.askedKind == .partialExists)
         try await setup.discard()
         #expect(recorded.calls(.openWrite).isEmpty)
         #expect(try await destination.content("to/.file.cfmpart") == foreign)
@@ -580,14 +581,54 @@ struct Unit_Transfer_Resume {
                 throw CancellationError()
             }
         }
-        await #expect(throws: VFSError.alreadyExists(setup.to)) {
-            _ = try await setup.run(chunkSize: chunk)
-        }
+        let conflict = try await raised { [setup] in try await setup.run(chunkSize: chunk) }
+        #expect(conflict.askedKind == .partialExists)
         #expect(setup.saved.values.allSatisfy { !$0.isDirectPartial })
         try await setup.discard()
         #expect(recorded.calls(.openWrite).isEmpty)
         #expect(try await destination.resumableWriteOffset(setup.to) == UInt64(foreign.count))
         #expect(try await destination.content("to/file") == (replaces ? old : nil))
+
+        guard !isCancelled else { return }
+        var next = setup.again()
+        next.details.conflict = JobItem.ItemConflict(kind: .partialExists, decision: .startOver)
+        let details = try await next.run(chunkSize: chunk)
+        #expect(details.conflict == nil)
+        #expect(try await destination.content("to/file") == content)
+        #expect(try await destination.resumableWriteOffset(setup.to) == nil)
+    }
+
+    /// An empty file is written through the same name, and would drop the parts.
+    @Test func aNewFileLeavesAForeignUploadAlone() async throws {
+        let files = try await fromAndTo(far, Partial.upload.capabilities, partSize: chunk)
+        let sink = try await files.openWrite(path("to/file"), options: WriteOptions(mode: .create))
+        try await sink.write(foreign)
+        await sink.abort()
+        let new = try Performing(.createFile, to: (files, "to/file"))
+        await #expect(throws: VFSError.alreadyExists(try path("to/file"))) { try await new.run() }
+        #expect(try await files.resumableWriteOffset(path("to/file")) == UInt64(foreign.count))
+    }
+
+    /// The partial file of the first run shows on both sides, so it does not tell that they are one folder.
+    @Test(arguments: [false, true])
+    func anInterruptedCopyOfAFileOntoItselfIsStillFound(moves: Bool) async throws {
+        let store = try await fromAndTo(partSize: chunk)
+        try await store.setSource(content, longAgo)
+        let (one, other) = (AliasedFileSystem.connection(to: store), AliasedFileSystem.connection(to: store))
+        let file = try path("from/file")
+        let fault = FaultyFileSystem.Fault.failWrite(afterBytes: UInt64(2 * chunk + 3), with: .connectionLost)
+        var first = ItemCopySetup(
+            source: one, file, destination: FaultyFileSystem(other, faults: [fault]), file)
+        first.policy = .overwrite
+        first.removesSource = moves
+        await #expect(throws: VFSError.connectionLost) { _ = try await first.run(chunkSize: chunk) }
+        #expect(try await store.names(in: "from").count == 2)
+        var next = first.again()
+        next.destination = other
+        let conflict = try await raised { [next] in try await next.run(chunkSize: chunk) }
+        #expect(conflict == .skip(warning: "sameFile"))
+        #expect(try await store.content("from/file") == content)
+        #expect(try await store.names(in: "from") == ["file"])
     }
 
     @Test(arguments: [false, true])
