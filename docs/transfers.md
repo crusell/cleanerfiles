@@ -216,7 +216,9 @@ stateDiagram-v2
     cancelled --> [*]
 ```
 
-"Finalised" for a directory means: for a copy, its modification time and permissions are applied after the children are written (writing children changes the directory's modification time); for a delete or a cross-file-system move, the now-empty directory is removed. A directory whose child failed is not removed and is reported as failed with the reason "not empty because N items failed".
+"Finalised" for a directory means: for a copy, its modification time, permissions and lock are applied after the children are written (writing children changes the directory's modification time); for a delete or a cross-file-system move, the now-empty directory is removed. A directory whose child failed is not removed and is reported as failed with the reason "not empty because N items failed".
+
+A directory that was there before the job keeps its own modification time and permissions. If several items have one destination directory, each applies those of its own source, so the last one decides. One that would end the right to write is not applied while another item fills the directory, and gives the warning `attributesDropped`. If the first item has ended before the second is allowed to merge, for example because the user has not answered yet, the directory counts as one that was there before; if it is read-only by then, the second fails.
 
 ## 3. Expansion of directory trees
 
@@ -353,7 +355,7 @@ A directory item creates the destination directory with `createDirectory`. If it
 ### 6.5 Move
 
 1. Source and destination on the same file system: one `rename(from, to, overwrite: false)` per top-level source after the conflict check. A directory moves as a whole, without expansion, unless it merges into an existing directory; then it is expanded and its children are renamed one by one. The first rename never overwrites. If the name is taken, section 9 decides: Replace uses a rename that overwrites where `atomicRename` is true, and otherwise the exchange through `.cfmold`. Before a file replaces a folder, the engine finds out whether a rename between the two directories is possible, by renaming an empty marker folder (section 3), because macOS reports an existing name before it reports another volume. If it is not possible, the file is copied, and the folder goes only after the copy is complete.
-2. If the backend reports that a rename is impossible between these two paths (a local move across volumes, [local-files.md](local-files.md) section 5.4), or the file systems differ: **copy, verify, delete**. Of the errors of a rename, only `unsupported` leads to this. The item is copied as in sections 6.1 to 6.3, verified at level `size` or higher even if the job asked for `none`, its `step` becomes `copied`, and only then is the source removed. A source file or link is removed only if its size and date are unchanged and the copy has the same kind, the right size and, for a link, the same target. Source directories are removed after all their children, only if every child succeeded and only if they are still directories; if that took the destination folder too, it is created again. If both sides turn out to be one folder, each file whose name exists there is skipped with `sameFile`, or fails with `alreadyExists` where `sinkPublishesAtomically` is true, and stays, and so do the folders that hold them (section 6.3).
+2. If the backend reports that a rename is impossible between these two paths (a local move across volumes, [local-files.md](local-files.md) section 5.4), or the file systems differ: **copy, verify, delete**. Of the errors of a rename, only `unsupported` leads to this. The item is copied as in sections 6.1 to 6.3, verified at level `size` or higher even if the job asked for `none`, its `step` becomes `copied`, and only then is the source removed. A source file or link is removed only if its size and date are unchanged and the copy has the same kind, the right size and, for a link, the same target. Source directories are removed after all their children, only if every child succeeded and only if they are still directories; if that took the destination folder too, it is created again. If both sides turn out to be one folder, each file whose name exists there is skipped with `sameFile`, or fails with `alreadyExists` where `sinkPublishesAtomically` is true, and stays, and so do the folders that hold them (section 6.3). A top-level folder that merges into itself in this way is found out before its first child moves, with a marker (section 3), and is skipped with `sameFile`.
 3. If removing the source fails, the item is `failed` with the reason "copied, but the original could not be removed" and the warning `sourceNotRemoved`; the destination is kept. The same holds if the source has changed.
 
 ### 6.6 Delete and trash
@@ -518,11 +520,13 @@ Rules:
 - For destinations that use a temporary name, verification runs on the temporary file, before the rename. For S3 it runs after `finish()`.
 - If no common algorithm exists, or a backend answers `unsupported` for this file, `checksum` is downgraded to `size` for that item. In v1 only FTP servers and the local file system advertise checksums ([protocols.md](protocols.md) capability matrix), so in practice `checksum` verifies FTP transfers and downgrades elsewhere; `readBack` works on every backend. The item records `downgraded(reason)` and the job summary counts such items; the job is not marked as having errors.
 - FTP checksums are used only when the server's `FEAT` reply lists `HASH` or one of the `X*` commands ([research/ftp-s3-webdav-archives.md](research/ftp-s3-webdav-archives.md) A4).
-- **Mismatch**: the written data is deleted (the temporary file, or the S3 object), the item goes to `retryWait` once and is transferred again from zero. A second mismatch makes the item `failed` with the reason "verification failed"; nothing is left under the final name by that attempt.
+- **Mismatch**: the written data is deleted (the temporary file, or the S3 object), the item is transferred once more from zero, within the same run and without a delay. (The state machine of section 2.5 shows this as `retryWait`; the states `verifying` and `retryWait` are not used before `M2-T17`.) A second mismatch makes the item `failed` with the reason "verification failed"; nothing is left under the final name by that attempt.
 - **FTP uploads** are also checked by the backend: after every `STOR`, whatever the level, it compares the remote size with the bytes sent before `finish()` returns, because a server can answer `226` for a truncated file ([protocols.md](protocols.md) section 6.4). A difference is `connectionLost` and follows the retry and resume rules of sections 7 and 8.
 - **Size not readable**: if the server offers no way to read the size of the written file, the `size` check cannot run. The item becomes `done` with `downgraded(reason)` and is counted in the job summary. A move does not delete its source in that case: the copy stays and the item fails with the reason "size could not be checked".
 - A cross-file-system move never deletes its source without a passed verification of at least `size`.
 - Server-side copies (`wasServerSide`) are verified at `size` at most.
+- A copy that went on from partial data is verified at least at `size`, also if the job asked for `none`.
+- The size is always compared first. The reasons of `downgraded` are `sizeUnknown` (the destination does not report the size, and nothing more was compared), `noCommonChecksum` and `serverSideCopy`. `readBack` counts against the speed limit, but not as progress.
 - "Verify after upload" in Settings sets `checksum` for jobs whose destination is remote; everything else uses `size`.
 
 ## 11. Attribute preservation
@@ -550,7 +554,11 @@ Rules:
 - `preservePermissions` defaults to off for any pair with a remote end, so the server's own defaults (umask) decide; it cannot be turned off for local-to-local copies.
 - When a copy leaves the local file system, extended attributes, resource forks, ACLs and Finder tags are dropped. The job records the warning `attributesDropped` once (not per file) if at least one source file had any.
 - Owner and group are never transferred between different file systems.
-- An attribute that cannot be applied after the data was written is a warning on the item, not a failure.
+- An attribute that cannot be applied after the data was written is a warning on the item, not a failure: `attributesDropped`. The same warning says that an attribute was asked for that the destination cannot store.
+- Mode bits are masked with `0777`. A file is written with read and write permission for its owner, so that the engine can go on with it and read it back; a mode without these is set at the end.
+- The lock of a local item is applied to a local copy, after everything else. No other pair has one.
+- Where `sinkPublishesAtomically` is true, a move that replaces a file does not pass the date on and gives the warning. If the two were one object after all, only the new date would keep the source from being removed (section 6.3).
+- Not built yet: the warning for extended attributes, ACLs and tags that are lost when a copy leaves the local file system, and these attributes and the creation date of a folder. The contract has no operation that reads or copies them.
 
 ## 12. Progress and throughput reporting
 

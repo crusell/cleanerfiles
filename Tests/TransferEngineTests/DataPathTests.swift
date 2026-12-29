@@ -203,7 +203,9 @@ struct Unit_Transfer_DataPath {
         var performing = try Performing(.copy, .directory, from: (memory, "from/empty"), to: (other, "from/empty"))
         performing.policy = .overwrite
         performing.item.removeSourceAfter = true
-        try await performing.run()
+        #expect(try await raised { try await performing.run() } == .skip(warning: "sameFile"))
+        #expect(try await memory.exists("from/empty"))
+        // Found out too late, as below a folder that merges, it is made again.
         try await performing.run(.finish)
         #expect(try await memory.exists("from/empty"))
     }

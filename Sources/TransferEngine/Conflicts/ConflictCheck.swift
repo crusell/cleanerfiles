@@ -97,10 +97,10 @@ struct ConflictCheck: Sendable {
 
     /// A move whose two paths lead to one file, `existing`, through two connections or two mount points. With another
     /// number it would only rename the file. `checkLocations` sees one path, and this what the paths do not show.
-    private func isMovedOntoItself(_ existing: Entry) async throws -> Bool {
+    func isMovedOntoItself(_ existing: Entry) async throws -> Bool {
         let (origin, from) = try work.requiredSource
-        guard work.item.item.action == .moveByRename || work.item.removeSourceAfter, source.isFileOrLink,
-            existing.kind == source.kind, existing.canBeSameFile(as: source),
+        guard work.item.item.action == .moveByRename || work.item.removeSourceAfter, existing.kind == source.kind,
+            source.kind == .directory || source.isFileOrLink && existing.canBeSameFile(as: source),
             let to = work.item.target?.path, canBeOneName(from, to), let start = from.parent, let end = to.parent
         else { return false }
         let shown = try start.appending(work.markerName)

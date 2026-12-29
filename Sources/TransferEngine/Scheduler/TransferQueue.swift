@@ -14,6 +14,8 @@ package actor TransferQueue: ExpansionOwner {
     let clock: EngineClock
     let performer: any ItemPerformer
     let speedLimit: SpeedLimit
+    /// The setting. A fetch to the cache does not ask it.
+    var quarantinesDownloads: Bool
     private let onJobChange: @Sendable (Job) -> Void
     private let onConflict: @Sendable (Conflict) -> Void
     let log = Log(.transferEngine)
@@ -47,6 +49,7 @@ package actor TransferQueue: ExpansionOwner {
         self.onConflict = onConflict
         speedLimit = SpeedLimit(bytesPerSecond: settings.speedLimit, clock: clock)
         ledger = SlotLedger(runningItems: settings.runningItems)
+        quarantinesDownloads = settings.quarantinesDownloads
     }
 
     // MARK: Commands
@@ -530,7 +533,7 @@ struct JobChange {
 
 extension VFSError {
     /// Says nothing about the file: a stop, or an error of the connection.
-    var isInterruption: Bool { isRetryable || concernsConnection }
+    package var isInterruption: Bool { isRetryable || concernsConnection }
 
     /// While a file system is not connected, such an error says nothing about the item or the directory.
     var canMeanLostConnection: Bool { isInterruption && self != .cancelled }

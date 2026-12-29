@@ -706,15 +706,24 @@ struct Unit_Transfer_ConflictsScenarios: SchedulerFixtures {
 
                 #expect(ended.job.state == .completed, comment)
                 let prefix = routes.nearPrefix
-                #expect(
-                    ended.items.states == [
-                        prefix + "file": .skipped, prefix + "link": .skipped, prefix + "folder": .done,
-                        prefix + "folder/file": .skipped, prefix + "folder/empty": .done,
-                    ], comment)
-                var warnings = ["file", "link", "folder/file"].reduce(into: [String: [String]]()) {
-                    $0[prefix + $1] = [ItemWarning.sameFile]
+                // Of a move, that the folder is itself is found out before its children move.
+                var states: [String: JobItem.State] = [
+                    prefix + "file": .skipped, prefix + "link": .skipped, prefix + "folder": .skipped,
+                ]
+                if !isMove {
+                    states[prefix + "folder"] = .done
+                    states[prefix + "folder/file"] = .skipped
+                    states[prefix + "folder/empty"] = .done
                 }
-                if isMove { warnings[prefix + "folder"] = [ItemWarning.sourceNotRemoved] }
+                // What had been found below it by then is skipped with it, and says nothing.
+                if isMove {
+                    for name in [prefix + "folder/file", prefix + "folder/empty"] {
+                        states[name] = ended.items.states[name].map { _ in .skipped }
+                    }
+                }
+                #expect(ended.items.states == states, comment)
+                let own = states.filter { $0.value == .skipped && !(isMove && $0.key.hasPrefix(prefix + "folder/")) }
+                let warnings = own.mapValues { _ in [ItemWarning.sameFile] }
                 #expect(ended.items.warnings == warnings, comment)
                 #expect(ended.items.allSatisfy { $0.tempName == nil && $0.step == .none }, comment)
             }
@@ -1007,7 +1016,11 @@ struct Unit_Transfer_ConflictsScenarios: SchedulerFixtures {
         arguments: [ConflictPolicy.ask, .skip, .overwrite, .overwriteIfNewer, .keepBoth], [false, true])
     func aRepeatedMoveThatHadPublishedLosesNothing(_ policy: ConflictPolicy, hasOldDate: Bool) async throws {
         var folders = try await Folders(
-            .moveBetween, ["X": text("whole")], [:], capabilities { $0.sinkPublishesAtomically = true }, far: far)
+            .moveBetween, ["X": text("whole")], [:],
+            capabilities {
+                $0.sinkPublishesAtomically = true
+                $0.setModifiedOnWrite = false
+            }, far: far)
         let then = Timestamp(seconds: 1_000_000_000, nanoseconds: 0, precision: .second, zoneKnown: true)
         try await folders.memoryFrom.setAttributes(path("from/X"), AttributeChanges(modified: then))
         enum Stage { case before, published, lost }

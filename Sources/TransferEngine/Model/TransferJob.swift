@@ -25,7 +25,9 @@ package struct TransferItem: Sendable, Equatable {
     package fileprivate(set) var item: JobItem
     package var parentItemID: JobItemID?
     package var tempName: FileName?
-    package var sourceSnapshot: Snapshot?  // nil if there is no source or it could not be read
+    /// Nil if there is no source or it could not be read. A folder has it only if this item is to give the folder at
+    /// the destination its date and permissions.
+    package var sourceSnapshot: Snapshot?
     package var step: Step
     package var attempts: Int
     package var removeSourceAfter: Bool
@@ -58,6 +60,7 @@ package struct TransferItem: Sendable, Equatable {
         item.warnings = details.warnings
         isDirectPartial = details.isDirectPartial
         item.conflict = details.conflict
+        item.verification = details.verification
     }
 }
 

@@ -56,6 +56,18 @@ extension TransferQueue {
             }
         }
     }
+
+    /// What `ItemWork.isMadeByOther` answers.
+    func isMade(_ folder: Location, besides id: JobItemID) throws -> Bool {
+        if let haltError { throw haltError }
+        let key = ClaimKey(folder)
+        return active.values.contains { record in
+            record.items.values.contains { item in
+                item.item.id != id && item.item.state == .awaitingChildren && item.sourceSnapshot != nil
+                    && item.target.map(ClaimKey.init) == key
+            }
+        }
+    }
 }
 
 extension ConflictOutcome {

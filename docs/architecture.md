@@ -333,10 +333,11 @@ public struct WriteOptions: Equatable, Codable, Sendable {
     public var expectedSize: UInt64?     // lets S3 choose part size, FTP send ALLO
     public var modified: Timestamp?      // applied on finish when the backend can
     public var permissions: UInt16?
+    public var isDownload: Bool          // LocalFS sets the quarantine attribute
 }
 ```
 
-`WriteOptions.init` needs only the mode; the other fields default to `nil`. Every field of `AttributeChanges` (below) defaults to `nil`. `Capabilities.init` has no defaults, so that a new capability makes every backend decide. The optional operations have default implementations that throw `VFSError.unsupported`.
+`WriteOptions.init` needs only the mode; `isDownload` defaults to `false` and the other fields to `nil`. Every field of `AttributeChanges` (below) defaults to `nil`. `Capabilities.init` has no defaults, so that a new capability makes every backend decide. The optional operations have default implementations that throw `VFSError.unsupported`.
 
 Recursive operations (delete a tree, copy a tree) are not in the protocol: `TransferEngine` walks trees itself so progress, cancellation and conflict handling are uniform. A backend may offer a faster path through `Capabilities` (`bulkRemove`, `copyWithinFileSystem`) which the engine uses when present.
 
@@ -356,7 +357,7 @@ public struct AttributeChanges: Equatable, Codable, Sendable {
 
 Owner and group are read-only in v1 ([ui.md](ui.md) section 9.8): they are shown from `Entry.permissions`, and every backend throws `unsupported` when `owner` or `group` is set.
 
-`Entry.backendSpecific` is display-only for remote backends. `LocalFS` additionally uses three well-known keys that `AppCore` and `PaneUI` may read: `isPackage`, `isLocked` and `isDataless` (values `"1"`); the engines never depend on them ([local-files.md](local-files.md)). Legacy SCP sets `nameIsUncertain` (value `"1"`) on an entry that it keeps although its name or link target may be wrong ([protocols.md](protocols.md) section 5.5); it is for display only, and no code may branch on it.
+`Entry.backendSpecific` is display-only for remote backends. `LocalFS` additionally uses three well-known keys that `AppCore` and `PaneUI` may read: `isPackage`, `isLocked` and `isDataless` (values `"1"`); of these the engines use only `isLocked`, through `Entry.isLocked`, to lock a local copy of a locked item ([local-files.md](local-files.md)). Legacy SCP sets `nameIsUncertain` (value `"1"`) on an entry that it keeps although its name or link target may be wrong ([protocols.md](protocols.md) section 5.5); it is for display only, and no code may branch on it.
 
 Gaps that `TransferEngine` has met and that are still open:
 

@@ -15,6 +15,9 @@ struct ItemCopySetup: Sendable {
     var kind = JobItem.Kind.file
     var policy = ConflictPolicy.ask
     var removesSource = false
+    /// Changes what the job asks for.
+    var asks: @Sendable (inout JobSpec) -> Void = { _ in }
+    var quarantinesDownloads = true
     /// Those of the item when the run starts.
     var details: ItemDetails
     /// What the user chose for all conflicts of a kind.
@@ -45,16 +48,17 @@ struct ItemCopySetup: Sendable {
     }
 
     func run(chunkSize: Int = ItemCopy.chunkSize) async throws -> ItemDetails {
+        var spec = JobSpec(
+            operation: .copy(sources: [], destinationDirectory: Location(fileSystem: destination.id, path: .root)),
+            conflictPolicy: policy)
+        asks(&spec)
         let work = ItemWork(
-            item: item, phase: .start,
-            spec: JobSpec(
-                operation: .copy(sources: [], destinationDirectory: Location(fileSystem: destination.id, path: .root)),
-                conflictPolicy: policy),
-            source: source, destination: destination, control: control,
+            item: item, phase: .start, spec: spec, source: source, destination: destination, control: control,
             save: { [beforeSave, saved] details in
                 try await beforeSave(details)
                 saved.append(details)
-            }, rememberedChoices: remembered, collidesWithSibling: { [collides] _ in collides })
+            }, rememberedChoices: remembered, collidesWithSibling: { [collides] _ in collides },
+            quarantinesDownloads: quarantinesDownloads)
         return try await ItemCopy(work, removesSource: removesSource, chunkSize: chunkSize).run()
     }
 

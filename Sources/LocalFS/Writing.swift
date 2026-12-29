@@ -183,6 +183,9 @@ final class FileSink: ByteSink {
     }
 
     private func applyAttributes(to descriptor: Int32) throws {
+        #if canImport(Darwin)
+            if options.isDownload { try setQuarantine(descriptor, path) }
+        #endif
         if let permissions = options.permissions,
             try VolumeFacts(descriptor: descriptor, path: path).posixPermissions
         {

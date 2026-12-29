@@ -80,7 +80,12 @@ private struct Attempt {
     var isLink: Bool { work.item.item.kind == .symlink }
 
     mutating func run() async throws {
-        if try await !isPublished() { try await copyOrRaiseConflict() }
+        let wasReplacing = details.step == .replacing
+        if try await !isPublished() {
+            try await copyOrRaiseConflict()
+        } else if wasReplacing {
+            try await finishInterrupted()
+        }
         if removesSource { try await removeSource() }
     }
 
@@ -106,11 +111,30 @@ private struct Attempt {
     /// taken before.
     private mutating func copyOrRaiseConflict() async throws {
         do {
-            do { try await copy() } catch VFSError.alreadyExists where hasLookedFree { try await copy() }
+            do { try await copyAndVerify() } catch VFSError.alreadyExists where hasLookedFree {
+                try await copyAndVerify()
+            }
         } catch let outcome as ConflictOutcome {
             // The item can end with this, or go on under another name.
             try await startOver()
             throw outcome
+        }
+    }
+
+    /// Data that is not what was read is written once more, from zero (transfers.md section 10).
+    private mutating func copyAndVerify() async throws {
+        do {
+            try await copy()
+        } catch let error as VFSError where error.isMismatch {
+            try await startOver()
+            do {
+                try await copy()
+            } catch let error as VFSError where error.isMismatch {
+                details.verification = .failed
+                try await startOver()
+                try await work.save(details)
+                throw error
+            }
         }
     }
 
@@ -205,6 +229,8 @@ private struct Attempt {
         // earlier version is gone: the journal must never have the two together.
         details.sourceSnapshot = snapshot
         details.wasServerSide = false
+        details.verification = .notRun
+        var attributes: PreservedAttributes?
         if isLink {
             // A target that is no valid text arrives with replacement characters, and would be lost by a move.
             guard let text = entry.symlinkTarget, !text.unicodeScalars.contains("\u{FFFD}") else {
@@ -215,14 +241,41 @@ private struct Attempt {
                 try await destination.createSymlink(at: target, target: text)
             }
             if removesSource {
-                try await verify(target, isTemporary) { $0.symlinkTarget == text ? nil : .copyHasWrongTarget }
+                try await verifyLink(target, isTemporary, text)
             }
         } else {
-            let copied = try await copyBytes(of: entry, to: target, isTemporary, replaces, check, from: offset)
-            if removesSource { try await verifySize(of: target, isTemporary, copied) }
+            var preserved = try await PreservedAttributes(of: entry, work, for: capabilities)
+            if removesSource, replaces, !isTemporary { preserved.leaveNewDate() }
+            let copied = try await copyBytes(
+                of: entry, to: target, isTemporary, replaces, check, preserved, from: offset)
+            try await verify(target, isTemporary, copied, isResumed: offset != nil)
+            attributes = preserved
         }
         if isTemporary { try await publish(over: existing, check) }
         if replaces, let existing { await check.correctSpelling(at: publication.final, after: existing) }
+        if let attributes { await finish(with: attributes) }
+    }
+
+    /// The file is complete, so what cannot be kept is a warning and no error.
+    private mutating func finish(with attributes: PreservedAttributes) async {
+        let isCloned = details.wasServerSide
+        if attributes.isIncomplete, !isCloned { details.warn(ItemWarning.attributesDropped) }
+        for change in attributes.remaining(isCloned: isCloned) {
+            do {
+                try await destination.setAttributes(publication.final, change)
+            } catch {
+                details.warn(ItemWarning.attributesDropped)
+            }
+        }
+    }
+
+    /// The run that gave the file its final name ended before it had set the rest.
+    private mutating func finishInterrupted() async throws {
+        guard let entry = try await source.entryIfPresent(at: from), entry.kind == .file,
+            details.sourceSnapshot?.isSameVersion(as: Snapshot(entry)) == true
+        else { return }
+        let capabilities = try await destination.capabilities(at: publication.directory)
+        await finish(with: try await PreservedAttributes(of: entry, work, for: capabilities))
     }
 
     private func resume(_ capabilities: Capabilities) -> Resume {
@@ -251,7 +304,7 @@ private struct Attempt {
     /// Returns the number of bytes of the whole copy, if it is known. `offset` is where it goes on.
     private mutating func copyBytes(
         of entry: Entry, to target: VFSPath, _ isTemporary: Bool, _ replaces: Bool, _ check: ConflictCheck,
-        from offset: UInt64?
+        _ attributes: PreservedAttributes, from offset: UInt64?
     ) async throws -> UInt64? {
         let capabilities = check.capabilities
         if copiesWithin(isTemporary, replaces, capabilities) {
@@ -277,25 +330,18 @@ private struct Attempt {
         }
         if let offset {
             do {
-                let count = try await stream(entry, to: target, isTemporary, replaces, check, from: offset)
-                // Of a move, every copy is verified.
-                if isTemporary, !removesSource { try await verifySize(of: target, isTemporary, count) }
-                return count
+                return try await stream(entry, to: target, isTemporary, replaces, check, attributes, from: offset)
             } catch VFSError.unsupported {
                 // It cannot go on from there after all. That is no failed attempt (protocols.md section 2.8).
                 try await startOver(capabilities)
-            } catch let error as VFSError where error == .copyHasWrongSize {
-                // The next run would find the same source and the same length, and fail in the same way.
-                try? await startOver(capabilities)
-                throw error
             }
         }
-        return try await stream(entry, to: target, isTemporary, replaces, check, from: nil)
+        return try await stream(entry, to: target, isTemporary, replaces, check, attributes, from: nil)
     }
 
     private mutating func stream(
         _ entry: Entry, to target: VFSPath, _ isTemporary: Bool, _ replaces: Bool, _ check: ConflictCheck,
-        from offset: UInt64?
+        _ attributes: PreservedAttributes, from offset: UInt64?
     ) async throws -> UInt64 {
         let capabilities = check.capabilities
         let start = offset ?? 0
@@ -306,7 +352,10 @@ private struct Attempt {
             throw VFSError.insufficientSpace
         }
         let mode = offset.map { .resume(at: $0) } ?? (replaces && !isTemporary ? .truncate : WriteOptions.Mode.create)
-        let options = WriteOptions(mode: mode, expectedSize: entry.size)
+        // Also from an archive that is on a server.
+        let isDownload = work.quarantinesDownloads && destination.id == .local && source.id.connectionID != nil
+        let options = attributes.adding(
+            to: WriteOptions(mode: mode, expectedSize: entry.size, isDownload: isDownload))
         let destination = self.destination
         if offset != nil {
             try await work.save(details)
@@ -412,22 +461,32 @@ private struct Attempt {
         try await work.save(details)
     }
 
-    private mutating func verifySize(of target: VFSPath, _ isTemporary: Bool, _ copied: UInt64?) async throws {
-        try await verify(target, isTemporary) { copy in
-            guard let size = copy.size, let copied else { return .copySizeUnknown }
-            return size == copied ? nil : .copyHasWrongSize
+    /// Of a move, and of a copy that went on from partial data, at least the size is checked. What differs is deleted.
+    private mutating func verify(
+        _ target: VFSPath, _ isTemporary: Bool, _ copied: UInt64?, isResumed: Bool
+    ) async throws {
+        let asked = work.spec.verification
+        let verification = Verification(
+            source: source, from: from, destination: destination, target: target, chunkSize: chunkSize,
+            control: work.control)
+        do {
+            details.verification = try await verification.check(
+                asked == .none && (removesSource || isResumed) ? .size : asked, copied: copied,
+                isServerSide: details.wasServerSide, needsSize: removesSource)
+        } catch let error as VFSError where error.isMismatch && !isTemporary {
+            try await destination.removeIfPresent(target)
+            throw error
         }
     }
 
-    /// The least that a move needs to know before it removes the source. `problem` looks at the written entry.
-    private mutating func verify(
-        _ target: VFSPath, _ isTemporary: Bool, _ problem: @Sendable (Entry) -> VFSError?
-    ) async throws {
-        let entry = try await destination.stat(target, followSymlinks: false)
-        guard let error = problem(entry) else { return }
-        // A copy whose size is not known may be good. The others are of no use.
-        if isTemporary, error != .copySizeUnknown { try? await removeOwnTemporary() }
-        throw error
+    /// The least that a move needs to know before it removes the source.
+    private mutating func verifyLink(_ target: VFSPath, _ isTemporary: Bool, _ text: String) async throws {
+        if try await destination.stat(target, followSymlinks: false).symlinkTarget == text {
+            details.verification = .passed
+            return
+        }
+        if isTemporary { try? await removeOwnTemporary() }
+        throw VFSError.copyHasWrongTarget
     }
 
     // MARK: Publishing

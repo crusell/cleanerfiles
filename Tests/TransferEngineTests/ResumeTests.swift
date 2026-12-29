@@ -482,10 +482,10 @@ struct Unit_Transfer_Resume {
         try copy.checkStartedOver()
     }
 
-    /// The source has fewer bytes than it says. What was written goes, because the next run would find the same source
-    /// and the same length, and fail in the same way each time.
+    /// The source has fewer bytes than it says, so what was continued cannot be trusted. It goes, and the copy starts
+    /// again from zero.
     @Test(arguments: Partial.allCases, [false, true])
-    fileprivate func aShortSourceIsNotPublished(_ partial: Partial, replaces: Bool) async throws {
+    fileprivate func aShortSourceIsCopiedFromZero(_ partial: Partial, replaces: Bool) async throws {
         var copy = try await Case(partial, replaces: replaces)
         copy.recordedSource.stated = { _, entry in
             Entry(
@@ -493,19 +493,14 @@ struct Unit_Transfer_Resume {
                 backendSpecific: [:])
         }
         copy.setup.details.sourceSnapshot?.size = 90
-        await #expect(throws: VFSError.copyHasWrongSize) { _ = try await copy.run() }
-        #expect(copy.recordedDestination.calls(.finish).isEmpty)
-        #expect(try await copy.destination.content("to/file") == copy.existing)
-        #expect(try await copy.length == nil)
-        #expect(copy.setup.control.bytesDone == 0)
-        copy.checkStreams()
-
-        copy.setup = copy.setup.again()
-        #expect(copy.setup.details.tempName == nil)
-        #expect(!copy.setup.details.isDirectPartial)
-        copy.recordedDestination = RecordingFileSystem(copy.destination)
-        try await copy.checkResult(try await copy.run())
-        #expect(copy.modes == [copy.fresh])
+        let details = try await copy.run()
+        try await copy.checkResult(details)
+        #expect(details.verification == .passed)
+        // An upload is opened in between, to drop it.
+        #expect(copy.modes.first == .resume(at: copy.held))
+        #expect(copy.modes.last == copy.fresh)
+        // Never the first one.
+        #expect(copy.recordedDestination.calls(.finish).count == 1)
     }
 
     /// Such as a server that ignores the offset and starts a new file.

@@ -111,6 +111,7 @@ package struct ItemDetails: Sendable, Equatable {
     package var warnings: [String]
     package var conflict: JobItem.ItemConflict?
     package var isDirectPartial: Bool
+    package var verification: JobItem.Verification
 
     package init(_ item: TransferItem) {
         tempName = item.tempName
@@ -122,6 +123,11 @@ package struct ItemDetails: Sendable, Equatable {
         warnings = item.item.warnings
         conflict = item.item.conflict
         isDirectPartial = item.isDirectPartial
+        verification = item.item.verification
+    }
+
+    mutating func warn(_ warning: String) {
+        if !warnings.contains(warning) { warnings.append(warning) }
     }
 }
 
@@ -146,9 +152,13 @@ package struct ItemWork: Sendable {
     package let collidesWithSibling: @Sendable (_ ignoringCase: Bool) async throws -> Bool
     /// Whether another item, of any job, is writing to the folder or to something below it.
     package let isBeingFilled: @Sendable (_ folder: Location) async throws -> Bool
+    /// Whether another item that has not ended yet has made the folder.
+    package let isMadeByOther: @Sendable (_ folder: Location) async throws -> Bool
     /// For `finish`: some children were skipped and none has failed, so the source folder of a move is not empty and
     /// stays.
     package let hasSkippedChildren: Bool
+    /// Mark what comes from elsewhere to the local file system as downloaded.
+    package let quarantinesDownloads: Bool
 
     package init(
         item: TransferItem, phase: Phase, spec: JobSpec, source: (any FileSystem)?, destination: (any FileSystem)?,
@@ -156,7 +166,8 @@ package struct ItemWork: Sendable {
         rememberedChoices: [ConflictKind: ConflictDecision] = [:],
         collidesWithSibling: @escaping @Sendable (_ ignoringCase: Bool) async throws -> Bool = { _ in false },
         isBeingFilled: @escaping @Sendable (_ folder: Location) async throws -> Bool = { _ in false },
-        hasSkippedChildren: Bool = false
+        isMadeByOther: @escaping @Sendable (_ folder: Location) async throws -> Bool = { _ in false },
+        hasSkippedChildren: Bool = false, quarantinesDownloads: Bool = true
     ) {
         self.item = item
         self.phase = phase
@@ -168,7 +179,9 @@ package struct ItemWork: Sendable {
         self.rememberedChoices = rememberedChoices
         self.collidesWithSibling = collidesWithSibling
         self.isBeingFilled = isBeingFilled
+        self.isMadeByOther = isMadeByOther
         self.hasSkippedChildren = hasSkippedChildren
+        self.quarantinesDownloads = quarantinesDownloads
     }
 }
 

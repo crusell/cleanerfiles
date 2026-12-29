@@ -108,6 +108,10 @@ package struct DataPath: ItemPerformer {
         try await ConflictCheck.checkLocations(of: work)
         let capabilities = try await capabilities(forCreating: path, on: destination)
         var details = ItemDetails(work.item)
+        let (source, from) = try work.requiredSource
+        let entry = try await source.stat(from, followSymlinks: false)
+        // Taken now, because removing the children of a moved folder changes its date.
+        details.sourceSnapshot = Snapshot(entry)
         // What takes the name after a look at it, or after a removal, is judged once more.
         var attemptsLeft = 2
         while true {
@@ -117,11 +121,18 @@ package struct DataPath: ItemPerformer {
                 return details
             } catch VFSError.alreadyExists {
                 if let existing = try await destination.entryIfPresent(at: path) {
-                    let (source, from) = try work.requiredSource
                     let check = ConflictCheck(
-                        work: work, destination: destination, capabilities: capabilities,
-                        source: try await source.stat(from, followSymlinks: false))
-                    if try await check.resolution(onto: existing, details.conflict) == .merge { return details }
+                        work: work, destination: destination, capabilities: capabilities, source: entry)
+                    if try await check.resolution(onto: existing, details.conflict) == .merge {
+                        // Before the first child moves. Below a folder that is not the same, nothing is.
+                        if work.item.parentItemID == nil, try await check.isMovedOntoItself(existing) {
+                            throw ConflictOutcome.skip(warning: ItemWarning.sameFile)
+                        }
+                        // A folder that was there before keeps its own date and permissions.
+                        let location = Location(fileSystem: destination.id, path: path)
+                        if try await !work.isMadeByOther(location) { details.sourceSnapshot = nil }
+                        return details
+                    }
                     guard attemptsLeft > 0 else { throw VFSError.alreadyExists(path) }
                     try await check.remove(existing, at: path, &details)
                 } else {
@@ -193,12 +204,14 @@ package struct DataPath: ItemPerformer {
         case .delete:
             let (source, path) = try work.requiredSource
             try await source.removeIfPresent(path)
-        case .copy where item.removeSourceAfter && work.hasSkippedChildren:
-            // What was skipped is still in it.
-            if !details.warnings.contains(ItemWarning.sourceNotRemoved) {
-                details.warnings.append(ItemWarning.sourceNotRemoved)
+        case .copy:
+            try await applyAttributes(work, &details)
+            guard item.removeSourceAfter else { break }
+            if work.hasSkippedChildren {
+                // What was skipped is still in it.
+                details.warn(ItemWarning.sourceNotRemoved)
+                break
             }
-        case .copy where item.removeSourceAfter:
             let (source, from) = try work.requiredSource
             if let original = try await source.entryIfPresent(at: from) {
                 // Something else has taken the folder's place, and it was not copied.
@@ -209,11 +222,42 @@ package struct DataPath: ItemPerformer {
             // folder was removed as the copy of itself.
             let (destination, to) = try work.requiredDestination
             if try await destination.entryIfPresent(at: to) == nil { try await destination.createDirectory(to) }
-        case .copy, .moveByRename, .removeSource, .trash, .rename, .makeDirectory, .createFile, .createSymlink,
+        case .moveByRename, .removeSource, .trash, .rename, .makeDirectory, .createFile, .createSymlink,
             .setAttributes:
             break
         }
         return details
+    }
+
+    /// The date, the permissions and the lock of a folder that this item is to give them to (transfers.md section 2.5).
+    /// The folder is complete, so what cannot be kept is a warning. An interruption is not: the folder is finished again.
+    private func applyAttributes(_ work: ItemWork, _ details: inout ItemDetails) async throws {
+        guard let snapshot = details.sourceSnapshot else { return }
+        let (source, from) = try work.requiredSource
+        let (destination, to) = try work.requiredDestination
+        // Gone after an earlier run that has removed it, and then this was done.
+        guard let now = try await source.entryIfPresent(at: from), now.kind == .directory else { return }
+        let entry = Entry(
+            name: now.name, kind: now.kind, modified: snapshot.modified, permissions: now.permissions,
+            isHidden: now.isHidden, backendSpecific: now.backendSpecific)
+        let attributes = try await PreservedAttributes(
+            of: entry, work, for: try await destination.capabilities(at: to))
+        if attributes.isIncomplete { details.warn(ItemWarning.attributesDropped) }
+        if attributes.stopsWriting,
+            try await work.isBeingFilled(Location(fileSystem: destination.id, path: to))
+        {
+            // It would fail there. If that is a folder that gets its attributes too, they come with the last one.
+            details.warn(ItemWarning.attributesDropped)
+            return
+        }
+        for change in attributes.remaining() {
+            do {
+                try await destination.setAttributes(to, change)
+            } catch {
+                if VFSError.isInterruption(error) { throw error }
+                details.warn(ItemWarning.attributesDropped)
+            }
+        }
     }
 
     // MARK: Helpers
