@@ -24,7 +24,7 @@ struct ModeRules: Sendable {
         mode = spec.mode
         self.left = left
         self.right = right
-        destination = spec.mode == .twoWay ? nil : spec.direction == .leftToRight ? .right : .left
+        destination = spec.destination
     }
 
     /// The side that Mirror deletes from; nil in the other modes.
@@ -106,9 +106,7 @@ struct ModeRules: Sendable {
             entry.reason = PlanReason.linksUnsupported.rawValue
         } else if item.kind == .other {
             entry.reason = PlanReason.notCopyable.rawValue
-        } else if entry.difference == .typeMismatch, item.kind == .symlink,
-            item.symlinkTarget?.unicodeScalars.contains("\u{FFFD}") ?? true
-        {
+        } else if entry.difference == .typeMismatch, item.kind == .symlink, item.comparableTarget == nil {
             // The deletion would succeed and the copy fail.
             entry.reason = PlanReason.linkTargetUnknown.rawValue
             entry.isConflict = true
@@ -117,6 +115,11 @@ struct ModeRules: Sendable {
             entry.reason = reason?.rawValue ?? ""
         }
     }
+}
+
+extension SyncSpec {
+    /// The side that is written to; nil for two-way.
+    var destination: ModeRules.Side? { mode == .twoWay ? nil : direction == .leftToRight ? .right : .left }
 }
 
 extension SyncPlan.Counts {

@@ -32,9 +32,7 @@ package struct TreeComparison: Sendable {
         let walk = try await Walk(
             spec: spec, left: ComparedSide(fileSystem: left, location: spec.left),
             right: ComparedSide(fileSystem: right, location: spec.right), progress: progress)
-        let walked = try await walk.entries()
-        var entries = walked.entries
-        for index in entries.indices { walk.modeRules.decide(&entries[index], obstacle: walked.obstacles[index]) }
+        let entries = try await walk.entries()
         let plan = SyncPlan(
             id: id, spec: spec, createdAt: createdAt, reconnectedDuringCompare: false,
             counts: .counting(entries))

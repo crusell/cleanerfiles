@@ -7,8 +7,10 @@ package struct Exclusions: Sendable {
     package static let defaultPatterns = [".DS_Store", ".git", "node_modules", "*.tmp"]
     /// Always added, whatever the user chose.
     static let fixedPatterns = [
-        ".*.cfmpart", ".*.cfmold", ".cfm-*", ".Trashes", ".Spotlight-V100", ".fseventsd", ".TemporaryItems",
+        ".*" + FileName.partSuffix, ".*" + FileName.oldSuffix, FileName.hashedPrefix + "*", ".Trashes",
+        ".Spotlight-V100", ".fseventsd", ".TemporaryItems",
     ]
+    private static let fixedNames = fixedPatterns.map { Glob($0[...]) }
 
     /// Matched against a name at any depth.
     private let names: [Glob]
@@ -19,9 +21,9 @@ package struct Exclusions: Sendable {
     /// A pattern with a `/` in it is a path; a leading one only anchors it to the root. A trailing `/` is dropped,
     /// because ignoring `node_modules/` would let Mirror delete what the user meant to keep.
     init(patterns: [String], includeHidden: Bool) {
-        var names: [Glob] = []
+        var names = Self.fixedNames
         var paths: [[Glob]] = []
-        for pattern in Self.fixedPatterns + patterns {
+        for pattern in patterns {
             var text = Substring(pattern.trimmingCharacters(in: .whitespaces))
             while text.last == "/" { text.removeLast() }
             let parts = text.split(separator: "/")

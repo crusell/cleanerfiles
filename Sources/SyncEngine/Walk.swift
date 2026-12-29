@@ -11,7 +11,7 @@ struct Walk: Sendable {
     private let left: ComparedSide
     private let right: ComparedSide
     /// What the mode does with an entry. Only here are the capabilities of both roots known.
-    let modeRules: ModeRules
+    private let modeRules: ModeRules
     private let files: FileComparison
     private let exclusions: Exclusions
     /// Only for the comparison by checksum.
@@ -55,27 +55,24 @@ struct Walk: Sendable {
         }
     }
 
-    struct Walked: Sendable {
+    /// With their actions.
+    func entries() async throws -> [SyncPlanEntry] {
         var entries: [SyncPlanEntry] = []
         /// Why Mirror must not delete an item, by the index of its entry.
         var obstacles: [Int: PlanReason] = [:]
-    }
-
-    func entries() async throws -> Walked {
-        var walked = Walked()
         var level = [Directory(names: Names(left: []), content: .both)]
         while !level.isEmpty {
             var next: [Directory] = []
             func add(_ items: [Item]) {
                 for var item in items {
-                    let index = walked.entries.count
+                    let index = entries.count
                     item.entry.index = index
                     if var directory = item.directory {
                         directory.entryIndex = index
                         next.append(directory)
                     }
-                    walked.obstacles[index] = item.obstacle
-                    walked.entries.append(item.entry)
+                    obstacles[index] = item.obstacle
+                    entries.append(item.entry)
                 }
             }
             for (directory, reading) in zip(level, try await read(level)) {
@@ -84,23 +81,24 @@ struct Walk: Sendable {
                     add(items)
                 case .contents(let contents, let kept):
                     guard let index = directory.entryIndex else { continue }
-                    walked.entries[index].contents = contents
+                    entries[index].contents = contents
                     // One that may be the source's own is not touched, and nothing in it either.
-                    guard let kept, walked.obstacles[index] == nil else { continue }
-                    walked.obstacles[index] = .containsExcluded
-                    if walked.entries[index].difference != .typeMismatch {
+                    guard let kept, obstacles[index] == nil else { continue }
+                    obstacles[index] = .containsExcluded
+                    if entries[index].difference != .typeMismatch {
                         // The directory stays, and what else is in it is deleted.
-                        walked.entries[index].contents = nil
+                        entries[index].contents = nil
                         add(kept)
                     }
                 case .unreadable(let error):
                     guard let index = directory.entryIndex else { throw error }
-                    walked.entries[index].markUnreadable(error)
+                    entries[index].markUnreadable(error)
                 }
             }
             level = next
         }
-        return walked
+        for index in entries.indices { modeRules.decide(&entries[index], obstacle: obstacles[index]) }
+        return entries
     }
 
     // MARK: - Directories
@@ -386,5 +384,7 @@ extension SyncPlanEntry {
 }
 
 extension FileName {
-    fileprivate var isUTF8: Bool { String(validating: raw, as: UTF8.self) != nil }
+    fileprivate var isUTF8: Bool {
+        raw.allSatisfy { $0 < 0x80 } || String(validating: raw, as: UTF8.self) != nil
+    }
 }

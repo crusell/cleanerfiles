@@ -64,19 +64,13 @@ struct PlanSimulation {
         }
     }
 
-    private func list(_ directory: VFSPath, on side: Side) async throws -> [Entry] {
-        var entries: [Entry] = []
-        for try await batch in side.list(directory) { entries += batch }
-        return entries
-    }
-
     /// A directory after its contents. Links are removed, never followed.
     private func delete(_ path: VFSPath, on side: Side) async throws {
         guard let found = try await item(path, on: side) else { return }
         if found.kind == .directory {
             let children: [Entry]
             do {
-                children = try await list(path, on: side)
+                children = try await side.entries(path)
             } catch VFSError.permissionDenied {
                 return record("asked to delete an unreadable folder")
             }
@@ -88,7 +82,7 @@ struct PlanSimulation {
                 }
             }
             // Something in it was left alone, and recorded.
-            guard try await list(path, on: side).isEmpty else { return }
+            guard try await side.entries(path).isEmpty else { return }
         }
         try await side.remove(path)
     }
@@ -104,7 +98,7 @@ struct PlanSimulation {
         switch found.kind {
         case .directory:
             if there == nil { try await destination.createDirectory(to) }
-            for child in try await list(from, on: source) where !isExcluded(child.name) {
+            for child in try await source.entries(from) where !isExcluded(child.name) {
                 try await copy(
                     from.appending(child.name), on: source, to: to.appending(child.name), on: destination,
                     replacing: false)
@@ -122,13 +116,8 @@ struct PlanSimulation {
     private func write(
         _ file: Entry, at from: VFSPath, on source: Side, to: VFSPath, on destination: Side, exists: Bool
     ) async throws {
-        let reader = try await source.openRead(from, offset: 0)
-        var content = Data()
-        while let chunk = try await reader.read(upTo: 1 << 16) { content.append(chunk) }
-        await reader.close()
-        let sink = try await destination.openWrite(to, options: WriteOptions(mode: exists ? .truncate : .create))
-        try await sink.write(content)
-        try await sink.finish()
+        try await destination.writeFile(
+            to, try await source.readAll(from), options: WriteOptions(mode: exists ? .truncate : .create))
 
         // The store would leave the time of the wall clock.
         var capabilities = destination.capabilities
@@ -161,19 +150,15 @@ func snapshot(_ tree: InMemoryFileSystem) async throws -> Snapshot {
     var result = Snapshot()
     var waiting: [[FileName]] = [[]]
     while let directory = waiting.popLast() {
-        for try await batch in tree.list(try VFSPath(components: directory)) {
-            for entry in batch {
-                let names = directory + [entry.name]
-                var item = SnapshotItem(kind: entry.kind, target: entry.symlinkTarget)
-                if entry.kind == .directory { waiting.append(names) }
-                if entry.kind == .file {
-                    item.modified = entry.modified
-                    let reader = try await tree.openRead(try VFSPath(components: names), offset: 0)
-                    while let chunk = try await reader.read(upTo: 1 << 16) { item.content.append(chunk) }
-                    await reader.close()
-                }
-                result[names] = item
+        for entry in try await tree.entries(VFSPath(components: directory)) {
+            let names = directory + [entry.name]
+            var item = SnapshotItem(kind: entry.kind, target: entry.symlinkTarget)
+            if entry.kind == .directory { waiting.append(names) }
+            if entry.kind == .file {
+                item.modified = entry.modified
+                item.content = try await tree.readAll(VFSPath(components: names))
             }
+            result[names] = item
         }
     }
     return result

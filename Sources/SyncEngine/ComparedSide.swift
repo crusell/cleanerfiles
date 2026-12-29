@@ -71,9 +71,9 @@ struct ComparedSide: Sendable {
             isHidden: entry.isHidden, backendSpecific: entry.backendSpecific)
     }
 
-    /// The listings of FTP have minutes or days, and `stat` can know more.
+    /// Asks `stat` if the listing has only minutes or days.
     func withPreciseTime(_ file: Entry, at names: [FileName]) async throws -> Entry {
-        guard let listed = file.modified, listed.precision == .minute || listed.precision == .day else { return file }
+        guard let listed = file.modified, listed.isCoarse else { return file }
         let precise = try await stat(names)
         guard precise.kind == file.kind, let modified = precise.modified,
             modified.precision.seconds < listed.precision.seconds
