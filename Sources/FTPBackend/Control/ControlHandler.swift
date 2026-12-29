@@ -81,11 +81,12 @@ final class ControlHandler: ChannelInboundHandler {
 
     /// The reply that the server owes. Preliminary replies (`1xx`) are left out.
     func reply() -> EventLoopFuture<Reply> {
-        if let error { return loop.makeFailedFuture(error) }
+        // Before the error: a server can say why it refuses the client and hang up at once.
         if let reply = unread {
             unread = nil
             return loop.makeSucceededFuture(reply)
         }
+        if let error { return loop.makeFailedFuture(error) }
         let waiter = loop.makePromise(of: Reply.self)
         self.waiter = waiter
         return waiter.futureResult

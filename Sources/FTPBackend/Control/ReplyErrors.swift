@@ -20,7 +20,7 @@ extension Reply {
         }
     }
 
-    /// Of `USER` and `PASS`.
+    /// Of the greeting, `USER` and `PASS`.
     func loginRefusal(of command: String) -> VFSError {
         switch code {
         case 332, 532: .authenticationFailed(reason: "account required")

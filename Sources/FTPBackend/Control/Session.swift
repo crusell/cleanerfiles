@@ -163,6 +163,9 @@ extension FTPSession {
         makeTLSContext: @Sendable () throws -> NIOSSLContext, needCredential: NeedCredential,
         limits: FTPTimeLimits = FTPTimeLimits(), clock: any Clock<Duration> = SuspendingClock()
     ) async throws -> FTPSession {
+        guard let user = anonymously ? "anonymous" : spec.user, !user.isEmpty else {
+            throw VFSError.authenticationFailed(reason: "no user name")
+        }
         let connection = ControlConnection()
         do {
             func startTLS() async throws {
@@ -177,11 +180,10 @@ extension FTPSession {
                 try await connection.open(host: spec.host, port: spec.port ?? port)
                 if spec.protocol == .ftpsImplicit { try await startTLS() }
                 let greeting = try await connection.reply()
-                guard greeting.code == 220 else { throw greeting.refusal(of: "connect") }
+                guard greeting.code == 220 else { throw greeting.loginRefusal(of: "connect") }
             }
 
             var loginTime = limits.login
-            let user = anonymously ? "anonymous" : spec.user ?? ""
             let userReply = try await connection.limited(to: &loginTime, by: clock) {
                 if spec.protocol == .ftpsExplicit {
                     guard try await connection.send(CommandLine("AUTH TLS")).code == 234 else {

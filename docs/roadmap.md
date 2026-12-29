@@ -1754,6 +1754,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Resume: `.resume(at:)` requires the remote size to equal the offset, otherwise `unsupported(operation: "resume")`.
   - [ ] A name the legacy encoding cannot represent yields `nameInvalid` from `makeName`.
   - [ ] `swift test --filter 'Integration_FTP_Basics'` passes against `vsftpd-tls12` and `vsftpd-legacy`: list, upload, download, rename, delete, with names in the legacy encodings round-tripping by `raw`.
+- **Note from `M5-T04`**: a command sends the bytes of a name as they are. RFC 959 wants the byte `0xFF` (`я` in windows-1251, `ÿ` in windows-1252) sent twice, as in Telnet, but a server that does not follow Telnet would then look for another name. Try it against `vsftpd-legacy`, SFTPGo and `proftpd` before choosing.
 - **Notes from `M5-T05`**: `ListingParser` needs a way in for the one line of an `MLST` reply, which can carry a full path, `type=cdir` and a leading space. `MDTM` can use `utc()` in `ListingLine.swift`. The parser gives the entries of each piece of input; the caller makes the batches of 1,000 and must not collect a whole listing, because 1,000,000 names of 8 KiB are several gigabytes.
 - **Out of scope**: Conformance and dialect coverage (`M5-T11`).
 

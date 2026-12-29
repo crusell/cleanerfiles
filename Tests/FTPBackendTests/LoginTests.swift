@@ -140,6 +140,8 @@ struct Transcript_FTP_Login {
         ),
         ("S: 220 Ready\nC: USER demo\nS: 331 Password\nC: PASS secret\nS: close", .connectionLost),
         ("S: 450 Try later", .serverBusy),
+        ("S: 530 Not from your address", .authenticationFailed(reason: "Not from your address")),
+        ("S: 554 Go away\nS: close", .other(domain: "ftp", code: 554, message: "Go away")),
         ("S: 554 Go away", .other(domain: "ftp", code: 554, message: "Go away")),
         ("S: close", .connectionLost),
         ("S: SSH-2.0-OpenSSH_10.0", .protocolViolation(detail: "not an FTP reply")),
@@ -177,6 +179,14 @@ struct Transcript_FTP_Login {
             }, clock: clock)
         await session.disconnect()
         try await server.finish()
+    }
+
+    @Test func withoutAUserNameNothingIsSent() async throws {
+        await #expect(throws: VFSError.authenticationFailed(reason: "no user name")) {
+            _ = try await FTPSession.connect(
+                to: ConnectionSpec(protocol: .ftp, host: "127.0.0.1"), makeTLSContext: noTLS,
+                needCredential: { _ in throw CancellationError() })
+        }
     }
 
     @Test func nobodyListens() async throws {
