@@ -484,7 +484,7 @@ Replace is refused with "The folder to be replaced contains the original" (`repl
 - **Merge** keeps the destination directory and everything in it, and applies the job's policy to each child. A child that exists on both sides is itself a conflict; a child that exists only in the destination is left alone.
 - With policy `ask`, the question is asked once for each top-level directory that already exists. Directories below a merged directory merge without a further question.
 - With `skip`, the whole source subtree is skipped. With `overwrite` and `overwriteIfNewer`, directories merge and the policy applies to the files inside. With `keepBoth`, the whole directory is copied under a new name.
-- **Replace Folder** deletes the existing destination directory first (to the Trash where the destination has one, permanently otherwise) and then copies. It is offered only as an explicit choice in the sheet and is never the result of a policy.
+- **Replace Folder** deletes the existing destination directory first (to the Trash where the destination has one, permanently otherwise) and then copies. Where `bulkRemove` is true, the files and links of each folder go with `removeMany`, at most 1,000 per call; a stop takes effect before the next call. It is offered only as an explicit choice in the sheet and is never the result of a policy.
 - If the Trash refuses the folder, the item fails. It is never removed for good instead, because the sheet did not say so. A move keeps a source folder of which children were skipped, with the warning `sourceNotRemoved`.
 
 ### 9.5 Names that differ only by case

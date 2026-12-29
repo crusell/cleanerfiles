@@ -20,15 +20,10 @@ package struct DataPath: ItemPerformer {
     package func removeMany(
         _ items: [TransferItem], on fileSystem: any FileSystem
     ) async throws -> [JobItemID: VFSError] {
-        let failures = try await fileSystem.removeMany(items.compactMap { $0.item.source?.path })
+        // Not there is what was wanted, also after an interrupted call that had removed it.
+        let failures = try await fileSystem.removeManyIfPresent(items.compactMap { $0.item.source?.path })
         var failed: [JobItemID: VFSError] = [:]
-        for item in items {
-            switch item.item.source.flatMap({ failures[$0.path] }) {
-            // Not there is what was wanted, also after an interrupted call that had removed it.
-            case nil, .notFound?: break
-            case let error?: failed[item.item.id] = error
-            }
-        }
+        for item in items { failed[item.item.id] = item.item.source.flatMap { failures[$0.path] } }
         return failed
     }
 
