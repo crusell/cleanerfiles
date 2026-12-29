@@ -7,7 +7,8 @@ extension WindowModel {
     public func perform(_ command: Command) {
         guard state(of: command).isEnabled else { return }
         switch command {
-        case .open: tab.selectedFolder.map(tab.navigate)
+        case .open:
+            if let folder = tab.selectedFolder { tab.navigate(to: folder) } else { onOpen?() }
         case .back: tab.goBack()
         case .forward: tab.goForward()
         case .enclosingFolder: tab.goToEnclosingFolder()
@@ -21,12 +22,14 @@ extension WindowModel {
         case .switchPane: switchPane()
         case .newTab: pane(activePane).addTab(TabModel(location: tab.location))
         case .closeTab: closeTab(at: pane(activePane).selectedTab, in: activePane)
+        case .closeWindow: onCloseRequest?()
         case .setViewMode(let mode): tab.viewMode = mode
         case .sortBy(let key): tab.sort.key = key
         case .setDensity(let density): self.density = density
         case .setLayout(let layout): self.layout = layout
         case .showHiddenFiles: showsHiddenFiles.toggle()
         case .showTabBar: showsTabBar.toggle()
+        case .showSidebar: sidebarVisible.toggle()
         default: break
         }
     }
@@ -51,11 +54,13 @@ extension WindowModel {
         }
         if isReadOnly { return .disabled(.readOnly) }
         switch command {
-        case .reload, .switchPane, .newTab, .closeTab, .go, .selectAll, .moveFocusRowUp, .moveFocusRowDown,
+        case .reload, .switchPane, .newWindow, .newTab, .closeTab, .closeWindow, .go, .selectAll, .moveFocusRowUp,
+            .moveFocusRowDown,
             .toggleFocusRow:
             return .enabled
-        case .setViewMode(let mode):
-            return CommandState(isChecked: tab.viewMode == mode)
+        // The other two come with their views (M4-T08 and M4-T09).
+        case .setViewMode(.list):
+            return CommandState(isChecked: tab.viewMode == .list)
         case .sortBy(let key):
             return CommandState(isChecked: tab.sort.key == key)
         case .setDensity(let density):
@@ -66,6 +71,8 @@ extension WindowModel {
             return CommandState(isChecked: showsHiddenFiles)
         case .showTabBar:
             return CommandState(isChecked: showsTabBar)
+        case .showSidebar:
+            return CommandState(isChecked: sidebarVisible)
         case .back:
             return tab.history.back.isEmpty ? .disabled(.noEarlierFolder) : .enabled
         case .forward:

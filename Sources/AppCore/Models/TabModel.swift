@@ -95,6 +95,12 @@ public final class TabModel {
         return Location(fileSystem: location.fileSystem, path: path)
     }
 
+    /// The selected items that are shown, in the order of the list.
+    var selectedEntries: [Entry] {
+        let rows = listing.rows
+        return rows.order.lazy.map { rows.entries[Int($0)] }.filter { selection.names.contains($0.name) }
+    }
+
     private func navigate(to entry: HistoryEntry) {
         history.push(current)
         cameFrom = .back

@@ -19,6 +19,13 @@ public final class PaneFolder {
     public private(set) var summary = PaneSummary()
     public var volumeNames: [VFSPath: String] { volumes.mapValues(\.name) }
     private var volumes: [VFSPath: MountedVolume] = [:]
+    /// The name of the volume that the local folder is on.
+    public var volumeName: String? {
+        guard tab.location.fileSystem == .local else { return nil }
+        let folder = tab.location.path.components
+        return volumes.filter { folder.starts(with: $0.key.components) }
+            .max { $0.key.components.count < $1.key.components.count }?.value.name
+    }
     /// Set by whoever sees the activation of the app. AppCore does not import AppKit.
     public var isAppActive = true {
         didSet {
