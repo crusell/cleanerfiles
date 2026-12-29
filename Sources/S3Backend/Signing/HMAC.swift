@@ -1,13 +1,30 @@
+import Diagnostics
 import Foundation
 import VFS
 
-/// HMAC-SHA256 (RFC 2104) over `Digest`, which uses CryptoKit where it exists.
-func hmacSHA256(key: Data, _ message: Data) -> Data {
+/// HMAC-SHA256 (RFC 2104) over `Digest`, which uses CryptoKit where it exists. Copies of the key are erased.
+func hmacSHA256(key: Secret, _ message: Data) -> Data {
     let blockSize = 64
-    var block = key.count > blockSize ? Digest.of(key, .sha256) : key
-    block.append(Data(count: blockSize - block.count))
-    let inner = Digest.of(Data(block.map { $0 ^ 0x36 }) + message, .sha256)
-    return Digest.of(Data(block.map { $0 ^ 0x5C }) + inner, .sha256)
+    if key.withUnsafeBytes({ $0.count > blockSize }) {
+        return hmacSHA256(key: Secret(bytes: digest(of: key, Data())), message)
+    }
+    func padded(_ pad: UInt8) -> Secret {
+        key.withUnsafeBytes { bytes in
+            Secret(bytes: (0..<blockSize).lazy.map { ($0 < bytes.count ? bytes[$0] : 0) ^ pad })
+        }
+    }
+    return digest(of: padded(0x5C), digest(of: padded(0x36), message))
+}
+
+private func digest(of secret: Secret, _ rest: Data) -> Data {
+    var digest = Digest(.sha256)
+    secret.withUnsafeBytes { bytes in
+        guard let start = bytes.baseAddress else { return }
+        digest.update(
+            Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: start), count: bytes.count, deallocator: .none))
+    }
+    digest.update(rest)
+    return digest.finalize()
 }
 
 func hexadecimal(_ data: Data) -> String {

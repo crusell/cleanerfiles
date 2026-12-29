@@ -220,6 +220,17 @@ private func vectorNames() throws -> [String] {
         #expect(signature(headers) != signature(other))
     }
 
+    @Test func aRequestCanBeSignedAgain() {
+        func sign(_ signer: RequestSigner, _ given: [HeaderPair]) -> [HeaderPair] {
+            signer.headers(
+                method: "GET", path: "/", query: "", headers: given, bodyHash: emptyHash, now: exampleTime)
+        }
+        let host: [HeaderPair] = [("Host", "h")]
+        let earlier = sign(exampleSigner(token: "the-token", offset: 1000), host)
+        let signer = exampleSigner(token: "the-token")
+        #expect(signature(sign(signer, host + earlier)) == signature(sign(signer, host)))
+    }
+
     @Test func theClockOffsetMovesTheSignature() {
         func sign(_ signer: RequestSigner, at seconds: Int64) -> [HeaderPair] {
             signer.headers(
@@ -247,7 +258,8 @@ private func vectorNames() throws -> [String] {
         let texts = lines.withLock { $0 } + [dumped, "\(signer)", String(reflecting: signer)]
         #expect(lines.withLock { $0.count } == 1)
         let key = SigningScope(seconds: exampleTime.seconds, region: "us-east-1", service: "s3").key(
-            of: signer.secretKey)
+            of: signer.secretKey
+        ).withUnsafeBytes { Data($0) }
         for secret in [
             "wJalrXUtnFEMI", "planted-token", hexadecimal(key), key.base64EncodedString(),
             try #require(signature(headers)),
@@ -276,6 +288,6 @@ private func vectorNames() throws -> [String] {
         ),
     ])
     func theHMACIsRight(_ key: Data, _ message: Data, _ expected: String) {
-        #expect(hexadecimal(hmacSHA256(key: key, message)) == expected)
+        #expect(hexadecimal(hmacSHA256(key: Secret(bytes: key), message)) == expected)
     }
 }

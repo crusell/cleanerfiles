@@ -12,8 +12,8 @@ struct RequestSigner: Sendable {
     var clockOffset: Int64 = 0
     var log = Log(.s3Backend)
 
-    /// The headers to add to the request. `headers` are those that it has already, with `host`. The values are secrets
-    /// for logging (security.md section 9).
+    /// The headers to set on the request, in place of those of an earlier signature. `headers` are those that it has
+    /// already, with `host`. The values are secrets for logging (security.md section 9).
     func headers(
         method: String, path: String, query: String, headers: [HeaderPair], bodyHash: String, now: Timestamp
     ) -> [HeaderPair] {
@@ -24,7 +24,9 @@ struct RequestSigner: Sendable {
         }
         let signed = headers.filter { header in
             let name = header.name.lowercased()
-            return name == "host" || name == "content-md5" || name.hasPrefix("x-amz-")
+            return name == "host" || name == "content-md5"
+                || name.hasPrefix("x-amz-")
+                    && !["x-amz-content-sha256", "x-amz-date", "x-amz-security-token"].contains(name)
         }
         let request = CanonicalRequest(
             method: method, path: path, query: query, headers: signed + added, bodyHash: bodyHash)
@@ -64,8 +66,14 @@ struct SigningScope {
         return "AWS4-HMAC-SHA256\n\(time)\n\(text)\n\(hash)"
     }
 
-    func key(of secret: Secret) -> Data {
-        let start = secret.withUnsafeBytes { Data("AWS4".utf8) + Data($0) }
-        return [day, region, service, "aws4_request"].reduce(start) { hmacSHA256(key: $0, Data($1.utf8)) }
+    func key(of secret: Secret) -> Secret {
+        let start = Array("AWS4".utf8).withUnsafeBytes { prefix in
+            secret.withUnsafeBytes { Secret(bytes: [prefix, $0].joined()) }
+        }
+        return [day, region, service, "aws4_request"].reduce(start) { key, part in
+            var code = hmacSHA256(key: key, Data(part.utf8))
+            defer { code.resetBytes(in: code.startIndex..<code.endIndex) }
+            return Secret(bytes: code)
+        }
     }
 }
