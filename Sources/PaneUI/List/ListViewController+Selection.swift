@@ -66,7 +66,12 @@ extension ListViewController {
     func followSelection(in rows: IndexSet? = nil) {
         guard !isStale, tab.selection != shownSelection else { return }
         let old = shownSelection.focusRow
-        selectNames(in: rows)
+        if tab.selection.names == shownSelection.names {
+            shownSelection = tab.selection
+            showFocusRow()
+        } else {
+            selectNames(in: rows)
+        }
         if let focusRow = tab.selection.focusRow, focusRow != old { scrollToVisible(focusRow) }
     }
 

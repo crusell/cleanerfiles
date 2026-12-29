@@ -31,6 +31,19 @@ extension WindowModel {
         }
     }
 
+    /// An arrow key, with ⇧ if it extends. Returns the row it moves to.
+    package func moveSelection(_ direction: Selection.Direction, extends: Bool) -> FileName? {
+        let names = tab.listing.rows.orderedNames
+        return extends ? tab.selection.extend(direction, in: names) : tab.selection.move(direction, in: names)
+    }
+
+    /// Selects the first row whose name starts with `text`, case and diacritics aside, and returns it.
+    package func selectFirst(startingWith text: String) -> FileName? {
+        guard let name = tab.listing.rows.firstName(startingWith: text) else { return nil }
+        tab.selection.select(name)
+        return name
+    }
+
     /// The only source for enabling, check marks and the reason of a disabled command (ui.md section 1.5).
     public func state(of command: Command) -> CommandState {
         let isReadOnly = command.changedPanes(active: activePane).contains {

@@ -9,33 +9,18 @@ enum TestKey {
 
     var isText: Bool { if case .text = self { true } else { false } }
 
-    private var characters: String {
+    private var key: (characters: String, code: UInt16) {
         switch self {
-        case .up: "\u{F700}"
-        case .down: "\u{F701}"
-        case .tab: "\t"
-        case .space: " "
-        case .return: "\r"
-        case .escape: "\u{1B}"
-        case .enter: "\u{3}"
-        case .help: "\u{F746}"
-        case .f5: "\u{F708}"
-        case .text(let text): text
-        }
-    }
-
-    private var code: UInt16 {
-        switch self {
-        case .up: 126
-        case .down: 125
-        case .tab: 48
-        case .space: 49
-        case .return: 36
-        case .escape: 53
-        case .enter: 76
-        case .help: 114
-        case .f5: 96
-        case .text: 0
+        case .up: ("\u{F700}", 126)
+        case .down: ("\u{F701}", 125)
+        case .tab: ("\t", 48)
+        case .space: (" ", 49)
+        case .return: ("\r", 36)
+        case .escape: ("\u{1B}", 53)
+        case .enter: ("\u{3}", 76)
+        case .help: ("\u{F746}", 114)
+        case .f5: ("\u{F708}", 96)
+        case .text(let text): (text, 0)
         }
     }
 
@@ -44,13 +29,13 @@ enum TestKey {
         -> NSEvent
     {
         let isTab = if case .tab = self { true } else { false }
-        let characters = isTab && flags.contains(.shift) ? "\u{19}" : characters
+        let characters = isTab && flags.contains(.shift) ? "\u{19}" : key.characters
         let isFunctionKey = characters.unicodeScalars.contains { $0.value >= 0xF700 }
         return NSEvent.keyEvent(
             with: .keyDown, location: .zero,
             modifierFlags: isFunctionKey ? flags.union([.function, .numericPad]) : flags,
             timestamp: time, windowNumber: window.windowNumber, context: nil, characters: characters,
-            charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
+            charactersIgnoringModifiers: characters, isARepeat: false, keyCode: key.code)!
     }
 }
 

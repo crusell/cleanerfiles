@@ -20,9 +20,9 @@ extension ListViewController {
             if command == .cancel { table.cancelOperation(nil) } else { perform(command) }
         } else if let (direction, extends) = chord.flatMap(Self.step(for:)) {
             typeSelect = TypeSelect()
-            step(direction, extends: extends)
+            show(window.moveSelection(direction, extends: extends))
         } else if let text = typeSelect.add(event) {
-            selectFirst(startingWith: text)
+            show(window.selectFirst(startingWith: text))
         } else {
             return false
         }
@@ -39,6 +39,8 @@ extension ListViewController {
         followSelection(in: isEveryRow ? IndexSet(dataSource.rows.order.indices) : nil)
     }
 
+    /// The arrow keys are not left to the table, which goes on from the row that it has itself selected last (see also
+    /// `selectionIndexesForProposedSelection`).
     private static func step(for chord: KeyChord) -> (Selection.Direction, extends: Bool)? {
         guard chord.modifiers.isSubset(of: .shift) else { return nil }
         switch chord.key {
@@ -48,26 +50,13 @@ extension ListViewController {
         }
     }
 
-    /// A key can come after ⇥ and before the focus has moved, and is then for the other pane, whose view follows the
-    /// model.
-    private var activeTab: TabModel { window.pane(window.activePane).currentTab }
+    /// Whether the keys are for this tab. One that comes after ⇥ and before the focus has moved is for the other pane.
+    private var isActive: Bool { window.pane(window.activePane).currentTab === tab }
 
-    /// Not left to the table, which goes on from the row that it has itself selected last (see also
-    /// `selectionIndexesForProposedSelection`).
-    private func step(_ direction: Selection.Direction, extends: Bool) {
-        let tab = activeTab
-        let names = tab.listing.rows.orderedNames
-        let row = extends ? tab.selection.extend(direction, in: names) : tab.selection.move(direction, in: names)
+    /// Shows a selection that a key has just made in the active pane, whose view follows it by itself if it is another.
+    private func show(_ name: FileName?) {
         followSelection()
-        if tab === self.tab { row.map(scrollToVisible) }
-    }
-
-    private func selectFirst(startingWith text: String) {
-        let tab = activeTab
-        guard let name = tab.listing.rows.firstName(startingWith: text) else { return }
-        tab.selection.select(name)
-        followSelection()
-        if tab === self.tab { scrollToVisible(name) }
+        if isActive, let name { scrollToVisible(name) }
     }
 
     /// The table reports no change for a click on the only selected row, but that clears the focus row too.
@@ -83,7 +72,7 @@ extension ListViewController {
 
     /// The focus row, if it is to be drawn: only in the active pane.
     var shownFocusRow: FileName? {
-        activeTab === tab ? tab.selection.focusRow : nil
+        isActive ? tab.selection.focusRow : nil
     }
 
     func showFocusRow() {
