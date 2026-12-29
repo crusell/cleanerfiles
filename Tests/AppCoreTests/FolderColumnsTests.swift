@@ -235,6 +235,45 @@ struct Unit_App_FolderColumns {
         #expect(columns.tab.selection.names == [name("y")])
     }
 
+    @Test("→ into an empty folder selects nothing, also when a file appears there later")
+    func enterEmptyFolder() async throws {
+        let columns = try await Columns()
+        await columns.waitUntilLoaded()
+        columns.select("d")
+        await columns.waitUntilLoaded()
+        #expect(columns.tab.enterNextColumn())
+        await columns.waitUntilLoaded()
+        let path = try location("a", "b", "d").path
+        try await columns.files.writeFile(path.appending("new"), Data())
+        columns.watches.change(path)
+        await columns.wait { columns.rows(3) == ["new"] }
+        #expect(columns.tab.selection == Selection())
+    }
+
+    @Test("→ into a folder of which only a part has been read waits for the rest, and then selects the first item")
+    func enterPartOfFolder() async throws {
+        func entry(_ text: String) -> Entry {
+            Entry(name: name(text), kind: .directory, isHidden: false, backendSpecific: [:])
+        }
+        let files = ListingFileSystem(InMemoryFileSystem(id: .local), batches: [[entry("m")], [entry("a")]])
+        let tab = TabModel(location: try location())
+        tab.viewMode = .columns
+        tab.listing.list(.root, on: files)
+        files.release(3)
+        while tab.listing.state != .loaded, !Task.isCancelled { try await Task.sleep(for: .milliseconds(1)) }
+        tab.selection.select(name("m"))
+        let next = try #require(tab.folderColumns.last?.listing)
+        next.list(try location("m").path, on: files)
+        files.release(ofList: 2)
+        while next.rows.names.isEmpty, !Task.isCancelled { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(tab.enterNextColumn())
+        #expect(tab.selection == Selection())
+        files.release(2, ofList: 2)
+        while next.state != .loaded, !Task.isCancelled { try await Task.sleep(for: .milliseconds(1)) }
+        tab.listingChanged()
+        #expect(tab.selection.names == [name("a")])
+    }
+
     @Test("A pane that does not show lists no columns")
     func hiddenPane() async throws {
         let columns = try await Columns()

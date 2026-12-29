@@ -166,11 +166,16 @@ public final class TabModel {
 
     /// To be called when the rows of `listing` have changed, which is not observable.
     func listingChanged() {
-        if selectsFirst, listing.state == .loaded, selection.names.isEmpty, let first = listing.rows.orderedNames.first
-        {
-            selection.select(first)
-        }
+        selectFirst()
         updateFolderColumns()
+    }
+
+    /// Does what `enterNextColumn` asked for, once the folder has been read: before that the first item may still come.
+    /// What appears in an empty folder later is not selected.
+    private func selectFirst() {
+        guard selectsFirst, listing.state == .loaded else { return }
+        selectsFirst = false
+        if let first = listing.rows.orderedNames.first { selection.select(first) }
     }
 
     /// Brings the columns in line with the location and the selection. Whether the selected item is a folder is known
@@ -213,7 +218,8 @@ public final class TabModel {
     package func enterNextColumn() -> Bool {
         guard let column = folderColumns.last, !column.isActive else { return false }
         enter(column)
-        if let first = listing.rows.orderedNames.first { selection.select(first) } else { selectsFirst = true }
+        selectsFirst = true
+        selectFirst()
         return true
     }
 

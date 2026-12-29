@@ -64,6 +64,9 @@ public final class ListViewController: NSViewController, FileView {
     var typeSelect = TypeSelect()
     /// The row to scroll to as soon as it has arrived.
     private var pendingAnchor: FileName?
+    /// While a column before that of the tab's folder is read for the first time: the folder that leads to the next column
+    /// has to be in view.
+    private var keepsSelectionInView = false
 
     private var metrics: ListMetrics
     private let text = ListText()
@@ -195,6 +198,7 @@ public final class ListViewController: NSViewController, FileView {
         let listing = folder.listing
         let updates = listing.changes
         pendingAnchor = folder.scrollAnchor
+        keepsSelectionInView = !folder.isActive && pendingAnchor == nil
         changeTable {
             show(listing.rows)
             reload()
@@ -276,6 +280,10 @@ public final class ListViewController: NSViewController, FileView {
             dropUnlistedNames()
         }
         scrollToPendingAnchor(isComplete: isComplete)
+        if keepsSelectionInView, let row = table.selectedRowIndexes.first {
+            changeTable { table.scrollRowToVisible(row) }
+        }
+        if isComplete { keepsSelectionInView = false }
         recordScrollAnchor()
         loadIcons()
         onRowsChange?()
@@ -356,6 +364,7 @@ public final class ListViewController: NSViewController, FileView {
         // AppKit moves the clip view to its top itself when the header is laid out.
         if top > 0.5 {
             pendingAnchor = nil
+            keepsSelectionInView = false
         }
         recordScrollAnchor()
         settling?.cancel()
