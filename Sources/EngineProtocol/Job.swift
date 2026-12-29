@@ -118,24 +118,31 @@ public struct JobItem: Codable, Sendable, Equatable {
         /// The answer to the other question of the item, as long as it counts: one is about what has the final name,
         /// the other about partial data. Only the engine uses it.
         public var earlier: Answer?
+        /// Only for `partialExists`: the question is about a file with the name that a replaced file gets for a moment,
+        /// and not about the partial data. Only the engine uses it.
+        public var isAboutOldFile: Bool
 
         public struct Answer: Codable, Sendable, Equatable {
             public var kind: ConflictKind
             public var decision: ConflictDecision
+            public var isAboutOldFile: Bool
 
-            public init(kind: ConflictKind, decision: ConflictDecision) {
+            public init(kind: ConflictKind, decision: ConflictDecision, isAboutOldFile: Bool = false) {
                 self.kind = kind
                 self.decision = decision
+                self.isAboutOldFile = isAboutOldFile
             }
         }
 
         public init(
-            kind: ConflictKind, decision: ConflictDecision?, canResume: Bool = false, earlier: Answer? = nil
+            kind: ConflictKind, decision: ConflictDecision?, canResume: Bool = false, earlier: Answer? = nil,
+            isAboutOldFile: Bool = false
         ) {
             self.kind = kind
             self.decision = decision
             self.canResume = canResume
             self.earlier = earlier
+            self.isAboutOldFile = isAboutOldFile
         }
     }
 

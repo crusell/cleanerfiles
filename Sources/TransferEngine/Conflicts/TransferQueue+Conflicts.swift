@@ -105,10 +105,11 @@ extension JobChange {
                 $0.conflict = $0.conflict?.without(.partialExists)
                 $0.state = again
             }
-        case .ask(let kind, let source, let destination, let canResume):
+        case .ask(let kind, let source, let destination, let canResume, let isAboutOldFile):
             guard isConnected else { return try update(id) { $0.state = .waitingForConnection } }
             var conflict = JobItem.ItemConflict(
-                kind: kind, decision: nil, canResume: canResume, earlier: item.item.conflict?.answer(besides: kind))
+                kind: kind, decision: nil, canResume: canResume, earlier: item.item.conflict?.answer(besides: kind),
+                isAboutOldFile: isAboutOldFile)
             // A performer that has this answer and asks all the same would go on asking for ever.
             if let choice = job.rememberedChoices[kind], conflict.accepts(choice),
                 item.item.conflict?.decision(for: kind) != choice

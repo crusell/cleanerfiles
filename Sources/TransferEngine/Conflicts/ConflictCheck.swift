@@ -28,7 +28,7 @@ struct ConflictCheck: Sendable {
 
         let collides = try await work.collidesWithSibling(!capabilities.caseSensitive)
         let kind = ConflictRules.kind(of: work.item.item.kind, onto: existing.kind, collides: collides)
-        let action = { action(for: kind, conflict, $0) }
+        let action = { action(for: kind, conflict?.decision(for: kind), $0) }
         switch action(TimeOrder(of: source.modified, comparedTo: existing.modified)) {
         // Nothing starts over or goes on here: that is for partial files, and `canContinue`.
         case .ask, .startOver, .resume: throw ConflictOutcome.ask(kind, source: source, destination: existing)
@@ -47,7 +47,8 @@ struct ConflictCheck: Sendable {
     /// is judged like any other. A move is, because it would remove the only file that is known to be whole.
     func canContinue(_ existing: Entry, _ details: ItemDetails) async throws -> Bool {
         let item = work.item
-        guard action(for: .fileExists, details.conflict, .undetermined) == .resume, item.item.action == .copy,
+        guard action(for: .fileExists, details.conflict?.decision(for: .fileExists), .undetermined) == .resume,
+            item.item.action == .copy,
             !item.removeSourceAfter, item.item.resultPath == nil, source.kind == .file, existing.kind == .file,
             capabilities.resumeWrite, !capabilities.sinkPublishesAtomically, let size = source.size,
             let length = existing.size, length < size,
@@ -93,18 +94,18 @@ struct ConflictCheck: Sendable {
 
     /// The partial file of somebody else, if the user has chosen to go on from it and that is possible.
     func partialToTakeOver(_ details: ItemDetails) async throws -> Entry? {
-        guard let resumable, partialAction(details) == .resume,
+        guard let resumable, partialAction(details, isOldFile: false) == .resume,
             let partial = try await destination.entryIfPresent(at: resumable),
             try await canResume(partial)
         else { return nil }
         return partial
     }
 
-    /// The same as `resolution(onto:_:)` for a file or link that needs the temporary `names` to take the place of
-    /// `existing`. What has one of them is asked about before `existing` is. An item that is skipped or gets another name
-    /// does not need them.
+    /// The same as `resolution(onto:_:)` for a file or link that needs `old`, or `temporary`, or both to take the
+    /// place of `existing`. What has one of them is asked about before `existing` is. An item that is skipped or gets
+    /// another name does not need them.
     func resolution(
-        onto existing: Entry, needing names: [VFSPath], upload: Resume? = nil,
+        onto existing: Entry, needing old: VFSPath?, temporary: VFSPath? = nil, upload: Resume? = nil,
         _ details: inout ItemDetails
     ) async throws -> Resolution {
         let answer: Result<Resolution, any Error>
@@ -114,7 +115,9 @@ struct ConflictCheck: Sendable {
             guard case .ask = outcome else { throw outcome }
             answer = .failure(outcome)
         }
-        for name in names { try await clear(name, &details) }
+        if let old { try await clear(old, isOldFile: true, &details) }
+        // The last one: the answer to go on from it stays with the item, and an item has only one about such a file.
+        if let temporary { try await clear(temporary, &details) }
         if let upload { try await clear(upload, &details) }
         return try answer.get()
     }
@@ -134,26 +137,29 @@ struct ConflictCheck: Sendable {
     /// Looks for a partial file of somebody else at `path`, which is a temporary name. Returns when the name is free:
     /// only the user can decide to remove such a file. It also returns if the user wants to go on from it, and then the
     /// file stays for `partialToTakeOver`.
-    func clear(_ path: VFSPath, _ details: inout ItemDetails) async throws {
+    func clear(_ path: VFSPath, isOldFile: Bool = false, _ details: inout ItemDetails) async throws {
         guard let partial = try await destination.entryIfPresent(at: path) else { return }
         let canResume = path == resumable ? try await canResume(partial) : false
-        guard try startsOver(from: partial, canResume: canResume, details) else { return }
+        guard try startsOver(from: partial, canResume: canResume, isOldFile: isOldFile, details) else { return }
         try await remove(partial, at: path, about: .partialExists, &details)
     }
 
     /// Whether `partial` is to be given up; false if the item goes on from it. Every other answer is thrown.
-    func startsOver(from partial: Entry, canResume: Bool, _ details: ItemDetails) throws -> Bool {
-        switch partialAction(details) {
+    func startsOver(
+        from partial: Entry, canResume: Bool, isOldFile: Bool = false, _ details: ItemDetails
+    ) throws -> Bool {
+        switch partialAction(details, isOldFile: isOldFile) {
         case .startOver: return true
         case .resume where canResume: return false
         case .skip: throw ConflictOutcome.skip(warning: nil)
         default:
-            throw ConflictOutcome.ask(.partialExists, source: source, destination: partial, canResume: canResume)
+            throw ConflictOutcome.ask(
+                .partialExists, source: source, destination: partial, canResume: canResume, isAboutOldFile: isOldFile)
         }
     }
 
-    private func partialAction(_ details: ItemDetails) -> ConflictAction {
-        action(for: .partialExists, details.conflict, .undetermined)
+    private func partialAction(_ details: ItemDetails, isOldFile: Bool) -> ConflictAction {
+        action(for: .partialExists, details.conflict?.partialDecision(aboutOldFile: isOldFile), .undetermined)
     }
 
     /// Removes what was decided to be given up. The decision is used up with that, and the journal says so before
@@ -205,10 +211,10 @@ struct ConflictCheck: Sendable {
     }
 
     private func action(
-        for kind: ConflictKind, _ conflict: JobItem.ItemConflict?, _ order: TimeOrder
+        for kind: ConflictKind, _ decision: ConflictDecision?, _ order: TimeOrder
     ) -> ConflictAction {
         ConflictRules.action(
-            for: kind, policy: work.spec.conflictPolicy, decision: conflict?.decision(for: kind),
+            for: kind, policy: work.spec.conflictPolicy, decision: decision,
             remembered: work.rememberedChoices[kind], isTopLevel: work.item.parentItemID == nil, order: order)
     }
 

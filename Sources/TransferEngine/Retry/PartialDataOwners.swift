@@ -79,7 +79,9 @@ extension TransferItem {
         step = .none
         var details = ItemDetails(self)
         details.conflict = item.conflict.flatMap { conflict in
-            item.state == .needsDecision ? JobItem.ItemConflict(kind: conflict.kind, decision: nil) : nil
+            item.state == .needsDecision
+                ? JobItem.ItemConflict(kind: conflict.kind, decision: nil, isAboutOldFile: conflict.isAboutOldFile)
+                : nil
         }
         apply(details)
     }

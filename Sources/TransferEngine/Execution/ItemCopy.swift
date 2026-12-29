@@ -205,16 +205,14 @@ private struct Attempt {
     ) async throws -> ConflictCheck.Resolution? {
         let capabilities = check.capabilities
         let publishes = capabilities.sinkPublishesAtomically
-        var names: [VFSPath] = []
-        if !publishes {
-            if !capabilities.atomicRename, existing.isFileOrLink { names.append(publication.old) }
-            // The last one: the answer to go on from it stays with the item, and must not be taken for the other name.
-            if details.tempName == nil { names.append(publication.temporary) }
-        }
+        let needsOld = !publishes && !capabilities.atomicRename && existing.isFileOrLink
+        let needsTemporary = !publishes && details.tempName == nil
         // The final name itself is opened, and that would follow a link. An upload there stays, since nothing is written.
         let isRefused = publishes && (isLink || existing.kind == .symlink)
         let resolution = try await check.resolution(
-            onto: existing, needing: names, upload: isRefused ? nil : resume(capabilities), &details)
+            onto: existing, needing: needsOld ? publication.old : nil,
+            temporary: needsTemporary ? publication.temporary : nil,
+            upload: isRefused ? nil : resume(capabilities), &details)
         guard publishes else { return resolution }
         if isRefused { throw VFSError.alreadyExists(publication.final) }
         if resolution == .remove {
@@ -430,7 +428,7 @@ private struct Attempt {
             // There is nothing to ask about what this run has made.
         } else if offset == nil {
             if work.spec.conflictPolicy == .ask { partial = try await resume.outdated(details, snapshot) }
-        } else if !work.resumesAutomatically || details.conflict?.decision(for: .partialExists) != nil {
+        } else if !work.resumesAutomatically || details.conflict?.partialDecision(aboutOldFile: false) != nil {
             partial = own
         }
         if let partial {

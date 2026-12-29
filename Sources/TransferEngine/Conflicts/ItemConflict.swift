@@ -13,16 +13,23 @@ extension JobItem.ItemConflict {
         kind == self.kind ? decision : kind == earlier?.kind ? earlier?.decision : nil
     }
 
+    /// The same for partial data, or for a file with the name that a replaced file gets. The answer about one of them
+    /// says nothing about the other.
+    func partialDecision(aboutOldFile: Bool) -> ConflictDecision? {
+        answer(besides: .fileExists).flatMap { $0.isAboutOldFile == aboutOldFile ? $0.decision : nil }
+    }
+
     /// The answer that still counts when the item asks about `kind`.
     func answer(besides kind: ConflictKind) -> Answer? {
         let isAboutData = kind == .partialExists
-        return [decision.map { Answer(kind: self.kind, decision: $0) }, earlier].compactMap(\.self)
+        let latest = decision.map { Answer(kind: self.kind, decision: $0, isAboutOldFile: isAboutOldFile) }
+        return [latest, earlier].compactMap(\.self)
             .first { ($0.kind == .partialExists) != isAboutData }
     }
 
     /// Without the answer about `kind`, and without a question.
     func without(_ kind: ConflictKind) -> Self? {
-        answer(besides: kind).map { Self(kind: $0.kind, decision: $0.decision) }
+        answer(besides: kind).map { Self(kind: $0.kind, decision: $0.decision, isAboutOldFile: $0.isAboutOldFile) }
     }
 
     /// Everything that the user has decided and that still counts.

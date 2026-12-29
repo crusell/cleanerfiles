@@ -221,7 +221,8 @@ enum Samples {
         bytesDone: 5, state: .needsDecision, lastError: .other(domain: "ftp", code: 550, message: "failed"),
         conflict: .init(
             kind: .partialExists, decision: .resume, canResume: true,
-            earlier: .init(kind: .fileExists, decision: .replace)), resultPath: path, resultSnapshot: snapshot,
+            earlier: .init(kind: .fileExists, decision: .replace, isAboutOldFile: true), isAboutOldFile: true),
+        resultPath: path, resultSnapshot: snapshot,
         wasServerSide: false,
         verification: .downgraded(reason: "size only"), warnings: ["attributesDropped"],
         previousAttributes: attributeChanges)

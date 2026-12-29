@@ -17,6 +17,7 @@ private let start = Data(content.prefix(2 * chunk))
 private let longAgo = Timestamp(seconds: 981_173_106, nanoseconds: 0, precision: .nanosecond, zoneKnown: true)
 private let later = Timestamp(seconds: 981_173_206, nanoseconds: 0, precision: .nanosecond, zoneKnown: true)
 private let partName = "to/.file.cfmpart"
+private let oldName = "to/.file.cfmold"
 
 /// A copy of `/from/file` to `/to/file`.
 private struct Case: Sendable {
@@ -74,7 +75,8 @@ private struct Case: Sendable {
         var next = self
         next.setup = setup.again()
         next.setup.details.conflict = JobItem.ItemConflict(
-            kind: kind, decision: decision, earlier: next.setup.details.conflict?.answer(besides: kind))
+            kind: kind, decision: decision, earlier: next.setup.details.conflict?.answer(besides: kind),
+            isAboutOldFile: outcome.isAboutOldFile)
         return next
     }
 
@@ -441,6 +443,28 @@ struct Unit_Transfer_ConflictsResume: SchedulerFixtures {
         try await copy.run()
         try await copy.checkResult()
         #expect(recorded.calls(.openWrite).map(\.mode) == [.resume(at: UInt64(start.count))])
+    }
+
+    /// The answer was about the item's own data, or about what somebody else has left under the temporary name.
+    @Test(arguments: [false, true])
+    func startOverIsNotForAnOldFileThatAppearsLater(isForeign: Bool) async throws {
+        var copy = try await Case(.temporaryFile, capabilities { $0.atomicRename = false })
+        copy.setup.resumesAutomatically = false
+        copy.setup.details.conflict = JobItem.ItemConflict(kind: .fileExists, decision: .replace)
+        try await copy.destination.put(old, at: "to/file")
+        if isForeign { try await copy.destination.put(start, at: partName) } else { try await copy.interrupt() }
+        let first = try await copy.conflict()
+        #expect(first.askedName == ".file.cfmpart")
+        try await copy.destination.put(old, at: oldName)
+        copy = try copy.answered(first, .startOver)
+        let second = try await copy.conflict()
+        #expect(second.askedName == ".file.cfmold")
+        #expect(try await copy.destination.content(oldName) == old)
+        #expect(try await copy.destination.content("to/file") == old)
+        copy = try copy.answered(second, .startOver)
+        if isForeign { copy = try copy.answered(try await copy.conflict(), .startOver) }
+        try await copy.run()
+        try await copy.checkResult()
     }
 
     /// The final name is taken during the copy, so the same run judges once more and finds its own complete data.

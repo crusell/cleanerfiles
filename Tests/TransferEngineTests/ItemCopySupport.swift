@@ -147,10 +147,12 @@ struct Performing: Sendable {
     }
 
     /// The same item after the user has answered.
-    func decided(_ kind: ConflictKind, _ decision: ConflictDecision?) -> Performing {
+    func decided(
+        _ kind: ConflictKind, _ decision: ConflictDecision?, isAboutOldFile: Bool = false
+    ) -> Performing {
         var next = again()
         var details = ItemDetails(next.item)
-        details.conflict = JobItem.ItemConflict(kind: kind, decision: decision)
+        details.conflict = JobItem.ItemConflict(kind: kind, decision: decision, isAboutOldFile: isAboutOldFile)
         next.item.apply(details)
         return next
     }
@@ -185,17 +187,21 @@ func raised<Success>(
 extension ConflictOutcome {
     /// The kind that the user is asked about.
     var askedKind: ConflictKind? {
-        if case .ask(let kind, _, _, _) = self { kind } else { nil }
+        if case .ask(let kind, _, _, _, _) = self { kind } else { nil }
     }
 
     /// Whether the user may choose to go on from what is there.
     var offersResume: Bool {
-        if case .ask(_, _, _, let canResume) = self { canResume } else { false }
+        if case .ask(_, _, _, let canResume, _) = self { canResume } else { false }
     }
 
     /// The name of what the user is asked about.
     var askedName: String? {
-        if case .ask(_, _, let destination, _) = self { destination?.name.display } else { nil }
+        if case .ask(_, _, let destination, _, _) = self { destination?.name.display } else { nil }
+    }
+
+    var isAboutOldFile: Bool {
+        if case .ask(_, _, _, _, let isAboutOldFile) = self { isAboutOldFile } else { false }
     }
 }
 
