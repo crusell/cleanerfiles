@@ -743,14 +743,19 @@ extension RecoveryScenario {
     @discardableResult
     private func finish(_ queue: TransferQueue, _ cut: Cut) async throws -> [Question] {
         var questions: [Question] = []
+        var count = 0
         while true {
-            let count = questions.count
-            await cut.progress.wait { $0.isCut || $0.conflicts.count > count || !$0.ends(of: recoveryJobID).isEmpty }
+            await cut.progress.wait { [count] in
+                $0.isCut || $0.conflicts.count > count || !$0.ends(of: recoveryJobID).isEmpty
+            }
             try Task.checkCancellation()
             let now = cut.progress.value
             guard !now.isCut, now.conflicts.count > count else { return questions }
             let conflict = now.conflicts[count]
+            count += 1
             let item = try await queue.items(of: recoveryJobID).first { $0.item.id == conflict.itemID }
+            // Asked before `raiseConflictsAgain` and again after it: one of the two is not open any more.
+            guard item?.item.state == .needsDecision else { continue }
             let exception = conflict.kind == .fileExists ? exceptions.first { $0.isAbout(item) } : nil
             let answer = exception == nil ? answers[conflict.kind] : .keepBoth
             questions.append(Question(kind: conflict.kind, exception: exception?.made))
