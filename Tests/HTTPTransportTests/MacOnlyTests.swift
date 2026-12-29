@@ -185,6 +185,25 @@
         }
     }
 
+    @Suite(.timeLimit(.minutes(1)))
+    struct Unit_HTTP_BodyPipe {
+        /// The session would take its end for the end of the body.
+        @Test func aBodyThatWasGivenUpStaysUntilTheSessionHasClosedIt() async throws {
+            var pipe: HTTPBodyPipe? = HTTPBodyPipe()
+            weak let left = pipe
+            let stream = try #require(pipe?.stream)
+            stream.open()
+            pipe?.close()
+            pipe?.taskHasCompleted()
+            pipe = nil
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(left != nil)
+            #expect(stream.streamStatus == .open)
+            stream.close()
+            try await waitUntil { left == nil }
+        }
+    }
+
     @Suite(.timeLimit(.minutes(1)), .tags(.security))
     struct Unit_HTTP_ServerTrust {
         @Test func theSystemRefusesAnUnknownCertificate() async throws {

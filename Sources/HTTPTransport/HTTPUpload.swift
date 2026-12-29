@@ -45,6 +45,8 @@ final class HTTPUpload: Sendable {
         }
     }
 
+    func taskHasCompleted() { pipe.taskHasCompleted() }
+
     /// Stops reading the source and closes it. Safe to call twice.
     func end() {
         let (isFirst, pump) = state.withLock { state in

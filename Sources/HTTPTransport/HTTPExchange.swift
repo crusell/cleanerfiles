@@ -244,6 +244,7 @@ final class HTTPExchange: Sendable {
     }
 
     func complete(_ error: (any Error)?) {
+        defer { upload?.taskHasCompleted() }
         if let error {
             var error = vfsError(error, host: request.url.host() ?? "")
             // Nobody here has cancelled it, or the exchange would have ended. So another request on the same connection

@@ -12,8 +12,13 @@ final class HTTPExchanges: NSObject, URLSessionDataDelegate {
     private let answerChallenge: HTTPTransport.ChallengeHook?
     private let checkServer: HTTPTransport.ServerTrustHook?
     let trust = HTTPTrustQuestions()
-    /// By task. nil after `end`.
-    private let running = Mutex<[Int: HTTPExchange]?>([:])
+    private struct Running {
+        /// By task, until the session is done with it: the stream of a body must not go before.
+        var exchanges: [Int: HTTPExchange] = [:]
+        var hasEnded = false
+    }
+
+    private let running = Mutex(Running())
 
     init(answerChallenge: HTTPTransport.ChallengeHook?, checkServer: HTTPTransport.ServerTrustHook?) {
         self.answerChallenge = answerChallenge
@@ -23,9 +28,9 @@ final class HTTPExchanges: NSObject, URLSessionDataDelegate {
     /// nil if the transport was invalidated: a session that has ended may not make a task, on Linux it stops the process.
     func add(_ exchange: HTTPExchange, _ makeTask: () -> URLSessionDataTask) -> URLSessionDataTask? {
         running.withLock { running in
-            guard running != nil else { return nil }
+            guard !running.hasEnded else { return nil }
             let task = makeTask()
-            running?[task.taskIdentifier] = exchange
+            running.exchanges[task.taskIdentifier] = exchange
             return task
         }
     }
@@ -42,14 +47,14 @@ final class HTTPExchanges: NSObject, URLSessionDataDelegate {
 
     func end() {
         let exchanges = running.withLock { running in
-            defer { running = nil }
-            return running
+            running.hasEnded = true
+            return running.exchanges.values
         }
-        for exchange in (exchanges ?? [:]).values { exchange.end(.connectionLost) }
+        for exchange in exchanges { exchange.end(.connectionLost) }
     }
 
     private func exchange(_ task: URLSessionTask) -> HTTPExchange? {
-        running.withLock { $0?[task.taskIdentifier] }
+        running.withLock { $0.exchanges[task.taskIdentifier] }
     }
 
     // MARK: - Data
@@ -69,7 +74,7 @@ final class HTTPExchanges: NSObject, URLSessionDataDelegate {
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        running.withLock { $0?.removeValue(forKey: task.taskIdentifier) }?.complete(error)
+        running.withLock { $0.exchanges.removeValue(forKey: task.taskIdentifier) }?.complete(error)
     }
 
     func urlSession(

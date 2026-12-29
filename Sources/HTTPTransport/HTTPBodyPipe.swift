@@ -14,6 +14,8 @@ import Synchronization
         private var writer: CheckedContinuation<Void, any Error>?
         private var isOpen = false
         private var hasEnded = false
+        /// Itself, while the session still reads.
+        private var held: HTTPBodyPipe?
 
         override init() {
             var input: InputStream?
@@ -35,13 +37,24 @@ import Synchronization
             guard !hasEnded else { return writer.resume(throwing: Closed()) }
             self.writer = writer
             rest = data
-            if !isOpen {
-                isOpen = true
-                output.delegate = self
-                CFWriteStreamSetDispatchQueue(output as CFWriteStream, queue)
-                output.open()
-            }
+            open()
             flush()
+        }
+
+        private func open() {
+            guard !isOpen else { return }
+            isOpen = true
+            output.delegate = self
+            CFWriteStreamSetDispatchQueue(output as CFWriteStream, queue)
+            output.open()
+        }
+
+        deinit { detach() }
+
+        /// The output keeps no strong reference to its delegate.
+        private func detach() {
+            output.delegate = nil
+            CFWriteStreamSetDispatchQueue(output as CFWriteStream, nil)
         }
 
         /// The end of the body.
@@ -50,19 +63,37 @@ import Synchronization
                 guard !hasEnded else { return }
                 end()
                 // Without this the reader waits for ever if nothing was written.
-                if !isOpen { output.open() }
+                open()
+                detach()
                 output.close()
             }
         }
 
-        /// Gives the body up. The stream stays open until the pipe goes, because the session would take its end for the
-        /// end of the body and complete the request. Safe to call twice.
+        /// Gives the body up. The stream stays open, because the session would take its end for the end of the body and
+        /// complete the request. Safe to call twice.
         func close() { queue.async { [self] in end() } }
+
+        /// To be called when the task has completed. Its connection can go on reading for a moment, so a body that was
+        /// given up stays until the session has closed its side.
+        func taskHasCompleted() {
+            queue.async { [self] in
+                switch stream.streamStatus {
+                case .notOpen, .closed, .error: detach()
+                default:
+                    guard output.streamStatus != .closed else { return }
+                    held = self
+                    open()
+                }
+            }
+        }
 
         func stream(_ stream: Stream, handle event: Stream.Event) {
             switch event {
             case .hasSpaceAvailable: flush()
-            case .errorOccurred, .endEncountered: end()
+            case .errorOccurred, .endEncountered:
+                end()
+                detach()
+                held = nil
             default: break
             }
         }
@@ -84,9 +115,6 @@ import Synchronization
         private func end() {
             guard !hasEnded else { return }
             hasEnded = true
-            // It keeps no strong reference to its delegate.
-            output.delegate = nil
-            CFWriteStreamSetDispatchQueue(output as CFWriteStream, nil)
             writer?.resume(throwing: Closed())
             writer = nil
         }
@@ -141,6 +169,8 @@ import Synchronization
             writer?.resume(throwing: Closed())
             changed.signal()
         }
+
+        func taskHasCompleted() {}
 
         /// Waits for data. 0 at the end, -1 after `close`.
         fileprivate func read(into buffer: UnsafeMutablePointer<UInt8>, upTo count: Int) -> Int {
