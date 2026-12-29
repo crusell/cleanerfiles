@@ -60,6 +60,23 @@ struct AskpassSocket {
         }
     }
 
+    /// nil when the system does not tell, for example because the peer has gone.
+    var peerProcessID: pid_t? {
+        #if canImport(Darwin)
+            var peer = pid_t()
+            var size = socklen_t(MemoryLayout<pid_t>.size)
+            guard getsockopt(descriptor, SOL_LOCAL, LOCAL_PEERPID, &peer, &size) == 0 else { return nil }
+        #else
+            // The fields of `ucred`, which glibc declares only with _GNU_SOURCE, and Swift does not define that.
+            var credentials = (pid: pid_t(), user: uid_t(), group: gid_t())
+            var size = socklen_t(MemoryLayout.size(ofValue: credentials))
+            guard getsockopt(descriptor, SOL_SOCKET, SO_PEERCRED, &credentials, &size) == 0 else { return nil }
+            let peer = credentials.pid
+        #endif
+        // To `getpgid`, 0 would mean this process.
+        return peer > 0 ? peer : nil
+    }
+
     func send(_ content: UnsafeRawBufferPointer) -> Bool {
         withUnsafeBytes(of: UInt32(content.count).bigEndian, sendAll) && sendAll(content)
     }

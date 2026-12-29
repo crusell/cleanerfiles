@@ -1,8 +1,9 @@
 import Foundation
-import SSHTransport
 import TestSupport
 import Testing
 import VFS
+
+@testable import SSHTransport
 
 @Suite(.tags(.unit, .ssh)) struct Unit_SSH_Arguments {
     private static let control = "/run/cfm/c0f8b2c4d1e3a4b5"
@@ -43,9 +44,15 @@ import VFS
         try SSHInvocation(spec: spec, paths: paths(directory), homeDirectory: home)
     }
 
-    /// The whole master command line for a connection without authentication options.
-    static func master(_ options: [String], host: String) -> [String] {
-        ["/usr/bin/ssh", "-M", "-N", "-S", control, "-F", config] + options + ["--", host]
+    /// The whole master command line; `options` is what the connection adds to the forced ones.
+    static func master(_ options: [String], host: String, channel: SSHMasterChannel = .sftp) -> [String] {
+        let start = [
+            "/usr/bin/ssh", "-M", "-T", "-S", control, "-F", config, "-o", "RemoteCommand=none", "-o", "StdinNull=no",
+        ]
+        switch channel {
+        case .sftp: return start + options + ["-s", "--", host, "sftp"]
+        case .cat: return start + options + ["-o", "SessionType=default", "--", host, "cat"]
+        }
     }
 
     // MARK: Templates
@@ -56,11 +63,17 @@ import VFS
             .ssh(
                 host: "files.example.com", port: 2222, user: "anna", jumpHost: "ops@jump.example.com:2200",
                 authentication: authentication, keyPath: Self.key, agentSocketPath: "/Users/anna/agent.sock"))
-        #expect(
-            ssh.controlMaster() == [
-                "/usr/bin/ssh", "-M", "-N", "-S", Self.control, "-F", Self.config, "-p", "2222", "-l", "anna",
-                "-J", "ops@jump.example.com:2200", "-o", "IdentityAgent=/Users/anna/agent.sock",
-            ] + options + ["--", "files.example.com"])
+        let master =
+            [
+                "/usr/bin/ssh", "-M", "-T", "-S", Self.control, "-F", Self.config, "-o", "RemoteCommand=none",
+                "-o", "StdinNull=no", "-p", "2222", "-l", "anna", "-J", "ops@jump.example.com:2200",
+                "-o", "IdentityAgent=/Users/anna/agent.sock",
+            ] + options
+        #expect(ssh.controlMaster(.sftp) == master + ["-s", "--", "files.example.com", "sftp"])
+        #expect(ssh.controlMaster(.cat) == master + ["-o", "SessionType=default", "--", "files.example.com", "cat"])
+        for channel in SSHMasterChannel.allCases {
+            #expect(ssh.resolve(channel) == ["/usr/bin/ssh", "-G"] + ssh.controlMaster(channel).dropFirst())
+        }
         #expect(
             try ssh.subsystem("sftp") == [
                 "/usr/bin/ssh", "-T", "-S", Self.control, "-F", Self.config, "-o", "ControlMaster=no",
@@ -84,13 +97,23 @@ import VFS
     @Test(arguments: authentications)
     func unsetValuesAreLeftOut(authentication: SSHAuthentication, options: [String]) throws {
         let ssh = try Self.invocation(.ssh(host: "work", authentication: authentication, keyPath: Self.key))
-        #expect(
-            ssh.controlMaster() == Self.master(options, host: "work"))
+        for channel in SSHMasterChannel.allCases {
+            #expect(ssh.controlMaster(channel) == Self.master(options, host: "work", channel: channel))
+        }
         #expect(
             ssh.terminal() == [
                 "/usr/bin/ssh", "-tt", "-F", Self.config, "-o", "ControlPath=\(Self.control)", "-o", "ControlMaster=no",
                 "-o", "ProxyCommand=/usr/bin/false", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
                 "-o", "ForwardAgent=no", "--", "work",
+            ])
+    }
+
+    @Test(arguments: ["check", "exit"])
+    func controlCommandsNameOnlyTheSocket(command: String) {
+        // No configuration file of the user, and a dummy host: the path has no token that needs one.
+        #expect(
+            SSHInvocation.control(command, controlPath: Self.control) == [
+                "/usr/bin/ssh", "-F", "/dev/null", "-S", Self.control, "-O", command, "--", "x",
             ])
     }
 
@@ -101,7 +124,7 @@ import VFS
                     proto, host: "h", port: 2222, user: "anna", jumpHost: "jump", authentication: .key,
                     keyPath: Self.key, agentSocketPath: "/a", useUserConfig: false))
             return [
-                ssh.controlMaster(), try ssh.exec("true"), ssh.terminal(),
+                ssh.controlMaster(.sftp), ssh.controlMaster(.cat), try ssh.exec("true"), ssh.terminal(),
                 [try ssh.configFile(knownHostsFile: Self.knownHosts).contents],
             ]
         }
@@ -145,20 +168,20 @@ import VFS
         "::ffff:192.0.2.7",
     ])
     func ordinaryHostsGiveTheExactArguments(host: String) throws {
-        #expect(try Self.invocation(.ssh(host: host)).controlMaster() == Self.master([], host: host))
+        #expect(try Self.invocation(.ssh(host: host)).controlMaster(.sftp) == Self.master([], host: host))
     }
 
     @Test(arguments: [1, 65535])
     func portLimitsAreAccepted(port: UInt16) throws {
         #expect(
-            try Self.invocation(.ssh(host: "h", port: port)).controlMaster()
+            try Self.invocation(.ssh(host: "h", port: port)).controlMaster(.sftp)
                 == Self.master(["-p", String(port)], host: "h"))
     }
 
     @Test(arguments: ["anna", "DOMAIN\\anna", "anna@example.com", "\u{E5}sa", "a-b_c.d+e"])
     func ordinaryUsersAreOneElement(user: String) throws {
-        #expect(
-            try Self.invocation(.ssh(host: "h", user: user)).controlMaster().suffix(4) == ["-l", user, "--", "h"])
+        let master = try Self.invocation(.ssh(host: "h", user: user)).controlMaster(.sftp)
+        #expect(master.suffix(6) == ["-l", user, "-s", "--", "h", "sftp"])
     }
 
     @Test(arguments: [
@@ -176,7 +199,7 @@ import VFS
     ])
     func ordinaryJumpHostsGiveTheExactArguments(jump: String) throws {
         #expect(
-            try Self.invocation(.ssh(host: "h", jumpHost: jump)).controlMaster()
+            try Self.invocation(.ssh(host: "h", jumpHost: jump)).controlMaster(.sftp)
                 == Self.master(["-J", jump], host: "h"))
     }
 
@@ -207,7 +230,7 @@ import VFS
         let ssh = try Self.invocation(
             .ssh(host: "h", authentication: .key, keyPath: path, agentSocketPath: path))
         #expect(
-            ssh.controlMaster()
+            ssh.controlMaster(.sftp)
                 == Self.master(
                     ["-o", "IdentityAgent=\(value)", "-o", "IdentityFile=\(value)"] + Self.keyOptions, host: "h"))
     }
@@ -442,11 +465,18 @@ import VFS
                 #expect(target.options["user"] == ["from-config"])
                 #expect(jump.options["user"] == ["ops"])
                 #expect(jump.options["port"] == ["2200"])
-                let master = try probe.read(ssh.controlMaster())
-                #expect(master.options["proxyjump"] == ["ops@jump.example.com:2200"])
-                // `-M` wins over the file's `ControlMaster no`.
-                #expect(master.options["controlmaster"] == ["true"])
-                #expect(master.options["controlpath"] == [try Self.paths(probe.root).controlPath])
+                for channel in SSHMasterChannel.allCases {
+                    let master = try probe.read(ssh.controlMaster(channel), withLogLevel: true)
+                    #expect(master.options["proxyjump"] == ["ops@jump.example.com:2200"])
+                    // `-M` wins over the file's `ControlMaster no`, and `-S` over its `ControlPath none`.
+                    #expect(master.options["controlmaster"] == ["true"])
+                    #expect(master.options["controlpath"] == [try Self.paths(probe.root).controlPath])
+                    for conflict in conflicts where !["ControlMaster", "ControlPath"].contains(conflict.option) {
+                        #expect(
+                            master.options[conflict.option.lowercased()] == conflict.printedForcedValue.map { [$0] },
+                            "\(conflict.option)")
+                    }
+                }
 
                 // Without the forced part every conflicting value applies, so the check above proves something.
                 // The command is there because ssh refuses ForkAfterAuthentication without one.
@@ -463,12 +493,16 @@ import VFS
             }
         }
 
-        @Test func channelsKeepTheirPipesWhateverTheUserConfigSays() throws {
+        @Test func masterAndChannelsKeepTheirPipesWhateverTheUserConfigSays() throws {
             try SSHGProbe.run { probe in
                 try probe.writeUserConfig(
                     "RemoteCommand tmux\nRequestTTY force\nStdinNull yes\nSessionType none\n")
                 let ssh = try Self.prepare(probe, .ssh(host: "h"))
-                for (arguments, type) in [(try ssh.subsystem("sftp"), "subsystem"), (try ssh.exec("true"), "default")] {
+                let sessions = [
+                    (ssh.controlMaster(.sftp), "subsystem"), (ssh.controlMaster(.cat), "default"),
+                    (try ssh.subsystem("sftp"), "subsystem"), (try ssh.exec("true"), "default"),
+                ]
+                for (arguments, type) in sessions {
                     let options = try probe.read(arguments).options
                     #expect(options["requesttty"] == ["false"])
                     #expect(options["stdinnull"] == ["no"])
@@ -482,9 +516,11 @@ import VFS
             try SSHGProbe.run { probe in
                 try probe.writeUserConfig("PubkeyAuthentication no\nPreferredAuthentications password\n")
                 let ssh = try Self.prepare(probe, .ssh(host: "h", authentication: .key, keyPath: "\(probe.root)/id"))
-                let options = try probe.read(ssh.controlMaster()).options
-                #expect(options["pubkeyauthentication"] == ["true"])
-                #expect(options["preferredauthentications"] == ["publickey,keyboard-interactive,password"])
+                for channel in SSHMasterChannel.allCases {
+                    let options = try probe.read(ssh.controlMaster(channel)).options
+                    #expect(options["pubkeyauthentication"] == ["true"])
+                    #expect(options["preferredauthentications"] == ["publickey,keyboard-interactive,password"])
+                }
             }
         }
 
@@ -500,7 +536,7 @@ import VFS
                     """)
                 func values(_ authentication: SSHAuthentication) throws -> [[String]?] {
                     let ssh = try Self.prepare(probe, .ssh(host: "h", authentication: authentication))
-                    let options = try probe.read(ssh.controlMaster()).options
+                    let options = try probe.read(ssh.controlMaster(.sftp)).options
                     return [
                         options["pubkeyauthentication"], options["preferredauthentications"],
                         options["passwordauthentication"], options["kbdinteractiveauthentication"],
@@ -539,7 +575,7 @@ import VFS
                 let path = "\(probe.root)/my \"k\"\\%h"
                 let ssh = try Self.prepare(
                     probe, .ssh(host: "h", authentication: .key, keyPath: path, agentSocketPath: path))
-                let options = try probe.read(ssh.controlMaster()).options
+                let options = try probe.read(ssh.controlMaster(.sftp)).options
                 // ssh -G prints this one before it expands tokens, and the agent's path afterwards.
                 #expect(options["identityfile"] == [path.replacing("%", with: "%%")])
                 #expect(options["identityagent"] == [path])
