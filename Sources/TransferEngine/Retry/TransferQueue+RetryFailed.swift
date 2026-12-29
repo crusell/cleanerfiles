@@ -20,9 +20,15 @@ extension TransferQueue {
         record.expansionFailed = false
         // Also if there was nothing to do.
         defer { dropIfEnded(record) }
-        let failed = Self.retriable(ended.filter { $0.item.state == .failed })
+        var failed = Self.retriable(ended.filter { $0.item.state == .failed })
+        // Those of the lister that it could not look at. Not even their kind is known.
+        let isListed = Expansion.sourceCount(of: job.job.spec.operation) > 0
+        let unseen = failed.filter { isListed && $0.parentItemID == nil && $0.sourceSnapshot == nil }
+        let unseenIDs = Set(unseen.map(\.item.id))
+        failed.removeAll { unseenIDs.contains($0.item.id) }
         try bringBack(failed, to: record) { change in
             try change.job.move(to: .queued, at: clock.date())
+            for item in unseen { change.lookAgain(at: item) }
             if isMissingSources { change.reopenExpansion() }
         }
         schedule()

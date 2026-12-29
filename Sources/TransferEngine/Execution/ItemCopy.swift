@@ -134,10 +134,19 @@ private struct Attempt {
             guard published.modified?.zoneKnown == true, original.modified?.zoneKnown == true,
                 published.canBeSameFile(as: original)
             else { return false }
+        } else if mayReplaceFile {
+            // Without a date it can as well be the old file: an earlier run can have deleted the temporary one.
+            return false
         }
         guard try await isPublishedFileComplete() else { return false }
         details.tempName = nil
         return true
+    }
+
+    /// Something other than a new question allows the copy to take the place of a file.
+    private var mayReplaceFile: Bool {
+        details.conflict?.decision != nil || work.rememberedChoices[.fileExists] != nil
+            || work.spec.conflictPolicy == .overwrite || work.spec.conflictPolicy == .overwriteIfNewer
     }
 
     // MARK: Conflicts

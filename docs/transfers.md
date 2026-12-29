@@ -396,7 +396,7 @@ The engine does not look at the backend type. It reads `Capabilities.resumeRead`
 
 ### 7.2 Validation before resuming
 
-Partial data is deleted or continued only while it is the item's own. A failed item, or an item of a paused job that this engine has not loaded yet, forgets its temporary name, its `step` and its earlier decision as soon as another item claims the same destination, one above it or one below it. The next run then judges what it finds as a conflict. If this cannot be saved, the queue halts. A file that a program outside the queue puts under the temporary name cannot be told apart, unless its kind or length rules it out.
+Partial data is deleted or continued only while it is the item's own. A failed item, or an item of a paused job that this engine has not loaded yet, forgets its temporary name, its `step` and its earlier decision as soon as another item claims the same destination, one above it or one below it. This also holds for a failed item without partial data whose decision was `replace`, `replaceIfNewer`, `replaceFolder` or `startOver`. The next run then judges what it finds as a conflict. If this cannot be saved, the queue halts. A file that a program outside the queue puts under the temporary name cannot be told apart, unless its kind or length rules it out.
 
 A partial file is continued only if all of these hold:
 
@@ -597,7 +597,7 @@ Throughput:
 - A failed item never stops its job. The job continues with the other items and ends as `completedWithErrors` (or `failed` if nothing succeeded).
 - Every failed item keeps its `lastError` (a `VFSError`) in the journal. User-facing text is built in `AppCore` from the case (architecture section 4.5).
 - The job's terminal `jobStateChanged` event carries a summary, and so does the `Job` itself from then on, so that `listJobs` returns it after a restart: counts of done, skipped, failed and warned items; the five most frequent error cases with counts, equal counts in the order of the cases, and `other` grouped by domain and code; the list of warning codes. A cancelled job has a summary too. If the lister ended with an error that no item has, the summary carries it.
-- **Retry failed items** (`completedWithErrors` or `failed` job; the app sends `retryFailed(JobID)`): every `failed` item returns to `pending` with `attempts` 0, directory items that failed because of a child are re-evaluated, and the job returns to `queued`. Partial data is reused under section 7. Directories whose listing failed and sources that never became items are listed again. A top-level folder that was refused with `nameInvalid` is not retried. A copied folder that ended as `done` although a child failed is not finalised again, so its date changes when Retry adds the child.
+- **Retry failed items** (`completedWithErrors` or `failed` job; the app sends `retryFailed(JobID)`): every `failed` item returns to `pending` with `attempts` 0, directory items that failed because of a child are re-evaluated, and the job returns to `queued`. Partial data is reused under section 7. Directories whose listing failed and sources that never became items are listed again. A source that the lister could not look at (its `stat` failed) is looked at again and gets a new item with a new id, because nothing was known of it, not even that it is a folder. A top-level folder that was refused with `nameInvalid` is not retried. A copied folder that ended as `done` although a child failed is not finalised again, so its date changes when Retry adds the child.
 - Errors that concern the whole queue (journal replaced, journal unavailable, cache unavailable) are reported with the event `queueProblem`; the UI shows the banner described in design-spec section 12.2.
 
 ## 14. Journal
@@ -641,6 +641,7 @@ If `clean_shutdown` is 0, the previous engine did not shut down in order. Then:
 | Interrupted action | Check | Outcome |
 |---|---|---|
 | Copy, data phase | Section 7.2, including its rule for a restarted Mac | Resume or restart |
+| Copy (not a move), temporary file gone | The file under the final name: size, and date if the copy sets one | It is the copy: done. Where no date can be compared, it counts as the copy only if nothing allowed the item to replace a file (a decision, a choice for all, an overwrite policy); otherwise it may be the old file, and the copy starts again. |
 | Copy, `step` = `replacing` | Which of final name, `.cfmold` and `.cfmpart` exist | Settled as in section 6.3: the publishing is confirmed, or the old file is put back and the copy goes on under the rules of section 7 |
 | Copy, `step` = `published` | The object under the final name | Verified as after the copy. If it is missing it is copied again; if it differs it stays, and is judged as a conflict. A move does not get this step, because it would remove its source for whatever has the name by then: it judges its own object as a conflict |
 | Copy for a move, `step` = `copied` | The source is unchanged and the destination is its copy (section 6.5) | Remove the source |
@@ -653,7 +654,7 @@ If `clean_shutdown` is 0, the previous engine did not shut down in order. Then:
 | Create symbolic link | `stat` the path without following links | Exists as a link with the same target text: done. Otherwise run it. |
 | Set attributes | none | Run it again; applying the same values twice is harmless. `previousAttributes` recorded before the interruption is kept. |
 
-5. Items in `needsDecision` raise `conflictRaised` again once the app is connected.
+5. Items in `needsDecision` raise `conflictRaised` again once the app is connected. In a paused job they do so when the job is resumed: its items in `needsDecision` and `waitingForConnection` then become `pending` like the others.
 6. Remote jobs wait in `waitingForConnection` until the pool has a session; the pool obtains credentials through the app as usual.
 
 The same procedure runs after a clean shutdown; step 1 then finds nothing in `running`. Spike S13 exercised it with a cut-down journal; `M2-T18` tests the real one.

@@ -348,6 +348,77 @@ struct Unit_Transfer_Summary: SchedulerFixtures {
         }
     }
 
+    /// Nothing is known of such a source, not even that it is a folder.
+    @Test(arguments: [false, true], [false, true])
+    func aSourceThatCouldNotBeLookedAtIsLookedAtAgain(restarts: Bool, deletes: Bool) async throws {
+        let near = try await memory([
+            TreeNode("a", .directory([small("x")])), small("b"), TreeNode("c", .directory([small("y")])),
+        ])
+        let server = try await memory([TreeNode("in", .directory([]))], id: far)
+        let content = try await near.tree()
+        let isDenied = Watched(true)
+        var recorded = RecordingFileSystem(near)
+        recorded.before = { [denied] call in
+            if call.operation == .stat, call.paths[0].components.map(\.display) == ["a"], isDenied.value {
+                throw denied
+            }
+        }
+        try await withQueues(
+            restarts: restarts, sessions: FakeSessions([recorded, server]), itemPerformer: DataPath()
+        ) { test in
+            let sources = [try Location.at("a"), try .at("b"), try .at("c")]
+            let operation: JobSpec.Operation =
+                deletes
+                ? .delete(targets: sources)
+                : .copy(
+                    sources: sources.map { SourceRef(location: $0) }, destinationDirectory: try .at("in", on: far))
+            let id = try await test.queue.submit(JobSpec(operation: operation))
+            let end = try await test.end(of: id)
+            #expect(end.state == .completedWithErrors && end.summary == summary([(denied, 1)]))
+            #expect(end.counters.itemsTotal == 4 && end.counters.itemsDone == 3)
+            // Still the same, and not twice.
+            let again = try await test.retry(id)
+            #expect(again.counters.itemsTotal == 4 && again.counters.itemsFailed == 1)
+            #expect(again.summary == summary([(denied, 1)]))
+            return id
+        } second: { test, id in
+            isDenied.update { $0 = false }
+            let end = try await test.retry(id)
+            #expect(end.state == .completed && end.summary == summary())
+            #expect(end.counters.itemsTotal == 5 && end.counters.itemsDone == 5 && end.counters.itemsFailed == 0)
+            #expect(try await test.queue.items(of: id).map(\.name).sorted() == ["a", "b", "c", "x", "y"])
+        }
+        let left = try await near.tree()
+        #expect(left == (deletes ? [:] : content))
+        let copied = try await server.tree("in")
+        #expect(copied == (deletes ? [:] : content))
+    }
+
+    @Test(arguments: [false, true])
+    func aFolderThatCouldNotBeLookedAtIsStillNotCopiedIntoItself(restarts: Bool) async throws {
+        let files = try await memory([TreeNode("a", .directory([small("x"), TreeNode("in", .directory([]))]))])
+        let before = try await files.tree()
+        let isDenied = Watched(true)
+        var recorded = RecordingFileSystem(files)
+        recorded.before = { [denied] call in
+            if call.operation == .stat, call.paths[0].components.map(\.display) == ["a"], isDenied.value {
+                throw denied
+            }
+        }
+        try await withQueues(restarts: restarts, sessions: FakeSessions([recorded]), itemPerformer: DataPath()) {
+            test in
+            let id = try await test.queue.submit(
+                JobSpec(operation: .copy(sources: [SourceRef(location: .at("a"))], destinationDirectory: .at("a/in"))))
+            #expect(try await test.end(of: id).summary == summary([(denied, 1)]))
+            return id
+        } second: { test, id in
+            isDenied.update { $0 = false }
+            let end = try await test.retry(id)
+            #expect(end.summary == summary([(.nameInvalid("a"), 1)]))
+        }
+        #expect(try await files.tree() == before)
+    }
+
     /// Only the lister sees this. Performed without it, the folder would be copied into its copy for ever.
     @Test(arguments: [false, true])
     func aFolderThatWouldGoIntoItselfStaysRefused(restarts: Bool) async throws {

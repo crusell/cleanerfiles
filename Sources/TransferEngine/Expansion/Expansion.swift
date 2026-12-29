@@ -149,6 +149,19 @@ package final class Expansion {
                 throw VFSError.unsupported(operation: "expansion")
             }
         }
+
+        /// Those that have no item yet. One source can be there more than once, also under different names.
+        func sources(without items: [(source: Location, name: FileName?)]) -> [Source] {
+            guard !items.isEmpty else { return sources }
+            var made = Dictionary(grouping: items, by: \.source).mapValues { $0.map(\.name) }
+            return sources.filter { source in
+                guard let names = made[source.location] else { return true }
+                // Without a name: a delete, or a name that no path can have.
+                guard let index = names.firstIndex(of: source.name) ?? names.firstIndex(of: nil) else { return true }
+                made[source.location]?.remove(at: index)
+                return false
+            }
+        }
     }
 
     /// The file systems that the expansion of `operation` uses; none if it is not expanded.
@@ -165,7 +178,7 @@ package final class Expansion {
     /// Makes an item of each source that has none yet. The first one does not wait for the others; those come in
     /// batches, and the sources of a batch that follow each other on one file system are asked for at the same time.
     private func addSources(of plan: Plan, on owner: isolated some ExpansionOwner) async throws {
-        var rest = plan.sources.dropFirst(try owner.journal.topLevelItemCount(of: jobID))
+        var rest = try plan.sources(without: owner.journal.topLevelSources(of: jobID))[...]
         /// How many sources of a file system are asked for at one time.
         var windows: [FileSystemID: Int] = [:]
         var size = 1

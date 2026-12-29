@@ -139,9 +139,10 @@ package final class Journal {
 
     /// Records in one transaction the job as it is now and the items that were discovered or changed.
     /// `listed` are the directories that have no more children to come than those in `items`; `discovered` are those to
-    /// list later.
+    /// list later. The items in `removed` go.
     package func save(
-        _ job: TransferJob, items: [TransferItem] = [], listed: [JobItemID] = [], discovered: [PendingDirectory] = []
+        _ job: TransferJob, items: [TransferItem] = [], removed: [JobItemID] = [], listed: [JobItemID] = [],
+        discovered: [PendingDirectory] = []
     ) throws {
         let id = Value(job.job.id)
         let fields = try changingFields(of: job)
@@ -150,6 +151,7 @@ package final class Journal {
             let assignments = fields.map { "\($0.0) = ?" }.joined(separator: ", ")
             try database.run("UPDATE jobs SET \(assignments) WHERE id = ?", fields.map(\.1) + [id])
             guard database.changes == 1 else { throw JournalError.unknownJob(job.job.id) }
+            for item in removed { try database.run("DELETE FROM items WHERE id = ?", [.integer(item)]) }
             try save(items, updatedAt: updatedAt)
             for directory in listed {
                 try database.run("DELETE FROM pending_dirs WHERE item_id = ?", [.integer(directory)])
@@ -247,17 +249,17 @@ package final class Journal {
             [Value(job)] + states.map { .text($0.rawValue) }, read: Self.item)
     }
 
-    /// The items of all jobs that have failed, or not ended, with something at their destination that the next run would
-    /// take for its own (`TransferItem.reliesOnDestination`).
+    /// The items of all jobs that have failed, or not ended, and whose next run depends on nobody else having written
+    /// at their destination (`TransferItem.dependsOnDestination`).
     package func itemsWithPartialData() throws -> [TransferItem] {
-        try select(Self.itemColumns, Self.withPartialData, read: Self.item)
+        try select(Self.itemColumns, Self.withPartialData, read: Self.item).filter(\.dependsOnDestination)
     }
 
-    /// By job, so that the items of all jobs are not read.
+    /// By job, so that the items of all jobs are not read. A conflict is encoded, so any will do here.
     package static let withPartialData = """
         FROM items INDEXED BY items_by_job_and_state
         WHERE job_id IN (SELECT id FROM jobs) AND state IN (\(statesWithPartialData))
-        AND (temp_name IS NOT NULL OR direct_partial <> 0 OR step NOT IN (
+        AND (temp_name IS NOT NULL OR direct_partial <> 0 OR conflict IS NOT NULL OR step NOT IN (
             '\(TransferItem.Step.none.rawValue)', '\(TransferItem.Step.madeFolder.rawValue)'))
         """
 
@@ -321,12 +323,25 @@ package final class Journal {
         }
     }
 
-    /// How many items of the job have no parent. Expansion makes one for each source, in the order of the sources.
+    /// How many items of the job have no parent. Expansion makes one for each source.
     package func topLevelItemCount(of job: JobID) throws -> Int {
         // The plus keeps SQLite from using the index on `job_id`, with which it reads every item of the job.
         try select(
             ["COUNT(*)"], "FROM items WHERE +job_id = ? AND parent_item_id IS NULL", [Value(job)]
         ) { try $0.int("COUNT(*)") }.first ?? 0
+    }
+
+    /// Where the items of the job without a parent come from and what they are called at the destination, for each source
+    /// that has its item. The name is nil without a destination.
+    package func topLevelSources(of job: JobID) throws -> [(source: Location, name: FileName?)] {
+        try select(
+            ["source", "destination"], "FROM items WHERE +job_id = ? AND parent_item_id IS NULL ORDER BY id",
+            [Value(job)]
+        ) {
+            let source: Location? = try $0.optional("source", $0.decoded)
+            let destination: Location? = try $0.optional("destination", $0.decoded)
+            return source.map { ($0, destination?.path.components.last) }
+        }.compactMap(\.self)
     }
 
     /// The names of the children that are already recorded for a directory whose listing was interrupted.

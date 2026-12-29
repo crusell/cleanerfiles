@@ -2,8 +2,8 @@ import EngineProtocol
 import VFS
 
 /// The items without a claim, of all jobs, that have something at their destination which their next run would go on
-/// with, delete or trust: those that failed, and those of jobs of an earlier queue that this one has not loaded. The
-/// queue has to know when another item writes there.
+/// with, delete, trust or replace: those that failed, and those of jobs of an earlier queue that this one has not
+/// loaded. The queue has to know when another item writes there.
 struct PartialDataOwners {
     private var keys: [JobItemID: [ClaimKey]] = [:]
     /// By each location where the item has written.
@@ -13,10 +13,10 @@ struct PartialDataOwners {
 
     var isEmpty: Bool { keys.isEmpty }
 
-    /// Does nothing for an item without such data.
+    /// Does nothing for an item to which it does not matter who writes there.
     mutating func add(_ item: TransferItem) {
         let id = item.item.id
-        guard item.reliesOnDestination, keys[id] == nil else { return }
+        guard item.dependsOnDestination, keys[id] == nil else { return }
         let own = item.claimKeys
         keys[id] = own
         for key in own {
@@ -53,9 +53,18 @@ struct PartialDataOwners {
 
 extension TransferItem {
     /// The next run takes what is at the destination for its own: partial data, or the copy for which it removes the
-    /// source. `Journal.itemsWithPartialData` asks the same. A folder that was made only gets its children.
+    /// source. A folder that was made only gets its children.
     var reliesOnDestination: Bool {
         tempName != nil || isDirectPartial || step != .none && step != .madeFolder
+    }
+
+    /// Or the user has agreed that what is there is replaced. That was not about what somebody else writes there later.
+    var dependsOnDestination: Bool {
+        if reliesOnDestination { return true }
+        return switch item.conflict?.decision {
+        case .replace, .replaceIfNewer, .replaceFolder, .startOver: true
+        case nil, .skip, .keepBoth, .merge, .resume, .stop: false
+        }
     }
 
     /// Somebody else writes where the item has partial data, so from now on it is not its own. What the user has decided
@@ -101,7 +110,7 @@ extension TransferQueue {
         try loadPartialData()
         var owners = PartialDataOwners()
         return failed.map { item in
-            guard item.reliesOnDestination else { return item }
+            guard item.dependsOnDestination else { return item }
             let keys = item.claimKeys
             // Any other claim has made the item forget its data already, so this is only a safeguard.
             let isFree = keys.allSatisfy { claims[$0].map { $0.owner == item.item.id } ?? true }
@@ -115,7 +124,8 @@ extension TransferQueue {
         }
     }
 
-    /// Call in the step in which `items` have become pending again: from now on their claims protect their data.
+    /// Call in the step in which `items` have become pending again: from now on their claims protect their data. One
+    /// that has only a decision gets no claim, like any item that the user has just answered for.
     func claimPartialData(of items: [TransferItem], in record: ActiveJob) throws {
         for item in items { partialData?.remove(item.item.id) }
         for item in items where item.reliesOnDestination { _ = claimDestination(of: item.item.id, in: record) }

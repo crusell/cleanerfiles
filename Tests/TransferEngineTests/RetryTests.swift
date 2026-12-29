@@ -260,6 +260,30 @@ struct Unit_Transfer_Retry: SchedulerFixtures {
         }
     }
 
+    /// The connection was made before the job was loaded, so nobody says it again.
+    @Test func aPausedJobOfAnEarlierQueueDoesNotWaitForAConnectionThatIsThere() async throws {
+        let sessions = FakeSessions()
+        let isLost = Watched(true)
+        let performer = FakePerformer { [far] _ in
+            guard isLost.value else { return }
+            sessions.setStatus(of: far, isConnected: false)
+            throw VFSError.connectionRefused
+        }
+        try await withQueues(restarts: true, endsAtRest: false, sessions: sessions, performer: performer) { test in
+            let job = try await test.queue.submit(spec(), items: files(1, to: far))
+            try await test.item(of: job, in: .waitingForConnection)
+            #expect(await test.queue.wait { $0.runs.isEmpty })
+            try await test.queue.pause(job)
+            #expect(try await test.queue.items(of: job)[0].item.state == .waitingForConnection)
+            isLost.update { $0 = false }
+            sessions.setStatus(of: far, isConnected: true)
+            return job
+        } second: { test, job in
+            let end = try await test.end(of: job) { try await test.queue.resume(job) }
+            #expect(end.state == .completed)
+        }
+    }
+
     /// Also a retryable one: nothing was tried.
     @Test func aSessionThatCannotBeOpenedWithoutAConnectionUsesNoAttempt() async throws {
         let holder = Watched<FakeSessions?>(nil)

@@ -112,7 +112,7 @@ package actor TransferQueue: ExpansionOwner {
         return ActiveJob(job, expansion: isExpanded ? makeExpansion(of: job.job.id) : nil)
     }
 
-    /// The lister takes up the sources that have no item. It adds them in order, so the last ones are missing.
+    /// The lister takes up the sources that have no item.
     func isMissingSources(_ job: TransferJob) throws -> Bool {
         try journal.topLevelItemCount(of: job.job.id) < Expansion.sourceCount(of: job.job.spec.operation)
     }
@@ -140,14 +140,16 @@ package actor TransferQueue: ExpansionOwner {
                 report(record)
                 return true
             }
-            try journal.save(change.job, items: change.sortedItems, listed: listed, discovered: change.discovered)
+            try journal.save(
+                change.job, items: change.sortedItems, removed: change.removed, listed: listed,
+                discovered: change.discovered)
         } catch {
             halt(error)
             return false
         }
         let before = record.job.job.state
         for directory in change.discovered { record.reopen(directory.itemID) }
-        for item in change.retried { record.tally.remove(item) }
+        for item in change.formerFailures { record.tally.remove(item) }
         if let error = change.expansionError { record.tally.addExpansionError(error) }
         for (id, attempt) in change.failedAttempts {
             record.deadlines[id] = attempt.deadline
@@ -560,8 +562,9 @@ struct JobChange {
     private(set) var reopensExpansion = false
     /// When the items that wait for another attempt may start, and how far they got.
     private(set) var failedAttempts: [JobItemID: (deadline: Duration?, reached: UInt64)] = [:]
-    /// The failed items that it brings back, as they were.
-    private(set) var retried: [JobItem] = []
+    /// The failed items that it brings back or removes, as they were.
+    private(set) var formerFailures: [JobItem] = []
+    private(set) var removed: [JobItemID] = []
     /// The lister gives up with it, and no item has it.
     var expansionError: VFSError?
     /// The questions for the user. `remaining` is still to be counted.
@@ -633,12 +636,20 @@ struct JobChange {
         var item = failed
         try job.retry(&item)
         items[item.item.id] = item
-        retried.append(failed.item)
+        formerFailures.append(failed.item)
         ended -= 1
         guard item.isExpanded, let source = item.item.source else { return }
         reopenExpansion()
         guard !record.unlisted.contains(item.item.id) else { return }
         discovered.append(PendingDirectory(itemID: item.item.id, source: source, depth: depth))
+    }
+
+    /// The lister looks at the source of a failed top-level item again and makes a new item of it.
+    mutating func lookAgain(at failed: TransferItem) {
+        job.remove(failed)
+        formerFailures.append(failed.item)
+        removed.append(failed.item.id)
+        reopenExpansion()
     }
 
     /// Fails an item, and with it everything below it. Does nothing if the item has ended.
@@ -665,7 +676,7 @@ struct JobChange {
     /// `ActiveJob.tally` as it is after this change.
     var tally: OutcomeTally {
         var tally = record.tally
-        for item in retried { tally.remove(item) }
+        for item in formerFailures { tally.remove(item) }
         for item in sortedItems { tally.add(item.item) }
         if let expansionError { tally.addExpansionError(expansionError) }
         return tally

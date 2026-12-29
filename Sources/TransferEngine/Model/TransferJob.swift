@@ -125,6 +125,12 @@ package struct TransferJob: Sendable, Equatable {
         count(item.item, by: 1)
     }
 
+    /// Takes back `add`: the lister looks at the source of the item again.
+    package mutating func remove(_ item: TransferItem) {
+        job.counters.itemsTotal -= 1
+        count(item.item, by: -1)
+    }
+
     /// Makes `change` to an item that was added to this job. A new state must be a drawn transition; if it is not,
     /// nothing changes.
     package mutating func update(

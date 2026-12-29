@@ -367,6 +367,31 @@ struct Unit_Transfer_RepeatedRun {
         #expect(try await copy.trees() == after)
     }
 
+    /// Why an old file may be replaced without another question.
+    enum Permission: CaseIterable, Sendable { case decision, rememberedChoice, policy }
+
+    /// An earlier run deleted its temporary file and never heard that it had. The old file is still there, and without
+    /// a date only its size could speak for it.
+    @Test(arguments: Permission.allCases)
+    func anOldFileOfTheSameSizeIsNotTakenForTheCopy(_ permission: Permission) async throws {
+        let copy = try await Copy(existing: old)
+        var first = copy.performing
+        first.asks = { $0.preserveModified = false }
+        first.destination = FaultyFileSystem(
+            copy.destination, faults: [.failCall(.rename, number: 1, with: .connectionLost)])
+        switch permission {
+        case .decision: first = first.decided(.fileExists, .replace)
+        case .rememberedChoice: first.remembered = [.fileExists: .replace]
+        case .policy: first.policy = .overwrite
+        }
+        await first.loseAnswer()
+        try await copy.destination.remove(path("to/.file.cfmpart"))
+        #expect(try await copy.destination.content("to/file") == old)
+
+        _ = try await first.repeated.run(chunkSize: chunk)
+        #expect(try await copy.destination.tree() == ["from": .directory, "to": .directory, "to/file": .file(new)])
+    }
+
     @Test func aPublishedCopyThatHasGoneIsMadeAgain() async throws {
         let copy = try await Copy()
         await copy.performing.loseAnswer()

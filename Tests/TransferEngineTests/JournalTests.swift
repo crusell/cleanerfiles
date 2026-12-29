@@ -742,14 +742,30 @@ struct Unit_Transfer_Journal {
         try add { $0.tempName = name }
         try add { $0.isDirectPartial = true }
         for step in [TransferItem.Step.replacing, .copied, .renamedToTemp, .published] { try add { $0.step = step } }
+        func decide(_ item: inout TransferItem, _ decision: ConflictDecision?) {
+            var details = ItemDetails(item)
+            details.conflict = decision.map { JobItem.ItemConflict(kind: .fileExists, decision: $0) }
+            item.apply(details)
+        }
+        // No data, but leave to delete what is there.
+        for decision in [ConflictDecision.replace, .replaceIfNewer, .replaceFolder, .startOver] {
+            try add { decide(&$0, decision) }
+        }
         var with = items.map(\.item.id)
-        try add { _ in }
-        try add { $0.step = .madeFolder }
+        for decision in [nil, ConflictDecision.merge, .keepBoth, .skip] { try add { decide(&$0, decision) } }
+        try add {
+            decide(&$0, .merge)
+            $0.step = .madeFolder
+        }
         for state in JobItem.State.allCases where state != .failed {
             try add(state) {
                 $0.tempName = name
                 $0.isDirectPartial = true
                 $0.step = .copied
+                guard state == .needsDecision else { return }
+                var details = ItemDetails($0)
+                details.conflict = JobItem.ItemConflict(kind: .fileExists, decision: nil)
+                $0.apply(details)
             }
             if !state.isTerminal { with.append(items[items.count - 1].item.id) }
         }

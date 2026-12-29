@@ -326,6 +326,38 @@ struct Unit_Transfer_PartialDataOwners: SchedulerFixtures {
             })
     }
 
+    // MARK: A decision without data
+
+    /// The item failed before it wrote anything. What the user agreed to replace is not there any more.
+    @Test(arguments: [false, true])
+    func aDecisionToReplaceIsNotForWhatAnotherJobHasWritten(restarts: Bool) async throws {
+        var scene = try await Scene(far: far)
+        try await scene.server.make(["to/X": .file(Data("shown".utf8))])
+        let isDenied = Watched(true)
+        scene.recordedNear.before = { call in
+            guard call.operation == .openRead, isDenied.value, call.paths[0].components.first?.display == "one" else {
+                return
+            }
+            throw VFSError.permissionDenied(call.paths[0])
+        }
+        scene.error.update { $0 = nil }
+        try await withQueues(restarts: restarts, sessions: scene.sessions, itemPerformer: DataPath()) { [scene] test in
+            let id = try await test.queue.submit(scene.copy("one/X"))
+            let question = try await test.conflicts(1)[0]
+            let end = try await test.end(of: id) { try await test.answer(question, .replace) }
+            #expect(end.state == .failed)
+            let item = try await test.queue.items(of: id)[0]
+            #expect(item.item.conflict?.decision == .replace && !item.reliesOnDestination)
+            isDenied.update { $0 = false }
+            return id
+        } second: { [scene] test, id in
+            let replacing = try await test.queue.submit(scene.copy("two/X", policy: .overwrite))
+            #expect(try await test.ended(replacing).job.state == .completed)
+            try await retryAsks(id, .fileExists, scene, in: test)
+            #expect(try await scene.server.content("to/X") == other)
+        }
+    }
+
     // MARK: (h) A paused job of an earlier queue
 
     /// The item waited for another attempt, or was still running when the earlier queue ended.
