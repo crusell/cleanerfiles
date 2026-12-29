@@ -23,11 +23,11 @@ func posixError(_ code: Int32, _ path: VFSPath) -> VFSError {
     case ENOTEMPTY: .directoryNotEmpty(path)
     case ENOTDIR: .notADirectory(path)
     case EISDIR: .isADirectory(path)
-    default: .other(domain: "POSIX", code: Int(code), message: message(code))
+    default: .other(domain: "POSIX", code: Int(code), message: posixMessage(code))
     }
 }
 
-private func message(_ code: Int32) -> String {
+func posixMessage(_ code: Int32) -> String {
     withUnsafeTemporaryAllocation(of: CChar.self, capacity: 256) { buffer in
         strerror_r(code, buffer.baseAddress!, buffer.count)
         return String(cString: buffer.baseAddress!)

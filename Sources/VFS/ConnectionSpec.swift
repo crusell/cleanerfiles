@@ -64,7 +64,7 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
             sftp.ssh = abbreviate(sftp.ssh)
             copy.options = .sftp(sftp)
         case .scp(let ssh): copy.options = .scp(abbreviate(ssh))
-        case .none: break
+        case .smb, .none: break
         }
         return copy
     }
@@ -94,6 +94,8 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
             options = .sftp(try container.decodeIfPresent(SFTPOptions.self, forKey: .options) ?? SFTPOptions())
         case .scp:
             options = .scp(try container.decodeIfPresent(SSHOptions.self, forKey: .options) ?? SSHOptions())
+        case .smb:
+            options = .smb(try container.decodeIfPresent(SMBOptions.self, forKey: .options) ?? SMBOptions())
         case .ftp, .ftpsExplicit, .ftpsImplicit, .s3, .webdav:
             break
         }
@@ -118,6 +120,7 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
         switch options {
         case .sftp(let sftp): try container.encode(sftp, forKey: .options)
         case .scp(let ssh): try container.encode(ssh, forKey: .options)
+        case .smb(let smb): try container.encode(smb, forKey: .options)
         case .none: break
         }
         try container.encodeIfPresent(groupID, forKey: .groupID)

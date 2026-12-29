@@ -44,9 +44,12 @@ struct Unit_App_ConnectionStoreExchange {
         #expect(imported.skipped.map(\.reason) == [.unknownProtocol, .malformed, .malformed, .invalid(.host)])
     }
 
-    @Test("Export then import keeps every field but id, sortIndex and syncWithICloud, and the group by name")
-    func roundTrip() throws {
-        let original = ConnectionSpec.populated(groupID: Self.prod.id)
+    @Test(
+        "Export then import keeps every field but id, sortIndex and syncWithICloud, and the group by name",
+        arguments: [ConnectionProtocol.sftp, .smb])
+    func roundTrip(proto: ConnectionProtocol) throws {
+        var original = ConnectionSpec.populated(groupID: Self.prod.id)
+        if proto == .smb { original.becomeSMB() }
         let unused = ConnectionGroup(name: "Unused")
         let data = try ConnectionExport.data(connections: [original], groups: [unused, Self.prod])
         #expect(!String(decoding: data, as: UTF8.self).contains("Unused"))

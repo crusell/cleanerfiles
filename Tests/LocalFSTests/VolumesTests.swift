@@ -75,7 +75,9 @@
                     Issue.record("Unexpected error: \(String(describing: error))")
                     return
                 }
-                #expect(await self.volume(at: mountPoint) != nil)
+                #expect(
+                    await self.volume(at: mountPoint) != nil,
+                    "mounted: \(DiskImage.isMount(DiskFileSystem.filePath(mountPoint)))")
             }
         }
 

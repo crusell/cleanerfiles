@@ -19,6 +19,7 @@ struct Unit_VFS_ConnectionValidation {
         var spec: ConnectionSpec {
             var spec = ConnectionSpec(name: "n", protocol: proto, host: "example.com")
             var ssh = SSHOptions()
+            var smb = SMBOptions()
             switch field {
             case .name: spec.name = value
             case .host: spec.host = value
@@ -28,6 +29,7 @@ struct Unit_VFS_ConnectionValidation {
             case .privateKeyPath: ssh.privateKeyPath = value
             case .agentSocketPath: ssh.agentSocketPath = value
             case .jumpHost: ssh.jumpHost = value
+            case .share: smb.share = value
             case .port, .maxTransferSessions, .options, .authentication: Issue.record("not a text field")
             }
             switch proto {
@@ -36,6 +38,7 @@ struct Unit_VFS_ConnectionValidation {
                 options.ssh = ssh
                 spec.options = .sftp(options)
             case .scp: spec.options = .scp(ssh)
+            case .smb: spec.options = .smb(smb)
             default: break
             }
             return spec
@@ -113,6 +116,13 @@ struct Unit_VFS_ConnectionValidation {
             ])
         all += vectors(.host, .s3, accepted: [""], rejected: ["-h"])
         all += vectors(.host, .webdav, accepted: [""], rejected: ["-h"])
+        all += vectors(.host, .smb, accepted: ["nas.local", "::1"], rejected: ["", "-h", "nas/share", "u@nas"])
+        all += vectors(
+            .user, .smb, accepted: ["John Smith", "DOMAIN\\John Smith", "me@example.com"],
+            rejected: ["", " ", "-a b", " a", "a ", "a\tb", "a\u{2003}b", "a%b"])
+        all += vectors(
+            .share, .smb, accepted: ["", "cfmtest", "cfm share", "100% Büro", "C$", "..."],
+            rejected: ["a/b", "/", ".", "..", "a\nb", "a\u{0}", "\u{7f}"])
         all += vectors(.host, .ftp, accepted: ["h"], rejected: [""])
         all += vectors(
             .user, accepted: ["deploy", "DOMAIN\\me", "me@example.com"], rejected: ["", "a\u{2003}b", "a\tb"])

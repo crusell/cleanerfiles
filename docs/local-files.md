@@ -326,7 +326,7 @@ The app mounts an SMB share through the system framework NetFS and then treats i
 
 **Opening an SMB connection:**
 
-1. The app looks for a mounted volume whose remount address (`volumeURLForRemountingKey`) has the same host, port and share, ignoring case, and the same user if the connection names one. If there is one, go to step 4. This lookup runs only when the connection has a share name.
+1. The app looks for a mounted volume whose remount address (`volumeURLForRemountingKey`) has the same host, port and share, ignoring case, and the same user if the connection names one (also ignoring case, and `DOMAIN;user` equals `DOMAIN\user`). It leaves out volumes that another user of the Mac has mounted, and mounts of a folder inside the share. If there is one, go to step 4. This lookup runs only when the connection has a share name.
 2. Otherwise it calls `NetFSMountURLAsync` off the main actor with `smb://host[:port]/share` and the user name, if any, as a separate argument. The share name is percent-encoded. The mount point is left to the system, and no password is passed.
 3. macOS asks for the password if it needs one. If the connection has no share name, macOS shows its share picker. If the user picks several shares, the pane opens the first one returned; the others appear in the sidebar.
 4. The pane navigates to the initial folder inside the mount point. If that folder does not exist, it opens the top of the share and says so in the status bar. Without a share name the initial folder is ignored.
@@ -345,12 +345,11 @@ While macOS mounts, the pane shows Connecting and keeps its previous location. C
 | `EAUTH`; -5045, -5046 (password must change), -5999 (account restricted), -5997 (no common sign-in method), -6004 (guest not supported) | `authenticationFailed(reason:)` |
 | `EACCES`, `EPERM` | `permissionDenied` |
 | `ENOENT`; -5998, -6003 (no shares available) | `notFound` |
-| An unknown host name (code to be measured) | `hostNotFound` |
-| `EHOSTUNREACH`, `EHOSTDOWN`, `ENETUNREACH` | `other(domain: "network", …)`, as for the remote protocols |
+| `EHOSTUNREACH`, `EHOSTDOWN`, `ENETUNREACH` | `other(domain: "network", …)`, as for the remote protocols. An unknown host name arrives as `EHOSTUNREACH` too, so there is no `hostNotFound` (measured, macOS 27.2.1). |
 | `ECONNREFUSED` | `connectionRefused` |
 | `ETIMEDOUT` | `timedOut` |
 | -5996 (no common protocol version) | `unsupported(operation:)` |
-| `EEXIST` | The lookup of step 1 runs again; if it finds no volume, `alreadyExists` |
+| `EEXIST` | The returned mount point is used. If there is none, the lookup of step 1 runs again; if it finds no volume, `alreadyExists` |
 | anything else | `other(domain: "NetFS", …)` |
 
 **Not in v1:** Bonjour browsing of servers, NFS and AFP, mount options, and a terminal for SMB connections.
