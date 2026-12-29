@@ -32,9 +32,10 @@ final class HTTPExchange: Sendable {
         var reader: CheckedContinuation<Void, Never>?
     }
 
-    private let request: HTTPRequest
+    let request: HTTPRequest
     private let upload: HTTPUpload?
     private let trust: HTTPTrustQuestions
+    private let made = SuspendingClock.now
     private let state: Mutex<State>
     /// One signal for each time that the reader has made room, or the exchange has ended.
     private let room = DispatchSemaphore(value: 0)
@@ -109,6 +110,7 @@ final class HTTPExchange: Sendable {
             return state
         }
         guard let ended else { return }
+        trust.close(by: self, at: origin)
         ended.watchdog?.cancel()
         for hook in ended.hooks { hook.cancel() }
         upload?.end()
@@ -151,18 +153,27 @@ final class HTTPExchange: Sendable {
     }
 
     /// Runs a hook. The clock stands still meanwhile. If the hook throws, the exchange ends with that error.
-    func ask(_ hook: @escaping @Sendable () async throws -> Void, orElse refuse: @escaping @Sendable () -> Void) {
+    func ask(
+        aboutServer: Bool = false, _ hook: @escaping @Sendable () async throws -> Void,
+        orElse refuse: @escaping @Sendable () -> Void
+    ) {
         let hasEnded = state.withLock { state in
             guard state.result == nil else { return true }
             state.questions += 1
+            // Under the lock, so that the end of this request comes after it and closes it.
+            if aboutServer { trust.open(by: self, at: origin) }
             state.hooks.append(
                 Task { [self] in
                     do {
                         try await hook()
                     } catch {
-                        end(vfsError(error, host: ""))
+                        let error = vfsError(error, host: "")
+                        // A cancelled question refuses nothing.
+                        if aboutServer, error != .cancelled { trust.refuse(error, at: origin) }
+                        end(error)
                         refuse()
                     }
+                    if aboutServer { trust.close(by: self, at: origin) }
                     self.state.withLock { state in
                         state.questions -= 1
                         state.lastActivity = .now
@@ -246,7 +257,7 @@ final class HTTPExchange: Sendable {
             var error = vfsError(error, host: request.url.host() ?? "")
             // Nobody here has cancelled it, or the exchange would have ended. So another request on the same connection
             // was refused the server's certificate, or the session has gone.
-            if error == .cancelled { error = trust.refusal(at: origin) ?? .connectionLost }
+            if error == .cancelled { error = trust.refusal(at: origin, since: made) ?? .connectionLost }
             return settle(error, isAborted: false)
         }
         let held = state.withLock { $0.caller == nil ? nil : $0.response }

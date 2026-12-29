@@ -51,6 +51,22 @@
             #expect(answers.challenges[0] == HTTPChallenge(method: .digest, realm: "files", previousFailures: 0))
         }
 
+        /// URLSession knows the credential, but it cannot send the body again.
+        @Test func aStreamedBodyWithAnOldNonceIsSentOnce() async throws {
+            let script =
+                "C: GET /1 HTTP/1.1\nC:\n" + Self.offer
+                + "C: GET /1 HTTP/1.1\nC: Authorization: Digest *\n" + okReply
+                + "C: PUT /2 HTTP/1.1\nC:\nC: {bytes 10}\n"
+                + Self.offer.replacing("nonce=\"abc\"", with: "nonce=\"def\", stale=true") + "C: close"
+            let transport = HTTPTransport(answerChallenge: Answers().hook(for: .digest))
+            try await play(script, with: transport) { transport, script in
+                _ = try await transport.send(HTTPRequest("GET", script.url("/1")))
+                let body = HTTPRequest.Body.stream(CountingSource(length: 10), length: 10)
+                let response = try await transport.send(HTTPRequest("PUT", script.url("/2"), body: body))
+                #expect(response.status == 401)
+            }
+        }
+
         @Test func aWrongPasswordIsAskedAboutAgain() async throws {
             let script =
                 "C: GET / HTTP/1.1\nC: no Authorization\nC:\n" + Self.offer
@@ -249,18 +265,18 @@
                 "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost",
                 "-addext", "subjectAltName=DNS:localhost", "-keyout", key, "-out", certificate, "-outform", "DER",
             ])
+            // `waitUntilExit` can miss the end on a thread of the tasks, and then waits for ever.
+            let ended = AsyncStream<Void>.makeStream()
+            making.terminationHandler = { _ in ended.continuation.finish() }
             try making.run()
-            making.waitUntilExit()
+            for await _ in ended.stream {}
             // The port is free again when the listener goes at the end of the statement.
             let port = try LoopbackSocket.listen().port
             let server = openssl([
                 "s_server", "-accept", "\(port)", "-cert", certificate, "-certform", "DER", "-key", key, "-www",
             ])
             try server.run()
-            defer {
-                server.terminate()
-                server.waitUntilExit()
-            }
+            defer { server.terminate() }
             try await waitUntil {
                 (try? LoopbackSocket.connect(port: port, deadline: .now + .seconds(1))) != nil
             }

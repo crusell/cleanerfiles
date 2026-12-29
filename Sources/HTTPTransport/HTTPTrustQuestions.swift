@@ -5,28 +5,39 @@ import VFS
 /// others must not run out of time meanwhile, and learn of a refusal here.
 final class HTTPTrustQuestions: Sendable {
     private struct Origin {
-        var open = 0
+        var askers: Set<ObjectIdentifier> = []
         var lastAnswer: SuspendingClock.Instant?
-        var refusal: VFSError?
+        var refusal: (error: VFSError, at: SuspendingClock.Instant)?
     }
 
     private let origins = Mutex<[HTTPExchange.Origin: Origin]>([:])
 
-    func ask(at origin: HTTPExchange.Origin) {
-        origins.withLock { $0[origin, default: Origin()].open += 1 }
+    func open(by asker: AnyObject, at origin: HTTPExchange.Origin) {
+        _ = origins.withLock { $0[origin, default: Origin()].askers.insert(ObjectIdentifier(asker)) }
     }
 
-    func answer(at origin: HTTPExchange.Origin, refusal: VFSError?) {
+    /// Answered, or the request that asked has ended. Does nothing if it has not asked.
+    func close(by asker: AnyObject, at origin: HTTPExchange.Origin) {
         origins.withLock { origins in
-            origins[origin]?.open -= 1
+            guard origins[origin]?.askers.remove(ObjectIdentifier(asker)) != nil else { return }
             origins[origin]?.lastAnswer = .now
-            origins[origin]?.refusal = refusal
         }
     }
 
-    func isOpen(at origin: HTTPExchange.Origin) -> Bool { origins.withLock { ($0[origin]?.open ?? 0) > 0 } }
+    func refuse(_ error: VFSError, at origin: HTTPExchange.Origin) {
+        origins.withLock { $0[origin, default: Origin()].refusal = (error, .now) }
+    }
+
+    func isOpen(at origin: HTTPExchange.Origin) -> Bool { origins.withLock { $0[origin]?.askers.isEmpty == false } }
     func lastAnswer(at origin: HTTPExchange.Origin) -> SuspendingClock.Instant? {
         origins.withLock { $0[origin]?.lastAnswer }
     }
-    func refusal(at origin: HTTPExchange.Origin) -> VFSError? { origins.withLock { $0[origin]?.refusal } }
+
+    /// The last refusal, if it came after `start`. An earlier one was about another connection.
+    func refusal(at origin: HTTPExchange.Origin, since start: SuspendingClock.Instant) -> VFSError? {
+        origins.withLock { origins in
+            guard let refusal = origins[origin]?.refusal, refusal.at >= start else { return nil }
+            return refusal.error
+        }
+    }
 }

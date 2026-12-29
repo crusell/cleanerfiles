@@ -92,6 +92,8 @@ final class HTTPExchanges: NSObject, URLSessionDataDelegate {
         // It is asked for after a challenge that URLSession has answered from memory.
         if let response = task.response as? HTTPURLResponse, response.statusCode == 401 {
             exchange(task)?.leaveUnanswered(response)
+            // Or it would go on without the body.
+            onSessionCalls { task.cancel() }
         } else {
             exchange(task)?.end(.connectionLost)
         }
@@ -175,18 +177,8 @@ final class HTTPExchanges: NSObject, URLSessionDataDelegate {
             let identity = HTTPServerIdentity(
                 host: space.host, port: space.port, certificates: chain.map { SecCertificateCopyData($0) as Data })
             let credential = URLCredential(trust: trust)
-            let origin = exchange.origin
-            exchange.ask { [trust = self.trust] in
-                trust.ask(at: origin)
-                do {
-                    try await checkServer(identity)
-                } catch {
-                    // A cancelled question refuses nothing.
-                    let error = vfsError(error, host: "")
-                    trust.answer(at: origin, refusal: error == .cancelled ? nil : error)
-                    throw error
-                }
-                trust.answer(at: origin, refusal: nil)
+            exchange.ask(aboutServer: true) {
+                try await checkServer(identity)
                 completionHandler(.useCredential, credential)
             } orElse: {
                 completionHandler(.cancelAuthenticationChallenge, nil)

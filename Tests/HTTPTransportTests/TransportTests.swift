@@ -482,8 +482,7 @@ struct Unit_HTTP_Transport {
     /// Requests on one connection share its question, but only one of them is asked.
     @Test func aRefusedCertificateReachesTheOthers() async throws {
         let (exchange, trust, result) = try waitingExchange(replyTimeout: .seconds(20))
-        trust.ask(at: exchange.origin)
-        trust.answer(at: exchange.origin, refusal: .certificateRejected(reason: "no"))
+        trust.refuse(.certificateRejected(reason: "no"), at: exchange.origin)
         exchange.complete(URLError(.cancelled))
         await #expect(throws: VFSError.certificateRejected(reason: "no")) { _ = try await result.value }
     }
@@ -494,12 +493,39 @@ struct Unit_HTTP_Transport {
         await #expect(throws: VFSError.connectionLost) { _ = try await result.value }
     }
 
+    @Test func anOldRefusalIsNotTakenForANewOne() async throws {
+        let (earlier, trust, _) = try waitingExchange(replyTimeout: .seconds(20))
+        trust.refuse(.certificateRejected(reason: "no"), at: earlier.origin)
+        let later = HTTPExchange(request: earlier.request, trust: trust)
+        let result = Task { try await later.start(URLSession.shared.dataTask(with: earlier.request.url)) }
+        later.complete(URLError(.cancelled))
+        await #expect(throws: VFSError.connectionLost) { _ = try await result.value }
+        earlier.end(nil)
+    }
+
+    /// Also if its hook never returns, or the limits of the others would be off for good.
+    @Test func aQuestionEndsWithTheRequestThatAsks() async throws {
+        let (exchange, trust, result) = try waitingExchange(replyTimeout: .milliseconds(400))
+        let asker = HTTPExchange(request: exchange.request, trust: trust)
+        let hook = AsyncStream<Void>.makeStream()
+        asker.ask(aboutServer: true) {
+            await Task { for await _ in hook.stream {} }.value
+        } orElse: {
+        }
+        #expect(trust.isOpen(at: exchange.origin))
+        asker.end(.cancelled)
+        #expect(!trust.isOpen(at: exchange.origin))
+        await #expect(throws: VFSError.timedOut) { _ = try await result.value }
+        hook.continuation.finish()
+    }
+
     @Test func theTimeOfAQuestionDoesNotCountForTheOthers() async throws {
         let (exchange, trust, result) = try waitingExchange(replyTimeout: .milliseconds(400))
-        trust.ask(at: exchange.origin)
+        let asker = NSObject()
+        trust.open(by: asker, at: exchange.origin)
         try await Task.sleep(for: .milliseconds(1100))
         let answered = ContinuousClock.now
-        trust.answer(at: exchange.origin, refusal: nil)
+        trust.close(by: asker, at: exchange.origin)
         await #expect(throws: VFSError.timedOut) { _ = try await result.value }
         #expect(answered.duration(to: .now) >= .milliseconds(380))
     }
