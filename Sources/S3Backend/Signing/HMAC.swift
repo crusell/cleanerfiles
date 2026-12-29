@@ -2,7 +2,8 @@ import Diagnostics
 import Foundation
 import VFS
 
-/// HMAC-SHA256 (RFC 2104) over `Digest`, which uses CryptoKit where it exists. Copies of the key are erased.
+/// HMAC-SHA256 (RFC 2104) over `Digest`, which uses CryptoKit where it exists. Its own copies of the key are
+/// erased.
 func hmacSHA256(key: Secret, _ message: Data) -> Data {
     let blockSize = 64
     if key.withUnsafeBytes({ $0.count > blockSize }) {

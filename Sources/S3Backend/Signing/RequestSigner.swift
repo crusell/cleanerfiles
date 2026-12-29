@@ -7,7 +7,6 @@ struct RequestSigner: Sendable {
     let accessKeyID: String
     let secretKey: Secret
     let sessionToken: Secret?
-    var region: String
     /// Seconds to add to the time of this computer to get the time of the server.
     var clockOffset: Int64 = 0
     var log = Log(.s3Backend)
@@ -15,7 +14,8 @@ struct RequestSigner: Sendable {
     /// The headers to set on the request, in place of those of an earlier signature. `headers` are those that it has
     /// already, with `host`. The values are secrets for logging (security.md section 9).
     func headers(
-        method: String, path: String, query: String, headers: [HeaderPair], bodyHash: String, now: Timestamp
+        method: String, path: String, query: String, headers: [HeaderPair], bodyHash: String, region: String,
+        now: Timestamp
     ) -> [HeaderPair] {
         let scope = SigningScope(seconds: now.seconds + clockOffset, region: region, service: "s3")
         var added: [HeaderPair] = [("x-amz-content-sha256", bodyHash), ("x-amz-date", scope.time)]
@@ -25,8 +25,7 @@ struct RequestSigner: Sendable {
         let signed = headers.filter { header in
             let name = header.name.lowercased()
             return name == "host" || name == "content-md5"
-                || name.hasPrefix("x-amz-")
-                    && !["x-amz-content-sha256", "x-amz-date", "x-amz-security-token"].contains(name)
+                || name.hasPrefix("x-amz-") && !added.contains { $0.name == name }
         }
         let request = CanonicalRequest(
             method: method, path: path, query: query, headers: signed + added, bodyHash: bodyHash)

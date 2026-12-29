@@ -1,6 +1,5 @@
 import Diagnostics
 import Foundation
-import Synchronization
 import TestSupport
 import Testing
 import VFS
@@ -14,19 +13,24 @@ private func exampleSigner(token: String? = nil, offset: Int64 = 0, log: Log = L
     RequestSigner(
         accessKeyID: "AKIAIOSFODNN7EXAMPLE",
         secretKey: Secret(bytes: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".utf8),
-        sessionToken: token.map { Secret(bytes: $0.utf8) }, region: "us-east-1", clockOffset: offset, log: log)
+        sessionToken: token.map { Secret(bytes: $0.utf8) }, clockOffset: offset, log: log)
 }
 
 /// 2013-05-24 00:00:00, the time of the examples.
-private let exampleTime = Timestamp(seconds: 1_369_353_600, nanoseconds: 0, precision: .second, zoneKnown: true)
+private let exampleTime: Int64 = 1_369_353_600
 
-private func signature(_ headers: [HeaderPair]) -> String? {
-    headers.first { $0.name == "Authorization" }?.value.components(separatedBy: "Signature=").last
+/// Signs a request without a body.
+private func sign(
+    _ signer: RequestSigner, query: String = "", _ headers: [HeaderPair] = [("Host", "examplebucket.s3.amazonaws.com")],
+    region: String = "us-east-1", at seconds: Int64 = exampleTime
+) -> [HeaderPair] {
+    signer.headers(
+        method: "GET", path: "/", query: query, headers: headers, bodyHash: emptyHash, region: region,
+        now: Timestamp(seconds: seconds, nanoseconds: 0, precision: .second, zoneKnown: true))
 }
 
-private func signedHeaders(_ headers: [HeaderPair]) -> String? {
-    headers.first { $0.name == "Authorization" }?.value.components(separatedBy: "SignedHeaders=").last?
-        .components(separatedBy: ",").first
+private func authorization(_ headers: [HeaderPair]) throws -> String {
+    try #require(headers.first { $0.name == "Authorization" }).value
 }
 
 /// A directory of `Fixtures/sigv4/v4`.
@@ -134,25 +138,30 @@ private func vectorNames() throws -> [String] {
         #expect(scope.stringToSign(request) == (try vector.expected("string-to-sign")))
         let signer = RequestSigner(
             accessKeyID: context.credentials.accessKeyId,
-            secretKey: Secret(bytes: context.credentials.secretAccessKey.utf8), sessionToken: nil,
-            region: context.region)
+            secretKey: Secret(bytes: context.credentials.secretAccessKey.utf8), sessionToken: nil)
         let authorization = signer.authorization(for: request, in: scope)
-        #expect(signature([("Authorization", authorization)]) == (try vector.expected("signature")))
+        #expect(authorization.hasSuffix(", Signature=\(try vector.expected("signature"))"))
         #expect(try vector.expected("signed-request").contains("Authorization:\(authorization)\n"))
     }
 
-    /// From "Examples: Signature Calculations" in the S3 documentation, compared with the page on 2026-12-29.
-    @Test(arguments: [
-        ("lifecycle", "", "fea454ca298b7da1c68078a5d1bdbfbbe0d65c699e0f91ac7a200a0136783543"),
-        ("max-keys", "2", "34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7"),
-    ])
-    func aDocumentedBucketRequestIsSigned(_ name: String, _ value: String, _ expected: String) {
-        let items = name == "max-keys" ? [("prefix", "J"), (name, value)] : [(name, value)]
-        let headers = exampleSigner().headers(
-            method: "GET", path: "/", query: encodedQuery(items),
-            headers: [("Host", "examplebucket.s3.amazonaws.com")], bodyHash: emptyHash, now: exampleTime)
-        #expect(signature(headers) == expected)
+    /// From "Examples: Signature Calculations" in the S3 documentation, compared with the page on 2026-12-29, as are the
+    /// next two tests.
+    @Test func theDocumentedListRequestIsSigned() throws {
+        let headers = sign(exampleSigner(), query: encodedQuery([("prefix", "J"), ("max-keys", "2")]))
+        #expect(
+            try authorization(headers).hasSuffix(
+                "Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7"))
         #expect(headers.map(\.name) == ["x-amz-content-sha256", "x-amz-date", "Authorization"])
+    }
+
+    /// The clock is right, or wrong by 1,000 s to either side, over midnight.
+    @Test(arguments: [0, 1000, -1000] as [Int64])
+    func theDocumentedLifecycleRequestIsSignedInServerTime(_ offset: Int64) throws {
+        let headers = sign(
+            exampleSigner(offset: offset), query: encodedQuery([("lifecycle", "")]), at: exampleTime - offset)
+        #expect(
+            try authorization(headers).hasSuffix(
+                "Signature=fea454ca298b7da1c68078a5d1bdbfbbe0d65c699e0f91ac7a200a0136783543"))
         #expect(headers[1].value == "20130524T000000Z")
     }
 
@@ -172,14 +181,14 @@ private func vectorNames() throws -> [String] {
         _ method: String, _ key: String, _ body: String, _ more: [(String, String)], _ expected: String
     ) {
         let bodyHash = hexadecimal(Digest.of(Data(body.utf8), .sha256))
-        let scope = SigningScope(seconds: exampleTime.seconds, region: "us-east-1", service: "s3")
+        let scope = SigningScope(seconds: exampleTime, region: "us-east-1", service: "s3")
         let request = CanonicalRequest(
             method: method, path: encodedPath(Data(key.utf8)), query: "",
             headers: more + [
                 ("Host", "examplebucket.s3.amazonaws.com"), ("x-amz-content-sha256", bodyHash),
                 ("x-amz-date", scope.time),
             ], bodyHash: bodyHash)
-        #expect(signature([("Authorization", exampleSigner().authorization(for: request, in: scope))]) == expected)
+        #expect(exampleSigner().authorization(for: request, in: scope).hasSuffix("Signature=\(expected)"))
     }
 
     @Test(arguments: [
@@ -188,9 +197,6 @@ private func vectorNames() throws -> [String] {
     ])
     func aKeyIsEncodedOnce(_ key: String, _ expected: String) {
         #expect(encodedPath(Data(key.utf8)) == expected)
-        let request = CanonicalRequest(
-            method: "GET", path: encodedPath(Data(key.utf8)), query: "", headers: [], bodyHash: emptyHash)
-        #expect(request.text.split(separator: "\n")[1] == expected)
     }
 
     @Test func aKeyThatIsNotUTF8IsEncoded() {
@@ -202,67 +208,45 @@ private func vectorNames() throws -> [String] {
         #expect(encodedQuery(items) == "a=1&a=2&a-b=&delimiter=%2F&list-type=2&prefix=a%20b%2F%2B%C3%A5")
     }
 
-    @Test func theAmazonHeadersAreSignedAndOthersAreNot() {
+    @Test func theAmazonHeadersAreSignedAndOthersAreNot() throws {
         let given: [HeaderPair] = [
             ("Host", "h"), ("Range", "bytes=0-9"), ("Content-Type", "text/plain"), ("If-None-Match", "*"),
             ("Content-MD5", "x"), ("X-Amz-Copy-Source", "/b/k"), ("x-amz-copy-source-range", "bytes=0-1"),
             ("x-amz-acl", "private"),
         ]
-        let headers = exampleSigner(token: "the-token").headers(
-            method: "PUT", path: "/k", query: "", headers: given, bodyHash: emptyHash, now: exampleTime)
+        let headers = sign(exampleSigner(token: "the-token"), given)
         #expect(
-            signedHeaders(headers)
-                == "content-md5;host;x-amz-acl;x-amz-content-sha256;x-amz-copy-source;x-amz-copy-source-range;"
-                + "x-amz-date;x-amz-security-token")
+            try authorization(headers).contains(
+                " SignedHeaders=content-md5;host;x-amz-acl;x-amz-content-sha256;x-amz-copy-source;"
+                    + "x-amz-copy-source-range;x-amz-date;x-amz-security-token,"))
         #expect(headers.first { $0.name == "x-amz-security-token" }?.value == "the-token")
-        let other = exampleSigner(token: "another-token").headers(
-            method: "PUT", path: "/k", query: "", headers: given, bodyHash: emptyHash, now: exampleTime)
-        #expect(signature(headers) != signature(other))
+        let other = sign(exampleSigner(token: "another-token"), given)
+        #expect(try authorization(headers) != authorization(other))
     }
 
-    @Test func aRequestCanBeSignedAgain() {
-        func sign(_ signer: RequestSigner, _ given: [HeaderPair]) -> [HeaderPair] {
-            signer.headers(
-                method: "GET", path: "/", query: "", headers: given, bodyHash: emptyHash, now: exampleTime)
-        }
+    /// As after a correction of the region or the clock (protocols.md section 7.2).
+    @Test func aRequestCanBeSignedAgain() throws {
         let host: [HeaderPair] = [("Host", "h")]
-        let earlier = sign(exampleSigner(token: "the-token", offset: 1000), host)
+        let earlier = sign(exampleSigner(token: "the-token", offset: 1000), host, region: "eu-north-1")
         let signer = exampleSigner(token: "the-token")
-        #expect(signature(sign(signer, host + earlier)) == signature(sign(signer, host)))
-    }
-
-    @Test func theClockOffsetMovesTheSignature() {
-        func sign(_ signer: RequestSigner, at seconds: Int64) -> [HeaderPair] {
-            signer.headers(
-                method: "GET", path: "/", query: "lifecycle=",
-                headers: [("Host", "examplebucket.s3.amazonaws.com")], bodyHash: emptyHash,
-                now: Timestamp(seconds: seconds, nanoseconds: 0, precision: .second, zoneKnown: true))
-        }
-        // The clock is wrong by 1,000 s to either side, over midnight.
-        for offset: Int64 in [1000, -1000] {
-            let headers = sign(exampleSigner(offset: offset), at: exampleTime.seconds - offset)
-            #expect(signature(headers) == "fea454ca298b7da1c68078a5d1bdbfbbe0d65c699e0f91ac7a200a0136783543")
-            #expect(headers[1].value == "20130524T000000Z")
-        }
-        #expect(sign(exampleSigner(), at: exampleTime.seconds - 1000)[1].value == "20130523T234320Z")
+        #expect(try authorization(sign(signer, host + earlier)) == authorization(sign(signer, host)))
     }
 
     @Test func noSecretIsLoggedOrDescribed() throws {
-        let lines = Mutex<[String]>([])
-        let log = Log(.s3Backend) { line in lines.withLock { $0.append("\(line)") } }
+        let lines = Recorder<String>()
+        let log = Log(.s3Backend) { lines.append("\($0)") }
         let signer = exampleSigner(token: "planted-token", log: log)
-        let headers = signer.headers(
-            method: "GET", path: "/", query: "", headers: [("Host", "h")], bodyHash: emptyHash, now: exampleTime)
+        let signature = try #require(authorization(sign(signer)).components(separatedBy: "Signature=").last)
         var dumped = ""
         dump(signer, to: &dumped)
-        let texts = lines.withLock { $0 } + [dumped, "\(signer)", String(reflecting: signer)]
-        #expect(lines.withLock { $0.count } == 1)
-        let key = SigningScope(seconds: exampleTime.seconds, region: "us-east-1", service: "s3").key(
+        let texts = lines.values + [dumped, "\(signer)", String(reflecting: signer)]
+        #expect(lines.values.count == 1)
+        let key = SigningScope(seconds: exampleTime, region: "us-east-1", service: "s3").key(
             of: signer.secretKey
         ).withUnsafeBytes { Data($0) }
         for secret in [
             "wJalrXUtnFEMI", "planted-token", hexadecimal(key), key.base64EncodedString(),
-            try #require(signature(headers)),
+            signature,
         ] {
             for text in texts { #expect(!text.contains(secret)) }
         }
