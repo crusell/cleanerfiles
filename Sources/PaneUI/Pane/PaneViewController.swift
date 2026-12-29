@@ -3,7 +3,7 @@ import AppKit
 import Observation
 import VFS
 
-/// One pane: tab strip, path bar, banner, file view with the state view over it, and status bar (ui.md section 1.3).
+/// One pane: tab strip, path bar, search bar, filter bar, banner, file view with the state view over it, and status bar (ui.md section 1.3).
 @MainActor
 public final class PaneViewController: NSViewController {
     /// A folder that is read faster than this shows no loading view (design-spec.md section 9.2).
@@ -15,6 +15,9 @@ public final class PaneViewController: NSViewController {
         let location: Location
         let viewMode: ViewMode
         let state: PaneState
+        /// What found nothing: the view names it.
+        let search: TabSearch.Subject?
+        let filter: String?
     }
 
     let folder: PaneFolder
@@ -23,6 +26,8 @@ public final class PaneViewController: NSViewController {
 
     let tabStrip: TabStripView
     let pathBar: PathBarViewController
+    /// Always in the stack, and hidden without a filter: its field keeps the focus while the state views change.
+    let filterBar = FilterBarView()
     let statusBar = StatusBarView()
     /// Holds the file view, and the state view over it.
     let container = NSView()
@@ -33,6 +38,9 @@ public final class PaneViewController: NSViewController {
     private var shownViewMode: ViewMode?
     private(set) var stateViewController: NSViewController?
     private var bannerViewController: NSViewController?
+    private var searchBarViewController: NSViewController?
+    /// The tab that the search bar has been asked for; nil without a search.
+    private var searchedTab: ObjectIdentifier?
     /// While the pane controls the Quick Look panel, which does not keep them.
     var previewItems: PreviewItems?
     private var asked: Asked?
@@ -49,8 +57,9 @@ public final class PaneViewController: NSViewController {
         pathBar = PathBarViewController(window: folder.window, side: folder.side) {
             try await folder.path(typed: $0)
         }
-        stack = NSStackView(views: [tabStrip, pathBar.view, container, statusBar])
+        stack = NSStackView(views: [tabStrip, pathBar.view, filterBar, container, statusBar])
         super.init(nibName: nil, bundle: nil)
+        filterBar.isHidden = true
     }
 
     @available(*, unavailable)
@@ -66,6 +75,14 @@ public final class PaneViewController: NSViewController {
     public func goToFolder() {
         loadViewIfNeeded()
         pathBar.beginGoToFolder()
+    }
+
+    /// Filter in Pane. The bar is laid out first, because the model has only just changed.
+    func focusFilter() {
+        loadViewIfNeeded()
+        showBars()
+        view.layoutSubtreeIfNeeded()
+        view.window?.makeFirstResponder(filterBar.field)
     }
 
     // MARK: - View
@@ -104,6 +121,7 @@ public final class PaneViewController: NSViewController {
         super.viewDidLoad()
         addChild(pathBar)
         pathBar.onEndEditing = { [weak self] in self?.focusFileView() }
+        connectFilterBar()
 
         let center = NotificationCenter.default
         center.addObserver(
@@ -132,8 +150,10 @@ public final class PaneViewController: NSViewController {
     // MARK: - Following the folder
 
     private func observe() {
-        let (tab, location, summary, rootName, _) = withObservationTracking {
-            (folder.tab, folder.tab.location, folder.summary, folder.volumeNames[.root], folder.tab.viewMode)
+        let (tab, location, summary, rootName) = withObservationTracking {
+            // What the bars show, and the view mode.
+            _ = (folder.tab.filter, folder.tab.search, folder.tab.viewMode)
+            return (folder.tab, folder.tab.location, folder.summary, folder.volumeNames[.root])
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 // The folder follows a change of the window in a task of its own, which is queued by now. After it, the
@@ -146,17 +166,18 @@ public final class PaneViewController: NSViewController {
         pathBar.rootName = location.fileSystem == .local ? rootName ?? "/" : "/"
         statusBar.summary = summary
         showFileView(of: tab)
+        showBars()
         askForChrome(summary, of: tab, at: location)
     }
 
     private func showFileView(of tab: TabModel) {
-        guard fileViewController?.tab !== tab || shownViewMode != tab.viewMode else { return }
-        shownViewMode = tab.viewMode
-        let hadFocus = isInContainer(view.window?.firstResponder)
+        guard fileViewController?.tab !== tab || shownViewMode != tab.shownViewMode else { return }
+        shownViewMode = tab.shownViewMode
+        let hadFocus = isFocused(container)
         // The old view goes with its scroll view. No scroll view gets another document view (ui.md section 1.3).
         remove(fileViewController)
         let fileView: any FileView =
-            switch tab.viewMode {
+            switch tab.shownViewMode {
             case .columns: ColumnViewController(tab: tab, window: folder.window)
             case .list: ListViewController(tab: tab, window: folder.window)
             case .icons: IconViewController(tab: tab, window: folder.window)
@@ -172,8 +193,10 @@ public final class PaneViewController: NSViewController {
     private func askForChrome(_ summary: PaneSummary, of tab: TabModel, at location: Location) {
         var comparable = summary.state
         if case .loadingMore = comparable { comparable = .loadingMore(count: 0) }
+        let isEmpty = comparable == .noResults
         let now = Asked(
-            tab: ObjectIdentifier(tab), location: location, viewMode: tab.viewMode, state: comparable)
+            tab: ObjectIdentifier(tab), location: location, viewMode: tab.shownViewMode, state: comparable,
+            search: isEmpty ? tab.search?.subject : nil, filter: isEmpty ? tab.filter : nil)
         guard now != asked else { return }
         let isSameFolder = asked?.tab == now.tab && asked?.location == now.location
         asked = now
@@ -182,7 +205,7 @@ public final class PaneViewController: NSViewController {
 
         switch summary.state {
         // Each column shows its own state, and the others stay usable.
-        case _ where tab.viewMode == .columns:
+        case _ where tab.shownViewMode == .columns:
             shown = nil
             showStateView(nil)
         // A folder without rows would be left blank for the time of the refresh.
@@ -208,16 +231,60 @@ public final class PaneViewController: NSViewController {
         }
     }
 
+    // MARK: - The search and filter bars
+
+    private func connectFilterBar() {
+        filterBar.field.onText = { [weak self] in self?.folder.tab.filter = $0 }
+        filterBar.field.onCancel = { [weak self] in
+            self?.folder.tab.filter = nil
+            self?.focusFileView()
+        }
+        filterBar.field.onMoveDown = { [weak self] in self?.focusFileView() }
+        filterBar.field.onSubmit = { [weak self] in self?.focusFileView() }
+    }
+
+    /// Follows the current tab. Does nothing when the bars are so already.
+    private func showBars() {
+        let tab = folder.tab
+        showSearchBar(of: tab)
+        // In This Folder the filter is the search, which has its own field.
+        let isOpen = tab.hasOpenFilter
+        if isOpen { filterBar.field.show(tab.filter ?? "") }
+        guard filterBar.isHidden == isOpen else { return }
+        let hadFocus = !isOpen && isFocused(filterBar)
+        filterBar.isHidden = !isOpen
+        if hadFocus { focusFileView() }
+    }
+
+    /// Asks the provider only when a search begins or ends, or the tab changes.
+    private func showSearchBar(of tab: TabModel) {
+        let searched = tab.search == nil ? nil : ObjectIdentifier(tab)
+        guard searched != searchedTab else { return }
+        searchedTab = searched
+        let hadFocus = searchBarViewController.map { isFocused($0.view) } ?? false
+        remove(searchBarViewController)
+        searchBarViewController = searched == nil ? nil : chrome.searchBar(in: folder)
+        if let searchBarViewController { insert(searchBarViewController, above: filterBar) }
+        if hadFocus { focusFileView() }
+    }
+
+    private func isFocused(_ ancestor: NSView) -> Bool {
+        (view.window?.firstResponder as? NSView)?.isDescendant(of: ancestor) == true
+    }
+
+    private func insert(_ bar: NSViewController, above next: NSView) {
+        addChild(bar)
+        stack.insertArrangedSubview(bar.view, at: stack.arrangedSubviews.firstIndex(of: next) ?? 0)
+        // A long text must not widen the pane.
+        bar.view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        bar.view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    }
+
     private func showBanner(_ banner: NSViewController?) {
         remove(bannerViewController)
         bannerViewController = banner
-        guard let banner else { return }
-        addChild(banner)
-        // Between the path bar and the file view.
-        stack.insertArrangedSubview(banner.view, at: stack.arrangedSubviews.firstIndex(of: container) ?? 0)
-        // A long text must not widen the pane.
-        banner.view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        banner.view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        // Between the path bar, with its bars, and the file view.
+        if let banner { insert(banner, above: container) }
     }
 
     private func showStateView(_ stateView: NSViewController?, below top: CGFloat = 0) {
@@ -240,13 +307,9 @@ public final class PaneViewController: NSViewController {
         folder.window.activePane = folder.side
     }
 
-    private func isInContainer(_ responder: NSResponder?) -> Bool {
-        (responder as? NSView)?.isDescendant(of: container) == true
-    }
-
     private func firstResponderChanged() {
         let responder = view.window?.firstResponder
-        if isInContainer(responder) {
+        if isFocused(container) {
             activate()
             updateQuickLook()
         }

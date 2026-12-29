@@ -108,8 +108,10 @@ struct ConflictCheck: Sendable {
             return try await FolderMarker.within(end, on: destination, named: work.markerName) {
                 try await origin.entryIfPresent(at: shown) != nil
             }
-        } catch VFSError.permissionDenied {
-            // A folder that takes files only. A new name for the file is the worst that can happen.
+        } catch {
+            // Such as a folder that takes files only, or a server that takes no name with a dot. Not known counts as no:
+            // then a new name is the worst that can happen, or each child of a folder is judged by itself.
+            if work.isEnded(by: error) { throw error }
             return false
         }
     }

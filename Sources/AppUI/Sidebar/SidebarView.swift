@@ -15,7 +15,9 @@ struct SidebarView: View {
     private var sidebar: SidebarModel { window.sidebar }
     private var model: WindowModel { window.model }
     private var location: Location { model.pane(model.activePane).currentTab.location }
-    private var shownItem: SidebarItem.ID? { sidebar.item(at: location) }
+    private var shownItem: SidebarItem.ID? {
+        Self.highlighted(in: sidebar, showing: model.pane(model.activePane).currentTab)
+    }
 
     var body: some View {
         List(selection: $selection) {
@@ -45,9 +47,18 @@ struct SidebarView: View {
         }
     }
 
-    private var visibleItems: [SidebarItem] {
-        sidebar.sections.filter { !collapsed.contains($0.kind) && $0.kind != .tags }.flatMap(\.items)
+    /// The row of the tag while its items show, else that of the folder. A search by name is still in its folder.
+    static func highlighted(in sidebar: SidebarModel, showing tab: TabModel) -> SidebarItem.ID? {
+        if case .tag(let tag) = tab.search?.subject { return sidebar.item(taggedWith: tag) }
+        return sidebar.item(at: tab.location)
     }
+
+    /// The rows that the arrow keys reach.
+    static func reachable(_ sections: [SidebarSection], collapsed: Set<SidebarSection.Kind>) -> [SidebarItem] {
+        sections.filter { !collapsed.contains($0.kind) }.flatMap(\.items)
+    }
+
+    private var visibleItems: [SidebarItem] { Self.reachable(sidebar.sections, collapsed: collapsed) }
 
     private func isVisible(_ id: SidebarItem.ID?) -> Bool { visibleItems.contains { $0.id == id } }
 
@@ -99,28 +110,32 @@ struct SidebarView: View {
                     addButton
                 }
         case .tag(let index):
-            Label {
-                Text(item.name)
-            } icon: {
+            link(item) {
                 Image(systemName: "circle.fill").foregroundStyle(Self.tagColor(index))
             }
-            // Until the query for tagged items (M4-T14).
-            .selectionDisabled()
         }
     }
 
     private func link(_ item: SidebarItem, symbol: String) -> some View {
-        Label(item.name, systemImage: symbol)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            // Beside the list, which still has to select and drag the row.
-            .simultaneousGesture(
-                TapGesture().onEnded {
-                    let modifiers = NSEvent.modifierFlags
-                    open(item.id, Self.target(modifiers.contains(.command), modifiers.contains(.option)))
-                }
-            )
-            .accessibilityAddTraits(.isButton)
+        link(item) { Image(systemName: symbol) }
+    }
+
+    private func link(_ item: SidebarItem, @ViewBuilder icon: () -> some View) -> some View {
+        Label {
+            Text(item.name)
+        } icon: {
+            icon()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        // Beside the list, which still has to select and drag the row.
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                let modifiers = NSEvent.modifierFlags
+                open(item.id, Self.target(modifiers.contains(.command), modifiers.contains(.option)))
+            }
+        )
+        .accessibilityAddTraits(.isButton)
     }
 
     private static func tagColor(_ index: Int) -> Color {
@@ -130,11 +145,12 @@ struct SidebarView: View {
 
     // MARK: - Actions
 
-    private static func target(_ command: Bool, _ option: Bool) -> MainWindow.Target {
+    static func target(_ command: Bool, _ option: Bool) -> MainWindow.Target {
         command ? .newTab : option ? .otherPane : .activePane
     }
 
-    private func open(_ item: SidebarItem.ID, _ target: MainWindow.Target) {
+    @discardableResult
+    func open(_ item: SidebarItem.ID, _ target: MainWindow.Target) -> Task<Void, Never> {
         Task { await window.open(item, in: target) }
     }
 

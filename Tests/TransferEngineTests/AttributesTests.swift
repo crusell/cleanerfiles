@@ -103,9 +103,19 @@ struct Unit_Transfer_Attributes {
                 + [AttributeChanges(permissions: 0o640)])
     }
 
-    /// The look for the temporary name is answered from a cache, so only the date can tell that both are one file.
-    @Test func aMoveThatMayReplaceItselfLeavesItsDate() async throws {
+    /// The look for the temporary name is answered from a cache, so only the date can tell that both are one file. The
+    /// cache can also show the partial file of an earlier run, which has just been removed.
+    @Test(arguments: [false, true])
+    func aMoveThatMayReplaceItselfLeavesItsDate(showsPartialFile: Bool) async throws {
         var (setup, recorded) = try await copy()
+        if showsPartialFile {
+            let part = try #require(setup.to.components.last?.partName)
+            for (fileSystem, folder) in [(setup.source, "from"), (setup.destination, "to")] {
+                try await fileSystem.writeFile(
+                    path(folder).appending(part), content.prefix(9), options: WriteOptions(mode: .create))
+            }
+            setup.details.tempName = part
+        }
         try await recorded.put(bytes(content.count, seed: 7), at: "to/file")
         try await recorded.setAttributes(path("to/file"), AttributeChanges(modified: then))
         setup.removesSource = true
@@ -239,8 +249,10 @@ struct Unit_Transfer_Attributes {
 
     // MARK: After an interruption
 
-    /// The run ended after the new file had its name and before the date was set.
-    @Test func aReplacementThatWasInterruptedGetsTheDate() async throws {
+    /// The run ended after the new file had its name and before the date was set. Of a move, it can have replaced its own
+    /// source.
+    @Test(arguments: [false, true])
+    func aReplacementThatWasInterruptedGetsTheDate(moves: Bool) async throws {
         var (setup, recorded) = try await copy(
             to: (
                 far,
@@ -254,8 +266,9 @@ struct Unit_Transfer_Attributes {
         setup.details.step = .replacing
         setup.details.tempName = setup.to.components.last?.partName
         setup.details.sourceSnapshot = Snapshot(size: UInt64(content.count), modified: then, etag: nil)
-        _ = try await setup.run()
-        #expect(recorded.changes == [AttributeChanges(modified: then)])
+        setup.removesSource = moves
+        #expect(try await setup.run().warnings == (moves ? dropped : []))
+        #expect(recorded.changes == (moves ? [] : [AttributeChanges(modified: then)]))
     }
 
     /// The new file is complete, so an error of this last step does not fail it.
@@ -331,6 +344,17 @@ struct Unit_Transfer_Attributes {
         performing.remembered = [.directoryExists: .merge]
         #expect(try await performing.run().step == .none)
         #expect(recorded.calls(.createDirectory).count > 1)
+    }
+
+    @Test(arguments: [VFSError.nameInvalid(""), .permissionDenied(.root)])
+    func aServerThatRefusesTheMarkerFolderStillKeepsBoth(_ error: VFSError) async throws {
+        let memory = try await folders(["a": then], far)
+        try await memory.createDirectory(path("to/a"))
+        var recorded = RecordingFileSystem(memory)
+        recorded.before = { if $0.operation == .createDirectory { throw error } }
+        var performing = try Performing(.moveByRename, .directory, from: (recorded, "from/a"), to: (recorded, "to/a"))
+        performing.policy = .keepBoth
+        #expect(try await raised { try await performing.run() } == .rename(to: try path("to/a 2")))
     }
 
     /// `Foo` is made by the job and `foo` was there: on this server they are two folders.

@@ -73,6 +73,10 @@ final class PaneAreaViewController: NSSplitViewController {
         activePane.goToFolder()
     }
 
+    func focusFilter() {
+        activePane.focusFilter()
+    }
+
     // MARK: - Following the window
 
     private func observe() {

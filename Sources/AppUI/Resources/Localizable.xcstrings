@@ -33,7 +33,7 @@
       "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
       "extractionState" : "manual",
       "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel Loading" } }
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
       }
     },
     "command.context.openContextMenu" : {
@@ -834,6 +834,76 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Window" } }
       }
     },
+    "search.done" : {
+      "comment" : "Button of the search bar that ends the search.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Done" } }
+      }
+    },
+    "search.help.localOnly" : {
+      "comment" : "Tooltip of the disabled search field in a folder on a server or in an archive.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Searching is available for folders on this Mac. Use Filter in Pane for this folder." } }
+      }
+    },
+    "search.note.incomplete" : {
+      "comment" : "Note of the search bar: not everything has been searched.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Search incomplete" } }
+      }
+    },
+    "search.note.tooMany %lld" : {
+      "comment" : "Note of the search bar: the cap on results. The number is that of the results shown.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Only the first result is shown" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Only the first %lld results are shown" } }
+            }
+          }
+        }
+      }
+    },
+    "search.scope" : {
+      "comment" : "Accessibility label of the choice of where to search.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Scope" } }
+      }
+    },
+    "search.scope.subfolders" : {
+      "comment" : "Segment of the search bar: the folder and everything below it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Subfolders" } }
+      }
+    },
+    "search.scope.thisFolder" : {
+      "comment" : "Segment of the search bar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This Folder" } }
+      }
+    },
+    "search.title %@ %@" : {
+      "comment" : "Search bar. The first value is the search text, the second the name of the folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Searching “%1$@” in %2$@" } }
+      }
+    },
+    "search.title.tag %@" : {
+      "comment" : "Search bar while the items with a Finder tag show. The value is the name of the tag.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Items with the tag “%@”" } }
+      }
+    },
     "sidebar.addFolder %@" : {
       "comment" : "Item of the context menu of the sidebar. The argument is the name of the folder that the active pane shows.",
       "extractionState" : "manual",
@@ -967,6 +1037,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Try Again" } }
       }
     },
+    "state.noResults.searchSubfolders" : {
+      "comment" : "Button in a pane where nothing matches.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Search Subfolders" } }
+      }
+    },
+    "state.noResults.tag %@" : {
+      "comment" : "Title in a pane when no item has the Finder tag. The value is the name of the tag.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No Items with the Tag “%@”" } }
+      }
+    },
     "state.noResults.title %@" : {
       "comment" : "Shown in place of the file list when the filter matches nothing. The argument is the text of the filter.",
       "extractionState" : "manual",
@@ -986,6 +1070,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "More" } }
+      }
+    },
+    "toolbar.search" : {
+      "comment" : "Placeholder of the search field and name of the button in its place.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Search" } }
       }
     },
     "toolbar.view" : {

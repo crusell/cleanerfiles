@@ -20,6 +20,8 @@ public struct FolderServices: Sendable {
     package var library: @Sendable ([FavouriteFolder]) throws -> ConnectionLibrary
     /// Unmounts the volume with this mount point.
     package var eject: @Sendable (VFSPath) async throws -> Void
+    /// Searches the local volumes until the reader of the stream is cancelled.
+    package var search: @Sendable (SearchRequest) -> AsyncStream<SearchEvent>
 
     package init(
         fileSystem: @escaping @Sendable (FileSystemID) -> (any FileSystem)?,
@@ -33,7 +35,8 @@ public struct FolderServices: Sendable {
         },
         eject: @escaping @Sendable (VFSPath) async throws -> Void = { _ in
             throw VFSError.unsupported(operation: "eject")
-        }
+        },
+        search: @escaping @Sendable (SearchRequest) -> AsyncStream<SearchEvent> = { _ in AsyncStream { $0.finish() } }
     ) {
         self.fileSystem = fileSystem
         self.watch = watch
@@ -43,6 +46,7 @@ public struct FolderServices: Sendable {
         self.findFolder = findFolder
         self.library = library
         self.eject = eject
+        self.search = search
     }
 
     public static let system: FolderServices = {
@@ -64,7 +68,8 @@ public struct FolderServices: Sendable {
                     throw VFSError.notFound(path)
                 }
                 try await list.eject(volume)
-            })
+            },
+            search: { LocalSearch(fileSystem: local).events(for: $0) })
     }()
 
     @Sendable private static func mountedVolumes() -> AsyncStream<[VFSPath: MountedVolume]> {

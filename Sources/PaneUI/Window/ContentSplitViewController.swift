@@ -34,6 +34,7 @@ public final class ContentSplitViewController: NSSplitViewController {
         window.model.onFocusFileView = { [weak self] in self?.paneArea.focusActivePane() }
         window.model.onQuickLook = { [weak self] in self?.paneArea.toggleQuickLook() }
         window.model.onGoToFolder = { [weak self] in self?.paneArea.goToFolder() }
+        window.model.onFilterInPane = { [weak self] in self?.paneArea.focusFilter() }
     }
 
     public override func viewDidAppear() {

@@ -34,11 +34,14 @@ public final class PaneFolder {
     /// nil: no watcher.
     package private(set) var watchedFolder: VFSPath?
 
-    /// One visit of a tab to a folder. Every navigation makes another, also one to the same location.
+    /// One visit of a tab to a folder. Every navigation makes another, also one to the same location, and so does every
+    /// change between the folder and the results of a search.
     private struct Visit {
         let tab: TabModel
         let number: Int  // `TabModel.visit`
         let location: Location
+        /// What the rows are the results of; nil when they are those of the folder.
+        let search: SearchRequest.Subject?
         let refresh: FolderRefresh
         /// Whether it is among the recent folders. Later listings of it are refreshes.
         var isRecorded = false
@@ -111,7 +114,7 @@ public final class PaneFolder {
     }
 
     public func windowBecameKey() {
-        guard isVisible, let visit, isCurrent(visit), visit.location.fileSystem == .local,
+        guard isVisible, let visit, isCurrent(visit), visit.search == nil, visit.location.fileSystem == .local,
             let lastEnd = visit.refresh.lastEnd, now() - lastEnd > Self.oldListing
         else { return }
         visit.refresh.request()
@@ -166,8 +169,8 @@ public final class PaneFolder {
             stopWatching()
         } else if isNewVisit || !wasVisible {
             show()
-        } else if wasInactiveLong {
-            visit?.refresh.request()
+        } else if wasInactiveLong, let visit, visit.search == nil {
+            visit.refresh.request()
         }
     }
 
@@ -192,7 +195,7 @@ public final class PaneFolder {
         let location = tab.location
         let listing = tab.listing
         let visit = Visit(
-            tab: tab, number: tab.visit, location: location,
+            tab: tab, number: tab.visit, location: location, search: tab.requestedResults,
             refresh: FolderRefresh(listing, now: now, sleep: sleep))
         self.visit = visit
 
@@ -205,7 +208,8 @@ public final class PaneFolder {
             PaneSummary(
                 // Whether an old denial is one of privacy is not known here, and `show` lists the folder again.
                 state: isLocalDenial(update, at: location) ? .loading : state(of: update),
-                itemCount: update.rows.order.count, freeSpace: freeSpace[location]?.bytes, note: note))
+                itemCount: update.rows.order.count, freeSpace: freeSpace[location]?.bytes, note: note,
+                isSearch: visit.search != nil))
         trackSelection()
         measureSelection()
 
@@ -240,8 +244,9 @@ public final class PaneFolder {
                     ? location.path : await services.nearestFolder(to: location, whereabouts)
                 guard !Task.isCancelled, self?.checked(visit, whereabouts, nearest: nearest) == true else { return }
             }
-            // Without a watcher the listing says what is wrong with the folder.
-            var watch = location.fileSystem == .local ? try? await services.watch(location.path) : nil
+            // Without a watcher the listing says what is wrong with the folder. Results come from many folders and have none.
+            var watch =
+                location.fileSystem == .local && visit.search == nil ? try? await services.watch(location.path) : nil
             guard !Task.isCancelled, let isWatched = self?.start(visit, watch) else { return }
             if !isWatched { watch = nil }
             guard let watch else { return }
@@ -259,7 +264,7 @@ public final class PaneFolder {
         }
     }
 
-    /// Lists the folder. False when it is not to be watched.
+    /// Lists the folder, or searches. False when it is not to be watched.
     private func start(_ visit: Visit, _ watch: FolderWatch?) -> Bool {
         guard isCurrent(visit), window.visiblePanes.contains(side) else { return false }
         let isWatched = watch.map { isAppActive || !$0.polls } ?? false
@@ -267,7 +272,10 @@ public final class PaneFolder {
         watchPolls = watch?.polls ?? false
 
         guard let fileSystem = services.fileSystem(visit.location.fileSystem) else { return isWatched }
-        if visit.tab.listing.state == .idle {
+        if let search = visit.search {
+            // A search runs again only when the user asks for it.
+            if visit.tab.listing.state == .idle { list(resultsOf: search, in: visit) }
+        } else if visit.tab.listing.state == .idle {
             visit.tab.listing.list(visit.location.path, on: fileSystem)
         } else {
             visit.refresh.request()
@@ -279,6 +287,16 @@ public final class PaneFolder {
             }
         }
         return isWatched
+    }
+
+    /// The listing keeps this and runs it again when it is reloaded, also when another pane shows the tab by then.
+    private func list(resultsOf subject: SearchRequest.Subject, in visit: Visit) {
+        let notes = SearchNotes(for: visit.tab, visit: visit.number)
+        visit.tab.listing.list(from: { [weak tab = visit.tab, services] in
+            let request = SearchRequest(
+                subject, includesHidden: tab?.listing.arrangement.showsHiddenFiles ?? false)
+            return results(of: services.search(request), onNote: notes.beginRun())
+        })
     }
 
     private func stopWatching() {
@@ -374,7 +392,7 @@ public final class PaneFolder {
         if update.change != .stateChanged { measureSelection() }
         if update.state == .loaded, !update.isRefreshing {
             readFreeSpace()
-            if let visit, !visit.isRecorded, isCurrent(visit) {
+            if let visit, !visit.isRecorded, visit.search == nil, isCurrent(visit) {
                 self.visit?.isRecorded = true
                 window.recentFolders.add(visit.location)
                 makeBookmark(visit)
@@ -401,6 +419,7 @@ public final class PaneFolder {
         condition.entryCount = update.rows.entries.count
         condition.visibleCount = update.rows.order.count
         condition.hasFilter = tab.filter?.isEmpty == false
+        condition.isSearch = visit?.search != nil
         condition.isPrivacyDenial = isPrivacyDenial
         return condition.paneState
     }
@@ -481,6 +500,58 @@ public final class PaneFolder {
 
 @concurrent private func measured(_ names: Set<FileName>, in rows: ListingRows) async -> (Int, UInt64?) {
     rows.measure(names)
+}
+
+/// Puts the note of a search on its tab, unless the tab is no longer on that visit or the search has run again since.
+@MainActor private final class SearchNotes {
+    private weak var tab: TabModel?
+    private let visit: Int
+    private var run = 0
+
+    init(for tab: TabModel, visit: Int) {
+        self.tab = tab
+        self.visit = visit
+    }
+
+    func beginRun() -> @MainActor @Sendable (SearchNote) -> Void {
+        run += 1
+        set(nil, of: run)
+        return { [run] in self.set($0, of: run) }
+    }
+
+    private func set(_ note: SearchNote?, of run: Int) {
+        guard let tab, tab.visit == visit, run == self.run, tab.search?.note != note else { return }
+        tab.search?.note = note
+    }
+}
+
+/// The items that are found as rows. The end of the reader ends the search.
+private func results(
+    of events: AsyncStream<SearchEvent>, onNote: @escaping @MainActor @Sendable (SearchNote) -> Void
+) -> AsyncThrowingStream<[Entry], any Error> {
+    let (rows, continuation) = AsyncThrowingStream.makeStream(of: [Entry].self)
+    let reading = Task { @concurrent in
+        for await event in events {
+            switch event {
+            case .found(let items): continuation.yield(items.map { $0.entry.result(at: $0.path) })
+            case .note(let note): await onNote(note)
+            }
+        }
+        continuation.finish()
+    }
+    continuation.onTermination = { _ in reading.cancel() }
+    return rows
+}
+
+extension TabModel {
+    /// What the results that show are of; nil while the folder's own rows show.
+    fileprivate var requestedResults: SearchRequest.Subject? {
+        guard let search, search.showsResults else { return nil }
+        return switch search.subject {
+        case .name(let text): .name(text, below: location.path)
+        case .tag(let tag): .tag(tag)
+        }
+    }
 }
 
 private func isLocalDenial(_ update: ListingUpdate, at location: Location) -> Bool {

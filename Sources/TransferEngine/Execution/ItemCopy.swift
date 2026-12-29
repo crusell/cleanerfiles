@@ -247,7 +247,7 @@ private struct Attempt {
             var preserved = try await preservedAttributes(of: entry, for: capabilities)
             // The look at the source folder can be answered from the cache of a mount.
             if removesSource, let existing, replaces,
-                !isTemporary || proofOfOneFolder != nil && existing.canBeSameFile(as: entry)
+                !isTemporary || check.canBeOneName(from, publication.final) && existing.canBeSameFile(as: entry)
             {
                 preserved.leaveNewDate()
             }
@@ -287,7 +287,10 @@ private struct Attempt {
         do {
             guard let entry = try await unchangedSource() else { return }
             let capabilities = try await destination.capabilities(at: publication.directory)
-            await finish(with: try await preservedAttributes(of: entry, for: capabilities))
+            var attributes = try await preservedAttributes(of: entry, for: capabilities)
+            // What was replaced has gone, so nothing can tell any more whether it was the source.
+            if removesSource, details.wasServerSide || !capabilities.setModifiedOnWrite { attributes.leaveNewDate() }
+            await finish(with: attributes)
         } catch {
             if work.isEnded(by: error) { throw error }
             details.warn(ItemWarning.attributesDropped)

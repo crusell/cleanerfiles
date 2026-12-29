@@ -30,7 +30,8 @@ struct Unit_App_Help {
         }
         #expect(
             topics.map(\.id) == [
-                "two-panes", "browsing", "file-list", "column-view", "icon-view", "tabs", "quick-look", "sidebar",
+                "two-panes", "browsing", "file-list", "column-view", "icon-view", "search-and-filter", "tabs",
+                "quick-look", "sidebar",
                 "hidden-files",
                 "full-disk-access",
                 "keyboard-shortcuts",
@@ -59,6 +60,7 @@ struct Unit_App_Help {
                 }
             }
         }
+        var named: Set<String> = []
         var count = 0
         for topic in topics {
             for block in topic.blocks {
@@ -71,11 +73,13 @@ struct Unit_App_Help {
                     let name = String(text[run.range].characters)
                     guard name.contains("›") else { continue }
                     count += 1
+                    if topic.id == "search-and-filter" { named.insert(name) }
                     #expect(paths.contains(name), "\(topic.id)")
                 }
             }
         }
         #expect(count > 20)
+        #expect(named == ["Edit › Find", "Edit › Filter in Pane", "View › Show Hidden Files"])
     }
 
     // MARK: - Markdown

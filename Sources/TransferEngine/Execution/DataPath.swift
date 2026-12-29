@@ -128,7 +128,7 @@ package struct DataPath: ItemPerformer {
                         source: try await source.stat(from, followSymlinks: false))
                     if try await check.resolution(onto: existing, details.conflict) == .merge {
                         // Before the first child moves. Below a folder that is not the same, nothing is.
-                        if work.item.parentItemID == nil, try await isMovedOntoItself(existing, check, work) {
+                        if work.item.parentItemID == nil, try await check.isMovedOntoItself(existing) {
                             throw ConflictOutcome.skip(warning: ItemWarning.sameFile)
                         }
                         // A folder that was there before keeps its own date and permissions.
@@ -144,17 +144,6 @@ package struct DataPath: ItemPerformer {
                     try await work.save(details)
                 }
             }
-        }
-    }
-
-    /// Not known counts as no: then each child is judged by itself, and `finish` makes the folder again.
-    private func isMovedOntoItself(_ existing: Entry, _ check: ConflictCheck, _ work: ItemWork) async throws -> Bool {
-        do {
-            return try await check.isMovedOntoItself(existing)
-        } catch {
-            // Such as a server that takes no name with a dot.
-            if work.isEnded(by: error) { throw error }
-            return false
         }
     }
 

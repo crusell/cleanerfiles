@@ -5,6 +5,15 @@ import VFS
 
 @testable import AppCore
 
+extension ListingFileSystem {
+    /// It lets its listings run by themselves.
+    fileprivate static func released(_ files: InMemoryFileSystem) -> ListingFileSystem {
+        let listing = ListingFileSystem(files)
+        for list in 1...8 { listing.release(3, ofList: list) }
+        return listing
+    }
+}
+
 /// /left with one and two, /right with three, and /home with a file, a folder, a package and links to a file, to a
 /// folder, to a package and to nothing.
 @MainActor
@@ -30,8 +39,7 @@ struct Unit_App_WindowLaunch {
 
     private func windows(_ arguments: [String] = []) throws -> MainWindows {
         // It says which folders are packages, as LocalFS does.
-        let files = ListingFileSystem(self.files)
-        for list in 1...4 { files.release(3, ofList: list) }
+        let files = ListingFileSystem.released(self.files)
         let services = testServices(files, home: try path("home"))
         return MainWindows(arguments: arguments, services: services) { [opened] in opened.append($0.path) }
     }
@@ -123,5 +131,61 @@ struct Unit_App_WindowLaunch {
         try await waitUntil { [opened] in opened.values.count == 2 }
         #expect(opened.values == ["/home/file", "/home/to file"])
         #expect(window.folders.first.tab.location == (try location("home")))
+    }
+
+    // MARK: - Tags
+
+    /// A window with the tag Red whose searches wait for the test.
+    private func taggedWindow(_ search: FakeSearch) async throws -> MainWindow {
+        var services = testServices(ListingFileSystem.released(files), home: try path("home"))
+        services.search = { search.events(for: $0) }
+        let window = MainWindows(arguments: [], services: services, tags: ["Red"]) { _ in }.window(UUID())
+        _ = try await loaded(window.folders.first)
+        _ = try await loaded(window.folders.second)
+        return window
+    }
+
+    /// Delivers one item to the search and waits for it in the pane.
+    private func showsTagged(_ folder: PaneFolder, _ search: FakeSearch) async throws {
+        let run = try await search.run(1)
+        #expect(run.request == SearchRequest(.tag("Red"), includesHidden: false))
+        run.send(try found("/left/one"))
+        run.finish()
+        try await observed({ folder.summary }, where: { $0.isSearch && $0.state == .content })
+        #expect(folder.tab.listing.entries.compactMap(folder.tab.path).map(\.typed) == ["/left/one"])
+        #expect(folder.tab.shownColumns.map(\.field) == [.name, .path, .modified, .size, .kind])
+    }
+
+    @Test(
+        "A tag shows its items in the pane, and the focus goes to the file view",
+        arguments: [MainWindow.Target.activePane, .otherPane, .newTab], [false, true])
+    func tag(target: MainWindow.Target, fromServer: Bool) async throws {
+        let search = FakeSearch()
+        let window = try await taggedWindow(search)
+        let side: PaneSide = target == .otherPane ? .second : .first
+        let pane = window.model.pane(side)
+        pane.currentTab.navigate(
+            to: fromServer
+                ? Location(fileSystem: .connection(UUID()), path: try path("home", "folder"))
+                : try location("left"))
+        var focusCount = 0
+        window.model.onFocusFileView = { focusCount += 1 }
+
+        await window.open(.tag(0), in: target)
+        #expect(focusCount == 1)
+        #expect(window.model.activePane == .first)
+        #expect(pane.tabs.count == (target == .newTab ? 2 : 1))
+        // The folder under the results, to which their end returns.
+        #expect(pane.currentTab.location == (try fromServer ? location("home") : location("left")))
+        if target == .newTab { #expect(pane.tabs[0].search == nil) }
+        try await showsTagged(window.folder(side), search)
+    }
+
+    @Test("A tag that the sidebar does not have does nothing")
+    func unknownTag() async throws {
+        let window = try await taggedWindow(FakeSearch())
+        await window.open(.tag(1), in: .newTab)
+        #expect(window.model.panes.first.tabs.count == 1)
+        #expect(window.model.panes.first.currentTab.search == nil)
     }
 }

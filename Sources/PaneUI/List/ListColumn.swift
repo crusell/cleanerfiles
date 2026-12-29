@@ -15,6 +15,7 @@ extension ColumnSpec.Field {
             case .permissions: "permissions"
             case .owner: "owner"
             case .tags: "tags"
+            case .path: "path"
             case .backendSpecific(let key): "backend." + key
             }
         return NSUserInterfaceItemIdentifier(name)
@@ -30,13 +31,14 @@ extension ColumnSpec.Field {
         case .permissions: String(localized: "pane.column.permissions", bundle: .module)
         case .owner: String(localized: "pane.column.owner", bundle: .module)
         case .tags: String(localized: "pane.column.tags", bundle: .module)
+        case .path: String(localized: "pane.column.path", bundle: .module)
         case .backendSpecific(let key): key
         }
     }
 
     package var defaultWidth: CGFloat {
         switch self {
-        case .name: 260
+        case .name, .path: 260
         case .modified, .created: 150
         case .size: 80
         case .kind, .backendSpecific: 110
@@ -52,7 +54,7 @@ extension ColumnSpec.Field {
         case .size: .size
         case .kind: .kind
         case .created: .created
-        case .permissions, .owner, .tags, .backendSpecific: nil
+        case .permissions, .owner, .tags, .path, .backendSpecific: nil
         }
     }
 
@@ -100,6 +102,7 @@ package final class ListText {
         case .permissions: entry.permissions.map { Self.text(forMode: $0.mode) } ?? missing
         case .owner: entry.permissions?.owner ?? missing
         case .backendSpecific(let key): entry.backendSpecific[key] ?? missing
+        case .path: entry.name.resultPath?.parent?.typed ?? missing
         case .kind, .tags: ""
         }
     }
