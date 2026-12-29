@@ -8,10 +8,11 @@ public struct PaneSummary: Equatable, Sendable {
     public var selectedSize: UInt64?  // sum of the known sizes; nil when no selected item has one
     public var freeSpace: UInt64?  // nil while unknown
     public var note: PaneNote?
+    public var isSearch: Bool  // the rows are what a search has found
 
     public init(
         state: PaneState = .loading, itemCount: Int = 0, selectedCount: Int = 0, selectedSize: UInt64? = nil,
-        freeSpace: UInt64? = nil, note: PaneNote? = nil
+        freeSpace: UInt64? = nil, note: PaneNote? = nil, isSearch: Bool = false
     ) {
         self.state = state
         self.itemCount = itemCount
@@ -19,6 +20,7 @@ public struct PaneSummary: Equatable, Sendable {
         self.selectedSize = selectedSize
         self.freeSpace = freeSpace
         self.note = note
+        self.isSearch = isSearch
     }
 }
 
@@ -29,13 +31,15 @@ public enum PaneNote: Equatable, Sendable {
 }
 
 extension ListingRows {
-    /// The selected items that the listing has, and the sum of their known sizes. Takes long for a large selection, so
-    /// call it off the main actor.
+    /// The selected items that are shown, and the sum of their known sizes. Takes long for a large listing, so call it
+    /// off the main actor.
     package func measure(_ names: Set<FileName>) -> (count: Int, size: UInt64?) {
         var count = 0
         var size: UInt64?
-        for name in names {
-            guard let index = indexByName[name] else { continue }
+        // Numbers, because hashing the name of every row takes many times longer.
+        let selected = Set(names.compactMap { indexByName[$0] })
+        guard !selected.isEmpty else { return (0, nil) }
+        for index in order where selected.contains(index) {
             count += 1
             if let bytes = entries[Int(index)].size {
                 let (sum, overflow) = (size ?? 0).addingReportingOverflow(bytes)

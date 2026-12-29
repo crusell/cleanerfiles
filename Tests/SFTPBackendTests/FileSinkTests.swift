@@ -155,18 +155,19 @@ extension Unit_SFTP_FileIO {
         try await setup.expectClosed()
     }
 
-    /// WriteOptions.modified is applied "when the backend can", so the upload does not fail for it.
+    /// The rest is applied and the file is closed; `finish` says that the date is missing.
     @Test(arguments: [-1, Int64(UInt32.max) + 1])
     func sinkLeavesOutATimeThatTheProtocolCannotHold(_ seconds: Int64) async throws {
         let setup = try await Setup()
         let sink = try await setup.open(WriteOptions(mode: .create, modified: time(seconds), permissions: 0o640))
         try await sink.write(pattern(4))
-        try await sink.finish()
+        await expect(.attributesNotSet) { try await sink.finish() }
         let sent = setup.requests.compactMap {
             if case .fsetstat(_, _, let attributes) = $0 { attributes } else { nil }
         }
         #expect(sent == [SFTPAttributes(permissions: 0o640)])
         #expect(setup.content == pattern(4))
+        try await setup.expectClosed()
     }
 
     // MARK: Writing
@@ -883,17 +884,6 @@ extension Unit_SFTP_FileIO {
         #expect(setup.content == pattern(10))
         #expect(!setup.gaps.contains(target))
         try await sink.abortInTime()
-        try await setup.expectClosed()
-    }
-
-    /// SFTP counts the seconds from 1970 to 2106.
-    @Test func sinkFinishSaysThatADateIsLost() async throws {
-        let setup = try await Setup()
-        let sink = try await setup.open(WriteOptions(mode: .create, modified: time(-1)))
-        try await sink.write(pattern(10))
-        await expect(.attributesNotSet) { try await sink.finish() }
-        #expect(!setup.kinds.contains("FSETSTAT"))
-        #expect(setup.content == pattern(10))
         try await setup.expectClosed()
     }
 

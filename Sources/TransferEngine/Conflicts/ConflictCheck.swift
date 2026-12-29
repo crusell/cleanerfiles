@@ -97,10 +97,10 @@ struct ConflictCheck: Sendable {
 
     /// A move whose two paths lead to one file, `existing`, through two connections or two mount points. With another
     /// number it would only rename the file. `checkLocations` sees one path, and this what the paths do not show.
-    private func isMovedOntoItself(_ existing: Entry) async throws -> Bool {
+    func isMovedOntoItself(_ existing: Entry) async throws -> Bool {
         let (origin, from) = try work.requiredSource
-        guard work.item.item.action == .moveByRename || work.item.removeSourceAfter, source.isFileOrLink,
-            existing.kind == source.kind, existing.canBeSameFile(as: source),
+        guard work.item.item.action == .moveByRename || work.item.removeSourceAfter, existing.kind == source.kind,
+            source.kind == .directory || source.isFileOrLink && existing.canBeSameFile(as: source),
             let to = work.item.target?.path, canBeOneName(from, to), let start = from.parent, let end = to.parent
         else { return false }
         let shown = try start.appending(work.markerName)
@@ -108,8 +108,10 @@ struct ConflictCheck: Sendable {
             return try await FolderMarker.within(end, on: destination, named: work.markerName) {
                 try await origin.entryIfPresent(at: shown) != nil
             }
-        } catch VFSError.permissionDenied {
-            // A folder that takes files only. A new name for the file is the worst that can happen.
+        } catch {
+            // Such as a folder that takes files only, or a server that takes no name with a dot. Not known counts as no:
+            // then a new name is the worst that can happen, or each child of a folder is judged by itself.
+            if work.isEnded(by: error) { throw error }
             return false
         }
     }

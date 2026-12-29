@@ -279,7 +279,7 @@
             try await sink.write(Data("data".utf8))
             let before = try itemStatus(file)
             try #require(chflags(DiskFileSystem.filePath(file), UInt32(UF_IMMUTABLE)) == 0)
-            await #expect(throws: VFSError.permissionDenied(file)) { try await sink.finish() }
+            await #expect(throws: VFSError.attributesNotSet) { try await sink.finish() }
             #expect(try descriptors(of: file).isEmpty)
             let after = try itemStatus(file)
             #expect(after.st_flags & UInt32(UF_IMMUTABLE) != 0)

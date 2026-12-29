@@ -8,6 +8,7 @@ public final class MainWindow {
     public let model: WindowModel
     public let folders: (first: PaneFolder, second: PaneFolder)
     public let sidebar: SidebarModel
+    public let searchField: SearchFieldModel
     private let services: FolderServices
     private let openFile: @MainActor (URL) -> Void
     private let store: WindowStore?
@@ -24,6 +25,7 @@ public final class MainWindow {
         )
         self.services = services
         self.sidebar = sidebar
+        searchField = SearchFieldModel(window: model)
         self.openFile = openFile
         model.onOpen = { [weak self] in self?.openSelection() }
     }
@@ -42,17 +44,34 @@ public final class MainWindow {
 
     public enum Target: Sendable { case activePane, newTab, otherPane }
 
-    /// Opens an item of the sidebar and moves the focus to the active pane. Does nothing when the pane has gone elsewhere
-    /// before the folder was found.
+    /// Opens an item of the sidebar and moves the focus to the active pane. A folder that the tab has already only ends
+    /// its search. Does nothing when the pane has gone elsewhere before the folder was found.
     public func open(_ item: SidebarItem.ID, in target: Target = .activePane) async {
         let pane = model.pane(target == .otherPane ? model.activePane.other : model.activePane)
+        if case .tag(let index) = item {
+            if let tag = sidebar.tag(index) { show(tag, in: pane, newTab: target == .newTab) }
+            return
+        }
         let (tab, visit) = (pane.currentTab, pane.currentTab.visit)
         guard let location = await sidebar.locate(item), pane.currentTab === tab, tab.visit == visit else { return }
         if target == .newTab {
             pane.addTab(TabModel(location: location))
-        } else if tab.location != location {
-            tab.navigate(to: location)
+        } else {
+            tab.open(location)
         }
+        model.onFocusFileView?()
+    }
+
+    /// The items with a tag are local ones, so the tab under them has to be in a local folder.
+    private func show(_ tag: String, in pane: PaneModel, newTab: Bool) {
+        var location = pane.currentTab.location
+        if location.fileSystem != .local { location = Location(fileSystem: .local, path: services.homeFolder) }
+        if newTab {
+            pane.addTab(TabModel(location: location))
+        } else if pane.currentTab.location != location {
+            pane.currentTab.navigate(to: location)
+        }
+        pane.currentTab.showItems(taggedWith: tag)
         model.onFocusFileView?()
     }
 
@@ -62,9 +81,10 @@ public final class MainWindow {
         let tab = model.pane(model.activePane).currentTab
         let (location, visit, entries) = (tab.location, tab.visit, tab.selectedEntries)
         guard let fileSystem = services.fileSystem(location.fileSystem) else { return }
+        // Now, because the tab can show something else by the time the task runs.
+        let items = entries.filter { !$0.isFolder }.compactMap { entry in tab.path(of: entry).map { (entry, $0) } }
         Task {
-            for entry in entries where !entry.isFolder {
-                guard let path = try? location.path.appending(entry.name) else { continue }
+            for (entry, path) in items {
                 // A link that leads nowhere is left to macOS, which says so.
                 if entry.kind == .symlink, let target = try? await fileSystem.stat(path, followSymlinks: true),
                     target.isFolder

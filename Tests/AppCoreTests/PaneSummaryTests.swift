@@ -13,12 +13,12 @@ struct Unit_App_PaneSummary {
         await ListingContents().appending(entries).contents.rows.measure(Set(selected.map(name)))
     }
 
-    @Test("Only the names that the listing has are counted and summed")
-    func missingNames() async {
+    @Test("Only selected items that are shown are counted and summed: no hidden ones and none that are gone")
+    func shownNames() async {
         let entries = [entry("a", size: 1), entry("b", size: 2), entry("c", size: 4), entry(".hidden", size: 8)]
         let (count, size) = await measure(entries, selected: ["a", "c", ".hidden", "gone"])
-        #expect(count == 3)
-        #expect(size == 13)
+        #expect(count == 2)
+        #expect(size == 5)
     }
 
     @Test("A folder without a size is counted and adds nothing")

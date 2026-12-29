@@ -49,7 +49,7 @@ func withFilePath<T>(_ path: VFSPath, _ body: (UnsafePointer<CChar>) throws -> T
 }
 
 /// The way back: a path whose names are the raw bytes between the slashes.
-func vfsPath(_ filePath: some Collection<UInt8>) throws -> VFSPath {
+package func vfsPath(_ filePath: some Collection<UInt8>) throws -> VFSPath {
     try VFSPath(components: filePath.split(separator: UInt8(ascii: "/")).map { FileName(raw: Data($0)) })
 }
 

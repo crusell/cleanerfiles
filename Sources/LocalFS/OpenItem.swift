@@ -148,7 +148,7 @@ private func openPlainly(_ directory: VFSPath, method: ListingMethod) -> (descri
 }
 
 /// The path without symlinks and in the letter case that is stored, or as given when it cannot be resolved.
-func resolved(_ path: VFSPath) -> VFSPath {
+package func resolved(_ path: VFSPath) -> VFSPath {
     guard let resolved = withFilePath(path, { realpath($0, nil) }) else { return path }
     defer { free(resolved) }
     return (try? vfsPath(Data(bytes: resolved, count: strlen(resolved)))) ?? path

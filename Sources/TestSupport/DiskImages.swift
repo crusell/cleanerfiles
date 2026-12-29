@@ -1,29 +1,28 @@
 #if canImport(Darwin)
     import Foundation
-    import TestSupport
     import Testing
     import VFS
 
     // Sparse disk images for the LocalDisk tier (testing.md section 11). Only what these helpers attached is ever
     // detached.
 
-    enum VolumeFormat: String, CaseIterable, Sendable {
+    package enum VolumeFormat: String, CaseIterable, Sendable {
         case apfs = "APFS"
         case apfsCaseSensitive = "Case-sensitive APFS"
         case hfsPlus = "HFS+J"
         case exFAT = "ExFAT"
     }
 
-    struct DiskImageError: Error, CustomStringConvertible {
-        let description: String
+    package struct DiskImageError: Error, CustomStringConvertible {
+        package let description: String
     }
 
-    struct DiskImage: Sendable {
+    package struct DiskImage: Sendable {
         private let file: String
         private let mountPoint: String
 
         /// A sparse image in `directory`, not attached. `size` is passed to `hdiutil -size`.
-        static func create(_ format: VolumeFormat, in directory: String, size: String = "128m") async throws
+        package static func create(_ format: VolumeFormat, in directory: String, size: String = "128m") async throws
             -> DiskImage
         {
             let base = "\(directory)/cfm-\(format)-\(UUID().uuidString)"
@@ -36,7 +35,7 @@
         }
 
         /// Attaches the image, checks that the volume can be read and returns the mount point.
-        func attach(readOnly: Bool = false) async throws -> String {
+        package func attach(readOnly: Bool = false) async throws -> String {
             try await Self.hdiutil(
                 ["attach", "-nobrowse", "-mountpoint", mountPoint] + (readOnly ? ["-readonly"] : []) + [file])
             try await touch()
@@ -44,14 +43,14 @@
         }
 
         /// With `force` the volume is taken away at once, also while it is in use.
-        func detach(force: Bool = false) async throws {
+        package func detach(force: Bool = false) async throws {
             try await Self.detach(mountPoint, force: force)
         }
 
         /// The first access to a new volume can wait for a privacy dialog that nobody answers, so a child process does
         /// it and is killed at the deadline. `command` gets the mount point as its last argument. A volume that cannot
         /// be read is detached.
-        func touch(_ command: [String] = ["/bin/ls", "-a"], deadline: Duration = .seconds(60)) async throws {
+        package func touch(_ command: [String] = ["/bin/ls", "-a"], deadline: Duration = .seconds(60)) async throws {
             do {
                 try await Self.run(command[0], Array(command.dropFirst()) + [mountPoint], deadline: deadline)
             } catch {
@@ -64,7 +63,7 @@
 
         /// Runs `body` with a directory of its own for images. Afterwards, also when `body` throws, everything that
         /// was attached from the directory is detached and the directory is removed.
-        static func withScratchDirectory(_ body: @Sendable (String) async throws -> Void) async throws {
+        package static func withScratchDirectory(_ body: @Sendable (String) async throws -> Void) async throws {
             let url = FileManager.default.temporaryDirectory.appending(path: "cfm-images-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
             // hdiutil reports resolved paths, and the temporary directory is behind a symlink.
@@ -89,7 +88,7 @@
 
         /// What to detach for each attached image whose file is in `directory`: its mount point, or its whole device
         /// when nothing of it is mounted.
-        static func attached(under directory: String) async throws -> [String] {
+        package static func attached(under directory: String) async throws -> [String] {
             struct Info: Decodable {
                 struct Image: Decodable {
                     struct Entity: Decodable {
@@ -121,7 +120,7 @@
         }
 
         /// A mount point is on another device than the directory that holds it.
-        static func isMount(_ path: String) -> Bool {
+        package static func isMount(_ path: String) -> Bool {
             func device(_ path: String) -> Int? {
                 (try? FileManager.default.attributesOfItem(atPath: path))?[.systemNumber] as? Int
             }
@@ -220,7 +219,7 @@
 
     /// Fails when the item is not on a test image: an item of the startup volume would go to the user's own Trash. For
     /// an item that does not exist, the folder answers.
-    func requireOnTestImage(_ path: VFSPath) throws {
+    package func requireOnTestImage(_ path: VFSPath) throws {
         var home = stat()
         try #require(lstat(NSHomeDirectory(), &home) == 0)
         var item = stat()
@@ -233,26 +232,26 @@
     }
 
     /// The volumes that `DiskImageTrait` attached for the running suite.
-    struct DiskImages: Sendable {
-        let mountPoints: [VolumeFormat: String]
+    package struct DiskImages: Sendable {
+        package let mountPoints: [VolumeFormat: String]
 
-        @TaskLocal static var current: DiskImages?
+        @TaskLocal package static var current: DiskImages?
     }
 
     /// Creates and attaches one image of each format before a suite, and detaches them afterwards.
-    struct DiskImageTrait: SuiteTrait, TestScoping {
+    package struct DiskImageTrait: SuiteTrait, TestScoping {
         private let formats: [VolumeFormat]
         private let size: String
 
-        init(_ formats: [VolumeFormat], size: String = "128m") {
+        package init(_ formats: [VolumeFormat], size: String = "128m") {
             self.formats = formats
             self.size = size
         }
 
         /// The images are shared by the tests of the suite.
-        var isRecursive: Bool { false }
+        package var isRecursive: Bool { false }
 
-        func provideScope(
+        package func provideScope(
             for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void
         ) async throws {
             try await DiskImage.withScratchDirectory { directory in

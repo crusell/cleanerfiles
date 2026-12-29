@@ -19,13 +19,19 @@ extension JobSpec {
 package struct TransferItem: Sendable, Equatable {
     package enum Step: String, Sendable {
         case none, replacing, copied, renamedToTemp
+        /// The sink has published the file under its final name, and it is not verified yet.
+        case published
+        /// The item has made the folder at its destination, or shares one with the item that has, and gives it the
+        /// date and permissions of its own source at the end.
+        case madeFolder
     }
 
     /// Changed only by `TransferJob.update`, which keeps the counters, and by `apply`.
     package fileprivate(set) var item: JobItem
     package var parentItemID: JobItemID?
     package var tempName: FileName?
-    package var sourceSnapshot: Snapshot?  // nil if there is no source or it could not be read
+    /// Nil if there is no source or it could not be read
+    package var sourceSnapshot: Snapshot?
     package var step: Step
     package var attempts: Int
     package var removeSourceAfter: Bool
@@ -58,6 +64,7 @@ package struct TransferItem: Sendable, Equatable {
         item.warnings = details.warnings
         isDirectPartial = details.isDirectPartial
         item.conflict = details.conflict
+        item.verification = details.verification
     }
 }
 

@@ -56,6 +56,12 @@ extension TransferQueue {
             }
         }
     }
+
+    /// What `ItemWork.isMadeByOther` answers.
+    func isMade(_ folder: Location, besides id: JobItemID) throws -> Bool {
+        if let haltError { throw haltError }
+        return active.values.contains { $0.madeFolders[folder]?.contains { $0 != id } == true }
+    }
 }
 
 extension ConflictOutcome {

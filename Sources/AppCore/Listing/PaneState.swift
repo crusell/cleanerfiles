@@ -20,6 +20,7 @@ public struct PaneCondition: Sendable {
     public var entryCount = 0  // all entries
     public var visibleCount = 0  // rows after hidden files and filter
     public var hasFilter = false
+    public var isSearch = false  // the rows are what a search has found
     public var isPrivacyDenial = false  // LocalFS says macOS privacy protection blocks the folder
     public var isWaitingForService = false  // no answer from the engine for 1 s
 
@@ -56,7 +57,7 @@ public struct PaneCondition: Sendable {
                 return .content
             }
             // A folder with only hidden files is an empty folder.
-            return hasFilter && entryCount > 0 ? .noResults : .emptyFolder
+            return isSearch || (hasFilter && entryCount > 0) ? .noResults : .emptyFolder
         case .error(let error):
             if case .permissionDenied = error, isPrivacyDenial, fileSystem == .local {
                 return .accessNeeded
