@@ -61,17 +61,24 @@ actor FTPSession {
     // Test hooks.
     var holdsPassword: Bool { password != nil }
     var isWaitingForReply: Bool { isBusy }
+    var waitingCommands: Int { queue.count }
 
     // MARK: - Commands
 
     /// Sends one command and returns the reply, whatever its code. An argument with a line break is `nameInvalid`, and
     /// nothing is sent.
-    func command(_ name: String, _ argument: [UInt8]? = nil) async throws -> Reply {
-        guard let line = ControlConnection.line(name, argument) else {
-            throw VFSError.nameInvalid(String(decoding: argument ?? [], as: UTF8.self))
+    func command(_ name: String, _ argument: [UInt8]) async throws -> Reply {
+        guard let line = CommandLine(name, argument) else {
+            throw VFSError.nameInvalid(String(decoding: argument, as: UTF8.self))
         }
+        return try await command(line)
+    }
+
+    func command(_ line: CommandLine) async throws -> Reply {
         try await takeTurn()
         defer { endTurn() }
+        // The turn can come before `leaveQueue`. Nothing has been sent, so the connection stays.
+        guard !Task.isCancelled else { throw VFSError.cancelled }
         do {
             return try await connection.limited(to: limits.reply, by: clock) { try await connection.send(line) }
         } catch {
@@ -134,7 +141,7 @@ actor FTPSession {
         guard !Task.isCancelled else { return }
         // Or the command below would cancel its own task.
         keepAlive = nil
-        _ = try? await command("NOOP")
+        _ = try? await command(CommandLine("NOOP"))
     }
 }
 
@@ -173,21 +180,19 @@ extension FTPSession {
                 guard greeting.code == 220 else { throw greeting.refusal(of: "connect") }
             }
 
-            var userReply = Reply(code: 0, lines: [])
+            var loginTime = limits.login
             let user = anonymously ? "anonymous" : spec.user ?? ""
-            let elapsed = try await clock.measure {
-                userReply = try await connection.limited(to: limits.login, by: clock) {
-                    if spec.protocol == .ftpsExplicit {
-                        guard try await connection.send(line("AUTH TLS")).code == 234 else {
-                            throw VFSError.unsupported(operation: "AUTH TLS")
-                        }
-                        try await startTLS()
+            let userReply = try await connection.limited(to: &loginTime, by: clock) {
+                if spec.protocol == .ftpsExplicit {
+                    guard try await connection.send(CommandLine("AUTH TLS")).code == 234 else {
+                        throw VFSError.unsupported(operation: "AUTH TLS")
                     }
-                    guard let line = ControlConnection.line("USER", user.utf8) else {
-                        throw VFSError.authenticationFailed(reason: "the user name has a line break")
-                    }
-                    return try await connection.send(line)
+                    try await startTLS()
                 }
+                guard let line = CommandLine("USER", user.utf8) else {
+                    throw VFSError.authenticationFailed(reason: "the user name has a line break")
+                }
+                return try await connection.send(line)
             }
             let password: Secret?
             switch userReply.code {
@@ -195,9 +200,8 @@ extension FTPSession {
             case 331:
                 let request = CredentialRequest(
                     kind: .password, fileSystem: .connection(spec.id), prompt: userReply.text)
-                let secret =
-                    anonymously ? Secret(bytes: "anonymous".utf8) : try await needCredential(request)
-                try await connection.limited(to: limits.login - elapsed, by: clock) {
+                let secret = anonymously ? Secret(bytes: "anonymous".utf8) : try await needCredential(request)
+                try await connection.limited(to: &loginTime, by: clock) {
                     try await logIn(on: connection, with: secret)
                 }
                 password = secret
@@ -207,7 +211,7 @@ extension FTPSession {
 
             let agreed = try await negotiate(isSecure: spec.protocol != .ftp) { command in
                 try await connection.limited(to: limits.reply, by: clock) {
-                    try await connection.send(line(command))
+                    try await connection.send(command)
                 }
             }
             let session = FTPSession(
@@ -221,10 +225,8 @@ extension FTPSession {
         }
     }
 
-    private static func line(_ command: String) -> ByteBuffer { ByteBuffer(string: command + "\r\n") }
-
     private static func logIn(on connection: ControlConnection, with password: Secret) async throws {
-        guard let line = password.withUnsafeBytes({ ControlConnection.line("PASS", $0) }) else {
+        guard let line = password.withUnsafeBytes({ CommandLine("PASS", $0) }) else {
             throw VFSError.authenticationFailed(reason: "the password has a line break")
         }
         let reply = try await connection.send(line)
@@ -238,19 +240,21 @@ extension FTPSession {
     }
 
     private static func negotiate(
-        isSecure: Bool, _ send: (String) async throws -> Reply
+        isSecure: Bool, _ send: (CommandLine) async throws -> Reply
     ) async throws -> Agreed {
         if isSecure {
             // If the server refuses this one, it refuses the next one as well.
-            _ = try await send("PBSZ 0")
-            guard try await send("PROT P").code == 200 else { throw VFSError.unsupported(operation: "PROT P") }
+            _ = try await send(CommandLine("PBSZ 0"))
+            guard try await send(CommandLine("PROT P")).code == 200 else {
+                throw VFSError.unsupported(operation: "PROT P")
+            }
         }
-        let features = Features(try await send("FEAT"))
-        if features.supports("UTF8") { _ = try await send("OPTS UTF8 ON") }
-        let type = try await send("TYPE I")
+        let features = Features(try await send(CommandLine("FEAT")))
+        if features.supports("UTF8") { _ = try await send(CommandLine("OPTS UTF8 ON")) }
+        let type = try await send(CommandLine("TYPE I"))
         guard type.code == 200 else { throw type.refusal(of: "TYPE I") }
-        let system = try await send("SYST")
-        let folder = try await send("PWD")
+        let system = try await send(CommandLine("SYST"))
+        let folder = try await send(CommandLine("PWD"))
         return Agreed(
             features: features, system: system.code == 215 ? system.text : nil,
             home: folder.code == 257 ? folder.quotedPath() : nil)

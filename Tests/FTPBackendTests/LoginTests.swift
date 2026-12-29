@@ -139,6 +139,7 @@ struct Transcript_FTP_Login {
             .other(domain: "ftp", code: 599, message: "login refused")
         ),
         ("S: 220 Ready\nC: USER demo\nS: 331 Password\nC: PASS secret\nS: close", .connectionLost),
+        ("S: 450 Try later", .serverBusy),
         ("S: 554 Go away", .other(domain: "ftp", code: 554, message: "Go away")),
         ("S: close", .connectionLost),
         ("S: SSH-2.0-OpenSSH_10.0", .protocolViolation(detail: "not an FTP reply")),
@@ -258,9 +259,9 @@ struct Transcript_FTP_Login {
 
     @Test func aReplyWithoutACommandEndsTheSession() async throws {
         try await play(login + "C: NOOP\nS: 200 OK\nS: 200 OK") { session in
-            _ = try await session.command("NOOP")
+            _ = try await session.command(CommandLine("NOOP"))
             try await waitUntil {
-                do { _ = try await session.command("PWD") } catch {
+                do { _ = try await session.command(CommandLine("PWD")) } catch {
                     return error as? VFSError == .protocolViolation(detail: "FTP reply without a command")
                 }
                 return false
@@ -270,14 +271,14 @@ struct Transcript_FTP_Login {
 
     @Test func a421AfterTheLoginIsALostConnection() async throws {
         try await play(login + "C: NOOP\nS: 421 Idle for too long") { session in
-            await #expect(throws: VFSError.connectionLost) { _ = try await session.command("NOOP") }
+            await #expect(throws: VFSError.connectionLost) { _ = try await session.command(CommandLine("NOOP")) }
         }
     }
 
     @Test func aCommandWithoutAReplyTimesOut() async throws {
         let clock = ManualClock()
         try await play(login + "C: NOOP", clock: clock) { session in
-            let command = Task { try await session.command("NOOP") }
+            let command = Task { try await session.command(CommandLine("NOOP")) }
             // The keep-alive has been cancelled, and only the limit of the command sleeps.
             try await waitUntil { await session.isWaitingForReply && clock.sleeperCount == 1 }
             clock.advance(by: .seconds(30))
@@ -298,7 +299,7 @@ struct Transcript_FTP_Login {
 
     @Test func aCancelledCommandClosesTheSocketWithinASecond() async throws {
         try await play(login + "C: NOOP") { session in
-            let command = Task { try await session.command("NOOP") }
+            let command = Task { try await session.command(CommandLine("NOOP")) }
             try await waitUntil { await session.isWaitingForReply }
             command.cancel()
             await #expect(throws: VFSError.cancelled) { _ = try await command.value }
@@ -309,15 +310,28 @@ struct Transcript_FTP_Login {
         }
     }
 
+    /// The others may be tried again.
+    @Test func cancellingOneCommandLosesTheConnectionForTheOthers() async throws {
+        try await play(login + "C: NOOP") { session in
+            let first = Task { try await session.command(CommandLine("NOOP")) }
+            try await waitUntil { await session.isWaitingForReply }
+            let second = Task { try await session.command(CommandLine("PWD")) }
+            try await waitUntil { await session.waitingCommands == 1 }
+            first.cancel()
+            await #expect(throws: VFSError.cancelled) { _ = try await first.value }
+            await #expect(throws: VFSError.connectionLost) { _ = try await second.value }
+        }
+    }
+
     @Test func aCommandThatIsCancelledBeforeItsTurnLeavesTheSessionUsable() async throws {
         try await play(login + "C: NOOP\nS[delay=300]: 200 OK\nC: PWD\nS: 257 \"/\"") { session in
-            let first = Task { try await session.command("NOOP") }
+            let first = Task { try await session.command(CommandLine("NOOP")) }
             try await waitUntil { await session.isWaitingForReply }
-            let second = Task { try await session.command("SIZE") }
+            let second = Task { try await session.command(CommandLine("SIZE")) }
             second.cancel()
             await #expect(throws: VFSError.cancelled) { _ = try await second.value }
             #expect(try await first.value.code == 200)
-            #expect(try await session.command("PWD").code == 257)
+            #expect(try await session.command(CommandLine("PWD")).code == 257)
         }
     }
 
@@ -332,7 +346,7 @@ struct Transcript_FTP_Login {
                 clock.advance(by: .seconds(30))
                 try await waitUntil { await !session.isWaitingForReply && clock.sleeperCount == 1 }
             }
-            #expect(try await session.command("PWD").code == 257)
+            #expect(try await session.command(CommandLine("PWD")).code == 257)
         }
     }
 
@@ -350,7 +364,7 @@ struct Transcript_FTP_Login {
         #expect(await !session.holdsPassword)
         #expect(isErased.withLock { $0 })
         try await server.finish()
-        await #expect(throws: VFSError.connectionLost) { _ = try await session.command("NOOP") }
+        await #expect(throws: VFSError.connectionLost) { _ = try await session.command(CommandLine("NOOP")) }
     }
 
     @Test func aSessionThatNobodyUsesClosesItsSocket() async throws {
@@ -458,6 +472,20 @@ struct Unit_FTP_ControlTLS {
         #expect(!server.lines.contains { $0.text != "AUTH TLS" })
     }
 
+    /// Every backend needs TLS 1.2 (security.md section 4.1).
+    @Test func aServerWithOnlyTLS11IsRejected() async throws {
+        let server = FTPSServer()
+        try await server.run(isImplicit: false, version: .tlsv11) { tls in
+            var configuration = TLSConfiguration.makeClientConfiguration()
+            configuration.trustRoots = .certificates([tls.certificate])
+            configuration.minimumTLSVersion = .tlsv12
+            let context = try NIOSSLContext(configuration: configuration)
+            await #expect(throws: VFSError.certificateRejected(reason: "TLS version")) {
+                _ = try await connect(.ftpsExplicit, to: tls, context: context)
+            }
+        }
+    }
+
     @Test func implicitTLSDoesNotAcceptAGreetingInClear() async throws {
         let server = try TranscriptServer(Transcript(name: "inline", text: "S: 220 Ready"))
         await #expect(throws: VFSError.protocolViolation(detail: "the FTP server sent clear text before TLS")) {
@@ -473,7 +501,7 @@ struct Unit_FTP_ControlTLS {
         let server = FTPSServer(silentAfter: "NOOP")
         try await server.run(isImplicit: true) { tls in
             let session = try await connect(.ftpsImplicit, to: tls)
-            let command = Task { try await session.command("NOOP") }
+            let command = Task { try await session.command(CommandLine("NOOP")) }
             try await waitUntil { server.lines.last?.text == "NOOP" }
             let time = try await ContinuousClock().measure {
                 command.cancel()

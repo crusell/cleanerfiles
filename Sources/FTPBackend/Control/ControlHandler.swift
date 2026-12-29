@@ -22,8 +22,6 @@ final class ControlHandler: ChannelInboundHandler {
     /// The sockets that are being connected, one for each address that was tried.
     private var attempts: [any Channel] = []
     private var context: ChannelHandlerContext?
-    /// Of the TLS handler, once there is one.
-    private var tls: ChannelHandlerContext?
 
     private var input = ByteBuffer()
     private var parser = ReplyParser()
@@ -65,10 +63,7 @@ final class ControlHandler: ChannelInboundHandler {
             return failed(.protocolViolation(detail: "the FTP server sent clear text before TLS"))
         }
         do {
-            let handler = try session.controlHandler()
-            let pipeline = context.pipeline.syncOperations
-            try pipeline.addHandler(handler, position: .first)
-            tls = try pipeline.context(handler: handler)
+            try context.pipeline.syncOperations.addHandler(session.controlHandler(), position: .first)
             return loop.makeSucceededVoidFuture()
         } catch {
             return failed(Self.sessionError(error))
@@ -106,6 +101,7 @@ final class ControlHandler: ChannelInboundHandler {
         waiter = nil
         for channel in attempts { channel.close(promise: nil) }
         // From its own context the close does not pass through the TLS handler, which would wait for the server.
+        let tls = try? context?.pipeline.syncOperations.context(handlerType: NIOSSLClientHandler.self)
         if let tls, !politely { tls.close(promise: nil) } else { context?.close(promise: nil) }
     }
 
@@ -148,7 +144,6 @@ final class ControlHandler: ChannelInboundHandler {
 
     func handlerRemoved(context: ChannelHandlerContext) {
         self.context = nil
-        tls = nil
     }
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
@@ -207,7 +202,12 @@ final class ControlHandler: ChannelInboundHandler {
             return unverified
         case NIOSSLError.handshakeFailed(.sslError(let stack)):
             if stack.contains(.eofDuringHandshake) { return .connectionLost }
-            if stack.contains(where: { $0.description.contains("CERTIFICATE_VERIFY_FAILED") }) { return unverified }
+            let text = stack.map(\.description).joined()
+            if text.contains("CERTIFICATE_VERIFY_FAILED") { return unverified }
+            // Found by us or reported by the server.
+            if text.contains("UNSUPPORTED_PROTOCOL") || text.contains("PROTOCOL_VERSION") {
+                return .certificateRejected(reason: "TLS version")
+            }
             return .other(domain: "tls", code: 0, message: "TLS handshake failed")
         case let error as NIOSSLExtraError:
             if error == .failedToValidateHostname { return unverified }

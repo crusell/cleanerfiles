@@ -24,8 +24,8 @@ struct ControlConnection: Sendable {
         try await loop.flatSubmit { [handler] in handler.value.reply() }.get()
     }
 
-    func send(_ line: ByteBuffer) async throws -> Reply {
-        try await loop.flatSubmit { [handler] in handler.value.send(line) }.get()
+    func send(_ line: CommandLine) async throws -> Reply {
+        try await loop.flatSubmit { [handler] in handler.value.send(line.bytes) }.get()
     }
 
     /// The user has logged in: from now on a `421` means that the connection is lost.
@@ -37,30 +37,52 @@ struct ControlConnection: Sendable {
         loop.execute { [handler] in handler.value.end(error, politely: politely) }
     }
 
-    /// Ends the connection when `limit` runs out or the task is cancelled, so that every wait in `body` fails.
+    /// Ends the connection when `limit` runs out or the task is cancelled, so that every wait in `body` fails. Only
+    /// the cancelled caller gets `cancelled`; for everyone else the connection is lost.
     func limited<T: Sendable>(
         to limit: Duration, by clock: any Clock<Duration>, isolation: isolated (any Actor)? = #isolation,
         _ body: () async throws -> T
     ) async throws -> T {
-        let timer = Task {
-            try await clock.sleep(for: limit)
-            end(.timedOut)
-        }
-        defer { timer.cancel() }
-        return try await withTaskCancellationHandler(operation: body, onCancel: { end(.cancelled) })
+        var remaining = limit
+        return try await limited(to: &remaining, by: clock, body)
     }
 
-    /// One command with its line end. nil if the argument has a line break, which would start a second command.
-    static func line(_ command: String, _ argument: (some Collection<UInt8>)?) -> ByteBuffer? {
-        var line = ByteBuffer(string: command)
-        if let argument {
-            guard !argument.contains(where: { $0 == UInt8(ascii: "\r") || $0 == UInt8(ascii: "\n") }) else {
-                return nil
-            }
-            line.writeInteger(UInt8(ascii: " "))
-            line.writeBytes(argument)
+    /// Takes the time that `body` needs off `remaining`, for a limit with a pause in it.
+    func limited<T: Sendable, C: Clock<Duration>>(
+        to remaining: inout Duration, by clock: C, isolation: isolated (any Actor)? = #isolation,
+        _ body: () async throws -> T
+    ) async throws -> T {
+        let start = clock.now
+        let timer = Task { [remaining] in
+            try await clock.sleep(for: remaining)
+            end(.timedOut)
         }
-        line.writeString("\r\n")
-        return line
+        defer {
+            timer.cancel()
+            remaining -= start.duration(to: clock.now)
+        }
+        do {
+            return try await withTaskCancellationHandler(operation: body, onCancel: { end(.connectionLost) })
+        } catch {
+            throw Task.isCancelled ? VFSError.cancelled : error
+        }
+    }
+}
+
+/// One command with its line end.
+struct CommandLine: Sendable {
+    let bytes: ByteBuffer
+
+    init(_ command: StaticString) {
+        bytes = ByteBuffer(string: "\(command)\r\n")
+    }
+
+    /// nil if the argument has a line break, which would start a second command.
+    init?(_ command: String, _ argument: some Collection<UInt8>) {
+        guard !argument.contains(where: { $0 == UInt8(ascii: "\r") || $0 == UInt8(ascii: "\n") }) else { return nil }
+        var bytes = ByteBuffer(string: command + " ")
+        bytes.writeBytes(argument)
+        bytes.writeString("\r\n")
+        self.bytes = bytes
     }
 }

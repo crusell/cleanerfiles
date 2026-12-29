@@ -1,6 +1,9 @@
 import NIOCore
 import NIOSSL
 import Synchronization
+import TestSupport
+
+@testable import FTPBackend
 
 /// The control connection of an FTPS server. The transcript server of `TestSupport` has no TLS.
 final class FTPSServer: Sendable {
@@ -9,7 +12,7 @@ final class FTPSServer: Sendable {
         let isEncrypted: Bool
     }
 
-    private let received = Mutex<[Line]>([])
+    private let received = Recorder<Line>()
     private let ended = Mutex(false)
     private let refused: Set<String>
     private let lastCommand: String?
@@ -23,12 +26,14 @@ final class FTPSServer: Sendable {
     /// Whether the client has closed the socket. Only for a server that has fallen silent.
     var hasEnded: Bool { ended.withLock { $0 } }
 
-    var lines: [Line] { received.withLock { $0 } }
+    var lines: [Line] { received.values }
 
     /// Runs `body` while this server listens.
-    func run(isImplicit: Bool, _ body: (TLSServer) async throws -> Void) async throws {
+    func run(
+        isImplicit: Bool, version: TLSVersion = .tlsv13, _ body: (TLSServer) async throws -> Void
+    ) async throws {
         try await TLSServer.with(
-            .tlsv13,
+            version,
             accept: { channel, context in
                 let pipeline = channel.pipeline.syncOperations
                 if isImplicit { try pipeline.addHandler(NIOSSLServerHandler(context: context)) }
@@ -37,7 +42,7 @@ final class FTPSServer: Sendable {
     }
 
     private func reply(to line: Line) -> String {
-        received.withLock { $0.append(line) }
+        received.append(line)
         if refused.contains(line.text) { return "534 Refused" }
         return switch line.text.prefix(4) {
         case "AUTH": "234 Go on"
@@ -86,11 +91,10 @@ final class FTPSServer: Sendable {
         func channelRead(context: ChannelHandlerContext, data: NIOAny) {
             var bytes = unwrapInboundIn(data)
             input.writeBuffer(&bytes)
-            while let end = input.readableBytesView.firstIndex(of: UInt8(ascii: "\n")) {
-                let text = input.readString(length: end - input.readerIndex + 1) ?? ""
-                let line = Line(text: String(text.unicodeScalars.dropLast(2)), isEncrypted: isEncrypted)
+            while let bytes = try? input.readLine() {
+                let line = Line(text: String(decoding: bytes, as: UTF8.self), isEncrypted: isEncrypted)
                 let reply = server.reply(to: line)
-                if text.hasPrefix(server.lastCommand ?? "\n") {
+                if line.text == server.lastCommand {
                     try? context.pipeline.syncOperations.addHandler(Silence(server: server), position: .first)
                     return
                 }
