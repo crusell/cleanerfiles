@@ -18,6 +18,12 @@ public final class ContentSplitViewController: NSSplitViewController {
         fatalError("init(coder:) is not used")
     }
 
+    /// The width that the visible panes need, with the divider between them.
+    public static func minimumWidth(for layout: PaneLayout) -> CGFloat {
+        let pane = PaneAreaViewController.minimumWidth
+        return layout == .sideBySide ? 2 * pane + 1 : pane
+    }
+
     public override func viewDidLoad() {
         super.viewDidLoad()
         splitView.isVertical = false

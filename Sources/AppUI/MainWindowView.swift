@@ -8,6 +8,9 @@ struct MainWindowView: View {
     static let sceneID = "main"
 
     @State private var window: MainWindow
+    @State private var width: CGFloat = 0
+    /// While it shows.
+    @State private var sidebarWidth: CGFloat = 0
 
     init(window: MainWindow) {
         _window = State(initialValue: window)
@@ -18,6 +21,7 @@ struct MainWindowView: View {
             // The content of the sidebar is M1-T17.
             List {}
                 .navigationSplitViewColumnWidth(min: 160, ideal: 204, max: 320)
+                .onGeometryChange(for: CGFloat.self, of: \.size.width) { if hasRoomForSidebar { sidebarWidth = $0 } }
         } detail: {
             ContentAreaRepresentable(window: window)
                 .ignoresSafeArea(edges: .bottom)
@@ -25,14 +29,21 @@ struct MainWindowView: View {
         }
         .toolbar(id: "main") { MainToolbar(window: window.model) }
         .frame(minWidth: 760, minHeight: 480)
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
         .focusedSceneValue(\.mainWindow, window.model)
+    }
+
+    /// In a window that is too narrow for it and the panes it is hidden (design-spec.md section 21), and it comes back
+    /// when there is room again.
+    private var hasRoomForSidebar: Bool {
+        width == 0 || width >= sidebarWidth + ContentSplitViewController.minimumWidth(for: window.model.layout)
     }
 
     private var sidebar: Binding<NavigationSplitViewVisibility> {
         Binding {
-            window.model.sidebarVisible ? .all : .detailOnly
+            window.model.sidebarVisible && hasRoomForSidebar ? .all : .detailOnly
         } set: {
-            window.model.sidebarVisible = $0 != .detailOnly
+            if hasRoomForSidebar { window.model.sidebarVisible = $0 != .detailOnly }
         }
     }
 }

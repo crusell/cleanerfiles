@@ -489,7 +489,7 @@ Storage: `UserDefaults` key `shortcuts.preset` holds `cleaner`, `finder` or `com
 
 How bindings reach commands: chords with ⌘ or ⌃, and function keys, are installed as menu key equivalents. Bare keys (⇥, Space, ↩, ⌫, arrows, Insert) and ⌥-arrow chords are looked up in `KeyBindingTable` by the focused file view's `keyDown` (`FileTable`), which also performs any other chord that no menu has taken. Their menu items show the key for discoverability and are enabled only while a file view is first responder, so they can never fire while a text field has focus. ⌘ with an arrow or ⌫ also edits text, so those items are disabled while text is edited. `WindowModel.menuState(of:)` applies both rules, from `keyFocus`, which the panes keep up to date.
 
-SwiftUI brings a menu in line with the app only when the menu opens, but AppKit compares a key with the items as they are. The application delegate therefore refreshes the menus before every key with ⌘, ⌃ or ⌥ and every function key.
+SwiftUI brings a menu in line with the app only when the menu opens, but AppKit compares a key with the items as they are. The application delegate therefore refreshes the menus before every key that an item can have, which leaves out letters and arrow keys by themselves.
 
 ### 3.4 Focus rules
 

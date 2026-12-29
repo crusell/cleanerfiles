@@ -133,6 +133,25 @@ struct Unit_App_ListSelection {
         }
     }
 
+    @Test("A double-click that takes the row out of the selection opens nothing")
+    func commandDoubleClick() async {
+        await #expect(processExitsWith: .exitCode(finished)) {
+            let clicks = await Clicks()
+            let folder = Entry(name: name("a"), kind: .directory, isHidden: false, backendSpecific: [:])
+            await clicks.pane.load([folder] + files("b"))
+            await MainActor.run {
+                let start = clicks.pane.tab.location
+                clicks.send([], to: "a")
+                clicks.send(.command, to: "b")
+                clicks.send(.command, to: "b", clickCount: 2)
+                #expect(clicks.pane.tab.selection.names == [name("a")])
+                #expect(clicks.pane.tab.location == start)
+                clicks.pane.close()
+            }
+            exit(finished)
+        }
+    }
+
     @Test("⇧-click selects the run from the clicked row")
     func shiftClick() async {
         await #expect(processExitsWith: .exitCode(finished)) {

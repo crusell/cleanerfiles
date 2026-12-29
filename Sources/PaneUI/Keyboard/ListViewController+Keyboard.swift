@@ -70,9 +70,10 @@ extension ListViewController {
         }
     }
 
-    /// Also called for the header and for the space below the rows.
+    /// Also called for the header and for the space below the rows. A second ⌘-click takes the row out of the selection,
+    /// and Open would open the other items.
     @objc private func didDoubleClick() {
-        if table.clickedRow >= 0 { window.perform(.open) }
+        if table.clickedRow >= 0, table.isRowSelected(table.clickedRow) { window.perform(.open) }
     }
 
     // MARK: - The focus row

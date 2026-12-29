@@ -35,11 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            // Not for a bare arrow key, which menus do not have and which also has the flag `.function`.
-            let functionKeys = NSEvent.SpecialKey.f1.rawValue...NSEvent.SpecialKey.f35.rawValue
-            if !event.modifierFlags.isDisjoint(with: [.command, .control, .option])
-                || event.specialKey.map({ functionKeys.contains($0.rawValue) }) == true
-            {
+            if event.canBeMenuKey {
                 // AppKit calls the monitor on the main thread.
                 MainActor.assumeIsolated { NSApplication.shared.mainMenu?.refresh() }
             }
@@ -50,13 +46,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
 
+extension NSEvent {
+    /// Whether an item of the menu bar can have this key. No item has a letter or an arrow key by itself, and those come
+    /// often.
+    var canBeMenuKey: Bool {
+        if !modifierFlags.isDisjoint(with: [.command, .control, .option]) { return true }
+        guard let specialKey else { return charactersIgnoringModifiers == " " }
+        return ![.upArrow, .downArrow, .leftArrow, .rightArrow].contains(specialKey)
+    }
+}
+
 extension NSMenu {
     /// Brings the items of the menus in line with the app. SwiftUI does so only when a menu opens, and AppKit compares
-    /// a key with the items as they are: the key of a command that has just been enabled would do nothing.
+    /// a key with the items as they are: the key of a command that has just been enabled would do nothing, and ⇥ would
+    /// still switch panes after the focus has left the file view.
     @MainActor func refresh() {
         for menu in items.compactMap(\.submenu) {
             menu.delegate?.menuNeedsUpdate?(menu)
             menu.update()
+            menu.refresh()
         }
     }
 }

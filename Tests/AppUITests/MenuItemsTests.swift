@@ -92,4 +92,40 @@ struct Unit_App_MenuItems {
         let enabled = MenuBar.Menu.allCases.flatMap { items($0, of: nil) }.filter { $0.isEnabled && $0.submenu == nil }
         #expect(enabled.map(\.title) == [Command.newWindow, .closeTab, .closeWindow].map(\.title))
     }
+
+    @Test("Before a key that an item can have, the menus are brought in line with the app, also a submenu")
+    func refresh() async throws {
+        func event(_ characters: String, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+                characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: 0)!
+        }
+        let (down, f5) = ("\u{F701}", "\u{F708}")
+        for event in [event("\t"), event(" "), event("\r"), event(f5, .function), event("r", .command)] {
+            #expect(event.canBeMenuKey)
+        }
+        #expect(event(down, [.function, .command]).canBeMenuKey)
+        #expect(!event(down, [.function, .numericPad]).canBeMenuKey)
+        #expect(!event("a").canBeMenuKey)
+        #expect(!event("A", .shift).canBeMenuKey)
+
+        let bar = NSMenu()
+        let view = NSMenuItem()
+        view.submenu = NSHostingMenu(
+            rootView: MenuItems(menu: .view, window: window) { [window] in window.perform($0) })
+        bar.addItem(view)
+        bar.refresh()
+        func single() -> NSMenuItem? {
+            view.submenu?.items.compactMap(\.submenu).flatMap(\.items).first {
+                $0.title == Command.setLayout(.single).title
+            }
+        }
+        #expect(single()?.state == .off)
+        window.layout = .single
+        for _ in 0..<500 where single()?.state == .off {
+            try await Task.sleep(for: .milliseconds(10))
+            bar.refresh()
+        }
+        #expect(single()?.state == .on)
+    }
 }

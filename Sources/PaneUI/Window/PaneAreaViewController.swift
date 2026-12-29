@@ -4,7 +4,7 @@ import Observation
 
 /// The two panes, side by side or stacked, or only the active one (ui.md section 2.1).
 final class PaneAreaViewController: NSSplitViewController {
-    private static let minimumWidth: CGFloat = 280
+    static let minimumWidth: CGFloat = 280
     private static let minimumHeight: CGFloat = 160
 
     private let model: WindowModel
@@ -12,8 +12,15 @@ final class PaneAreaViewController: NSSplitViewController {
     /// The length that was last divided between the panes.
     private var dividedLength: CGFloat = 0
     private var isPlacing = false
-    /// Replaced by tests.
-    var isDragging: () -> Bool = { NSApplication.shared.currentEvent?.type == .leftMouseDragged }
+    /// Whether the user drags the divider between the panes. The edge of the window and those of the views around the
+    /// panes also resize them. Replaced by tests.
+    lazy var isDragging: () -> Bool = { [weak self] in
+        guard let self, let event = NSApplication.shared.currentEvent, event.type == .leftMouseDragged,
+            event.window === view.window, !view.inLiveResize
+        else { return false }
+        let position = splitView.convert(event.locationInWindow, from: nil)
+        return splitView.bounds.insetBy(dx: 10, dy: 10).contains(position)
+    }
 
     init(model: WindowModel, folders: [PaneFolder], chrome: any PaneChromeProvider) {
         self.model = model
@@ -44,8 +51,7 @@ final class PaneAreaViewController: NSSplitViewController {
     override func splitViewDidResizeSubviews(_ notification: Notification) {
         super.splitViewDidResizeSubviews(notification)
         // AppKit names the divider also when the app places it.
-        guard notification.userInfo?["NSSplitViewDividerIndex"] != nil, isDragging(), !view.inLiveResize, !isPlacing,
-            showsBoth
+        guard notification.userInfo?["NSSplitViewDividerIndex"] != nil, isDragging(), !isPlacing, showsBoth
         else {
             return
         }
