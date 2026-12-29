@@ -28,7 +28,9 @@ func vfsError(_ error: any Error, at path: VFSPath, _ operation: String) -> VFSE
     switch refusal.status {
     case 404: return .notFound(path)
     case 403: return .permissionDenied(path)
-    case 429, 500, 503: return .serverBusy
+    case 408: return .timedOut
+    // 502 and 504 come from a proxy in front of the store.
+    case 429, 500, 502, 503, 504: return .serverBusy
     case 405, 501: return .unsupported(operation: operation)
     default: return .other(domain: "s3", code: refusal.status, message: code)
     }

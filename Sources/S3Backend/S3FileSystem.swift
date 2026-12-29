@@ -148,8 +148,17 @@ final class S3FileSystem: FileSystem {
 
     /// Whether there is a folder: a marker, or anything below it.
     private func isFolder(_ place: Place) async throws -> Bool {
-        let page = try await page(place, most: 1)
+        let page = try await firstKeys(place, most: 1)
         return !page.isEmpty
+    }
+
+    /// The first page that is not empty, or the last. A server can send an empty one although keys follow.
+    private func firstKeys(_ place: Place, most: Int) async throws -> ObjectListing {
+        var page = try await page(place, most: most)
+        while page.isEmpty, let token = page.nextToken {
+            page = try await self.page(place, most: most, after: token)
+        }
+        return page
     }
 
     func stat(_ path: VFSPath, followSymlinks: Bool) async throws -> Entry {
@@ -314,13 +323,13 @@ final class S3FileSystem: FileSystem {
         }
         try await reporting(path, "remove") {
             // The folder first: an object of the same name is in no listing, so nobody has asked for its removal.
-            let page = try await page(place, most: 2)
+            let page = try await firstKeys(place, most: 2)
             if page.isEmpty {
                 guard try await object(place) != nil else { throw VFSError.notFound(path) }
                 try await client.head(place.request("DELETE"))
                 return
             }
-            guard page.objects.map(\.key) == [place.prefix], page.commonPrefixes.isEmpty else {
+            guard page.objects.map(\.key) == [place.prefix], page.commonPrefixes.isEmpty, page.nextToken == nil else {
                 throw VFSError.directoryNotEmpty(path)
             }
             try await client.head(place.marker.request("DELETE"))

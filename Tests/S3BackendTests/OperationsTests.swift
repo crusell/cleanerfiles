@@ -242,6 +242,24 @@ struct Transcript_S3_Operations {
         }
     }
 
+    /// A page can be empty although more follow, as after many deleted keys.
+    @Test func aFolderIsFoundBehindAnEmptyPage() async throws {
+        func pages(most: Int) -> [Exchange] {
+            let query = Self.query("d%2F", most: most)
+            return [
+                Exchange("GET /b?\(query)", reply(listing([], next: "t"))),
+                Exchange("GET /b?continuation-token=t&\(query)", reply(listing(["d/x"]))),
+            ]
+        }
+        try await play(pages(most: 1) + pages(most: 2)) { files async throws in
+            let folder = path("b/d")
+            await #expect(throws: VFSError.isADirectory(folder)) {
+                try await files.writeFile(folder, Data(), options: WriteOptions(mode: .truncate))
+            }
+            await #expect(throws: VFSError.directoryNotEmpty(folder)) { try await files.remove(folder) }
+        }
+    }
+
     /// Until there are multipart uploads.
     @Test func aLargeObjectIsRefusedBeforeItIsSent() async throws {
         try await play([Self.folder("f")]) { files async throws in
@@ -454,6 +472,8 @@ struct Transcript_S3_Operations {
     /// The later requests for the bucket go to the right region at once.
     @Test(arguments: [
         "S: HTTP/1.1 301 Moved Permanently\nS: x-amz-bucket-region: eu-1\nS: Location: /other\nS: Content-Length: 0\nS:\n",
+        // Of Amazon for a new bucket, by its documentation.
+        "S: HTTP/1.1 307 Temporary Redirect\nS: x-amz-bucket-region: eu-1\nS: Location: /other\nS: Content-Length: 0\nS:\n",
         refusal(400, "AuthorizationHeaderMalformed", "<Region>eu-1</Region>"),
     ])
     func theRegionIsCorrectedOnce(answer: String) async throws {
@@ -475,7 +495,7 @@ struct Transcript_S3_Operations {
         refusal(400, "AuthorizationHeaderMalformed", "<Region>eu-1</Region>"),
     ])
     func afterAHeadTheRegionIsAskedFor(answer: String) async throws {
-        for code in [301, 400] {
+        for code in [301, 307, 400] {
             try await play([
                 Exchange("HEAD /b/f", headers: Self.inAmerica, status(code)), Exchange("GET /b?location=", answer),
                 Exchange("HEAD /b/f", headers: Self.inEurope, status(200)),
@@ -632,7 +652,8 @@ struct Transcript_S3_Operations {
         (400, "InvalidBucketName", .nameInvalid("")), (400, "KeyTooLongError", .nameInvalid("")),
         (405, nil, .unsupported(operation: "x")), (501, "NotImplemented", .unsupported(operation: "x")),
         (403, "QuotaExceeded", .quotaExceeded), (400, "Odd", .other(domain: "s3", code: 400, message: "Odd")),
-        (502, nil, .other(domain: "s3", code: 502, message: "")),
+        (502, nil, .serverBusy), (504, nil, .serverBusy), (408, nil, .timedOut),
+        (418, nil, .other(domain: "s3", code: 418, message: "")),
     ]
 
     @Test(arguments: errors)

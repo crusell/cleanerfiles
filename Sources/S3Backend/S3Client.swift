@@ -97,7 +97,7 @@ final class S3Client: Sendable {
             // After a HEAD it can have been another reason.
             if !mayCorrectClock, request.method != "HEAD" { keep(offset) }
             var code = error?.code
-            if response.status == 301
+            if response.status == 301 || response.status == 307
                 || response.status == 400
                     && (request.method == "HEAD" || error?.code == "AuthorizationHeaderMalformed")
             {
