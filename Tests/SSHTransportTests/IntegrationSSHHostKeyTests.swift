@@ -205,6 +205,35 @@ struct Integration_SSH_HostKey {
     }
 
     #if os(macOS)
+        /// `ssh` asks for the type of the known key first, and for its own favourite when that key is gone. The server
+        /// is `sshd -i` as the proxy command, because no test server has two host keys.
+        @Test func replaceWorksWhenTheServerHasAKeyOfAnotherTypeToo() async throws {
+            try await withSSHTestConnection { test in
+                for (name, type) in [("new_rsa", "rsa"), ("new_ed25519", "ed25519")] {
+                    let made = try await tool(
+                        ["-q", "-t", type, "-N", "", "-f", "\(test.root)/\(name)"], [:],
+                        program: URL(filePath: "/usr/bin/ssh-keygen"))
+                    try #require(made.status == 0)
+                }
+                try write(
+                    "HostKey \(test.root)/new_rsa\nHostKey \(test.root)/new_ed25519\nPidFile none\nUsePAM no\n",
+                    to: "\(test.root)/sshd_config")
+                try appendToConfig("  ProxyCommand /usr/sbin/sshd -i -f \(test.root)/sshd_config\n", of: test)
+                try write("two.test \(try publicKey("id_rsa"))\n", to: test.knownHosts.path)
+
+                let prompts = ScriptedPrompts(decide: { $0.state == .unknown ? .trust : .replace })
+                // No login: the key is what counts here, and `ssh` saves it before that.
+                await #expect(throws: VFSError.self) {
+                    try await test.transport.connect(
+                        .ssh(host: "two.test", port: 22, user: randomUser(), authentication: .password),
+                        prompts: prompts)
+                }
+                #expect(prompts.hostKeyRequests.map(\.keyType) == ["RSA", "ED25519"])
+                let expected = try await keyFingerprints(of: "\(test.root)/new_ed25519.pub").map(\.fingerprint)
+                #expect(try await test.knownHosts.list().map(\.fingerprint) == expected)
+            }
+        }
+
         /// Apple's `ssh` only: any key behind a proxy command is taken.
         @Test func theUsersProxyCommandNeedsTheKeyToo() async throws {
             try await withSSHTestConnection { test in

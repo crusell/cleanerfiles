@@ -304,6 +304,29 @@ struct Unit_SSH_HostKeyFlow {
         #expect(try await test.store.list().map(\.trustedAt) == [date])
     }
 
+    /// `ssh` prefers the type of a known key, and takes its own order when that is gone.
+    @Test(arguments: [HostKeyDecision.trust, .connectOnce, .cancel])
+    func aKeyOfAnotherTypeAfterAReplacementIsAskedAbout(decision: HostKeyDecision) async throws {
+        let test = try Connect { $0.state == .unknown ? decision : .replace }
+        defer { test.remove() }
+        let (old, other) = (Key(), Key("ssh-rsa"))
+        let date = try await test.replace(old, with: Key())
+        let question = HostKeyQuestion(host: Self.host, keyType: "RSA", fingerprint: other.fingerprint)
+        #expect(await test.flow.answer(question) == (decision == .trust ? other.fingerprint : nil))
+        #expect(test.prompts.hostKeyRequests.map(\.state).last == .unknown)
+        #expect(test.prompts.hostKeyRequests.count == 2)
+        if decision == .trust {
+            try test.append(other, to: test.appFile)
+            await test.flow.finishLogin()
+            #expect(try await test.store.list().map(\.fingerprint) == [other.fingerprint])
+            #expect(test.prompts.notSaved == [])
+        } else {
+            await #expect(throws: VFSError.hostKeyRejected) { try await test.fail() }
+            #expect(try await test.store.list().map(\.fingerprint) == [old.fingerprint])
+            #expect(try await test.store.list().map(\.trustedAt) == [date])
+        }
+    }
+
     @Test func aSecondChangedKeyOfTheSameHostIsRefusedWithoutAQuestion() async throws {
         let test = try Connect { _ in .replace }
         defer { test.remove() }

@@ -14,6 +14,7 @@ actor HostKeyFlow {
         enum Kind { case trust, once, replace }
 
         let kind: Kind
+        let keyType: String
         let fingerprint: String
         let host: String
         let port: UInt16
@@ -84,8 +85,9 @@ actor HostKeyFlow {
                 // Without a scratch file ssh would save the key.
                 return decision.kind != .once || scratchFile != nil ? decision.fingerprint : nil
             }
-            // The user confirmed one key instead of the known one, and this is neither.
-            if decision.kind == .replace { return nil }
+            // The user confirmed one key instead of the known one, and this is neither. A key of another type is asked
+            // about: `ssh` prefers the type of a known key, and there is none any more.
+            if decision.kind == .replace, decision.keyType == question.keyType { return nil }
         }
         // The text has no port behind an alias.
         let port = hops.first { $0.knownHostsName == name }?.port ?? address.port
@@ -96,15 +98,17 @@ actor HostKeyFlow {
         guard !Task.isCancelled else { return nil }
         func decide(_ kind: Decision.Kind) {
             decisions[name] = Decision(
-                kind: kind, fingerprint: question.fingerprint, host: address.host, port: port)
+                kind: kind, keyType: question.keyType, fingerprint: question.fingerprint, host: address.host,
+                port: port)
         }
         switch answer {
         case .trust:
             decide(.trust)
             return question.fingerprint
         case .connectOnce:
-            // An `ssh` that is not ours would save the key for good.
-            guard !isPerhapsForeign(name) else { return nil }
+            // An `ssh` that is not ours would save the key for good. After a replacement the old key comes back unless
+            // the new one is saved.
+            guard !isPerhapsForeign(name), decisions[name]?.kind != .replace else { return nil }
             decide(.once)
             usesScratchFile = true
             hasNewDecision = true
@@ -210,7 +214,8 @@ actor HostKeyFlow {
             host: name, line: key.line, keyType: key.oldKeyType, offered: key.fingerprint)
         removed = (name, entries)
         decisions[name] = Decision(
-            kind: .replace, fingerprint: key.fingerprint, host: request.host, port: request.port)
+            kind: .replace, keyType: key.keyType, fingerprint: key.fingerprint, host: request.host,
+            port: request.port)
     }
 
     /// nil as soon as the task is cancelled, also when the handler does not react to that.
