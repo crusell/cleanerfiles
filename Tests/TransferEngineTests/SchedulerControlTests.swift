@@ -28,7 +28,7 @@ extension TransferQueue {
         let interactive = going.count { $0.priority == .interactive }
         #expect(going.count - interactive + max(0, interactive - 1) <= runningItems, comment)
         for (fileSystem, slots) in slots {
-            #expect(going.count { $0.lane.fileSystems.contains(fileSystem) } <= slots, comment)
+            #expect(going.count { $0.lane.transferFileSystems.contains(fileSystem) } <= slots, comment)
         }
         for job in try journal.jobs() {
             let items = try journal.items(of: job.job.id)
@@ -481,7 +481,7 @@ struct Unit_Transfer_SchedulerControl: SchedulerFixtures {
             let next = try await test.queue.submit(spec(), items: files(5, "g"))
             try await test.end(of: next)
             #expect(performer.now.most == 1)
-            #expect(await test.queue.isEmpty)
+            #expect(await test.queue.wait { $0.isEmpty })
         }
     }
 
@@ -1233,9 +1233,15 @@ struct Unit_Transfer_SchedulerControl: SchedulerFixtures {
         let slots = [far: Int.random(in: 1...3, using: &random), further: Int.random(in: 1...3, using: &random)]
         // More often local, because only those items hold in place.
         let places = [.local, .local, far, further]
-        let performer = FakePerformer(
-            holds: true, holdsInPlace: true, onCancel: seed % 2 == 0 ? .throwsCancellationError : .throwsVFSCancelled)
         let connected = Watched<Set<FileSystemID>>(Set(places))
+        let performer = FakePerformer(
+            holds: true, holdsInPlace: true, onCancel: seed % 2 == 0 ? .throwsCancellationError : .throwsVFSCancelled,
+            script: savePart,
+            discard: { item in
+                if let destination = item.item.destination, !connected.value.contains(destination.fileSystem) {
+                    throw VFSError.connectionLost
+                }
+            })
         let tree = [TreeNode("a", .directory([small("x"), TreeNode("b", .directory([small("y"), small("z")]))]))]
         let trees = [
             try await memory(tree, listBatchSize: 1), try await memory(tree, id: far, listBatchSize: 1),
@@ -1324,6 +1330,13 @@ struct Unit_Transfer_SchedulerControl: SchedulerFixtures {
             try await test.queue.pause(ended)
             for fileSystem in slots.keys {
                 #expect(sessions.usage(of: fileSystem).most <= slots[fileSystem]!)
+            }
+            #expect(await test.queue.wait { $0.isEmpty })
+            for job in jobs {
+                #expect(
+                    try await test.queue.items(of: job).allSatisfy {
+                        $0.item.state != .cancelled || $0.tempName == nil
+                    })
             }
         }
     }

@@ -137,15 +137,15 @@ A local-to-local file copy is a clone, or a byte copy with `fcopyfile(3)`, from 
 2. The source is opened without following a link and must be a regular file; a folder gives `isADirectory`, anything else `unsupported`. `fclonefileat` with `CLONE_NOFOLLOW` and `CLONE_ACL` is tried first, relative to the opened target directory. If it fails for any reason except an existing target, the target is created with `O_EXCL`, and `fcopyfile` copies data, extended attributes, ACL and `stat` information with `COPYFILE_DATA_SPARSE`. No call uses a path once both parent directories are open. The engine walks trees itself, so every file gets its own conflict check and progress.
 3. During a byte copy a status callback reports the bytes through the `progress` closure of `copyWithinFileSystem`. The holes of a sparse file are not counted, so the last value can be far below the size. On task cancellation the copy stops. On pause the `progress` call blocks until the job is resumed or cancelled, so a paused local copy continues from the same byte; the caller must release the blocked call when it cancels, because only then does the copy stop.
 4. **A clone never calls `progress`.** An empty file does not either, so the absence of a call does not prove a clone. The engine reports the item as complete when the call returns.
-5. `LocalFS` removes the user-immutable and append-only flags from the copy, because a locked file cannot be renamed, and the engine locks it after the rename. The other BSD flags are kept where the volume knows them. `LocalFS` sets the creation date itself when it differs from the source; a volume that cannot store it does not make the copy fail.
+5. `LocalFS` removes the user-immutable and append-only flags from the copy, because a locked file cannot be renamed. Locking it after the rename is `M2-T16`; until then the copy is unlocked. The other BSD flags are kept where the volume knows them. `LocalFS` sets the creation date itself when it differs from the source; a volume that cannot store it does not make the copy fail.
 6. Set-user-ID and set-group-ID bits are cleared on every copy. A clone drops them anyway; clearing them always makes cloned and normal copies behave the same.
 7. A local-to-local copy is not resumable across an engine restart; it starts again from zero. Copies between a local volume and a remote server stream and resume ([transfers.md](transfers.md) sections 6.1 and 7).
 8. A copy that fails or is cancelled removes its unfinished file. `LocalFS` compares device and inode first: when another program has put its own item in that place, the item is neither changed nor removed, and a copy that would otherwise have succeeded fails with `notFound` for the target. An error from closing the copy fails it too, because a network volume can report a full disk only then.
-9. Open: an access-control entry that denies delete is copied with the file and then prevents the rename from the temporary name, so such a file cannot be copied yet. Roadmap task `M2-T13` decides what to do.
+9. An access-control entry that denies delete is copied with the file and prevents the rename from the temporary name, so the item fails with `permissionDenied` and the source is untouched. The temporary file stays, recorded in the journal; the same entry may also prevent its removal.
 
 What a local copy preserves: content, modification date, creation date, permissions, owner and group where the user may set them, BSD flags, extended attributes (which include Finder tags, the quarantine attribute and resource forks) and ACLs. On a byte copy the quarantine attribute stays, but the system writes a new time and no program name into it. exFAT keeps no ACL and no mode.
 
-Directories are created by the engine item by item; a directory's own attributes, extended attributes and ACL are copied after its children are written. No operation does this yet (roadmap task `M2-T13`).
+Directories are created by the engine item by item; a directory's own metadata is copied after its children are written. Its date and mode come with `M2-T16`. Its extended attributes (with Finder tags), ACL and creation date need a new `FileSystem` operation (architecture section 4.3); until then a move across volumes loses them.
 
 Duplicate (in the same folder) is a copy whose new name is `name copy.ext`, then `name copy 2.ext`.
 
@@ -155,7 +155,7 @@ A **clone** is an APFS copy that shares the data blocks with the original until 
 
 - A clone is possible only when source and destination are on the same APFS volume. `LocalFS` does not test this up front; it always tries `fclonefileat` first and copies the bytes when that fails.
 - Cloning is used for every local copy where it works, including Duplicate. There is no setting to turn it off.
-- Because a clone shares blocks, the free-space check before a copy ([transfers.md](transfers.md) section 6.1) is skipped when the volume supports cloning (`volumeSupportsFileCloningKey`) and both paths are on that volume.
+- The engine checks free space only when it streams ([transfers.md](transfers.md) section 6.1), so never for `copyWithinFileSystem`: a clone needs no space. A byte copy that finds the volume full fails with `insufficientSpace`.
 - The engine reports cloned bytes as done at once and leaves them out of the speed figure.
 
 ### 5.4 Move
@@ -187,7 +187,7 @@ Delete Immediately (⌥⌘⌫) is a separate command and always asks for confirm
 
 | Case | Behaviour |
 |---|---|
-| Locked file (user-immutable flag) as copy source | Copied; the copy is locked too. `LocalFS` leaves it unlocked so that it can be renamed, and the engine locks it after the rename (5.2 step 5). |
+| Locked file (user-immutable flag) as copy source | Copied; the copy is locked too. `LocalFS` leaves it unlocked so that it can be renamed; locking it after the rename is `M2-T16`, and until then the copy is unlocked (5.2 step 5). |
 | Locked file as move, rename, trash or delete target | Fails with `permissionDenied`, reason "locked". No automatic unlocking. |
 | System-immutable flag, files protected by System Integrity Protection | Fail with `permissionDenied`. Shown with a lock badge; no action offered. |
 | ACL or mode denies the operation | `permissionDenied`. The message names the item; the inspector shows the permissions. |
@@ -200,8 +200,8 @@ Delete Immediately (⌥⌘⌫) is a separate command and always asks for confirm
 | FAT and exFAT volumes | No owners, groups or modes: errors from setting them are ignored and the inspector shows permissions as not applicable. Names are case-insensitive; the characters `\ / : * ? " < > \|` are rejected by the volume and surface as `nameInvalid`. FAT stores times in 2 s steps and in local time, which the comparison rules allow for ([transfers.md](transfers.md) sections 9.7 and 18.5). A file of 4 GiB or more cannot be written to FAT32: the engine checks the size before starting and fails the item with the reason "too large for this volume's format". |
 | Case-insensitive volume, names differing only by case | The second name is a conflict, never a silent overwrite ([transfers.md](transfers.md) section 9.5). |
 | Read-only volumes, disk images | `readOnly`. Commands that write are disabled when the volume reports itself read-only. |
-| Source and destination are the same file (a move onto itself through a link, for example) | Detected by device and file id before starting; the item is `skipped`. This includes two hard links of one file: the engine has to detect them before it offers Replace, because `LocalFS.rename` answers `alreadyExists` for them also with `overwrite`. |
-| Copying a directory into itself or a descendant | Detected before expansion by comparing resolved paths; the job is refused with `nameInvalid`. `LocalFS.rename` gives the same error. |
+| Source and destination are the same file (a move onto itself through a link, for example) | Detected by device and file id before starting; the item is `skipped`. This comes with `M2-T15`; until then a move, and a copy onto the same path, fail with `alreadyExists` ([transfers.md](transfers.md) section 6). This includes two hard links of one file: the engine has to detect them before it offers Replace, because `LocalFS.rename` answers `alreadyExists` for them also with `overwrite`. |
+| Copying a directory into itself or a descendant | Detected before the directory is listed, by comparing resolved paths; that source fails with `nameInvalid`, and the other sources go on ([transfers.md](transfers.md) section 3). `LocalFS.rename` gives the same error. |
 | Path of 1,024 bytes or more | The system does not take it. Operations that need the whole path (list, `stat`, `capabilities`, `openRead`, and any change whose parent folder's path is too long) fail with `nameInvalid`. Creating or removing an item works as long as the path of its parent folder is short enough. |
 | Destination volume disappears during a job | Items fail with `notFound`, `connectionLost` or `other` (on macOS 27.2 a running copy fails with `other`, POSIX code 5); the job ends "completed with errors". Temporary files stay on the volume and are found again by the resume rules if the volume returns. |
 
@@ -406,7 +406,7 @@ Approved by the product owner on 2026-12-28.
 2. Names are shown as stored: no localised folder names, no hiding of extensions in `LocalFS`.
 3. FSEvents streams are per directory without per-file events; coalescing at 0.25 s; network volumes are polled every 10 s while the app is active.
 4. Local copies always go through a `.cfmpart` name and a rename, also when cloning, so one rule covers every copy and `COPYFILE_EXCL` is always satisfied.
-5. `LocalFS` sets the creation date and leaves the copy unlocked before the rename; the engine applies the lock after it (changed with `M2-T07`). Set-user-ID and set-group-ID bits are always cleared.
+5. `LocalFS` sets the creation date and leaves the copy unlocked before the rename; the engine applies the lock after it (changed with `M2-T07`; the lock comes with `M2-T16`). Set-user-ID and set-group-ID bits are always cleared.
 6. Pausing a local copy blocks in the `progress` call; a local copy does not resume after an engine restart.
 7. A cross-volume rename is reported as `VFSError.unsupported`, which the engine takes as the signal for copy, verify, delete.
 8. Locked items are never unlocked automatically; the operation fails with a clear reason.

@@ -54,9 +54,12 @@ struct Unit_App_TypeSelect {
         arguments: [
             ("É", "eclair"), ("sma", "Småland"), ("SMÅ", "Småland"), ("oe", "Œuvre"), ("œu", "Œuvre"),
             ("cafe b", "Cafe\u{301} bar"), ("1", "10"), ("日", "日本"), ("strass", "Straße"),
+            ("ก", "กิน"), ("क", "किताब"), ("한", "\u{1112}\u{1161}\u{11AB}글"),
         ])
     func folding(typed: String, selected: String) async {
-        let pane = await pane("eclair", "Småland", "Œuvre", "Cafe\u{301} bar", "10", "日本", "Straße")
+        let pane = await pane(
+            "eclair", "Småland", "Œuvre", "Cafe\u{301} bar", "10", "日本", "Straße", "กิน", "किताब",
+            "\u{1112}\u{1161}\u{11AB}글")
         defer { pane.close() }
         pane.press(.text(typed))
         #expect(pane.selected == [selected])

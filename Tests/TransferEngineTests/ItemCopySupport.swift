@@ -1,0 +1,115 @@
+import EngineProtocol
+import Foundation
+import TestSupport
+import TransferEngine
+import VFS
+
+/// The copy of one item, with a `save` that records the details in order as the queue would journal them.
+struct ItemCopySetup: Sendable {
+    var source: any FileSystem
+    var destination: any FileSystem
+    let from: VFSPath
+    let to: VFSPath
+    var kind = JobItem.Kind.file
+    var policy = ConflictPolicy.ask
+    var removesSource = false
+    /// Those of the item when the run starts.
+    var details: ItemDetails
+    var control = RunControl(speedLimit: nil)
+    /// Runs before the details are recorded. An error means that they are not.
+    var beforeSave: @Sendable (ItemDetails) async throws -> Void = { _ in }
+    private(set) var saved = Recorder<ItemDetails>()
+
+    init(source: any FileSystem, _ from: VFSPath, destination: any FileSystem, _ to: VFSPath) {
+        self.source = source
+        self.from = from
+        self.destination = destination
+        self.to = to
+        details = ItemDetails(runningItem())
+    }
+
+    /// As the queue holds it: with the details that were saved last.
+    var item: TransferItem {
+        var item = runningItem(
+            .copy, kind, from: Location(fileSystem: source.id, path: from),
+            to: Location(fileSystem: destination.id, path: to))
+        item.removeSourceAfter = removesSource
+        item.apply(saved.values.last ?? details)
+        return item
+    }
+
+    func run(chunkSize: Int = ItemCopy.chunkSize) async throws -> ItemDetails {
+        let work = ItemWork(
+            item: item, phase: .start,
+            spec: JobSpec(
+                operation: .copy(sources: [], destinationDirectory: Location(fileSystem: destination.id, path: .root)),
+                conflictPolicy: policy),
+            source: source, destination: destination, control: control,
+            save: { [beforeSave, saved] details in
+                try await beforeSave(details)
+                saved.append(details)
+            })
+        return try await ItemCopy(work, removesSource: removesSource, chunkSize: chunkSize).run()
+    }
+
+    func discard() async throws {
+        try await ItemCopy.discard(item, on: destination)
+    }
+
+    /// The same item in a new run, from what was saved last.
+    func again() -> ItemCopySetup {
+        var next = self
+        next.details = item.details
+        next.control = RunControl(speedLimit: nil)
+        next.beforeSave = { _ in }
+        next.saved = Recorder()
+        return next
+    }
+}
+
+extension TransferItem {
+    fileprivate var details: ItemDetails { ItemDetails(self) }
+}
+
+/// An item as the queue holds it when it starts.
+func runningItem(
+    _ action: JobItem.Action = .copy, _ kind: JobItem.Kind = .file, from: Location? = nil, to: Location? = nil,
+    size: UInt64 = 0, id: JobItemID = 1
+) -> TransferItem {
+    TransferItem(
+        item: JobItem(
+            id: id, jobID: UUID(), kind: kind, action: action, source: from, destination: to, size: size,
+            bytesDone: 0, state: .running, lastError: nil, conflict: nil, resultPath: nil, resultSnapshot: nil,
+            wasServerSide: false, verification: .notRun, warnings: [], previousAttributes: nil))
+}
+
+func capabilities(_ change: (inout Capabilities) -> Void) -> Capabilities {
+    var capabilities = Capabilities.inMemoryDefault
+    change(&capabilities)
+    return capabilities
+}
+
+/// A file system with the folders `from` and `to`.
+func fromAndTo(
+    _ id: FileSystemID = .local, _ capabilities: Capabilities = .inMemoryDefault, partSize: Int = 64 * 1024
+) async throws -> InMemoryFileSystem {
+    let fileSystem = InMemoryFileSystem(id: id, capabilities: capabilities, partSize: partSize)
+    try await fileSystem.createDirectory(path("from"))
+    try await fileSystem.createDirectory(path("to"))
+    return fileSystem
+}
+
+extension FileSystem {
+    func put(_ data: Data, at text: String) async throws {
+        try await writeFile(path(text), data, options: WriteOptions(mode: .truncate))
+    }
+
+    /// Nil if nothing is there.
+    func content(_ text: String) async throws -> Data? {
+        do { return try await readAll(path(text)) } catch VFSError.notFound { return nil }
+    }
+
+    func names(in text: String) async throws -> [String] {
+        try await entries(path(text)).map(\.name.display)
+    }
+}

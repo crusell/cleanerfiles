@@ -29,7 +29,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Pane around the file list: tabs, path bar with Go to Folder, status bar, and folders that refresh by themselves (not in the app window yet) | Done |
 | File list of a pane: columns, sorting, selection and icons for up to 100,000 files (not in the app window yet) | Done |
 | Keyboard control of a pane: arrows, type to select, open a folder, switch pane (not in the app window yet) | Done |
-| Transfer queue: job and item model, the journal that keeps the queue through a crash, the expansion of folders into items, and the scheduler with priorities, pause, resume, cancel, reordering and the speed limit (nothing is transferred yet) | Done |
+| Transfer queue: job and item model, the journal that keeps the queue through a crash, the expansion of folders into items, the scheduler with priorities, pause, resume, cancel, reordering and the speed limit, and carrying the items out: copy, move, delete, Move to Trash, new folders, files and links (no interface yet) | Done |
 | Reading and changing local files: write, new folder, rename, delete, attributes, tags, checksums (no interface yet) | Done |
 | Copying local files and Move to Trash (no interface yet) | Done |
 | Watching local folders for changes, and the list of mounted volumes with eject (no interface yet) | Done |

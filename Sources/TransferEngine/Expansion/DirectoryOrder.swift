@@ -36,6 +36,12 @@ package struct DirectoryOrder: Sendable {
         unlisted.remove(directory)
     }
 
+    /// A directory that was added as one that is not expanded has become one, and is still to list. Its parent counts
+    /// it already.
+    package mutating func reopen(_ directory: JobItemID) {
+        unlisted.insert(directory)
+    }
+
     /// `item` has become terminal. Call once per item, and not for one that was terminal when it was added.
     package mutating func ended(_ item: TransferItem) {
         // A directory that fails ends with its listing or its children still open.

@@ -76,7 +76,9 @@ extension ListViewController {
     }
 
     func scrollToVisible(_ name: FileName) {
-        if let row = dataSource.row(of: name) { table.scrollRowToVisible(row) }
+        guard let row = dataSource.row(of: name) else { return }
+        table.scrollRowToVisible(row)
+        dropPendingAnchor()
     }
 
     /// Selected names that have no selected row. Some may still arrive.

@@ -85,15 +85,19 @@ final class FakeSessions: SessionProvider {
 
     private let state = Mutex(State())
     private let beforeBrowse: @Sendable (FileSystemID) async throws -> Void
-    private let onClose: @Sendable (FakeSessions, FileSystemID) -> Void
+    private let beforeOpen: @Sendable (FileSystemID) async -> Void
+    private let onClose: @Sendable (FakeSessions, FileSystemID) async -> Void
 
-    /// `beforeBrowse` runs each time a session for listings is asked for, `onClose` when a transfer session closes.
+    /// `beforeBrowse` runs each time a session for listings and single entries is asked for, `beforeOpen` before a
+    /// transfer session opens and `onClose` when it closes.
     init(
         _ fileSystems: [any FileSystem] = [],
         beforeBrowse: @escaping @Sendable (FileSystemID) async throws -> Void = { _ in },
-        onClose: @escaping @Sendable (FakeSessions, FileSystemID) -> Void = { _, _ in }
+        beforeOpen: @escaping @Sendable (FileSystemID) async -> Void = { _ in },
+        onClose: @escaping @Sendable (FakeSessions, FileSystemID) async -> Void = { _, _ in }
     ) {
         self.beforeBrowse = beforeBrowse
+        self.beforeOpen = beforeOpen
         self.onClose = onClose
         state.withLock { state in
             for fileSystem in fileSystems { state.fileSystems[fileSystem.id] = fileSystem }
@@ -102,11 +106,13 @@ final class FakeSessions: SessionProvider {
 
     /// The queue is not told.
     func setStatus(
-        of fileSystem: FileSystemID, isConnected: Bool = true, slots: Int? = 4, canResume: Bool = true
+        of fileSystem: FileSystemID, isConnected: Bool = true, slots: Int? = 4, canResume: Bool = true,
+        canRemoveMany: Bool = false
     ) {
         state.withLock {
             $0.statuses[fileSystem] = SessionStatus(
-                isConnected: isConnected, transferSlots: slots, canResumeRead: canResume, canResumeWrite: canResume)
+                isConnected: isConnected, transferSlots: slots, canResumeRead: canResume, canResumeWrite: canResume,
+                canRemoveMany: canRemoveMany)
         }
     }
 
@@ -124,7 +130,7 @@ final class FakeSessions: SessionProvider {
         state.withLock { $0.statuses[fileSystem] }
             ?? SessionStatus(
                 isConnected: true, transferSlots: fileSystem == .local ? nil : 4, canResumeRead: true,
-                canResumeWrite: true)
+                canResumeWrite: true, canRemoveMany: false)
     }
 
     func browseSession(_ fileSystem: FileSystemID) async throws -> any FileSystem {
@@ -133,6 +139,7 @@ final class FakeSessions: SessionProvider {
     }
 
     func openTransferSession(_ fileSystem: FileSystemID) async throws -> TransferSession {
+        await beforeOpen(fileSystem)
         try state.withLock { state in
             if let error = state.openErrors[fileSystem]?.popLast() { throw error }
             var usage = state.usage[fileSystem] ?? Usage()
@@ -143,7 +150,7 @@ final class FakeSessions: SessionProvider {
         }
         return TransferSession(fileSystem: self.fileSystem(fileSystem)) {
             self.state.withLock { $0.usage[fileSystem]?.open -= 1 }
-            self.onClose(self, fileSystem)
+            await self.onClose(self, fileSystem)
         }
     }
 
@@ -158,7 +165,7 @@ final class FakeSessions: SessionProvider {
 }
 
 /// Performs nothing, but records what it is asked and can hold an item until the test decides.
-final class FakePerformer: Sendable {
+final class FakePerformer: ItemPerformer {
     enum OnCancel: Sendable {
         case throwsCancellationError, throwsVFSCancelled
         /// Goes on until the test releases or fails the item.
@@ -170,6 +177,11 @@ final class FakePerformer: Sendable {
         var phase: ItemWork.Phase
         var id: JobItemID { item.item.id }
         var name: String { item.name }
+    }
+
+    struct Removal: Sendable {
+        var items: [TransferItem]
+        var fileSystem: FileSystemID
     }
 
     enum Event: Sendable {
@@ -184,6 +196,10 @@ final class FakePerformer: Sendable {
         var most = 0
         /// The items whose task was cancelled while they were held, with the stop that was requested then.
         var cancelled: [JobItemID: RunControl.Stop?] = [:]
+        /// The calls of `removeMany`, as they began.
+        var removals: [Removal] = []
+        /// The calls of `discard`, as they began, with one item each.
+        var discards: [Removal] = []
         /// Of `cancelled`, those that have not started again since.
         fileprivate var interrupted: Set<JobItemID> = []
         fileprivate var holds: Bool
@@ -201,18 +217,29 @@ final class FakePerformer: Sendable {
     private let thread = NSCondition()
     nonisolated(unsafe) private var callbacks: [JobItemID: Int] = [:]
     private let script: @Sendable (ItemWork) async throws -> Void
+    private let details: @Sendable (ItemWork) -> ItemDetails
+    private let onRemoveMany: @Sendable ([TransferItem]) async throws -> [JobItemID: VFSError]
+    private let onDiscard: @Sendable (TransferItem) async throws -> Void
 
     /// `script` runs when an item starts, before it is held; what it throws is the result of the item.
     /// `holdsInPlace` is for items between local places: they run on a thread of their own that calls
     /// `holdWhilePaused` when the test says so, as `copyfile` calls its progress callback.
+    /// `details` are the result of an item that succeeds. `removeMany` and `discard` run in the calls of those names,
+    /// which nothing else holds.
     init(
         holds: Bool = false, holdsInPlace: Bool = false, onCancel: OnCancel = .throwsCancellationError,
-        script: @escaping @Sendable (ItemWork) async throws -> Void = { _ in }
+        script: @escaping @Sendable (ItemWork) async throws -> Void = { _ in },
+        details: @escaping @Sendable (ItemWork) -> ItemDetails = { ItemDetails($0.item) },
+        removeMany: @escaping @Sendable ([TransferItem]) async throws -> [JobItemID: VFSError] = { _ in [:] },
+        discard: @escaping @Sendable (TransferItem) async throws -> Void = { _ in }
     ) {
         state = Watched(State(holds: holds))
         self.holdsInPlace = holdsInPlace
         self.onCancel = onCancel
         self.script = script
+        self.details = details
+        onRemoveMany = removeMany
+        onDiscard = discard
     }
 
     var now: State { state.value }
@@ -256,9 +283,19 @@ final class FakePerformer: Sendable {
         }
     }
 
-    /// The function for the queue.
-    var perform: PerformItem {
-        { try await self.run($0) }
+    func perform(_ work: ItemWork) async throws -> ItemDetails {
+        try await run(work)
+        return details(work)
+    }
+
+    func removeMany(_ items: [TransferItem], on fileSystem: any FileSystem) async throws -> [JobItemID: VFSError] {
+        state.update { $0.removals.append(Removal(items: items, fileSystem: fileSystem.id)) }
+        return try await onRemoveMany(items)
+    }
+
+    func discard(_ item: TransferItem, on destination: any FileSystem) async throws {
+        state.update { $0.discards.append(Removal(items: [item], fileSystem: destination.id)) }
+        try await onDiscard(item)
     }
 
     private func run(_ work: ItemWork) async throws {
@@ -408,9 +445,10 @@ struct TestQueue: Sendable {
 }
 
 /// Runs `body` with a queue whose journal is deleted afterwards. `recorded` are jobs that the journal has already.
+/// `itemPerformer` performs the items instead of `performer`.
 func withQueue(
     runningItems: Int = 4, speedLimit: UInt64? = nil, sessions: FakeSessions = FakeSessions(),
-    performer: FakePerformer = FakePerformer(),
+    performer: FakePerformer = FakePerformer(), itemPerformer: (any ItemPerformer)? = nil,
     recorded: [TransferJob] = [], _ body: (TestQueue) async throws -> Void
 ) async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("queue-\(UUID().uuidString)")
@@ -425,7 +463,8 @@ func withQueue(
     let writes = Watched(0)
     journal.afterWrite = { writes.update { $0 += 1 } }
     let queue = TransferQueue(
-        journal: journal, sessions: sessions, settings: settings, clock: time.engineClock, perform: performer.perform,
+        journal: journal, sessions: sessions, settings: settings, clock: time.engineClock,
+        performer: itemPerformer ?? performer,
         onJobChange: { job in changes.update { $0.append(job) } })
     try await body(
         TestQueue(
@@ -451,6 +490,13 @@ extension TransferQueue {
     /// Nothing is left in memory of jobs that have ended.
     var isEmpty: Bool {
         active.isEmpty && runs.isEmpty && runOfItem.isEmpty && claims.isEmpty
+    }
+
+    /// Returns when `isTrue`, for what the queue does without a write to the journal. False if the test has taken too
+    /// long.
+    func wait(until isTrue: @Sendable (isolated TransferQueue) -> Bool) async -> Bool {
+        while !isTrue(self), !Task.isCancelled { await Task.yield() }
+        return isTrue(self)
     }
 
     /// The items of the runs that were asked to stop and have not ended yet, in the order in which the runs started.
@@ -514,6 +560,19 @@ extension SchedulerFixtures {
     func small(_ name: String) -> TreeNode {
         TreeNode(name, .file(size: 10, seed: 1))
     }
+}
+
+extension FileName {
+    /// The temporary name that `savePart` gives to an item.
+    static let part = FileName(raw: Data("part".utf8))
+}
+
+/// Names a temporary file, as a copy does before it writes. For the script of a `FakePerformer`.
+@Sendable func savePart(_ work: ItemWork) async throws {
+    guard work.phase == .start, work.item.item.kind != .directory else { return }
+    var details = ItemDetails(work.item)
+    details.tempName = .part
+    try await work.save(details)
 }
 
 extension TransferItem {

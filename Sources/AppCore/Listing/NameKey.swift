@@ -113,11 +113,18 @@ struct NamePrefix {
             guard let byte = rest.next() else { return false }
             guard byte < 0x80 else {
                 // No character folds to nothing, so more of them are not needed.
-                return NameKey.folded(String(name.prefix(folded.count))).hasPrefix(folded)
+                return Self.decomposed(NameKey.folded(String(name.prefix(folded.count))))
+                    .starts(with: Self.decomposed(folded))
             }
             let isUpperCase = byte >= UInt8(ascii: "A") && byte <= UInt8(ascii: "Z")
             if (isUpperCase ? byte | 0x20 : byte) != wanted { return false }
         }
         return true
+    }
+
+    /// Not compared by characters: in some scripts a letter and the vowel sign after it are one. Decomposed, because the
+    /// two sides can be in different Unicode forms.
+    private static func decomposed(_ text: String) -> String.UTF8View {
+        text.decomposedStringWithCanonicalMapping.utf8
     }
 }

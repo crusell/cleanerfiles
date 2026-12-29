@@ -3,26 +3,6 @@ import EngineProtocol
 import Foundation
 import VFS
 
-/// An item of an operation that is not expanded, as its submitter knows it.
-package struct PlannedItem: Sendable {
-    package var kind: JobItem.Kind
-    package var action: JobItem.Action
-    package var source: Location?
-    package var destination: Location?
-    package var size: UInt64
-
-    package init(
-        kind: JobItem.Kind, action: JobItem.Action, source: Location? = nil, destination: Location? = nil,
-        size: UInt64 = 0
-    ) {
-        self.kind = kind
-        self.action = action
-        self.source = source
-        self.destination = destination
-        self.size = size
-    }
-}
-
 /// Owns the journal and runs the jobs (transfers.md sections 2 to 5).
 ///
 /// Every change goes to the journal first and then to memory. If the journal refuses a change, or a change breaks the
@@ -32,10 +12,10 @@ package actor TransferQueue: ExpansionOwner {
 
     let sessions: any SessionProvider
     let clock: EngineClock
-    let perform: PerformItem
+    let performer: any ItemPerformer
     let speedLimit: SpeedLimit
     private let onJobChange: @Sendable (Job) -> Void
-    private let log = Log(.transferEngine)
+    let log = Log(.transferEngine)
 
     var active: [JobID: ActiveJob] = [:]
     var lastRunID = 0
@@ -54,12 +34,12 @@ package actor TransferQueue: ExpansionOwner {
     /// `onJobChange` is called on the actor after each saved change of a job's state, but not for a new job.
     package init(
         journal: sending Journal, sessions: any SessionProvider, settings: EngineSettings, clock: EngineClock,
-        perform: @escaping PerformItem, onJobChange: @escaping @Sendable (Job) -> Void = { _ in }
+        performer: any ItemPerformer, onJobChange: @escaping @Sendable (Job) -> Void = { _ in }
     ) {
         self.journal = journal
         self.sessions = sessions
         self.clock = clock
-        self.perform = perform
+        self.performer = performer
         self.onJobChange = onJobChange
         speedLimit = SpeedLimit(bytesPerSecond: settings.speedLimit, clock: clock)
         ledger = SlotLedger(runningItems: settings.runningItems)
@@ -68,13 +48,14 @@ package actor TransferQueue: ExpansionOwner {
     // MARK: Commands
 
     /// Puts a job at the end of the queue. `items` is for an operation that is not expanded; expansion is then
-    /// complete at once. If it throws, nothing has changed. A halt after the job was saved does not throw: the journal
-    /// has the job, and the next command throws.
+    /// complete at once. An operation on single entries makes its own. If this throws, nothing has changed. A halt
+    /// after the job was saved does not throw: the journal has the job, and the next command throws.
     @discardableResult
     package func submit(
         _ spec: JobSpec, id: JobID = UUID(), groupID: UUID? = nil, items planned: [PlannedItem]? = nil
     ) throws -> JobID {
         if let haltError { throw haltError }
+        let planned = try planned ?? spec.operation.plannedItems
         let last = try lastPosition ?? journal.lastQueuePosition() ?? 0
         var job = TransferJob(
             id: id, spec: spec, queuePosition: last + 1, groupID: groupID, createdAt: clock.date())
@@ -121,12 +102,13 @@ package actor TransferQueue: ExpansionOwner {
             try body(&change)
             try change.endJobIfDone(at: clock.date())
             if change.items.isEmpty, listed == nil, change.job == record.job { return true }
-            try journal.save(change.job, items: change.sortedItems, listed: listed)
+            try journal.save(change.job, items: change.sortedItems, listed: listed, discovered: change.discovered)
         } catch {
             halt(error)
             return false
         }
         let before = record.job.job.state
+        for directory in change.discovered { record.reopen(directory.itemID) }
         takeOver(change.job, change.sortedItems, listed: listed, by: record)
         if change.job.job.state != before { onJobChange(change.job.job) }
         dropIfEnded(record)
@@ -160,6 +142,7 @@ package actor TransferQueue: ExpansionOwner {
                     if let parent = item.parentItemID { affected.append(parent) }
                 }
                 if !record.unlisted.contains(id) { record.items[id] = nil }
+                if item.item.state == .cancelled, mayLeavePartialData(item) { record.leftovers[id] = item }
                 releaseClaim(of: item, in: record)
             }
         }
@@ -189,7 +172,9 @@ package actor TransferQueue: ExpansionOwner {
 
     /// The journal keeps the job.
     func dropIfEnded(_ record: ActiveJob) {
-        if record.job.job.state.isTerminal, record.runs.isEmpty, record.lister == nil {
+        if record.job.job.state.isTerminal, record.runs.isEmpty, record.lister == nil, record.leftovers.isEmpty,
+            record.cleanUp == nil
+        {
             active[record.job.job.id] = nil
         }
     }
@@ -204,7 +189,7 @@ package actor TransferQueue: ExpansionOwner {
     }
 
     /// The text of an unknown error can come from a server.
-    private static func typeName(of error: any Error) -> String { String(reflecting: type(of: error)) }
+    static func typeName(of error: any Error) -> String { String(reflecting: type(of: error)) }
 
     /// The journal or the state machine refused something.
     private static func isOwn(_ error: any Error) -> Bool {
@@ -265,8 +250,9 @@ package actor TransferQueue: ExpansionOwner {
                 if Task.isCancelled || record.job.job.state.isTerminal { return }
                 if Self.isOwn(error) { return halt(error) }
                 let known = error as? VFSError
-                guard error is CancellationError || known?.isRetryable == true || known?.concernsConnection == true
-                else { return failExpansion(of: record, with: error) }
+                guard error is CancellationError || known?.isInterruption == true else {
+                    return failExpansion(of: record, with: error)
+                }
                 if known?.canMeanLostConnection == true, !isConnected(record.fileSystems) {
                     record.listerWaits = true
                     return
@@ -318,6 +304,10 @@ final class ActiveJob {
     var expansionFailed = false
     /// Those whose task has not returned yet, in the order in which they started.
     var runs: [Run] = []
+    /// Cancelled items that can have left partial data at their destination, which stays claimed.
+    var leftovers: [JobItemID: TransferItem] = [:]
+    /// Set until the task has returned.
+    var cleanUp: Task<Void, Never>?
 
     init(_ job: TransferJob, expansion: Expansion?) {
         self.job = job
@@ -328,10 +318,17 @@ final class ActiveJob {
     /// Counts an item that is new in `items`.
     fileprivate func add(_ item: TransferItem) {
         order.add([item])
-        if item.isExpanded { unlisted.insert(item.item.id) }
+        // One that is refused at once is never listed.
         guard !item.item.state.isTerminal else { return }
+        if item.isExpanded { unlisted.insert(item.item.id) }
         liveItems += 1
         if let parent = item.parentItemID { children[parent, default: []].insert(item.item.id) }
+    }
+
+    /// A directory that was no expanded one has become one, and is still to list.
+    fileprivate func reopen(_ directory: JobItemID) {
+        order.reopen(directory)
+        unlisted.insert(directory)
     }
 
     /// `item` has become terminal. If it is a directory that failed, its children are still to be ended.
@@ -349,6 +346,8 @@ final class ActiveJob {
 struct JobChange {
     var job: TransferJob
     private(set) var items: [JobItemID: TransferItem] = [:]
+    /// Directories that the lister does not know yet.
+    private(set) var discovered: [PendingDirectory] = []
     private let record: ActiveJob
     /// How many live items this change ends.
     private var ended = 0
@@ -372,6 +371,24 @@ struct JobChange {
         try job.update(&item, change)
         items[id] = item
         if item.item.state.isTerminal { ended += 1 }
+    }
+
+    /// Does nothing if the item has ended.
+    mutating func save(_ details: ItemDetails, of id: JobItemID) {
+        guard var item = liveItem(id) else { return }
+        item.apply(details)
+        items[id] = item
+    }
+
+    /// Makes copy and remove of the rename of a directory, and leaves its content to the lister. Does nothing if the
+    /// item has ended.
+    mutating func copyInstead(_ id: JobItemID) throws(TransitionError) {
+        try update(id) { $0.action = .copy }
+        guard var item = liveItem(id), let source = item.item.source else { return }
+        item.removeSourceAfter = true
+        items[id] = item
+        job.reopenExpansion()
+        discovered.append(PendingDirectory(itemID: id, source: source, depth: 0))
     }
 
     /// Fails an item, and with it everything below it. Does nothing if the item has ended.
@@ -410,8 +427,11 @@ struct JobChange {
 }
 
 extension VFSError {
+    /// Says nothing about the file: a stop, or an error of the connection.
+    var isInterruption: Bool { isRetryable || concernsConnection }
+
     /// While a file system is not connected, such an error says nothing about the item or the directory.
-    var canMeanLostConnection: Bool { (isRetryable || concernsConnection) && self != .cancelled }
+    var canMeanLostConnection: Bool { isInterruption && self != .cancelled }
 }
 
 extension TransferItem {

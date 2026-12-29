@@ -397,6 +397,24 @@ struct Unit_Transfer_Scheduler: SchedulerFixtures {
 
     // MARK: Destinations
 
+    /// A leftover of an earlier copy of `x` can be a file to copy, and would get mixed up with the new temporary file.
+    @Test(arguments: [".x.cfmpart", ".x.cfmold"], [true, false])
+    func theTemporaryNamesOfACopyBelongToItsDestination(name: String, copyIsFirst: Bool) async throws {
+        let performer = FakePerformer(holds: true)
+        try await withQueue(performer: performer) { test in
+            let names = copyIsFirst ? ["x", name] : [name, "x"]
+            let first = try await test.queue.submit(spec(), items: [file("a", as: names[0])])
+            let second = try await test.queue.submit(spec(), items: [file("b", as: names[1]), file("c")])
+            await performer.started(2)
+            #expect(performer.now.starts.map(\.name) == ["a", "c"])
+            #expect(try await test.queue.names(.pending, of: second) == ["b"])
+            performer.releaseAll()
+            #expect(try await test.end(of: first).state == .completed)
+            #expect(try await test.end(of: second).state == .completed)
+            #expect(await test.queue.wait { $0.isEmpty })
+        }
+    }
+
     @Test func itemsForOneDestinationRunOneAfterTheOther() async throws {
         try await withQueue(performer: FakePerformer(holds: true)) { test in
             let first = try await test.queue.submit(
