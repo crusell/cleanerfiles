@@ -43,6 +43,7 @@ has the same address. There is neither server in the native tier.
 
 **SMB.** `samba` (port 4450, without toxiproxy) has the shares `cfmtest`, which is the login directory, and `cfm share`, an
 empty one with a space in its name. Only macOS uses it: `Integration_Local_SMBMount` mounts them.
+Its second user, `<CFM_TEST_USER>-refused`, is only for the test of a wrong password.
 
 **Login directory** (`/home/test`, on SFTPGo `/srv/sftpgo/data`), made by `seed/seed.sh`:
 

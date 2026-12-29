@@ -87,6 +87,7 @@ On macOS 27.2.1 (2026-12-29), against Samba 4.22 in a container on `127.0.0.1:44
 Also measured:
 
 - macOS passes on what the server tells it: a file made on the server is reported through FSEvents after 0.1 to 0.3 s, as "must scan subdirectories". This depends on the server, so the look every 10 s stays.
+- macOS goes on with the session of a user who has signed in to the server: always while another of its shares is mounted, and sometimes just after the last one was ejected. The next mount then works without the right password.
 - After the server has stopped, the facts of the mounted volume are still read at once, a disk image that is attached then is in the volume list within 1 s, and the share can be ejected. A server that is frozen but keeps its connection was not tried.
 
 ## Sources

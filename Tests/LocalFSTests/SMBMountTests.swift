@@ -20,7 +20,7 @@
                 #expect(try await NetworkShareMounter(system: system).mount(connection) == mountPoint)
                 #expect(system.mountedShares().count { $0.address.path == "/cfmtest" } == 1)
 
-                let volume = try #require(await volume(at: mountPoint))
+                let volume = try await volume(at: mountPoint)
                 #expect(!volume.isLocal)
                 let fileSystem = LocalFS()
                 let seed = try mountPoint.appending("seed")
@@ -55,9 +55,13 @@
             }
         }
 
+        /// Of a user who never signs in: macOS goes on with the session of one who has, whatever the password is.
         @Test func aWrongPasswordIsRefused() async throws {
+            var connection = try connection()
+            connection.user = (try #require(TestEndpoints.user)) + "-refused"
+            let refused = connection
             let mounter = NetworkShareMounter(system: NetFSShareSystem(passwordForTests: "wrong"))
-            let error = await #expect(throws: VFSError.self) { _ = try await mounter.mount(try connection()) }
+            let error = await #expect(throws: VFSError.self) { _ = try await mounter.mount(refused) }
             guard case .authenticationFailed = error else {
                 Issue.record("Unexpected error: \(String(describing: error))")
                 return
@@ -142,8 +146,10 @@
             return connection
         }
 
-        private func volume(at mountPoint: VFSPath) async -> Volume? {
-            await list.volumes().first { $0.path == mountPoint }
+        /// Waits, because the list can lack a new volume for some milliseconds.
+        private func volume(at mountPoint: VFSPath) async throws -> Volume {
+            try await waitUntil { await list.volumes().contains { $0.path == mountPoint } }
+            return try #require(await list.volumes().first { $0.path == mountPoint })
         }
 
         private func withMount(
@@ -153,7 +159,7 @@
             let mountPoint = try await NetworkShareMounter(system: system).mount(connection)
             let result: Result<Void, any Error>
             do { result = .success(try await body(mountPoint)) } catch { result = .failure(error) }
-            try await list.eject(try #require(await volume(at: mountPoint)))
+            try await list.eject(try await volume(at: mountPoint))
             #expect(!system.mountedShares().contains { $0.path == mountPoint })
             try result.get()
         }
