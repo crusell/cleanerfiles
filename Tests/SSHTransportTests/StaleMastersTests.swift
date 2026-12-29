@@ -14,6 +14,8 @@ import Testing
     .tags(.unit, .ssh), .enabled(if: FileManager.default.isExecutableFile(atPath: "/usr/bin/ssh")),
     .timeLimit(.minutes(1)))
 struct Unit_SSH_StaleMasters {
+    // Swift 6.4.2 crashes when it optimises this function, which stops every release build of the tests.
+    @_optimize(none)
     @Test func everyControlSocketIsAskedAndNothingIsDeleted() async throws {
         let directory = URL(filePath: NSTemporaryDirectory()).appending(path: String(UUID().uuidString.prefix(8)))
             .path(percentEncoded: false)

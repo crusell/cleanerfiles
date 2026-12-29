@@ -5,6 +5,7 @@ import VFS
 extension ListViewController {
     func connectKeyboard() {
         table.onKeyDown = { [weak self] in self?.keyDown($0) ?? false }
+        table.isTyping = { [weak self] in self?.isTypedSpace($0) ?? false }
         table.onMouseDown = { [weak self] in self?.willClick(with: $0) }
         table.onCommand = { [weak self] in self?.perform($0) }
         table.target = self
@@ -15,9 +16,7 @@ extension ListViewController {
     /// Returns whether the key is used. A chord with ⌘ or ⌃ or a function key gets here only when no menu has taken it.
     private func keyDown(_ event: NSEvent) -> Bool {
         let chord = KeyChord(event)
-        // A space inside a name that is being typed belongs to it.
-        let isTyped = chord == KeyChord([], .space) && typeSelect.isTyping(at: event.timestamp)
-        if !isTyped, let command = chord.flatMap(KeyBindingTable.cleaner.command) {
+        if !isTypedSpace(event), let command = chord.flatMap(KeyBindingTable.cleaner.command) {
             typeSelect = TypeSelect()
             if command == .cancel { table.cancelOperation(nil) } else { perform(command) }
         } else if let (direction, extends) = chord.flatMap(Self.step(for:)) {
@@ -29,6 +28,11 @@ extension ListViewController {
             return false
         }
         return true
+    }
+
+    /// A space inside a name that is being typed belongs to it.
+    private func isTypedSpace(_ event: NSEvent) -> Bool {
+        KeyChord(event) == KeyChord([], .space) && typeSelect.isTyping(at: event.timestamp)
     }
 
     /// Shows a new selection at once and not only when the observation tells of it.

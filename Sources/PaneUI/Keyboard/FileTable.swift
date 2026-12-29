@@ -6,6 +6,8 @@ import AppKit
 package class FileTable: NSTableView {
     /// Returns whether it has used the key. The table does what is left.
     var onKeyDown: ((NSEvent) -> Bool)?
+    /// Whether the key goes on with a name that is being typed, although it is also the key of a command.
+    var isTyping: ((NSEvent) -> Bool)?
     /// Called before the table selects.
     var onMouseDown: ((NSEvent) -> Void)?
     var onCommand: ((Command) -> Void)?
@@ -13,6 +15,12 @@ package class FileTable: NSTableView {
 
     package override func keyDown(with event: NSEvent) {
         if onKeyDown?(event) != true { super.keyDown(with: event) }
+    }
+
+    /// AppKit asks here before it asks the menus. While a name is typed, a space belongs to it and not to Quick Look.
+    package override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if window?.firstResponder === self, isTyping?(event) == true { return onKeyDown?(event) == true }
+        return super.performKeyEquivalent(with: event)
     }
 
     package override func mouseDown(with event: NSEvent) {

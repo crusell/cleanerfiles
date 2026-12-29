@@ -32,6 +32,7 @@ public final class ContentSplitViewController: NSSplitViewController {
         addSplitViewItem(NSSplitViewItem(viewController: paneArea))
         window.model.onCloseRequest = { [weak self] in self?.view.window?.performClose(nil) }
         window.model.onFocusFileView = { [weak self] in self?.paneArea.focusActivePane() }
+        window.model.onQuickLook = { [weak self] in self?.paneArea.toggleQuickLook() }
         window.model.onGoToFolder = { [weak self] in self?.paneArea.goToFolder() }
     }
 
@@ -70,5 +71,8 @@ public final class ContentSplitViewController: NSSplitViewController {
 
     @objc private func windowDidBecomeKey() { window.didBecomeKey() }
 
-    @objc private func windowWillClose() { window.willClose() }
+    @objc private func windowWillClose() {
+        for pane in paneArea.panes { pane.windowWillClose() }
+        window.willClose()
+    }
 }
