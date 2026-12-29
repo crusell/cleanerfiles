@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="UTF-8"?><Error><Code>InvalidRequest</Code><Message>Bad request: Header `x-amz-copy-source` should be signed</Message><Resource>/cfm-s10/cfm-err/c</Resource><Region>garage</Region></Error>

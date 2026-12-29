@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchUpload</Code><Message>The specified multipart upload does not exist. The upload ID may be invalid, or the upload may have been aborted or completed.</Message><Resource>/cfm-s10/ops-seaweedfs-path-1798457293/multi part+å📦.bin.abort</Resource><RequestId>18F5676373E34AD37CD491C1</RequestId><Key>ops-seaweedfs-path-1798457293/multi part+å📦.bin.abort</Key><BucketName>cfm-s10</BucketName></Error>

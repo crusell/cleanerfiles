@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="UTF-8"?><CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Location>https://cfm-s10.s3.localhost/cfm-err/small</Location><Bucket>cfm-s10</Bucket><Key>cfm-err/small</Key><ETag>&quot;96e024ba2074fe77e8e965ba43a704be-2&quot;</ETag></CompleteMultipartUploadResult>
