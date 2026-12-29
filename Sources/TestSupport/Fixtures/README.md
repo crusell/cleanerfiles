@@ -22,7 +22,11 @@ Read through `Fixtures`. The subdirectories of `docs/testing.md` section 4.5 are
 
 ## `listings/`
 
-Each file starts with lines `# Source:`, `# Licence:`, `# Taken:` and `# Command:` (`LIST` or `MLSD`). After that comes each line of the listing, as raw bytes, and below it what `Unit_FTP_ListParser` expects:
+Each file starts with lines `# Source:`, `# Licence:`, `# Taken:` and `# Command:` (`LIST` or `MLSD`). After that comes each line of the listing, as raw bytes without its CR (the test appends CR LF), and below it what `Unit_FTP_ListParser` expects. Other lines that start with `# ` are comments, but `# Command: MLSD` switches the parser for the lines after it, so `LIST` comes first where a file has both.
+
+`<server>-<version>.txt` (`vsftpd`, `sftpgo`, `proftpd`) are the replies of the test servers, written by `scripts/test-servers record` (`proftpd` only with the nightly profile). Do not edit them. They have the `SYST` and `FEAT` replies as `# SYST:` and `# FEAT:` lines, then the listings of `seed` and of `seed/names` under `# Command: LIST`, and the same under `# Command: MLSD` where the server offers it. The expectations come from the seed tree and the documented rules, not from the parser. A server can leave seed entries out, such as hidden files.
+
+The expectations:
 
 - `=> kind`, size, time, link target and name, with a tab between them and `-` for a value that is unknown. The time shows its precision: `2016-01-12` (day), `2016-01-12 14:30` (minute), or `2016-01-12 14:30:00Z` (second, zone known). For dates without a year, now is 2017-03-10 23:00 UTC.
 - `=> dropped`: part of the listing but no entry (`total`, `.`, `..`).
