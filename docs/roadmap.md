@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T18` and `M1-T20` (one manual check of `M1-T12`, gap 18, and those of `M1-T16`, `M1-T17`, `M1-T18` and `M1-T20` open), `M3-T01`, `M3-T02` (its first criterion, the native servers, waits for a download that needs the product owner's agreement), `M3-T03`, `M3-T04`, `M3-T05`, `M3-T06` (its live server tests have not run on Linux), `M3-T09`, `M3-T12` and `M3-T13`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T05`, `M2-T09` to `M2-T14`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there, last checked with `M1-T16`. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T20` (one manual check of `M1-T12`, gap 18, and those of `M1-T16` to `M1-T20` open), `M3-T01`, `M3-T02` (its first criterion, the native servers, waits for a download that needs the product owner's agreement), `M3-T03`, `M3-T04`, `M3-T05`, `M3-T06` (its live server tests have not run on Linux), `M3-T09`, `M3-T12` and `M3-T13`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T05`, `M2-T09` to `M2-T14`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there, last checked with `M1-T16`. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -351,7 +351,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - [ ] `CFM_WARNINGS_AS_ERRORS=1 swift build --explicit-target-dependency-import-check error` and `CODESIGN_IDENTITY=- scripts/bundle.sh` succeed, and `ci.yml` is green on the main branch.
 - [ ] `swift test --filter 'Unit_|LocalDisk_'` passes, including `Unit_VFS_InMemoryConformance`.
 - [ ] `swift test --filter 'Unit_App_(WindowLaunch|PaneKeyboard|QuickLookItems)'` passes, and the manual steps for journeys 1, 2 and 8 in `M1-T16` and `M1-T19` pass on the debug bundle.
-- [ ] `CFM_PERF=1 swift test -c release --filter 'Perf_Local_Listing'` reports first rows of a 100,000-entry folder within 100 ms and the complete listing within 2 s.
+- [x] `CFM_PERF=1 swift test -c release --filter 'Perf_Local_Listing'` reports first rows of a 100,000-entry folder within 100 ms and the complete listing within 2 s.
 
 #### M1-T01: Repository, package scaffold, tooling and commands
 
@@ -613,9 +613,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Read first**: `ui.md` section 6 (local files and panel control only); `local-files.md` sections 9 and 13; `testing.md` sections 13 and 14; DS 17.
 - **Acceptance criteria**:
   - [ ] Journey 8: `Unit_App_QuickLookItems` (next item) is the unit-level check. Manual step on the debug bundle opened on a folder with two text files: select the first file and press Space, expected: the Quick Look panel opens and shows that file's text; press ↓, expected: the panel shows the second file; press Space, expected: the panel closes and the pane keeps keyboard focus. Then, which no test covers because the panel looks for its pane only when a window is active: ⌘Y and F3 open and close it too; with the panel open, move the focus to the sidebar with ⌥⇥ and click the panel, expected: it still shows the file; change and save the file in another app, expected: the panel shows the new text.
-  - [ ] `swift test --filter 'Unit_App_QuickLookItems'` passes: one preview item per selected entry in display order; with nothing selected, one item for the current folder; changing the selection updates the panel's items.
-  - [ ] `CFM_PERF=1 CFM_PERF_STRICT=1 swift test -c release --filter 'Perf_Local_Listing'` passes on the reference Mac: first batch of a 100,000-entry APFS folder within 100 ms, stream finished within 2 s, memory for the listing at most 60 MB; the medians are written to `.build/perf/` and the accepted values to `Tests/Perf/baseline.json`.
-- **Note from `M1-T20`**: add the Quick Look topic to the Help (`ui.md` section 9.12).
+  - [x] `swift test --filter 'Unit_App_QuickLookItems'` passes: one preview item per selected entry in display order; with nothing selected, one item for the current folder; changing the selection updates the panel's items.
+  - [x] `CFM_PERF=1 CFM_PERF_STRICT=1 swift test -c release --filter 'Perf_Local_Listing'` passes on the reference Mac: first batch of a 100,000-entry APFS folder within 100 ms, stream finished within 2 s, memory for the listing at most 60 MB; the medians are written to `.build/perf/` and the accepted values to `Tests/Perf/baseline.json`.
+- **Result** (2026-12-29, Mac mini M1, while other builds ran): first batch 2.6 ms, complete 0.27 s, 35 MB. Right after the volume was attached the first batch took 114 ms and the listing 1.2 s; the limits apply to the medians of the five runs after that. Measure the baseline again on a quiet Mac in `M9`. The manual step (journey 8) is open.
 - **Out of scope**: Remote previews and the placeholder view (`M3-T23`); thumbnails in icon view (`M4-T09`).
 
 #### M1-T20: In-app Help
