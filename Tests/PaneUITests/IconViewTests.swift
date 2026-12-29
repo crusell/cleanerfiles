@@ -331,6 +331,24 @@ struct Unit_App_IconView {
         }
     }
 
+    @Test("A scroll bar that takes a place of its own leaves the number of items in a line right")
+    func scrollBar() async {
+        let icons = Icons()
+        defer { icons.close() }
+        icons.controller.scrollView.scrollerStyle = .legacy
+        // Five items fit without the bar, and four with it.
+        icons.window.setContentSize(NSSize(width: 600, height: 500))
+        icons.window.update()
+        #expect(icons.tab.iconsInLine == 5)
+        await icons.load(files(0..<1_000))
+        #expect(icons.grid.bounds.width < 600)
+        #expect(icons.grid.frame(ofRow: 4).minY > icons.grid.frame(ofRow: 0).minY)
+        #expect(icons.controller.isLaidOut)
+        #expect(icons.tab.iconsInLine == 4)
+        icons.scroll(to: 400)
+        #expect(icons.tab.scrollAnchor == name("0400"))
+    }
+
     @Test("A resize while the folder is read does not lose the item to scroll to")
     func resizeWhileLoading() async {
         let icons = Icons()

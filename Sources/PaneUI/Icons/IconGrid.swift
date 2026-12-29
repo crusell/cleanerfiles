@@ -10,6 +10,7 @@ package final class IconGrid: NSCollectionView, FileContentView, NSUserInterface
     var onFocusChange: (() -> Void)?
     /// The window has moved to a display with another scale.
     var onScaleChange: (() -> Void)?
+    var onWidthChange: (() -> Void)?
     private static let smallChange = 100
 
     package override func keyDown(with event: NSEvent) {
@@ -58,6 +59,12 @@ package final class IconGrid: NSCollectionView, FileContentView, NSUserInterface
                 center.addObserver(self, selector: #selector(focusDidChange), name: name, object: window)
             }
         }
+    }
+
+    package override func setFrameSize(_ newSize: NSSize) {
+        let old = frame.width
+        super.setFrameSize(newSize)
+        if frame.width != old { onWidthChange?() }
     }
 
     package override func viewDidChangeBackingProperties() {

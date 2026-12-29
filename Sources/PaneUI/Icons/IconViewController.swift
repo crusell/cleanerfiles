@@ -40,6 +40,8 @@ package final class IconViewController: FileViewController {
         grid.onClick = { [weak self] in self?.click($0, $1) }
         grid.onFocusChange = { [weak self] in self?.showEmphasis() }
         grid.onScaleChange = { [weak self] in self?.loadIcons() }
+        // A scroll bar that appears makes the grid narrower without a layout of the scroll view.
+        grid.onWidthChange = { [weak self] in self?.scrollView.needsLayout = true }
 
         // The place of an item follows from the width, so the first rows need one.
         scrollView.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
