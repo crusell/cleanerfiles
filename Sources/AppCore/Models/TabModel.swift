@@ -16,20 +16,34 @@ public final class TabModel {
     /// second one does not go back to the folder that the first one left.
     @ObservationIgnored private var cameFrom: HistoryDirection?
     private enum HistoryDirection { case back, forward }
-    public let listing: ListingModel
-    public var viewMode = ViewMode.list
+    /// In column view another one after a navigation: that of the column.
+    public private(set) var listing: ListingModel
+    public var viewMode = ViewMode.list {
+        didSet { updateFolderColumns() }
+    }
+    /// The columns of the column view: the folders from the root to `location`, and the selected folder. Empty in the
+    /// other view modes.
+    package private(set) var folderColumns: [FolderColumn] = []
+    /// Of all folders that the tab shows.
+    var listings: [ListingModel] { folderColumns.isEmpty ? [listing] : folderColumns.map(\.listing) }
     public var sort = SortDescriptor() {
-        didSet { listing.arrangement.sort = sort }
+        didSet {
+            for listing in listings { listing.arrangement.sort = sort }
+        }
     }
     public var foldersFirst = true {
-        didSet { listing.arrangement.foldersFirst = foldersFirst }
+        didSet {
+            for listing in listings { listing.arrangement.foldersFirst = foldersFirst }
+        }
     }
     /// The text of Filter in Pane.
     public var filter: String? {
         didSet { listing.arrangement.filter = filter }
     }
     public var columns = ColumnSpec.defaults
-    public var selection = Selection()
+    public var selection = Selection() {
+        didSet { updateFolderColumns() }
+    }
     /// The name of the top visible row.
     public var scrollAnchor: FileName?
     /// What the file system allows in this folder. nil until whoever lists the folder has set it.
@@ -114,13 +128,26 @@ public final class TabModel {
                 selection: Selection(names: [left], anchor: left)))
     }
 
-    /// The folder that Open enters: the only selected item, if it is shown and is a folder.
-    var selectedFolder: Location? {
+    /// The only selected item, if it is shown.
+    private var selectedEntry: Entry? {
         let rows = listing.rows
         guard selection.names.count == 1, let name = selection.names.first, let index = rows.indexByName[name],
-            rows.order.contains(index), rows.entries[Int(index)].isFolder, let path = try? location.path.appending(name)
+            rows.order.contains(index)
         else { return nil }
+        return rows.entries[Int(index)]
+    }
+
+    /// The folder that Open enters: the only selected item, if it is shown and is a folder.
+    var selectedFolder: Location? {
+        guard let entry = selectedEntry, entry.isFolder, let path = try? location.path.appending(entry.name) else {
+            return nil
+        }
         return Location(fileSystem: location.fileSystem, path: path)
+    }
+
+    /// What the preview column shows: the only selected item, if it is shown and is no folder.
+    package var selectedFile: Entry? {
+        selectedEntry.flatMap { $0.isFolder ? nil : $0 }
     }
 
     /// The selected items that are shown, in the order of the list.
@@ -129,6 +156,54 @@ public final class TabModel {
         let selected = Set(selection.names.compactMap { rows.indexByName[$0] })
         return rows.order.filter(selected.contains).map { rows.entries[Int($0)] }
     }
+
+    // MARK: - Columns
+
+    /// Brings the columns in line with the location and the selection. To be called too when the rows of `listing` have
+    /// changed, which is not observable: whether the selected item is a folder is known only when it has been read.
+    func updateFolderColumns() {
+        var folders: [Location] = []
+        if viewMode == .columns {
+            folders = sequence(first: location.path, next: \.parent).reversed().map {
+                Location(fileSystem: location.fileSystem, path: $0)
+            }
+            if let selectedFolder { folders.append(selectedFolder) }
+        }
+        guard folders != folderColumns.map(\.location) else { return }
+        let old = folderColumns
+        folderColumns = folders.map { folder in
+            if let column = old.first(where: { $0.location == folder }) { return column }
+            let isActive = folder == location
+            return FolderColumn(
+                folder, listing: isActive ? listing : newListing(), scrollAnchor: isActive ? scrollAnchor : nil,
+                of: self)
+        }
+        for column in old where !column.isShown && column.listing !== listing { column.listing.stop() }
+    }
+
+    /// For another folder, which shows its rows as this one does.
+    private func newListing() -> ListingModel {
+        let new = ListingModel()
+        new.arrangement = listing.arrangement
+        new.arrangement.filter = nil
+        return new
+    }
+
+    /// Makes the folder of `column` that of the tab, and keeps what is selected in the column.
+    package func enter(_ column: FolderColumn) {
+        guard !column.isActive else { return }
+        navigate(to: HistoryEntry(location: column.location, selection: column.selection))
+    }
+
+    /// Enters the column of the selected folder and selects its first item. Returns false when no folder is selected.
+    package func enterNextColumn() -> Bool {
+        guard let column = folderColumns.last, !column.isActive else { return false }
+        enter(column)
+        if let first = listing.rows.orderedNames.first { selection.select(first) }
+        return true
+    }
+
+    // MARK: - Navigation
 
     private func navigate(to entry: HistoryEntry) {
         history.push(current)
@@ -142,14 +217,15 @@ public final class TabModel {
 
     private func show(_ entry: HistoryEntry) {
         visit += 1
-        // Observers are called at each change, so the old folder's rows have to be gone before the location changes.
-        listing.stop()
         filter = nil
+        let column = folderColumns.first { $0.location == entry.location }
+        // Observers are called at each change, so the old folder's rows have to be gone before the location changes.
+        if folderColumns.isEmpty { listing.stop() } else { listing = column?.listing ?? newListing() }
         capabilities = nil
         bookmark = nil
         isUnchecked = false
         location = entry.location
-        scrollAnchor = entry.scrollAnchor
+        scrollAnchor = if let column { column.scrollAnchor } else { entry.scrollAnchor }
         selection = entry.selection
     }
 }

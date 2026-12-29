@@ -7,12 +7,13 @@ import VFS
 @MainActor
 public final class PaneViewController: NSViewController {
     /// A folder that is read faster than this shows no loading view (design-spec.md section 9.2).
-    private static let loadingDelay = Duration.milliseconds(150)
+    static let loadingDelay = Duration.milliseconds(150)
 
     /// What the provider has been asked for. The number of items that are being read is no part of it.
     private struct Asked: Equatable {
         let tab: ObjectIdentifier
         let location: Location
+        let viewMode: ViewMode
         let state: PaneState
     }
 
@@ -28,7 +29,8 @@ public final class PaneViewController: NSViewController {
     private let stack: NSStackView
 
     /// The only one, and it serves the current tab.
-    package private(set) var fileViewController: ListViewController?
+    package private(set) var fileViewController: (any FileView)?
+    private var shownViewMode: ViewMode?
     private(set) var stateViewController: NSViewController?
     private var bannerViewController: NSViewController?
     /// While the pane controls the Quick Look panel, which does not keep them.
@@ -130,8 +132,8 @@ public final class PaneViewController: NSViewController {
     // MARK: - Following the folder
 
     private func observe() {
-        let (tab, location, summary, rootName) = withObservationTracking {
-            (folder.tab, folder.tab.location, folder.summary, folder.volumeNames[.root])
+        let (tab, location, summary, rootName, _) = withObservationTracking {
+            (folder.tab, folder.tab.location, folder.summary, folder.volumeNames[.root], folder.tab.viewMode)
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 // The folder follows a change of the window in a task of its own, which is queued by now. After it, the
@@ -147,24 +149,31 @@ public final class PaneViewController: NSViewController {
         askForChrome(summary, of: tab, at: location)
     }
 
-    /// Every view mode shows the list until there are others.
+    /// The icon view shows the list until there is one.
     private func showFileView(of tab: TabModel) {
-        guard fileViewController?.tab !== tab else { return }
+        guard fileViewController?.tab !== tab || shownViewMode != tab.viewMode else { return }
+        shownViewMode = tab.viewMode
         let hadFocus = isInContainer(view.window?.firstResponder)
         // The old view goes with its scroll view. No scroll view gets another document view (ui.md section 1.3).
         remove(fileViewController)
-        let list = ListViewController(tab: tab, window: folder.window)
-        fileViewController = list
-        addChild(list)
-        container.addSubview(list.view)
-        pin(list.view, to: container)
+        let fileView: any FileView =
+            switch tab.viewMode {
+            case .columns: ColumnViewController(tab: tab, window: folder.window)
+            case .list, .icons: ListViewController(tab: tab, window: folder.window)
+            }
+        fileViewController = fileView
+        addChild(fileView)
+        // Under a state view, which can be there already.
+        container.addSubview(fileView.view, positioned: .below, relativeTo: nil)
+        pin(fileView.view, to: container)
         if hadFocus { focusFileView() }
     }
 
     private func askForChrome(_ summary: PaneSummary, of tab: TabModel, at location: Location) {
         var comparable = summary.state
         if case .loadingMore = comparable { comparable = .loadingMore(count: 0) }
-        let now = Asked(tab: ObjectIdentifier(tab), location: location, state: comparable)
+        let now = Asked(
+            tab: ObjectIdentifier(tab), location: location, viewMode: tab.viewMode, state: comparable)
         guard now != asked else { return }
         let isSameFolder = asked?.tab == now.tab && asked?.location == now.location
         asked = now
@@ -172,6 +181,10 @@ public final class PaneViewController: NSViewController {
         showBanner(chrome.banner(for: summary.state, in: folder))
 
         switch summary.state {
+        // Each column shows its own state, and the others stay usable.
+        case _ where tab.viewMode == .columns:
+            shown = nil
+            showStateView(nil)
         // A folder without rows would be left blank for the time of the refresh.
         case .refreshing where summary.itemCount == 0 && isSameFolder:
             break

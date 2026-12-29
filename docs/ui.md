@@ -333,10 +333,19 @@ Refresh triggers are those of architecture.md section 7.1: after any job that to
 | Mode | AppKit class | Notes |
 |---|---|---|
 | List (default) | View-based `NSTableView` with self-drawn cells, flat, in its own `NSScrollView` | `usesAutomaticRowHeights` off; one fixed `rowHeight` from density and text size (DS 8.4). Columns do not resize with the window; a wider set scrolls horizontally. No disclosure triangles in v1. `NSOutlineView` is reserved for tree expansion in a later version. |
-| Columns | A horizontal `NSScrollView` holding one single-column `NSTableView` per folder level, plus a preview column | Each column has its own `ListingModel`, so each loads and fails independently (DS 9.1). `NSBrowser` is not used (section 14, D2). |
+| Columns | A horizontal `NSScrollView` holding one single-column `NSTableView` per folder level, plus a preview column | Each column has its own `ListingModel`, so each loads and fails independently (DS 9.1). `NSBrowser` is not used (section 14, D2). See "Column view" below. |
 | Icons | `NSCollectionView` with `NSCollectionViewFlowLayout` and a fixed `itemSize`, in its own `NSScrollView`. A layout with computed frames was no faster in S14. | Local items show Quick Look thumbnails generated for visible items only; remote items show type icons (section 6). |
 
 All three share one data source object per listing (`ListingDataSource`), the selection model, drag and drop, the context menu, type-select, inline rename, Quick Look and the pane states.
+
+Column view:
+
+- The columns follow from the tab (`TabModel.folderColumns`): one for each folder from the root of the file system to `location`, and one for the selected item when that is a single folder. A single selected file has the preview column instead, with its thumbnail (for a server the icon of its type), name, kind, size and dates.
+- `location`, `listing` and `selection` of the tab are those of one column, the active one, so every command, the path bar and the status bar work as in list view. The table of that column has the focus. In a column before it the folder of the next one is selected.
+- Moving to another column, with → and ← or a click in it, is a navigation with an entry in the history. It takes over the listing that the column has, so no rows are read before they show. → selects the first item of a column in which nothing is selected.
+- `PaneFolder` lists the active column as it does the folder of any tab, and `ColumnListings` the others: each has a watcher of its own while the pane shows, unless the volume has to be polled. The sort order, hidden files and Reload are for every column, and the filter for the active one.
+- A column shows its own spinner and its own error text. The state views of the pane, with their buttons, are for the other view modes.
+- A column is 190 pt wide at first and at least 100 pt. After a change of the columns the view scrolls to the last one.
 
 ### 2.4 Columns, sorting, grouping, hidden files, folder sizes
 

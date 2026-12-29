@@ -52,30 +52,41 @@ final class CountingTable: FileTable {
     }
 }
 
-/// A list view in an off-screen window that follows a real `ListingModel`. Checks after every update that the view has
+/// The view modes in which selecting, typing and the keys work alike.
+let fileViewModes: [ViewMode] = [.list, .columns]
+
+/// A list view, or a column view, in an off-screen window that follows a real `ListingModel`. Checks after every update that the view has
 /// the rows of that update and shows them.
 @MainActor
 final class TestPane {
     let clock = ManualClock()
     let tab: TabModel
     let model: WindowModel
-    let table = CountingTable()
     let window: OffscreenWindow
-    private(set) var controller: ListViewController!
+    private var list: ListViewController?
+    let columnView: ColumnViewController?
+    /// The list, or the column of the tab's folder.
+    var controller: ListViewController! { columnView?.table.dataSource as? ListViewController ?? list }
+    private let listTable = CountingTable()
+    var table: FileTable { columnView?.table ?? listTable }
+    var reloads: Int { listTable.reloads }
     private(set) var applied: [ListingUpdate] = []
     var checksUpdates = true
 
     init(
         at location: Location = Location(fileSystem: .local, path: .root), selection: Selection = Selection(),
-        icons: LocalIcons = LocalIcons { _ in nil }
+        icons: LocalIcons = LocalIcons { _ in nil }, mode: ViewMode = .list
     ) {
         tab = TabModel(location: location, listing: ListingModel(clock: clock))
         tab.selection = selection
         let other = TabModel(location: location)
         model = WindowModel(first: PaneModel(tab: tab), second: PaneModel(tab: other))
-        controller = ListViewController(tab: tab, window: model, table: table, icons: icons)
-        window = OffscreenWindow(showing: controller)
-        controller.didApply = { [weak self] in self?.didApply($0) }
+        tab.viewMode = mode
+        columnView = mode == .columns ? ColumnViewController(tab: tab, window: model) : nil
+        list =
+            mode == .columns ? nil : ListViewController(tab: tab, window: model, table: listTable, icons: icons)
+        window = OffscreenWindow(showing: columnView ?? list!)
+        followController()
     }
 
     func close() {
@@ -83,7 +94,12 @@ final class TestPane {
     }
 
     func releaseController() {
-        controller = nil
+        list = nil
+    }
+
+    /// A navigation in column view has another controller.
+    private func followController() {
+        controller.didApply = { [weak self] in self?.didApply($0) }
     }
 
     private func didApply(_ update: ListingUpdate) {
@@ -102,6 +118,7 @@ final class TestPane {
         #expect(table.numberOfRows == rows.order.count, comment, sourceLocation: location)
         #expect(shown(.name) == rows.displays, comment, sourceLocation: location)
         let text = ListText()
+        if columnView != nil { return }
         #expect(
             shown(.size) == rows.order.map { text.text(for: .size, of: rows.entries[Int($0)]) }, comment,
             sourceLocation: location)
@@ -154,6 +171,7 @@ final class TestPane {
         _ action: () -> Void, until isLast: (ListingUpdate) -> Bool = { $0.change != .stateChanged },
         at location: SourceLocation = #_sourceLocation
     ) async -> ListingUpdate? {
+        followController()
         let count = applied.count
         action()
         await wait(until: { applied.dropFirst(count).contains(where: isLast) }, at: location)
@@ -232,10 +250,10 @@ struct Unit_App_ListDataSource {
     func batches() async {
         let pane = TestPane()
         defer { pane.close() }
-        let reloads = pane.table.reloads
+        let reloads = pane.reloads
         let files = await pane.list([batch("m", 0..<40), batch("a", 0..<5) + batch("z", 0..<5), batch("n", 0..<3)])
         await pane.finish(files)
-        #expect(pane.table.reloads == reloads)
+        #expect(pane.reloads == reloads)
         #expect(pane.applied.filter { if case .inserted = $0.change { true } else { false } }.count == 3)
         #expect(pane.shown(.name) == pane.tab.listing.rows.displays)
     }
@@ -292,7 +310,7 @@ struct Unit_App_ListDataSource {
         defer { pane.close() }
         await pane.read(memory, isRefresh: false)
         let cell = try #require(pane.cell(.size, 2))
-        let reloads = pane.table.reloads
+        let reloads = pane.reloads
         try await memory.remove(.root.appending("a"))
         try await memory.writeFile(.root.appending("bb"), Data())
         try await memory.writeFile(
@@ -306,7 +324,7 @@ struct Unit_App_ListDataSource {
                     false
                 }
             })
-        #expect(pane.table.reloads == reloads)
+        #expect(pane.reloads == reloads)
         #expect(pane.shown(.name) == ["b", "bb", "c", "d", "e"])
         #expect(pane.cell(.size, 2) === cell)
     }

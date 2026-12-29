@@ -1278,6 +1278,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] A restored remote tab stays in "Not connected" and connects only when first shown and "Reconnect automatically" is on; restoring raises no sheet (unit test with a fake engine).
   - [ ] Journey 10: `Unit_App_PaneState` (above) covers the Disconnected and Reconnecting rows from scripted events, including `disconnected(.engineRestarted)`. Manual step with a pane connected to the native SFTPGo: run `pkill -KILL CleanerFilesEngine` in Terminal, expected: within 2 s the remote pane shows the reconnect banner; choose Reconnect, expected: the listing returns without a host-key sheet.
 - **Notes from `M2-T05`**: The app creates one `EngineClient` with its `PromptCoordinator` as handler (`M2-T04`), reads its `updates` for as long as it runs and passes each to the `EngineEventRouter`. The relaunched engine knows no connection, so Reconnect calls `ConnectionStates.add`, sends `connect`, and the listings of that connection start again at `connected`. `stopped` needs the banner with Try Again (`allowRelaunch()`; transfers.md section 16). A connection added in the instant after a crash can show Reconnecting until its next state event.
+- **Note from `M4-T08`**: the `listings` closure of the `EngineEventRouter` has to return every element of `TabModel.listings` for each tab, not only `TabModel.listing`: in column view each column has a listing of its own, and all of them lose the connection.
 - **Out of scope**: Dropping files on a sidebar server (works through `M2-T23` once the pane is connected; the "connect first" path is checked manually here).
 
 #### M3-T21: Remote transfers with resume
@@ -1476,8 +1477,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_App_ColumnView'` passes with off-screen views: selecting a folder appends a column with its own listing; selecting a file shows the preview column; ← and → move between columns; an error in one column leaves the others usable; switching to list view and back keeps location and selection.
   - [ ] `swift test --filter 'Unit_App_ViewModeSwitch'` passes: with 100,000 rows loaded, each view mode is switched to and back 20 times in a child process whose memory is capped at 1 GB and whose time is capped at 60 s. Replacing the `documentView` of a populated table twice hung and grew to 9.4 GB in spike S14; each view mode therefore has its own scroll view, which is removed as a whole. `M4-T09` adds the icon view to this test.
-  - [ ] Selection, type-select, drag and drop, context menu and Quick Look behave as in list view (the shared tests of `M1-T15` and `M2-T23` are parameterised over the view mode).
-  - [ ] Manual check: ⌘3 switches to columns in a folder four levels deep; the scroll view shows the last columns and resizing a column divider works.
+  - [ ] Selection, type-select, drag and drop, context menu and Quick Look behave as in list view (the shared tests of `M1-T15` and `M2-T23` are parameterised over the view mode). Left: drag and drop and the context menu, which list view does not have yet. `M2-T23` runs its tests for columns too (`fileViewModes` in `Tests/PaneUITests/`).
+  - [ ] Manual check: ⌘3 switches to columns in a folder four levels deep; the scroll view shows the last columns and resizing a column divider works. Then: click a file, expected: a preview with its thumbnail; click a folder in the first column, expected: the columns after it go and the path bar follows; scroll sideways with two fingers over a column, expected: the columns move, and up and down only that column.
 - **Out of scope**: Tree expansion in list view (deferred).
 
 #### M4-T09: Icon view

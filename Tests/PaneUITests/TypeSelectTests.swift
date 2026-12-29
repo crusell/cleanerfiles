@@ -13,16 +13,16 @@ private func file(_ text: String) -> Entry {
 @MainActor
 @Suite(.serialized, .tags(.unit, .app))
 struct Unit_App_TypeSelect {
-    private func pane(_ names: String...) async -> TestPane {
-        let pane = TestPane()
+    private func pane(_ mode: ViewMode, _ names: String...) async -> TestPane {
+        let pane = TestPane(mode: mode)
         await pane.load(names.map(file))
         pane.window.makeFirstResponder(pane.table)
         return pane
     }
 
-    @Test("Typed characters select the first name in display order that starts with them")
-    func prefix() async {
-        let pane = await pane("alpha", "beta", "berry", "bench", "zeta")
+    @Test("Typed characters select the first name in display order that starts with them", arguments: fileViewModes)
+    func prefix(mode: ViewMode) async {
+        let pane = await pane(mode, "alpha", "beta", "berry", "bench", "zeta")
         defer { pane.close() }
         for (text, selected) in [("b", "bench"), ("e", "bench"), ("r", "berry"), ("x", "berry"), ("y", "berry")] {
             pane.press(.text(text))
@@ -36,9 +36,9 @@ struct Unit_App_TypeSelect {
         #expect(pane.selected == ["beta"])
     }
 
-    @Test("After 1 s without a key the next one begins a new text")
-    func pause() async {
-        let pane = await pane("alpha", "beta", "bz", "zeta")
+    @Test("After 1 s without a key the next one begins a new text", arguments: fileViewModes)
+    func pause(mode: ViewMode) async {
+        let pane = await pane(mode, "alpha", "beta", "bz", "zeta")
         defer { pane.close() }
         pane.press(.text("b"), at: 10)
         pane.press(.text("z"), at: 10.99)
@@ -55,19 +55,19 @@ struct Unit_App_TypeSelect {
             ("É", "eclair"), ("sma", "Småland"), ("SMÅ", "Småland"), ("oe", "Œuvre"), ("œu", "Œuvre"),
             ("cafe b", "Cafe\u{301} bar"), ("1", "10"), ("日", "日本"), ("strass", "Straße"),
             ("ก", "กิน"), ("क", "किताब"), ("한", "\u{1112}\u{1161}\u{11AB}글"),
-        ])
-    func folding(typed: String, selected: String) async {
+        ], fileViewModes)
+    func folding(text: (typed: String, selected: String), mode: ViewMode) async {
         let pane = await pane(
-            "eclair", "Småland", "Œuvre", "Cafe\u{301} bar", "10", "日本", "Straße", "กิน", "किताब",
+            mode, "eclair", "Småland", "Œuvre", "Cafe\u{301} bar", "10", "日本", "Straße", "กิน", "किताब",
             "\u{1112}\u{1161}\u{11AB}글")
         defer { pane.close() }
-        pane.press(.text(typed))
-        #expect(pane.selected == [selected])
+        pane.press(.text(text.typed))
+        #expect(pane.selected == [text.selected])
     }
 
-    @Test("A space belongs to the name that is being typed, but does not begin one")
-    func space() async {
-        let pane = await pane(" x", "my car", "my dog")
+    @Test("A space belongs to the name that is being typed, but does not begin one", arguments: fileViewModes)
+    func space(mode: ViewMode) async {
+        let pane = await pane(mode, " x", "my car", "my dog")
         defer { pane.close() }
         pane.press(.space, at: 1)
         #expect(pane.selected == [])
@@ -75,9 +75,11 @@ struct Unit_App_TypeSelect {
         #expect(pane.selected == ["my dog"])
     }
 
-    @Test("Characters with ⌘ or ⌃, and keys that type no text, select nothing; ⇧ and ⌥ type text")
-    func modifiers() async {
-        let pane = await pane("alpha", "beta")
+    @Test(
+        "Characters with ⌘ or ⌃, and keys that type no text, select nothing; ⇧ and ⌥ type text",
+        arguments: fileViewModes)
+    func modifiers(mode: ViewMode) async {
+        let pane = await pane(mode, "alpha", "beta")
         defer { pane.close() }
         pane.press(.text("b"), .command)
         pane.press(.text("b"), .control)
@@ -90,9 +92,9 @@ struct Unit_App_TypeSelect {
         #expect(pane.selected == ["alpha"])
     }
 
-    @Test("It works while the folder is still being read, and scrolls to the row")
-    func partial() async {
-        let pane = TestPane()
+    @Test("It works while the folder is still being read, and scrolls to the row", arguments: fileViewModes)
+    func partial(mode: ViewMode) async {
+        let pane = TestPane(mode: mode)
         defer { pane.close() }
         _ = await pane.list([(0..<300).map { file("m\($0)") }, [file("zeta")]])
         #expect(pane.tab.listing.state == .partial(count: 301))
@@ -102,9 +104,9 @@ struct Unit_App_TypeSelect {
         #expect(pane.table.rows(in: pane.table.visibleRect).contains(300))
     }
 
-    @Test("An arrow, a command and a click end the text")
-    func otherKeys() async {
-        let pane = await pane("alpha", "b x", "beta", "eta")
+    @Test("An arrow, a command and a click end the text", arguments: fileViewModes)
+    func otherKeys(mode: ViewMode) async {
+        let pane = await pane(mode, "alpha", "b x", "beta", "eta")
         defer { pane.close() }
         pane.press(.text("b"))
         pane.press(.down)
@@ -120,7 +122,7 @@ struct Unit_App_TypeSelect {
 
     @Test("A navigation ends the text")
     func navigation() async {
-        let pane = await pane("beta")
+        let pane = await pane(.list, "beta")
         defer { pane.close() }
         pane.press(.text("b"))
         pane.tab.navigate(to: Location(fileSystem: .local, path: path("x")))
