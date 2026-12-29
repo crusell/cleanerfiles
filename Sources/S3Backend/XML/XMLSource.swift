@@ -40,10 +40,7 @@ final class XMLSource: InputStream {
             if !isStarted { try start() }
             while chunk.isEmpty, let next = try next() { chunk = next }
             let count = min(length, chunk.count)
-            size += count
-            guard size <= Self.maximumSize else {
-                throw VFSError.protocolViolation(detail: "XML that is too long")
-            }
+            try self.count(count)
             chunk.copyBytes(to: buffer, count: count)
             // A slice would keep the storage of all chunks.
             chunk = count == chunk.count ? Data() : chunk.dropFirst(count)
@@ -56,6 +53,11 @@ final class XMLSource: InputStream {
         }
     }
 
+    private func count(_ bytes: Int) throws {
+        size += bytes
+        guard size <= Self.maximumSize else { throw VFSError.protocolViolation(detail: "XML that is too long") }
+    }
+
     /// Reads the XML declaration, which names the encoding. The parser also guesses the encoding from the first four
     /// bytes, which it wants in one piece.
     private func start() throws {
@@ -64,12 +66,16 @@ final class XMLSource: InputStream {
         while let next = try next() {
             head += next
             if head.starts(with: [0xEF, 0xBB, 0xBF]) { head = Data(head.dropFirst(3)) }
+            // S3 can send white space while it completes an upload, and nothing may come before the declaration.
+            let content = Data(head.drop { $0 <= UInt8(ascii: " ") })
+            try count(head.count - content.count)
+            head = content
             if head.count >= Self.declaration.count, !head.starts(with: Self.declaration) { break }
             if head.range(of: Data("?>".utf8)) != nil || head.count > Self.maximumDeclaration { break }
         }
         chunk = head
         guard let first = head.first else { return }
-        guard first == UInt8(ascii: "<") || first <= UInt8(ascii: " ") else { throw Self.refusal }
+        guard first == UInt8(ascii: "<") else { throw Self.refusal }
         guard head.starts(with: Self.declaration) else { return }
         guard let end = head.range(of: Data("?>".utf8)), end.lowerBound <= Self.maximumDeclaration else {
             throw Self.refusal

@@ -76,6 +76,15 @@ private func violation(_ reason: String) -> VFSError { .protocolViolation(detail
         #expect(try ObjectListing(fixture(server, "ListObjectsV2-empty-200")).objects.isEmpty)
     }
 
+    @Test func anObjectBesideAFolderOfTheSameNameIsLeftOut() throws {
+        let folder = "<CommonPrefixes><Prefix>a/logs/</Prefix></CommonPrefixes>"
+        let page = try ObjectListing(listing(object("a/logs") + object("a/logs.txt") + folder))
+        let (entries, unsafeNames) = page.entries(in: Data("a/".utf8))
+        #expect(entries.map(\.name.display) == ["logs", "logs.txt"])
+        #expect(entries.map(\.kind) == [.directory, .file])
+        #expect(unsafeNames == 1)
+    }
+
     @Test func namesAreDecodedOnlyIfTheDocumentSaysSo() throws {
         let key = object("a+b%2Bc%zz%4")
         #expect(try ObjectListing(listing(key)).objects.map(\.key) == [Data("a+b%2Bc%zz%4".utf8)])
@@ -121,6 +130,19 @@ private func violation(_ reason: String) -> VFSError { .protocolViolation(detail
         #expect(throws: try S3Error(slow)) { try deleteFailures(slow) }
         #expect(try S3Error(slow).code == "SlowDown")
         #expect(throws: violation("S3 document of another kind")) { try S3Error(listing("")) }
+    }
+
+    /// S3 sends white space so that the connection stays open while it works.
+    @Test(arguments: [" ", "\n", "  \r\n\t  ", String(repeating: " ", count: 5000)])
+    func whiteSpaceBeforeTheDocumentIsSkipped(_ space: String) throws {
+        let start = space + "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        let done = "<CompleteMultipartUploadResult><ETag>a</ETag></CompleteMultipartUploadResult>"
+        #expect(try resultETag(Data((start + done).utf8)) == "a")
+        let failed = Data((start + "<Error><Code>InternalError</Code></Error>").utf8)
+        #expect(throws: try S3Error(failed)) { try resultETag(failed) }
+        #expect(throws: violation("XML with a document type or in another encoding")) {
+            try resultETag(Data((space + "<?xml version=\"1.0\" encoding=\"UTF-7\"?>" + done).utf8))
+        }
     }
 
     // MARK: Multipart uploads, copies and deletes
@@ -265,6 +287,9 @@ private func violation(_ reason: String) -> VFSError { .protocolViolation(detail
         #expect(throws: violation("XML with a text that is too long")) { try ObjectListing(long(65_537)) }
         #expect(throws: violation("XML that is too long")) {
             try ObjectListing(listing("<!--\(String(repeating: "x", count: XMLSource.maximumSize))-->"))
+        }
+        #expect(throws: violation("XML that is too long")) {
+            try ObjectListing(Data(String(repeating: " ", count: XMLSource.maximumSize + 1).utf8))
         }
     }
 

@@ -30,7 +30,8 @@ package struct ObjectListing {
     }
 
     /// The entries of the folder whose key is `prefix`, which ends in "/" or is empty, and the number of keys that no
-    /// path can hold or that are not in that folder. For a page that was asked for with the delimiter "/".
+    /// path can hold or that are not in that folder. An object "a" beside a folder "a/" is one of them: two entries cannot
+    /// have the same name, and without the folder everything in it would be missing. The two can be on different pages. For a page that was asked for with the delimiter "/".
     package func entries(in prefix: Data) -> (entries: [Entry], unsafeNames: Int) {
         var entries: [Entry] = []
         var unsafeNames = 0
@@ -49,7 +50,12 @@ package struct ObjectListing {
             }
         }
         // The one with the key of the folder is its marker.
+        let folders = Set(commonPrefixes)
         for object in objects where object.key != prefix {
+            guard !folders.contains(object.key + [UInt8(ascii: "/")]) else {
+                unsafeNames += 1
+                continue
+            }
             add(object.key) {
                 var details: [String: String] = [:]
                 details["etag"] = object.etag
