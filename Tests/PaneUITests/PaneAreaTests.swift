@@ -108,6 +108,22 @@ struct Unit_App_PaneArea {
         #expect(area.frames.map(\.width) == [500, 500])
     }
 
+    @Test("The window model moves the focus to the active pane and to its path bar")
+    func focusRequests() throws {
+        let files = InMemoryFileSystem(id: .local)
+        let window = MainWindows(arguments: [], services: quietServices(files)) { _ in }.window(UUID())
+        let controller = ContentSplitViewController(window: window, chrome: NoChrome())
+        let offscreen = OffscreenWindow(showing: controller)
+        defer { offscreen.close() }
+        offscreen.makeFirstResponder(nil)
+        window.model.perform(.focusNextRegion)
+        #expect(window.model.activePane == .second)
+        #expect(offscreen.firstResponder === controller.paneArea.panes[1].fileViewController?.table)
+        window.model.perform(.goToFolder)
+        #expect(window.model.keyFocus == .text)
+        #expect((offscreen.firstResponder as? NSView)?.isDescendant(of: controller.paneArea.panes[1].view) == true)
+    }
+
     @Test("The window knows whether its keys go to a file view, to text or elsewhere")
     func keyFocus() async {
         let area = Area()

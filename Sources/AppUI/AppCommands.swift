@@ -58,13 +58,19 @@ struct MenuItems: View {
             ForEach(groups[index], id: \.self) { item in
                 switch item {
                 case .command(let command): button(command)
-                case .submenu(let id, let commands) where commands.isEmpty:
-                    Button(Command.title(for: id)) {}.disabled(true)
                 case .submenu(let id, let commands):
-                    Menu(Command.title(for: id)) {
-                        ForEach(commands, id: \.self, content: button)
-                    }
+                    submenu(id, commands.isEmpty ? window?.commands(inSubmenu: id) ?? [] : commands)
                 }
+            }
+        }
+    }
+
+    @ViewBuilder private func submenu(_ id: String, _ commands: [Command]) -> some View {
+        if commands.isEmpty {
+            Button(Command.title(for: id)) {}.disabled(true)
+        } else {
+            Menu(Command.title(for: id)) {
+                ForEach(commands, id: \.self, content: button)
             }
         }
     }
@@ -77,6 +83,12 @@ struct MenuItems: View {
         )
         .keyboardShortcut(KeyBindingTable.cleaner.chords(for: command).first.map(KeyboardShortcut.init))
         .disabled(!state.isEnabled)
+        .help(help(for: command))
+    }
+
+    /// Tells folders of the same name apart.
+    private func help(for command: Command) -> String {
+        if case .go(let location) = command { location.path.typed } else { "" }
     }
 
     private func state(of command: Command) -> CommandState {
@@ -89,7 +101,11 @@ struct MenuItems: View {
 }
 
 extension Command {
-    var title: String { Self.title(for: id) }
+    /// A folder to go to is named by itself.
+    var title: String {
+        if case .go(let location) = self { return location.path.name }
+        return Self.title(for: id)
+    }
 
     /// Of a command, or of a submenu of the menu bar.
     static func title(for id: String) -> String {

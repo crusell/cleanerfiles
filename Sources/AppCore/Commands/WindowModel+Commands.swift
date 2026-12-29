@@ -12,7 +12,15 @@ extension WindowModel {
         case .back: tab.goBack()
         case .forward: tab.goForward()
         case .enclosingFolder: tab.goToEnclosingFolder()
-        case .go(let location): tab.navigate(to: location)
+        case .go(let location): go(to: location)
+        case .home: goHome()
+        case .desktop: goHome("Desktop")
+        case .documents: goHome("Documents")
+        case .downloads: goHome("Downloads")
+        case .goToFolder: onGoToFolder?()
+        case .sameFolderInOtherPane: go(to: tab.location, in: activePane.other)
+        case .focusNextRegion: moveFocus(by: 1)
+        case .focusPreviousRegion: moveFocus(by: -1)
         case .reload: tab.listing.reload()
         case .cancel: tab.cancelLoading()
         case .selectAll: tab.selection.selectAll(in: tab.listing.rows.orderedNames)
@@ -32,6 +40,19 @@ extension WindowModel {
         case .showSidebar: sidebarVisible.toggle()
         default: break
         }
+    }
+
+    /// Does nothing when the pane shows the folder already: another visit would empty the history of Forward, the
+    /// selection and the filter.
+    private func go(to location: Location, in side: PaneSide? = nil) {
+        let tab = pane(side ?? activePane).currentTab
+        if tab.location != location { tab.navigate(to: location) }
+    }
+
+    /// The home folder, or the folder of this name in it.
+    private func goHome(_ folder: String? = nil) {
+        guard let path = try? folder.map(homeFolder.appending) ?? homeFolder else { return }
+        go(to: Location(fileSystem: .local, path: path))
     }
 
     /// An arrow key, with ⇧ if it extends. Returns the row it moves to.
@@ -55,8 +76,8 @@ extension WindowModel {
         if isReadOnly { return .disabled(.readOnly) }
         switch command {
         case .reload, .switchPane, .newWindow, .newTab, .closeTab, .closeWindow, .go, .selectAll, .moveFocusRowUp,
-            .moveFocusRowDown,
-            .toggleFocusRow:
+            .moveFocusRowDown, .toggleFocusRow, .home, .desktop, .documents, .downloads, .goToFolder,
+            .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion:
             return .enabled
         // The other two come with their views (M4-T08 and M4-T09).
         case .setViewMode(.list):

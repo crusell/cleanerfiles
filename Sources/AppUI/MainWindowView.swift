@@ -18,8 +18,7 @@ struct MainWindowView: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: sidebar) {
-            // The content of the sidebar is M1-T17.
-            List {}
+            SidebarView(window: window)
                 .navigationSplitViewColumnWidth(min: 160, ideal: 204, max: 320)
                 .onGeometryChange(for: CGFloat.self, of: \.size.width) { if hasRoomForSidebar { sidebarWidth = $0 } }
         } detail: {
@@ -30,6 +29,7 @@ struct MainWindowView: View {
         .toolbar(id: "main") { MainToolbar(window: window.model) }
         .frame(minWidth: 760, minHeight: 480)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+        .onChange(of: hasRoomForSidebar, initial: true) { window.model.hasRoomForSidebar = $1 }
         .focusedSceneValue(\.mainWindow, window.model)
     }
 

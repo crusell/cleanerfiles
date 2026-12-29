@@ -32,10 +32,7 @@ struct Unit_App_WindowLaunch {
         // It says which folders are packages, as LocalFS does.
         let files = ListingFileSystem(self.files)
         for list in 1...4 { files.release(3, ofList: list) }
-        let services = FolderServices(
-            fileSystem: { $0 == .local ? files : nil },
-            watch: { _ in FolderWatch(changes: AsyncStream { $0.finish() }, polls: false) { .unchanged } },
-            volumes: { AsyncStream { $0.finish() } }, isPrivacyDenial: { _ in false }, homeFolder: try path("home"))
+        let services = testServices(files, home: try path("home"))
         return MainWindows(arguments: arguments, services: services) { [opened] in opened.append($0.path) }
     }
 

@@ -39,6 +39,8 @@ public final class PaneFolder {
         let number: Int  // `TabModel.visit`
         let location: Location
         let refresh: FolderRefresh
+        /// Whether it is among the recent folders. Later listings of it are refreshes.
+        var isRecorded = false
     }
 
     /// Why the pane went to this place of a tab on its own. The next navigation ends it.
@@ -325,7 +327,13 @@ public final class PaneFolder {
         summary.itemCount = update.rows.order.count
         assign(summary)
         if update.change != .stateChanged { measureSelection() }
-        if update.state == .loaded, !update.isRefreshing { readFreeSpace() }
+        if update.state == .loaded, !update.isRefreshing {
+            readFreeSpace()
+            if let visit, !visit.isRecorded, isCurrent(visit) {
+                self.visit?.isRecorded = true
+                window.recentFolders.add(visit.location)
+            }
+        }
     }
 
     private func assign(_ summary: PaneSummary) {

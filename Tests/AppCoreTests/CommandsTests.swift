@@ -359,6 +359,8 @@ struct Unit_App_Commands {
             "Single Pane",
             "Pane Layout: Side by Side, Stacked", "Density items", "Tab Bar",
             "Select All", "Move Focus Row Up", "Down", "Toggle Focus Row", "Cancel loading or a long operation",
+            "Home", "Desktop", "Documents", "Downloads", "Go to Folder…", "Same Folder in Other Pane",
+            "Focus Next Region", "Focus Previous Region",
         ]
         for (item, commands) in CommandRow.commands where !works.contains(item) {
             for command in commands {

@@ -673,6 +673,69 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server" } }
       }
     },
+    "sidebar.addFolder %@" : {
+      "comment" : "Item of the context menu of the sidebar. The argument is the name of the folder that the active pane shows.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Add “%@” to Favourites" } }
+      }
+    },
+    "sidebar.eject" : {
+      "comment" : "Item of the context menu of a volume in the sidebar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Eject" } }
+      }
+    },
+    "sidebar.favourites" : {
+      "comment" : "Title of the sidebar section with the user's favourite folders.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Favourites" } }
+      }
+    },
+    "sidebar.locations" : {
+      "comment" : "Title of the sidebar section with the mounted volumes.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Locations" } }
+      }
+    },
+    "sidebar.moveDown" : {
+      "comment" : "Item of the context menu of a favourite in the sidebar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move Down" } }
+      }
+    },
+    "sidebar.moveUp" : {
+      "comment" : "Item of the context menu of a favourite in the sidebar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move Up" } }
+      }
+    },
+    "sidebar.notFound" : {
+      "comment" : "Shown beside a favourite in the sidebar whose folder does not exist.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not Found" } }
+      }
+    },
+    "sidebar.remove" : {
+      "comment" : "Item of the context menu of a favourite in the sidebar, and the label of the button that removes a favourite whose folder does not exist.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Remove from Favourites" } }
+      }
+    },
+    "sidebar.tags" : {
+      "comment" : "Title of the sidebar section with the tags of Finder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Tags" } }
+      }
+    },
     "state.access.openSettings" : {
       "comment" : "Button that opens the privacy settings of macOS.",
       "extractionState" : "manual",
