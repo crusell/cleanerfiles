@@ -23,7 +23,7 @@ struct Unit_Transfer_Verification {
         var level: VerificationLevel?
         var moves = false
         var replaces = false
-        private(set) var setup: ItemCopySetup
+        var setup: ItemCopySetup
 
         init(
             _ level: VerificationLevel? = nil, from: Capabilities = .inMemoryDefault,
@@ -199,12 +199,17 @@ struct Unit_Transfer_Verification {
     // MARK: After an interruption
 
     /// What another program does with the object before the next run.
-    private enum Meanwhile: CaseIterable, Sendable { case nothing, removed, replaced }
+    private enum Meanwhile: CaseIterable, Sendable { case nothing, removed, replaced, replacedAfterDecision }
 
     @Test(arguments: Meanwhile.allCases)
     private func aPublishedCopyIsVerifiedInTheNextRun(_ meanwhile: Meanwhile) async throws {
         var copy = try await Case(.readBack, to: Self.publishing)
         copy.recorded.before = { if $0.operation == .openRead { throw VFSError.connectionLost } }
+        if meanwhile == .replacedAfterDecision {
+            // About this file, and not about the one that follows the copy.
+            try await copy.destination.put(old, at: "to/file")
+            copy.setup.details.conflict = JobItem.ItemConflict(kind: .fileExists, decision: .replace)
+        }
         await #expect(throws: VFSError.connectionLost) { _ = try await copy.run() }
         #expect(copy.setup.item.step == .published)
 
@@ -213,7 +218,7 @@ struct Unit_Transfer_Verification {
         let recorded = RecordingFileSystem(copy.destination)
         next.destination = recorded
         if meanwhile != .nothing { try await copy.destination.remove(path("to/file")) }
-        if meanwhile == .replaced {
+        if meanwhile == .replaced || meanwhile == .replacedAfterDecision {
             // Not ours any more, so it is asked about and stays.
             try await copy.destination.put(old, at: "to/file")
             await #expect(throws: ConflictOutcome.self) { _ = try await next.run(chunkSize: chunk) }
@@ -300,6 +305,82 @@ struct Unit_Transfer_Verification {
         }
         #expect(try await copy.destination.content("to/file") == (times == 1 ? new : old))
         #expect(try await copy.destination.names(in: "to") == ["file"])
+    }
+
+    // MARK: What the run shows
+
+    @Test(arguments: looks, [false, true])
+    private func theRunSaysThatItVerifies(
+        _ look: (VerificationLevel, FaultyFileSystem.Operation), fails: Bool
+    ) async throws {
+        var copy = try await Case(look.0)
+        let control = copy.setup.control
+        let seen = Watched<[Bool]>([])
+        copy.recorded.before = { call in
+            guard call.operation == look.1 else { return }
+            seen.update { $0.append(control.isVerifying) }
+            if fails { throw VFSError.connectionLost }
+        }
+        if fails {
+            await #expect(throws: VFSError.connectionLost) { _ = try await copy.run() }
+        } else {
+            _ = try await copy.run()
+        }
+        #expect(seen.value == [true])
+        #expect(!control.isVerifying)
+        #expect(!control.isStreaming)
+    }
+
+    /// Reads `/to/file` back against `/from/file`; `answering` runs when the copy has given `after` bytes.
+    private static func readBack(
+        _ content: Data, control: RunControl, after: [Int], answering: @escaping @Sendable () async -> Void
+    ) async throws -> JobItem.Verification {
+        let source = try await fromAndTo()
+        try await source.put(content, at: "from/file")
+        let destination = try await fromAndTo(far)
+        try await destination.put(content, at: "to/file")
+        let slow = FaultyFileSystem(
+            destination, faults: after.map { .hook(.read, atBytes: UInt64($0), answering) })
+        return try await Verification(
+            source: source, from: try path("from/file"), destination: slow, target: try path("to/file"),
+            targetChecksums: [], chunkSize: chunk, control: control
+        ).check(.readBack, copied: UInt64(content.count), isServerSide: false, needsSize: false)
+    }
+
+    @Test func aLongReadBackIsNeverIdleForLongerThanAChunk() async throws {
+        let time = ManualClock()
+        let control = RunControl(speedLimit: nil, now: time.engineClock.now)
+        control.begin(bytesDone: 0, reached: 0)
+        control.didWrite(5)
+        let idle = Watched<[Duration]>([])
+        // One chunk a second.
+        let result = try await Self.readBack(
+            bytes(600 * chunk, seed: 3), control: control, after: (1...600).map { $0 * chunk }
+        ) {
+            time.advance(by: .seconds(1))
+            let since = control.idleSince
+            idle.update { $0.append(since.map { time.engineClock.now() - $0 } ?? .seconds(-1)) }
+        }
+        #expect(result == .passed)
+        #expect(time.engineClock.now() == .seconds(600))
+        #expect(idle.value == Array(repeating: .seconds(1), count: 600))
+        #expect(control.streamedBytes == 5)
+        #expect(control.bytesDone == 5)
+        #expect(!control.isStreaming)
+    }
+
+    @Test func aSourceThatStopsAnsweringIsIdleForLongerAndLonger() async throws {
+        let time = ManualClock()
+        let control = RunControl(speedLimit: nil, now: time.engineClock.now)
+        let idle = Watched<[Duration]>([])
+        _ = try await Self.readBack(new, control: control, after: [2 * chunk]) {
+            for _ in 0..<3 {
+                time.advance(by: .seconds(60))
+                let since = control.idleSince
+                idle.update { $0.append(since.map { time.engineClock.now() - $0 } ?? .zero) }
+            }
+        }
+        #expect(idle.value == [.seconds(60), .seconds(120), .seconds(180)])
     }
 
     // MARK: In the queue

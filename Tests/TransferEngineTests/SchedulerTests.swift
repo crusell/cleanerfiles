@@ -607,17 +607,18 @@ struct Unit_Transfer_Scheduler: SchedulerFixtures {
         }
     }
 
-    @Test func aSessionThatCannotBeOpenedFailsTheFirstItemOfTheBatch() async throws {
+    @Test func aSessionThatCannotBeOpenedIsAnAttemptOfTheFirstItemOfTheBatch() async throws {
         try await withQueue(runningItems: 1) { test in
             test.sessions.failOpening(of: further, with: VFSError.serverBusy)
             let job = try await test.queue.submit(spec(), items: files(3, from: far, to: further, size: 10))
-            #expect(try await test.end(of: job).state == .completedWithErrors)
-            let items = try await test.queue.items(of: job)
-            #expect(items.map(\.item.state) == [.failed, .done, .done])
+            let items = try await test.items(of: job) { $0.map(\.item.state) == [.retryWait, .done, .done] }
             #expect(items[0].item.lastError == .serverBusy)
-            #expect(test.performer.now.starts.map(\.name) == ["f1", "f2"])
+            #expect(items.map(\.attempts) == [1, 0, 0])
+            await test.passBackOff()
+            #expect(try await test.end(of: job).state == .completed)
+            #expect(test.performer.now.starts.map(\.name) == ["f1", "f2", "f0"])
             // The session that was opened before the other one failed is closed.
-            #expect(test.sessions.usage(of: far) == .init(open: 0, most: 1, total: 2))
+            #expect(test.sessions.usage(of: far) == .init(open: 0, most: 1, total: 3))
         }
     }
 
@@ -659,12 +660,18 @@ struct Unit_Transfer_Scheduler: SchedulerFixtures {
     func anErrorOfALostConnectionIsNotAFailure(error: VFSError, waits: Bool) {
         let start = TransferQueue.outcome(of: error, stop: nil, phase: .start, isExpanded: false, isConnected: false)
         #expect(start.state == (waits ? .waitingForConnection : .failed))
-        #expect(start.error == (waits ? nil : error))
+        #expect(start.error == error)
         let finish = TransferQueue.outcome(of: error, stop: nil, phase: .finish, isExpanded: true, isConnected: false)
         #expect(finish.state == (waits ? .awaitingChildren : .failed))
         let connected = TransferQueue.outcome(
             of: error, stop: nil, phase: .start, isExpanded: false, isConnected: true)
-        #expect(connected.state == .failed && connected.error == error)
+        #expect(connected.state == (waits ? .retryWait : .failed) && connected.error == error)
+        // Nobody would report the connection again, so an error of it counts here too.
+        #expect(connected.isAttempt == waits)
+        #expect(start.isAttempt == error.isRetryable && finish.isAttempt == error.isRetryable)
+        let unopened = TransferQueue.outcome(
+            of: error, stop: nil, phase: .start, isExpanded: false, isConnected: false, isPerformed: false)
+        #expect(!unopened.isAttempt)
     }
 
     @Test func theBytesOfAnItemAreRecordedWhenItEnds() async throws {

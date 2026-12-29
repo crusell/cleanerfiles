@@ -138,9 +138,10 @@ package final class Journal {
     }
 
     /// Records in one transaction the job as it is now and the items that were discovered or changed.
-    /// `listed` is the directory whose last children are in `items`; `discovered` are those of them to list later.
+    /// `listed` are the directories that have no more children to come than those in `items`; `discovered` are those to
+    /// list later.
     package func save(
-        _ job: TransferJob, items: [TransferItem] = [], listed: JobItemID? = nil, discovered: [PendingDirectory] = []
+        _ job: TransferJob, items: [TransferItem] = [], listed: [JobItemID] = [], discovered: [PendingDirectory] = []
     ) throws {
         let id = Value(job.job.id)
         let fields = try changingFields(of: job)
@@ -150,8 +151,8 @@ package final class Journal {
             try database.run("UPDATE jobs SET \(assignments) WHERE id = ?", fields.map(\.1) + [id])
             guard database.changes == 1 else { throw JournalError.unknownJob(job.job.id) }
             try save(items, updatedAt: updatedAt)
-            if let listed {
-                try database.run("DELETE FROM pending_dirs WHERE item_id = ?", [.integer(listed)])
+            for directory in listed {
+                try database.run("DELETE FROM pending_dirs WHERE item_id = ?", [.integer(directory)])
             }
             for directory in discovered {
                 try database.run(
@@ -160,6 +161,23 @@ package final class Journal {
                         id, .integer(directory.itemID), try encode(directory.source),
                         Value(directory.depth),
                     ])
+            }
+        }
+    }
+
+    /// Somebody else writes where these items have partial data, so from now on it is not theirs. What the user has
+    /// decided was about what was there before, so that goes too, but a question that is open stays.
+    package func forgetPartialData(of items: [JobItemID]) throws {
+        let updatedAt = Value(now())
+        try write {
+            for item in items {
+                try database.run(
+                    """
+                    UPDATE items SET temp_name = NULL, direct_partial = 0,
+                    step = '\(TransferItem.Step.none.rawValue)', updated_at = ?,
+                    conflict = CASE state WHEN '\(JobItem.State.needsDecision.rawValue)' THEN conflict END
+                    WHERE id = ?
+                    """, [updatedAt, .integer(item)])
             }
         }
     }
@@ -202,13 +220,15 @@ package final class Journal {
     /// Every job, in queue order.
     package func jobs() throws -> [TransferJob] {
         try select(
-            [
-                "id", "spec", "priority_class", "queue_position", "group_id", "state", "pause_reason",
-                "expansion_complete", "items_total", "items_done", "items_failed", "items_skipped", "bytes_total",
-                "bytes_done", "pending_decisions", "remembered_choices", "summary", "created_at", "started_at",
-                "finished_at",
-            ], "FROM jobs JOIN job_specs ON job_id = id ORDER BY queue_position, created_at, jobs.rowid",
-            read: Self.job)
+            Self.jobColumns,
+            "FROM jobs JOIN job_specs ON job_id = id ORDER BY queue_position, created_at, jobs.rowid", read: Self.job)
+    }
+
+    /// Nil if the journal does not have it.
+    package func job(_ id: JobID) throws -> TransferJob? {
+        try select(
+            Self.jobColumns, "FROM jobs JOIN job_specs ON job_id = id WHERE id = ?", [Value(id)], read: Self.job
+        ).first
     }
 
     package func contains(_ job: JobID) throws -> Bool {
@@ -224,6 +244,56 @@ package final class Journal {
     /// The items of a job, in discovery order.
     package func items(of job: JobID) throws -> [TransferItem] {
         try select(Self.itemColumns, "FROM items WHERE job_id = ? ORDER BY id", [Value(job)], read: Self.item)
+    }
+
+    /// Those of them that are in one of `states`.
+    package func items(of job: JobID, in states: Set<JobItem.State>) throws -> [TransferItem] {
+        let marks = states.map { _ in "?" }.joined(separator: ", ")
+        return try select(
+            Self.itemColumns, "FROM items WHERE job_id = ? AND state IN (\(marks)) ORDER BY id",
+            [Value(job)] + states.map { .text($0.rawValue) }, read: Self.item)
+    }
+
+    /// The items of all jobs that have failed, or not ended, with something at their destination that the next run would
+    /// take for its own (`TransferItem.reliesOnDestination`).
+    package func itemsWithPartialData() throws -> [TransferItem] {
+        try select(Self.itemColumns, Self.withPartialData, read: Self.item)
+    }
+
+    /// By job, so that the items of all jobs are not read.
+    package static let withPartialData = """
+        FROM items INDEXED BY items_by_job_and_state
+        WHERE job_id IN (SELECT id FROM jobs) AND state IN (\(statesWithPartialData))
+        AND (temp_name IS NOT NULL OR direct_partial <> 0 OR step NOT IN (
+            '\(TransferItem.Step.none.rawValue)', '\(TransferItem.Step.madeFolder.rawValue)'))
+        """
+
+    private static let statesWithPartialData =
+        JobItem.State.allCases.filter { !$0.isTerminal || $0 == .failed }.map { "'\($0.rawValue)'" }
+        .joined(separator: ", ")
+
+    /// The ended items of the job of which its summary says something, in the order of their ids: those that failed, and
+    /// others with a warning.
+    package func itemsOfSummary(of job: JobID) throws -> [TransferItem] {
+        let silent: [JobItem.Verification] = [.notRun, .passed, .failed]
+        return try select(
+            Self.itemColumns,
+            """
+            FROM items WHERE job_id = ? AND (state = '\(JobItem.State.failed.rawValue)'
+            OR state IN ('\(JobItem.State.done.rawValue)', '\(JobItem.State.skipped.rawValue)')
+            AND (warnings <> ? OR verification NOT IN (?, ?, ?))) ORDER BY id
+            """, [Value(job), try encode([String]())] + silent.map { try encode($0) }, read: Self.item)
+    }
+
+    /// The directory of each item of the job that is skipped or failed; nil is for the top level.
+    package func parentsOfUnfinished(of job: JobID) throws -> [(parent: JobItemID?, hasFailed: Bool)] {
+        let states = [JobItem.State.failed, .skipped].map { "'\($0.rawValue)'" }.joined(separator: ", ")
+        return try select(
+            ["parent_item_id", "state"], "FROM items WHERE job_id = ? AND state IN (\(states))", [Value(job)]
+        ) {
+            let state: JobItem.State = try $0.named("state")
+            return (try $0.optional("parent_item_id", $0.integer), state == .failed)
+        }
     }
 
     /// Nil if the journal does not have it.
@@ -332,6 +402,12 @@ package final class Journal {
             ("finished_at", job.job.finishedAt.map(Value.init) ?? .null),
         ]
     }
+
+    private static let jobColumns = [
+        "id", "spec", "priority_class", "queue_position", "group_id", "state", "pause_reason", "expansion_complete",
+        "items_total", "items_done", "items_failed", "items_skipped", "bytes_total", "bytes_done", "pending_decisions",
+        "remembered_choices", "summary", "created_at", "started_at", "finished_at",
+    ]
 
     private static func job(_ row: Row) throws -> TransferJob {
         let counters = JobCounters(

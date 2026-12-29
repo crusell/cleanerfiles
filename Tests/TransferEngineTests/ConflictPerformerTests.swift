@@ -530,8 +530,9 @@ struct Unit_Transfer_ConflictsPerformer {
         }
     }
 
-    /// The first save is that of the step, before anything is renamed, and the second forgets it after an undone rename.
-    @Test(arguments: [1, 2])
+    /// The first save is that of the source as it is, the second that of the step, both before anything is renamed. The
+    /// third forgets the step after an undone rename.
+    @Test(arguments: [1, 2, 3])
     func aSaveThatFailsLosesNothing(number: Int) async throws {
         var copy = try await Case(.rename, .plainRename, existing: old)
         copy.performing.policy = .overwrite
@@ -540,16 +541,16 @@ struct Unit_Transfer_ConflictsPerformer {
         copy.performing.beforeSave = { _ in if counts.isDue() { throw CancellationError() } }
         let once = Counting(2)
         copy.record { call in
-            guard number == 2, call.operation == .rename, call.paths[0] == from, once.isDue() else { return }
+            guard number == 3, call.operation == .rename, call.paths[0] == from, once.isDue() else { return }
             throw Interruption.refusal
         }
         await #expect(throws: (any Error).self) { _ = try await copy.run() }
-        #expect(copy.performing.savedItem.step == (number == 1 ? .none : .replacing))
+        #expect(copy.performing.savedItem.step == (number < 3 ? .none : .replacing))
         #expect(
             try await copy.destination.everything() == ["from": nil, "from/file": new, "to": nil, "to/file": old])
 
         // The next run cannot forget the step either.
-        if number == 2 {
+        if number == 3 {
             copy.performing = copy.performing.again()
             copy.performing.beforeSave = { _ in throw CancellationError() }
             await #expect(throws: CancellationError.self) { _ = try await copy.run() }
@@ -569,7 +570,7 @@ struct Unit_Transfer_ConflictsPerformer {
         let recorded = copy.record()
         let details = try await copy.run()
         #expect(recorded.calls(.rename).allSatisfy { $0.overwrite == false })
-        #expect(copy.performing.saved.values.map(\.step) == [.replacing])
+        #expect(copy.performing.saved.values.map(\.step) == [.none, .replacing])
         #expect(copy.performing.saved.values.allSatisfy { $0.tempName == nil })
         #expect(details.wasServerSide)
         try checkNoTemporaryName(recorded)
@@ -582,7 +583,10 @@ struct Unit_Transfer_ConflictsPerformer {
         let recorded = copy.record()
         _ = try await copy.run()
         #expect(recorded.calls(.rename).map(\.overwrite) == [false, true])
-        #expect(copy.performing.saved.values == [])
+        // Only what the source was, for a repeat.
+        var expected = ItemDetails(copy.performing.item)
+        expected.sourceSnapshot = copy.performing.savedItem.sourceSnapshot
+        #expect(copy.performing.saved.values == [expected])
         try await checkIsMoved(copy)
     }
 
@@ -803,7 +807,7 @@ struct Unit_Transfer_ConflictsPerformer {
         var performing = try Performing(.moveByRename, from: (recorded, "from/file"), to: (recorded, "again/file"))
         performing.policy = .overwrite
         try await performing.run()
-        #expect(recorded.calls.map(\.operation) == [.rename])
+        #expect(recorded.calls.map(\.operation) == [.stat, .rename])
         #expect(try await store.content("from/file") == new)
     }
 
@@ -1076,7 +1080,7 @@ struct Unit_Transfer_ConflictsPerformer {
                 if isRename {
                     await #expect(throws: NeedsExpansion.self) { try await performing.run() }
                     let merge = JobItem.ItemConflict(kind: .directoryExists, decision: .merge)
-                    #expect(performing.saved.values.map(\.conflict) == [merge])
+                    #expect(performing.saved.values.map(\.conflict) == [nil, merge])
                 } else {
                     try await performing.run()
                 }

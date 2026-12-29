@@ -224,10 +224,12 @@ struct Unit_Transfer_DataPath {
         let performing = try Performing(
             .moveByRename, kind, from: (fileSystem, "from/entry"), to: (fileSystem, "to/entry"), size: 15)
         let details = try await performing.run()
+        // The look at the source is for a repeat after a lost answer.
         #expect(
             fileSystem.calls == [
+                RecordingFileSystem.Call(operation: .stat, paths: [try path("from/entry")]),
                 RecordingFileSystem.Call(
-                    operation: .rename, paths: [try path("from/entry"), try path("to/entry")], overwrite: false)
+                    operation: .rename, paths: [try path("from/entry"), try path("to/entry")], overwrite: false),
             ])
         #expect(details.wasServerSide)
         #expect(performing.control.bytesDone == 15)
@@ -266,7 +268,7 @@ struct Unit_Transfer_DataPath {
         let performing = try Performing(
             .moveByRename, .directory, from: (fileSystem, "from"), to: (fileSystem, "to/from"))
         await #expect(throws: NeedsExpansion.self) { try await performing.run() }
-        #expect(fileSystem.calls.map(\.operation) == [.rename])
+        #expect(fileSystem.calls.map(\.operation) == [.stat, .rename])
         #expect(try await memory.exists("from"))
         #expect(try await !memory.exists("to/from"))
     }
@@ -283,8 +285,11 @@ struct Unit_Transfer_DataPath {
                 == .ask(
                     .fileExists, source: try await memory.stat(path("from/entry"), followSymlinks: false),
                     destination: try await memory.stat(path("to/entry"), followSymlinks: false)))
-        #expect(fileSystem.calls.map(\.operation) == [.rename, .stat, .capabilities, .stat])
-        #expect(performing.saved.values == [])
+        #expect(fileSystem.calls.map(\.operation) == [.stat, .rename, .stat, .capabilities, .stat])
+        var expected = ItemDetails(performing.item)
+        let source = try await memory.stat(path("from/entry"), followSymlinks: false)
+        expected.sourceSnapshot = Snapshot(size: source.size, modified: source.modified, etag: nil)
+        #expect(performing.saved.values == [expected])
         #expect(try await memory.content("from/entry") == new)
         #expect(try await memory.content("to/entry") == old)
     }
@@ -297,7 +302,7 @@ struct Unit_Transfer_DataPath {
         fileSystem.before = { if $0.operation == .rename { throw expected } }
         let performing = try Performing(.moveByRename, from: (fileSystem, "from/entry"), to: (fileSystem, "to/entry"))
         await #expect(throws: expected) { try await performing.run() }
-        #expect(fileSystem.calls.map(\.operation) == [.rename])
+        #expect(fileSystem.calls.map(\.operation) == [.stat, .rename])
         #expect(try await memory.content("from/entry") == new)
         #expect(try await memory.content("to/entry") == nil)
     }
@@ -561,13 +566,13 @@ struct Unit_Transfer_DataPath {
             .run()
         #expect(details.wasServerSide)
         #expect(try await memory.content("from/three") == new)
-        #expect(fileSystem.calls.map(\.operation) == [.rename, .rename])
-        #expect(fileSystem.calls.allSatisfy { $0.overwrite == false })
+        #expect(fileSystem.calls.map(\.operation) == [.stat, .rename, .stat, .rename])
+        #expect(fileSystem.calls(.rename).allSatisfy { $0.overwrite == false })
 
         // A rename that is not possible is not made up for.
         let refusing = try withoutRename(of: "from/two", memory)
         let performing = try Performing(.rename, from: (refusing, "from/two"), to: (refusing, "from/four"))
         await #expect(throws: VFSError.unsupported(operation: "rename")) { try await performing.run() }
-        #expect(refusing.calls.map(\.operation) == [.rename])
+        #expect(refusing.calls.map(\.operation) == [.stat, .rename])
     }
 }

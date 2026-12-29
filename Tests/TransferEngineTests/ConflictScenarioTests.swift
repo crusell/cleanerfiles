@@ -580,6 +580,7 @@ struct Unit_Transfer_ConflictsScenarios: SchedulerFixtures {
             #expect(try await folders.destinationTree() == [".X.cfmpart": text("")])
 
             await test.setConnected(true, far)
+            await test.passBackOff()
             let question = try await test.conflicts(1)[0]
             #expect(question.kind == .partialExists)
             try await test.answer(question, wayOut.decision)
@@ -1009,7 +1010,7 @@ struct Unit_Transfer_ConflictsScenarios: SchedulerFixtures {
         #expect(try await to.tree("to") == expected)
     }
 
-    // MARK: - What a repeated move and a failed item leave (M2-T17)
+    // MARK: - What a repeated move and a failed item leave
 
     /// The object is published, and the connection is lost before the journal knows.
     @Test(
@@ -1045,6 +1046,7 @@ struct Unit_Transfer_ConflictsScenarios: SchedulerFixtures {
                 try await folders.memoryTo.setAttributes(path("to/X"), AttributeChanges(modified: then))
             }
             await test.setConnected(true, far)
+            await test.passBackOff()
             _ = try await test.settled(job)
 
             // Of equal size and date, the two can be one object.
@@ -1072,8 +1074,8 @@ struct Unit_Transfer_ConflictsScenarios: SchedulerFixtures {
                 == (policy == .keepBoth ? ["X": text("whole"), "X 2": text("whole")] : ["X": text("whole")]))
     }
 
-    /// For `M2-T17`: a retry of the first item must not take a file with that name for its own.
-    @Test func aFailedItemKeepsATemporaryNameThatSomebodyElseTakesOver() async throws {
+    /// A retry of the first item must not take a file with that name for its own.
+    @Test func aFailedItemForgetsATemporaryNameThatSomebodyElseTakesOver() async throws {
         let folders = try await Folders(
             .copyBetween, ["one": .directory, "one/X": .file(Self.large), "two": .directory, "two/X": text("second")],
             [:], capabilities { $0.trash = false }, far: far)
@@ -1094,14 +1096,14 @@ struct Unit_Transfer_ConflictsScenarios: SchedulerFixtures {
             #expect(question.kind == .partialExists)
             try await test.answer(question, .startOver)
             await atPublishing.reached()
-            // Two rows name one file now, and it belongs to the second.
+            // Only the second names the file, which belongs to it.
             let rows = try await test.queue.items(of: first.job.id) + test.queue.items(of: second)
-            #expect(rows.map(\.tempName?.display) == [".X.cfmpart", ".X.cfmpart"])
+            #expect(rows.map(\.tempName?.display) == [nil, ".X.cfmpart"])
             #expect(rows.map(\.item.state) == [.failed, .running])
             #expect(try await folders.destinationTree() == [".X.cfmpart": text("second")])
             atPublishing.open()
             #expect(try await test.ended(second).job.state == .completed)
-            #expect(try await test.queue.items(of: first.job.id).map(\.tempName?.display) == [".X.cfmpart"])
+            #expect(try await test.queue.items(of: first.job.id).map(\.tempName?.display) == [nil])
         }
         #expect(try await folders.destinationTree() == ["X": text("second")])
     }

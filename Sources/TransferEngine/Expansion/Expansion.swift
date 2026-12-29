@@ -157,6 +157,11 @@ package final class Expansion {
         return Set(plan.sources.map(\.location.fileSystem) + [plan.destinationDirectory?.fileSystem].compactMap(\.self))
     }
 
+    /// How many top-level items the expansion of `operation` makes; none if it is not expanded.
+    static func sourceCount(of operation: JobSpec.Operation) -> Int {
+        (try? Plan(operation))?.sources.count ?? 0
+    }
+
     /// Makes an item of each source that has none yet. The first one does not wait for the others; those come in
     /// batches, and the sources of a batch that follow each other on one file system are asked for at the same time.
     private func addSources(of plan: Plan, on owner: isolated some ExpansionOwner) async throws {
@@ -687,7 +692,8 @@ package final class Expansion {
         _ job: TransferJob, items: [TransferItem] = [], listed: JobItemID? = nil,
         discovered: [PendingDirectory] = [], on owner: isolated some ExpansionOwner
     ) throws {
-        try owner.journal.save(job, items: items, listed: listed, discovered: discovered)
+        try owner.journal.save(
+            job, items: items, listed: [listed].compactMap(\.self), discovered: discovered)
         nextLevel += discovered
         owner.expansionSaved(job, items: items, listed: listed)
     }

@@ -383,6 +383,12 @@ final class FakePerformer: ItemPerformer {
     }
 }
 
+/// An event of the queue, with the time of the test's clock when it came.
+struct Reported: Sendable {
+    var at: Duration
+    var event: EngineEvent
+}
+
 /// A queue on a new journal, with its surroundings.
 struct TestQueue: Sendable {
     let queue: TransferQueue
@@ -395,6 +401,8 @@ struct TestQueue: Sendable {
     let conflicts: Watched<[Conflict]>
     /// How often the queue has written to the journal.
     let writes: Watched<Int>
+    /// Every call of `onEvent`. Empty unless the queue `reportsEvents`.
+    let events: Watched<[Reported]>
 
     /// Returns when the job has ended.
     @discardableResult
@@ -403,6 +411,27 @@ struct TestQueue: Sendable {
         return try #require(
             changes.value.last { $0.id == id && $0.state.isTerminal }, "the job has not ended",
             sourceLocation: sourceLocation)
+    }
+
+    /// The job when it has ended because of `command`, perhaps not for the first time, with nothing left in memory.
+    @discardableResult
+    func end(
+        of id: JobID, after command: () async throws -> Void, sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws -> Job {
+        let isEnd: @Sendable (Job) -> Bool = { $0.id == id && $0.state.isTerminal }
+        let earlier = changes.value.count(where: isEnd)
+        try await command()
+        await changes.wait { $0.count(where: isEnd) > earlier }
+        #expect(await queue.wait { $0.isEmpty }, sourceLocation: sourceLocation)
+        try #require(
+            changes.value.count(where: isEnd) == earlier + 1, "the job has not ended once",
+            sourceLocation: sourceLocation)
+        return try #require(changes.value.last(where: isEnd), sourceLocation: sourceLocation)
+    }
+
+    /// The job when it has ended once more after Retry.
+    func retry(_ id: JobID, sourceLocation: SourceLocation = #_sourceLocation) async throws -> Job {
+        try await end(of: id, after: { try await queue.retryFailed(id) }, sourceLocation: sourceLocation)
     }
 
     /// Returns when the journal's items of a job satisfy `isEnough`, which is asked again after each write.
@@ -453,6 +482,12 @@ struct TestQueue: Sendable {
         await queue.sessionsChanged()
     }
 
+    /// Returns when something waits for its next attempt, and lets the delay after the first one pass.
+    func passBackOff() async {
+        await time.waitForSleeper()
+        time.advance(by: .seconds(1))
+    }
+
     /// Returns when `count` tasks that were told to pause are waiting for their second to pass, and lets it pass.
     func passPauseLimit(of count: Int = 1) async {
         await time.waitForSleepers(count)
@@ -460,15 +495,19 @@ struct TestQueue: Sendable {
     }
 }
 
-/// Runs `body` with a queue whose journal is deleted afterwards. `recorded` are jobs that the journal has already.
-/// `itemPerformer` performs the items instead of `performer`.
+/// Runs `body` with a queue whose journal is deleted afterwards, unless the test has a `directory` for it. `recorded` are jobs that the journal has already.
+/// Only with `reportsEvents` has the queue an `onEvent`, and with it a timer that samples the progress.
+/// `itemPerformer` performs the items instead of `performer`. Without a `retry` of its own a test has no watchdog, which
+/// would be one more sleeper for each run, and exact delays.
 func withQueue(
     runningItems: Int = 4, speedLimit: UInt64? = nil, sessions: FakeSessions = FakeSessions(),
     performer: FakePerformer = FakePerformer(), itemPerformer: (any ItemPerformer)? = nil,
-    recorded: [TransferJob] = [], _ body: (TestQueue) async throws -> Void
+    retry: RetryPolicy = RetryPolicy(stallLimit: nil, jitter: { 1 }), directory known: URL? = nil,
+    recorded: [TransferJob] = [], reportsEvents: Bool = false, _ body: (TestQueue) async throws -> Void
 ) async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("queue-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory =
+        known ?? FileManager.default.temporaryDirectory.appendingPathComponent("queue-\(UUID().uuidString)")
+    defer { if known == nil { try? FileManager.default.removeItem(at: directory) } }
     let journal = try Journal(directory: directory, engineBuild: "1")
     for job in recorded { try journal.add(job) }
     var settings = EngineSettings()
@@ -479,21 +518,56 @@ func withQueue(
     let conflicts = Watched<[Conflict]>([])
     let writes = Watched(0)
     journal.afterWrite = { writes.update { $0 += 1 } }
+    let events = Watched<[Reported]>([])
+    var onEvent: (@Sendable (EngineEvent) -> Void)?
+    if reportsEvents {
+        onEvent = { event in events.update { $0.append(Reported(at: time.now.offset, event: event)) } }
+    }
     let queue = TransferQueue(
         journal: journal, sessions: sessions, settings: settings, clock: time.engineClock,
-        performer: itemPerformer ?? performer,
+        performer: itemPerformer ?? performer, retry: retry,
         onJobChange: { job in changes.update { $0.append(job) } },
-        onConflict: { conflict in conflicts.update { $0.append(conflict) } })
+        onConflict: { conflict in conflicts.update { $0.append(conflict) } }, onEvent: onEvent)
     try await body(
         TestQueue(
             queue: queue, sessions: sessions, performer: performer, time: time, changes: changes,
-            conflicts: conflicts, writes: writes))
+            conflicts: conflicts, writes: writes, events: events))
+}
+
+/// `first` leaves a job that has ended, and `second` goes on with it: with the same queue or, if the engine
+/// `restarts`, with a new one on the same journal.
+func withQueues(
+    restarts: Bool, runningItems: Int = 4, sessions: FakeSessions = FakeSessions(),
+    performer: FakePerformer = FakePerformer(), itemPerformer: (any ItemPerformer)? = nil,
+    first: (TestQueue) async throws -> JobID, second: (TestQueue, JobID) async throws -> Void
+) async throws {
+    try await withJournalDirectory { directory in
+        var job: JobID?
+        try await withQueue(
+            runningItems: runningItems, sessions: sessions, performer: performer, itemPerformer: itemPerformer,
+            directory: directory
+        ) { test in
+            let id = try await first(test)
+            job = id
+            #expect(await test.queue.wait { $0.isEmpty })
+            if !restarts { try await second(test, id) }
+        }
+        guard restarts, let job else { return }
+        try await withQueue(
+            runningItems: runningItems, sessions: sessions, performer: performer, itemPerformer: itemPerformer,
+            directory: directory
+        ) { test in try await second(test, job) }
+    }
 }
 
 extension TransferQueue {
     /// What the journal says, in the order of the ids.
     func items(of job: JobID) throws -> [TransferItem] {
         try journal.items(of: job)
+    }
+
+    func directoriesToList(of job: JobID) throws -> [JobItemID] {
+        try journal.pendingDirectories(of: job).map(\.itemID)
     }
 
     func rememberedChoices(of job: JobID) throws -> [ConflictKind: ConflictDecision]? {
@@ -512,7 +586,7 @@ extension TransferQueue {
 
     /// Nothing is left in memory of jobs that have ended.
     var isEmpty: Bool {
-        active.isEmpty && runs.isEmpty && runOfItem.isEmpty && claims.isEmpty
+        active.isEmpty && runs.isEmpty && runOfItem.isEmpty && claims.isEmpty && retryTimer == nil && sampler == nil
     }
 
     /// Returns when `isTrue`, for what the queue does without a write to the journal. False if the test has taken too

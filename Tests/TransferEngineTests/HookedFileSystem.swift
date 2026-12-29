@@ -1,7 +1,8 @@
+import Foundation
 import TestSupport
 import VFS
 
-/// Calls hooks before it passes a call on to a file system in memory.
+/// Calls hooks before or after it passes a call on to a file system in memory.
 struct HookedFileSystem: FileSystem {
     let wrapped: InMemoryFileSystem
     var beforeStat: @Sendable (VFSPath) async throws -> Void = { _ in }
@@ -10,6 +11,11 @@ struct HookedFileSystem: FileSystem {
     var beforeBatch: @Sendable (VFSPath, Int) async throws -> Void = { _, _ in }
     /// What a listing says instead of the entry.
     var listed: @Sendable (Entry) -> Entry = { $0 }
+    /// Before a sink writes. It is told how many bytes that sink has written.
+    var beforeWrite: @Sendable (Int) async throws -> Void = { _ in }
+    /// When a `rename`, `openWrite`, `finish`, `createDirectory`, `createSymlink` or `trash` has been done. The caller
+    /// sees its error, as when the answer of a server is lost. The path of a `rename` is the new one.
+    var after: @Sendable (FaultyFileSystem.Operation, VFSPath) async throws -> Void = { _, _ in }
 
     var id: FileSystemID { wrapped.id }
 
@@ -48,14 +54,64 @@ struct HookedFileSystem: FileSystem {
         try await wrapped.openRead(path, offset: offset)
     }
     func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
-        try await wrapped.openWrite(path, options: options)
+        let sink = try await wrapped.openWrite(path, options: options)
+        do { try await after(.openWrite, path) } catch {
+            await sink.abort()
+            throw error
+        }
+        return Sink(wrapped: sink, path: path, fileSystem: self)
     }
-    func createDirectory(_ path: VFSPath) async throws { try await wrapped.createDirectory(path) }
+    func createDirectory(_ path: VFSPath) async throws {
+        try await wrapped.createDirectory(path)
+        try await after(.createDirectory, path)
+    }
+    func createSymlink(at path: VFSPath, target: String) async throws {
+        try await wrapped.createSymlink(at: path, target: target)
+        try await after(.createSymlink, path)
+    }
+    func trash(_ path: VFSPath) async throws -> VFSPath? {
+        let result = try await wrapped.trash(path)
+        try await after(.trash, path)
+        return result
+    }
+    func resumableWriteOffset(_ path: VFSPath) async throws -> UInt64? {
+        try await wrapped.resumableWriteOffset(path)
+    }
+    func checksum(_ path: VFSPath, algorithm: ChecksumAlgorithm) async throws -> Data {
+        try await wrapped.checksum(path, algorithm: algorithm)
+    }
     func remove(_ path: VFSPath) async throws { try await wrapped.remove(path) }
     func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
         try await wrapped.rename(from, to: to, overwrite: overwrite)
+        try await after(.rename, to)
     }
     func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws {
         try await wrapped.setAttributes(path, changes)
+    }
+
+    private actor Sink: ByteSink {
+        private let wrapped: any ByteSink
+        private let path: VFSPath
+        private let fileSystem: HookedFileSystem
+        private var written = 0
+
+        init(wrapped: any ByteSink, path: VFSPath, fileSystem: HookedFileSystem) {
+            self.wrapped = wrapped
+            self.path = path
+            self.fileSystem = fileSystem
+        }
+
+        func write(_ data: Data) async throws {
+            try await fileSystem.beforeWrite(written)
+            try await wrapped.write(data)
+            written += data.count
+        }
+
+        func finish() async throws {
+            try await wrapped.finish()
+            try await fileSystem.after(.finish, path)
+        }
+
+        func abort() async { await wrapped.abort() }
     }
 }

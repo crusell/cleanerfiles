@@ -13,11 +13,17 @@ package actor TransferQueue: ExpansionOwner {
     let sessions: any SessionProvider
     let clock: EngineClock
     let performer: any ItemPerformer
+    let retry: RetryPolicy
     let speedLimit: SpeedLimit
     /// The setting. A fetch to the cache does not ask it.
     var quarantinesDownloads: Bool
     private let onJobChange: @Sendable (Job) -> Void
     private let onConflict: @Sendable (Conflict) -> Void
+    let onEvent: (@Sendable (EngineEvent) -> Void)?
+    var coalescer = EventCoalescer()
+    /// Samples the progress (`TransferQueue+Progress.swift`). Nil while there is nothing to sample, and always without
+    /// `onEvent`.
+    var sampler: Task<Void, Never>?
     let log = Log(.transferEngine)
 
     var active: [JobID: ActiveJob] = [:]
@@ -26,6 +32,10 @@ package actor TransferQueue: ExpansionOwner {
     var ledger: SlotLedger
     /// The items that write to a destination, over all jobs.
     var claims: [ClaimKey: Claim] = [:]
+    /// The items without a claim whose data at the destination is still their own. Nil until it is needed for the first time.
+    var partialData: PartialDataOwners?
+    /// Sleeps until the earliest of all `ActiveJob.deadlines`. Nil if there is none.
+    var retryTimer: (deadline: Duration, task: Task<Void, Never>)?
     /// Nil until the first job is submitted.
     private var lastPosition: Int?
     /// What halted the queue.
@@ -36,17 +46,22 @@ package actor TransferQueue: ExpansionOwner {
 
     /// `onJobChange` is called on the actor after each saved change of a job's state, but not for a new job.
     /// `onConflict` is called on the actor when the journal has an item that waits for a decision of the user.
+    /// `onEvent` is called on the actor with `jobProgress` and `jobStateChanged` (transfers.md section 12).
     package init(
         journal: sending Journal, sessions: any SessionProvider, settings: EngineSettings, clock: EngineClock,
-        performer: any ItemPerformer, onJobChange: @escaping @Sendable (Job) -> Void = { _ in },
-        onConflict: @escaping @Sendable (Conflict) -> Void = { _ in }
+        performer: any ItemPerformer, retry: RetryPolicy = RetryPolicy(),
+        onJobChange: @escaping @Sendable (Job) -> Void = { _ in },
+        onConflict: @escaping @Sendable (Conflict) -> Void = { _ in },
+        onEvent: (@Sendable (EngineEvent) -> Void)? = nil
     ) {
         self.journal = journal
         self.sessions = sessions
         self.clock = clock
         self.performer = performer
+        self.retry = retry
         self.onJobChange = onJobChange
         self.onConflict = onConflict
+        self.onEvent = onEvent
         speedLimit = SpeedLimit(bytesPerSecond: settings.speedLimit, clock: clock)
         ledger = SlotLedger(runningItems: settings.runningItems)
         quarantinesDownloads = settings.quarantinesDownloads
@@ -77,17 +92,18 @@ package actor TransferQueue: ExpansionOwner {
         try journal.add(job, items: items)
 
         lastPosition = last + 1
-        let expansion =
-            planned == nil
-            ? Expansion(job: id, fileSystem: { [sessions] in try await sessions.browseSession($0) }) : nil
-        let record = ActiveJob(job, expansion: expansion)
+        let record = ActiveJob(job, expansion: planned == nil ? makeExpansion(of: id) : nil)
         active[id] = record
-        takeOver(job, items, listed: nil, by: record)
+        takeOver(job, items, by: record)
         // Ends a job without items.
         commit(record) { _ in }
         startLister(of: record)
         schedule()
         return id
+    }
+
+    func makeExpansion(of job: JobID) -> Expansion {
+        Expansion(job: job, fileSystem: { [sessions] in try await sessions.browseSession($0) })
     }
 
     /// Every job in the journal, in queue order. Works also when the queue has halted.
@@ -101,14 +117,18 @@ package actor TransferQueue: ExpansionOwner {
     /// thing to do. False if the queue has halted; the change is then not made.
     @discardableResult
     func commit(
-        _ record: ActiveJob, listed: JobItemID? = nil, _ body: (inout JobChange) throws -> Void
+        _ record: ActiveJob, listed: [JobItemID] = [], _ body: (inout JobChange) throws -> Void
     ) -> Bool {
         guard haltError == nil else { return false }
         var change = JobChange(of: record)
         do {
             try body(&change)
             try change.endJobIfDone(at: clock.date())
-            if change.items.isEmpty, listed == nil, change.job == record.job { return true }
+            // The lister saves by itself, and only `takeOver` is left of that.
+            if change.items.isEmpty, listed.isEmpty, change.job == record.job {
+                report(record)
+                return true
+            }
             try journal.save(change.job, items: change.sortedItems, listed: listed, discovered: change.discovered)
         } catch {
             halt(error)
@@ -116,12 +136,19 @@ package actor TransferQueue: ExpansionOwner {
         }
         let before = record.job.job.state
         for directory in change.discovered { record.reopen(directory.itemID) }
+        for item in change.retried { record.tally.remove(item) }
+        if let error = change.expansionError { record.tally.addExpansionError(error) }
+        for (id, attempt) in change.failedAttempts {
+            record.deadlines[id] = attempt.deadline
+            record.reached[id] = attempt.reached
+        }
         let isAnswered = takeOver(change.job, change.sortedItems, listed: listed, by: record)
-        if isAnswered || !change.discovered.isEmpty {
+        if isAnswered || change.reopensExpansion {
             // The lister has something to do again, whatever else waits for the user.
             record.expansion?.waitsForDecision = false
             startLister(of: record)
         }
+        report(record)
         if change.job.job.state != before { onJobChange(change.job.job) }
         for var conflict in change.raised where record.items[conflict.itemID]?.item.state == .needsDecision {
             conflict.remaining = (record.openConflicts[conflict.kind]?.count ?? 1) - 1
@@ -134,8 +161,8 @@ package actor TransferQueue: ExpansionOwner {
     /// Brings memory up to date with what the journal holds now. `items` are in the order of their ids. True if one of
     /// them no longer waits for a decision.
     @discardableResult
-    private func takeOver(
-        _ job: TransferJob, _ items: [TransferItem], listed: JobItemID?, by record: ActiveJob
+    func takeOver(
+        _ job: TransferJob, _ items: [TransferItem], listed: [JobItemID] = [], by record: ActiveJob
     ) -> Bool {
         record.job = job
         var affected: [JobItemID] = []
@@ -143,8 +170,10 @@ package actor TransferQueue: ExpansionOwner {
         for item in items {
             let id = item.item.id
             let before = record.items.updateValue(item, forKey: id)
-            if let before {
-                if before.item.state == item.item.state { continue }
+            noteChangedDirectories(of: item, after: before, in: record)
+            if let before, before.item.state == item.item.state { continue }
+            // An ended directory can still be there for the lister, and come back.
+            if let before, !before.item.state.isTerminal {
                 record.ready.remove(id, in: Lane(before))
                 if before.item.state == .pending { record.pendingItems -= 1 }
                 if before.item.state == .needsDecision {
@@ -161,6 +190,8 @@ package actor TransferQueue: ExpansionOwner {
             if item.item.state == .awaitingChildren { affected += record.children[id] ?? [] }
             if item.item.state.isTerminal {
                 record.noteOutcome(of: item)
+                record.tally.add(item.item)
+                if item.item.state == .failed { partialData?.add(item) }
                 if before != nil {
                     record.end(item)
                     if let run = runOfItem[id] { stop(run) }
@@ -171,11 +202,11 @@ package actor TransferQueue: ExpansionOwner {
                 releaseClaim(of: id, in: record)
             }
         }
-        if let listed {
-            record.order.listed(listed)
-            record.unlisted.remove(listed)
-            if record.items[listed]?.item.state.isTerminal == true { record.items[listed] = nil }
-            affected.append(listed)
+        for directory in listed {
+            record.order.listed(directory)
+            record.unlisted.remove(directory)
+            if record.items[directory]?.item.state.isTerminal == true { record.items[directory] = nil }
+            affected.append(directory)
         }
         // Nothing joins below a folder that waits for a decision, so its descendants are counted once.
         for item in items where item.item.state == .needsDecision { record.holdDescendants(of: item.item.id) }
@@ -187,10 +218,10 @@ package actor TransferQueue: ExpansionOwner {
 
     /// Makes the item ready if only a slot, a connection or its destination can still keep it waiting.
     func offer(_ id: JobItemID, of record: ActiveJob) {
-        guard runOfItem[id] == nil, let item = record.items[id] else { return }
+        guard runOfItem[id] == nil, record.deadlines[id] == nil, let item = record.items[id] else { return }
         let isReady =
             switch item.item.state {
-            case .pending: item.mayStart(under: item.parentItemID.flatMap { record.items[$0] })
+            case .pending: item.mayStart(under: record.liveParent(of: item))
             case .awaitingChildren: record.order.mayFinish(id)
             case .running, .needsDecision, .verifying, .paused, .waitingForConnection, .retryWait, .done, .skipped,
                 .failed, .cancelled:
@@ -215,6 +246,8 @@ package actor TransferQueue: ExpansionOwner {
         log.error("The transfer queue has halted: \(.public(text))")
         for run in runs { stop(run) }
         for record in active.values { record.lister?.cancel() }
+        setRetryTimer()
+        stopSamplingIfIdle()
     }
 
     /// The text of an unknown error can come from a server.
@@ -251,7 +284,8 @@ package actor TransferQueue: ExpansionOwner {
 
     package func expansionSaved(_ job: TransferJob, items: [TransferItem], listed: JobItemID?) {
         guard let record = active[job.job.id] else { preconditionFailure("The lister has outlived its job") }
-        takeOver(job, items, listed: listed, by: record)
+        record.listerAttempts = 0
+        takeOver(job, items, listed: [listed].compactMap(\.self), by: record)
         commit(record) { change in
             for item in items where item.isExpanded && item.item.state == .failed {
                 try change.failChildren(of: item.item.id, with: item.item.lastError)
@@ -267,6 +301,7 @@ package actor TransferQueue: ExpansionOwner {
         guard haltError == nil, record.lister == nil, !record.listerWaits, let expansion = record.expansion,
             !expansion.waitsForDecision, job.state != .paused, !job.state.isTerminal, !job.counters.expansionComplete
         else { return }
+        record.listerAttempts = 0
         record.lister = Task {
             await self.list(expansion, of: record)
             record.lister = nil
@@ -283,6 +318,7 @@ package actor TransferQueue: ExpansionOwner {
         expansion.onWait = { if record.runs.isEmpty { self.schedule() } }
         defer { expansion.onWait = {} }
         while true {
+            let delay: Duration
             do {
                 return try await expansion.run(on: self)
             } catch {
@@ -296,8 +332,13 @@ package actor TransferQueue: ExpansionOwner {
                     record.listerWaits = true
                     return
                 }
+                record.listerAttempts += 1
+                guard let next = retry.delay(after: record.listerAttempts) else {
+                    return failExpansion(of: record, with: error)
+                }
+                delay = next
             }
-            do { try await clock.sleep(.seconds(1)) } catch { return }
+            do { try await clock.sleep(delay) } catch { return }
         }
     }
 
@@ -310,10 +351,12 @@ package actor TransferQueue: ExpansionOwner {
             """)
         let error = VFSError(recording: error)
         record.expansionFailed = true
-        for directory in record.unlisted.sorted() {
-            commit(record, listed: directory) { try $0.fail(directory, with: error) }
+        let unlisted = record.unlisted.sorted()
+        commit(record, listed: unlisted) { change in
+            for directory in unlisted { try change.fail(directory, with: error) }
+            if !unlisted.contains(where: { change.items[$0]?.item.state == .failed }) { change.expansionError = error }
+            change.job.finishExpansion()
         }
-        commit(record) { $0.job.finishExpansion() }
         schedule()
     }
 }
@@ -330,6 +373,10 @@ final class ActiveJob {
     /// The directories that the journal has as still to list.
     var unlisted: Set<JobItemID> = []
     var order = DirectoryOrder()
+    /// When each item that waits for another attempt may start. Without an entry it need not wait.
+    var deadlines: [JobItemID: Duration] = [:]
+    /// The furthest byte that the failed attempts of an item got to, until it ends.
+    var reached: [JobItemID: UInt64] = [:]
     var ready = ReadyItems()
     /// How many of `items` are `pending`.
     var pendingItems = 0
@@ -356,22 +403,34 @@ final class ActiveJob {
     var lister: Task<Void, Never>?
     /// The lister has ended because one of `fileSystems` is not connected.
     var listerWaits = false
+    /// How often the lister has failed since it last saved something.
+    var listerAttempts = 0
     /// Sources or directories are missing from the items, so the job must not end as completed.
     var expansionFailed = false
+    /// Of all items that have ended, and of the error of the lister if no item has it.
+    var tally = OutcomeTally()
     /// Those whose task has not returned yet, in the order in which they started.
     var runs: [Run] = []
     /// Cancelled items that can have left partial data at their destination, which stays claimed.
     var leftovers: [JobItemID: TransferItem] = [:]
     /// Set until the task has returned.
     var cleanUp: Task<Void, Never>?
+    /// For the events of the job.
+    var progress: ReportedProgress
 
     init(_ job: TransferJob, expansion: Expansion?) {
         self.job = job
+        progress = ReportedProgress(job.job)
         self.expansion = expansion
         fileSystems = Expansion.fileSystems(of: job.job.spec.operation)
     }
 
-    /// Counts an item that is new in `items`.
+    /// Nil also if the directory of the item has ended.
+    func liveParent(of item: TransferItem) -> TransferItem? {
+        item.parentItemID.flatMap { items[$0] }.flatMap { $0.item.state.isTerminal ? nil : $0 }
+    }
+
+    /// Counts an item that is new in `items`, or that comes back.
     fileprivate func add(_ item: TransferItem) {
         order.add([item])
         // One that is refused at once is never listed.
@@ -392,6 +451,8 @@ final class ActiveJob {
         order.ended(item)
         outcomes[item.item.id] = nil
         siblingNames[item.item.id] = nil
+        deadlines[item.item.id] = nil
+        reached[item.item.id] = nil
         if item.item.kind == .directory, let folder = item.target {
             madeFolders[folder]?.remove(item.item.id)
             if madeFolders[folder]?.isEmpty == true { madeFolders[folder] = nil }
@@ -452,6 +513,22 @@ final class ActiveJob {
         outcomes[parent] = [own, outcomes[item.item.id], outcomes[parent]].compactMap(\.self).max()
     }
 
+    /// Works out anew what became of the children, after some have come back. `unfinished` are the directories of all
+    /// items that are skipped or failed now, `parent` is asked for that of a directory that has ended.
+    func renewOutcomes(
+        of unfinished: [(parent: JobItemID?, hasFailed: Bool)], parent: (JobItemID) throws -> JobItemID?
+    ) rethrows {
+        outcomes = [:]
+        for item in unfinished {
+            var next = item.parent
+            while let directory = next, items[directory]?.item.state.isTerminal != false {
+                next = try parent(directory)
+            }
+            guard let directory = next else { continue }
+            outcomes[directory] = max(outcomes[directory] ?? .skipped, item.hasFailed ? .failed : .skipped)
+        }
+    }
+
     /// Some children of the directory, or of those below it, were skipped and none has failed.
     func hasSkippedChildren(_ directory: JobItemID) -> Bool {
         outcomes[directory] == .skipped
@@ -468,10 +545,18 @@ struct JobChange {
     private(set) var items: [JobItemID: TransferItem] = [:]
     /// Directories that the lister does not know yet.
     private(set) var discovered: [PendingDirectory] = []
+    /// The lister has something to do again.
+    private(set) var reopensExpansion = false
+    /// When the items that wait for another attempt may start, and how far they got.
+    private(set) var failedAttempts: [JobItemID: (deadline: Duration?, reached: UInt64)] = [:]
+    /// The failed items that it brings back, as they were.
+    private(set) var retried: [JobItem] = []
+    /// The lister gives up with it, and no item has it.
+    var expansionError: VFSError?
     /// The questions for the user. `remaining` is still to be counted.
     var raised: [Conflict] = []
     let record: ActiveJob
-    /// How many live items this change ends.
+    /// How many live items this change ends, less those that it brings back.
     private var ended = 0
 
     init(of record: ActiveJob) {
@@ -490,7 +575,11 @@ struct JobChange {
     /// Does nothing if the item has ended.
     mutating func update(_ id: JobItemID, _ change: (inout JobItem) -> Void) throws(TransitionError) {
         guard var item = liveItem(id) else { return }
-        try job.update(&item, change)
+        try job.update(&item) {
+            change(&$0)
+            // What is removed or renamed streams nothing: all of it is done when the item is.
+            if $0.state == .done, $0.action != .copy { $0.bytesDone = $0.size }
+        }
         items[id] = item
         if item.item.state.isTerminal { ended += 1 }
     }
@@ -509,8 +598,36 @@ struct JobChange {
         guard var item = liveItem(id), let source = item.item.source else { return }
         item.removeSourceAfter = true
         items[id] = item
-        job.reopenExpansion()
+        reopenExpansion()
         discovered.append(PendingDirectory(itemID: id, source: source, depth: 0))
+    }
+
+    /// The lister has something to do again.
+    mutating func reopenExpansion() {
+        job.reopenExpansion()
+        reopensExpansion = true
+    }
+
+    /// Another attempt of an item has failed. Does nothing if the item has ended.
+    mutating func count(_ attempt: Run.FailedAttempt, of id: JobItemID) {
+        guard var item = liveItem(id) else { return }
+        item.attempts = attempt.number
+        items[id] = item
+        failedAttempts[id] = (attempt.deadline, attempt.reached)
+    }
+
+    /// Brings a failed item back. A directory is listed again, because its listing can be what failed or what was left
+    /// out; the children that are recorded are not added twice. `depth` is how many directories the item is in.
+    mutating func retry(_ failed: TransferItem, depth: Int) throws(TransitionError) {
+        var item = failed
+        try job.retry(&item)
+        items[item.item.id] = item
+        retried.append(failed.item)
+        ended -= 1
+        guard item.isExpanded, let source = item.item.source else { return }
+        reopenExpansion()
+        guard !record.unlisted.contains(item.item.id) else { return }
+        discovered.append(PendingDirectory(itemID: item.item.id, source: source, depth: depth))
     }
 
     /// Fails an item, and with it everything below it. Does nothing if the item has ended.
@@ -534,6 +651,15 @@ struct JobChange {
         }
     }
 
+    /// `ActiveJob.tally` as it is after this change.
+    var tally: OutcomeTally {
+        var tally = record.tally
+        for item in retried { tally.remove(item) }
+        for item in sortedItems { tally.add(item.item) }
+        if let expansionError { tally.addExpansionError(expansionError) }
+        return tally
+    }
+
     /// transfers.md section 2.4.
     fileprivate mutating func endJobIfDone(at date: Date) throws(TransitionError) {
         let state = job.job.state
@@ -544,7 +670,8 @@ struct JobChange {
         if state == .queued { try job.move(to: .running, at: date) }
         let hasFailure = counters.itemsFailed > 0 || record.expansionFailed
         try job.move(
-            to: !hasFailure ? .completed : counters.itemsDone == 0 ? .failed : .completedWithErrors, at: date)
+            to: !hasFailure ? .completed : counters.itemsDone == 0 ? .failed : .completedWithErrors, at: date,
+            summary: tally.summary)
     }
 }
 

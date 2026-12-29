@@ -102,6 +102,8 @@ struct Unit_Transfer_DataPathPrimitives {
         try await sink.finish()
         #expect(count == UInt64(size))
         #expect(control.bytesDone == UInt64(size))
+        #expect(control.streamedBytes == UInt64(size))
+        #expect(control.furthestByte == UInt64(size))
         #expect(try await fileSystem.readAll(to) == content)
     }
 

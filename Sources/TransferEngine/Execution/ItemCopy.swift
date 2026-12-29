@@ -74,16 +74,18 @@ private struct Attempt {
     var resolution: ConflictCheck.Resolution?
     /// `alreadyExists` then means that something has appeared since the look at the name.
     var hasLookedFree = false
+    /// The old file is being put aside. If that fails, the names say what is whose (`Publication.settle`).
+    var isExchanging = false
     /// Where the source folder shows our temporary file if it is the destination folder too. Nil if that is no proof.
     var proofOfOneFolder: VFSPath?
 
     var isLink: Bool { work.item.item.kind == .symlink }
 
     mutating func run() async throws {
-        let wasInterrupted = details.step == .replacing || details.step == .published
+        let wasCopied = details.step == .copied
         if try await !isPublished() {
             try await copyOrRaiseConflict()
-        } else if wasInterrupted {
+        } else if !wasCopied {
             try await finishInterrupted()
         }
         if removesSource { try await removeSource() }
@@ -95,10 +97,14 @@ private struct Attempt {
         if details.step == .published {
             let isComplete = try await isPublishedFileComplete()
             details.step = .none
-            if !isComplete { try await work.save(details) }
+            if !isComplete {
+                // The decision was about the file that this one has replaced.
+                details.dropDecision()
+                try await work.save(details)
+            }
             return isComplete
         }
-        guard details.step == .replacing else { return false }
+        guard details.step == .replacing else { return try await isPublishedWithoutAnswer() }
         let isPublished = try await publication.settle()
         if isPublished {
             if try await !publication.removeOld() { details.warnings.append(ItemWarning.replacedFileNotRemoved) }
@@ -109,6 +115,29 @@ private struct Attempt {
         // Before the temporary file goes: with the old step, its absence would say that the old file is the new one.
         if !isPublished { try await work.save(details) }
         return isPublished
+    }
+
+    /// The rename that publishes was done, and its answer was lost: the temporary file is gone, and the final name has a
+    /// file that is the copy as far as can be told. Never for a move, which would remove its source for what can be
+    /// somebody else's.
+    private mutating func isPublishedWithoutAnswer() async throws -> Bool {
+        guard work.isRepeat, !removesSource, work.item.item.kind == .file, details.tempName == publication.tempName,
+            try await destination.entryIfPresent(at: publication.temporary) == nil,
+            let published = try await destination.entryIfPresent(at: publication.final), published.kind == .file,
+            published.size != nil, published.size == details.sourceSnapshot?.size,
+            let original = try await unchangedSource()
+        else { return false }
+        let capabilities = try await destination.capabilities(at: publication.directory)
+        let isLocal = source.id == .local && destination.id == .local
+        if isLocal || work.spec.preserveModified, capabilities.setModifiedOnWrite || capabilities.setModified {
+            // A date that is set only after the rename is missing here, and then the file is judged like any other.
+            guard published.modified?.zoneKnown == true, original.modified?.zoneKnown == true,
+                published.canBeSameFile(as: original)
+            else { return false }
+        }
+        guard try await isPublishedFileComplete() else { return false }
+        details.tempName = nil
+        return true
     }
 
     // MARK: Conflicts
@@ -124,6 +153,11 @@ private struct Attempt {
             // The item can end with this, or go on under another name.
             try await startOver()
             throw outcome
+        } catch let error as VFSError where error.meansDiskFull && !isExchanging {
+            // The item loses its claim when it has failed, and its data would fill the disk. If this fails, the journal
+            // still says what is there.
+            try? await startOver()
+            throw error
         }
     }
 
@@ -186,6 +220,7 @@ private struct Attempt {
     // MARK: Copying
 
     private mutating func copy() async throws {
+        isExchanging = false
         let capabilities = try await destination.capabilities(at: publication.directory)
         if capabilities.readOnly { throw VFSError.readOnly }
         if isLink, !capabilities.symlinks { throw ConflictOutcome.skip(warning: ItemWarning.symlinkSkipped) }
@@ -369,7 +404,7 @@ private struct Attempt {
             do {
                 try await create(isTemporary, check) {
                     try await destination.copyWithinFileSystem(from, to: target) { bytes in
-                        control.bytesDone = bytes
+                        control.didCopy(upTo: bytes)
                         control.holdWhilePaused()
                     }
                 }
@@ -416,6 +451,10 @@ private struct Attempt {
             try await work.save(details)
             work.control.bytesDone = start
         }
+        // What follows the last byte is not watched for a stall: a server can work for minutes then, and the backends
+        // have their own timeouts.
+        work.control.isStreaming = true
+        defer { work.control.isStreaming = false }
         let input = try await source.openRead(from, offset: start)
         var isReading = true
         do {
@@ -433,6 +472,7 @@ private struct Attempt {
                     try await start
                     + TransferEngine.copyBytes(
                         from: input, to: output, chunkSize: chunkSize, control: work.control)
+                work.control.isStreaming = false
                 if offset != nil {
                     // A connection that does one thing at a time cannot answer while the file is open.
                     await input.close()
@@ -448,10 +488,12 @@ private struct Attempt {
                 if isReading { await input.close() }
                 return count
             } catch {
+                work.control.isStreaming = false
                 await output.abort()
                 throw error
             }
         } catch {
+            work.control.isStreaming = false
             if isReading { await input.close() }
             throw error
         }
@@ -521,6 +563,8 @@ private struct Attempt {
         let verification = Verification(
             source: source, from: from, destination: destination, target: target,
             targetChecksums: capabilities.checksums, chunkSize: chunkSize, control: work.control)
+        work.control.isVerifying = true
+        defer { work.control.isVerifying = false }
         do {
             details.verification = try await verification.check(
                 asked == .none && (removesSource || isResumed) ? .size : asked, copied: copied,
@@ -564,6 +608,7 @@ private struct Attempt {
         // Only now, so that a copy that fails leaves it.
         if resolution == .remove, let existing { try await giveUp(existing, check) }
         if !replaces { hasLookedFree = true }
+        isExchanging = replaces && !check.capabilities.atomicRename
         // In a task of its own, which the cancellation of this one does not reach.
         do {
             details = try await Task {
@@ -590,24 +635,36 @@ private struct Attempt {
             details.tempName = nil
             try await work.save(details)
         }
+        var hasCopy = true
         do {
             // If it is gone, an earlier run has removed it.
             if let original = try await source.entryIfPresent(at: from) {
-                try await checkCopy(of: original)
+                do { try await checkCopy(of: original) } catch let error as VFSError {
+                    hasCopy = !error.meansNoCopy
+                    throw error
+                }
                 try throwIfCancelled()
                 try await source.removeIfPresent(from)
             }
         } catch {
             let isStopped = work.control.stop != nil || VFSError.isInterruption(error)
-            if !isStopped, !details.warnings.contains(ItemWarning.sourceNotRemoved) {
-                details.warnings.append(ItemWarning.sourceNotRemoved)
-                try? await work.save(details)
+            if !isStopped {
+                let before = details
+                details.warn(ItemWarning.sourceNotRemoved)
+                // Otherwise every later run would end here again. The next one copies anew, and asks about what has the
+                // name: a decision to replace was about the file that the copy has replaced.
+                if !hasCopy {
+                    details.step = .none
+                    details.dropDecision()
+                }
+                if details != before { try? await work.save(details) }
             }
             throw error
         }
         details.warnings.removeAll { $0 == ItemWarning.sourceNotRemoved }
     }
 
+    /// Throws an error that `meansNoCopy` if the final name does not have a copy of `original`.
     private func checkCopy(of original: Entry) async throws {
         guard let snapshot = details.sourceSnapshot, original.size == snapshot.size,
             original.modified == snapshot.modified
