@@ -1552,6 +1552,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_Settings'` passes: every setting of DS 18.1 that `ui.md` section 14 keeps has a typed key with the documented default; the removed "keep local copies for" setting does not exist; settings the "Secure defaults" table of `security.md` section 15 marks as not changeable are shown read-only or absent; a change is observed by its consumer without relaunch (one test per consumer listed above, using fakes); a change of any field of `EngineSettings` sends one `updateSettings` with all of them. `swift test --filter 'Unit_App_KnownHosts'` passes with a fake engine: opening the sheet sends `listKnownHosts`; Forget sends one `forgetKnownHost(entry)` per selected row and reloads.
   - [ ] Manual check: Settings (⌘,) shows the tabs of DS 18.1; changing "When a file exists" to Skip makes the next conflicting copy skip without a sheet; Settings, Connections, Manage Known Hosts… lists `127.0.0.1` with port 2201 after an SFTP connection to the native server of `scripts/test-servers up --native` was trusted, and Forget removes the row; the next connection shows the host-key sheet again.
 - **Note from `M3-T07`**: The engine answers `listKnownHosts` and `forgetKnownHost(entry)` already.
+- **Note from `M4-T16`**: Settings › Appearance has a switch for the parent folder row, for the value that View › Show Parent Folder Row changes.
 - **Out of scope**: The Shortcuts tab's recording UI (`M4-T13`); onboarding (`M9-T01`).
 
 #### M4-T13: Shortcut presets and customisation
@@ -1593,6 +1594,23 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_SelectByPattern'` and `swift test --filter 'Unit_App_FocusRegions'` pass: Select by Pattern supports `*` and `?` and reports the number of matches; Focus Next Region cycles sidebar, first pane, second pane, bottom panel and inspector, skipping hidden regions (`M1-T17` builds it for the sidebar and the two panes).
   - [ ] Manual check: drag a tab out of a pane to create a new window; ⌘U swaps the panes' contents; Share… opens the system share picker for a local file.
 - **Out of scope**: Commands of milestones 7 and 8.
+
+#### M4-T16: Parent folder row
+
+- **Goal**: A setting, off by default, puts a row named ".." at the top of each pane that is not at the root (product owner, 2026-12-29).
+- **Modules and files**: `Sources/AppCore/Settings/` (one app-wide `UserDefaults` value, observed by every window); `Sources/AppCore/Commands/` (View › Show Parent Folder Row, with a tick and no default shortcut); `Sources/PaneUI/FileView/`, `Sources/PaneUI/` for the icon view; the Help; `Tests/AppCoreTests/`, `Tests/PaneUITests/`.
+- **Depends on**: M1-T16, M4-T09, M4-T14.
+- **Read first**: `ui.md` sections 4, 5 and 9.9; DS 8, 18.1 and 19.1.
+- **Rules**:
+  - The row is there in list and icon view, also in an empty folder, on local disks and on servers. It is not there at the root of the location, in search and tag results, and in column view, where the parent is the column to the left.
+  - It is no entry of the listing: it always comes first whatever the sort and the filter, it is in no item count, and Select All, type to select, dragging, Quick Look and every file command leave it out.
+  - A double-click on it, or Return or ⌘↓ while it has the focus, does what Enclosing Folder does. ↑ from the first item reaches it, and the selection is then empty.
+  - VoiceOver reads it as "Enclosing folder" with the name of that folder.
+- **Acceptance criteria**:
+  - [ ] `swift test --filter 'Unit_App_ParentRow'` passes: the rules above for the root, a folder, an empty folder, a search and each view mode; a change of the setting reaches every open pane at once, causes no listing and keeps the selection and the scroll position; the value is still there after a relaunch.
+  - [ ] Going up through the row selects the folder that was left, as Enclosing Folder does.
+  - [ ] Manual check: turn it on in the View menu; both panes show ".." at once; use it with the mouse and with the keyboard in list and icon view; at the root of a disk it is gone.
+- **Out of scope**: Dropping items on the row (`M2-T22` decides it with the rest of drag and drop); the switch in Settings › Appearance, which `M4-T12` adds for the same value.
 
 ## Milestone 5: FTP and FTPS
 
@@ -2620,7 +2638,7 @@ Every v1 backend and feature of `architecture.md` section 1, and the supporting 
 | Batch rename | `M4-T06`, `M4-T07` | `M4-T06` |
 | Built-in SSH terminal | `M7-T06`, `M7-T07` | `M7-T06`, `M7-T07` |
 | Quick Look | `M1-T19` (local), `M3-T23` (remote) | `M1-T19`, `M3-T23` |
-| Inspector, command palette, settings, shortcut presets, search, menus | `M4-T10` to `M4-T15` | The same tasks |
+| Inspector, command palette, settings, shortcut presets, search, menus | `M4-T10` to `M4-T16` | The same tasks |
 | Finder Sync and Share extensions | `M8-T05`, `M8-T06`, `M8-T07`, `M8-T08` | `M0-S7`, `M8-T06`, `M8-T07`, `M8-T08`, `M9-T10` |
 | iCloud sync of connections | `M8-T01` to `M8-T04` | `M0-S6`, `M8-T02`, `M9-T10` |
 | Onboarding and Full Disk Access guide | `M9-T01` | `M0-S5`, `M9-T01` |
