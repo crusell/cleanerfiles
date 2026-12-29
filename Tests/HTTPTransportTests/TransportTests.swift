@@ -304,11 +304,69 @@ struct Unit_HTTP_Transport {
 
     // MARK: - Time limits
 
-    @Test func aReplyThatDoesNotComeTimesOut() async throws {
-        try await play("C: GET / HTTP/1.1\nC:\nC: close") { transport, script in
-            var request = HTTPRequest("GET", script.url("/"))
+    /// Also after a body: once it has gone out, the longer limit of a stall is over.
+    @Test(arguments: ["", "data", "stream", "chunks"])
+    func aReplyThatDoesNotComeTimesOut(body: String) async throws {
+        let count = 100_000
+        try await play("C: PUT / HTTP/1.1\nC:\nC: \(body.isEmpty ? "" : "{bytes \(count)}")\nC: close") {
+            transport, script in
+            var request = HTTPRequest("PUT", script.url("/"))
+            request.body =
+                switch body {
+                case "data": .data(Data(count: count))
+                case "stream": .stream(CountingSource(length: count), length: UInt64(count))
+                case "chunks": .stream(CountingSource(length: count), length: nil)
+                default: nil
+                }
             request.replyTimeout = .milliseconds(300)
+            let start = ContinuousClock.now
             await #expect(throws: VFSError.timedOut) { _ = try await transport.send(request) }
+            #expect(start.duration(to: .now) < .seconds(10))
+        }
+    }
+
+    /// A pause in the middle of a body is a stall, which has its own limit.
+    @Test func theReplyLimitDoesNotCutAPauseInTheBody() async throws {
+        let size = 16 << 20
+        let listener = try LoopbackSocket.listen()
+        let url = try #require(URL(string: "http://127.0.0.1:\(listener.port)/"))
+        async let serving: Void = onDedicatedThread {
+            let end = ContinuousClock.now + .seconds(10)
+            let client = try listener.accept(deadline: end)
+            while try client.readLine(deadline: end) != [13, 10] {}
+            Thread.sleep(forTimeInterval: 1.5)
+            var rest = size
+            while rest > 0 {
+                let bytes = try client.read(deadline: end)
+                if bytes.isEmpty { return }
+                rest -= bytes.count
+            }
+            try client.write(Array("HTTP/1.1 204 No Content\r\n\r\n".utf8), deadline: end)
+        }
+        let transport = HTTPTransport()
+        var request = HTTPRequest("PUT", url, body: .data(Data(count: size)))
+        request.replyTimeout = .milliseconds(500)
+        let result: Result<HTTPResponse, any Error>
+        do { result = .success(try await transport.send(request)) } catch { result = .failure(error) }
+        transport.invalidate()
+        _ = try? await serving
+        #expect(try result.get().status == 204)
+    }
+
+    /// The session would keep a request back for a free connection, while its time runs out.
+    @Test func manyTransfersDoNotHoldUpARequest() async throws {
+        let held =
+            "C: GET /held HTTP/1.1\nC:\nS: HTTP/1.1 200 OK\nS: Content-Length: 5000\nS:\nS: {bytes 1000}\nC: close\n"
+        let script = String(repeating: held, count: 36) + "C: GET /small HTTP/1.1\n" + okReply
+        try await play(script) { transport, script in
+            var bodies: [any ByteSource] = []
+            for _ in 1...36 {
+                var request = HTTPRequest("GET", script.url("/held"))
+                request.replyTimeout = .seconds(5)
+                bodies.append(try await transport.send(request).body)
+            }
+            #expect(try await transport.send(HTTPRequest("GET", script.url("/small"))).text() == "done\r\n")
+            for body in bodies { await body.close() }
         }
     }
 

@@ -64,12 +64,12 @@ struct Transcript_HTTP_Harness {
 
     /// Sends `request` in one piece and then ends the connection.
     private func failure(_ script: String, _ request: String) async throws -> TranscriptFailure? {
-        let server = try HTTPTranscriptServer(name: "inline", text: script, timeout: .milliseconds(500))
+        let server = try HTTPTranscriptServer(name: "inline", text: script, timeout: .seconds(5))
         try await onDedicatedThread {
             let client = try LoopbackSocket.connect(port: server.port, deadline: limit())
             try client.send(request)
-            // Until the server has had its say.
-            _ = try? client.read(deadline: .now + .milliseconds(300))
+            // Until the server has had its say, also on a loaded machine. Only a body that is too short takes this long.
+            _ = try? client.read(deadline: .now + .seconds(2))
             waitForServer()
         }
         do { try await server.finish() } catch let failure as TranscriptFailure { return failure }

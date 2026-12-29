@@ -4,7 +4,10 @@ import VFS
 
 /// Moves the bytes of a source into the body of a request, no faster than the session takes them.
 final class HTTPUpload: Sendable {
-    enum Progress: Sendable { case waitingForSource, sending, sent }
+    enum Progress: Sendable {
+        case waitingForSource, sending
+        case sent(UInt64)
+    }
 
     private struct State {
         var pump: Task<Void, Never>?
@@ -76,6 +79,6 @@ final class HTTPUpload: Sendable {
             held = next
         }
         pipe.finish()
-        onProgress(.sent)
+        onProgress(.sent(count))
     }
 }

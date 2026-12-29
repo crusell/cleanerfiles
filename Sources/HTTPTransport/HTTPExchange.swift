@@ -21,6 +21,9 @@ final class HTTPExchange: Sendable {
         var hooks: [Task<Void, Never>] = []
         var watchdog: Task<Void, Never>?
         var lastActivity = SuspendingClock.now
+        /// Of the body: what the session has got in all, set with the last byte, and what it says it has sent.
+        var bodySize: UInt64 = 0
+        var bodySent: UInt64 = 0
 
         var caller: CheckedContinuation<HTTPResponse, any Error>?
         var response: HTTPURLResponse?
@@ -51,7 +54,9 @@ final class HTTPExchange: Sendable {
         } else {
             upload = nil
         }
-        state = Mutex(State(phase: upload == nil ? .waitingForReply : .sending))
+        var state = State(phase: upload == nil ? .waitingForReply : .sending)
+        if case .data(let data) = request.body { state.bodySize = UInt64(data.count) }
+        self.state = Mutex(state)
     }
 
     // MARK: - Calls of the transport
@@ -186,8 +191,13 @@ final class HTTPExchange: Sendable {
 
     // MARK: - Events
 
-    /// More of the body has gone out.
-    func noteActivity() { state.withLock { $0.lastActivity = .now } }
+    /// More of the body has gone out, `total` bytes in all.
+    func noteSent(_ total: UInt64) {
+        state.withLock { state in
+            state.bodySent = total
+            state.lastActivity = .now
+        }
+    }
 
     private func note(_ progress: HTTPUpload.Progress) {
         state.withLock { state in
@@ -196,7 +206,9 @@ final class HTTPExchange: Sendable {
             switch progress {
             case .waitingForSource: state.phase = .waitingForSource
             case .sending: state.phase = .sending
-            case .sent: state.phase = .waitingForReply
+            case .sent(let size):
+                state.phase = .waitingForReply
+                state.bodySize = size
             }
         }
     }
@@ -337,6 +349,9 @@ final class HTTPExchange: Sendable {
             // A reader or a source that takes its time is not the fault of the server.
             case .receiving where state.reader == nil: return shortest
             case .sending, .receiving: limit = request.dataStall
+            // The session has the whole body, but the server does not. The reports of the session can be late.
+            case .waitingForReply where state.bodySent < state.bodySize:
+                limit = max(request.dataStall, request.replyTimeout)
             case .waitingForReply: limit = request.replyTimeout
             }
             // Another phase can begin at any moment, with a shorter limit.

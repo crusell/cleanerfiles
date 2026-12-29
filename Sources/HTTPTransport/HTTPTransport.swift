@@ -76,7 +76,9 @@ public final class HTTPTransport: Sendable {
         configuration.urlCredentialStorage = nil
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
-        configuration.httpMaximumConnectionsPerHost = 8
+        // More than the sessions of one connection ask for (protocols.md section 7.5). A request that waited here for
+        // a free connection would run out of time before it is sent.
+        configuration.httpMaximumConnectionsPerHost = 64
         // HTTPExchange has the limits. This one would also run while the reader is slow.
         configuration.timeoutIntervalForRequest = 7 * 24 * 3600
         #if canImport(Darwin)

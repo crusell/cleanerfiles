@@ -110,7 +110,7 @@ Rules:
 
 Every timeout maps to `VFSError.timedOut`.
 
-HTTP: a request has one reply limit, which includes connecting; the first request of a connection therefore gets the connect limit. For a request with a streamed body it runs from the last byte. The time in which a challenge or trust hook is asked, a slow reader and a slow source do not count.
+HTTP: a request has one reply limit, which includes connecting; the first request of a connection therefore gets the connect limit. For a request with a body it runs from the last byte that has gone out; until then the data-stall limit applies, or the reply limit if that is longer. The time in which a challenge or trust hook is asked, a slow reader and a slow source do not count.
 
 SFTP: the clock of a request starts when it is given to the channel; waiting for the window does not count. A control request (every request but `READ` and `WRITE`, `INIT` included) expires 30 s after the later of that moment and the last byte read from the channel, so a small request behind megabytes of replies on a slow link does not expire. `READ` and `WRITE` follow the data-stall row: 60 s after the latest of that moment, the last byte read and the last completed write. A write that the server does not take is under the same 60 s, even when its reply has arrived. A timeout ends the SFTP session, also when the caller was cancelled: every pending request fails with `timedOut` and the channel is closed; the SSH connection stays. The time in which the Mac sleeps does not count, so that a session whose connection survives a short sleep goes on. No prompt can fall within these limits, because the channel is opened on a connection that has logged in. `fsync@openssh.com` has 120 s instead of 30 s, counted in the same way, because the server answers only after the data is on its disk; it is the limit of the engine's stall watchdog and of the S3 exceptions above. OpenSSH answers the requests of one channel one after the other, so while such a request has no reply, also when its caller was cancelled, no other request and no running write of the session expires before it. Afterwards the usual limits apply again, counted from that reply. `copy-data` also answers only after the work is done and still needs a decision in `M3-T16`: this limit, or a copy in ranges.
 
@@ -730,7 +730,7 @@ AWS documents the parameter for `200` responses only, and a ranged read is a `20
 
 ### 7.5 Capabilities and errors
 
-Capabilities: section 10. `maxConcurrentOperations` is 4 per session; the shared `URLSession` allows 8 connections per host.
+Capabilities: section 10. `maxConcurrentOperations` is 4 per session. The shared `URLSession` never keeps a request back for a free connection, because its reply limit would run out unsent: it allows 64 connections per host, and the sessions of one connection ask for at most 36 (8 transfer sessions and the browse session, 4 operations each).
 
 | Response | `VFSError` |
 |---|---|
@@ -814,7 +814,7 @@ Collection URLs are always sent with a trailing slash. Every path component is p
 
 ### 8.4 Capabilities and errors
 
-Capabilities: section 10. `freeSpace` is true only if the connect probe returned `quota-available-bytes`. `maxConcurrentOperations` is 4 per session; 8 connections per host.
+Capabilities: section 10. `freeSpace` is true only if the connect probe returned `quota-available-bytes`. `maxConcurrentOperations` is 4 per session; connections per host as in section 7.5.
 
 | Response | `VFSError` |
 |---|---|

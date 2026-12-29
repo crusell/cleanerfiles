@@ -81,7 +81,7 @@ final class HTTPExchanges: NSObject, URLSessionDataDelegate {
         _ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64,
         totalBytesExpectedToSend: Int64
     ) {
-        exchange(task)?.noteActivity()
+        exchange(task)?.noteSent(UInt64(max(0, totalBytesSent)))
     }
 
     /// The stream was already given to the task, and what it has sent cannot be read again.
