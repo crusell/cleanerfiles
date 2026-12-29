@@ -101,7 +101,7 @@ var targets: [Target] = [
         module("AppCore", ["EngineClient", "LocalFS", "ConnectionStore", "Credentials"]),
         module("PaneUI", ["AppCore"], resources: [.process("Resources")]),
         module("TerminalUI", ["AppCore"]),
-        module("AppUI", ["PaneUI", "TerminalUI"]),
+        module("AppUI", ["PaneUI", "TerminalUI"], resources: [.process("Resources")]),
         [
             executable("CleanerFiles", "AppUI"),
             executable("CleanerFilesEngine", "EngineService"),

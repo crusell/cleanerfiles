@@ -67,6 +67,11 @@ struct Unit_Security_BundleScript {
         let result = try bundle(["BUNDLE_CONFIG": "release", "CODESIGN_IDENTITY": "-", "CFM_ADHOC_PEERS": "1"])
         #expect(result.status == 0, "\(result.output)")
         #expect(result.dropsPeerCheck == [Self.app: false, Self.engine: false, Self.askpass: false])
+        #expect(
+            result.resources == [
+                "AppIcon.icns", "CleanerFiles_AppUI.bundle", "CleanerFiles_PaneUI.bundle",
+                "swift-nio-ssl_NIOSSL.bundle", "swift-nio_NIOPosix.bundle",
+            ])
     }
 
     /// Past the script, which unsets the flag: Package.swift itself gives it to debug builds only.
@@ -104,10 +109,11 @@ struct Unit_Security_BundleScript {
     }
 
     /// Runs the script. `dropsPeerCheck` says for every executable in the bundle whether it contains the name of the
-    /// flag that drops the peer requirement (security.md section 13.1).
+    /// flag that drops the peer requirement (security.md section 13.1). `resources` is what the app has in its folder for
+    /// resources.
     private func bundle(
         _ environment: [String: String]
-    ) throws -> (status: Int32, output: String, dropsPeerCheck: [String: Bool]) {
+    ) throws -> (status: Int32, output: String, dropsPeerCheck: [String: Bool], resources: [String]) {
         let directory = FileManager.default.temporaryDirectory.appending(path: "cfm-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         let app = directory.appending(path: "Test.app")
@@ -123,7 +129,8 @@ struct Unit_Security_BundleScript {
             else { continue }
             dropsPeerCheck[path] = try Data(contentsOf: file).range(of: Data("CFM_ADHOC_PEERS".utf8)) != nil
         }
-        return (result.status, result.output, dropsPeerCheck)
+        let resources = try? FileManager.default.contentsOfDirectory(atPath: app.path + "/Contents/Resources")
+        return (result.status, result.output, dropsPeerCheck, (resources ?? []).sorted())
     }
 }
 

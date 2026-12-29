@@ -178,6 +178,9 @@ classDiagram
     id
     activePane
     layout
+    paneSplit
+    sidebarVisible
+    keyFocus
     bottomPanel
   }
   class PaneModel {
@@ -258,7 +261,7 @@ Dispatch:
 1. The source resolves the target window. Menu items and the toolbar read the key main window's `WindowModel` through a SwiftUI focused value; file views and the palette already know their window.
 2. `WindowModel.perform(_:)` handles window-level commands (layout, panels, new tab) and forwards the rest to the active pane's selected tab. Commands that need the other pane (Copy to Other Pane) read it from the window.
 3. The standard Edit actions (`cut:`, `copy:`, `paste:`, `selectAll:`, `delete:`, undo and redo) stay ordinary responder-chain actions so that they keep working in text fields. File views implement them by translating to the matching `Command`. This is the only use of the responder chain for commands.
-4. `WindowModel.state(of:)` is the single source for enabling, check marks and the "why disabled" text. It reads `Capabilities`, the connection state and the selection; it never looks at the backend type (architecture.md section 4.4). Items that do not apply are disabled, not hidden. `perform` does nothing for a disabled command. A command that no task has wired yet is disabled as `notAvailableYet`. The reason is a case, not a text: the view that shows it takes the text from its String Catalog.
+4. `WindowModel.state(of:)` is the single source for enabling, check marks and the "why disabled" text. It reads `Capabilities`, the connection state and the selection; it never looks at the backend type (architecture.md section 4.4). Items that do not apply are disabled, not hidden. `MenuBar` in `AppCore` says which command is in which menu. `perform` does nothing for a disabled command. A command that no task has wired yet is disabled as `notAvailableYet`. The reason is a case, not a text: the view that shows it takes the text from its String Catalog.
 5. A command that changes files builds a `JobSpec` and submits it through `EngineClient` (section 9). A command never mutates the file system in the app process.
 
 Undo: each main window has one `UndoManager` (20 levels, not persisted). When an undoable job completes, `AppCore` registers one undo action that submits the reverse job. Which operations are undoable (in v1, on the local file system only: move, rename and batch rename, move to Trash, new folder, new file, new symbolic link and attribute changes) and how the reverse job is built are decided in transfers.md section 17. Undo is disabled, not hidden, when the last job is not undoable.
@@ -435,7 +438,17 @@ Keys that depend on focus, not in the table above: in the Transfers table, Space
 
 The design spec's defaults were checked against the macOS default system shortcuts (Apple's published list of Mac keyboard shortcuts and the defaults in System Settings › Keyboard › Keyboard Shortcuts). Spike S14 compared the table with the system shortcuts, the symbolic hot keys and the Services menu of a Mac on macOS 27.2.1 and confirmed the fixes below. It used a US keyboard layout only. A fresh account was not checked.
 
-`M1-T12` checked the menu shortcuts on the Swedish layout (macOS 27.2.1) by giving a test menu every combination of key and modifiers. Each of them can be typed, but three need extra keys, because the character does not have a key of its own: Back `⌘[` is ⌥⌘8, Forward `⌘]` is ⌥⌘9 and Show Terminal ``⌃` `` is ⌃⇧´. ⌥⌘8 is also the accessibility shortcut that turns Zoom on or off, which is off by default. macOS has a hidden shortcut of its own on ⌃⌘S (Show Sidebar); Finder uses the same keys for its sidebar. **Open:** the events were synthetic, so nobody has pressed the keys, and Esc was left out.
+`M1-T12` checked the menu shortcuts on the Swedish layout (macOS 27.2.1) by giving a test menu every combination of key and modifiers: each of them can be typed. macOS has a hidden shortcut of its own on ⌃⌘S (Show Sidebar); Finder uses the same keys for its sidebar.
+
+Three characters have no key of their own on that layout. In the real menu bar (`M1-T16`) AppKit moves those shortcuts to the key in the same place and shows them there:
+
+| Command | US layout | Swedish layout |
+|---|---|---|
+| Back | ⌘[ | ⌘Ö |
+| Forward | ⌘] | ⌘Ä |
+| Show Terminal | ⌃` | ⌃< |
+
+**Open:** the events were synthetic, so nobody has pressed the keys, and Esc was left out.
 
 | Design-spec default | Collides with | Fix |
 |---|---|---|
@@ -474,7 +487,9 @@ The selection model is the same in every preset (section 13, question 2). In the
 
 Storage: `UserDefaults` key `shortcuts.preset` holds `cleaner`, `finder` or `commander`; key `shortcuts.overrides` holds a dictionary from `Command.id` to an array of chord strings (for example `"ctrl+cmd+p"`; an empty array means unbound). The effective table is the preset overlaid with the overrides, built by `KeyBindingTable` in `AppCore`. Restore Defaults deletes the overrides. Recording a chord that is already used shows the conflict inline (DS 18.1) and replaces on confirmation. Chords reserved by the system (section 3.2, left column, plus ⌘Tab, ⌘Space, ⌘Q and ⌘H) cannot be recorded.
 
-How bindings reach commands: chords with ⌘ or ⌃, and function keys, are installed as menu key equivalents. Bare keys (⇥, Space, ↩, ⌫, arrows, Insert) and ⌥-arrow chords are looked up in `KeyBindingTable` by the focused file view's `keyDown` (`FileTable`), which also performs any other chord that no menu has taken. Their menu items show the key for discoverability and are enabled only while a file view is first responder, so they can never fire while a text field has focus.
+How bindings reach commands: chords with ⌘ or ⌃, and function keys, are installed as menu key equivalents. Bare keys (⇥, Space, ↩, ⌫, arrows, Insert) and ⌥-arrow chords are looked up in `KeyBindingTable` by the focused file view's `keyDown` (`FileTable`), which also performs any other chord that no menu has taken. Their menu items show the key for discoverability and are enabled only while a file view is first responder, so they can never fire while a text field has focus. ⌘ with an arrow or ⌫ also edits text, so those items are disabled while text is edited. `WindowModel.menuState(of:)` applies both rules, from `keyFocus`, which the panes keep up to date.
+
+SwiftUI brings a menu in line with the app only when the menu opens, but AppKit compares a key with the items as they are. The application delegate therefore refreshes the menus before every key with ⌘, ⌃ or ⌥ and every function key.
 
 ### 3.4 Focus rules
 
@@ -555,7 +570,7 @@ While a drag hovers over the same folder row, crumb, tab or sidebar item for the
 ## 5. Sidebar, toolbar and path bar
 
 - Sidebar (DS 2.2): a SwiftUI `List` in sidebar style over `SidebarModel`, which merges favourites and favourite servers from `ConnectionStore`, mounted volumes from `LocalFS`, and Finder tags. Opening an item sends `Command.go` or `Command.connect`. Favourites are reordered and added by drag.
-- Toolbar (DS 2.1): SwiftUI `.toolbar(id:)` so it is user-customisable. Every item sends a `Command` and takes its enabled state from `WindowModel.state(of:)`. The title and subtitle follow the active pane.
+- Toolbar (DS 2.1): SwiftUI `.toolbar(id:)` so it is user-customisable. Every item sends a `Command` and takes its enabled state from `WindowModel.state(of:)`. The title and subtitle follow the active pane. Until the search field exists (`M4-T14`) a Find button is in its place.
 - Path bar (DS 2.3): `NSPathControl` built from the tab's `Location`: a crumb for the root and one for each component of the path. The first is the name of the root volume for a local folder and "/" for any other file system, until the server's name is shown (`M3-T20`). Go to Folder has no path completion yet; the connection badge is a button with a menu. Its states mirror the pool's connection state.
 - Search (DS 9.1): in a local pane the toolbar search field starts the name search of local-files.md section 8, which runs in the app (Spotlight, with an enumeration fallback) and needs no engine request; its results replace the listing. Recursive search of remote trees and inside archives is deferred (architecture.md section 4.4): in a remote or archive pane the search field offers only the "This Folder" scope, which filters the current listing like Filter in Pane, and the scope bar says that searching subfolders is not available for servers. Filter in Pane needs no request: it only filters `order` locally.
 
