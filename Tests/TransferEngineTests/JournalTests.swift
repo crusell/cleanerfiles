@@ -361,10 +361,62 @@ struct Unit_Transfer_Journal {
             var (child, childDirectory) = try discover()
             child.parentItemID = top.item.id
             childDirectory.depth = 1
-            try journal.save(job, items: [child], listed: top.item.id, discovered: [childDirectory])
+            try journal.save(job, items: [child], listed: [top.item.id], discovered: [childDirectory])
 
             #expect(try journal.pendingDirectories(of: job.job.id) == [otherDirectory, childDirectory])
             #expect(try journal.items(of: job.job.id) == [top, other, child])
+        }
+    }
+
+    @Test func severalDirectoriesAreListedInOneWrite() throws {
+        try withDirectory { directory in
+            let journal = try open(directory)
+            var job = try newJob()
+            try journal.add(job)
+            var items: [TransferItem] = []
+            for _ in 0..<3 {
+                let item = try newItem(journal.makeItemID(), of: job)
+                job.add(item)
+                items.append(item)
+            }
+            let directories = try items.map {
+                PendingDirectory(itemID: $0.item.id, source: try location("d"), depth: 0)
+            }
+            try journal.save(job, items: items, discovered: directories)
+            var writes = 0
+            journal.afterWrite = { writes += 1 }
+            try journal.save(job, listed: [items[0].item.id, items[2].item.id])
+            #expect(writes == 1)
+            #expect(try journal.pendingDirectories(of: job.job.id) == [directories[1]])
+        }
+    }
+
+    @Test func itemsAreReadByState() throws {
+        try withDirectory { directory in
+            let journal = try open(directory)
+            var job = try newJob()
+            var other = try newJob(position: 2)
+            try journal.add(job)
+            try journal.add(other)
+            var items: [TransferItem] = []
+            for state in [JobItem.State.failed, .done, .skipped, .failed, .pending] {
+                var item = try newItem(journal.makeItemID(), of: job, state: state)
+                item.parentItemID = items.first?.item.id
+                job.add(item)
+                items.append(item)
+            }
+            try journal.save(job, items: items)
+            let foreign = try newItem(journal.makeItemID(), of: other, state: .failed)
+            other.add(foreign)
+            try journal.save(other, items: [foreign])
+
+            #expect(try journal.items(of: job.job.id, in: [.failed]) == [items[0], items[3]])
+            #expect(try journal.items(of: job.job.id, in: [.failed, .pending]) == [items[0], items[3], items[4]])
+            let unfinished = try journal.parentsOfUnfinished(of: job.job.id)
+            #expect(unfinished.count == 3)
+            #expect(unfinished.count { $0.parent == nil && $0.hasFailed } == 1)
+            #expect(unfinished.count { $0.parent == items[0].item.id && $0.hasFailed } == 1)
+            #expect(unfinished.count { $0.parent == items[0].item.id && !$0.hasFailed } == 1)
         }
     }
 
@@ -573,7 +625,7 @@ struct Unit_Transfer_Journal {
         job.add(child)
         items.append(child)
         let below = PendingDirectory(itemID: child.item.id, source: try location("a", "b"), depth: 1)
-        try journal.save(job, items: [items[1], child], listed: top.itemID, discovered: [below])
+        try journal.save(job, items: [items[1], child], listed: [top.itemID], discovered: [below])
         let after = Contents(jobs: [job], items: items, directories: [below])
 
         let database = try Data(contentsOf: file)
@@ -670,6 +722,137 @@ struct Unit_Transfer_Journal {
                 #expect(try states(of: job) == (job.job.state.isTerminal ? [.failed] : JobItem.State.allCases))
             }
             #expect(try journal.jobs() == jobs)
+        }
+    }
+
+    // MARK: Failed items
+
+    /// A failed item for each kind of data that a retry would go on with, and others that have none.
+    private func leavePartialData(in journal: Journal, of job: TransferJob) throws -> (with: [JobItemID], all: Int) {
+        var items: [TransferItem] = []
+        func add(_ state: JobItem.State = .failed, _ change: (inout TransferItem) -> Void) throws {
+            var item = try newItem(journal.makeItemID(), of: job, state: state)
+            var details = ItemDetails(item)
+            details.conflict = JobItem.ItemConflict(kind: .fileExists, decision: .replace)
+            item.apply(details)
+            change(&item)
+            items.append(item)
+        }
+        let name = try VFSPath.root.appending("part").components[0]
+        try add { $0.tempName = name }
+        try add { $0.isDirectPartial = true }
+        for step in [TransferItem.Step.replacing, .copied, .renamedToTemp, .published] { try add { $0.step = step } }
+        func decide(_ item: inout TransferItem, _ decision: ConflictDecision?) {
+            var details = ItemDetails(item)
+            details.conflict = decision.map { JobItem.ItemConflict(kind: .fileExists, decision: $0) }
+            item.apply(details)
+        }
+        // No data, but leave to delete what is there.
+        for decision in [ConflictDecision.replace, .replaceIfNewer, .replaceFolder, .startOver] {
+            try add { decide(&$0, decision) }
+        }
+        var with = items.map(\.item.id)
+        for decision in [nil, ConflictDecision.merge, .keepBoth, .skip] { try add { decide(&$0, decision) } }
+        try add {
+            decide(&$0, .merge)
+            $0.step = .madeFolder
+        }
+        for state in JobItem.State.allCases where state != .failed {
+            try add(state) {
+                $0.tempName = name
+                $0.isDirectPartial = true
+                $0.step = .copied
+                guard state == .needsDecision else { return }
+                var details = ItemDetails($0)
+                details.conflict = JobItem.ItemConflict(kind: .fileExists, decision: nil)
+                $0.apply(details)
+            }
+            if !state.isTerminal { with.append(items[items.count - 1].item.id) }
+        }
+        try journal.save(job, items: items)
+        return (with, items.count)
+    }
+
+    @Test func unfinishedItemsWithPartialDataAreFoundAndForgetIt() throws {
+        try withDirectory { directory in
+            var expected: [JobItemID] = []
+            do {
+                let journal = try open(directory)
+                for state in [JobState.failed, .running] {
+                    let job = try newJob(state: state)
+                    try journal.add(job)
+                    expected += try leavePartialData(in: journal, of: job).with
+                }
+            }
+            let journal = try open(directory)
+            #expect(try journal.itemsWithPartialData().map(\.item.id).sorted() == expected)
+
+            let before = try Contents(of: journal)
+            let gone = Set(expected.dropLast(2))
+            try journal.forgetPartialData(of: gone.sorted())
+            #expect(try journal.itemsWithPartialData().map(\.item.id).sorted() == expected.suffix(2))
+            var after = before
+            for index in after.items.indices where gone.contains(after.items[index].item.id) {
+                after.items[index].tempName = nil
+                after.items[index].isDirectPartial = false
+                after.items[index].step = .none
+                // Otherwise it would replace what somebody else has written. An open question stays.
+                if after.items[index].item.state != .needsDecision {
+                    var details = ItemDetails(after.items[index])
+                    details.conflict = nil
+                    after.items[index].apply(details)
+                }
+            }
+            #expect(try Contents(of: journal) == after)
+        }
+    }
+
+    @Test func partialDataIsFoundWithoutReadingAllItems() throws {
+        try withDirectory { directory in
+            _ = try open(directory)
+            let plan = try observer(directory).run("EXPLAIN QUERY PLAN SELECT * \(Journal.withPartialData)")
+                .compactMap { row -> String? in if case .text(let text)? = row.last { text } else { nil } }
+            #expect(
+                plan.contains { $0.contains("SEARCH items USING INDEX items_by_job_and_state (job_id=? AND state=?)") },
+                "\(plan)")
+            #expect(!plan.contains { $0.contains("SCAN items") }, "\(plan)")
+        }
+    }
+
+    @Test func theItemsOfTheSummaryAreThoseThatItSaysSomethingOf() throws {
+        try withDirectory { directory in
+            let journal = try open(directory)
+            let job = try newJob()
+            try journal.add(job)
+            var expected: [JobItemID] = []
+            for state in JobItem.State.allCases {
+                for (warnings, verification) in [
+                    ([], .notRun), ([], .passed), (["a"], .notRun), ([], .downgraded(reason: "b")),
+                ] as [([String], JobItem.Verification)] {
+                    var item = try newItem(journal.makeItemID(), of: job)
+                    var details = ItemDetails(item)
+                    details.warnings = warnings
+                    details.verification = verification
+                    item.apply(details)
+                    var other = job
+                    if state != .pending {
+                        if !JobItem.State.pending.nextStates.contains(state) {
+                            try other.update(&item) { $0.state = .running }
+                        }
+                        try other.update(&item) { $0.state = state }
+                    }
+                    try journal.save(job, items: [item])
+                    let isSilent = warnings.isEmpty && (verification == .notRun || verification == .passed)
+                    if state == .failed || (state == .done || state == .skipped) && !isSilent {
+                        expected.append(item.item.id)
+                    }
+                }
+            }
+            #expect(expected.count == 8)
+            #expect(try journal.itemsOfSummary(of: job.job.id).map(\.item.id) == expected)
+            #expect(try journal.itemsOfSummary(of: JobID()).isEmpty)
+            #expect(try journal.job(job.job.id) == job)
+            #expect(try journal.job(JobID()) == nil)
         }
     }
 

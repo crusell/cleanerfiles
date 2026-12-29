@@ -9,19 +9,34 @@ extension TransferQueue {
         guard let record = try activeJob(id), record.job.job.state != .paused, !record.job.job.state.isTerminal
         else { return }
         try change(record) { try $0.job.move(to: .paused, at: clock.date()) }
-        record.lister?.cancel()
-        record.listerWaits = false
-        for run in record.runs { pause(run) }
+        stopWork(of: record)
         // Others may use what the job was next to use.
         schedule()
     }
 
-    /// Items whose run has not ended yet, or is held, stay with that run.
+    /// What a paused job does not go on with. The runs keep their partial data.
+    func stopWork(of record: ActiveJob) {
+        record.lister?.cancel()
+        record.listerWaits = false
+        for run in record.runs { pause(run) }
+    }
+
+    /// Items whose run has not ended yet, or is held, stay with that run. Those that wait for another attempt go on
+    /// waiting, and those that found the disk full are performed again (transfers.md section 8). In a job of an earlier
+    /// queue nobody else will wake those that waited for a connection or for an answer, so they start too: the
+    /// connection can be there already, and the journal does not have the entries of a question.
     package func resume(_ id: JobID) throws {
-        guard let record = try activeJob(id), record.job.job.state == .paused else { return }
-        try change(record) { change in
+        let known = try activeJob(id)
+        guard let record = try known ?? loadPausedJob(id), record.job.job.state == .paused else { return }
+        let started: Set<JobItem.State> = known == nil ? [.paused, .waitingForConnection, .needsDecision] : [.paused]
+        let full = try itemsThatFoundDiskFull(of: record)
+        try bringBack(full, to: record) { change in
             try change.job.move(to: .queued, at: clock.date())
-            for item in record.items.values where item.item.state == .paused {
+            // One that is running without a run was so when an earlier queue ended.
+            for item in record.items.values
+            where started.contains(item.item.state)
+                || item.item.state == .running && runOfItem[item.item.id] == nil
+            {
                 try change.update(item.item.id) { $0.state = .pending }
             }
             // It has started before, and waits for the user and not for a slot.
@@ -43,7 +58,7 @@ extension TransferQueue {
                 for (item, result) in run.results { try change.settle(item, result, isConnected: true) }
             }
             for item in record.items.keys { try change.update(item) { $0.state = .cancelled } }
-            try change.job.move(to: .cancelled, at: clock.date())
+            try change.job.move(to: .cancelled, at: clock.date(), summary: change.tally.summary)
         }
         record.lister?.cancel()
         schedule()

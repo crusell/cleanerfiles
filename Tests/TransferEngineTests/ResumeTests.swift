@@ -222,8 +222,9 @@ struct Unit_Transfer_Resume {
         setup.details.sourceSnapshot = Snapshot(size: rest + UInt64(chunk), modified: longAgo, etag: nil)
         await #expect(throws: isEnough ? VFSError.connectionLost : .insufficientSpace) { _ = try await setup.run() }
         #expect(recorded.calls(.openWrite).map(\.mode) == (isEnough ? [.resume(at: UInt64(chunk))] : []))
-        #expect(try await destination.content("to/.big.cfmpart") == foreign)
-        #expect(setup.item.tempName != nil)
+        // On a full disk nothing of the item stays.
+        #expect(try await destination.content("to/.big.cfmpart") == (isEnough ? foreign : nil))
+        #expect((setup.item.tempName != nil) == isEnough)
     }
 
     // MARK: Starting over

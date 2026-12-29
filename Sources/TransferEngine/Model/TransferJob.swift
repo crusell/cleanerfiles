@@ -101,9 +101,9 @@ package struct TransferJob: Sendable, Equatable {
         self.rememberedChoices = rememberedChoices
     }
 
-    /// `pauseReason` is used only for a move to `paused`.
+    /// `pauseReason` is used only for a move to `paused`, and `summary` only for a move to a terminal state.
     package mutating func move(
-        to state: JobState, at date: Date, pauseReason: JobPauseReason = .user
+        to state: JobState, at date: Date, pauseReason: JobPauseReason = .user, summary: JobSummary? = nil
     ) throws(TransitionError) {
         try job.state.checkTransition(to: state)
         if state.isTerminal, state != .cancelled, job.counters.pendingDecisions > 0 { throw .undecidedItems }
@@ -111,6 +111,7 @@ package struct TransferJob: Sendable, Equatable {
         job.pauseReason = state == .paused ? pauseReason : nil
         if state == .running, job.startedAt == nil { job.startedAt = date }
         job.finishedAt = state.isTerminal ? date : nil
+        job.summary = state.isTerminal ? summary : nil
     }
 
     /// Where the job stands in the queue. `Journal.reposition` records it.
@@ -124,6 +125,12 @@ package struct TransferJob: Sendable, Equatable {
         count(item.item, by: 1)
     }
 
+    /// Takes back `add`: the lister looks at the source of the item again.
+    package mutating func remove(_ item: TransferItem) {
+        job.counters.itemsTotal -= 1
+        count(item.item, by: -1)
+    }
+
     /// Makes `change` to an item that was added to this job. A new state must be a drawn transition; if it is not,
     /// nothing changes.
     package mutating func update(
@@ -131,7 +138,10 @@ package struct TransferJob: Sendable, Equatable {
     ) throws(TransitionError) {
         var changed = item.item
         change(&changed)
-        if changed.state != item.item.state { try item.item.state.checkTransition(to: changed.state) }
+        if changed.state != item.item.state {
+            try item.item.state.checkTransition(to: changed.state)
+            if changed.state == .done { changed.lastError = nil }
+        }
         count(item.item, by: -1)
         count(changed, by: 1)
         item.item = changed
@@ -146,6 +156,14 @@ package struct TransferJob: Sendable, Equatable {
             $0.state = .failed
             $0.lastError = error
         }
+    }
+
+    /// Retry: a failed item starts again with all its attempts. What it left behind stays on it.
+    package mutating func retry(_ item: inout TransferItem) throws(TransitionError) {
+        // Other states lead to `pending` too, and none of them is retried.
+        guard item.item.state == .failed else { throw .item(from: item.item.state, to: .pending) }
+        try update(&item) { $0.state = .pending }
+        item.attempts = 0
     }
 
     package mutating func finishExpansion() {

@@ -242,6 +242,72 @@ struct Unit_Transfer_JobModel {
         #expect(job.job.startedAt == date(1))
     }
 
+    @Test(arguments: [JobState.completed, .completedWithErrors, .failed, .cancelled])
+    func theSummaryComesWithATerminalStateAndRetryClearsIt(terminal: JobState) throws {
+        let summary = JobSummary(warned: 1, frequentErrors: [], warnings: ["w"])
+        var job = newJob()
+        try job.move(to: .running, at: date(1), summary: summary)
+        #expect(job.job.summary == nil)
+        try job.move(to: .paused, at: date(2), summary: summary)
+        #expect(job.job.summary == nil)
+        try job.move(to: .queued, at: date(3))
+        try job.move(to: .running, at: date(4))
+        try job.move(to: terminal, at: date(5), summary: summary)
+        #expect(job.job.summary == summary)
+        guard terminal == .completedWithErrors || terminal == .failed else { return }
+        try job.move(to: .queued, at: date(6), summary: summary)  // Retry
+        #expect(job.job.summary == nil)
+    }
+
+    @Test func retryPutsAFailedItemBackWithItsDetails() throws {
+        var job = newJob()
+        var item = newItem(1, of: job, size: 10)
+        job.add(item)
+        try job.update(&item) { $0.state = .running }
+        var details = ItemDetails(item)
+        details.tempName = FileName(raw: Data("t".utf8))
+        details.step = .copied
+        details.sourceSnapshot = Snapshot(size: 10, modified: nil, etag: nil)
+        details.resultPath = try VFSPath.root.appending("r")
+        details.conflict = JobItem.ItemConflict(kind: .fileExists, decision: .keepBoth)
+        item.apply(details)
+        item.attempts = 5
+        try job.update(&item) { $0.bytesDone = 4 }
+        try job.fail(&item, with: .timedOut)
+        #expect(job.job.counters.itemsFailed == 1)
+
+        try job.retry(&item)
+        #expect(item.item.state == .pending)
+        #expect(item.attempts == 0)
+        #expect(item.item.lastError == .timedOut)
+        #expect(ItemDetails(item) == details)
+        #expect(job.job.counters == recount([item], expansionComplete: false))
+    }
+
+    @Test(arguments: JobItem.State.allCases.filter { $0 != .failed })
+    func onlyAFailedItemIsRetried(state: JobItem.State) {
+        var job = newJob()
+        var item = newItem(1, of: job, size: 10, state: state)
+        item.attempts = 2
+        job.add(item)
+        let jobBefore = job
+        let itemBefore = item
+        #expect(throws: TransitionError.item(from: state, to: .pending)) { try job.retry(&item) }
+        #expect(job == jobBefore)
+        #expect(item == itemBefore)
+    }
+
+    @Test func anItemThatIsDoneLosesItsLastError() throws {
+        var job = newJob()
+        var item = newItem(1, of: job, size: 10)
+        job.add(item)
+        try job.update(&item) { $0.state = .running }
+        try job.update(&item) { $0.lastError = .connectionLost }
+        #expect(item.item.lastError == .connectionLost)
+        try job.update(&item) { $0.state = .done }
+        #expect(item.item.lastError == nil)
+    }
+
     @Test func countersMatchARecountUnderAnyAcceptedSequence() throws {
         var takenItemArrows: Set<String> = []
         var takenJobArrows: Set<String> = []

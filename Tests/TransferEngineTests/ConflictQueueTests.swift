@@ -329,6 +329,24 @@ struct Unit_Transfer_ConflictsQueue: SchedulerFixtures {
         }
     }
 
+    /// The journal does not keep the entries of a question, so the item has to look again.
+    @Test func aPausedJobOfAnEarlierQueueAsksAgain() async throws {
+        try await withQueues(restarts: true, endsAtRest: false, performer: taken(["f0"])) { test in
+            let job = try await test.queue.submit(spec(), items: files(1))
+            _ = try await test.conflicts(1)
+            try await test.queue.pause(job)
+            #expect(await test.queue.wait { $0.runs.isEmpty })
+            #expect(try await test.queue.items(of: job).map(\.item.state) == [.needsDecision])
+            return job
+        } second: { test, job in
+            try await test.queue.resume(job)
+            let conflict = try await test.conflicts(1)[0]
+            #expect(conflict.jobID == job && conflict.kind == .fileExists && conflict.remaining == 0)
+            let end = try await test.end(of: job) { try await test.answer(conflict, .skip) }
+            #expect(end.state == .completed && end.counters.itemsSkipped == 1)
+        }
+    }
+
     // MARK: The journal first
 
     @Test func theJournalHasEachChangeBeforeAnythingFollows() async throws {

@@ -85,6 +85,8 @@ struct Performing: Sendable {
     /// Only the operations on single entries read the spec, and what looks for the sources of the job.
     var operation = JobSpec.Operation.delete(targets: [])
     var policy = ConflictPolicy.ask
+    /// Changes what the job asks for.
+    var asks: @Sendable (inout JobSpec) -> Void = { _ in }
     /// What the user chose for all conflicts of a kind.
     var remembered: [ConflictKind: ConflictDecision] = [:]
     /// Another item of the folder has the same name but for the case. It is told whether the case counts.
@@ -110,8 +112,10 @@ struct Performing: Sendable {
 
     @discardableResult
     func run(_ phase: ItemWork.Phase = .start, chunkSize: Int = ItemCopy.chunkSize) async throws -> ItemDetails {
+        var spec = JobSpec(operation: operation, conflictPolicy: policy)
+        asks(&spec)
         let work = ItemWork(
-            item: item, phase: phase, spec: JobSpec(operation: operation, conflictPolicy: policy), source: source,
+            item: item, phase: phase, spec: spec, source: source,
             destination: destination, control: control,
             save: { [beforeSave, saved] details in
                 try await beforeSave(details)
@@ -128,10 +132,11 @@ struct Performing: Sendable {
         return item
     }
 
-    /// The same item in a new run, from what was saved last.
-    func again() -> Performing {
+    /// The same item in a new run, from what was saved last. `error` is what the queue has recorded of this one.
+    func again(after error: VFSError? = nil) -> Performing {
         var next = self
         next.item = savedItem
+        if let error { next.item = next.item.failed(with: error) }
         next.control = RunControl(speedLimit: nil)
         next.beforeSave = { _ in }
         next.saved = Recorder()
@@ -154,6 +159,15 @@ struct Performing: Sendable {
 
 extension TransferItem {
     fileprivate var details: ItemDetails { ItemDetails(self) }
+
+    /// The same item with this `lastError`.
+    fileprivate func failed(with error: VFSError) -> TransferItem {
+        var item = item
+        item.lastError = error
+        return TransferItem(
+            item: item, parentItemID: parentItemID, tempName: tempName, sourceSnapshot: sourceSnapshot, step: step,
+            attempts: attempts, removeSourceAfter: removeSourceAfter, isDirectPartial: isDirectPartial)
+    }
 }
 
 /// The conflict that `body` ends with.

@@ -12,18 +12,32 @@ package final class RunControl: Sendable {
         var isHolding = false
         var hasHeld = false
         var bytesDone: UInt64 = 0
+        var streamedBytes: UInt64 = 0
+        var reached: UInt64 = 0
+        var furthestByte: UInt64 = 0
+        var isVerifying = false
+        var isStreaming = false
+        var isWaitingForLimit = false
+        /// The last time something moved, or could again.
+        var activeAt: Duration = .zero
     }
 
     private let speedLimit: SpeedLimit?
+    private let now: @Sendable () -> Duration
     private let onHold: (@Sendable () -> Void)?
     /// Guards `state`, and is signalled when a hold ends.
     private let condition = NSCondition()
     nonisolated(unsafe) private var state = State()
 
+    /// `now` is monotonic, from any origin; `idleSince` is in its time.
     /// `onHold` is called on the holding thread, outside the lock, each time the performer starts to hold in place.
     /// Without it the run cannot hold.
-    package init(speedLimit: SpeedLimit?, onHold: (@Sendable () -> Void)? = nil) {
+    package init(
+        speedLimit: SpeedLimit?, now: @escaping @Sendable () -> Duration = { .zero },
+        onHold: (@Sendable () -> Void)? = nil
+    ) {
         self.speedLimit = speedLimit
+        self.now = now
         self.onHold = onHold
     }
 
@@ -59,10 +73,87 @@ package final class RunControl: Sendable {
         set { condition.withLock { state.bytesDone = newValue } }
     }
 
+    /// Call before each item of the run. `reached` is the furthest point that an earlier attempt of the item got to.
+    package func begin(bytesDone: UInt64, reached: UInt64) {
+        condition.withLock {
+            state.bytesDone = bytesDone
+            state.streamedBytes = 0
+            state.reached = reached
+            state.furthestByte = reached
+            state.isVerifying = false
+            state.isStreaming = false
+        }
+    }
+
+    /// After a chunk was written.
+    package func didWrite(_ count: Int) {
+        let time = now()
+        condition.withLock {
+            state.bytesDone += UInt64(count)
+            state.streamedBytes += UInt64(count)
+            state.furthestByte = max(state.furthestByte, state.bytesDone)
+            state.activeAt = time
+        }
+    }
+
+    /// `copyWithinFileSystem` reports that it has copied so many bytes of the file.
+    package func didCopy(upTo bytes: UInt64) {
+        condition.withLock {
+            // A restart sets `bytesDone` back, so what is copied again counts again.
+            state.streamedBytes += bytes > state.bytesDone ? bytes - state.bytesDone : 0
+            state.bytesDone = bytes
+            state.furthestByte = max(state.furthestByte, bytes)
+        }
+    }
+
+    /// Bytes of the current item that were moved in this run, for the speed. A restart from zero does not lower it, and
+    /// what is sent again counts again. Without clones and server-side copies that report nothing.
+    package var streamedBytes: UInt64 { condition.withLock { state.streamedBytes } }
+
+    /// The furthest point of the current item: the highest `bytesDone` that streaming gave, or `reached`.
+    package var furthestByte: UInt64 { condition.withLock { state.furthestByte } }
+
+    /// The new bytes of this attempt (transfers.md section 8).
+    package var newBytes: UInt64 { condition.withLock { state.furthestByte - state.reached } }
+
+    /// The written data is being compared.
+    package var isVerifying: Bool {
+        get { condition.withLock { state.isVerifying } }
+        set { condition.withLock { state.isVerifying = newValue } }
+    }
+
+    /// Whether chunks are being read and written, so that a time without one means a stall.
+    package var isStreaming: Bool {
+        get { condition.withLock { state.isStreaming } }
+        set {
+            let time = now()
+            condition.withLock {
+                if newValue, !state.isStreaming { state.activeAt = time }
+                state.isStreaming = newValue
+            }
+        }
+    }
+
+    /// Since when nothing has moved. Nil while the item is not streaming, holds, or waits for the speed limit.
+    package var idleSince: Duration? {
+        condition.withLock {
+            state.isStreaming && !state.isHolding && !state.isWaitingForLimit ? state.activeAt : nil
+        }
+    }
+
     /// The chunk boundary: call before each chunk write. Throws `CancellationError` if a stop was requested or the
     /// task is cancelled, within 1 s also while it waits for the speed limit.
     package func willWrite(_ count: Int) async throws {
         try throwIfStopped()
+        condition.withLock { state.isWaitingForLimit = speedLimit != nil }
+        defer {
+            let time = now()
+            // In one step, so that the watchdog never sees the old time without the wait.
+            condition.withLock {
+                state.isWaitingForLimit = false
+                state.activeAt = time
+            }
+        }
         try await speedLimit?.take(count, check: throwIfStopped)
     }
 

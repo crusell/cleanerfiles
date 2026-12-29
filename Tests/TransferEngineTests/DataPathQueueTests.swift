@@ -200,11 +200,13 @@ struct Unit_Transfer_DataPathQueue: SchedulerFixtures {
         try await withDataPath(fileSystem) { test in
             let ended = try await test.run(
                 .move(sources: try await sources(in: memory), destinationDirectory: .at("to")), policy: .overwrite)
-            // Each source is found to be itself, before anything in it moves.
+            // Each source is found to be itself, before anything in it moves. What the lister has found below them by
+            // then is skipped with them.
             #expect(ended.job.state == .completed)
-            #expect(ended.items.map(\.name).sorted() == ["a", "beside"])
             #expect(ended.items.allSatisfy { $0.item.state == .skipped })
-            #expect(ended.items.allSatisfy { $0.item.warnings == [ItemWarning.sameFile] })
+            let sources = ended.items.filter { $0.parentItemID == nil }
+            #expect(sources.map(\.name).sorted() == ["a", "beside"])
+            #expect(sources.allSatisfy { $0.item.warnings == [ItemWarning.sameFile] })
         }
         #expect(try await memory.tree() == before)
     }
@@ -618,6 +620,7 @@ struct Unit_Transfer_DataPathQueue: SchedulerFixtures {
             #expect(to.calls(.rename).count == 3)
             #expect(to.calls(.remove) == [])
             try await test.setConnection(of: to, true)
+            if !isCancelled { await test.passBackOff() }
             #expect(try await test.end(of: job).state == (isCancelled ? .cancelled : .completed))
             #expect(await test.queue.wait { $0.isEmpty })
             #expect(try await test.queue.items(of: job).map(\.step) == [.none])
@@ -651,6 +654,7 @@ struct Unit_Transfer_DataPathQueue: SchedulerFixtures {
             #expect(try await memory.content("to/x") == old)
 
             try await test.setConnection(of: to, true)
+            await test.passBackOff()
             #expect(try await test.end(of: job).state == .completed)
             #expect(await test.queue.wait { $0.isEmpty })
         }

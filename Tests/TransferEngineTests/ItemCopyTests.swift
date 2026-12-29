@@ -681,13 +681,36 @@ struct Unit_Transfer_DataPathCopy {
         #expect(error?.domain == "TransferEngine")
         #expect(try await copy.source.content("from/file") == bytes(new.count, seed: 9))
         #expect(try await copy.destination.content("to/file") == new)
-        #expect(setup.saved.values.last?.step == .copied)
+        // The copy is not that of this source, so the next run judges it like any other file.
+        #expect(setup.saved.values.last?.step == TransferItem.Step.none)
         #expect(setup.saved.values.last?.warnings == ["sourceNotRemoved"])
         // It says so once.
         let next = setup.again()
-        await #expect(throws: VFSError.self) { _ = try await next.run() }
+        #expect(try await raised { try await next.run() }.askedKind == .fileExists)
         #expect(next.item.item.warnings == ["sourceNotRemoved"])
-        #expect(try await copy.source.content("from/file") != nil)
+        #expect(try await copy.source.content("from/file") == bytes(new.count, seed: 9))
+        #expect(try await copy.destination.content("to/file") == new)
+    }
+
+    /// The user has agreed to replace the old file, not what takes the place of the copy later.
+    @Test func aDecisionToReplaceEndsWithTheCopyOfAMove() async throws {
+        let copy = try await Case(
+            Way(replaces: true, moves: true), .source, [.failCall(.remove, number: 1, with: .connectionLost)])
+        var setup = copy.setup
+        setup.policy = .ask
+        setup.details.conflict = JobItem.ItemConflict(kind: .fileExists, decision: .replace)
+        await #expect(throws: VFSError.connectionLost) { _ = try await setup.run(chunkSize: chunk) }
+        #expect(setup.item.step == .copied)
+        #expect(try await copy.destination.content("to/file") == new)
+        try await copy.destination.put(foreign, at: "to/file")
+
+        setup = setup.again()
+        let error = await #expect(throws: VFSError.self) { _ = try await setup.run(chunkSize: chunk) }
+        #expect(error?.domain == "TransferEngine")
+        let next = setup.again()
+        #expect(try await raised { try await next.run(chunkSize: chunk) }.askedKind == .fileExists)
+        #expect(try await copy.source.content("from/file") == new)
+        #expect(try await copy.destination.content("to/file") == foreign)
     }
 
     /// `size` is nil if the server does not say it.

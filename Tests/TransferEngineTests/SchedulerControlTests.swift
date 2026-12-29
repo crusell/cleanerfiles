@@ -186,6 +186,7 @@ struct Unit_Transfer_SchedulerControl: SchedulerFixtures {
                     try await test.queue.resume(job)
                 }
                 test.performer.releaseAll()
+                if command != .cancel { await test.passBackOff() }
                 #expect(try await test.end(of: job).state == (command == .cancel ? .cancelled : .completed))
                 #expect(test.performer.now.starts.count == (command == .cancel ? 1 : 2))
                 #expect(await test.queue.isEmpty)
@@ -919,7 +920,8 @@ struct Unit_Transfer_SchedulerControl: SchedulerFixtures {
             let items = try await test.items(of: job) {
                 $0.map(\.item.state) == [.waitingForConnection, .waitingForConnection, .pending]
             }
-            #expect(items.allSatisfy { $0.attempts == 0 && $0.item.lastError == nil })
+            #expect(items.map(\.attempts) == [1, 1, 0])
+            #expect(items.map(\.item.lastError) == [.connectionLost, .connectionLost, nil])
             #expect(items.map(\.item.bytesDone) == [700, 700, 0])
             #expect(try await test.state(of: job) == .waitingForConnection)
             #expect(test.sessions.usage(of: far).open == 0)
@@ -934,6 +936,7 @@ struct Unit_Transfer_SchedulerControl: SchedulerFixtures {
             #expect(try await test.state(of: job) == .running)
             #expect(try await test.queue.items(of: job).map(\.item.state) == [.pending, .pending, .pending])
             performer.releaseAll()
+            await test.passBackOff()
             #expect(try await test.end(of: job).state == .completed)
             #expect(await test.queue.isEmpty)
         }
@@ -952,6 +955,7 @@ struct Unit_Transfer_SchedulerControl: SchedulerFixtures {
             try await test.items(of: job) { $0.map(\.item.state) == [.waitingForConnection, .done] }
             #expect(try await test.state(of: job) == .waitingForConnection)
             await test.setConnected(true, far)
+            await test.passBackOff()
             #expect(try await test.end(of: job).state == .completed)
         }
     }
@@ -971,9 +975,12 @@ struct Unit_Transfer_SchedulerControl: SchedulerFixtures {
         try await withQueue(sessions: sessions, performer: performer) { test in
             queue.update { $0 = test.queue }
             let job = try await test.queue.submit(spec(), items: files(2, to: far, size: 10))
+            await performer.started(2)
+            await test.passBackOff()
             #expect(try await test.end(of: job).state == .completed)
-            // The rest of the batch did not try the lost session.
-            #expect(performer.now.starts.map(\.name) == ["f0", "f0", "f1"])
+            // The rest of the batch did not try the lost session, and did not wait either.
+            #expect(performer.now.starts.map(\.name) == ["f0", "f1", "f0"])
+            #expect(sessions.usage(of: far).total == 3)
         }
     }
 
@@ -1012,6 +1019,7 @@ struct Unit_Transfer_SchedulerControl: SchedulerFixtures {
             #expect(try await test.queue.items(of: job).map(\.item.state) == [.awaitingChildren])
             performer.releaseAll()
             await test.setConnected(true, far)
+            await test.passBackOff()
             #expect(try await test.end(of: job).state == .completed)
             #expect(performer.now.starts.map(\.phase) == [.start, .finish, .finish])
         }
@@ -1075,6 +1083,7 @@ struct Unit_Transfer_SchedulerControl: SchedulerFixtures {
 
             performer.releaseAll()
             await test.setConnected(true, far)
+            await test.passBackOff()
             #expect(try await test.end(of: job).counters.itemsDone == 10_601)
         }
     }
