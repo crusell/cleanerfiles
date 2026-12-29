@@ -57,6 +57,16 @@ package struct TransferItem: Sendable, Equatable {
         item.previousAttributes = details.previousAttributes
         item.warnings = details.warnings
         isDirectPartial = details.isDirectPartial
+        item.conflict = details.conflict
+    }
+}
+
+extension TransferItem {
+    /// Where the item writes: the name that keep both chose, or else the destination.
+    package var target: Location? {
+        guard let destination = item.destination else { return nil }
+        guard let path = item.resultPath else { return destination }
+        return Location(fileSystem: destination.fileSystem, path: path)
     }
 }
 

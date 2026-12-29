@@ -1,16 +1,21 @@
 import VFS
 
-/// The last step of a copy that was written under a temporary name (transfers.md section 6.3).
+/// The last step of a copy that was written under a temporary name (transfers.md section 6.3), or a move that replaces
+/// a file where no rename does (section 6.5).
 struct Publication: Sendable {
     let fileSystem: any FileSystem
     let directory: VFSPath
     let final: VFSPath
     let tempName: FileName
+    /// What gets the final name.
     let temporary: VFSPath
+    /// `temporary` is the source of a move.
+    private let isMove: Bool
     /// The replaced file, while the new one takes its place.
     let old: VFSPath
 
-    init(of final: VFSPath, on fileSystem: any FileSystem) throws {
+    /// `incoming` is the source of a move that is not copied.
+    init(of final: VFSPath, on fileSystem: any FileSystem, incoming: VFSPath? = nil) throws {
         // The root is always there.
         guard let directory = final.parent, let name = final.components.last else {
             throw VFSError.alreadyExists(final)
@@ -19,7 +24,8 @@ struct Publication: Sendable {
         self.directory = directory
         self.final = final
         tempName = name.partName
-        temporary = try directory.appending(tempName)
+        temporary = try incoming ?? directory.appending(tempName)
+        isMove = incoming != nil
         old = try directory.appending(name.oldName)
     }
 
@@ -54,10 +60,21 @@ struct Publication: Sendable {
         do {
             try await fileSystem.rename(final, to: old, overwrite: false)
             do {
+                if isMove, try await fileSystem.entryIfPresent(at: temporary) == nil {
+                    // It went with the old file, so both are one.
+                    throw ConflictOutcome.skip(warning: ItemWarning.sameFile)
+                }
                 try await fileSystem.rename(temporary, to: final, overwrite: false)
             } catch {
-                do { try await fileSystem.rename(old, to: final, overwrite: false) } catch { isUndone = false }
-                throw error
+                let cause = error
+                do {
+                    try await fileSystem.rename(old, to: final, overwrite: false)
+                } catch {
+                    isUndone = false
+                    // An outcome would end the item, and the file would keep the name of the old one.
+                    if cause is ConflictOutcome { throw error }
+                }
+                throw cause
             }
         } catch {
             if isUndone, !Self.leavesStateUnknown(error) {
@@ -84,6 +101,28 @@ struct Publication: Sendable {
         return hasFinal && !hasTemporary
     }
 
+    /// The same for an interrupted move, `item`, whose source has the part of the temporary file. True if the move is
+    /// complete but for `old`.
+    func settle(moveOf item: TransferItem) async throws -> Bool {
+        let hasOld = try await fileSystem.entryIfPresent(at: old) != nil
+        let current = try await fileSystem.entryIfPresent(at: final)
+        if hasOld, current == nil {
+            try await fileSystem.rename(old, to: final, overwrite: false)
+            return false
+        }
+        if try await fileSystem.entryIfPresent(at: temporary) != nil {
+            // As above: no name can be given up.
+            if hasOld { throw VFSError.alreadyExists(final) }
+            return false
+        }
+        // The source is gone. Only the file under the final name can say whether the move has taken it there.
+        guard let current, let snapshot = item.sourceSnapshot, current.isFileOrLink,
+            (current.kind == .symlink) == (item.item.kind == .symlink), current.size == snapshot.size,
+            current.modified == snapshot.modified
+        else { throw VFSError.sourceChanged }
+        return true
+    }
+
     /// False if it cannot be removed. Throws if that is not known.
     func removeOld() async throws -> Bool {
         do {
@@ -98,6 +137,12 @@ struct Publication: Sendable {
     /// The server may have done what it was asked for.
     private static func leavesStateUnknown(_ error: any Error) -> Bool {
         if case VFSError.protocolViolation = error { return true }
+        if error is ConflictOutcome { return false }
         return VFSError.isInterruption(error)
     }
+}
+
+extension TransferItem {
+    /// A move by rename was interrupted while it replaced a file. Nothing was copied, so there is no temporary file.
+    var isInterruptedExchange: Bool { item.action == .moveByRename && step == .replacing && tempName == nil }
 }

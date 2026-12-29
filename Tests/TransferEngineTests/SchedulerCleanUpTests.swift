@@ -209,6 +209,26 @@ struct Unit_Transfer_SchedulerCleanUp: SchedulerFixtures {
         }
     }
 
+    /// A move that replaces without an atomic rename. Its step alone says that the old file has to be put back.
+    @Test func aMoveCancelledInTheMiddleOfAReplacementIsCleanedUpOnce() async throws {
+        let performer = FakePerformer(holds: true) { work in
+            var details = ItemDetails(work.item)
+            details.step = .replacing
+            try await work.save(details)
+        }
+        try await withQueue(performer: performer) { test in
+            var planned = try file("a")
+            planned.action = .moveByRename
+            let job = try await test.queue.submit(spec(), items: [planned])
+            try await test.items(of: job) { $0[0].step == .replacing }
+            try await test.queue.cancel(job)
+            try await isCleanedUp(job, in: test)
+            let discarded = performer.now.discards.flatMap(\.items)
+            #expect(discarded.map(\.step) == [.replacing])
+            #expect(discarded.map(\.tempName) == [nil])
+        }
+    }
+
     @Test func detailsSavedAfterTheCancelReachTheCleanUp() async throws {
         let errors = Recorder<any Error>()
         let mayReturn = Watched(false)

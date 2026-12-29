@@ -14,6 +14,8 @@ final class Run {
         var details: ItemDetails?
         /// A directory that cannot be renamed. It is copied and removed item by item instead.
         var needsExpansion = false
+        /// The name at the destination is taken.
+        var conflict: ConflictOutcome?
     }
 
     /// Increases in the order in which runs start.
@@ -48,6 +50,23 @@ final class Run {
     }
 
     var priority: JobPriorityClass { job.job.job.priorityClass }
+}
+
+/// A name that only one item may write to at a time. Two spellings of one name count as one, although some file systems
+/// tell them apart: there they only take turns.
+struct ClaimKey: Hashable {
+    private let fileSystem: FileSystemID
+    private let path: [FoldedName]
+
+    init(_ location: Location) {
+        fileSystem = location.fileSystem
+        path = location.path.components.map(FoldedName.init)
+    }
+
+    /// True also if both are one name.
+    func holds(_ other: ClaimKey) -> Bool {
+        fileSystem == other.fileSystem && other.path.starts(with: path)
+    }
 }
 
 /// Who writes to a destination.
@@ -124,6 +143,9 @@ extension TransferQueue {
         for item in record.items.values where !item.item.state.isTerminal {
             // These wait for the user, or for other items.
             if item.item.state == .needsDecision { continue }
+            if item.item.state == .pending, !item.mayStart(under: item.parentItemID.flatMap { record.items[$0] }) {
+                continue
+            }
             if item.item.state == .awaitingChildren, !record.order.mayFinish(item.item.id) { continue }
             if isConnected(Lane(item).fileSystems) { return false }
             isWaiting = true
@@ -229,7 +251,11 @@ extension TransferQueue {
                 let work = ItemWork(
                     item: item, phase: run.phase, spec: run.job.job.job.spec, source: source,
                     destination: destination, control: run.control,
-                    save: { try await self.save($0, of: id, in: job) })
+                    save: { try await self.save($0, of: id, in: job) },
+                    rememberedChoices: run.job.job.rememberedChoices,
+                    collidesWithSibling: { try await self.collidesWithSibling(id, of: job, ignoringCase: $0) },
+                    isBeingFilled: { try await self.isBeingFilled($0, besides: id) },
+                    hasSkippedChildren: run.phase == .finish && run.job.hasSkippedChildren(id))
                 do {
                     let details = try await performer.perform(work)
                     record(nil, details, for: item, of: run)
@@ -292,6 +318,11 @@ extension TransferQueue {
                 return
             }
         }
+        if let conflict = error as? ConflictOutcome, run.phase == .start, run.control.stop == nil {
+            run.results[item.item.id] = Run.Result(
+                state: conflict.state, error: nil, bytesDone: run.control.bytesDone, conflict: conflict)
+            return
+        }
         let outcome = Self.outcome(
             of: error, stop: run.control.stop, phase: run.phase, isExpanded: item.isExpanded,
             isConnected: isConnected(run.lane.fileSystems))
@@ -348,7 +379,7 @@ extension TransferQueue {
         }
         for item in leaving {
             settleLeftover(item.item.id, after: run)
-            releaseClaim(of: item, in: run.job)
+            releaseClaim(of: item.item.id, in: run.job)
             // A directory whose finish was interrupted has not changed.
             offer(item.item.id, of: run.job)
         }
@@ -414,13 +445,16 @@ extension TransferQueue {
     /// 4.1). An item that starts again has its claims already. If this is false, the item is parked until the location
     /// that it lacks is free.
     private func claimDestination(of id: JobItemID, in record: ActiveJob) -> Bool {
-        let locations = record.items[id]?.writtenLocations ?? []
+        let keys = record.items[id]?.claimKeys ?? []
         // All of them or none.
-        if let taken = locations.first(where: { claims[$0].map { $0.owner != id } ?? false }) {
+        if let taken = keys.first(where: { claims[$0].map { $0.owner != id } ?? false }) {
             claims[taken]?.parked[id] = record.job.job.id
             return false
         }
-        for location in locations where claims[location] == nil { claims[location] = Claim(owner: id) }
+        for key in keys where claims[key] == nil {
+            claims[key] = Claim(owner: id)
+            record.claimed[id, default: []].append(key)
+        }
         return true
     }
 
@@ -431,13 +465,17 @@ extension TransferQueue {
     /// A directory that waits for its children writes nothing, and claims its destination again to be finished. If it
     /// kept the claim, a second directory for the same destination could wait for it while its own children leave the
     /// lister no room to list the first.
-    func releaseClaim(of item: TransferItem, in record: ActiveJob) {
-        let id = item.item.id
-        guard let destination = item.item.destination, claims[destination]?.owner == id, runOfItem[id] == nil,
-            record.leftovers[id] == nil
-        else { return }
-        if let state = record.items[id]?.item.state, !state.isTerminal, state != .awaitingChildren { return }
-        let freed = item.writtenLocations.compactMap { claims.removeValue(forKey: $0) }
+    ///
+    /// An item that waits for a decision, or that keep both has given another name, has not written anything either,
+    /// unless its temporary file is still there.
+    func releaseClaim(of id: JobItemID, in record: ActiveJob) {
+        guard let keys = record.claimed[id], runOfItem[id] == nil, record.leftovers[id] == nil else { return }
+        if let item = record.items[id], !item.item.state.isTerminal, item.item.state != .awaitingChildren {
+            let mayGo = item.item.state == .needsDecision || item.claimKeys != keys
+            guard mayGo, !item.hasPartialData, item.step == .none else { return }
+        }
+        record.claimed[id] = nil
+        let freed = keys.compactMap { claims.removeValue(forKey: $0) }
         // In the order of their ids, which is the cheap way to insert them.
         for (parked, job) in freed.flatMap(\.parked).sorted(by: { $0.key < $1.key }) {
             if let record = active[job] { offer(parked, of: record) }
@@ -452,7 +490,11 @@ extension JobChange {
     }
 
     /// Takes over what a run has reported of an item. Does nothing if the item has ended.
-    mutating func settle(_ id: JobItemID, _ result: Run.Result, isConnected: Bool) throws(TransitionError) {
+    mutating func settle(_ id: JobItemID, _ result: Run.Result, isConnected: Bool) throws {
+        if let conflict = result.conflict {
+            try update(id) { $0.bytesDone = result.bytesDone }
+            return try settle(id, conflict, isConnected: isConnected)
+        }
         var state = result.state
         // The connection came back while the run was ending.
         if state == .waitingForConnection, isConnected { state = .pending }

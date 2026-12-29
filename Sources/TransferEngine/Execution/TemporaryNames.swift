@@ -12,25 +12,35 @@ extension FileName {
 
     /// From the bytes, because a name need not be valid UTF-8.
     private func temporaryName(_ suffix: String) -> FileName {
-        var bytes = Data(".".utf8) + raw + Data(suffix.utf8)
+        let bytes = Data(".".utf8) + raw + Data(suffix.utf8)
         if bytes.count > 255 {
-            // FNV-1a: the next process must find the same name, so never `Hasher`.
-            let hash = raw.reduce(0xcbf2_9ce4_8422_2325 as UInt64) { ($0 ^ UInt64($1)) &* 0x0000_0100_0000_01b3 }
-            let digits = String(hash, radix: 16)
-            bytes = Data((".cfm-" + String(repeating: "0", count: 16 - digits.count) + digits + suffix).utf8)
+            return .hashed(Self.hash(of: raw), suffix)
         }
         return FileName(raw: bytes)
+    }
+
+    /// FNV-1a: the next process must find the same name, so never `Hasher`.
+    static func hash(of bytes: some Sequence<UInt8>) -> UInt64 {
+        bytes.reduce(0xcbf2_9ce4_8422_2325) { ($0 ^ UInt64($1)) &* 0x0000_0100_0000_01b3 }
+    }
+
+    /// `.cfm-<16 hex digits><suffix>`.
+    static func hashed(_ hash: UInt64, _ suffix: String) -> FileName {
+        let digits = String(hash, radix: 16)
+        return FileName(raw: Data((".cfm-" + String(repeating: "0", count: 16 - digits.count) + digits + suffix).utf8))
     }
 }
 
 extension TransferItem {
-    /// Where nobody else may write while the item does: its destination and, for a copy, the temporary names beside it.
-    /// A file with such a name can be an item too.
+    /// Where nobody else may write while the item does: its target and, for a copy, the temporary names beside it. A
+    /// file with such a name can be an item too.
     var writtenLocations: [Location] {
-        guard let destination = item.destination else { return [] }
-        guard isCopyOfOneEntry, let directory = destination.path.parent, let name = destination.path.components.last
-        else { return [destination] }
+        guard let target else { return [] }
+        guard isCopyOfOneEntry, let directory = target.path.parent, let name = target.path.components.last
+        else { return [target] }
         let beside = [name.partName, name.oldName].compactMap { try? directory.appending($0) }
-        return [destination] + beside.map { Location(fileSystem: destination.fileSystem, path: $0) }
+        return [target] + beside.map { Location(fileSystem: target.fileSystem, path: $0) }
     }
+
+    var claimKeys: [ClaimKey] { writtenLocations.map(ClaimKey.init) }
 }
