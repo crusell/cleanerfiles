@@ -511,11 +511,11 @@ private func words(_ call: String) -> [Data] { call.split(separator: " ").map { 
 
 private func path(_ name: String) throws -> VFSPath { try VFSPath.root.appending(name) }
 
-private func path(in shell: LocalShell, _ names: [FileName] = []) throws -> VFSPath {
+func path(in shell: LocalShell, _ names: [FileName] = []) throws -> VFSPath {
     try VFSPath(components: shell.home.pathComponents.dropFirst().map(name) + names)
 }
 
-private func path(in shell: LocalShell, _ text: String) throws -> VFSPath { try path(in: shell, [name(text)]) }
+func path(in shell: LocalShell, _ text: String) throws -> VFSPath { try path(in: shell, [name(text)]) }
 
 private func bytes(_ path: VFSPath) -> Data { Data(path.components.flatMap { [0x2F] + $0.raw }) }
 

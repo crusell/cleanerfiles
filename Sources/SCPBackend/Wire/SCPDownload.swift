@@ -53,7 +53,7 @@ package actor SCPDownload: ByteSource {
     package func read(upTo count: Int) async throws -> Data? {
         if isComplete { return nil }
         guard !scp.isClosed else { throw VFSError.connectionLost }
-        guard !isReading else { throw VFSError.other(domain: "scp", code: 0, message: "Two reads at once") }
+        guard !isReading else { throw SCPFailure.misuse("Two reads at once") }
         guard count > 0 else { return Data() }
         isReading = true
         defer { isReading = false }
@@ -82,8 +82,9 @@ let success = Data([0])
 
 /// `<seconds> <microseconds> <seconds> <microseconds>`, of the last change and the last access.
 private func modificationTime(_ record: Data) throws -> Int64 {
-    let fields = record.split(separator: UInt8(ascii: " "), omittingEmptySubsequences: false).map(number)
-    guard fields.count == 4, !fields.contains(nil), let modified = fields[0].flatMap(Int64.init(exactly:)) else {
+    let fields = record.split(separator: UInt8(ascii: " "), omittingEmptySubsequences: false)
+    let numbers = fields.compactMap { decimal($0) }
+    guard fields.count == 4, numbers.count == 4, let modified = Int64(exactly: numbers[0]) else {
         throw VFSError.protocolViolation(detail: "Malformed time record from scp")
     }
     return modified
@@ -92,22 +93,8 @@ private func modificationTime(_ record: Data) throws -> Int64 {
 /// `<mode> <size> <name>`. The name is ignored (security.md section 4.2).
 private func file(_ record: Data) throws -> (permissions: UInt16, size: UInt64) {
     let fields = record.split(separator: UInt8(ascii: " "), maxSplits: 2, omittingEmptySubsequences: false)
-    guard fields.count == 3, fields[0].count == 4, fields[0].allSatisfy((0x30...0x37).contains),
-        let size = number(fields[1])
+    guard fields.count == 3, fields[0].count == 4, fields[0].allSatisfy(isOctalDigit),
+        let size = decimal(fields[1])
     else { throw VFSError.protocolViolation(detail: "Malformed file record from scp") }
     return (fields[0].reduce(0) { $0 << 3 | UInt16($1 & 7) }, size)
-}
-
-/// Decimal digits and nothing else; nil also when the number does not fit.
-private func number(_ digits: Data) -> UInt64? {
-    guard !digits.isEmpty else { return nil }
-    var number: UInt64 = 0
-    for digit in digits {
-        guard (0x30...0x39).contains(digit) else { return nil }
-        let (product, overflows) = number.multipliedReportingOverflow(by: 10)
-        let (sum, carries) = product.addingReportingOverflow(UInt64(digit & 0x0F))
-        guard !overflows, !carries else { return nil }
-        number = sum
-    }
-    return number
 }

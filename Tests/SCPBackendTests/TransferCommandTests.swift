@@ -51,11 +51,6 @@ extension Unit_SCP_Wire {
     }
 }
 
-private func path(in shell: LocalShell, _ name: String) throws -> VFSPath {
-    let names = shell.home.pathComponents.dropFirst() + [name]
-    return try VFSPath(components: names.map { FileName(raw: Data($0.utf8)) })
-}
-
 private func expectUpload(
     to path: VFSPath, overwrite: Bool, throws expected: VFSError, in shell: LocalShell, isNoisy: Bool,
     sourceLocation: SourceLocation = #_sourceLocation

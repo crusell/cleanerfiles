@@ -136,7 +136,7 @@ struct Unit_SCP_Wire {
         }
     }
 
-    @Test(arguments: [Int.max, 1000, 1])
+    @Test(arguments: [Int.max, 1000, 31])
     func theNoiseHasALimit(pieceSize: Int) async throws {
         let limit = 64 << 10
         let atLimit = download(

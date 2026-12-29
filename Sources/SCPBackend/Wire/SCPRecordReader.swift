@@ -96,6 +96,11 @@ final class SCPRecordReader {
         while buffer.isEmpty {
             guard try await fill(count) else { throw Interruption.ended }
         }
+        // The usual case, without a copy: the channel has returned no more than was asked for.
+        if buffer.count <= count {
+            defer { buffer = Data() }
+            return buffer
+        }
         let data = Data(buffer.prefix(count))
         buffer = buffer.dropFirst(count)
         return data

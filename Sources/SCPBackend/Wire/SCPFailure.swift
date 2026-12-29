@@ -37,6 +37,9 @@ package enum SCPFailure {
             message: ServerText.cleaned(String(decoding: firstLine(text), as: UTF8.self)))
     }
 
+    /// A mistake of the caller.
+    static func misuse(_ message: String) -> VFSError { .other(domain: "scp", code: 0, message: message) }
+
     private static func firstLine(_ text: Data) -> Data {
         text.prefix { $0 != UInt8(ascii: "\n") }
     }

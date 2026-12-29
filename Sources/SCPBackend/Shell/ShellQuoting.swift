@@ -44,8 +44,9 @@ struct ShellOperand {
 /// compile.
 struct ShellScript: ExpressibleByStringInterpolation {
     let bytes: [UInt8]
-    /// The name in the longest operand, to blame if the command gets too long.
-    let longestName: String
+    /// The longest operand, to blame if the command gets too long.
+    fileprivate let longest: (length: Int, name: String)
+    var longestName: String { longest.name }
 
     init(stringLiteral text: StaticString) {
         var interpolation = StringInterpolation(literalCapacity: 0, interpolationCount: 0)
@@ -55,7 +56,7 @@ struct ShellScript: ExpressibleByStringInterpolation {
 
     init(stringInterpolation: StringInterpolation) {
         bytes = stringInterpolation.bytes
-        longestName = stringInterpolation.longest.name
+        longest = stringInterpolation.longest
     }
 
     struct StringInterpolation: StringInterpolationProtocol {
@@ -73,10 +74,10 @@ struct ShellScript: ExpressibleByStringInterpolation {
             if operand.bytes.count > longest.length { longest = (operand.bytes.count, operand.name) }
         }
 
-        /// For options and guards. The longest name of the other script is not taken over: a command with a guard has the
-        /// same operand itself.
+        /// For options and guards.
         mutating func appendInterpolation(_ script: ShellScript) {
             bytes.append(contentsOf: script.bytes)
+            if script.longest.length > longest.length { longest = script.longest }
         }
     }
 }

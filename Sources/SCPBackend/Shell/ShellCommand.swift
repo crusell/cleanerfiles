@@ -75,10 +75,8 @@ extension ShellCommand {
     package static func stat(
         _ path: VFSPath, as variant: ListingVariant, followSymlinks: Bool
     ) throws -> ShellCommand {
-        let operand = try ShellOperand(path)
-        return try followSymlinks
-            ? ShellCommand("ls \(options(variant)) -d -L -- \(operand)")
-            : ShellCommand("ls \(options(variant)) -d -- \(operand)")
+        let link: ShellScript = followSymlinks ? "-d -L" : "-d"
+        return try ShellCommand("ls \(options(variant)) \(link) -- \(ShellOperand(path))")
     }
 
     package static func download(_ path: VFSPath) throws -> ShellCommand {
@@ -153,21 +151,16 @@ extension ShellCommand {
     /// `CCYYMMDDhhmm.SS` in UTC; nil outside the years 1 to 9999.
     private static func touchTime(_ seconds: Int64) -> String? {
         guard (-62_135_596_800...253_402_300_799).contains(seconds) else { return nil }
-        // Days since 1 March of the year 0, so that a leap day is the last of its year. 146,097 days are 400 years.
-        let sinceMarch = Int(seconds + 719_468 * 86_400)
-        let (days, time) = sinceMarch.quotientAndRemainder(dividingBy: 86_400)
-        let (era, dayOfEra) = days.quotientAndRemainder(dividingBy: 146_097)
-        let yearOfEra = (dayOfEra - dayOfEra / 1_460 + dayOfEra / 36_524 - dayOfEra / 146_096) / 365
-        let dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100)
-        let monthFromMarch = (5 * dayOfYear + 2) / 153
-        let day = dayOfYear - (153 * monthFromMarch + 2) / 5 + 1
-        let month = monthFromMarch < 10 ? monthFromMarch + 3 : monthFromMarch - 9
-        let year = era * 400 + yearOfEra + (month <= 2 ? 1 : 0)
-        func padded(_ number: Int, _ width: Int = 2) -> String {
-            let digits = String(number)
-            return String(repeating: "0", count: width - digits.count) + digits
-        }
-        return padded(year, 4) + padded(month) + padded(day) + padded(time / 3_600) + padded(time / 60 % 60) + "."
-            + padded(time % 60)
+        var time = time_t(seconds)
+        var date = tm()
+        gmtime_r(&time, &date)
+        let parts = [date.tm_mon + 1, date.tm_mday, date.tm_hour, date.tm_min].map { padded($0, to: 2) }
+        return padded(date.tm_year + 1_900, to: 4) + parts.joined() + "." + padded(date.tm_sec, to: 2)
     }
+}
+
+/// With zeros before it up to `width` digits.
+func padded(_ number: some BinaryInteger, to width: Int, radix: Int = 10) -> String {
+    let digits = String(number, radix: radix)
+    return String(repeating: "0", count: width - digits.count) + digits
 }

@@ -38,8 +38,7 @@ package actor SCPUpload: ByteSink {
                 try await scp.write(Data("T\(modified) 0 \(modified) 0\n".utf8))
                 try await scp.success()
             }
-            let digits = String(header.permissions, radix: 8)
-            let mode = String(repeating: "0", count: 4 - digits.count) + digits
+            let mode = padded(header.permissions, to: 4, radix: 8)
             // The server ignores the name, because the target is the path of a file.
             try await scp.write(Data("C\(mode) \(header.size) f\n".utf8))
             try await scp.success()
@@ -58,7 +57,7 @@ package actor SCPUpload: ByteSink {
         try begin()
         defer { isWriting = false }
         do {
-            guard UInt64(data.count) <= remaining else { throw wrongCount("More bytes than announced") }
+            guard UInt64(data.count) <= remaining else { throw SCPFailure.misuse("More bytes than announced") }
             remaining -= UInt64(data.count)
             try await scp.write(data)
         } catch {
@@ -71,7 +70,7 @@ package actor SCPUpload: ByteSink {
         try begin()
         defer { isWriting = false }
         do {
-            guard remaining == 0 else { throw wrongCount("Fewer bytes than announced") }
+            guard remaining == 0 else { throw SCPFailure.misuse("Fewer bytes than announced") }
             try await scp.write(success)
             try await scp.success()
         } catch {
@@ -89,11 +88,7 @@ package actor SCPUpload: ByteSink {
     /// A `finish` within a `write` would put its 0x00 into the data.
     private func begin() throws {
         guard !scp.isClosed else { throw VFSError.connectionLost }
-        guard !isWriting else { throw VFSError.other(domain: "scp", code: 0, message: "Two writes at once") }
+        guard !isWriting else { throw SCPFailure.misuse("Two writes at once") }
         isWriting = true
-    }
-
-    private func wrongCount(_ message: String) -> VFSError {
-        .other(domain: "scp", code: 0, message: message)
     }
 }
