@@ -144,6 +144,8 @@ package struct ItemWork: Sendable {
     /// Whether another item of the same folder has put, or puts first, a name there that differs only in Unicode form
     /// or, if `ignoringCase`, in case.
     package let collidesWithSibling: @Sendable (_ ignoringCase: Bool) async throws -> Bool
+    /// Whether another item, of any job, is writing to the folder or to something below it.
+    package let isBeingFilled: @Sendable (_ folder: Location) async throws -> Bool
     /// For `finish`: some children were skipped and none has failed, so the source folder of a move is not empty and
     /// stays.
     package let hasSkippedChildren: Bool
@@ -153,6 +155,7 @@ package struct ItemWork: Sendable {
         control: RunControl, save: @escaping @Sendable (ItemDetails) async throws -> Void,
         rememberedChoices: [ConflictKind: ConflictDecision] = [:],
         collidesWithSibling: @escaping @Sendable (_ ignoringCase: Bool) async throws -> Bool = { _ in false },
+        isBeingFilled: @escaping @Sendable (_ folder: Location) async throws -> Bool = { _ in false },
         hasSkippedChildren: Bool = false
     ) {
         self.item = item
@@ -164,6 +167,7 @@ package struct ItemWork: Sendable {
         self.save = save
         self.rememberedChoices = rememberedChoices
         self.collidesWithSibling = collidesWithSibling
+        self.isBeingFilled = isBeingFilled
         self.hasSkippedChildren = hasSkippedChildren
     }
 }

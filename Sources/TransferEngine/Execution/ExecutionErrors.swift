@@ -14,6 +14,8 @@ extension VFSError {
     static let copyHasWrongTarget = execution(6, "The copied symbolic link does not have the target of the original")
     /// Replace Folder would remove what is to be copied.
     static let replacedHoldsSource = execution(7, "The folder to be replaced contains the original")
+    /// Replace Folder would remove what another item is writing.
+    static let replacedIsInUse = execution(8, "Another transfer is writing to the folder to be replaced")
 
     private static func execution(_ code: Int, _ message: String) -> VFSError {
         .other(domain: executionDomain, code: code, message: message)

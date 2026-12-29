@@ -937,7 +937,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_PromptQueue'` passes with an injected clock: one prompt per window at a time; per-window arrival order; two identical requests are shown once and both receive the answer; a background request is answered "cancel" after 2 minutes; the end of the task in which the engine asked closes its prompt; on quit every outstanding request is answered "cancel".
   - [ ] `swift test --filter 'Unit_App_ConflictModel'` passes: a conflict goes to the window that submitted the job, or the frontmost main window if that one is closed; with no window open the attention state is set and the sheet appears when a window opens.
   - [ ] Journey 4: `Unit_App_ConflictModel` (above) is the unit-level check. Manual step, directly after the manual step of journey 3 in `M2-T20`: copy the same file again, expected: the conflict sheet appears and names the file; choose Skip, expected: the job completes with one skipped item and the target file's modification date is unchanged (`stat` before and after).
-- **Note from `M2-T15`**: the warnings `sameFile`, `dateUnclear` and `symlinkSkipped` and the refusal `replacedHoldsSource` need user-visible text. The app's Help gets a page on Replace, Keep Both, Merge, Replace Folder and "Apply to all".
+- **Note from `M2-T15`**: the warnings `sameFile`, `dateUnclear` and `symlinkSkipped` and the refusals `replacedHoldsSource` and `replacedIsInUse` need user-visible text. The app's Help gets a page on Replace, Keep Both, Merge, Replace Folder and "Apply to all".
 - **Out of scope**: Credential and trust sheets (`M3-T11`), which reuse this queue.
 
 #### M2-T22: File commands: copy, move, trash, delete, rename, new folder, new file, duplicate
@@ -1851,6 +1851,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] A bucket name containing a dot is addressed path-style even with virtual-hosted addressing selected.
 - **Out of scope**: Multipart (`M6-T06`); presets and editor (`M6-T14`).
 - **Open**: conformance check C43 expects `notFound` for a missing key in `removeMany`, but DeleteObjects reports a missing key as deleted. This task settles which of the two changes. Section 9, item 14 (objects stored with a content coding), is also open.
+- **Note from `M2-T15`**: Replace Folder on a destination without a Trash removes the old folder entry by entry (`ReplacedEntry`). Where `bulkRemove` is true it should use `removeMany` in batches of 1,000, with a test here.
 
 #### M6-T06: `S3Backend`: multipart upload with resume
 

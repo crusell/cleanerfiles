@@ -855,6 +855,49 @@ struct Unit_Transfer_ConflictsScenarios: SchedulerFixtures {
         #expect(try await folders.sourceTree() == (way.isMove ? [:] : source))
     }
 
+    // MARK: - A folder that another job fills
+
+    @Test func aFolderThatAnotherJobFillsIsNotReplaced() async throws {
+        let from = InMemoryFileSystem(id: .local)
+        let memory = InMemoryFileSystem(id: far)
+        try await from.make([
+            "a": .directory, "a/x": .directory, "a/x/one": text("1"), "b": .directory, "b/x": .directory,
+            "b/x/two": text("2"),
+        ])
+        try await memory.createDirectory(path("to"))
+        // The only file of the first job waits before it gets its name.
+        let gate = Gate()
+        var to = RecordingFileSystem(memory)
+        to.before = { call in
+            if call.operation == .rename, call.paths.last?.text == "to/x/one" { await gate.pass() }
+        }
+        try await withDataPath(from, to) { test in
+            let copy = { (source: String) in
+                JobSpec(
+                    operation: .copy(
+                        sources: [SourceRef(location: try .at(source))],
+                        destinationDirectory: try .at("to", on: far)))
+            }
+            let first = try await test.queue.submit(try copy("a/x"))
+            await gate.reached()
+            let second = try await test.queue.submit(try copy("b/x"))
+            try await test.answer(try await test.conflicts(1)[0], .replaceFolder)
+            let refused = try await test.end(of: second)
+            #expect(refused.state == .failed)
+            #expect(try await test.queue.items(of: second).item("b/x").item.lastError == .replacedIsInUse)
+
+            gate.open()
+            #expect(try await test.ended(first).job.state == .completed)
+            #expect(try await memory.tree("to") == under("x", ["one": text("1")]))
+
+            // Nobody writes there any more.
+            let third = try await test.queue.submit(try copy("b/x"))
+            try await test.answer(try await test.conflicts(2)[1], .replaceFolder)
+            #expect(try await test.ended(third).job.state == .completed)
+            #expect(try await memory.tree("to") == under("x", ["two": text("2")]))
+        }
+    }
+
     // MARK: - Apply to all
 
     @Test func anAnswerForAllDecidesTheRestOfTheJobAndNoOther() async throws {

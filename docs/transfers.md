@@ -447,7 +447,7 @@ A **conflict** is found when an item is about to start and its destination name 
 
 A decision for one conflict is one of: skip, replace, replace if newer, keep both, merge, replace folder, resume, start over, stop. "Stop" cancels the job. On the wire these are the cases of `ConflictDecision`. For `remoteChanged`, Overwrite is sent as `replace` and Discard Mine as `skip`. `replaceIfNewer` is a valid decision, but no sheet of section 9.2 offers it.
 
-**Keep both** names the incoming item `name 2.ext`, then `name 3.ext`, up to 9,999. The extension is the text after the last dot, except that `.tar.gz`, `.tar.bz2`, `.tar.xz` and `.tar.zst` count as one extension. The chosen name is recorded in `resultPath`.
+**Keep both** names the incoming item `name 2.ext`, then `name 3.ext`, up to 9,999. The extension is the text after the last dot, except that `.tar.gz`, `.tar.bz2`, `.tar.xz` and `.tar.zst` count as one extension. The chosen name is recorded in `resultPath`. A name that would exceed 255 bytes loses the end of the part before the number.
 
 A decision of the user is for what has the name. As soon as the engine finds the name free, or has removed what was to be given up, the decision is used up: what appears there later is a conflict again. A choice for all conflicts of a kind and the overwrite policies go on counting. The journal does not keep the entries of a question, so an answer also covers a file that took the place of the shown one before the engine looked again.
 
@@ -464,7 +464,7 @@ While items wait for a decision the rest of the job and the rest of the queue co
 | `partialExists` | Section 7.2 | Skip, Start Over, Resume (when valid) |
 | `remoteChanged` | Remote editing, section 19 | Overwrite (`replace`), Discard Mine (`skip`) |
 
-Replace is refused with "The folder to be replaced contains the original" (`replacedHoldsSource`) if the folder holds a source of the job, as far as the engine can see it: on the same file system, or through the connection of the item's source. That both sides are one file is not known when the question is asked; the item is then skipped with the warning `sameFile` after the answer.
+Replace is refused with "The folder to be replaced contains the original" (`replacedHoldsSource`) if the folder holds a source of the job, as far as the engine can see it: on the same file system, or through the connection of the item's source. It is also refused with "Another transfer is writing to the folder to be replaced" (`replacedIsInUse`) while an item of any job that has started writes to the folder or below it on the same connection; the item fails and the folder stays. That both sides are one file is not known when the question is asked; the item is then skipped with the warning `sameFile` after the answer.
 
 ### 9.3 Apply to all
 

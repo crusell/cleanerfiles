@@ -16,7 +16,13 @@ struct ReplacedEntry: Sendable {
         // A long copy can lie between the decision and this.
         guard let entry = try await fileSystem.entryIfPresent(at: path) else { return }
         guard entry.kind == kind else { throw VFSError.alreadyExists(path) }
-        if kind == .directory { try await checkSources() }
+        if kind == .directory {
+            try await checkSources()
+            // The files of the other item would fail, or go into the new folder.
+            if try await work.isBeingFilled(Location(fileSystem: fileSystem.id, path: path)) {
+                throw VFSError.replacedIsInUse
+            }
+        }
         try work.throwIfStopRequested()
         if try await fileSystem.capabilities(at: path.parent ?? path).trash {
             do { _ = try await fileSystem.trash(path) } catch VFSError.notFound {}

@@ -56,6 +56,22 @@ struct Unit_Transfer_ConflictsNames {
         #expect(name("a.txt").numbered(9_999).display == "a 9999.txt")
     }
 
+    @Test func aNumberedNameHasAtMost255Bytes() {
+        let a = { String(repeating: "a", count: $0) }
+        #expect(name(a(253)).numbered(2).display == a(253) + " 2")
+        #expect(name(a(254)).numbered(2).display == a(253) + " 2")
+        #expect(name(a(251) + ".txt").numbered(2).display == a(249) + " 2.txt")
+        #expect(name(a(251) + ".txt").numbered(9_999).display == a(246) + " 9999.txt")
+        #expect(name(a(248) + ".tar.gz").numbered(3).display == a(246) + " 3.tar.gz")
+        // Three bytes each: 253 is in the middle of one.
+        let kana = { String(repeating: "\u{3042}", count: $0) }
+        #expect(name(kana(85)).numbered(2).display == kana(84) + " 2")
+        // The extension leaves no room.
+        #expect(name("b." + a(253)).numbered(2).display == "b." + a(251) + " 2")
+        let bytes = name([UInt8](repeating: 0xE9, count: 255)).numbered(2)
+        #expect(bytes.raw == Data([UInt8](repeating: 0xE9, count: 253) + [UInt8](" 2".utf8)))
+    }
+
     @Test func bytesThatAreNotUTF8AreKept() {
         let result = name(latin + [UInt8](".tar.gz".utf8)).numbered(2)
         #expect(result.raw == Data(latin + [UInt8](" 2.tar.gz".utf8)))

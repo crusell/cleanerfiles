@@ -62,6 +62,11 @@ struct ClaimKey: Hashable {
         fileSystem = location.fileSystem
         path = location.path.components.map(FoldedName.init)
     }
+
+    /// True also if both are one name.
+    func holds(_ other: ClaimKey) -> Bool {
+        fileSystem == other.fileSystem && other.path.starts(with: path)
+    }
 }
 
 /// Who writes to a destination.
@@ -249,6 +254,7 @@ extension TransferQueue {
                     save: { try await self.save($0, of: id, in: job) },
                     rememberedChoices: run.job.job.rememberedChoices,
                     collidesWithSibling: { try await self.collidesWithSibling(id, of: job, ignoringCase: $0) },
+                    isBeingFilled: { try await self.isBeingFilled($0, besides: id) },
                     hasSkippedChildren: run.phase == .finish && run.job.hasSkippedChildren(id))
                 do {
                     let details = try await performer.perform(work)

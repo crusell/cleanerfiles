@@ -41,6 +41,23 @@ extension TransferQueue {
     }
 }
 
+extension TransferQueue {
+    /// What `ItemWork.isBeingFilled` answers. A folder that has been made holds no claim while its children are copied,
+    /// so the items are asked. One that has not started yet does not count: it finds what is there then.
+    func isBeingFilled(_ folder: Location, besides id: JobItemID) throws -> Bool {
+        if let haltError { throw haltError }
+        let key = ClaimKey(folder)
+        return active.values.contains { record in
+            record.items.values.contains { item in
+                let hasStarted =
+                    item.item.state == .running || item.item.state == .awaitingChildren
+                    || !item.item.state.isTerminal && item.hasPartialData
+                return hasStarted && item.item.id != id && item.target.map { key.holds(ClaimKey($0)) } == true
+            }
+        }
+    }
+}
+
 extension ConflictOutcome {
     /// Of the item when its run is saved, as far as the performer can know it.
     var state: JobItem.State {
