@@ -33,7 +33,7 @@ Facts from research ([research/platform.md](../research/platform.md) section 1, 
    - The bundled libarchive is built from a pinned source release by `scripts/build-libarchive.sh` with recorded checksums.
    - Updates are deliberate: one dependency per commit, with the upstream change log read and the full test tiers run.
    - Prefer the platform: before proposing a dependency, check whether Foundation, the system frameworks or about 200 lines of our own code solve the problem.
-10. **Portable modules.** Modules marked portable use `#if canImport(...)` only at the few seams architecture.md names (FoundationNetworking, swift-crypto, and the `CSQLite` system-library target that gives the journal SQLite3 on Linux) and are built on Linux arm64 with the same language mode and the same warnings policy.
+10. **Portable modules.** Modules marked portable use `#if canImport(...)` only at the few seams architecture.md names (FoundationNetworking, CryptoKit, and the `CSQLite` system-library target that gives the journal SQLite3 on Linux) and are built on Linux arm64 with the same language mode and the same warnings policy.
 
 ## Alternatives rejected
 

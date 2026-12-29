@@ -22,7 +22,7 @@ The engine already has `HTTPTransport`, a thin wrapper over `URLSession` ([archi
 
 ## Decision
 
-1. `S3Backend` is hand-written on `HTTPTransport`, with our own SigV4 signer using CryptoKit (swift-crypto on Linux).
+1. `S3Backend` is hand-written on `HTTPTransport`, with our own SigV4 signer. Its HMAC-SHA256 is a few lines over `Digest` of `VFS`, which hashes with CryptoKit on macOS and in pure Swift on Linux. (Amended 2026-12-29: the first text named swift-crypto for Linux. `Digest` had both versions by then, only tests run on Linux, and the signer was the only user of the dependency.)
 2. It implements about 16 operations: ListBuckets, ListObjectsV2 with a delimiter, HeadObject, GetObject with `Range`, PutObject, the multipart set (CreateMultipartUpload, UploadPart, CompleteMultipartUpload, AbortMultipartUpload, ListParts, ListMultipartUploads), CopyObject and UploadPartCopy, DeleteObject, DeleteObjects and GetBucketLocation.
 3. Path-style or virtual-hosted addressing, and whether ACL headers are sent, are per-connection toggles.
 4. Provider presets set the defaults: AWS, Cloudflare R2, Backblaze B2, Wasabi and generic.
