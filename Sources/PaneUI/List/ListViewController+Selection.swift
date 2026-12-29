@@ -52,13 +52,33 @@ extension ListViewController {
         return toggled.anchor
     }
 
-    /// Makes the table show the selection of the model.
-    func selectNames() {
+    /// Makes the table show the selection of the model. `rows` are its rows, for a caller that knows them.
+    func selectNames(in rows: IndexSet? = nil) {
         shownSelection = tab.selection
-        let rows = dataSource.rows(of: tab.selection.names)
+        let rows = rows ?? dataSource.rows(of: tab.selection.names)
         if rows != table.selectedRowIndexes {
             changeTable { table.selectRowIndexes(rows, byExtendingSelection: false) }
         }
+        showFocusRow()
+    }
+
+    /// Shows a selection that was not made in the table, and scrolls to a focus row that has moved.
+    func followSelection(in rows: IndexSet? = nil) {
+        guard !isStale, tab.selection != shownSelection else { return }
+        let old = shownSelection.focusRow
+        if tab.selection.names == shownSelection.names {
+            shownSelection = tab.selection
+            showFocusRow()
+        } else {
+            selectNames(in: rows)
+        }
+        if let focusRow = tab.selection.focusRow, focusRow != old { scrollToVisible(focusRow) }
+    }
+
+    func scrollToVisible(_ name: FileName) {
+        guard let row = dataSource.row(of: name) else { return }
+        table.scrollRowToVisible(row)
+        dropPendingAnchor()
     }
 
     /// Selected names that have no selected row. Some may still arrive.
@@ -91,11 +111,8 @@ extension ListViewController {
             _ = tab.selection
         } onChange: { controller in
             Task { [weak controller] in
-                guard let controller else { return }
-                controller.observeSelection()
-                if !controller.isStale, controller.tab.selection != controller.shownSelection {
-                    controller.selectNames()
-                }
+                controller?.observeSelection()
+                controller?.followSelection()
             }
         }
     }
@@ -104,5 +121,6 @@ extension ListViewController {
     private func setSelection(_ selection: Selection) {
         shownSelection = selection
         tab.selection = selection
+        showFocusRow()
     }
 }

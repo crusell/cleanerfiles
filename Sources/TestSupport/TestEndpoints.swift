@@ -9,6 +9,7 @@ public struct TestServer: Sendable {
 
 extension TestServer {
     public static let sshMain = TestServer(name: "sshMain", key: "CFM_TEST_SSH_MAIN")
+    public static let sshBastion = TestServer(name: "sshBastion", key: "CFM_TEST_SSH_BASTION")
 }
 
 /// Where the test servers are: each key from the environment, else from `.env.generated`.
@@ -28,6 +29,11 @@ public struct TestEndpoints: Sendable {
             .appending(path: "Tests/Servers/.env.generated"))
 
     public static var sshMain: String? { current.value(for: TestServer.sshMain.key) }
+    public static var sshBastion: String? { current.value(for: TestServer.sshBastion.key) }
+    /// The account of the test servers, and the directory with its keys.
+    public static var user: String? { current.value(for: "CFM_TEST_USER") }
+    public static var password: String? { current.value(for: "CFM_TEST_PASSWORD") }
+    public static var keyDirectory: String? { current.value(for: "CFM_TEST_KEY_DIR") }
 
     /// An empty value counts as none, so the environment can also switch off a server that the file lists.
     public func value(for key: String) -> String? {

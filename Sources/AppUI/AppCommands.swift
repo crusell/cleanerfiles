@@ -1,0 +1,98 @@
+import AppCore
+import AppKit
+import SwiftUI
+
+/// The menu bar (ui.md section 9.10). `TextEditingCommands` and `InspectorCommands` are left out, because they bring
+/// shortcuts of their own (ui.md section 3.2).
+struct AppCommands: Commands {
+    @FocusedValue(\.mainWindow) private var window
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(replacing: .appSettings) { items(.app) }
+        CommandGroup(replacing: .newItem) { items(.file) }
+        // SwiftUI's Close and Close All.
+        CommandGroup(replacing: .saveItem) {}
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            items(.edit)
+        }
+        // In this order the items of SwiftUI come last.
+        ToolbarCommands()
+        CommandGroup(before: .toolbar) { items(.view) }
+        CommandMenu(Text("menu.go", bundle: .module)) { items(.go) }
+        CommandMenu(Text("menu.server", bundle: .module)) { items(.server) }
+        CommandGroup(after: .windowSize) {
+            Divider()
+            items(.window)
+        }
+        CommandGroup(replacing: .help) { items(.help) }
+    }
+
+    private func items(_ menu: MenuBar.Menu) -> some View {
+        MenuItems(menu: menu, window: window, perform: perform)
+    }
+
+    private func perform(_ command: Command) {
+        switch command {
+        case .newWindow: openWindow(id: MainWindowView.sceneID, value: WindowID())
+        // Another window, such as the About panel, has no model.
+        case .closeTab where window == nil, .closeWindow where window == nil:
+            NSApplication.shared.keyWindow?.performClose(nil)
+        default: window?.perform(command)
+        }
+    }
+}
+
+/// The items that the app adds to one menu.
+struct MenuItems: View {
+    let menu: MenuBar.Menu
+    /// nil when no main window is in front.
+    let window: WindowModel?
+    let perform: (Command) -> Void
+
+    var body: some View {
+        let groups = MenuBar.groups(in: menu)
+        ForEach(groups.indices, id: \.self) { index in
+            if index > 0 { Divider() }
+            ForEach(groups[index], id: \.self) { item in
+                switch item {
+                case .command(let command): button(command)
+                case .submenu(let id, let commands) where commands.isEmpty:
+                    Button(Command.title(for: id)) {}.disabled(true)
+                case .submenu(let id, let commands):
+                    Menu(Command.title(for: id)) {
+                        ForEach(commands, id: \.self, content: button)
+                    }
+                }
+            }
+        }
+    }
+
+    /// A toggle that is off looks like any other item.
+    private func button(_ command: Command) -> some View {
+        let state = state(of: command)
+        return Toggle(
+            command.title, isOn: Binding(get: { state.isChecked }, set: { _ in perform(command) })
+        )
+        .keyboardShortcut(KeyBindingTable.cleaner.chords(for: command).first.map(KeyboardShortcut.init))
+        .disabled(!state.isEnabled)
+    }
+
+    private func state(of command: Command) -> CommandState {
+        if let window { return window.menuState(of: command) }
+        return switch command {
+        case .newWindow, .closeTab, .closeWindow: .enabled
+        default: .disabled(.notAvailableYet)
+        }
+    }
+}
+
+extension Command {
+    var title: String { Self.title(for: id) }
+
+    /// Of a command, or of a submenu of the menu bar.
+    static func title(for id: String) -> String {
+        Bundle.module.localizedString(forKey: "command.\(id)", value: nil, table: nil)
+    }
+}

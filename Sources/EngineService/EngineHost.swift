@@ -16,6 +16,7 @@ public enum EngineHost {
     /// The caller makes the listener, with `peerRequirement`, so that this module does not depend on its host
     /// (ADR 0001, decision 9). Ends with status 1 when the engine cannot start.
     public static func run(makeListener: (@escaping AcceptHandler) throws -> XPCListener) -> Never {
+        OpenFileLimit.raise()
         let directory: RuntimeDirectory
         do {
             directory = try RuntimeDirectory()

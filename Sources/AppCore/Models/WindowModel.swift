@@ -20,8 +20,15 @@ public final class WindowModel {
         set { textSize = min(max(newValue, Self.listTextSizes.lowerBound), Self.listTextSizes.upperBound) }
     }
     private var textSize = 13
+    public var sidebarVisible = true
+    /// The part of the pane area that the first pane has when both show, from 0 to 1.
+    public var paneSplit = 0.5
+    /// Set by whoever sees the first responder.
+    public var keyFocus = KeyFocus.elsewhere
     /// Asks whoever shows the window to close it, which it may refuse.
     @ObservationIgnored public var onCloseRequest: (() -> Void)?
+    /// Opens the selection of the active pane when it is not one folder.
+    @ObservationIgnored var onOpen: (() -> Void)?
 
     public init(id: WindowID = WindowID(), first: PaneModel, second: PaneModel) {
         self.id = id

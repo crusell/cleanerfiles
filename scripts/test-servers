@@ -1,7 +1,8 @@
 #!/bin/bash
 # Starts, checks, resets and stops the test servers of Tests/Servers (docs/testing.md sections 6 and 7).
 # Works with bash 3.2 (macOS) and on Linux, from any folder. Every docker command that changes something goes through
-# compose(), which acts on the project cfmtest only.
+# compose(), which acts on the project cfmtest only. The native servers (macOS only) need no Docker; down, reset and
+# status act on them when this checkout has started them, which the .pid files in .generated/native show.
 set -euo pipefail
 
 script=$(readlink -f "$0")
@@ -9,9 +10,13 @@ servers=$(cd "$(dirname "$script")/../Tests/Servers" && pwd -P)
 generated=$servers/.generated
 env_file=$servers/.env.generated
 env_new=$generated/env.new
+downloads=$generated/bin
+native=$generated/native
+versions=$servers/native/versions.txt
 
 project=cfmtest
-# The user certificate in .generated carries this name, so it must not change from run to run.
+# The user certificate in .generated carries this name, so it must not change from run to run. The native servers use the
+# same keys, but the user there is the current account.
 test_user=cfmtest
 toxiproxy=http://127.0.0.1:8474
 sftpgo_admin=http://127.0.0.1:8087
@@ -28,9 +33,21 @@ sftpgo 2209 CFM_TEST_SSH_SFTPGO'
 # The services that hold files of the test user.
 file_servers='sshd-main sshd-totp sshd-chroot sshd-bastion sshd-bastion-noforward sshd-inner sshd-altkey sftpgo'
 
+# The same for the native servers. sshd is reached directly.
+native_endpoints='sshd 2201 CFM_TEST_SSH_MAIN
+sftpgo 2209 CFM_TEST_SSH_SFTPGO'
+
+# Every port that the native servers listen on: <server> <port>
+native_ports='sshd 2201
+sftpgo 2022
+sftpgo 8087
+toxiproxy 8474
+toxiproxy 2209'
+native_servers=$(cut -d ' ' -f 1 <<<"$native_ports" | uniq)
+
 usage() {
     cat >&2 <<'EOF'
-usage: scripts/test-servers up [--profile nightly]
+usage: scripts/test-servers up [--profile nightly | --native]
        scripts/test-servers status | reset | down
 EOF
     exit 2
@@ -112,22 +129,24 @@ sftpgo_token() {
     printf 'header = "Authorization: Bearer %s"\n' "$token"
 }
 
-# create_sftpgo_user <token line> <name> <public keys as JSON strings> <denied login methods as JSON strings>
+# create_sftpgo_user <token line> <name> <login directory> <public keys as JSON strings>
+#     <denied login methods as JSON strings>
 create_sftpgo_user() {
     sftpgo_api users "$1" "{\"username\":\"$2\",\"password\":\"$CFM_TEST_PASSWORD\",\"status\":1,
-        \"home_dir\":\"/srv/sftpgo/data\",\"permissions\":{\"/\":[\"*\"]},\"public_keys\":[$3],
-        \"filters\":{\"denied_login_methods\":[$4]}}" >/dev/null
+        \"home_dir\":\"$3\",\"permissions\":{\"/\":[\"*\"]},\"public_keys\":[$4],
+        \"filters\":{\"denied_login_methods\":[$5]}}" >/dev/null
 }
 
+# create_sftpgo_users <name> <login directory>
 create_sftpgo_users() {
     local admin user keys
     keys=$(sed 's/.*/"&"/' "$generated/keys/authorized_keys" | paste -sd , -)
     admin=$(sftpgo_token token admin)
-    create_sftpgo_user "$admin" "$test_user" "$keys" ''
+    create_sftpgo_user "$admin" "$1" "$2" "$keys" ''
     # SFTPGo asks for the code only with keyboard-interactive; a key or a password alone would let this user in.
-    create_sftpgo_user "$admin" "$test_user-totp" '' '"password-over-SSH"'
+    create_sftpgo_user "$admin" "$1-totp" "$2" '' '"password-over-SSH"'
     # Only users themselves can switch on their one-time codes.
-    user=$(sftpgo_token user/token "$test_user-totp")
+    user=$(sftpgo_token user/token "$1-totp")
     sftpgo_api user/totp/save "$user" "{\"enabled\":true,\"config_name\":\"Default\",\"protocols\":[\"SSH\"],
         \"secret\":{\"status\":\"Plain\",\"payload\":\"$(cat "$generated/keys/totp_secret")\"}}" >/dev/null
 }
@@ -160,7 +179,12 @@ remove_stack() {
     compose down --volumes --remove-orphans
 }
 
-# Runs on every exit of `up` before its end, also after a signal.
+stack_logs() {
+    compose logs --no-color --tail 10
+}
+
+# abandon_up <function that prints the last log lines> <function that removes the servers>: runs on every exit of `up`
+# before its end, also after a signal.
 abandon_up() {
     local status=$?
     trap - EXIT
@@ -169,13 +193,31 @@ abandon_up() {
     [ "$status" -ne 0 ] || status=1
     {
         echo "test-servers: up failed or was interrupted while $step (status $status). The last log lines:"
-        compose logs --no-color --tail 10
-        echo "test-servers: removing the stack"
-        remove_stack || echo "test-servers: could not remove everything; run scripts/test-servers down"
+        "$1"
+        echo "test-servers: removing the servers"
+        "$2" || echo "test-servers: could not remove everything; run scripts/test-servers down"
     } >&2
     exit "$status"
 }
 
+# From here on every exit runs abandon_up with these arguments, until the trap is removed.
+abandon_on_exit() {
+    trap "abandon_up $1 $2" EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+}
+
+new_password() {
+    od -An -v -N 24 -t x1 /dev/urandom | tr -d ' \n'
+}
+
+keys_are_current() {
+    [ -d "$generated/keys" ] && [ -d "$generated/pki" ] &&
+        ! [ "$servers/images/pki/make-pki.sh" -nt "$generated/keys" ]
+}
+
+# write_env_file <runtime> <lines like those of $proxies>
 write_env_file() {
     local name port key
     rm -f "$env_new"
@@ -184,12 +226,12 @@ write_env_file() {
         {
             while read -r name port key; do
                 echo "$key=127.0.0.1:$port"
-            done <<<"$proxies"
+            done <<<"$2"
             echo "CFM_TEST_SFTPGO_ADMIN=$sftpgo_admin"
             echo "CFM_TEST_TOXIPROXY=$toxiproxy"
-            echo "CFM_TEST_RUNTIME=compose"
-            echo "CFM_TEST_COMPOSE_PROJECT=$project"
-            echo "CFM_TEST_USER=$test_user"
+            echo "CFM_TEST_RUNTIME=$1"
+            [ "$1" != compose ] || echo "CFM_TEST_COMPOSE_PROJECT=$project"
+            echo "CFM_TEST_USER=$CFM_TEST_USER"
             echo "CFM_TEST_PASSWORD=$CFM_TEST_PASSWORD"
             echo "CFM_TEST_TOTP_SECRET=$(cat "$generated/keys/totp_secret")"
             echo "CFM_TEST_KEY_DIR=$generated/keys"
@@ -204,21 +246,17 @@ up() {
     mkdir -p "$generated"
 
     step="removing an earlier stack"
-    trap abandon_up EXIT
-    trap 'exit 129' HUP
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
+    abandon_on_exit stack_logs remove_stack
     remove_stack
 
     CFM_TEST_USER=$test_user
-    CFM_TEST_PASSWORD=$(od -An -v -N 24 -t x1 /dev/urandom | tr -d ' \n')
+    CFM_TEST_PASSWORD=$(new_password)
     export CFM_TEST_USER CFM_TEST_PASSWORD
 
     step="building the images"
     say "$step"
     compose build --quiet
-    if ! [ -d "$generated/keys" ] || ! [ -d "$generated/pki" ] ||
-        [ "$servers/images/pki/make-pki.sh" -nt "$generated/keys" ]; then
+    if ! keys_are_current; then
         step="making the keys and certificates"
         say "$step"
         compose run --rm -T --user "$(id -u):$(id -g)" pki </dev/null
@@ -232,9 +270,9 @@ up() {
     seed_all
     step="creating the SFTPGo users"
     say "$step"
-    create_sftpgo_users
+    create_sftpgo_users "$test_user" /srv/sftpgo/data
     step="writing .env.generated"
-    write_env_file
+    write_env_file compose "$proxies"
 
     trap - EXIT HUP INT TERM
     say "ready; the endpoints are in Tests/Servers/.env.generated"
@@ -244,15 +282,21 @@ down() {
     remove_stack
 }
 
+# restore_proxies <file>: the first request restores the upstreams, the second one enables every proxy and removes the
+# toxics.
+restore_proxies() {
+    local failed=0
+    http --header 'Content-Type: application/json' --data-binary "@$1" "$toxiproxy/populate" >/dev/null || failed=1
+    http --request POST "$toxiproxy/reset" >/dev/null || failed=1
+    return "$failed"
+}
+
 reset() {
     local failed=0
     if [ -z "$(compose ps --status running --quiet)" ]; then
         fail "the test servers are not running; start them with scripts/test-servers up"
     fi
-    # The first request restores the upstreams, the second one enables every proxy and removes the toxics.
-    http --header 'Content-Type: application/json' --data-binary "@$servers/toxiproxy.json" \
-        "$toxiproxy/populate" >/dev/null || failed=1
-    http --request POST "$toxiproxy/reset" >/dev/null || failed=1
+    restore_proxies "$servers/toxiproxy.json" || failed=1
     seed_all || failed=1
     [ "$failed" -eq 0 ] || fail "reset failed; the servers are still running"
     say "the seed tree and the proxies are restored"
@@ -275,6 +319,15 @@ line() {
     [ "$2" = healthy ] || unhealthy=1
 }
 
+# proxy_state <answer of toxiproxy about one proxy>: what is wrong with it, or nothing
+proxy_state() {
+    case $1 in
+    *'"enabled":true'*) ;;
+    '') echo "no proxy" ;;
+    *) echo "proxy off" ;;
+    esac
+}
+
 status() {
     local containers unhealthy=0 name port key proxy upstream state endpoint
     containers=$(compose ps --all --format '{{.Service}} {{.State}} {{.Health}}')
@@ -284,11 +337,8 @@ status() {
         endpoint=127.0.0.1:$port
         proxy=$(http "$toxiproxy/proxies/$name" 2>/dev/null) || proxy=
         upstream=$(printf '%s' "$proxy" | sed -n 's/.*"upstream":"\([^"]*\)".*/\1/p')
-        case $proxy in
-        *'"enabled":true'*) state=$(health "${upstream%%:*}") ;;
-        '') state="no proxy" ;;
-        *) state="proxy off" ;;
-        esac
+        state=$(proxy_state "$proxy")
+        [ -n "$state" ] || state=$(health "${upstream%%:*}")
         [ "$name" != ssh-swap ] || endpoint="$endpoint -> $upstream"
         [ "$name" != sftpgo ] || endpoint="$endpoint, REST API $sftpgo_admin"
         line "$name" "$state" "$endpoint"
@@ -298,11 +348,366 @@ status() {
     return "$unhealthy"
 }
 
+# --- Native servers: the programs ---
+
+# Reads versions.txt into $programs, one "<name> <version> <url> <sha256>" a line, and stops unless every row is complete.
+read_versions() {
+    local name version url hash rest missing problems='' names=' '
+    programs=
+    while read -r name version url hash rest || [ -n "$name" ]; do
+        case $name in '' | '#'*) continue ;; esac
+        missing=
+        case $url in https://?*) ;; *) missing=' url' ;; esac
+        [[ $hash =~ ^[0-9a-fA-F]{64}$ ]] || missing="$missing sha256"
+        [ -z "$missing" ] || problems="$problems
+  $name $version: missing or not valid:$missing"
+        names="$names$name "
+        programs="$programs$name $version $url $(printf '%s' "$hash" | tr 'A-F' 'a-f')
+"
+    done <"$versions"
+    for name in toxiproxy sftpgo; do
+        case $names in *" $name "*) ;; *) problems="$problems
+  $name: no row" ;; esac
+    done
+    programs=${programs%?}
+    [ -z "$problems" ] ||
+        fail "Tests/Servers/native/versions.txt is incomplete; nothing was downloaded or started.$problems"
+}
+
+# Gets the files that are absent, and checks all of them, also those of an earlier run: $downloads/<name>-<version>
+get_programs() {
+    local name version url hash file actual
+    mkdir -p "$downloads"
+    while read -r name version url hash; do
+        file=$downloads/$name-$version
+        if [ ! -e "$file" ]; then
+            say "downloading $name $version"
+            if ! curl --disable --silent --show-error --fail --location --proto =https \
+                --output "$file.partial" "$url"; then
+                rm -f "$file.partial"
+                fail "could not download $name $version from $url"
+            fi
+            mv -f "$file.partial" "$file"
+        fi
+        actual=$(shasum -a 256 <"$file")
+        actual=${actual%% *}
+        if [ "$actual" != "$hash" ]; then
+            rm -f "$file"
+            fail "the SHA-256 of $name $version is wrong; the file is deleted.
+  expected $hash
+  actual   $actual"
+        fi
+    done <<<"$programs"
+}
+
+# Makes the programs that are started anew from the checked files.
+unpack_programs() {
+    local name version url hash file folder
+    while read -r name version url hash; do
+        file=$downloads/$name-$version
+        folder=$native/programs/$name
+        mkdir -p "$folder"
+        case $url in
+        *.tar.xz | *.tar.gz) tar -xf "$file" -C "$folder" ;;
+        *)
+            cp "$file" "$folder/$name"
+            chmod 755 "$folder/$name"
+            ;;
+        esac
+    done <<<"$programs"
+}
+
+# program <name>: its path, wherever it is in the archive
+program() {
+    local path
+    path=$(find "$native/programs/$1" -type f -name "$1" -perm -100)
+    [ -f "$path" ] || fail "the download of $1 does not hold exactly one program with the name $1"
+    printf '%s\n' "$path"
+}
+
+# --- Native servers: the processes ---
+
+has_native_servers() {
+    set -- "$native"/*.pid
+    [ -e "$1" ]
+}
+
+# start <server> <command>: runs it in the background, also after the end of this script.
+start() {
+    local name=$1
+    shift
+    nohup "$@" </dev/null >"$native/$name.log" 2>&1 &
+    echo "$!" >"$native/$name.pid"
+}
+
+# server_pid <server>: its process id. Fails when that process has ended, also when another program has got its id since.
+server_pid() {
+    local pid
+    pid=$(cat "$native/$1.pid" 2>/dev/null) || return 1
+    case $(ps -ww -o command= -p "$pid" 2>/dev/null) in
+    *"$native/"*) echo "$pid" ;;
+    *) return 1 ;;
+    esac
+}
+
+# listens <server> <port>: whether this very process does, on 127.0.0.1
+listens() {
+    local pid
+    pid=$(server_pid "$1") || return 1
+    [ -n "$(/usr/sbin/lsof -nP -a -p "$pid" -iTCP@127.0.0.1:"$2" -sTCP:LISTEN -t 2>/dev/null)" ]
+}
+
+wait_for_native_servers() {
+    local name port deadline=$((SECONDS + 30))
+    while read -r name port; do
+        until listens "$name" "$port"; do
+            if ! server_pid "$name" >/dev/null; then
+                echo "test-servers: $name has ended" >&2
+                return 1
+            elif [ "$SECONDS" -ge "$deadline" ]; then
+                echo "test-servers: $name does not listen on port $port" >&2
+                return 1
+            fi
+            sleep 0.2
+        done
+    done <<<"$native_ports"
+}
+
+# process_tree <pid>: the process and everything below it
+process_tree() {
+    local child
+    echo "$1"
+    for child in $(pgrep -P "$1"); do
+        process_tree "$child"
+    done
+}
+
+# start_time <pid>: tells a process from a later one with the same id.
+start_time() {
+    # Without quotation marks, to drop the padding.
+    echo $(ps -o lstart= -p "$1" 2>/dev/null)
+}
+
+# signal <signal> <lines of pid and start time>: signals those that still run. Fails when none does.
+signal() {
+    local pid started status=1
+    while read -r pid started; do
+        if [ -n "$started" ] && [ "$(start_time "$pid")" = "$started" ] && kill "-$1" "$pid" 2>/dev/null; then
+            status=0
+        fi
+    done <<<"$2"
+    return "$status"
+}
+
+# stop <server>: with the sessions that it still has
+stop() {
+    local pid processes='' deadline
+    pid=$(server_pid "$1") || return 0
+    for pid in $(process_tree "$pid"); do
+        processes="$processes$pid $(start_time "$pid")
+"
+    done
+    signal TERM "$processes" || return 0
+    deadline=$((SECONDS + 5))
+    while signal 0 "$processes"; do
+        if [ "$SECONDS" -ge "$((deadline + 5))" ]; then
+            echo "test-servers: $1 does not end" >&2
+            return 1
+        elif [ "$SECONDS" -ge "$deadline" ]; then
+            signal KILL "$processes" || :
+        fi
+        sleep 0.1
+    done
+}
+
+remove_native_servers() {
+    local name
+    rm -f "$env_file" "$env_new"
+    for name in $native_servers; do
+        stop "$name" || return 1
+    done
+    [ -d "$native" ] || return 0
+    # The seed has a directory without permissions, which only root could remove as it is.
+    find "$native" -type d ! -perm -700 -exec chmod u+rwx {} \;
+    rm -rf "$native"
+}
+
+native_logs() {
+    local name
+    for name in $native_servers; do
+        [ -f "$native/$name.log" ] || continue
+        echo "$name:"
+        tail -n 10 "$native/$name.log"
+    done
+}
+
+# --- Native servers: the commands ---
+
+check_native() {
+    [ "$(uname -s) $(uname -m)" = "Darwin arm64" ] || fail "up --native needs macOS on Apple silicon"
+    # These would need an escape in sshd_config, in the shell or in JSON.
+    case $servers in
+    *[\'\"%\\]*) fail "up --native does not work in a folder with a quotation mark, % or \\ in its path: $servers" ;;
+    esac
+    if grep -qx CFM_TEST_RUNTIME=compose "$env_file" 2>/dev/null; then
+        fail "the servers in containers are running; run scripts/test-servers down first"
+    fi
+}
+
+# netstat sees the programs of all users, and unlike a connection it does not disturb them.
+check_ports() {
+    local listeners name port
+    listeners=$(/usr/sbin/netstat -an -p tcp | awk '$NF == "LISTEN" { print $4 }')
+    while read -r name port; do
+        if grep -qxF -e "127.0.0.1.$port" -e "*.$port" <<<"$listeners"; then
+            echo "test-servers: port $port is in use by another program; stop that program first" >&2
+            return 1
+        fi
+    done <<<"$native_ports"
+}
+
+# Makes what sshd needs beside the keys. The names between @ signs are explained in native/sshd_config.
+write_sshd_files() {
+    local folder=$native/sshd config
+    local home=$folder/home
+    mkdir -p "$home"
+    config=$(cat "$servers/native/sshd_config")
+    config=${config//@GENERATED@/$generated}
+    config=${config//@SSHD@/$folder}
+    config=${config//@HOME@/$home}
+    config=${config//@USER@/$CFM_TEST_USER}
+    printf '%s\n' "$config" >"$folder/sshd_config"
+    echo "$test_user" >"$folder/principals"
+    cat >"$folder/session" <<EOF
+#!/bin/sh
+# Every session of the private sshd runs this. sshd itself starts it in the real home.
+cd '$home' || exit 1
+[ -z "\${SSH_ORIGINAL_COMMAND:-}" ] || exec /bin/sh -c "\$SSH_ORIGINAL_COMMAND"
+exec /bin/sh
+EOF
+    chmod 755 "$folder/session"
+    /usr/sbin/sshd -t -f "$folder/sshd_config"
+}
+
+seed_native_servers() {
+    sh "$servers/seed/seed.sh" "$native/sshd/home" && sh "$servers/seed/seed.sh" "$native/sftpgo/data"
+}
+
+up_native() {
+    local toxiproxy_program sftpgo_program
+    check_native
+    read_versions
+    # sshd refuses keys and scripts that others could change.
+    umask 022
+    get_programs
+
+    step="removing earlier servers"
+    abandon_on_exit native_logs remove_native_servers
+    remove_native_servers
+    chmod go-w "$generated"
+    mkdir -m 700 "$native"
+
+    step="unpacking the programs"
+    unpack_programs
+    toxiproxy_program=$(program toxiproxy)
+    sftpgo_program=$(program sftpgo)
+    step="checking the ports"
+    check_ports
+    if ! keys_are_current; then
+        step="making the keys and certificates"
+        say "$step"
+        PATH=/usr/bin:/bin:/usr/sbin:/sbin CFM_TEST_USER=$test_user sh "$servers/images/pki/make-pki.sh" "$generated"
+    fi
+
+    step="starting the servers"
+    say "$step"
+    CFM_TEST_USER=$(id -un)
+    CFM_TEST_PASSWORD=$(new_password)
+    write_sshd_files
+    mkdir -p "$native/sftpgo/data"
+    cp "$servers/native/sftpgo.json" "$native/sftpgo/"
+    start sshd /usr/sbin/sshd -D -e -f "$native/sshd/sshd_config"
+    # The database and the host keys go to the folder of the configuration, the log to standard output.
+    SFTPGO_DEFAULT_ADMIN_USERNAME=admin SFTPGO_DEFAULT_ADMIN_PASSWORD=$CFM_TEST_PASSWORD \
+        start sftpgo "$sftpgo_program" serve --config-dir "$native/sftpgo" --log-file-path ''
+    start toxiproxy "$toxiproxy_program" -host=127.0.0.1 "-config=$servers/native/toxiproxy.json"
+    step="waiting for the servers"
+    wait_for_native_servers
+
+    step="seeding the servers"
+    say "$step"
+    seed_native_servers
+    step="creating the SFTPGo users"
+    say "$step"
+    create_sftpgo_users "$CFM_TEST_USER" "$native/sftpgo/data"
+    step="writing .env.generated"
+    write_env_file native "$native_endpoints"
+
+    trap - EXIT HUP INT TERM
+    say "ready; the endpoints are in Tests/Servers/.env.generated"
+}
+
+down_native() {
+    remove_native_servers
+    say "the native servers are stopped"
+}
+
+reset_native() {
+    local name failed=0
+    for name in $native_servers; do
+        server_pid "$name" >/dev/null ||
+            fail "$name is not running; start the servers with scripts/test-servers up --native"
+    done
+    restore_proxies "$servers/native/toxiproxy.json" || failed=1
+    seed_native_servers || failed=1
+    [ "$failed" -eq 0 ] || fail "reset failed; the servers are still running"
+    say "the seed trees and the proxy are restored"
+}
+
+# native_health <server>
+native_health() {
+    local name port
+    if ! server_pid "$1" >/dev/null; then
+        echo ended
+        return
+    fi
+    while read -r name port; do
+        if [ "$name" = "$1" ] && ! listens "$name" "$port"; then
+            echo "not on $port"
+            return
+        fi
+    done <<<"$native_ports"
+    echo healthy
+}
+
+status_native() {
+    local unhealthy=0 proxy state
+    line toxiproxy "$(native_health toxiproxy)" "$toxiproxy"
+    line sshd "$(native_health sshd)" 127.0.0.1:2201
+    proxy=$(http "$toxiproxy/proxies/sftpgo" 2>/dev/null) || proxy=
+    state=$(proxy_state "$proxy")
+    [ -n "$state" ] || state=$(native_health sftpgo)
+    line sftpgo "$state" "127.0.0.1:2209, REST API $sftpgo_admin"
+    return "$unhealthy"
+}
+
 case "$*" in
 up | "up --profile nightly") command=up ;; # nothing is in the nightly profile yet
-down | reset | status) command=$1 ;;
+"up --native") command=up_native ;;
+down | reset | status)
+    command=$1
+    ! has_native_servers || command=$1_native
+    ;;
 *) usage ;;
 esac
-check_docker
-check_owner
+case $command in
+*_native) ;;
+*)
+    if [ "$command" = up ] && has_native_servers; then
+        fail "the native servers are running; run scripts/test-servers down first"
+    fi
+    check_docker
+    check_owner
+    ;;
+esac
 "$command"

@@ -2,7 +2,7 @@
 
 **A native dual-pane file manager for macOS: your Mac on one side, your servers on the other.**
 
-> **In development.** There is no release yet, and the app opens only an empty window. What works today is listed under [Status](#status).
+> **In development.** There is no release yet, and the app only browses local folders. What works today is listed under [Status](#status).
 
 ## What it will do
 
@@ -25,17 +25,19 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Saved connections: storage, import and export (no interface yet) | Done |
 | Messages between the app and its background engine | Done |
 | Background engine: starts, checks who connects, lists local folders, and the app-side client for it, which starts it again after a crash (no interface uses it yet) | Done |
-| Window, pane, tab, history, selection, folder listing, sorting, filtering, commands and keyboard shortcuts: the logic (no interface yet) | Done |
-| Pane around the file list: tabs, path bar with Go to Folder, status bar, and folders that refresh by themselves (not in the app window yet) | Done |
-| File list of a pane: columns, sorting, selection and icons for up to 100,000 files (not in the app window yet) | Done |
+| Window, pane, tab, history, selection, folder listing, sorting, filtering, commands and keyboard shortcuts: the logic | Done |
+| Pane around the file list: tabs, path bar with Go to Folder, status bar, and folders that refresh by themselves | Done |
+| File list of a pane: columns, sorting, selection and icons for up to 100,000 files | Done |
+| Keyboard control of a pane: arrows, type to select, open a folder, switch pane | Done |
+| App window: two panes side by side, stacked or alone, menu bar, toolbar, opening files in their app; the sidebar is empty and most file commands are still disabled | Done |
 | Transfer queue: job and item model, the journal that keeps the queue through a crash, the expansion of folders into items, the scheduler with priorities, pause, resume, cancel, reordering and the speed limit, and carrying the items out: copy, move, delete, Move to Trash, new folders, files and links (no interface yet) | Done |
 | Reading and changing local files: write, new folder, rename, delete, attributes, tags, checksums (no interface yet) | Done |
 | Copying local files and Move to Trash (no interface yet) | Done |
 | Watching local folders for changes, and the list of mounted volumes with eject (no interface yet) | Done |
 | FTP and FTPS: TLS, reading server replies and folder listings (no connection yet) | Done |
-| SSH: arguments and settings for `ssh`, and the channel for its password questions, which are told apart exactly (no connection yet) | Done |
+| SSH: logging in through the system's `ssh`, also through a jump host, and opening channels (not connected to the app yet) | Done |
 | SFTP: reading and writing the protocol's packets, including the OpenSSH extensions (no connection yet) | Done |
-| Browsing local folders | Next |
+| Sidebar, and windows that come back after a restart | Next |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
 
 ## Build from source
@@ -50,12 +52,19 @@ git clone https://github.com/crusell/cleanerfiles.git && cd cleanerfiles
 scripts/bundle.sh && open build/CleanerFiles.app
 ```
 
+Both panes show the home folder. To start in other folders:
+
+```bash
+open -n build/CleanerFiles.app --args -leftFolder ~/Documents -rightFolder ~/Downloads
+```
+
 | Command | Does |
 |---|---|
 | `scripts/bundle.sh` | Builds `build/CleanerFiles.app` |
 | `scripts/make-large-folder <new directory> <count>` | Creates a folder with that many empty files, to try the file list |
 | `swift test` | Runs the tests that need no server |
 | `scripts/test-servers up` | Starts the test servers in containers (Docker Engine 25 or later); see [Test servers](Tests/Servers/README.md) |
+| `scripts/test-fault` | Runs the fault tests against those servers and repeats a failed test once |
 | `scripts/lint` | Checks the formatting |
 
 `bundle.sh` signs with the identity `Apple Development`. Set `CODESIGN_IDENTITY` to use another one, or to `-` to sign ad hoc. All commands are in [Testing](docs/testing.md).

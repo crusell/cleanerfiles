@@ -4,6 +4,7 @@ import Testing
 extension Tag {
     @Tag public static var unit: Self
     @Tag public static var app: Self
+    @Tag public static var fault: Self
     @Tag public static var local: Self
     @Tag public static var localDisk: Self
     @Tag public static var security: Self

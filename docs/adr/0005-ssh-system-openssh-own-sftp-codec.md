@@ -118,6 +118,10 @@ Open: servers that refuse SFTP or `cat` on the master's channel, a network that 
 
 Open: a real LAN, small files with latency, packet loss, and the signed engine.
 
+## Result of M3-T06
+
+On macOS the behaviour measured in S1 and S8 holds in `SSHProcessTransport`: no `ssh` is left within 1 s after `SIGKILL` of the process that holds a connection, a jump host's included, and a master kept alive by `sleep 60` ends with `ssh -O exit`. Linux was not run.
+
 ## Sources
 
 All checked 2026-12-27 in [research/ssh.md](../research/ssh.md) and [research/platform.md](../research/platform.md).

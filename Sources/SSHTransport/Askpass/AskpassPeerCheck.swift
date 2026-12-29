@@ -11,7 +11,8 @@ public struct AskpassPeerCheck: Sendable {
 
     private init(accepts: @escaping @Sendable (Int32) -> Bool) { self.accepts = accepts }
 
-    /// For Linux, tests and a debug bundle that is signed ad hoc (security.md section 13.1).
+    /// Only for Linux, for tests, and for an engine that is built for a bundle signed ad hoc and passes it explicitly
+    /// (security.md section 13.1). The server's check of the process group applies all the same.
     package static let none = AskpassPeerCheck(accepts: { _ in true })
 
     #if os(macOS)

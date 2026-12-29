@@ -19,6 +19,11 @@ public final class PaneFolder {
     public private(set) var summary = PaneSummary()
     public var volumeNames: [VFSPath: String] { volumes.mapValues(\.name) }
     private var volumes: [VFSPath: MountedVolume] = [:]
+    /// The name of the volume that the local folder is on.
+    public var volumeName: String? {
+        guard tab.location.fileSystem == .local else { return nil }
+        return Self.volume(of: tab.location.path, in: volumes)?.value.name
+    }
     /// Set by whoever sees the activation of the app. AppCore does not import AppKit.
     public var isAppActive = true {
         didSet {
@@ -287,9 +292,7 @@ public final class PaneFolder {
         let vanished = before.filter { mounted[$0.key] == nil && $0.key != .root }
         let location = tab.location
         guard location.fileSystem == .local else { return }
-        let volume = vanished.filter { location.path.components.starts(with: $0.key.components) }
-            .max { $0.key.components.count < $1.key.components.count }
-        guard let (mountPoint, volume) = volume else { return }
+        guard let (mountPoint, volume) = Self.volume(of: location.path, in: vanished) else { return }
         stopWatching()
         // A volume that is renamed gets another mount point. A second volume with the same UUID was there before.
         let renamed = mounted.first { volume.uuid != nil && $0.value.uuid == volume.uuid && before[$0.key] == nil }
@@ -299,6 +302,14 @@ public final class PaneFolder {
         } else {
             leave(for: services.homeFolder, .volumeGone(name: volume.name))
         }
+    }
+
+    /// The volume with the longest mount point that `path` is in.
+    private static func volume(
+        of path: VFSPath, in volumes: [VFSPath: MountedVolume]
+    ) -> (key: VFSPath, value: MountedVolume)? {
+        volumes.filter { path.components.starts(with: $0.key.components) }
+            .max { $0.key.components.count < $1.key.components.count }
     }
 
     private func leave(for path: VFSPath, _ reason: PaneNote?) {

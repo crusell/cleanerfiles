@@ -27,7 +27,8 @@ struct Unit_Security_AskpassSocket {
             var environment = askpassEnvironment(server)
             environment["SSH_ASKPASS_PROMPT"] = hint
             let script = #"exec "$0" "$(printf '\120\377\376\012\141\314\210\200\072\040')""#
-            let run = try await tool(["-c", script, askpassTool.path], environment, program: URL(filePath: "/bin/sh"))
+            let run = try await tool(
+                ["-c", script, askpassTool.path], environment, askedOf: server, program: shell)
             #expect(run.status == 0)
             #expect(prompts.values == [AskpassPrompt(text: text, hint: hint.map { Data($0.utf8) })])
         }
@@ -50,13 +51,14 @@ struct Unit_Security_AskpassSocket {
         #expect(try await tool(["password: "], [:]) == .refused)
         #expect(try await tool([], [:]) == .refused)
         try await withServer(answer: "s3cret") { server, prompts async throws in
-            #expect(try await tool([], askpassEnvironment(server)) == .refused)
+            #expect(try await tool([], askpassEnvironment(server), askedOf: server) == .refused)
             for name in ["CFM_ASKPASS_SOCKET", "CFM_ASKPASS_TOKEN"] {
                 var environment = askpassEnvironment(server)
                 environment[name] = nil
-                #expect(try await tool(["password: "], environment) == .refused, "\(name)")
+                #expect(try await tool(["password: "], environment, askedOf: server) == .refused, "\(name)")
             }
-            #expect(prompts.values.isEmpty)
+            #expect(try await askpass("password: ", server).status == 0)
+            #expect(prompts.values.count == 1)
         }
     }
 
@@ -76,10 +78,11 @@ struct Unit_Security_AskpassSocket {
             {
                 var environment = askpassEnvironment(server)
                 environment["CFM_ASKPASS_TOKEN"] = token
-                #expect(try await tool(["password: "], environment) == .refused, "\(token.count) characters")
+                let run = try await tool(["password: "], environment, askedOf: server)
+                #expect(run == .refused, "\(token.count) characters")
             }
-            #expect(prompts.values.isEmpty)
             #expect(try await askpass("password: ", server).status == 0)
+            #expect(prompts.values.count == 1)
         }
     }
 
@@ -94,7 +97,11 @@ struct Unit_Security_AskpassSocket {
                 client.ask(String(decoding: token, as: UTF8.self))
                 #expect(try await client.reply() == nil)
             }
-            #expect(prompts.values.isEmpty)
+            let client = try Client(server)
+            defer { client.close() }
+            client.ask(server.token)
+            #expect(try await client.reply() == Data("s3cret".utf8))
+            #expect(prompts.values.count == 1)
         }
     }
 
@@ -105,11 +112,13 @@ struct Unit_Security_AskpassSocket {
                 #expect(first.socketPath != second.socketPath)
                 var environment = askpassEnvironment(second)
                 environment["CFM_ASKPASS_TOKEN"] = first.token
-                #expect(try await tool(["password: "], environment) == .refused)
+                #expect(try await tool(["password: "], environment, askedOf: second) == .refused)
+                #expect(try await askpass("password: ", second).status == 0)
+                #expect(prompts.values.count == 1)
 
                 second.close()
                 #expect(try await askpass("password: ", second) == .refused)
-                #expect(prompts.values.isEmpty)
+                #expect(prompts.values.count == 1)
             }
         }
     }
@@ -125,6 +134,10 @@ struct Unit_Security_AskpassSocket {
                     #expect(prompts.values.isEmpty)
                 }
             }
+            try await withServer(answer: "s3cret", peerCheck: .none) { server, prompts async throws in
+                #expect(try await askpass("password: ", server).status == 0)
+                #expect(prompts.values.count == 1)
+            }
         }
     #endif
 
@@ -134,23 +147,99 @@ struct Unit_Security_AskpassSocket {
         ] as [[UInt8]])
     func aMalformedRequestIsRefused(bytes: [UInt8]) async throws {
         try await withServer(answer: "s3cret") { server, prompts async throws in
-            let client = try Client(server)
-            defer { client.close() }
-            client.write(Data(bytes))
-            shutdown(client.socket.descriptor, Int32(SHUT_WR))
-            #expect(try await client.reply() == nil)
-            #expect(prompts.values.isEmpty)
+            let content = Data((server.token + "\0password: ").utf8)
+            let right = withUnsafeBytes(of: UInt32(content.count).bigEndian) { Data($0) } + content
+            for (request, reply) in [(Data(bytes), nil), (right, Data("s3cret".utf8))] {
+                let client = try Client(server)
+                defer { client.close() }
+                client.write(request)
+                shutdown(client.socket.descriptor, Int32(SHUT_WR))
+                #expect(try await client.reply() == reply)
+            }
+            #expect(prompts.values.count == 1)
         }
     }
 
-    /// The first is right, to show that the others are refused for their form.
-    @Test(arguments: [("\0a\0b", true), ("", false), ("\0a\0b\0c", false)])
-    func theTokenAloneIsNotEnough(rest: String, isAnswered: Bool) async throws {
-        try await withServer(answer: "x") { server, _ async throws in
-            let client = try Client(server)
+    /// The last is right, to show that the others are refused for their form.
+    @Test func theTokenAloneIsNotEnough() async throws {
+        try await withServer(answer: "x") { server, prompts async throws in
+            for (rest, reply) in [("", nil), ("\0a\0b\0c", nil), ("\0a\0b", Data("x".utf8))] {
+                let client = try Client(server)
+                defer { client.close() }
+                _ = Data((server.token + rest).utf8).withUnsafeBytes(client.socket.send)
+                #expect(try await client.reply() == reply)
+            }
+            #expect(prompts.values == [AskpassPrompt(text: Data("a".utf8), hint: Data("b".utf8))])
+        }
+    }
+
+    // MARK: The process group of `ssh`
+
+    /// As a stranger who has read the token in the environment of a waiting `cfm-askpass`.
+    @Test func aToolOutsideTheGroupIsRefused() async throws {
+        try await withServer(answer: "s3cret") { server, prompts async throws in
+            let ssh = try ChildProcess(["/bin/sleep", "60"], environment: [:], input: .null, output: .null)
+            defer { ssh.terminate() }
+            try server.admitGroup(\.self) { ssh.pid }
+            #expect(try await tool(["password: "], askpassEnvironment(server)) == .refused)
+            #expect(prompts.values.isEmpty)
+
+            #expect(try await tool(["password: "], askpassEnvironment(server), askedOf: server).status == 0)
+            #expect(prompts.values.count == 1)
+        }
+    }
+
+    /// As the askpass of the `ssh` that `ssh` starts for a jump host.
+    @Test func aGrandchildInTheGroupIsAnswered() async throws {
+        try await withServer(answer: "s3cret") { server, prompts async throws in
+            // The `exit` keeps each shell from replacing itself with the program it runs.
+            let script = #"/bin/sh -c '"$0" "password: "; exit $?' "$0"; exit $?"#
+            let run = try await tool(
+                ["-c", script, askpassTool.path], askpassEnvironment(server), askedOf: server, program: shell)
+            #expect(run == ToolRun(status: 0, output: Data("s3cret\n".utf8)))
+            #expect(prompts.values.count == 1)
+        }
+    }
+
+    @Test func nobodyIsAnsweredBeforeAGroupIsAdmitted() async throws {
+        try await withServer(answer: "x") { server, prompts async throws in
+            #expect(try await reply(to: Client(server, isAdmitted: false), of: server) == nil)
+            #expect(prompts.values.isEmpty)
+            #expect(try await reply(to: Client(server), of: server) == Data("x".utf8))
+            #expect(prompts.values.count == 1)
+        }
+    }
+
+    /// `ssh` can ask before `posix_spawn` has returned its process id.
+    @Test func aQuestionThatComesDuringTheLaunchIsAnsweredAfterIt() async throws {
+        try await withServer(answer: "x") { server, prompts async throws in
+            let client = try await onDedicatedThread {
+                var early: Client?
+                try server.admitGroup(\.self) {
+                    early = try? Client(server, isAdmitted: false)
+                    early?.ask(server.token)
+                    // A refusal would end the connection, and so wake this.
+                    var ended = pollfd(fd: early?.socket.descriptor ?? -1, events: Int16(POLLIN), revents: 0)
+                    #expect(poll(&ended, 1, 300) == 0)
+                    #expect(prompts.values.isEmpty)
+                    return getpgrp()
+                }
+                return try #require(early)
+            }
             defer { client.close() }
-            _ = Data((server.token + rest).utf8).withUnsafeBytes(client.socket.send)
-            #expect(try await client.reply() == (isAnswered ? Data("x".utf8) : nil))
+            #expect(try await client.reply() == Data("x".utf8))
+            #expect(prompts.values.count == 1)
+        }
+    }
+
+    @Test func aFailedLaunchAdmitsNobody() async throws {
+        try await withServer(answer: "x") { server, prompts async throws in
+            #expect(try await reply(to: Client(server), of: server) == Data("x".utf8))
+            #expect(throws: VFSError.connectionLost) {
+                try server.admitGroup(\.self) { () throws(VFSError) in throw .connectionLost }
+            }
+            #expect(try await reply(to: Client(server, isAdmitted: false), of: server) == nil)
+            #expect(prompts.values.count == 1)
         }
     }
 
@@ -168,9 +257,10 @@ struct Unit_Security_AskpassSocket {
     @Test(arguments: [(4_096, true), (4_097, false)])
     func anAnswerIsAtMost4KiB(length: Int, isPrinted: Bool) async throws {
         let answer = String(repeating: "a", count: length)
-        try await withServer(answer: answer) { server, _ async throws in
+        try await withServer(answer: answer) { server, prompts async throws in
             let run = try await askpass("password: ", server)
             #expect(run == (isPrinted ? ToolRun(status: 0, output: Data((answer + "\n").utf8)) : .refused))
+            #expect(prompts.values.count == 1)
         }
     }
 
@@ -249,6 +339,15 @@ struct Unit_Security_AskpassSocket {
 
     // MARK: Helpers
 
+    private let shell = URL(filePath: "/bin/sh")
+
+    /// What a client with the right token gets.
+    private func reply(to client: Client, of server: AskpassServer) async throws -> Data? {
+        defer { client.close() }
+        client.ask(server.token)
+        return try await client.reply()
+    }
+
     private func withServer(
         answer: String?, peerCheck: AskpassPeerCheck = .none,
         _ body: (AskpassServer, Recorder<AskpassPrompt>) async throws -> Void
@@ -268,7 +367,9 @@ struct Unit_Security_AskpassSocket {
 private struct Client {
     let socket: AskpassSocket
 
-    init(_ server: AskpassServer) throws {
+    /// `isAdmitted` makes this process a member of the group that the server answers.
+    init(_ server: AskpassServer, isAdmitted: Bool = true) throws {
+        if isAdmitted { try server.admitGroup(\.self) { getpgrp() } }
         let socket = try #require(AskpassSocket.make())
         self.socket = socket
         #expect(AskpassSocket.withAddress(server.socketPath) { connect(socket.descriptor, $0, $1) } == 0)

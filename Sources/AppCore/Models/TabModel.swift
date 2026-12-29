@@ -11,6 +11,10 @@ public final class TabModel {
     public private(set) var history = NavigationHistory()
     /// Raised by every navigation, also one to the same location, before anything else changes.
     package private(set) var visit = 0
+    /// Where the history has the folder that the tab showed before this one. nil also after `cancelLoading`, so that a
+    /// second one does not go back to the folder that the first one left.
+    @ObservationIgnored private var cameFrom: HistoryDirection?
+    private enum HistoryDirection { case back, forward }
     public let listing: ListingModel
     public var viewMode = ViewMode.list
     public var sort = SortDescriptor() {
@@ -43,14 +47,34 @@ public final class TabModel {
     public func goBack() {
         // Also a call that changes nothing would tell the observers of `history`.
         if !history.back.isEmpty, let entry = history.goBack(from: current) {
+            cameFrom = .forward
             show(entry)
         }
     }
 
     public func goForward() {
         if !history.forward.isEmpty, let entry = history.goForward(from: current) {
+            cameFrom = .back
             show(entry)
         }
+    }
+
+    /// Whether the folder is still being read, or waits to be, and there is one before it.
+    var canCancelLoading: Bool {
+        switch listing.state {
+        case .idle, .loading, .partial: cameFrom != nil
+        case .loaded, .error, .disconnected: false
+        }
+    }
+
+    /// Returns from a folder that is still being read to the one before it.
+    func cancelLoading() {
+        switch cameFrom {
+        case .back: goBack()
+        case .forward: goForward()
+        case nil: return
+        }
+        cameFrom = nil
     }
 
     /// Selects the folder just left. Does nothing at the root of a file system.
@@ -71,8 +95,16 @@ public final class TabModel {
         return Location(fileSystem: location.fileSystem, path: path)
     }
 
+    /// The selected items that are shown, in the order of the list.
+    var selectedEntries: [Entry] {
+        let rows = listing.rows
+        let selected = Set(selection.names.compactMap { rows.indexByName[$0] })
+        return rows.order.filter(selected.contains).map { rows.entries[Int($0)] }
+    }
+
     private func navigate(to entry: HistoryEntry) {
         history.push(current)
+        cameFrom = .back
         show(entry)
     }
 

@@ -117,6 +117,83 @@ struct Unit_App_Selection {
         #expect(selection == before)
     }
 
+    @Test("⇧-arrows move the end of the run that is not the anchor, and stop at both ends of the list")
+    func extendByOne() {
+        var selection = Selection()
+        selection.select(b)
+        func step(_ direction: Selection.Direction, _ names: Set<FileName>, _ end: FileName) {
+            #expect(selection.extend(direction, in: rows) == end)
+            #expect(selection == Selection(names: names, anchor: b))
+        }
+        step(.down, [b, c], c)
+        step(.down, [b, c, d], d)
+        step(.down, [b, c, d], d)
+        step(.up, [b, c], c)
+        step(.up, [b], b)
+        step(.up, [a, b], a)
+        step(.up, [a, b], a)
+        step(.down, [b], b)
+    }
+
+    @Test("⇧-arrow with no row selected selects the first or the last row", arguments: [[], [gone]] as [Set<FileName>])
+    func extendByOneFromNothing(names: Set<FileName>) {
+        var selection = Selection(names: names)
+        #expect(selection.extend(.down, in: rows) == a)
+        #expect(selection == Selection(names: [a], anchor: a))
+        selection = Selection(names: names)
+        #expect(selection.extend(.up, in: rows) == d)
+        #expect(selection == Selection(names: [d], anchor: d))
+        #expect(selection.extend(.up, in: [FileName]()) == nil)
+        #expect(selection == Selection(names: [d], anchor: d))
+    }
+
+    @Test("⇧-arrow without an anchor starts at the last selected row, and keeps the rows selected elsewhere")
+    func extendByOneWithoutAnchor() {
+        var selection = Selection(names: [a, d])
+        #expect(selection.extend(.down, in: fiveRows) == e)
+        #expect(selection == Selection(names: [a, d, e], anchor: d))
+    }
+
+    @Test(
+        "An arrow goes on from the end of the run that is not the anchor, and stops at both ends of the list",
+        arguments: [
+            ([], nil, a, e), ([gone], gone, a, e),
+            ([c], c, d, b), ([a], a, b, a), ([e], e, e, d),
+            ([b, c, d], b, e, c),  // extended down
+            ([b, c, d], d, c, a),  // extended up
+            ([b, c, d], c, e, a),  // joined on both sides
+            ([a, d], d, e, c), ([a, d], a, b, a), ([a, d], nil, e, c),
+        ] as [([FileName], FileName?, FileName, FileName)])
+    func move(names: [FileName], anchor: FileName?, down: FileName, up: FileName) {
+        for (direction, target) in [(Selection.Direction.down, down), (.up, up)] {
+            var selection = Selection(names: Set(names), anchor: anchor, focusRow: b)
+            #expect(selection.move(direction, in: fiveRows) == target)
+            #expect(selection == Selection(names: [target], anchor: target))
+        }
+        var selection = Selection(names: Set(names), anchor: anchor)
+        #expect(selection.move(.down, in: [FileName]()) == nil)
+        #expect(selection == Selection(names: Set(names), anchor: anchor))
+    }
+
+    @Test("Select All makes the first row the anchor and clears the focus row")
+    func selectAll() {
+        var selection = Selection(names: [gone], anchor: c, focusRow: b)
+        selection.selectAll(in: rows)
+        #expect(selection == Selection(names: Set(rows), anchor: a))
+
+        // The folder just left is selected before its row has arrived.
+        selection = Selection(names: [gone], anchor: gone)
+        selection.selectAll(in: [FileName]())
+        #expect(selection == Selection(names: [gone], anchor: gone))
+    }
+
+    @Test("Toggling a focus row that is no longer listed does nothing")
+    func toggleUnlistedFocusRow() {
+        var selection = Selection(names: [a], anchor: a, focusRow: gone)
+        selection.toggleFocusRow(in: rows)
+        #expect(selection == Selection(names: [a], anchor: a, focusRow: gone))
+    }
+
     @Test("Toggle adds and removes one name and keeps the others; adding moves the anchor to it")
     func toggle() {
         var selection = Selection()
