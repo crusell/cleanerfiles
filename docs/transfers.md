@@ -697,7 +697,7 @@ Undo covers local operations only: **move**, **rename** (single and batch), **mo
 |---|---|---|
 | One-way, left to right or right to left | New and changed items from the source side to the destination side | Nothing |
 | Two-way | Items that exist on one side only, to the other side; for items on both sides, the newer one over the older one | Nothing |
-| Mirror, left to right or right to left | As one-way | Items on the destination side that do not exist on the source side |
+| Mirror, left to right or right to left | As one-way | Items on the destination side that do not exist on the source side, except excluded items, the folders that hold them, and names whose encoding leaves a doubt (sections 18.4 and 18.5) |
 
 Two-way sync keeps no record of earlier runs, so it cannot tell "deleted on the left" from "created on the right". It therefore never deletes, and an item present on one side is always copied to the other.
 
@@ -740,7 +740,20 @@ struct SyncPlanEntry {
 }
 ```
 
-Identical items are entries too, with the action skip; a plan is "empty" when it has no others. `counts.error` is the number of unreadable entries, and `counts.conflict` that of the other conflicts.
+Identical items are entries too, with the action skip; a plan is "empty" when it has no others. `counts.error` is the number of unreadable entries, and `counts.conflict` that of the other conflicts. `counts.copy` and `counts.delete` include what is in a folder that is one entry. `counts.update` is the number of files that are overwritten. An item that is replaced by one of another type counts as a delete and as a copy. A folder that stays because of what is in it is in no count.
+
+The reasons (`PlanReason`):
+
+| Reason | Meaning |
+|---|---|
+| `destinationNewer` | One-way: the destination is newer, so nothing is copied. |
+| `destinationWasNewer` | Mirror: the source replaces a newer file. |
+| `orderUnclear` | The files differ or may differ, and the times do not say which one is newer. |
+| `containsExcluded` | Mirror: the folder stays, or is not replaced, because it holds an excluded item. |
+| `nameEncoding` | Mirror: the item stays, because a name in another encoding may be its twin. |
+| `linksUnsupported` | The other side cannot hold a link. |
+| `linkTargetUnknown` | The target of the link is not known. |
+| `notCopyable` | Neither a file, a folder nor a link. |
 
 Saved presets are `SyncSpec` values with a name, stored by `ConnectionStore` (architecture section 8). Running a preset always goes through comparison and preview.
 
@@ -774,6 +787,8 @@ Saved presets are `SyncSpec` values with a name, stored by `ConnectionStore` (ar
 | Type mismatch | Conflict | Conflict | Delete destination item, then copy |
 | Case collision, unreadable | Conflict (skip) | Conflict (skip) | Conflict (skip) |
 
+   A link for a side without links, and an item that is neither a file, a folder nor a link, is skipped with a reason, and nothing is deleted for it. A link whose target is not known does not replace an item of another type: that is a conflict.
+
 8. The plan is complete only when both trees are fully walked. While comparing, the app receives `syncCompareProgress` events (request id, items compared, current path below both roots), and the plan afterwards; it stops a comparison with `cancelRequest`; a half-built plan is never exposed.
 9. If a connection drops, comparison pauses and continues with the directory pair it was on once the pool reports `connected`. The pool's reconnect attempts decide when it gives up. The plan records that a reconnect happened.
 10. Comparison runs at most 2 directory pairs at a time per connection, and no more operations than `maxConcurrentOperations` allows for both sides together if they are on one connection, and holds the plan in engine memory, about 300 bytes per entry. A plan is discarded when the sync window closes (the app sends `discardSyncPlan(PlanID)`), when it has been executed, or when the engine exits.
@@ -785,13 +800,17 @@ Saved presets are `SyncSpec` values with a name, stored by `ConnectionStore` (ar
 - Always excluded, not editable: `.*.cfmpart`, `.*.cfmold`, `.cfm-*`, `.Trashes`, `.Spotlight-V100`, `.fseventsd`, `.TemporaryItems`.
 - With `includeHidden` off, entries whose `isHidden` is true are excluded as well.
 - Excluded entries appear in no count and are never deleted by Mirror, even when they exist only on the destination side.
+- Names are matched before anything is excluded, so an item that is excluded on one side takes its partner along.
+- A `/` at the end of a pattern is dropped. One at the start ties the pattern to the root.
+- With Mirror, a folder that exists only on the destination and holds an excluded item at any depth stays, and the rest of it is deleted item by item. A folder with only a `.DS_Store` in it therefore stays behind, and neither a count nor a conflict shows it. If any part of the folder cannot be read, nothing in it is deleted.
 
 ### 18.5 Edge cases
 
-- **Destinations that cannot set modification times** (S3, plain WebDAV, FTP without `MFMT`): after an upload the destination's time is the time of upload, so it is later than the source's. In one-way and mirror modes a pair with equal sizes is therefore identical when the destination's time is equal to or later than the source's. In two-way mode with such a side, equal sizes mean identical; different sizes with times less than 60 s apart are a conflict rather than a guess.
-- **Clock skew**: the engine compares file times with each other and never with the Mac's clock, so a wrong server clock matters only in the case above. The 60 s rule is the guard. The setup step shows a note when one side cannot keep modification times.
+- **Destinations that cannot set modification times** (S3, plain WebDAV, FTP without `MFMT`): after an upload the destination's time is the time of upload, so it is later than the source's. In one-way and mirror modes a pair with equal sizes is therefore identical when the destination's time is equal to or later than the source's. In two-way mode with such a side, equal sizes mean identical; different sizes with times less than 60 s apart are a conflict rather than a guess. If either time has no zone and `stat` gives no better one, a difference of up to 14 hours leaves the order undetermined: one-way shows a conflict, and Mirror copies the file again on each run. The same holds for a file without a time, whatever the difference.
+- **Clock skew**: the engine compares file times with each other and never with the Mac's clock, so nothing is deleted because of a wrong server clock. A file that was changed on a server carries the clock of the server, though: one that is newer by less than the skew looks older, and one-way or two-way sync can then overwrite it. Nothing in two listings can tell. The 60 s rule covers only two-way sync with a side that keeps no times. The setup step shows a note when one side cannot keep modification times.
 - **Daylight saving time and unknown zones**: where times are in UTC with a known zone, daylight saving has no effect. FAT and exFAT volumes store local time, and FTP `LIST` output has no zone. For a pair with equal sizes where either side is such a file system, a time difference that is a whole multiple of 30 minutes (within the tolerance) of at most 14 hours is treated as identical. With different sizes the undetermined rule of section 9.7 applies.
-- **Imprecise times**: minute or day precision widens the tolerance (section 9.7). The FTP backend can refine a listing time with `MDTM` or `MLST`; `SyncEngine` asks for a refined `stat` only for pairs with equal sizes whose times differ within the coarse tolerance.
+- **Imprecise times**: minute or day precision widens the tolerance (section 9.7). The FTP backend can refine a listing time with `MDTM` or `MLST`; `SyncEngine` asks for a refined `stat` only for pairs with equal sizes and a listing time of minute or day precision, if the times differ within the coarse tolerance, or if the order is undetermined because a zone is not known and the difference is not a whole number of half hours.
+- **Names in another encoding**: a name that is not UTF-8 does not match the same name in UTF-8. Mirror does not delete an item that exists only on the destination if its name is not UTF-8, nor, when the source folder has any name that is not UTF-8, if its name is not ASCII. These are conflicts with the reason `nameEncoding`.
 - **Case**: section 18.3 step 3. Copying to a case-insensitive side never overwrites a name that differs only by case without the user choosing an action for that conflict.
 - **Symbolic links**: never followed. Two links are identical when their target texts are equal. A link is copied as a link where the destination supports links and is otherwise skipped with a reason.
 - **Deletions**: on a local side, deleted items go to the Trash when `trashLocalDeletions` is on (the default) and the volume has a Trash; otherwise, and always on remote sides, deletion is permanent. The preview states the number of permanent deletions and the UI confirms them explicitly (design-spec section 13.2). Whether Finder's "Put Back" works for them is open (spike S5).
