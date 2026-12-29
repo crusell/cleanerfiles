@@ -7,12 +7,18 @@ package struct SessionStatus: Sendable, Equatable {
     package var transferSlots: Int?
     package var canResumeRead: Bool
     package var canResumeWrite: Bool
+    /// The pool must fill it from `Capabilities.bulkRemove` of the file system and from nothing else: the queue then
+    /// removes files with `removeMany`, which other file systems do not have.
+    package var canRemoveMany: Bool
 
-    package init(isConnected: Bool, transferSlots: Int?, canResumeRead: Bool, canResumeWrite: Bool) {
+    package init(
+        isConnected: Bool, transferSlots: Int?, canResumeRead: Bool, canResumeWrite: Bool, canRemoveMany: Bool
+    ) {
         self.isConnected = isConnected
         self.transferSlots = transferSlots
         self.canResumeRead = canResumeRead
         self.canResumeWrite = canResumeWrite
+        self.canRemoveMany = canRemoveMany
     }
 }
 
@@ -31,7 +37,7 @@ package struct TransferSession: Sendable {
 package protocol SessionProvider: Sendable {
     /// Called often and from any isolation: answers at once from what is known.
     func status(of fileSystem: FileSystemID) -> SessionStatus
-    /// The session for listings and small operations.
+    /// The session for listings and single entries. It is shared, and its user does not close it.
     func browseSession(_ fileSystem: FileSystemID) async throws -> any FileSystem
     func openTransferSession(_ fileSystem: FileSystemID) async throws -> TransferSession
 }

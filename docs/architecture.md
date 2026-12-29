@@ -166,7 +166,7 @@ flowchart TD
 | `TerminalUI` | SwiftTerm view wrapper and pty management. | macOS | AppKit, SwiftTerm |
 | `AppUI` | SwiftUI shell: window scenes, toolbar, sidebar, inspector, transfer panel, sheets, settings, command palette. | macOS | SwiftUI, AppKit (hosting glue only) |
 | `InMemoryFS` | In-memory `FileSystem` for tests and for the debug-only connection of the engine. It is apart from `TestSupport`, so that the engine does not link Testing. | portable | Foundation, CryptoKit where it exists (`canImport`), `VFS` |
-| `TestSupport` | The `FileSystem` conformance suite, scripted transcript server, fault-injecting `FileSystem` wrapper, a listing `FileSystem` whose batches a test releases, a manual clock, fixtures, the shared test tags. | portable | Foundation, Synchronization, Testing, Darwin or Glibc (`canImport`, POSIX sockets of the transcript server), CryptoKit where it exists (`canImport`), `InMemoryFS`, `VFS` |
+| `TestSupport` | The `FileSystem` conformance suite, scripted transcript server, fault-injecting `FileSystem` wrapper, a listing `FileSystem` whose batches a test releases, a manual clock, the resident memory of the process, fixtures, the shared test tags. | portable | Foundation, Synchronization, Testing, Darwin or Glibc (`canImport`, POSIX sockets of the transcript server), CryptoKit where it exists (`canImport`), `InMemoryFS`, `VFS` |
 
 Dependency rules. They follow from the package graph, but a plain `swift build` only warns when a module imports one it does not declare. They are **enforced only by building with `--explicit-target-dependency-import-check error`**, as CI does ([testing.md](testing.md) section 18). The check works only on macOS, so the `macos` job enforces the rules: on Linux the default build system accepts an undeclared import. It needs a clean full build; a `--target` build, and an incremental build after one, can miss an undeclared import (spike S8):
 
@@ -353,6 +353,13 @@ Owner and group are read-only in v1 ([ui.md](ui.md) section 9.8): they are shown
 
 `Entry.backendSpecific` is display-only for remote backends. `LocalFS` additionally uses three well-known keys that `AppCore` and `PaneUI` may read: `isPackage`, `isLocked` and `isDataless` (values `"1"`); the engines never depend on them ([local-files.md](local-files.md)).
 
+Gaps that `TransferEngine` has met and that are still open:
+
+- There is no operation for a directory's own metadata: extended attributes, ACL and creation date.
+- `Entry` has no `locked` or `tags`, so their old values cannot be recorded for undo.
+- A backend cannot state its chunk size, although section 9 and [transfers.md](transfers.md) section 6.1 say that it may ask for one.
+- `copyWithinFileSystem` does not say what it does with an existing target, so the engine never calls it with one.
+
 ### 4.4 Capabilities
 
 ```swift
@@ -379,7 +386,7 @@ public struct Capabilities: Equatable, Codable, Sendable {
 
 UI enables and disables commands from capabilities, never from the backend type.
 
-There is no per-directory writability hint in v1. A drop or paste is validated from `Capabilities` only; a destination that turns out not to accept the operation (for example the root of an S3 connection, where creating an entry would mean creating a bucket) fails in the job's pre-flight check with `VFSError.unsupported` before any bytes move.
+There is no per-directory writability hint in v1. A drop or paste is validated from `Capabilities` only; a destination that turns out not to accept the operation (for example the root of an S3 connection, where creating an entry would mean creating a bucket) fails item by item with `VFSError.unsupported` before any bytes move ([transfers.md](transfers.md) section 6.4).
 
 Single-entry mutations the UI needs beyond copy and move (new empty file, new symlink, change permissions or modification date, rename) are submitted as small jobs so they are journalled, undoable where local, and reported uniformly. Undo covers local move, rename, trash, new folder, new file, new symlink and attribute change; it never covers remote operations or permanent deletes. The `JobSpec` variants are listed in [transfers.md](transfers.md). Recursive search of remote trees is deferred; v1 search is specified in [local-files.md](local-files.md).
 
@@ -534,7 +541,7 @@ The engine's `Info.plist` carries an App Transport Security exception allowing p
 ## 9. Concurrency and performance rules
 
 - `PaneUI`, `AppUI`, `TerminalUI` and the observable model classes of `AppCore` are `@MainActor`. Value types and protocols in `AppCore` that carry no UI state of their own are nonisolated and `Sendable`, so that they can be compared, and used for sorting, off the main actor. Nothing on the main actor performs file or network I/O.
-- Each backend session is an `actor`. The queue actor starts one task for each run (one item, or one batch of small files) and one lister task for each job that is being expanded. It keeps these tasks and cancels them itself; they are not child tasks. Cancellation is Swift task cancellation end to end and must reach the socket or child process within 1 s.
+- Each backend session is an `actor`. The queue actor starts one task for each run (one item, or one batch of small files) and one lister task for each job that is being expanded. It keeps these tasks and cancels them itself; they are not child tasks. Cancellation is Swift task cancellation end to end and must reach the socket or child process within 1 s, except while a copy is being published ([transfers.md](transfers.md) section 5). The queue deletes the partial data of a cancelled item afterwards, over the browse session, and keeps the destination claimed until then.
 - Listings are streamed in batches; a 100,000-entry local folder must show its first rows within 100 ms and finish within 2 s on an internal SSD; sorting happens off the main actor.
 - Progress events are coalesced in the engine (10 Hz per job). The app adds them up for the whole queue.
 - No unbounded buffers: `ByteSource` to `ByteSink` copy uses a fixed chunk (default 256 KiB, backend may ask for another) with back-pressure from `write`.

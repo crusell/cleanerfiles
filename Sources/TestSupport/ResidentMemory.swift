@@ -4,7 +4,7 @@ import Foundation
     import Darwin
 
     /// Bytes of this process that are in physical memory.
-    func residentMemory() -> Int {
+    package func residentMemory() -> Int {
         var info = mach_task_basic_info()
         var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<natural_t>.size)
         let result = withUnsafeMutablePointer(to: &info) { pointer in
@@ -23,7 +23,7 @@ import Foundation
     #endif
 
     /// Bytes of this process that are in physical memory.
-    func residentMemory() -> Int {
+    package func residentMemory() -> Int {
         // The second field of statm is the resident set in pages.
         guard let data = try? FileHandle(forReadingFrom: URL(filePath: "/proc/self/statm")).readToEnd(),
             let pages = Int(String(decoding: data, as: UTF8.self).split(separator: " ").dropFirst().first ?? "")

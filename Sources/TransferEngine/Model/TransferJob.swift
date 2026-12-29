@@ -21,7 +21,7 @@ package struct TransferItem: Sendable, Equatable {
         case none, replacing, copied, renamedToTemp
     }
 
-    /// Changed only by `TransferJob.update`, which keeps the counters.
+    /// Changed only by `TransferJob.update`, which keeps the counters, and by `apply`.
     package fileprivate(set) var item: JobItem
     package var parentItemID: JobItemID?
     package var tempName: FileName?
@@ -44,6 +44,17 @@ package struct TransferItem: Sendable, Equatable {
         self.attempts = attempts
         self.removeSourceAfter = removeSourceAfter
         self.isDirectPartial = isDirectPartial
+    }
+
+    /// Changes nothing that the counters or the state machine know of.
+    package mutating func apply(_ details: ItemDetails) {
+        tempName = details.tempName
+        step = details.step
+        sourceSnapshot = details.sourceSnapshot
+        item.resultPath = details.resultPath
+        item.wasServerSide = details.wasServerSide
+        item.previousAttributes = details.previousAttributes
+        item.warnings = details.warnings
     }
 }
 
@@ -120,6 +131,11 @@ package struct TransferJob: Sendable, Equatable {
 
     package mutating func finishExpansion() {
         job.counters.expansionComplete = true
+    }
+
+    /// A directory is to be listed after all: its rename becomes copy and remove.
+    package mutating func reopenExpansion() {
+        job.counters.expansionComplete = false
     }
 
     /// Adds the item's share of the counters, or with -1 takes it away.
