@@ -156,6 +156,7 @@ package actor TransferQueue: ExpansionOwner {
             }
             if item.item.state == .pending { record.pendingItems += 1 }
             if item.item.state == .needsDecision { record.openConflict(of: item) }
+            if item.item.state == .awaitingChildren { record.noteFolder(of: item) }
             affected.append(id)
             if item.item.state == .awaitingChildren { affected += record.children[id] ?? [] }
             if item.item.state.isTerminal {
@@ -342,6 +343,8 @@ final class ActiveJob {
     private var outcomes: [JobItemID: ChildOutcome] = [:]
     /// By the directory they are in; nil is for the top level. Only where a collision was asked about.
     var siblingNames: [JobItemID?: SiblingNames] = [:]
+    /// The items that have not ended and whose `step` is `madeFolder`, by that folder.
+    private(set) var madeFolders: [ClaimKey: Set<JobItemID>] = [:]
     /// What each item has in `TransferQueue.claims`.
     var claimed: [JobItemID: [ClaimKey]] = [:]
     /// Nil if the items were submitted with the job.
@@ -388,11 +391,20 @@ final class ActiveJob {
         order.ended(item)
         outcomes[item.item.id] = nil
         siblingNames[item.item.id] = nil
+        if item.item.kind == .directory, let folder = item.target.map(ClaimKey.init) {
+            madeFolders[folder]?.remove(item.item.id)
+            if madeFolders[folder]?.isEmpty == true { madeFolders[folder] = nil }
+        }
         liveItems -= 1
         if let parent = item.parentItemID {
             children[parent]?.remove(item.item.id)
             if children[parent]?.isEmpty == true { children[parent] = nil }
         }
+    }
+
+    fileprivate func noteFolder(of item: TransferItem) {
+        guard item.step == .madeFolder, let folder = item.target.map(ClaimKey.init) else { return }
+        madeFolders[folder, default: []].insert(item.item.id)
     }
 
     // MARK: Conflicts

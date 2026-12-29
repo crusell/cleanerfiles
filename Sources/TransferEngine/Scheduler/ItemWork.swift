@@ -157,7 +157,7 @@ package struct ItemWork: Sendable {
     /// For `finish`: some children were skipped and none has failed, so the source folder of a move is not empty and
     /// stays.
     package let hasSkippedChildren: Bool
-    /// Mark what comes from elsewhere to the local file system as downloaded.
+    /// The setting: see `isDownload`.
     package let quarantinesDownloads: Bool
 
     package init(
@@ -188,6 +188,13 @@ package struct ItemWork: Sendable {
 extension ItemWork {
     /// Of the marker folder that a replacement by this item makes.
     var markerName: FileName { FolderMarker.name(for: item.item.jobID, item: item.item.id) }
+
+    /// Whether the new file is marked as downloaded: what comes from a server, also out of an archive there, to the
+    /// Mac. The cache does not ask the setting (security.md section 15).
+    var isDownload: Bool {
+        let isForCache = if case .fetchToCache = spec.operation { true } else { false }
+        return (quarantinesDownloads || isForCache) && destination?.id == .local && source?.id.connectionID != nil
+    }
 
     /// Unlike `RunControl.willWrite`, it does not look at the task.
     func throwIfStopRequested() throws {

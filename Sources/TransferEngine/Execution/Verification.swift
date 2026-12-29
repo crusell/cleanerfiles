@@ -18,6 +18,8 @@ struct Verification: Sendable {
     let from: VFSPath
     let destination: any FileSystem
     let target: VFSPath
+    /// What the folder of `target` offers.
+    let targetChecksums: Set<ChecksumAlgorithm>
     let chunkSize: Int
     let control: RunControl
 
@@ -32,8 +34,9 @@ struct Verification: Sendable {
         let isSizeKnown = size != nil && copied != nil
         if !isSizeKnown, needsSize { throw VFSError.copySizeUnknown }
 
-        if level == .size || !isSizeKnown && isServerSide { return isSizeKnown ? .passed : .downgraded(.sizeUnknown) }
-        if isServerSide { return .downgraded(.serverSideCopy) }
+        let bySize: JobItem.Verification = isSizeKnown ? .passed : .downgraded(.sizeUnknown)
+        if level == .size { return bySize }
+        if isServerSide { return isSizeKnown ? .downgraded(.serverSideCopy) : bySize }
         let isSame = level == .checksum ? try await haveSameChecksum() : try await haveSameContent()
         guard let isSame else { return .downgraded(isSizeKnown ? .noCommonChecksum : .sizeUnknown) }
         if !isSame { throw VFSError.copyDiffers }
@@ -43,8 +46,7 @@ struct Verification: Sendable {
     /// Nil if the two sides have no algorithm in common.
     private func haveSameChecksum() async throws -> Bool? {
         let offered = try await source.capabilities(at: from.parent ?? from).checksums
-        let common = offered.intersection(try await destination.capabilities(at: target.parent ?? target).checksums)
-        guard let algorithm = ChecksumAlgorithm.strongestFirst.first(where: common.contains) else { return nil }
+        guard let algorithm = ChecksumAlgorithm.strongest(of: offered.intersection(targetChecksums)) else { return nil }
         do {
             async let original = source.checksum(from, algorithm: algorithm)
             async let copy = destination.checksum(target, algorithm: algorithm)
@@ -56,26 +58,27 @@ struct Verification: Sendable {
     }
 
     private func haveSameContent() async throws -> Bool {
-        let original = try await source.openRead(from, offset: 0)
+        try await reading(source, from) { original in
+            try await reading(destination, target) { copy in try await areSame(original, copy) }
+        }
+    }
+
+    private func reading(
+        _ fileSystem: any FileSystem, _ path: VFSPath, _ body: (any ByteSource) async throws -> Bool
+    ) async throws -> Bool {
+        let stream = try await fileSystem.openRead(path, offset: 0)
         do {
-            let copy = try await destination.openRead(target, offset: 0)
-            do {
-                let isSame = try await haveSameContent(original, copy)
-                await copy.close()
-                await original.close()
-                return isSame
-            } catch {
-                await copy.close()
-                throw error
-            }
+            let result = try await body(stream)
+            await stream.close()
+            return result
         } catch {
-            await original.close()
+            await stream.close()
             throw error
         }
     }
 
     /// Chunk by chunk, although the two sides can return chunks of different lengths.
-    private func haveSameContent(_ original: any ByteSource, _ copy: any ByteSource) async throws -> Bool {
+    private func areSame(_ original: any ByteSource, _ copy: any ByteSource) async throws -> Bool {
         var (first, second) = (Data(), Data())
         while true {
             if first.isEmpty { first = try await original.read(upTo: chunkSize) ?? Data() }
@@ -98,5 +101,7 @@ extension JobItem.Verification {
 }
 
 extension ChecksumAlgorithm {
-    package static let strongestFirst: [ChecksumAlgorithm] = [.sha256, .sha1, .md5, .crc32c, .crc32]
+    package static func strongest(of algorithms: Set<ChecksumAlgorithm>) -> ChecksumAlgorithm? {
+        [.sha256, .sha1, .md5, .crc32c, .crc32].first(where: algorithms.contains)
+    }
 }

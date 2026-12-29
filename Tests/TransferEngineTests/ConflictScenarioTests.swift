@@ -706,24 +706,24 @@ struct Unit_Transfer_ConflictsScenarios: SchedulerFixtures {
 
                 #expect(ended.job.state == .completed, comment)
                 let prefix = routes.nearPrefix
-                // Of a move, that the folder is itself is found out before its children move.
-                var states: [String: JobItem.State] = [
-                    prefix + "file": .skipped, prefix + "link": .skipped, prefix + "folder": .skipped,
-                ]
-                if !isMove {
+                var states: [String: JobItem.State] = [prefix + "file": .skipped, prefix + "link": .skipped]
+                var same = ["file", "link"]
+                if isMove {
+                    // That the folder is itself is found out before its children move. What had been found below it by
+                    // then is skipped with it, and says nothing.
+                    states[prefix + "folder"] = .skipped
+                    same.append("folder")
+                    for name in ["folder/file", "folder/empty"].map({ prefix + $0 }) {
+                        states[name] = ended.items.states[name].map { _ in .skipped }
+                    }
+                } else {
                     states[prefix + "folder"] = .done
                     states[prefix + "folder/file"] = .skipped
                     states[prefix + "folder/empty"] = .done
-                }
-                // What had been found below it by then is skipped with it, and says nothing.
-                if isMove {
-                    for name in [prefix + "folder/file", prefix + "folder/empty"] {
-                        states[name] = ended.items.states[name].map { _ in .skipped }
-                    }
+                    same.append("folder/file")
                 }
                 #expect(ended.items.states == states, comment)
-                let own = states.filter { $0.value == .skipped && !(isMove && $0.key.hasPrefix(prefix + "folder/")) }
-                let warnings = own.mapValues { _ in [ItemWarning.sameFile] }
+                let warnings = same.reduce(into: [String: [String]]()) { $0[prefix + $1] = [ItemWarning.sameFile] }
                 #expect(ended.items.warnings == warnings, comment)
                 #expect(ended.items.allSatisfy { $0.tempName == nil && $0.step == .none }, comment)
             }

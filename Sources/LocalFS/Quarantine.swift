@@ -19,24 +19,13 @@
         guard leads(current, to: descriptor) else { throw VFSError.notFound(path) }
     }
 
-    private func leads(_ path: VFSPath, to descriptor: Int32) -> Bool {
-        var (found, status) = (stat(), stat())
-        return fstat(descriptor, &status) == 0 && withFilePath(path, { lstat($0, &found) }) == 0
-            && isSameItem(found, status)
-    }
-
     private func writeQuarantine(to url: URL, of path: VFSPath) throws {
-        var url = url
         var values = URLResourceValues()
         // The name of the app, because by itself the system takes that of the engine.
         values.quarantineProperties = [
             kLSQuarantineAgentNameKey as String: "CleanerFiles",
             kLSQuarantineTypeKey as String: kLSQuarantineTypeOtherDownload as String,
         ]
-        do {
-            try url.setResourceValues(values)
-        } catch {
-            throw vfsError(error as NSError, path)
-        }
+        try setResourceValues(values, of: url, path)
     }
 #endif

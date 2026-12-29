@@ -257,7 +257,7 @@ extension TransferQueue {
                     isBeingFilled: { try await self.isBeingFilled($0, besides: id) },
                     isMadeByOther: { try await self.isMade($0, besides: id) },
                     hasSkippedChildren: run.phase == .finish && run.job.hasSkippedChildren(id),
-                    quarantinesDownloads: quarantinesDownloads(for: run.job.job.job.spec.operation))
+                    quarantinesDownloads: quarantinesDownloads)
                 do {
                     let details = try await performer.perform(work)
                     record(nil, details, for: item, of: run)
@@ -274,12 +274,6 @@ extension TransferQueue {
         }
         for session in opened { await session.close() }
         ended(run)
-    }
-
-    private func quarantinesDownloads(for operation: JobSpec.Operation) -> Bool {
-        // The cache always is (security.md section 15).
-        if case .fetchToCache = operation { return true }
-        return quarantinesDownloads
     }
 
     /// Performs a run that `removesMany`. After an earlier stop there may be no session, and nothing is done.

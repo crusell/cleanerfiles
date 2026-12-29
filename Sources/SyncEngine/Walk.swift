@@ -37,8 +37,7 @@ struct Walk: Sendable {
             return
         }
         let common = first.checksums.intersection(second.checksums)
-        let strongestFirst: [ChecksumAlgorithm] = [.sha256, .sha1, .md5, .crc32c, .crc32]
-        guard let checksum = strongestFirst.first(where: common.contains) else {
+        guard let checksum = ChecksumAlgorithm.strongest(of: common) else {
             throw VFSError.unsupported(operation: "checksum")
         }
         self.checksum = checksum

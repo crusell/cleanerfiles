@@ -163,6 +163,20 @@ struct Unit_Transfer_Attributes {
         #expect(recorded.options.map(\.isDownload) == [!isFromLocal && isToLocal && isOn])
     }
 
+    @Test func theCacheDoesNotAskTheSetting() throws {
+        let item = runningItem(from: try .at("from", on: far), to: try .at("to"))
+        for (operation, isDownload) in [
+            (JobSpec.Operation.fetchToCache(source: try .at("from", on: far), purpose: .preview), true),
+            (.copy(sources: [], destinationDirectory: try .at("to")), false),
+        ] {
+            let work = ItemWork(
+                item: item, phase: .start, spec: JobSpec(operation: operation), source: InMemoryFileSystem(id: far),
+                destination: InMemoryFileSystem(), control: RunControl(speedLimit: nil), save: { _ in },
+                quarantinesDownloads: false)
+            #expect(work.isDownload == isDownload)
+        }
+    }
+
     @Test func theQueueFollowsTheSetting() async throws {
         let source = try await fromAndTo(far)
         try await source.put(content, at: "from/file")

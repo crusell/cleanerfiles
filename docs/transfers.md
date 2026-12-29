@@ -121,7 +121,7 @@ The priority class of a job is derived from its operation and is not chosen by t
 | `sourceSnapshot` | `Snapshot`, optional | Taken when the item is discovered, and again each time its copy starts from zero, so that it describes the bytes in the temporary file. It is saved only after the partial data of an earlier version is gone, so the journal never has the two together. Nil if the item was not made by listing (section 6.7) or its source could not be read (section 3, step 1). |
 | `size`, `bytesDone` | `UInt64` | Both are 0 for directories and symbolic links. |
 | `state` | see 2.5 | |
-| `step` | none, replacing, copied, renamedToTemp | Sub-step of a multi-step action, so recovery knows where it stopped (sections 6.3, 6.5, 20). `none` after success, except that a file or link moved by copy and remove keeps `copied`. |
+| `step` | none, replacing, copied, renamedToTemp, madeFolder | Sub-step of a multi-step action, so recovery knows where it stopped (sections 6.3, 6.5, 20). `madeFolder` means that the item gives the folder at its destination the date and permissions of its source at the end (section 2.5). `none` after success, except that a file or link moved by copy and remove keeps `copied`. |
 | `attempts` | integer | Attempts made so far (section 8). |
 | `isDirectPartial` | Bool | The partial data belongs to the final name: the connection writes directly (direct mode, section 6.3), or the item has started a resumable upload for it. The engine continues or drops such an upload only while this is set. |
 | `lastError` | `VFSError`, optional | The error of the last failed attempt. |

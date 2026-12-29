@@ -9,34 +9,36 @@ struct PreservedAttributes: Sendable {
     private var permissions: UInt16?
     private var isLocked = false
     /// Something was asked for that the destination cannot store.
-    private(set) var isIncomplete = false
+    private var isIncomplete = false
 
-    /// Of `entry`, for a file or folder in a folder of the destination with these `capabilities`.
-    init(of entry: Entry, _ work: ItemWork, for capabilities: Capabilities) async throws {
-        let (source, from) = try work.requiredSource
-        let (destination, _) = try work.requiredDestination
-        isDirectory = entry.kind == .directory
+    /// `entry` is asked for only if more than the date is kept. Nil if it is not there. `capabilities` are those of the
+    /// destination.
+    init?(
+        modified date: Timestamp?, isDirectory: Bool, _ work: ItemWork, for capabilities: Capabilities,
+        entry: () async throws -> Entry?
+    ) async throws {
+        self.isDirectory = isDirectory
         self.capabilities = capabilities
-        let isLocal = source.id == .local && destination.id == .local
+        let (source, from) = try work.requiredSource
+        let isLocal = try source.id == .local && work.requiredDestination.fileSystem.id == .local
 
-        if isLocal || work.spec.preserveModified, let date = entry.modified {
+        if isLocal || work.spec.preserveModified, let date {
             if capabilities.setModified || !isDirectory && capabilities.setModifiedOnWrite {
                 modified = date
             } else {
                 isIncomplete = true
             }
         }
-        if isLocal || work.spec.preservePermissions, let mode = entry.permissions?.mode {
-            if capabilities.posixPermissions {
-                var isOwn = isLocal
-                if !isOwn { isOwn = try await source.capabilities(at: from.parent ?? from).posixPermissions }
-                // Never the bits that let a file run as its owner.
-                if isOwn { permissions = mode & 0o777 }
-            } else if !isLocal {
-                isIncomplete = true
-            }
-        }
+        guard isLocal || work.spec.preservePermissions else { return }
+        guard let entry = try await entry() else { return nil }
         isLocked = isLocal && entry.isLocked
+        guard let mode = entry.permissions?.mode else { return }
+        if !capabilities.posixPermissions {
+            if !isLocal { isIncomplete = true }
+        } else if try await isLocal ? true : source.capabilities(at: from.parent ?? from).posixPermissions {
+            // Never the bits that let a file run as its owner.
+            permissions = mode & 0o777
+        }
     }
 
     /// The date of a moved file that replaces one where the sink publishes. If the two are one object after all, only
@@ -53,11 +55,27 @@ struct PreservedAttributes: Sendable {
         return options
     }
 
-    /// What is left to do when the file has its final name, or the folder all of its children. The lock goes last,
-    /// because nothing can be changed after it.
+    /// Sets what is left when the file has its final name, or the folder all of its children. By then the data is
+    /// complete, so what cannot be kept is a warning. Throws only an interruption, after which it can be called again.
     ///
     /// `isCloned`: the file system has copied all but the lock itself.
-    func remaining(isCloned: Bool = false) -> [AttributeChanges] {
+    func apply(
+        to path: VFSPath, on destination: any FileSystem, isCloned: Bool = false, _ details: inout ItemDetails
+    ) async throws {
+        if isIncomplete, !isCloned { details.warn(ItemWarning.attributesDropped) }
+        for change in remaining(isCloned: isCloned) {
+            do {
+                try await destination.setAttributes(path, change)
+            } catch {
+                if VFSError.isInterruption(error) { throw error }
+                details.warn(ItemWarning.attributesDropped)
+            }
+        }
+    }
+
+    /// The lock goes last, because nothing can be changed after it. One by one, so that one that is refused does not
+    /// take the others with it.
+    private func remaining(isCloned: Bool) -> [AttributeChanges] {
         var changes: [AttributeChanges] = []
         if !isCloned {
             if let modified, isDirectory || !capabilities.setModifiedOnWrite {
@@ -71,7 +89,7 @@ struct PreservedAttributes: Sendable {
         return changes
     }
 
-    /// Nothing more can be written after `remaining`.
+    /// Nothing more can be written after `apply`.
     var stopsWriting: Bool { isLocked || isRestrictive }
 
     private var isRestrictive: Bool { permissions.map { $0 & needed != needed } ?? false }

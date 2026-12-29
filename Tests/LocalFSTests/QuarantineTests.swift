@@ -14,8 +14,6 @@
     /// The transfer engine on a real volume. The files are checked with direct system calls.
     @Suite(.tags(.localDisk, .local), DiskImageTrait([.apfs, .exFAT]))
     struct LocalDisk_Local_Quarantine {
-        private static let name = "com.apple.quarantine"
-
         /// Copies a file into a new directory of the volume, and returns where it is.
         private func copy(
             from source: any FileSystem, _ path: VFSPath, to format: VolumeFormat, isOn: Bool = true
@@ -39,11 +37,7 @@
             return (file, try await DataPath().perform(work))
         }
 
-        private func quarantine(of path: VFSPath) -> String? {
-            var value = [UInt8](repeating: 0, count: 1024)
-            let count = getxattr(DiskFileSystem.filePath(path), Self.name, &value, value.count, 0, XATTR_NOFOLLOW)
-            return count < 0 ? nil : String(decoding: value.prefix(count), as: UTF8.self)
-        }
+        private func quarantine(of path: VFSPath) -> Data? { attribute("com.apple.quarantine", of: path) }
 
         @Test(arguments: [VolumeFormat.apfs, .exFAT], [true, false])
         func aDownloadIsMarkedUnlessTheSettingIsOff(_ format: VolumeFormat, isOn: Bool) async throws {
