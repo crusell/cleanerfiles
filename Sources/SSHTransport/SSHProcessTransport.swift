@@ -8,20 +8,20 @@ private let log = Log(.sshTransport)
 /// What every connection of one engine has in common.
 public struct SSHTransportSettings: Sendable {
     let runtimeDirectory: String
-    let knownHostsFile: String
+    let knownHosts: KnownHostsStore
     let homeDirectory: String
     let userName: String
     let authSocket: String?
     let askpassPath: String
 
-    /// `runtimeDirectory` is the private directory of security.md section 5.6 and must exist, like the folder of
-    /// `knownHostsFile`. `authSocket` is the app's `SSH_AUTH_SOCK`. `askpassPath` is the path of `cfm-askpass`.
+    /// `runtimeDirectory` is the private directory of security.md section 5.6 and must exist. `knownHosts` is the only
+    /// store of its file. `authSocket` is the app's `SSH_AUTH_SOCK`. `askpassPath` is the path of `cfm-askpass`.
     public init(
-        runtimeDirectory: String, knownHostsFile: String, homeDirectory: String, userName: String,
+        runtimeDirectory: String, knownHosts: KnownHostsStore, homeDirectory: String, userName: String,
         authSocket: String?, askpassPath: String
     ) {
         self.runtimeDirectory = runtimeDirectory
-        self.knownHostsFile = knownHostsFile
+        self.knownHosts = knownHosts
         self.homeDirectory = homeDirectory
         self.userName = userName
         self.authSocket = authSocket
@@ -68,7 +68,7 @@ public actor SSHProcessTransport: SSHChannelProvider {
 
     /// For tests, and for an engine built with CFM_ADHOC_PEERS. `loginTimeLimit` is for connect and authentication
     /// together, because they cannot be told apart from outside. It counts from the start of the master, and not while
-    /// a question waits for the user.
+    /// a question waits for the user. An attempt that follows a decision about a host key has the full time again.
     package init(
         settings: SSHTransportSettings, connection: ConnectionID, peerCheck: AskpassPeerCheck,
         loginTimeLimit: Duration = .seconds(50)
@@ -176,35 +176,54 @@ public actor SSHProcessTransport: SSHChannelProvider {
         let paths = try SSHRuntimePaths(runtimeDirectory: settings.runtimeDirectory, connection: connection)
         let invocation = try SSHInvocation(spec: spec, paths: paths, homeDirectory: settings.homeDirectory)
         guard let options = spec.options.ssh else { throw .nameInvalid(ConnectionField.options.rawValue) }
-        let configFile = try invocation.configFile(knownHostsFile: settings.knownHostsFile)
-        do throws(VFSError) {
-            do {
+        let hostKeys = HostKeyFlow(
+            connection: connection, store: settings.knownHosts, scratchPath: paths.scratchKnownHostsFile,
+            homeDirectory: settings.homeDirectory, handler: prompts)
+        // For every `ssh` but the master. None of them asks, and `cfm-askpass` would find no engine there.
+        let environment = try settings.environment(askpassSocket: "/dev/null", askpassToken: "")
+        let channel: SSHMasterChannel = spec.protocol == .scp ? .cat : .sftp
+        var hosts: SSHResolution?
+        while true {
+            let failure: VFSError
+            do throws(VFSError) {
+                let configFile = try invocation.configFile(
+                    knownHostsFile: settings.knownHosts.path,
+                    scratchKnownHostsFile: try await hostKeys.prepareAttempt())
                 try configFile.write(to: paths.configFile)
+                // Once, because a later attempt differs in the scratch file only.
+                let resolved: SSHResolution
+                if let hosts {
+                    resolved = hosts
+                } else {
+                    resolved = try await invocation.resolveHosts(
+                        channel: channel, environment: environment, homeDirectory: settings.homeDirectory)
+                    hosts = resolved
+                    await hostKeys.setHops(resolved)
+                }
+                let connection = try await startMaster(
+                    invocation, hosts: resolved, paths: paths, channel: channel, environment: environment,
+                    authentication: options.authentication, prompts: prompts, hostKeys: hostKeys)
+                await hostKeys.finishLogin()
+                return connection
             } catch {
-                throw error as? VFSError ?? .posix(EIO)
+                failure = error
             }
-            return try await startMaster(
-                invocation, paths: paths, channel: spec.protocol == .scp ? .cat : .sftp,
-                authentication: options.authentication, prompts: prompts)
-        } catch {
+            await hostKeys.settle()
             paths.removeFiles()
-            throw error
+            // Another attempt, or the end.
+            try await hostKeys.prepareRetry(after: failure)
         }
     }
 
     private func startMaster(
-        _ invocation: SSHInvocation, paths: SSHRuntimePaths, channel: SSHMasterChannel,
-        authentication: SSHAuthentication, prompts: any SSHPromptHandler
+        _ invocation: SSHInvocation, hosts: SSHResolution, paths: SSHRuntimePaths, channel: SSHMasterChannel,
+        environment: [String: String], authentication: SSHAuthentication, prompts: any SSHPromptHandler,
+        hostKeys: HostKeyFlow
     ) async throws(VFSError) -> SSHConnection {
-        // For every `ssh` but the master. None of them asks, and `cfm-askpass` would find no engine there.
-        let environment = try settings.environment(askpassSocket: "/dev/null", askpassToken: "")
-        let hosts = try await invocation.resolveHosts(
-            channel: channel, environment: environment, homeDirectory: settings.homeDirectory)
-
         let router = SSHPromptRouter(
             classifier: PromptClassifier(
                 target: hosts.target, jumpHosts: hosts.jumpHosts, authentication: authentication),
-            handler: prompts)
+            handler: prompts, hostKeys: hostKeys)
         let askpass = try AskpassServer(runtimeDirectory: settings.runtimeDirectory, peerCheck: peerCheck) {
             await router.answer($0)
         }
@@ -214,7 +233,8 @@ public actor SSHProcessTransport: SSHChannelProvider {
         let master = try askpass.admitGroup(\.pid) { () throws(VFSError) in
             // Nothing is ever written to the pipe. The master ends when it closes, so also when the engine dies.
             try ChildProcess(
-                invocation.controlMaster(channel), environment: masterEnvironment, input: .pipe, output: .null)
+                invocation.controlMaster(channel, behindProxy: hosts.target.isBehindProxy),
+                environment: masterEnvironment, input: .pipe, output: .null)
         }
         loginMaster = master
         defer { loginMaster = nil }
@@ -228,6 +248,9 @@ public actor SSHProcessTransport: SSHChannelProvider {
             let children = [master, check].compactMap(\.self)
             for child in children { child.terminate() }
             for child in children { _ = await child.waitForExit() }
+            if error == .hostKeyRejected, router.hasApprovedEveryHostKey {
+                await hostKeys.readChangedKey(in: master.errorOutput)
+            }
             throw error
         }
         return SSHConnection(invocation: invocation, paths: paths, master: master, environment: environment)
@@ -242,12 +265,12 @@ public actor SSHProcessTransport: SSHChannelProvider {
         var elapsed = Duration.zero
         var last = ContinuousClock.now
         while true {
-            if router.wasRefused { throw .cancelled }
+            if let refusal = router.refusal { throw refusal }
             if let exit = master.exit {
                 log.warning("The login failed: ssh ended with status \(.public(String(exit.status)))")
-                throw SSHFailure.error(
-                    standardError: master.errorOutput, status: exit.status, source: .master,
-                    wasRefused: router.wasRefused)
+                // A refusal can have come since the look at the start of the loop.
+                throw router.refusal
+                    ?? SSHFailure.error(standardError: master.errorOutput, status: exit.status, source: .master)
             }
             switch check?.exit?.status {
             case 0: return
@@ -362,9 +385,14 @@ final class SSHConnection: Sendable {
 }
 
 extension SSHRuntimePaths {
-    /// `ssh` removes the control socket itself, unless it was killed.
+    /// `ssh` removes the control socket itself, unless it was killed. While it creates the socket, the name has a dot and
+    /// random letters at the end.
     fileprivate func removeFiles() {
-        unlink(controlPath)
-        unlink(configFile)
+        for path in [controlPath, configFile, scratchKnownHostsFile] { unlink(path) }
+        guard let slash = controlPath.lastIndex(of: "/") else { return }
+        let folder = controlPath[...slash]
+        let unfinished = "\(controlPath[slash...].dropFirst())."
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: String(folder))) ?? []
+        for file in files where file.hasPrefix(unfinished) { unlink("\(folder)\(file)") }
     }
 }

@@ -64,7 +64,7 @@ cat id_ed25519.pub id_ecdsa.pub id_rsa.pub >authorized_keys
 cd "$work/pki"
 new_key ssh_user_ca -t ed25519
 new_key ssh_host_ca -t ed25519
-for host in main totp chroot bastion bastion-noforward inner; do
+for host in main totp chroot nosftp bastion bastion-noforward inner dropbear; do
     new_key "hostkeys/$host" -t ed25519
 done
 new_key hostkeys/altkey -t rsa -b 3072

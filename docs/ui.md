@@ -357,7 +357,7 @@ Icon view:
 
 ### 2.4 Columns, sorting, grouping, hidden files, folder sizes
 
-- Columns: the set, order and widths in DS 9.1. They are stored per tab and the last-used set is remembered per location type (local, and each connection protocol) in `UserDefaults` as the default for new tabs. Backend extras come from `Entry.backendSpecific`; a column is offered only when the first batch contains its key.
+- Columns: the set, order and widths in DS 9.1. They are stored per tab and the last-used set is remembered per location type (local, and each connection protocol) in `UserDefaults` as the default for new tabs. Backend extras come from `Entry.backendSpecific`; a column is offered only when the first batch contains its key. `nameIsUncertain` (legacy SCP) is not offered as a column.
 - Sorting: keys are Name, Date Modified, Date Created, Size and Kind, ascending or descending. Name order is the natural order of local-files.md section 3 (numbers by value, case and diacritics ignored first), which is the English order in every system language. Ties fall back to name and then to `FileName.raw` bytes, so the order is total and stable. Missing sizes and dates sort after present ones when ascending. Sort keys are computed once per entry, and all sorting runs off the main actor. `localizedStandardCompare` in the comparison is too slow (about 1 s for 100,000 names, against 0.17 s with precomputed keys).
 - Grouping: the only grouping in v1 is "folders first" (default on, Settings › General). There is no Group By.
 - Hidden files: a per-window toggle (default off). Hidden entries stay in `entries` and are left out of `order`, so toggling does not re-list.
