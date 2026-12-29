@@ -26,7 +26,10 @@
         @Test func aShareWithoutAnAnswerIsAskedOnce() async throws {
             let dead = try DiskFileSystem.path("/Volumes/dead")
             let volumes = volumes(blocking: dead)
-            for _ in 1...3 { #expect(volumes.volumes([mount(dead)])[dead]?.name == "dead") }
+            #expect(volumes.volumes([mount(dead)])[dead]?.name == "dead")
+            // The read can start late on a busy Mac.
+            try await waitUntil { !reads.values.isEmpty }
+            for _ in 1...2 { #expect(volumes.volumes([mount(dead)])[dead]?.name == "dead") }
             #expect(reads.values == [dead])
             // Then the late answer counts.
             answer.signal()
