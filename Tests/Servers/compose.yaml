@@ -11,7 +11,7 @@ networks:
 # needs Docker Engine 25.
 x-health: &health { start_period: 30s, start_interval: 1s, interval: 30s, retries: 3 }
 
-# Only sshd-main builds the image; the others use what it built.
+# Only sshd-main builds this image; the others use what it built. sshd-nosftp and dropbear have images of their own.
 x-sshd: &sshd
   image: cfmtest-sshd
   pull_policy: never
@@ -32,9 +32,11 @@ services:
       - "127.0.0.1:2201:2201"
       - "127.0.0.1:2202:2202"
       - "127.0.0.1:2203:2203"
+      - "127.0.0.1:2204:2204"
       - "127.0.0.1:2205:2205"
       - "127.0.0.1:2206:2206"
       - "127.0.0.1:2207:2207"
+      - "127.0.0.1:2208:2208"
       - "127.0.0.1:2209:2209"
     # The image has no shell.
     healthcheck: { test: ["CMD", "/toxiproxy-cli", "list"], <<: *health }
@@ -53,6 +55,13 @@ services:
   sshd-chroot:
     <<: *sshd
     environment: { <<: *sshd-environment, SSHD_CONF: chroot }
+
+  # Legacy scp only: no SFTP subsystem. Its image adds GNU coreutils to that of sshd-main.
+  sshd-nosftp:
+    <<: *sshd
+    image: cfmtest-sshd-nosftp
+    build: { context: ./images/sshd, target: nosftp }
+    environment: { <<: *sshd-environment, SSHD_CONF: nosftp }
 
   sshd-bastion:
     <<: *sshd
@@ -74,6 +83,13 @@ services:
   sshd-altkey:
     <<: *sshd
     environment: { <<: *sshd-environment, SSHD_CONF: altkey }
+
+  # Legacy scp against Dropbear and BusyBox ls, without an sftp-server.
+  dropbear:
+    <<: *sshd
+    image: cfmtest-dropbear
+    build: ./images/dropbear
+    environment: *sshd-environment
 
   # Runs as uid 1000. The login directory is /srv/sftpgo/data.
   sftpgo:

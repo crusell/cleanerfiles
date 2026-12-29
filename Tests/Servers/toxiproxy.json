@@ -2,8 +2,10 @@
   { "name": "sshd-main", "listen": "0.0.0.0:2201", "upstream": "sshd-main:22", "enabled": true },
   { "name": "sshd-totp", "listen": "0.0.0.0:2202", "upstream": "sshd-totp:22", "enabled": true },
   { "name": "sshd-chroot", "listen": "0.0.0.0:2203", "upstream": "sshd-chroot:22", "enabled": true },
+  { "name": "sshd-nosftp", "listen": "0.0.0.0:2204", "upstream": "sshd-nosftp:22", "enabled": true },
   { "name": "sshd-bastion", "listen": "0.0.0.0:2205", "upstream": "sshd-bastion:22", "enabled": true },
   { "name": "sshd-bastion-noforward", "listen": "0.0.0.0:2206", "upstream": "sshd-bastion-noforward:22", "enabled": true },
   { "name": "ssh-swap", "listen": "0.0.0.0:2207", "upstream": "sshd-main:22", "enabled": true },
+  { "name": "dropbear", "listen": "0.0.0.0:2208", "upstream": "dropbear:22", "enabled": true },
   { "name": "sftpgo", "listen": "0.0.0.0:2209", "upstream": "sftpgo:2022", "enabled": true }
 ]
