@@ -29,7 +29,8 @@ package struct TransferItem: Sendable, Equatable {
     package var step: Step
     package var attempts: Int
     package var removeSourceAfter: Bool
-    /// The partial data is under the final name, because the connection writes directly (transfers.md section 6.3).
+    /// The partial data belongs to the final name, either because the connection writes directly, or because this item
+    /// started a resumable upload for it (transfers.md section 6.3).
     package var isDirectPartial: Bool
 
     package init(
@@ -55,6 +56,7 @@ package struct TransferItem: Sendable, Equatable {
         item.wasServerSide = details.wasServerSide
         item.previousAttributes = details.previousAttributes
         item.warnings = details.warnings
+        isDirectPartial = details.isDirectPartial
     }
 }
 

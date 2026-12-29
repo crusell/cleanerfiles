@@ -17,7 +17,7 @@ enum ReasonWithoutARun: CaseIterable {
 
 /// What an item can have left behind.
 enum Trace: CaseIterable {
-    case tempName, replacing, bytes, nothing, directory
+    case tempName, replacing, upload, bytes, nothing, directory
 }
 
 /// What a cancelled item has left at its destination is deleted, and nobody else writes there before that.
@@ -30,6 +30,7 @@ struct Unit_Transfer_SchedulerCleanUp: SchedulerFixtures {
             #expect(item.item.state == .cancelled)
             #expect(item.tempName == nil)
             #expect(item.step == .none)
+            #expect(!item.isDirectPartial)
         }
     }
 
@@ -86,16 +87,20 @@ struct Unit_Transfer_SchedulerCleanUp: SchedulerFixtures {
 
     @Test(arguments: Trace.allCases)
     func onlyAnItemThatCanHaveLeftSomethingIsCleanedUp(after trace: Trace) async throws {
-        let performer = FakePerformer(holds: true) { work in
-            var details = ItemDetails(work.item)
-            switch trace {
-            case .tempName, .directory: details.tempName = .part
-            case .replacing: details.step = .replacing
-            case .bytes: work.control.bytesDone = 700
-            case .nothing: break
-            }
-            try await work.save(details)
-        }
+        let mayReturn = Watched(false)
+        let performer = FakePerformer(
+            holds: true,
+            script: { work in
+                var details = ItemDetails(work.item)
+                switch trace {
+                case .tempName, .directory: details.tempName = .part
+                case .replacing: details.step = .replacing
+                case .upload: details.isDirectPartial = true
+                case .bytes: work.control.bytesDone = 700
+                case .nothing: break
+                }
+                try await work.save(details)
+            }, discard: { _ in await mayReturn.wait { $0 } })
         try await withQueue(performer: performer) { test in
             var planned = try file("a")
             planned.action = .moveByRename
@@ -107,8 +112,15 @@ struct Unit_Transfer_SchedulerCleanUp: SchedulerFixtures {
             await test.passPauseLimit()
             try await test.item(of: job, in: .paused)
             try await test.queue.cancel(job)
-            let isCleanedUp = trace != .nothing && trace != .directory
-            if !isCleanedUp { #expect(await test.queue.isEmpty) }
+            let isCleanedUp = trace == .tempName || trace == .replacing || trace == .upload
+            if isCleanedUp {
+                await performer.wait { !$0.discards.isEmpty }
+                // The clean-up is still owed.
+                #expect(try await test.queue.items(of: job).map(\.isDirectPartial) == [trace == .upload])
+                mayReturn.update { $0 = true }
+            } else {
+                #expect(await test.queue.isEmpty)
+            }
             #expect(await test.queue.wait { $0.isEmpty })
             #expect(performer.now.discards.count == (isCleanedUp ? 1 : 0))
         }

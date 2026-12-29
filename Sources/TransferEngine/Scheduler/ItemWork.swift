@@ -109,6 +109,7 @@ package struct ItemDetails: Sendable, Equatable {
     package var wasServerSide: Bool
     package var previousAttributes: AttributeChanges?
     package var warnings: [String]
+    package var isDirectPartial: Bool
 
     package init(_ item: TransferItem) {
         tempName = item.tempName
@@ -118,6 +119,7 @@ package struct ItemDetails: Sendable, Equatable {
         wasServerSide = item.item.wasServerSide
         previousAttributes = item.item.previousAttributes
         warnings = item.item.warnings
+        isDirectPartial = item.isDirectPartial
     }
 }
 

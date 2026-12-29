@@ -88,7 +88,7 @@ package struct DataPath: ItemPerformer {
         let item = work.item
         let copy = ItemCopy(work, removesSource: true, chunkSize: chunkSize)
         // An earlier run has started to copy.
-        if item.step != .none || item.tempName != nil { return try await copy.run() }
+        if item.step != .none || item.tempName != nil || item.isDirectPartial { return try await copy.run() }
         let (source, from) = try work.requiredSource
         do {
             try await source.rename(from, to: try work.requiredDestination.path, overwrite: false)
