@@ -137,7 +137,7 @@ private struct Transfer {
 
     func write(_ bytes: ByteBuffer) async throws {
         // A slow connection can need longer than the limit for one piece.
-        try await waitForData(unless: { await data.hasMoved() }) { try await data.write(bytes) }
+        try await waitForData(unless: data.hasMoved) { try await data.write(bytes) }
     }
 
     /// Closes the data connection of an upload after the last flush.
