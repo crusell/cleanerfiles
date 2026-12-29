@@ -373,7 +373,7 @@ Whole lines that name the host are removed, for every key type, so other names o
 
 ### 7.1 Evaluation
 
-Every TLS connection (FTPS control and data, WebDAV over HTTPS, S3) is checked by the system trust evaluation (`SecTrustEvaluateWithError`) with the server policy for the host name the user configured. `HTTPTransport` gets this from `URLSession`. `FTPBackend` is a portable module that may not import Security, so `EngineService` injects a verification function that performs the same evaluation on the chain swift-nio-ssl received. By default swift-nio-ssl would use the system trust evaluation as well (spike S3); the injected function is what lets section 7.2 apply. The decision logic of section 7.2 exists once, in `EngineService`.
+Every TLS connection (FTPS control and data, WebDAV over HTTPS, S3) is checked by the system trust evaluation (`SecTrustEvaluateWithError`) with the server policy for the host name the user configured. `HTTPTransport` gets this from `URLSession`. A hook takes its place only when the caller gives one; it then has to do the whole evaluation, with the chain that the hook receives. `FTPBackend` is a portable module that may not import Security, so `EngineService` injects a verification function that performs the same evaluation on the chain swift-nio-ssl received. By default swift-nio-ssl would use the system trust evaluation as well (spike S3); the injected function is what lets section 7.2 apply. The decision logic of section 7.2 exists once, in `EngineService`.
 
 On an FTPS data connection that resumes the control connection's TLS session, no certificate is checked again and the verification function does not run (spike S3): the connection inherits the result of the control connection. When the server does not resume, the function runs again. TLS sessions are therefore never offered outside the control connection that received them.
 
@@ -398,7 +398,7 @@ When evaluation fails, the engine sends `confirmCertificate(chain summary)` and 
 
 ### 7.3 Client behaviour that supports this
 
-`HTTPTransport` never follows a redirect to another scheme, host or port. Credentials are sent only to the configured origin. HTTP Basic and Digest credentials are supplied per challenge and never cached by the system.
+`HTTPTransport` never follows a redirect to another scheme, host or port. Credentials are sent only to the configured origin. HTTP Basic and Digest credentials are supplied per challenge and never cached by the system: they stay in the memory of the connection's own session until it ends. A redirect that would change the method or repeat a streamed body is not followed either; the caller gets the redirect as the response.
 
 ### 7.4 Plain FTP and HTTP WebDAV
 

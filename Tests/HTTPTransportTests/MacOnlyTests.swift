@@ -1,0 +1,263 @@
+#if canImport(Darwin)
+    import Diagnostics
+    import Foundation
+    import Synchronization
+    import TestSupport
+    import Testing
+    import VFS
+
+    @testable import HTTPTransport
+
+    // What FoundationNetworking on Linux cannot do (testing.md section 20, S8).
+
+    private let refusal = "S: Content-Length: {length}\nS:\nS: who?\n"
+    private let ok = "C:\nS: HTTP/1.1 200 OK\nS: Content-Length: {length}\nS:\nS: done\n"
+
+    /// Answers every challenge that `accepts` names, and keeps all of them.
+    private final class Answers: Sendable {
+        private let state = Mutex<[HTTPChallenge]>([])
+        var challenges: [HTTPChallenge] { state.withLock { $0 } }
+
+        func hook(for accepts: HTTPChallenge.Method) -> HTTPTransport.ChallengeHook {
+            { challenge in
+                self.state.withLock { $0.append(challenge) }
+                guard challenge.method == accepts else { return .otherMethod }
+                guard challenge.previousFailures == 0 else { return .none }
+                return .credential(user: "demo", password: secret("password"))
+            }
+        }
+    }
+
+    @Suite(.timeLimit(.minutes(1)))
+    struct Transcript_HTTP_DigestChallenge {
+        private static let offer =
+            "S: HTTP/1.1 401 Unauthorized\n"
+            + "S: WWW-Authenticate: Digest realm=\"files\", nonce=\"abc\", qop=\"auth\", algorithm=MD5\n" + refusal
+
+        @Test func aDigestChallengeIsAskedOncePerTransport() async throws {
+            let script =
+                "C: GET /1 HTTP/1.1\nC: no Authorization\nC:\n" + Self.offer
+                + "C: GET /1 HTTP/1.1\nC: Authorization: Digest *\n" + ok
+                + "C: GET /2 HTTP/1.1\nC: Authorization: Digest *\n" + ok
+            let answers = Answers()
+            for expected in 1...2 {
+                let transport = HTTPTransport(answerChallenge: answers.hook(for: .digest))
+                try await play(script, with: transport) { transport, script in
+                    for path in ["/1", "/2"] {
+                        let response = try await transport.send(HTTPRequest("GET", script.url(path)))
+                        #expect(response.status == 200)
+                    }
+                }
+                #expect(answers.challenges.count == expected)
+            }
+            #expect(answers.challenges[0] == HTTPChallenge(method: .digest, realm: "files", previousFailures: 0))
+        }
+
+        @Test func aWrongPasswordIsAskedAboutAgain() async throws {
+            let script =
+                "C: GET / HTTP/1.1\nC: no Authorization\nC:\n" + Self.offer
+                + "C: GET / HTTP/1.1\nC: Authorization: Digest *\nC:\n" + Self.offer
+            let answers = Answers()
+            let transport = HTTPTransport(answerChallenge: answers.hook(for: .digest))
+            try await play(script, with: transport) { transport, script in
+                let response = try await transport.send(HTTPRequest("GET", script.url("/")))
+                #expect(response.status == 401)
+            }
+            #expect(answers.challenges.map(\.previousFailures) == [0, 1])
+        }
+    }
+
+    @Suite(.timeLimit(.minutes(1)))
+    struct Transcript_HTTP_NTLMChallenge {
+        /// A type 2 message: flags for Unicode and NTLM, a fixed challenge, no target.
+        private static let typeTwo: String = {
+            var message = Data("NTLMSSP\0".utf8)
+            message += [2, 0, 0, 0] + [0, 0, 0, 0, 56, 0, 0, 0] + [0x01, 0x02, 0x08, 0x00]
+            message += [1, 2, 3, 4, 5, 6, 7, 8] + [UInt8](repeating: 0, count: 8)
+            message += [4, 0, 4, 0, 56, 0, 0, 0] + [10, 0, 0, 0, 0, 0, 0, 15] + [0, 0, 0, 0]
+            return message.base64EncodedString()
+        }()
+
+        /// Negotiate comes first, and `otherMethod` leads to NTLM.
+        @Test func theHandshakeRunsOnOneConnection() async throws {
+            let script =
+                "C: GET / HTTP/1.1\nC: no Authorization\nC:\nS: HTTP/1.1 401 Unauthorized\n"
+                + "S: WWW-Authenticate: Negotiate\nS: WWW-Authenticate: NTLM\n" + refusal
+                + "C: GET / HTTP/1.1\nC: Authorization: NTLM *\nC:\nS: HTTP/1.1 401 Unauthorized\n"
+                + "S: WWW-Authenticate: NTLM \(Self.typeTwo)\n" + refusal
+                + "C: GET / HTTP/1.1\nC: Authorization: NTLM *\n" + ok
+            let answers = Answers()
+            let transport = HTTPTransport(answerChallenge: answers.hook(for: .ntlm))
+            try await play(script, with: transport) { transport, script in
+                let response = try await transport.send(HTTPRequest("GET", script.url("/")))
+                #expect(response.status == 200)
+            }
+            #expect(answers.challenges.map(\.method) == [.negotiate, .ntlm])
+        }
+    }
+
+    private func download(_ size: Int = 64 << 20) -> String {
+        "C: GET /large HTTP/1.1\nC:\nS: HTTP/1.1 200 OK\nS: Content-Length: \(size)\nS:\nS: {bytes \(size)}\n"
+    }
+
+    @Suite(.timeLimit(.minutes(1)))
+    struct Transcript_HTTP_DownloadBackPressure {
+        @Test func aSlowReaderHoldsTheServerBackAndNobodyElse() async throws {
+            let script = download() + "C: close\nC: GET /small HTTP/1.1\n" + ok
+            try await play(script) { transport, script in
+                let body = try await transport.send(HTTPRequest("GET", script.url("/large"))).body
+                let first = try await body.read(upTo: 1000)
+                let sent = try await settled { script.server.bytesSent }
+                #expect(sent < 16 << 20)
+
+                let small = try await transport.send(HTTPRequest("GET", script.url("/small")))
+                #expect(try await small.text() == "done\r\n")
+
+                #expect(first == Data(HTTPTranscriptServer.pattern(from: 0, count: 1000)))
+                await body.close()
+            }
+        }
+
+        @Test func aPausedDownloadIsWhole() async throws {
+            let size = 12 << 20
+            let isWhole = try await play(download(size)) { transport, script in
+                let body = try await transport.send(HTTPRequest("GET", script.url("/large"))).body
+                var received = Data()
+                while let part = try await body.read(upTo: 1 << 20) {
+                    if received.count < 4 << 20 { try await Task.sleep(for: .milliseconds(2)) }
+                    received += part
+                }
+                return received == Data(HTTPTranscriptServer.pattern(from: 0, count: size))
+            }
+            #expect(isWhole)
+        }
+    }
+
+    @Suite(.timeLimit(.minutes(1)))
+    struct Transcript_HTTP_DownloadCancel {
+        /// Also while the callback of the session waits for the reader.
+        @Test(arguments: [true, false])
+        func cancellingClosesTheSocket(isReading: Bool) async throws {
+            let closing = try await play(download() + "C: close") { transport, script in
+                let started = AsyncStream.makeStream(of: Void.self)
+                let download = Task {
+                    let body = try await transport.send(HTTPRequest("GET", script.url("/large"))).body
+                    _ = try await body.read(upTo: 1000)
+                    started.continuation.finish()
+                    if !isReading { try? await Task.sleep(for: .seconds(30)) }
+                    while try await body.read(upTo: 1000) != nil {}
+                }
+                for await _ in started.stream {}
+                if !isReading { _ = try await settled { script.server.bytesSent } }
+                download.cancel()
+                let start = ContinuousClock.now
+                await #expect(throws: VFSError.cancelled) { try await download.value }
+                try await script.server.finish()
+                return start.duration(to: .now)
+            }
+            #expect(closing < .seconds(1))
+        }
+    }
+
+    @Suite(.timeLimit(.minutes(1)))
+    struct Transcript_HTTP_SlowSourceRelay {
+        /// The body of one transport is the source of an upload on another.
+        @Test func aSlowSourceDoesNotStopItsOwnRelay() async throws {
+            let source = try HTTPScript(
+                """
+                C: GET / HTTP/1.1
+                C:
+                S: HTTP/1.1 200 OK
+                S: Content-Length: {length}
+                S: Content-Type: a/b
+                S:
+                S: first
+                S[delay=300]: second
+                S[delay=300]: third
+                """)
+            let script = "C: PUT / HTTP/1.1\nC: Content-Length: 22\nC:\nC: {bytes 22}\nS: HTTP/1.1 201 Created\nS:"
+            let reader = HTTPTransport()
+            try await play(script) { writer, script in
+                let body = try await reader.send(HTTPRequest("GET", source.url("/"))).body
+                let request = HTTPRequest("PUT", script.url("/"), body: .stream(body, length: 22))
+                let response = try await writer.send(request)
+                #expect(response.status == 201)
+            }
+            try await source.server.finish()
+        }
+    }
+
+    @Suite(.timeLimit(.minutes(1)), .tags(.security))
+    struct Unit_HTTP_ServerTrust {
+        @Test func theSystemRefusesAnUnknownCertificate() async throws {
+            try await withTLSServer { url, _ in
+                await #expect(throws: VFSError.certificateRejected(reason: "the certificate could not be verified")) {
+                    _ = try await HTTPTransport().send(HTTPRequest("GET", url))
+                }
+            }
+        }
+
+        @Test func theHookDecides() async throws {
+            try await withTLSServer { url, certificate in
+                let seen = Mutex<HTTPServerIdentity?>(nil)
+                let transport = HTTPTransport(checkServer: { identity in seen.withLock { $0 = identity } })
+                let response = try await transport.send(HTTPRequest("GET", url))
+                #expect(response.status == 200)
+                let identity = try #require(seen.withLock { $0 })
+                #expect(identity.host == "localhost")
+                #expect(identity.port == url.port)
+                #expect(identity.certificates == [certificate])
+            }
+        }
+
+        @Test func aRefusalIsTheErrorOfTheRequest() async throws {
+            try await withTLSServer { url, _ in
+                let transport = HTTPTransport(checkServer: { _ in
+                    throw VFSError.certificateRejected(reason: "not this one")
+                })
+                await #expect(throws: VFSError.certificateRejected(reason: "not this one")) {
+                    _ = try await transport.send(HTTPRequest("GET", url))
+                }
+            }
+        }
+
+        /// Runs `body` with the address of an `openssl s_server` for `localhost`, and its certificate.
+        private func withTLSServer(_ body: (URL, Data) async throws -> Void) async throws {
+            let directory = FileManager.default.temporaryDirectory.appending(path: "https-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let certificate = directory.appending(path: "certificate.der").path
+            let key = directory.appending(path: "key.pem").path
+            let making = openssl([
+                "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost",
+                "-addext", "subjectAltName=DNS:localhost", "-keyout", key, "-out", certificate, "-outform", "DER",
+            ])
+            try making.run()
+            making.waitUntilExit()
+            // The port is free again when the listener goes at the end of the statement.
+            let port = try LoopbackSocket.listen().port
+            let server = openssl([
+                "s_server", "-accept", "\(port)", "-cert", certificate, "-certform", "DER", "-key", key, "-www",
+            ])
+            try server.run()
+            defer {
+                server.terminate()
+                server.waitUntilExit()
+            }
+            try await eventually {
+                (try? LoopbackSocket.connect(port: port, deadline: .now + .seconds(1))) != nil
+            }
+            try await body(
+                #require(URL(string: "https://localhost:\(port)/")), Data(contentsOf: URL(filePath: certificate)))
+        }
+
+        private func openssl(_ arguments: [String]) -> Process {
+            let process = Process()
+            process.executableURL = URL(filePath: "/usr/bin/openssl")
+            process.arguments = arguments
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            return process
+        }
+    }
+#endif

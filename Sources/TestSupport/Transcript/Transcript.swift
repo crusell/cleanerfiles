@@ -1,6 +1,7 @@
 import Foundation
 
-/// A scripted dialogue, read from a text file (Fixtures/transcripts/ftp/example.transcript documents the format).
+/// A scripted dialogue, read from a text file. `ftp/example.transcript` and `http/example.transcript` in
+/// Fixtures/transcripts document the format.
 package struct Transcript: Sendable, Equatable {
     package enum Channel: Sendable, Equatable { case control, data }
 
@@ -39,7 +40,8 @@ package struct Transcript: Sendable, Equatable {
     package let name: String  // for example "ftp/example.transcript", used in failure messages
     package let steps: [Step]  // never empty
 
-    package init(name: String, text: String) throws {
+    /// With `isHTTP`, steps may follow the end of a connection, because a client opens another.
+    package init(name: String, text: String, isHTTP: Bool = false) throws {
         var steps: [Step] = []
         var controlHasEnded = false
         // Split by scalar: "\r\n" is one `Character` and would hide the line end.
@@ -49,7 +51,9 @@ package struct Transcript: Sendable, Equatable {
             if line.allSatisfy(\.isWhitespace) || line.unicodeScalars.first == "#" { continue }
             do throws(Invalid) {
                 let step = try Self.step(line.unicodeScalars, number: index + 1)
-                if controlHasEnded, !step.usesData { throw Invalid(reason: "the control connection has ended") }
+                if controlHasEnded, !isHTTP, !step.usesData {
+                    throw Invalid(reason: "the control connection has ended")
+                }
                 if step.action == .close(.control) || step.action == .abort(.control) { controlHasEnded = true }
                 steps.append(step)
             } catch {
@@ -62,9 +66,9 @@ package struct Transcript: Sendable, Equatable {
     }
 
     /// Reads `Fixtures/transcripts/<path>`.
-    package init(fixture path: String) throws {
+    package init(fixture path: String, isHTTP: Bool = false) throws {
         let data = try Fixtures.data("transcripts/" + path)
-        try self.init(name: path, text: String(decoding: data, as: UTF8.self))
+        try self.init(name: path, text: String(decoding: data, as: UTF8.self), isHTTP: isHTTP)
     }
 
     /// Compares a client line with the text of a `C:` step. `*` and `{client}` are special only at the end.
