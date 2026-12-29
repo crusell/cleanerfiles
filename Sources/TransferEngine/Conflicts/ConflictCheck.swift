@@ -45,16 +45,25 @@ struct ConflictCheck: Sendable {
     /// is to be judged like any other. A move is, because it would remove the only file that is known to be whole.
     func offset(continuing existing: Entry, _ details: ItemDetails) async throws -> UInt64? {
         let item = work.item
-        let current = Snapshot(source)
         guard action(for: .fileExists, details.conflict, .undetermined) == .resume, item.item.action == .copy,
             !item.removeSourceAfter, item.item.resultPath == nil, source.kind == .file, existing.kind == .file,
             capabilities.resumeWrite, !capabilities.sinkPublishesAtomically, let size = source.size,
             let length = existing.size, length < size,
             // Otherwise an earlier run can have written the first part of another version.
-            details.sourceSnapshot?.isSameVersion(as: current) != false,
+            isSourceUnchanged(details), try await !work.isWrittenByOther(),
             try await !work.collidesWithSibling(!capabilities.caseSensitive), try await canReadOn()
         else { return nil }
         return length
+    }
+
+    /// The snapshot of a first run is that of the lister, which can know the date less exactly than `stat`, or not.
+    private func isSourceUnchanged(_ details: ItemDetails) -> Bool {
+        guard let earlier = details.sourceSnapshot else { return true }
+        let current = Snapshot(source)
+        if work.isRepeat || work.item.item.bytesDone > 0 { return earlier.isSameVersion(as: current) }
+        guard earlier.size == current.size else { return false }
+        guard let before = earlier.modified, let now = current.modified else { return true }
+        return [.equal, .undetermined].contains(now.order(comparedTo: before))
     }
 
     /// Whether the item can go on from a partial file that it has not written (transfers.md section 7.2).

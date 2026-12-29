@@ -291,6 +291,7 @@ extension TransferQueue {
                     collidesWithSibling: { try await self.collidesWithSibling(id, of: job, ignoringCase: $0) },
                     isBeingFilled: { try await self.isBeingFilled($0, besides: id) },
                     isMadeByOther: { try await self.isMade($0, besides: id) },
+                    isWrittenByOther: { try await self.isWritten(byOtherThan: id, of: job) },
                     hasSkippedChildren: run.phase == .finish && run.job.hasSkippedChildren(id),
                     hasFailedChildren: run.phase == .finish && run.job.hasFailedChildren(id),
                     quarantinesDownloads: quarantinesDownloads,
@@ -387,12 +388,13 @@ extension TransferQueue {
         run.results[item.item.id] = result
     }
 
-    /// A stop before the item got to its partial data does not answer for the failure that left it.
+    /// An item that did not get to its partial data in this run leaves it as it was, and so the reason too.
     private func noteStop(of id: JobItemID, in run: Run, hasEnded: Bool) {
-        if hasEnded || run.control.stop != .pause || run.hasStalled {
-            run.job.stoppedInOrder.remove(id)
-        } else if run.saved.contains(id) {
+        guard hasEnded || run.saved.contains(id) else { return }
+        if !hasEnded, run.control.stop == .pause, !run.hasStalled {
             run.job.stoppedInOrder.insert(id)
+        } else {
+            run.job.stoppedInOrder.remove(id)
         }
     }
 

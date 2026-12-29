@@ -17,17 +17,21 @@ extension JobItem.ItemConflict {
         return [decision.map { Answer(kind: self.kind, decision: $0) }, earlier].compactMap(\.self)
             .first { ($0.kind == .partialExists) != isAboutData }
     }
+
+    /// Without the answer about `kind`, and without a question.
+    func without(_ kind: ConflictKind) -> Self? {
+        answer(besides: kind).map { Self(kind: $0.kind, decision: $0.decision) }
+    }
+
+    /// Everything that the user has decided and that still counts.
+    var decisions: [ConflictDecision] { [decision, earlier?.decision].compactMap(\.self) }
 }
 
 extension ItemDetails {
     /// What the user has decided about has gone, and the decision with it: what appears under the final name later is
     /// judged anew. A decision about partial data stays.
-    mutating func dropDecision() { keepAnswer(besides: .fileExists) }
+    mutating func dropDecision() { conflict = conflict?.without(.fileExists) }
 
     /// The same for a decision about partial data. One about the final name stays.
-    mutating func dropPartialDecision() { keepAnswer(besides: .partialExists) }
-
-    private mutating func keepAnswer(besides kind: ConflictKind) {
-        conflict = conflict?.answer(besides: kind).map { JobItem.ItemConflict(kind: $0.kind, decision: $0.decision) }
-    }
+    mutating func dropPartialDecision() { conflict = conflict?.without(.partialExists) }
 }

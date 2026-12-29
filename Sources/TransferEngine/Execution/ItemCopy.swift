@@ -80,6 +80,10 @@ private struct Attempt {
     var proofOfOneFolder: VFSPath?
     /// The file with the final name that the policy `resume` goes on from. It stays the user's: nothing deletes it.
     var continued: Entry?
+    /// What there is of the item's own data is from this run, or was decided about in it.
+    var hasJudgedOwnData = false
+    /// Nothing is written yet to the partial file of somebody else that the item goes on from.
+    var hasOnlyTakenOver = false
     /// The question is about the item's own data, which waits for the answer too.
     var asksAboutOwnData = false
 
@@ -168,7 +172,7 @@ private struct Attempt {
             // The item can end with this, or go on under another name.
             try await startOver()
             throw outcome
-        } catch let error as VFSError where error.meansDiskFull && !isExchanging {
+        } catch let error as VFSError where error.meansDiskFull && !isExchanging && !hasOnlyTakenOver {
             // The item loses its claim when it has failed, and its data would fill the disk. If this fails, the journal
             // still says what is there.
             try? await startOver()
@@ -195,8 +199,9 @@ private struct Attempt {
         let publishes = capabilities.sinkPublishesAtomically
         var names: [VFSPath] = []
         if !publishes {
-            if details.tempName == nil { names.append(publication.temporary) }
             if !capabilities.atomicRename, existing.isFileOrLink { names.append(publication.old) }
+            // The last one: the answer to go on from it stays with the item, and must not be taken for the other name.
+            if details.tempName == nil { names.append(publication.temporary) }
         }
         // The final name itself is opened, and that would follow a link. An upload there stays, since nothing is written.
         let isRefused = publishes && (isLink || existing.kind == .symlink)
@@ -242,7 +247,12 @@ private struct Attempt {
         if isLink, !capabilities.symlinks { throw ConflictOutcome.skip(warning: ItemWarning.symlinkSkipped) }
         let existing = try await destination.entryIfPresent(at: publication.final)
         hasLookedFree = existing == nil
-        if existing == nil { details.dropDecision() }
+        if existing == nil, details.conflict != nil {
+            let before = details
+            details.dropDecision()
+            // A question about partial data keeps what the journal has.
+            if details != before { try await work.save(details) }
+        }
 
         let entry = try await source.stat(from, followSymlinks: false)
         // Opening a link would read its target.
@@ -398,11 +408,15 @@ private struct Attempt {
         {
             details.tempName = publication.tempName
             details.sourceSnapshot = snapshot
+            hasOnlyTakenOver = true
         }
+        defer { hasJudgedOwnData = true }
         guard details.tempName != nil || details.isDirectPartial else { return nil }
         var offset = try await resume.offset(details, snapshot, of: source, at: from)
         var partial: Entry?
-        if offset == nil {
+        if hasJudgedOwnData {
+            // There is nothing to ask about what this run has made.
+        } else if offset == nil {
             if work.spec.conflictPolicy == .ask { partial = try await resume.outdated(details, snapshot) }
         } else if !work.resumesAutomatically || details.conflict?.decision(for: .partialExists) != nil {
             partial = try await resume.ownPartial(details)
@@ -519,6 +533,7 @@ private struct Attempt {
             if offset != nil {
                 // Not with `create`: if this fails, the partial data is still there and still ours.
                 output = try await destination.openWrite(target, options: options)
+                hasOnlyTakenOver = false
             } else {
                 output = try await create(isTemporary, check, upload: resume(capabilities)) {
                     try await destination.openWrite(target, options: options)
@@ -581,10 +596,12 @@ private struct Attempt {
             // `discard` would delete the file.
             try await check.clear(
                 publication.temporary, mayResume: mayTakeOver(check.capabilities), &details)
+            details.dropPartialDecision()
             details.tempName = publication.tempName
         } else if let upload {
             // Here too the look comes before the save.
             try await check.clear(upload, &details)
+            details.dropPartialDecision()
             details.isDirectPartial = upload.keepsUpload
         }
         try await work.save(details)
@@ -636,6 +653,8 @@ private struct Attempt {
             }
             details.step = .none
             if mayRemove { try await destination.removeIfPresent(target) }
+            // The next run would otherwise look at the file again, and take the answer about it for an older one.
+            if continued != nil { try await work.save(details) }
             throw error
         }
     }

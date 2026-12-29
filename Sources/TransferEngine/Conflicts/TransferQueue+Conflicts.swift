@@ -67,6 +67,15 @@ extension TransferQueue {
         if let haltError { throw haltError }
         return active.values.contains { $0.madeFolders[folder]?.contains { $0 != id } == true }
     }
+
+    /// What `ItemWork.isWrittenByOther` answers. Of a job from the journal only an item that has copied something can
+    /// know the file.
+    func isWritten(byOtherThan id: JobItemID, of job: JobID) throws -> Bool {
+        if let haltError { throw haltError }
+        guard let record = active[job], let item = record.items[id], let target = item.target else { return true }
+        guard let writers = record.writers else { return item.item.bytesDone == 0 }
+        return writers[ClaimKey(target)].map { $0 != id } ?? false
+    }
 }
 
 extension ConflictOutcome {
@@ -92,6 +101,8 @@ extension JobChange {
             try moveDescendants(of: id, from: item.target?.path.components.count ?? 0, to: path)
             try update(id) {
                 $0.resultPath = path
+                // The answer was for the temporary file of the other name.
+                $0.conflict = $0.conflict?.without(.partialExists)
                 $0.state = again
             }
         case .ask(let kind, let source, let destination, let canResume):

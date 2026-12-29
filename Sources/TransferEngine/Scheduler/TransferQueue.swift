@@ -112,7 +112,9 @@ package actor TransferQueue: ExpansionOwner {
     /// For a job of the journal that is not in memory.
     func makeRecord(of job: TransferJob) -> ActiveJob {
         let isExpanded = !Expansion.fileSystems(of: job.job.spec.operation).isEmpty
-        return ActiveJob(job, expansion: isExpanded ? makeExpansion(of: job.job.id) : nil)
+        let record = ActiveJob(job, expansion: isExpanded ? makeExpansion(of: job.job.id) : nil)
+        record.writers = nil
+        return record
     }
 
     /// The lister takes up the sources that have no item.
@@ -396,6 +398,9 @@ final class ActiveJob {
     /// The items that a pause or an interactive item stopped, and not a failure. They go on without a question. Only in
     /// memory: of a job from the journal nobody knows why its items stopped.
     var stoppedInOrder: Set<JobItemID> = []
+    /// Under the policy `resume`: which of the items that have ended may have written to a final name last. Nil if that
+    /// is not known, because the job is from the journal.
+    var writers: [ClaimKey: JobItemID]? = [:]
     var ready = ReadyItems()
     /// How many of `items` are `pending`.
     var pendingItems = 0
@@ -473,6 +478,9 @@ final class ActiveJob {
         deadlines[item.item.id] = nil
         reached[item.item.id] = nil
         stoppedInOrder.remove(item.item.id)
+        if job.job.spec.conflictPolicy == .resume, item.item.state != .skipped, let target = item.target {
+            writers?[ClaimKey(target)] = item.item.id
+        }
         if item.item.kind == .directory, let folder = item.target {
             madeFolders[folder]?.remove(item.item.id)
             if madeFolders[folder]?.isEmpty == true { madeFolders[folder] = nil }
