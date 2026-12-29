@@ -109,6 +109,9 @@ public class FileViewController: NSViewController, FileView {
     /// The size at which icons are drawn.
     var iconSize: CGFloat { 0 }
 
+    /// Whether the rows are where the view's size puts them. Until then the top row is not the one to remember.
+    var isLaidOut: Bool { true }
+
     /// Updates the cells or items that exist, which are a few more than the visible ones.
     func rewriteItems(_ isIncluded: (Int) -> Bool) {}
 
@@ -134,13 +137,14 @@ public class FileViewController: NSViewController, FileView {
         rewriteItems { dataSource.entry(at: $0).name == name }
     }
 
-    /// Asks for the icons of the visible rows. Nothing is read from a server for them (ui.md section 6).
+    /// Asks for the icons of the visible rows. Nothing is read from a server for them (ui.md section 6). Without a window
+    /// the size and the scale are not known yet; the first layout in it asks again.
     func loadIcons() {
-        guard folder.location.fileSystem == .local, !isStale else { return }
+        guard folder.location.fileSystem == .local, !isStale, let window = view.window else { return }
         load(
             content.fileRows(in: content.visibleRect).map(dataSource.entry),
             for: LocalIcons.Drawing(
-                size: iconSize, scale: view.window?.backingScaleFactor ?? 1,
+                size: iconSize, scale: window.backingScaleFactor,
                 appearance: content.effectiveAppearance.name))
     }
 
@@ -328,7 +332,7 @@ public class FileViewController: NSViewController, FileView {
     func keepTopRow(_ change: () -> Void) {
         let anchor = folder.scrollAnchor
         change()
-        if let anchor { restore([(anchor, 0)]) }
+        if let anchor { changeView { restore([(anchor, 0)]) } }
     }
 
     private func scrollToPendingAnchor(isComplete: Bool) {
@@ -350,7 +354,7 @@ public class FileViewController: NSViewController, FileView {
 
     /// Keeps the anchor of a folder that is not that far yet.
     private func recordScrollAnchor() {
-        guard pendingAnchor == nil else { return }
+        guard pendingAnchor == nil, isLaidOut else { return }
         let anchor = top > 0.5 ? shownRows.first.map { dataSource.entry(at: $0).name } : nil
         if folder.scrollAnchor != anchor {
             folder.scrollAnchor = anchor
@@ -358,7 +362,7 @@ public class FileViewController: NSViewController, FileView {
     }
 
     @objc private func didScroll() {
-        guard !isChangingView, !isStale else { return }
+        guard !isChangingView, !isStale, isLaidOut else { return }
         // AppKit moves the clip view to its top itself when the header is laid out.
         if top > 0.5 {
             pendingAnchor = nil

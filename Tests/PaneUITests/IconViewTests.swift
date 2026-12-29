@@ -286,6 +286,96 @@ struct Unit_App_IconView {
         #expect(rings.map { icons.controller.dataSource.entry(at: $0).name } == [icons.tab.selection.focusRow])
     }
 
+    @Test("Thumbnails wait for the window, and another scale makes them anew")
+    func scale() async {
+        let asked = Recorder<CGFloat>()
+        let thumbnails = LocalIcons(thumbnail: { _, drawing in
+            asked.append(drawing.scale)
+            return NSImage(size: NSSize(width: 1, height: 1))
+        })
+        let icons = Icons(thumbnails: thumbnails)
+        defer { icons.close() }
+        await icons.load(files(0..<1))
+        await icons.wait { !asked.values.isEmpty }
+        let before = asked.values.count
+        let later = IconViewController(tab: icons.tab, window: icons.model, thumbnails: thumbnails)
+        later.loadViewIfNeeded()
+        later.loadIcons()
+        try? await Task.sleep(for: .milliseconds(20))
+        #expect(asked.values.count == before)
+
+        let entry = files(0..<1)
+        for scale in [3.0, 4.0] {
+            thumbnails.load(entry, in: .root, for: .init(size: 64, scale: scale, appearance: .aqua)) { _ in }
+            #expect(thumbnails.cached(for: entry[0]) == nil)
+            await icons.wait { thumbnails.cached(for: entry[0]) != nil }
+        }
+        #expect(asked.values.suffix(2) == [3, 4])
+    }
+
+    @Test("A new view of the tab, which is laid out only later, shows the same items at the top")
+    func newView() async {
+        let icons = Icons()
+        defer { icons.close() }
+        icons.window.setContentSize(NSSize(width: 500, height: 500))
+        await icons.load(files(0..<1_000))
+        icons.scroll(to: 400)
+        let top = icons.topRow
+        #expect(top > 390)
+        for _ in 0..<3 {
+            let later = IconViewController(tab: icons.tab, window: icons.model)
+            let window = OffscreenWindow(showing: later, size: NSSize(width: 500, height: 500))
+            defer { window.close() }
+            #expect(later.grid.fileRows(in: later.scrollView.contentView.bounds).lowerBound == top)
+            #expect(icons.tab.scrollAnchor == icons.controller.dataSource.entry(at: top).name)
+        }
+    }
+
+    @Test("A resize while the folder is read does not lose the item to scroll to")
+    func resizeWhileLoading() async {
+        let icons = Icons()
+        defer { icons.close() }
+        let source = ListingFileSystem(InMemoryFileSystem(), batches: [files(0..<410), files(410..<1_000)])
+        icons.tab.navigate(to: Location(fileSystem: .local, path: path("a")))
+        icons.tab.scrollAnchor = name("0400")
+        icons.tab.listing.list(path("a"), on: source)
+        await icons.apply { source.release() }
+        icons.window.setContentSize(NSSize(width: 480, height: 500))
+        icons.window.update()
+        #expect(icons.tab.scrollAnchor == name("0400"))
+        await icons.apply { source.release() }
+        await icons.apply({ source.release() }, until: { $0.state == .loaded })
+        let clip = icons.controller.scrollView.contentView.bounds
+        #expect(abs(icons.grid.frame(ofRow: 400).minY - clip.minY) < 1)
+    }
+
+    @Test("While the mouse draws a frame, the items look as they will be")
+    func highlight() async throws {
+        let icons = Icons()
+        defer { icons.close() }
+        await icons.load(files(0..<3))
+        let item = try #require(icons.grid.iconItem(at: 0))
+        item.highlightState = .forSelection
+        #expect(item.icon.isSelected)
+        item.highlightState = .none
+        #expect(!item.icon.isSelected)
+        icons.click(0)
+        item.highlightState = .forDeselection
+        #expect(!item.icon.isSelected)
+        item.highlightState = .none
+        #expect(item.icon.isSelected)
+    }
+
+    @Test("A click on an item gives the grid the focus")
+    func clickTakesFocus() async {
+        let icons = Icons()
+        defer { icons.close() }
+        await icons.load(files(0..<3))
+        icons.window.makeFirstResponder(nil)
+        icons.click(1)
+        #expect(icons.window.firstResponder === icons.grid)
+    }
+
     // MARK: - Keys and clicks
 
     @Test("The arrows move by one item in a line and by a line up and down")

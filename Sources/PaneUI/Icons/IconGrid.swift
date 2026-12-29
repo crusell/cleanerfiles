@@ -8,6 +8,8 @@ package final class IconGrid: NSCollectionView, FileContentView, NSUserInterface
     var onClick: ((_ row: Int, NSEvent) -> Void)?
     /// The focus or the key window has changed.
     var onFocusChange: (() -> Void)?
+    /// The window has moved to a display with another scale.
+    var onScaleChange: (() -> Void)?
     private static let smallChange = 100
 
     package override func keyDown(with event: NSEvent) {
@@ -21,6 +23,8 @@ package final class IconGrid: NSCollectionView, FileContentView, NSUserInterface
     package override func mouseDown(with event: NSEvent) {
         actions.onMouseDown?(event)
         if let item = indexPathForItem(at: convert(event.locationInWindow, from: nil)) {
+            // AppKit does this in the call that is left out here.
+            window?.makeFirstResponder(self)
             onClick?(item.item, event)
         } else {
             super.mouseDown(with: event)
@@ -54,6 +58,11 @@ package final class IconGrid: NSCollectionView, FileContentView, NSUserInterface
                 center.addObserver(self, selector: #selector(focusDidChange), name: name, object: window)
             }
         }
+    }
+
+    package override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        onScaleChange?()
     }
 
     package override func becomeFirstResponder() -> Bool { changeFocus(super.becomeFirstResponder()) }

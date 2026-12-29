@@ -107,6 +107,7 @@ package final class LocalIcons {
     /// What has none. Forgotten with the icons.
     private var failed: Set<Key> = []
     private var requested: [Entry] = []
+    private var scale: CGFloat = 0
     private var waiting: ArraySlice<Entry> = []
     private var running: [Key: Task<Void, Never>] = [:]
 
@@ -149,6 +150,10 @@ package final class LocalIcons {
     package func load(
         _ entries: [Entry], in directory: VFSPath, for drawing: Drawing, onLoad: @escaping @MainActor (FileName) -> Void
     ) {
+        if drawing.scale != scale {
+            removeAll()
+            scale = drawing.scale
+        }
         guard entries != requested else { return }
         requested = entries
         let keys = Set(entries.map(Key.init))

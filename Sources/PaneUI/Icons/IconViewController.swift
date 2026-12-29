@@ -9,6 +9,8 @@ package final class IconViewController: FileViewController {
     private let layout = NSCollectionViewFlowLayout()
     private var metrics: IconMetrics
     private let thumbnails: LocalIcons
+    /// For how many items in a line the scroll position is right. A new view of the tab has not been laid out at all.
+    private var lineLength = 0
 
     package init(
         tab: TabModel, window: WindowModel, icons: LocalIcons = LocalIcons(),
@@ -37,6 +39,7 @@ package final class IconViewController: FileViewController {
         grid.setAccessibilityIdentifier("pane.icons")
         grid.onClick = { [weak self] in self?.click($0, $1) }
         grid.onFocusChange = { [weak self] in self?.showEmphasis() }
+        grid.onScaleChange = { [weak self] in self?.loadIcons() }
 
         // The place of an item follows from the width, so the first rows need one.
         scrollView.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
@@ -53,10 +56,15 @@ package final class IconViewController: FileViewController {
 
     package override func viewDidLayout() {
         super.viewDidLayout()
-        if itemsInLine != tab.iconsInLine {
-            keepTopRow { tab.iconsInLine = itemsInLine }
-        }
+        if !isLaidOut { keepTopRow(showLineLength) }
         loadIcons()
+    }
+
+    override var isLaidOut: Bool { itemsInLine == lineLength }
+
+    private func showLineLength() {
+        lineLength = itemsInLine
+        tab.iconsInLine = lineLength
     }
 
     /// As the layout places them.
@@ -90,7 +98,7 @@ package final class IconViewController: FileViewController {
                 grid.layoutSubtreeIfNeeded()
                 rewriteItems { _ in true }
             }
-            tab.iconsInLine = itemsInLine
+            showLineLength()
         }
         loadIcons()
     }

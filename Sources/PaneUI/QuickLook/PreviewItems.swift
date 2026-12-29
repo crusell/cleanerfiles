@@ -54,7 +54,7 @@ final class PreviewItems: NSObject, @preconcurrency QLPreviewPanelDataSource, @p
         list.url(at: index) as NSURL?
     }
 
-    /// ↑ and ↓ select in the file view, and the keys of Quick Look close the panel, which itself knows only Space. It
+    /// ↑ and ↓ select in the file view, as ← and → do for a single item in icon view, and the keys of Quick Look close the panel, which itself knows only Space. It
     /// keeps the others, such as ← and → for several items.
     func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
         guard event.type == .keyDown else { return false }
@@ -62,8 +62,12 @@ final class PreviewItems: NSObject, @preconcurrency QLPreviewPanelDataSource, @p
             pane?.closeQuickLook()
             return true
         }
-        guard [.upArrow, .downArrow].contains(event.specialKey) else { return false }
-        pane?.fileViewController?.content.keyDown(with: event)
+        let fileView = pane?.fileViewController
+        let isInLine = list.count == 1 && fileView is IconViewController
+        let keys: [NSEvent.SpecialKey] =
+            isInLine ? [.upArrow, .downArrow, .leftArrow, .rightArrow] : [.upArrow, .downArrow]
+        guard let key = event.specialKey, keys.contains(key) else { return false }
+        fileView?.content.keyDown(with: event)
         return true
     }
 }

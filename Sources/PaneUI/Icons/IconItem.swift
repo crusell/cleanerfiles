@@ -29,8 +29,12 @@ final class IconItem: NSCollectionViewItem {
 
     override func loadView() { view = IconItemView() }
 
-    override var isSelected: Bool {
-        didSet { icon.isSelected = isSelected }
+    override var isSelected: Bool { didSet { showSelection() } }
+    /// While the mouse draws a frame, only this changes.
+    override var highlightState: NSCollectionViewItem.HighlightState { didSet { showSelection() } }
+
+    private func showSelection() {
+        icon.isSelected = highlightState == .forSelection || isSelected && highlightState != .forDeselection
     }
 }
 
