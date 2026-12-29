@@ -55,7 +55,7 @@ struct Unit_VFS_ComposeStack {
     }
 
     private enum Action: String, CaseIterable {
-        case pause, unpause, restart, exec, dropPackets, removeFaults
+        case pause, unpause, restart, exec, logs, dropPackets, removeFaults
 
         func perform(on stack: ComposeStack, service: String = "sshd-main") async throws {
             switch self {
@@ -63,6 +63,7 @@ struct Unit_VFS_ComposeStack {
             case .unpause: try await stack.unpause(service)
             case .restart: try await stack.restart(service)
             case .exec: try await stack.exec(service, ["true"])
+            case .logs: _ = try await stack.logs(service)
             case .dropPackets: try await stack.dropPackets()
             case .removeFaults: try await stack.removeFaults()
             }
@@ -126,7 +127,7 @@ struct Unit_VFS_ComposeStack {
         }
         #expect(!docker.composed.isEmpty)
         for action in docker.actions {
-            #expect(["ps", "pause", "unpause", "restart", "exec"].contains(action.first ?? ""))
+            #expect(["ps", "pause", "unpause", "restart", "exec", "logs"].contains(action.first ?? ""))
         }
         // The ownership question comes before every compose command.
         for (index, command) in docker.all.enumerated() where command.first == "compose" {
@@ -159,6 +160,20 @@ struct Unit_VFS_ComposeStack {
             ])
     }
 
+    @Test func logsAsksForTheLastLinesOfAService() async throws {
+        let docker = Docker(folders: Self.owned)
+        let stack = try stack(docker)
+        _ = try await stack.logs("sshd-main")
+        _ = try await stack.logs("sftpgo", lines: 7)
+        #expect(
+            docker.composed.first == [
+                "compose", "--project-name", "cfmtest", "--project-directory", Self.servers, "--file",
+                Self.servers + "/compose.yaml", "--profile", "*", "logs", "--no-color", "--no-log-prefix", "--tail",
+                "200", "sshd-main",
+            ])
+        #expect(docker.actions.last == ["logs", "--no-color", "--no-log-prefix", "--tail", "7", "sftpgo"])
+    }
+
     private static let listPaused = ["ps", "--status", "paused", "--services"]
     private static let show = ["exec", "-T", "-u", "root", "sshd-main", "tc", "qdisc", "show", "dev", "eth0"]
     private static let delete = ["exec", "-T", "-u", "root", "sshd-main", "tc", "qdisc", "del", "dev", "eth0", "root"]
@@ -179,7 +194,7 @@ struct Unit_VFS_ComposeStack {
         #expect(docker.actions == [Self.listPaused, Self.show])
     }
 
-    @Test(arguments: ["", "-a", "--all"], [Action.pause, .unpause, .restart, .exec])
+    @Test(arguments: ["", "-a", "--all"], [Action.pause, .unpause, .restart, .exec, .logs])
     private func aServiceNameThatIsEmptyOrAnOptionIsRefused(service: String, action: Action) async throws {
         let docker = Docker(folders: Self.owned)
         let stack = try stack(docker)

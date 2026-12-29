@@ -56,11 +56,16 @@ public struct SSHInvocation: Sendable {
         useUserConfig = options.useUserConfig
     }
 
-    /// The file that must exist at `SSHRuntimePaths.configFile` before any of the command lines runs.
-    public func configFile(knownHostsFile: String) throws(VFSError) -> SSHConfigFile {
+    /// The file that must exist at `SSHRuntimePaths.configFile` before any of the command lines runs. A scratch file
+    /// is for a key that is trusted for one connection only (security.md section 6.2).
+    public func configFile(knownHostsFile: String, scratchKnownHostsFile: String? = nil) throws(VFSError)
+        -> SSHConfigFile
+    {
         guard knownHostsFile.isAbsoluteSSHPath else { throw .nameInvalid("knownHostsFile") }
+        guard scratchKnownHostsFile?.isAbsoluteSSHPath != false else { throw .nameInvalid("scratchKnownHostsFile") }
         return SSHConfigFile(
-            knownHostsFile: knownHostsFile, homeDirectory: homeDirectory, useUserConfig: useUserConfig)
+            knownHostsFile: knownHostsFile, scratchKnownHostsFile: scratchKnownHostsFile,
+            homeDirectory: homeDirectory, useUserConfig: useUserConfig)
     }
 
     /// Not with `-N`: such a master outlives an engine that is killed. It carries `channel` on a pipe of ours instead,

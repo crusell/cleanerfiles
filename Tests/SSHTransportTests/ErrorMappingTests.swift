@@ -139,9 +139,10 @@ private let sessionRefused = "mux_client_request_session: session request failed
         #expect(SSHFailure.error(standardError: Data(), status: 255, source: source) == .connectionLost)
     }
 
-    @Test func aRefusedQuestionIsACancellation() {
+    /// Whatever `ssh` says after it.
+    @Test(arguments: [VFSError.cancelled, .hostKeyRejected]) func aRefusalOfTheUserIsTheReason(refusal: VFSError) {
         let text = Data("\(denied)\r\n".utf8)
-        #expect(SSHFailure.error(standardError: text, status: 255, source: .master, wasRefused: true) == .cancelled)
+        #expect(SSHFailure.error(standardError: text, status: 255, source: .master, refusal: refusal) == refusal)
     }
 
     @Test func textFromTheServerIsCleaned() {

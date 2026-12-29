@@ -12,10 +12,12 @@ import VFS
 public struct SSHConfigFile: Sendable {
     public let contents: String
 
-    /// The paths must have passed `String.isAbsoluteSSHPath`.
-    init(knownHostsFile: String, homeDirectory: String, useUserConfig: Bool) {
+    /// The paths must have passed `String.isAbsoluteSSHPath`. With a scratch file, `ssh` adds a new key to it and not
+    /// to `knownHostsFile`.
+    init(knownHostsFile: String, scratchKnownHostsFile: String?, homeDirectory: String, useUserConfig: Bool) {
         // Never `~`: ssh takes it from the password database, not from HOME.
-        let userKnownHosts = SSHQuoting.optionValue(path: "\(homeDirectory)/.ssh/known_hosts")
+        let knownHosts = [scratchKnownHostsFile, knownHostsFile, "\(homeDirectory)/.ssh/known_hosts"]
+            .compactMap { $0.map(SSHQuoting.optionValue) }.joined(separator: " ")
         var lines = [
             "ControlMaster no",
             "ControlPath none",
@@ -28,14 +30,27 @@ public struct SSHConfigFile: Sendable {
             "ConnectTimeout 20",
             "ServerAliveInterval 30",
             "ServerAliveCountMax 3",
-            "UserKnownHostsFile \(SSHQuoting.optionValue(path: knownHostsFile)) \(userKnownHosts)",
+            "UserKnownHostsFile \(knownHosts)",
             "StrictHostKeyChecking ask",
             "FingerprintHash sha256",
             "UpdateHostKeys no",
             "HashKnownHosts no",
             "ForwardAgent no",
             "ForwardX11 no",
+            // With any of these a user's config can make ssh trust a key that the app has never shown: from another
+            // file, from a command, from DNS, or without any check.
+            "GlobalKnownHostsFile /etc/ssh/ssh_known_hosts",
+            "KnownHostsCommand none",
+            "VerifyHostKeyDNS no",
+            "NoHostAuthenticationForLocalhost no",
+            // With `yes`, ssh also saves the key for the address of the host, which the app has not shown.
+            "CheckHostIP no",
         ]
+        // Only Apple's ssh knows this option, and an ssh that does not know one refuses the whole file. Not
+        // `IgnoreUnknown`: its first value wins, so it would switch off the user's own.
+        #if os(macOS)
+            lines.append("NoHostAuthenticationForProxyCommand no")
+        #endif
         if useUserConfig {
             lines.append("Include \(SSHQuoting.includeValue(path: "\(homeDirectory)/.ssh/config"))")
         }

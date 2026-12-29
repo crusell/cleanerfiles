@@ -4,7 +4,8 @@ import VFS
 
 private let log = Log(.sshTransport)
 
-/// What `ssh -G` says about the target and the jump hosts on the way to it: input for `PromptClassifier`.
+/// What `ssh -G` says about the target and the jump hosts on the way to it: input for `PromptClassifier`
+/// and `HostKeyFlow`.
 struct SSHResolution: Sendable {
     let target: SSHResolvedHost
     /// By the name under which an output lists the host. One that could not be resolved is missing.

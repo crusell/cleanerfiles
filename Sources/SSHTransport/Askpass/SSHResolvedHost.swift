@@ -6,6 +6,9 @@ public struct SSHResolvedHost: Sendable, Equatable {
     let user: String
     /// The name in prompts: `HostKeyAlias` if it is set, otherwise the resolved host name.
     let name: String
+    let port: UInt16
+    /// The name in known_hosts, in lower case: `HostKeyAlias` without a port, otherwise `host` or `[host]:port`.
+    let knownHostsName: String
     /// Absolute paths. One with a `%` token is left out, because `ssh -G` does not expand it.
     let keyPaths: [String]
     /// Every one is an argument for `SSHInvocation.resolve(jumpHost:)`.
@@ -29,6 +32,8 @@ public struct SSHResolvedHost: Sendable, Equatable {
         self.user = user
         // `ssh -G` leaves capitals in an IPv6 address, but the prompts have none.
         self.name = name.lowercased()
+        port = values["port"]?.first.flatMap(UInt16.init) ?? 22
+        knownHostsName = values["hostkeyalias"] != nil || port == 22 ? self.name : "[\(self.name)]:\(port)"
         keyPaths = (values["identityfile"] ?? []).compactMap { value in
             let parts = value.split(separator: "%%", omittingEmptySubsequences: false)
             guard !parts.contains(where: { $0.contains("%") }) else { return nil }

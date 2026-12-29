@@ -11,7 +11,8 @@ enum SSHFailure {
     /// a banner.
     private static let linesOfOneFailure = 2
 
-    /// For an `ssh` that failed by itself (status 255), from the end of its standard error.
+    /// For an `ssh` that failed by itself (status 255), from the end of its standard error. `refusal` is what the user's
+    /// own refusal means, and then the text does not count.
     ///
     /// The last line that a row knows decides, among the last two. A line that no row knows can follow it, such as
     /// `Connection to <address> port <n> timed out` after the line about the banner exchange. Within one line the order
@@ -19,8 +20,8 @@ enum SSHFailure {
     /// `Connection closed by UNKNOWN port 65535`), then the rows that name a cause, the banner exchange among them, and
     /// last the rows of a lost connection, `Connection closed by <address>` among them. So neither that row nor the
     /// proxy's takes a line from another.
-    static func error(standardError: Data, status: Int32, source: Source, wasRefused: Bool = false) -> VFSError {
-        if wasRefused { return .cancelled }
+    static func error(standardError: Data, status: Int32, source: Source, refusal: VFSError? = nil) -> VFSError {
+        if let refusal { return refusal }
         // Split as bytes, because `\r\n` is a single `Character`.
         let lines = standardError.split(separator: UInt8(ascii: "\n"))
             .map { String(decoding: $0.last == UInt8(ascii: "\r") ? $0.dropLast() : $0, as: UTF8.self) }

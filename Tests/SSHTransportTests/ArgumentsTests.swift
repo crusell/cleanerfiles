@@ -259,6 +259,9 @@ import VFS
         #expect(throws: VFSError.nameInvalid("homeDirectory")) { try Self.invocation(.ssh(host: "h"), home: path) }
         let ssh = try Self.invocation(.ssh(host: "h"))
         #expect(throws: VFSError.nameInvalid("knownHostsFile")) { try ssh.configFile(knownHostsFile: path) }
+        #expect(throws: VFSError.nameInvalid("scratchKnownHostsFile")) {
+            try ssh.configFile(knownHostsFile: Self.knownHosts, scratchKnownHostsFile: path)
+        }
     }
 
     // MARK: Runtime paths
@@ -267,8 +270,14 @@ import VFS
         let paths = try Self.paths()
         #expect(paths.controlPath == Self.control)
         #expect(paths.configFile == Self.config)
-        for path in [paths.controlPath, paths.configFile] {
+        #expect(paths.scratchKnownHostsFile == "/run/cfm/k0f8b2c4d1e3a4b5")
+        for path in [paths.controlPath, paths.configFile, paths.scratchKnownHostsFile] {
             #expect(try #require(path.split(separator: "/").last).utf8.count <= 16)
+        }
+        // SSHStaleMasters takes a name with this letter for a control socket.
+        for path in [paths.configFile, paths.scratchKnownHostsFile] {
+            let name = try #require(path.split(separator: "/").last)
+            #expect(!name.hasPrefix(SSHRuntimePaths.controlPrefix))
         }
     }
 
@@ -325,7 +334,14 @@ import VFS
 
     // MARK: Generated file
 
-    static let forcedLines = """
+    #if os(macOS)
+        private static let forcedOnMacOSOnly = "NoHostAuthenticationForProxyCommand no\n"
+    #else
+        private static let forcedOnMacOSOnly = ""
+    #endif
+
+    static let forcedLines =
+        """
         ControlMaster no
         ControlPath none
         ControlPersist no
@@ -344,14 +360,54 @@ import VFS
         HashKnownHosts no
         ForwardAgent no
         ForwardX11 no
+        GlobalKnownHostsFile /etc/ssh/ssh_known_hosts
+        KnownHostsCommand none
+        VerifyHostKeyDNS no
+        NoHostAuthenticationForLocalhost no
+        CheckHostIP no
 
-        """
+        """ + forcedOnMacOSOnly
 
     @Test func generatedFileHoldsTheForcedOptionsFirst() throws {
         let file = try Self.invocation(.ssh(host: "h")).configFile(knownHostsFile: Self.knownHosts)
         #expect(
             file.contents == Self.forcedLines + "Include /Users/anna/.ssh/config\nInclude /etc/ssh/ssh_config\n")
         #expect(!file.contents.contains("~"))
+    }
+
+    @Test func scratchFileComesBeforeTheOtherKnownHostsFiles() throws {
+        let ssh = try Self.invocation(.ssh(host: "h"))
+        let file = try ssh.configFile(
+            knownHostsFile: Self.knownHosts, scratchKnownHostsFile: "/run/a b:\u{FC}/scratch")
+        let lines = file.contents.split(separator: "\n")
+        #expect(
+            lines.filter { $0.hasPrefix("UserKnownHostsFile ") } == [
+                "UserKnownHostsFile \"/run/a b:\u{FC}/scratch\" \"\(Self.knownHosts)\" /Users/anna/.ssh/known_hosts"
+            ])
+    }
+
+    /// An option of this family makes ssh trust a key without a question, so a new one must not go unnoticed.
+    @Test(.enabled(if: FileManager.default.isExecutableFile(atPath: "/usr/bin/ssh")))
+    func everyOptionThatSkipsHostAuthenticationIsForced() throws {
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = URL(filePath: "/usr/bin/ssh")
+        process.arguments = ["-F", "/dev/null", "-G", "host.invalid"]
+        process.environment = ["HOME": "/nonexistent", "PATH": "/usr/bin:/bin", "LC_ALL": "C"]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0)
+
+        let known = text.split(separator: "\n").map { String($0.prefix { $0 != " " }) }
+            .filter { $0.hasPrefix("nohostauthentication") }
+        let contents = try Self.invocation(.ssh(host: "h")).configFile(knownHostsFile: Self.knownHosts).contents
+        let forced = contents.split(separator: "\n").map { $0.prefix { $0 != " " }.lowercased() }
+        #expect(!known.isEmpty)
+        #expect(Set(known).subtracting(forced) == [])
     }
 
     @Test func turningTheUserConfigOffDropsOnlyItsInclude() throws {
@@ -423,6 +479,16 @@ import VFS
                 ("HashKnownHosts", "yes", "yes", "no"),
                 ("ForwardAgent", "yes", "yes", "no"),
                 ("ForwardX11", "yes", "yes", "no"),
+                (
+                    "GlobalKnownHostsFile", "\(probe.root)/global_known_hosts", "\(probe.root)/global_known_hosts",
+                    "/etc/ssh/ssh_known_hosts"
+                ),
+                // ssh -G prints no knownhostscommand line for "none".
+                ("KnownHostsCommand", "/usr/bin/true", "/usr/bin/true", nil),
+                ("VerifyHostKeyDNS", "yes", "true", "false"),
+                ("NoHostAuthenticationForLocalhost", "yes", "yes", "no"),
+                ("CheckHostIP", "yes", "yes", "no"),
+                ("NoHostAuthenticationForProxyCommand", "yes", "yes", "no"),
             ]
         }
 
@@ -490,6 +556,18 @@ import VFS
                         unforced.options[conflict.option.lowercased()] == [conflict.printedUserValue],
                         "\(conflict.option)")
                 }
+            }
+        }
+
+        @Test func sshReadsTheThreeKnownHostsFilesInOrder() throws {
+            try SSHGProbe.run { probe in
+                let ssh = try Self.invocation(.ssh(host: "h"), directory: probe.root, home: probe.home)
+                let scratch = "\(probe.root)/scratch a:\u{FC}"
+                let app = "\(probe.root)/App Data:\u{FC}/known hosts"
+                let path = try Self.paths(probe.root).configFile
+                try ssh.configFile(knownHostsFile: app, scratchKnownHostsFile: scratch).write(to: path)
+                let options = try probe.read(["/usr/bin/ssh", "-F", path, "--", "h"]).options
+                #expect(options["userknownhostsfile"] == ["\(scratch) \(app) \(probe.home)/.ssh/known_hosts"])
             }
         }
 

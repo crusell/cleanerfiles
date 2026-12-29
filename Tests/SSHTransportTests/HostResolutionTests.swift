@@ -71,11 +71,31 @@ struct Unit_SSH_HostResolution {
                 Host jump
                   HostName jump.example
                   HostKeyAlias jump.alias
+                  Port 2200
                 """
         try await withHome(config) { home in
             let resolution = try await home.resolve()
             #expect(resolution.target.name == "target.alias")
+            #expect(resolution.target.knownHostsName == "target.alias")
+            #expect(resolution.target.port == 22)
             #expect(resolution.jumpHosts["jump"]?.name == "jump.alias")
+            #expect(resolution.jumpHosts["jump"]?.knownHostsName == "jump.alias")
+            #expect(resolution.jumpHosts["jump"]?.port == 2200)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func theNameInKnownHostsHasThePortUnlessItIs22() async throws {
+        let config =
+            Self.target + """
+                  ProxyJump carol@Jump.Example:2200,[2001:DB8::7]:2222
+                """
+        try await withHome(config) { home in
+            let resolution = try await home.resolve()
+            #expect(resolution.target.knownHostsName == "target.example")
+            #expect(
+                Set(resolution.jumpHosts.values.map(\.knownHostsName)) == [
+                    "[jump.example]:2200", "[2001:db8::7]:2222",
+                ])
         }
     }
 
