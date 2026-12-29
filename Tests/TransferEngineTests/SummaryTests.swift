@@ -16,14 +16,6 @@ extension Failures {
     }
 }
 
-extension TransferQueue {
-    /// In one step, before anything that Retry has started can do something.
-    fileprivate func retryAndCancel(_ job: JobID) throws {
-        try retryFailed(job)
-        try cancel(job)
-    }
-}
-
 /// transfers.md section 13.
 @Suite(.tags(.unit), .timeLimit(.minutes(5)))
 struct Unit_Transfer_Summary: SchedulerFixtures {

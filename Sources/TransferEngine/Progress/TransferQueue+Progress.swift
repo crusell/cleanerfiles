@@ -171,7 +171,7 @@ extension TransferQueue {
             || active.values.contains { record in
                 !record.progress.changedDirectories.isEmpty
                     || !record.job.job.state.isTerminal
-                        && (record.progress.isDue || record.runs.contains { !$0.isHeld })
+                        && record.wantsProgress
             }
     }
 
@@ -179,7 +179,7 @@ extension TransferQueue {
         let now = clock.now()
         for record in active.values.sorted(by: { $0.job.job.queuePosition < $1.job.job.queuePosition }) {
             for run in record.runs { measure(run) }
-            if record.progress.isDue || record.runs.contains(where: { !$0.isHeld }) { offerProgress(of: record) }
+            if record.wantsProgress { offerProgress(of: record) }
             if !record.progress.changedDirectories.isEmpty,
                 record.progress.lastStateChange.map({ now - $0 >= Self.directoryInterval }) ?? true
             {
@@ -188,6 +188,10 @@ extension TransferQueue {
         }
         send(coalescer.due(at: now))
     }
+}
+
+extension ActiveJob {
+    fileprivate var wantsProgress: Bool { progress.isDue || runs.contains { !$0.isHeld } }
 }
 
 /// What the queue keeps of a job for its events.

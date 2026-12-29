@@ -54,6 +54,10 @@ package struct OutcomeTally: Sendable, Equatable {
 
     package init() {}
 
+    package init(_ items: [TransferItem]) {
+        for item in items { add(item.item) }
+    }
+
     /// Ignores an item that has not ended or was cancelled.
     package mutating func add(_ item: JobItem) {
         count(item, by: 1)

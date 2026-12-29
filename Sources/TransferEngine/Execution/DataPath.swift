@@ -319,9 +319,11 @@ extension ItemWork {
     var isRepeat: Bool { item.item.lastError?.isInterruption == true }
 
     /// Call before the first rename of the source. True if an earlier run has done it and only the answer was lost: the
-    /// source is gone, and what has the new name is what the source was. Otherwise the journal has the source as it is
-    /// now when this returns, so that a repeat can tell.
+    /// source is gone, and what has the new name is what the source was. Otherwise the journal has what the source was
+    /// when this returns, so that a repeat can tell.
     fileprivate func hasRenamed(_ details: inout ItemDetails) async throws -> Bool {
+        // The expansion has saved it. Only a repeat has to look, which costs a round trip.
+        if !isRepeat, details.sourceSnapshot?.modified != nil { return false }
         let (fileSystem, from) = try requiredSource
         let source: Entry?
         do { source = try await fileSystem.entryIfPresent(at: from) } catch {

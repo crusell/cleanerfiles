@@ -160,25 +160,15 @@ extension TransferQueue {
         let ended = try unlisted.subtracting(live.map(\.item.id)).compactMap { try journal.item($0) }
         let unfinished = try journal.parentsOfUnfinished(of: id)
 
-        let operation = job.job.spec.operation
-        let isExpanded = !Expansion.fileSystems(of: operation).isEmpty
-        let record = ActiveJob(job, expansion: isExpanded ? makeExpansion(of: id) : nil)
+        let record = makeRecord(of: job)
         record.unlisted = unlisted
-        var tally = OutcomeTally()
-        for item in try journal.itemsOfSummary(of: id) { tally.add(item.item) }
         // The error of the lister is not known any more, but the job must not end as completed.
-        record.expansionFailed =
-            try job.job.counters.expansionComplete
-            && journal.topLevelItemCount(of: id) < Expansion.sourceCount(of: operation)
+        record.expansionFailed = try job.job.counters.expansionComplete && isMissingSources(job)
         // What was left of their delays is not known.
         for item in live where item.item.state == .retryWait { record.deadlines[item.item.id] = clock.now() }
-        takeOver(job, (live + ended).sorted { $0.item.id < $1.item.id }, by: record)
-        for item in live where item.isExpanded && !unlisted.contains(item.item.id) {
-            record.unlisted.remove(item.item.id)
-            record.order.listed(item.item.id)
-            offer(item.item.id, of: record)
-        }
-        record.tally = tally
+        let listed = live.filter { $0.isExpanded && !unlisted.contains($0.item.id) }.map(\.item.id)
+        takeOver(job, (live + ended).sorted { $0.item.id < $1.item.id }, listed: listed, by: record)
+        record.tally = OutcomeTally(try journal.itemsOfSummary(of: id))
         try record.renewOutcomes(of: unfinished) { try journal.item($0)?.parentItemID }
         active[id] = record
         // Their partial data is at their destinations, or on its way to be put in place.

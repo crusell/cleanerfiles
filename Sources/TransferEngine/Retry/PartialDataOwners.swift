@@ -58,14 +58,15 @@ extension TransferItem {
         tempName != nil || isDirectPartial || step != .none && step != .madeFolder
     }
 
-    /// As `Journal.forgetPartialData` does, for an item that waits for no decision. The worst that can follow is an orphaned file, which the next item with
-    /// that name asks about.
+    /// Somebody else writes where the item has partial data, so from now on it is not its own. What the user has decided
+    /// was about what was there before, so that goes too, but a question that is open stays. The worst that can follow
+    /// is an orphaned file, which the next item with that name asks about.
     mutating func forgetPartialData() {
         tempName = nil
         isDirectPartial = false
         step = .none
         var details = ItemDetails(self)
-        details.conflict = nil
+        if item.state != .needsDecision { details.conflict = nil }
         apply(details)
     }
 }

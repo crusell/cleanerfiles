@@ -145,20 +145,16 @@ package final class RunControl: Sendable {
     /// task is cancelled, within 1 s also while it waits for the speed limit.
     package func willWrite(_ count: Int) async throws {
         try throwIfStopped()
-        if let speedLimit {
-            condition.withLock { state.isWaitingForLimit = true }
-            do {
-                try await speedLimit.take(count, check: throwIfStopped)
-            } catch {
-                condition.withLock { state.isWaitingForLimit = false }
-                throw error
+        condition.withLock { state.isWaitingForLimit = speedLimit != nil }
+        defer {
+            let time = now()
+            // In one step, so that the watchdog never sees the old time without the wait.
+            condition.withLock {
+                state.isWaitingForLimit = false
+                state.activeAt = time
             }
         }
-        let time = now()
-        condition.withLock {
-            state.isWaitingForLimit = false
-            state.activeAt = time
-        }
+        try await speedLimit?.take(count, check: throwIfStopped)
     }
 
     /// For a copy that cannot continue after it has ended (local to local): blocks the calling thread while a pause

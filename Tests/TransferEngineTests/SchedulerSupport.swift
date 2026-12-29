@@ -534,10 +534,10 @@ func withQueue(
             conflicts: conflicts, writes: writes, events: events))
 }
 
-/// `first` leaves a job that has ended, and `second` goes on with it: with the same queue or, if the engine
+/// `first` leaves a job that has ended, or is paused without `endsAtRest`, and `second` goes on with it: with the same queue or, if the engine
 /// `restarts`, with a new one on the same journal.
 func withQueues(
-    restarts: Bool, runningItems: Int = 4, sessions: FakeSessions = FakeSessions(),
+    restarts: Bool, endsAtRest: Bool = true, runningItems: Int = 4, sessions: FakeSessions = FakeSessions(),
     performer: FakePerformer = FakePerformer(), itemPerformer: (any ItemPerformer)? = nil,
     first: (TestQueue) async throws -> JobID, second: (TestQueue, JobID) async throws -> Void
 ) async throws {
@@ -549,7 +549,7 @@ func withQueues(
         ) { test in
             let id = try await first(test)
             job = id
-            #expect(await test.queue.wait { $0.isEmpty })
+            if endsAtRest { #expect(await test.queue.wait { $0.isEmpty }) }
             if !restarts { try await second(test, id) }
         }
         guard restarts, let job else { return }
@@ -564,6 +564,12 @@ extension TransferQueue {
     /// What the journal says, in the order of the ids.
     func items(of job: JobID) throws -> [TransferItem] {
         try journal.items(of: job)
+    }
+
+    /// In one step, before anything that Retry has started can do something.
+    func retryAndCancel(_ job: JobID) throws {
+        try retryFailed(job)
+        try cancel(job)
     }
 
     func directoriesToList(of job: JobID) throws -> [JobItemID] {

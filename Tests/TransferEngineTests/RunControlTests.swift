@@ -28,36 +28,6 @@ private func failing(_ fileSystem: InMemoryFileSystem, after bytes: Int) -> Faul
     FaultyFileSystem(fileSystem, faults: [.failWrite(afterBytes: UInt64(bytes), with: .connectionLost)])
 }
 
-/// Copies within itself without a word of progress, as a clone does.
-private struct Cloning: FileSystem {
-    let wrapped: InMemoryFileSystem
-
-    var id: FileSystemID { wrapped.id }
-    func capabilities(at path: VFSPath) async throws -> Capabilities { try await wrapped.capabilities(at: path) }
-    func list(_ directory: VFSPath) -> AsyncThrowingStream<[Entry], any Error> { wrapped.list(directory) }
-    func stat(_ path: VFSPath, followSymlinks: Bool) async throws -> Entry {
-        try await wrapped.stat(path, followSymlinks: followSymlinks)
-    }
-    func makeName(_ display: String) async throws -> FileName { try await wrapped.makeName(display) }
-    func openRead(_ path: VFSPath, offset: UInt64) async throws -> any ByteSource {
-        try await wrapped.openRead(path, offset: offset)
-    }
-    func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
-        try await wrapped.openWrite(path, options: options)
-    }
-    func createDirectory(_ path: VFSPath) async throws { try await wrapped.createDirectory(path) }
-    func remove(_ path: VFSPath) async throws { try await wrapped.remove(path) }
-    func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
-        try await wrapped.rename(from, to: to, overwrite: overwrite)
-    }
-    func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws {
-        try await wrapped.setAttributes(path, changes)
-    }
-    func copyWithinFileSystem(_ from: VFSPath, to: VFSPath, progress: (@Sendable (UInt64) -> Void)?) async throws {
-        try await wrapped.copyWithinFileSystem(from, to: to, progress: nil)
-    }
-}
-
 @Suite(.tags(.unit), .timeLimit(.minutes(1)))
 struct Unit_Transfer_SchedulerRunControl {
     private enum Event: Equatable {
@@ -306,7 +276,8 @@ struct Unit_Transfer_SchedulerRunControl {
     func aCopyByTheFileSystem(reports: Bool) async throws {
         let memory = try await fromAndTo(partSize: chunk)
         try await memory.put(content, at: "from/file")
-        let fileSystem: any FileSystem = reports ? memory : Cloning(wrapped: memory)
+        var fileSystem = RecordingFileSystem(memory)
+        fileSystem.reportsProgress = reports
         let setup = ItemCopySetup(
             source: fileSystem, try path("from/file"), destination: fileSystem, try path("to/file"))
         #expect(try await setup.run(chunkSize: chunk).wasServerSide)

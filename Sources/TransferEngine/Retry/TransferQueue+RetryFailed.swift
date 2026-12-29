@@ -10,18 +10,13 @@ extension TransferQueue {
         guard let job = try journal.job(id) else { throw JournalError.unknownJob(id) }
         guard job.job.state == .failed || job.job.state == .completedWithErrors else { return }
 
-        let operation = job.job.spec.operation
         let ended = try journal.itemsOfSummary(of: id)
-        // The lister takes up the sources that have no item. It adds them in order, so the last ones are missing.
-        let isMissingSources = try journal.topLevelItemCount(of: id) < Expansion.sourceCount(of: operation)
-        var tally = OutcomeTally()
-        for item in ended { tally.add(item.item) }
+        let isMissingSources = try isMissingSources(job)
 
         // Its lister may not have returned yet. Then nothing of the job may be made twice.
-        let isExpanded = !Expansion.fileSystems(of: operation).isEmpty
-        let record = active[id] ?? ActiveJob(job, expansion: isExpanded ? makeExpansion(of: id) : nil)
+        let record = active[id] ?? makeRecord(of: job)
         active[id] = record
-        record.tally = tally
+        record.tally = OutcomeTally(ended)
         record.expansionFailed = false
         // Also if there was nothing to do.
         defer { dropIfEnded(record) }

@@ -165,20 +165,13 @@ package final class Journal {
         }
     }
 
-    /// Somebody else writes where these items have partial data, so from now on it is not theirs. What the user has
-    /// decided was about what was there before, so that goes too, but a question that is open stays.
-    package func forgetPartialData(of items: [JobItemID]) throws {
+    /// See `TransferItem.forgetPartialData`.
+    package func forgetPartialData(of ids: [JobItemID]) throws {
         let updatedAt = Value(now())
         try write {
-            for item in items {
-                try database.run(
-                    """
-                    UPDATE items SET temp_name = NULL, direct_partial = 0,
-                    step = '\(TransferItem.Step.none.rawValue)', updated_at = ?,
-                    conflict = CASE state WHEN '\(JobItem.State.needsDecision.rawValue)' THEN conflict END
-                    WHERE id = ?
-                    """, [updatedAt, .integer(item)])
-            }
+            var items = try ids.compactMap(item)
+            for index in items.indices { items[index].forgetPartialData() }
+            try save(items, updatedAt: updatedAt)
         }
     }
 

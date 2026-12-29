@@ -106,6 +106,17 @@ package actor TransferQueue: ExpansionOwner {
         Expansion(job: job, fileSystem: { [sessions] in try await sessions.browseSession($0) })
     }
 
+    /// For a job of the journal that is not in memory.
+    func makeRecord(of job: TransferJob) -> ActiveJob {
+        let isExpanded = !Expansion.fileSystems(of: job.job.spec.operation).isEmpty
+        return ActiveJob(job, expansion: isExpanded ? makeExpansion(of: job.job.id) : nil)
+    }
+
+    /// The lister takes up the sources that have no item. It adds them in order, so the last ones are missing.
+    func isMissingSources(_ job: TransferJob) throws -> Bool {
+        try journal.topLevelItemCount(of: job.job.id) < Expansion.sourceCount(of: job.job.spec.operation)
+    }
+
     /// Every job in the journal, in queue order. Works also when the queue has halted.
     package func jobs() throws -> [Job] {
         try journal.jobs().map(\.job)

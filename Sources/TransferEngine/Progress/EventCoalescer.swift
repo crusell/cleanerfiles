@@ -6,17 +6,13 @@ package struct EventCoalescer: Sendable {
 
     private struct Sent: Sendable {
         var at: Duration
-        /// Nil after a Retry, of which only the time of the last send is known.
+        /// Nil after the job has ended: only the time still counts, for a Retry.
         var value: JobProgress?
     }
 
     private var live: [JobID: Sent] = [:]
     /// Apart from `live`, which only has jobs that are kept waiting.
     private var kept: [JobID: JobProgress] = [:]
-    /// The time of the last send of jobs that ended less than `interval` after it.
-    private var ended: [JobID: Duration] = [:]
-    /// Nothing in `ended` can be forgotten before this.
-    private var nextSweep: Duration?
 
     package init() {}
 
@@ -26,7 +22,6 @@ package struct EventCoalescer: Sendable {
     package mutating func offer(_ progress: JobProgress, at now: Duration) -> [EngineEvent] {
         sweep(at: now)
         let id = progress.jobID
-        if let time = ended.removeValue(forKey: id) { live[id] = Sent(at: time, value: nil) }
         if let last = live[id] {
             if last.value == progress {
                 kept[id] = nil
@@ -41,12 +36,14 @@ package struct EventCoalescer: Sendable {
     }
 
     /// Whether `offer` would send progress of the job now. So the caller need not build what would only be kept.
-    package func canSend(_ id: JobID, at now: Duration) -> Bool { isAllowed(id, at: now) }
+    package func canSend(_ id: JobID, at now: Duration) -> Bool {
+        live[id].map { now - $0.at >= Self.interval } ?? true
+    }
 
     /// What was kept and may be sent now. Jobs in a fixed order.
     package mutating func due(at now: Duration) -> [EngineEvent] {
         sweep(at: now)
-        return kept.keys.filter { isAllowed($0, at: now) }.sorted().compactMap { id in
+        return kept.keys.filter { canSend($0, at: now) }.sorted().compactMap { id in
             kept[id].map { send($0, at: now) }
         }
     }
@@ -59,27 +56,20 @@ package struct EventCoalescer: Sendable {
     /// Always returns the change itself, as the last element. Kept progress of the job goes before it if the limit
     /// allows, else it is kept further, and dropped if the state is terminal: the change has the final counters.
     package mutating func stateChanged(_ change: JobStateChange, at now: Duration) -> [EngineEvent] {
-        sweep(at: now)
         let id = change.jobID
         var events: [EngineEvent] = []
-        if let progress = kept[id], isAllowed(id, at: now) { events.append(send(progress, at: now)) }
+        if let progress = kept[id], canSend(id, at: now) { events.append(send(progress, at: now)) }
         if change.state.isTerminal {
             kept[id] = nil
-            if let last = live.removeValue(forKey: id), last.at + Self.interval > now {
-                ended[id] = last.at
-                nextSweep = min(nextSweep ?? last.at + Self.interval, last.at + Self.interval)
-            }
+            live[id]?.value = nil
         }
+        sweep(at: now)
         events.append(.jobStateChanged(change))
         return events
     }
 
     /// How many jobs it remembers something of.
-    package var trackedJobs: Int { live.count + ended.count }
-
-    private func isAllowed(_ id: JobID, at now: Duration) -> Bool {
-        live[id].map { now - $0.at >= Self.interval } ?? true
-    }
+    package var trackedJobs: Int { live.count }
 
     private mutating func send(_ progress: JobProgress, at now: Duration) -> EngineEvent {
         live[progress.jobID] = Sent(at: now, value: progress)
@@ -88,8 +78,7 @@ package struct EventCoalescer: Sendable {
     }
 
     private mutating func sweep(at now: Duration) {
-        guard let due = nextSweep, now >= due else { return }
-        ended = ended.filter { $0.value + Self.interval > now }
-        nextSweep = ended.values.min().map { $0 + Self.interval }
+        // `nextDue` needs the entry of a job that is kept waiting.
+        live = live.filter { $0.value.value != nil || kept[$0.key] != nil || now - $0.value.at < Self.interval }
     }
 }

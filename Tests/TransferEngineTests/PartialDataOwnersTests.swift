@@ -20,13 +20,6 @@ private enum Interference: CaseIterable, Sendable {
     case sameName, partName, folderAbove
 }
 
-extension TransferQueue {
-    fileprivate func retryAndCancel(_ job: JobID) throws {
-        try retryFailed(job)
-        try cancel(job)
-    }
-}
-
 /// A folder tree here, and a server on which writing fails as long as `error` is set.
 private struct Scene {
     let near = InMemoryFileSystem()
@@ -315,31 +308,22 @@ struct Unit_Transfer_PartialDataOwners: SchedulerFixtures {
         scene.recorded.before = { call in
             if call.operation == .remove, isDenied.value { throw VFSError.permissionDenied(call.paths[0]) }
         }
-        try await withJournalDirectory { [scene] directory in
-            var job: JobID?
-            func goOn(_ test: TestQueue, _ id: JobID) async throws {
-                try await scene.interfereWhilePaused(interference, in: test)
-                try await retryAsks(
-                    id, interference == .sameName ? .fileExists : .partialExists, scene, in: test,
-                    isPaused: true)
-            }
-            try await withQueue(
-                sessions: scene.sessions, itemPerformer: DataPath(), directory: directory
-            ) { test in
+        try await withQueues(
+            restarts: restarts, endsAtRest: false, sessions: scene.sessions, itemPerformer: DataPath(),
+            first: { [scene] test in
                 let id = try await test.queue.submit(scene.copy("one/X"))
-                job = id
                 await test.changes.wait { $0.contains { $0.state == .paused } }
                 #expect(try await test.queue.items(of: id)[0].tempName?.display == ".X.cfmpart")
                 #expect(try await scene.server.content("to/.X.cfmpart") == partial)
                 scene.error.update { $0 = nil }
                 isDenied.update { $0 = false }
-                if !restarts { try await goOn(test, id) }
-            }
-            guard restarts, let job else { return }
-            try await withQueue(
-                sessions: scene.sessions, itemPerformer: DataPath(), directory: directory
-            ) { test in try await goOn(test, job) }
-        }
+                return id
+            },
+            second: { [scene] test, id in
+                try await scene.interfereWhilePaused(interference, in: test)
+                try await retryAsks(
+                    id, interference == .sameName ? .fileExists : .partialExists, scene, in: test, isPaused: true)
+            })
     }
 
     // MARK: (h) A paused job of an earlier queue

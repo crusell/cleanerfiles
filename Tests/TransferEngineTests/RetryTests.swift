@@ -622,26 +622,20 @@ struct Unit_Transfer_Retry: SchedulerFixtures {
             #expect(try await test.queue.directoriesToList(of: job).isEmpty)
             await test.isAtRest()
         }
-        try await withJournalDirectory { directory in
-            var job = JobID()
-            try await withQueue(sessions: FakeSessions([source]), performer: performer, directory: directory) { test in
-                let id = try await test.queue.submit(copy("a"))
-                job = id
-                try await test.items(of: id) { $0.count == (isListed ? 4 : 1) }
+        try await withQueues(
+            restarts: onNewQueue, endsAtRest: false, sessions: FakeSessions([source]), performer: performer,
+            first: { test in
+                let job = try await test.queue.submit(copy("a"))
+                try await test.items(of: job) { $0.count == (isListed ? 4 : 1) }
                 if isListed {
-                    #expect(await test.queue.wait { $0.active[id]?.job.job.counters.expansionComplete == true })
+                    #expect(await test.queue.wait { $0.active[job]?.job.job.counters.expansionComplete == true })
                 }
                 mayFail.update { $0 = true }
                 try await test.paused(job)
                 let items = try await test.queue.items(of: job)
                 #expect(items.allSatisfy { $0.item.state == .failed && $0.item.lastError == .insufficientSpace })
-                if !onNewQueue { try await finish(test, job) }
-            }
-            guard onNewQueue else { return }
-            try await withQueue(sessions: FakeSessions([source]), performer: performer, directory: directory) { test in
-                try await finish(test, job)
-            }
-        }
+                return job
+            }, second: finish)
     }
 
     /// `y` finds the disk full below `a/b`, and `x` in `a` is skipped or fails otherwise.
@@ -671,22 +665,15 @@ struct Unit_Transfer_Retry: SchedulerFixtures {
             #expect(judged.values == ["b false false", "a \(sibling == .failed) \(sibling == .skipped)"])
             await test.isAtRest()
         }
-        try await withJournalDirectory { directory in
-            var job = JobID()
-            try await withQueue(
-                runningItems: 1, sessions: FakeSessions([source]), performer: performer, directory: directory
-            ) { test in
-                let id = try await test.queue.submit(copy("a"))
-                job = id
-                try await test.paused(id)
-                #expect(await test.queue.wait { $0.runs.isEmpty && $0.active[id]?.lister == nil })
-                if !onNewQueue { try await finish(test, job) }
-            }
-            guard onNewQueue else { return }
-            try await withQueue(
-                runningItems: 1, sessions: FakeSessions([source]), performer: performer, directory: directory
-            ) { test in try await finish(test, job) }
-        }
+        try await withQueues(
+            restarts: onNewQueue, endsAtRest: false, runningItems: 1, sessions: FakeSessions([source]),
+            performer: performer,
+            first: { test in
+                let job = try await test.queue.submit(copy("a"))
+                try await test.paused(job)
+                #expect(await test.queue.wait { $0.runs.isEmpty && $0.active[job]?.lister == nil })
+                return job
+            }, second: finish)
     }
 
     @Test func aMovedFolderRemovesItsSourceAfterAFullDisk() async throws {
