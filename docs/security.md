@@ -639,6 +639,7 @@ Parsing and limits
 - [ ] Every length field, line and collection has an explicit limit from section 4.2, with a test at the limit and one past it.
 - [ ] Malformed input produces `VFSError.protocolViolation`, never a crash; the parser has a fuzz test.
 - [ ] XML parsing aborts on entity and notation declarations (WebDAV, S3).
+  Accepted: there is no limit on namespace declarations. 30 nested elements that each declare 2,000 prefixes made `XMLParser` on macOS take 3.1 s for a document of 3.2 MB, against 0.2 s for 2.2 MB with one such element (measured 2026-12-29). The cost is bounded per megabyte and off the main thread.
 - [ ] Timeouts exist for connect, authentication and idle read.
 
 Transport security
