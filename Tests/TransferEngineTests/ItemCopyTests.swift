@@ -7,20 +7,8 @@ import VFS
 
 private typealias Operation = FaultyFileSystem.Operation
 
-private let far = FileSystemID.connection(UUID())
-
-private func path(_ text: String) throws -> VFSPath {
-    try text.split(separator: "/").reduce(VFSPath.root) { try $0.appending(String($1)) }
-}
-
 private func bytes(_ count: Int, seed: UInt64) -> Data {
     SeededContent(seed: seed).bytes(at: 0, count: count)
-}
-
-private func capabilities(_ change: (inout Capabilities) -> Void) -> Capabilities {
-    var capabilities = Capabilities.inMemoryDefault
-    change(&capabilities)
-    return capabilities
 }
 
 private let withoutAtomicRename = capabilities { $0.atomicRename = false }
@@ -34,32 +22,9 @@ private let longAgo = Timestamp(seconds: 981_173_106, nanoseconds: 0, precision:
 /// What belongs to somebody else.
 private let foreign = bytes(11, seed: 3)
 
-/// A file system with the folders `from` and `to`.
-private func memory(
-    _ id: FileSystemID = .local, _ capabilities: Capabilities = .inMemoryDefault
-) async throws -> InMemoryFileSystem {
-    let fileSystem = InMemoryFileSystem(id: id, capabilities: capabilities, partSize: chunk)
-    try await fileSystem.createDirectory(path("from"))
-    try await fileSystem.createDirectory(path("to"))
-    return fileSystem
-}
-
 extension InMemoryFileSystem {
-    fileprivate func put(_ data: Data, at text: String) async throws {
-        try await writeFile(path(text), data, options: WriteOptions(mode: .truncate))
-    }
-
-    /// Nil if nothing is there.
-    fileprivate func content(_ text: String) async throws -> Data? {
-        do { return try await readAll(path(text)) } catch VFSError.notFound { return nil }
-    }
-
     fileprivate func target(_ text: String) async throws -> String? {
         try await stat(path(text), followSymlinks: false).symlinkTarget
-    }
-
-    fileprivate func names(in text: String) async throws -> [String] {
-        try await entries(path(text)).map(\.name.display)
     }
 }
 
@@ -126,11 +91,11 @@ private struct Case {
             $0.atomicRename = way.renamesAtomically
             $0.sinkPublishesAtomically = way.publishesOnFinish
         }
-        source = try await memory(.local, way.isOneFileSystem ? capabilities : .inMemoryDefault)
+        source = try await fromAndTo(.local, way.isOneFileSystem ? capabilities : .inMemoryDefault, partSize: chunk)
         try await source.put(new, at: "from/file")
         // A copy made now is then younger, and cannot be taken for its source.
         try await source.setAttributes(path("from/file"), AttributeChanges(modified: longAgo))
-        destination = way.isOneFileSystem ? source : try await memory(far, capabilities)
+        destination = way.isOneFileSystem ? source : try await fromAndTo(far, capabilities, partSize: chunk)
         if way.replaces { try await destination.put(old, at: "to/file") }
 
         recordedSource = RecordingFileSystem(
@@ -186,7 +151,7 @@ struct Unit_Transfer_DataPathCopy {
 
     @Test(arguments: sizes)
     func copiesEveryByte(size: Int) async throws {
-        let (source, destination) = (try await memory(), try await memory(far))
+        let (source, destination) = (try await fromAndTo(partSize: chunk), try await fromAndTo(far, partSize: chunk))
         let content = bytes(size, seed: 7)
         try await source.put(content, at: "from/file")
         let setup = try setup(source, destination)
@@ -384,7 +349,10 @@ struct Unit_Transfer_DataPathCopy {
     func aSinkThatPublishesGetsNoTemporaryName(isOneFileSystem: Bool, replaces: Bool) async throws {
         let copy = try await Case(
             Way(replaces: replaces, publishesOnFinish: true, isOneFileSystem: isOneFileSystem))
-        _ = try await copy.setup.run(chunkSize: chunk)
+        let details = try await copy.setup.run(chunkSize: chunk)
+        #expect(details.tempName == nil)
+        #expect(try await copy.destination.content("to/file") == new)
+        #expect(try await copy.source.content("from/file") == new)
         let calls = copy.recordedDestination.calls
         let final = copy.setup.to
         let creating = calls.filter { [.openWrite, .copyWithinFileSystem].contains($0.operation) }
@@ -455,7 +423,7 @@ struct Unit_Transfer_DataPathCopy {
     }
 
     @Test func aForeignPartialFileOfALinkIsLeftAlone() async throws {
-        let destination = try await memory()
+        let destination = try await fromAndTo(partSize: chunk)
         try await destination.createSymlink(at: path("from/file"), target: "elsewhere")
         try await destination.put(old, at: "to/file")
         try await destination.put(foreign, at: "to/.file.cfmpart")
@@ -491,7 +459,7 @@ struct Unit_Transfer_DataPathCopy {
     // MARK: What is refused
 
     @Test func aFileIsNotCopiedOntoItself() async throws {
-        let recorded = RecordingFileSystem(try await memory())
+        let recorded = RecordingFileSystem(try await fromAndTo(partSize: chunk))
         var setup = ItemCopySetup(
             source: recorded, try path("to/file"), destination: recorded, try path("to/file"))
         setup.policy = .overwrite
@@ -529,9 +497,10 @@ struct Unit_Transfer_DataPathCopy {
     }
 
     @Test func aDestinationWithoutLinksIsRefused() async throws {
-        let source = try await memory()
+        let source = try await fromAndTo(partSize: chunk)
         try await source.createSymlink(at: path("from/file"), target: "elsewhere")
-        let recorded = RecordingFileSystem(try await memory(far, capabilities { $0.symlinks = false }))
+        let recorded = RecordingFileSystem(
+            try await fromAndTo(far, capabilities { $0.symlinks = false }, partSize: chunk))
         var setup = try setup(source, recorded)
         setup.kind = .symlink
         await #expect(throws: VFSError.unsupported(operation: "createSymlink")) { _ = try await setup.run() }
@@ -541,7 +510,7 @@ struct Unit_Transfer_DataPathCopy {
     @Test(arguments: [(64 << 20, true), (64 << 20 - 1, false)] as [(UInt64, Bool)])
     func aLargeFileNeedsSpaceBeforeItIsWritten(size: UInt64, isChecked: Bool) async throws {
         let source = SyntheticFileSystem(files: [FileName(raw: Data("big".utf8)): size], seed: 1)
-        let destination = try await memory(far)
+        let destination = try await fromAndTo(far, partSize: chunk)
         var recorded = RecordingFileSystem(destination)
         recorded.freeSpace = size - 1
         // The one that is not checked must not be copied for this test.
@@ -560,7 +529,8 @@ struct Unit_Transfer_DataPathCopy {
     func aLargeFileWithSpaceIsWritten(isKnown: Bool) async throws {
         let size: UInt64 = 64 << 20
         let source = SyntheticFileSystem(files: [FileName(raw: Data("big".utf8)): size], seed: 1)
-        var recorded = RecordingFileSystem(try await memory(far, capabilities { $0.freeSpace = isKnown }))
+        var recorded = RecordingFileSystem(
+            try await fromAndTo(far, capabilities { $0.freeSpace = isKnown }, partSize: chunk))
         recorded.freeSpace = isKnown ? size : 0
         recorded.unsupported = [.openWrite]
         let setup = ItemCopySetup(source: source, try path("big"), destination: recorded, try path("to/big"))
@@ -572,7 +542,9 @@ struct Unit_Transfer_DataPathCopy {
 
     @Test(arguments: [false, true], [false, true])
     func aLinkIsCopiedAsALink(replacesALink: Bool, moves: Bool) async throws {
-        let (source, destination) = (try await memory(), try await memory(far, withoutAtomicRename))
+        let (source, destination) = (
+            try await fromAndTo(partSize: chunk), try await fromAndTo(far, withoutAtomicRename, partSize: chunk)
+        )
         try await source.createSymlink(at: path("from/file"), target: "../no/such place")
         let recorded = RecordingFileSystem(destination)
         var setup = try setup(source, recorded)
@@ -614,8 +586,8 @@ struct Unit_Transfer_DataPathCopy {
             $0.sinkPublishesAtomically = true
             $0.copyWithinFileSystem = copiesWithin
         }
-        let destination = try await memory(far, publishing)
-        let source = isOneFileSystem ? destination : try await memory()
+        let destination = try await fromAndTo(far, publishing, partSize: chunk)
+        let source = isOneFileSystem ? destination : try await fromAndTo(partSize: chunk)
         try await source.put(new, at: "from/file")
         try await destination.put(foreign, at: "to/other")
         try await destination.createSymlink(at: path("to/file"), target: "other")
@@ -629,7 +601,9 @@ struct Unit_Transfer_DataPathCopy {
     }
 
     @Test func aLinkDoesNotReplaceAFileWhereTheSinkPublishes() async throws {
-        let (source, destination) = (try await memory(), try await memory(far, publishingOnFinish))
+        let (source, destination) = (
+            try await fromAndTo(partSize: chunk), try await fromAndTo(far, publishingOnFinish, partSize: chunk)
+        )
         try await source.createSymlink(at: path("from/file"), target: "elsewhere")
         try await destination.put(old, at: "to/file")
         let recorded = RecordingFileSystem(destination)
@@ -750,12 +724,12 @@ struct Unit_Transfer_DataPathCopy {
     /// Two connections to one server can show the same folder. Its file must not be replaced by itself and removed.
     @Test(arguments: [(true, false), (false, false), (true, true)])
     func theOnlyCopyIsKeptWhenBothSidesAreOneFolder(renamesAtomically: Bool, publishesOnFinish: Bool) async throws {
-        let server = try await memory(
+        let server = try await fromAndTo(
             .local,
             capabilities {
                 $0.atomicRename = renamesAtomically
                 $0.sinkPublishesAtomically = publishesOnFinish
-            })
+            }, partSize: chunk)
         try await server.put(new, at: "to/file")
         let file = try path("to/file")
         var setup = ItemCopySetup(

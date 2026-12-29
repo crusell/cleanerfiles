@@ -150,6 +150,23 @@ package struct ItemWork: Sendable {
     }
 }
 
+extension ItemWork {
+    var requiredSource: (fileSystem: any FileSystem, path: VFSPath) {
+        get throws { try Self.required(source, item.item.source) }
+    }
+
+    var requiredDestination: (fileSystem: any FileSystem, path: VFSPath) {
+        get throws { try Self.required(destination, item.item.destination) }
+    }
+
+    private static func required(
+        _ fileSystem: (any FileSystem)?, _ location: Location?
+    ) throws -> (fileSystem: any FileSystem, path: VFSPath) {
+        guard let fileSystem, let location else { throw VFSError.itemIncomplete }
+        return (fileSystem, location.path)
+    }
+}
+
 /// Thrown by `perform` for a directory that cannot be renamed and has to be copied and removed item by item.
 package struct NeedsExpansion: Error {}
 

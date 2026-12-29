@@ -487,7 +487,7 @@ package final class Expansion {
         try Task.checkCancellation()
         if error is CancellationError { throw error }
         let recorded = VFSError(recording: error)
-        if recorded.isRetryable || recorded.concernsConnection { throw error }
+        if recorded.isInterruption { throw error }
         return recorded
     }
 }

@@ -60,13 +60,9 @@ struct Unit_Transfer_BackPressure {
                 try await Task.sleep(for: duration)
             }
 
-            let item = TransferItem(
-                item: JobItem(
-                    id: 1, jobID: UUID(), kind: .file, action: .copy,
-                    source: Location(fileSystem: source.id, path: path),
-                    destination: Location(fileSystem: destination.id, path: path), size: copySize, bytesDone: 0,
-                    state: .running, lastError: nil, conflict: nil, resultPath: nil, resultSnapshot: nil,
-                    wasServerSide: false, verification: .notRun, warnings: [], previousAttributes: nil))
+            let item = runningItem(
+                from: Location(fileSystem: source.id, path: path),
+                to: Location(fileSystem: destination.id, path: path), size: copySize)
             let work = ItemWork(
                 item: item, phase: .start,
                 spec: JobSpec(

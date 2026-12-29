@@ -250,8 +250,9 @@ package actor TransferQueue: ExpansionOwner {
                 if Task.isCancelled || record.job.job.state.isTerminal { return }
                 if Self.isOwn(error) { return halt(error) }
                 let known = error as? VFSError
-                guard error is CancellationError || known?.isRetryable == true || known?.concernsConnection == true
-                else { return failExpansion(of: record, with: error) }
+                guard error is CancellationError || known?.isInterruption == true else {
+                    return failExpansion(of: record, with: error)
+                }
                 if known?.canMeanLostConnection == true, !isConnected(record.fileSystems) {
                     record.listerWaits = true
                     return
@@ -426,8 +427,11 @@ struct JobChange {
 }
 
 extension VFSError {
+    /// Says nothing about the file: a stop, or an error of the connection.
+    var isInterruption: Bool { isRetryable || concernsConnection }
+
     /// While a file system is not connected, such an error says nothing about the item or the directory.
-    var canMeanLostConnection: Bool { (isRetryable || concernsConnection) && self != .cancelled }
+    var canMeanLostConnection: Bool { isInterruption && self != .cancelled }
 }
 
 extension TransferItem {

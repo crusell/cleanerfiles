@@ -6,20 +6,6 @@ import Testing
 import TransferEngine
 import VFS
 
-private let far = FileSystemID.connection(UUID())
-
-private func path(_ text: String) throws -> VFSPath {
-    try text.split(separator: "/").reduce(VFSPath.root) { try $0.appending(String($1)) }
-}
-
-private func here(_ text: String) throws -> Location {
-    Location(fileSystem: .local, path: try path(text))
-}
-
-private func there(_ text: String) throws -> Location {
-    Location(fileSystem: far, path: try path(text))
-}
-
 private func files(_ count: Int) -> [TreeNode] {
     (0..<count).map { TreeNode(name($0), .file(size: 0, seed: 1)) }
 }
@@ -29,30 +15,8 @@ private func name(_ number: Int) -> String {
     String(String(number + 100_000).dropFirst())
 }
 
-private func newJob(_ operation: JobSpec.Operation) -> TransferJob {
-    TransferJob(
-        id: JobID(), spec: JobSpec(operation: operation), queuePosition: 1, groupID: nil,
-        createdAt: Date(timeIntervalSinceReferenceDate: 0))
-}
-
 private func copyJob(_ sources: [Location]) throws -> TransferJob {
     newJob(.copy(sources: sources.map { SourceRef(location: $0) }, destinationDirectory: try there("in")))
-}
-
-private func withJournalDirectory(_ body: (URL) async throws -> Void) async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("expansion-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: directory) }
-    try await body(directory)
-}
-
-private func memory(_ nodes: [TreeNode], id: FileSystemID = .local) async throws -> InMemoryFileSystem {
-    let fileSystem = InMemoryFileSystem(id: id)
-    try await TreeBuilder.build(nodes, in: .root, on: fileSystem)
-    return fileSystem
-}
-
-private func provider(_ all: any FileSystem...) -> @Sendable (FileSystemID) async throws -> any FileSystem {
-    { id in try #require(all.first { $0.id == id }) }
 }
 
 /// Every entry below `directory`, breadth-first. A second walk, written without the engine.
@@ -129,40 +93,12 @@ private final class Gate: Sendable {
 }
 
 extension ExpansionConsumer {
-    /// In the order of their ids.
-    fileprivate var all: [TransferItem] { items.values.sorted { $0.item.id < $1.item.id } }
-
-    fileprivate var sourcePaths: [VFSPath] { all.compactMap(\.item.source?.path) }
-
     fileprivate func item(_ text: String) throws -> TransferItem {
         let source = try path(text)
         return try #require(all.first { $0.item.source?.path == source }, "no item for \(text)")
     }
 
     /// The directories that the journal has still to list.
-    fileprivate func unlisted() throws -> [JobItemID] {
-        try journal.pendingDirectories(of: job.job.id).map(\.itemID)
-    }
-
-    /// The journal, the owner's copy and the counters say the same.
-    fileprivate func checkAgreement(sourceLocation: SourceLocation = #_sourceLocation) throws {
-        let id = job.job.id
-        #expect(try journal.jobs() == [job], sourceLocation: sourceLocation)
-        #expect(try journal.items(of: id) == all, sourceLocation: sourceLocation)
-        let counters = job.job.counters
-        #expect(counters.itemsTotal == items.count, sourceLocation: sourceLocation)
-        #expect(counters.itemsFailed == all.count { $0.item.state == .failed }, sourceLocation: sourceLocation)
-        #expect(counters.itemsSkipped == all.count { $0.item.state == .skipped }, sourceLocation: sourceLocation)
-        #expect(counters.itemsDone == all.count { $0.item.state == .done }, sourceLocation: sourceLocation)
-        #expect(counters.bytesTotal == all.reduce(0) { $0 + $1.item.size }, sourceLocation: sourceLocation)
-        #expect(pendingItems == all.count { $0.item.state == .pending }, sourceLocation: sourceLocation)
-    }
-
-    fileprivate func checkComplete(sourceLocation: SourceLocation = #_sourceLocation) throws {
-        #expect(job.job.counters.expansionComplete, sourceLocation: sourceLocation)
-        #expect(try unlisted().isEmpty, sourceLocation: sourceLocation)
-        try checkAgreement(sourceLocation: sourceLocation)
-    }
 }
 
 // The time limit only ends a test that hangs; nothing here depends on time.

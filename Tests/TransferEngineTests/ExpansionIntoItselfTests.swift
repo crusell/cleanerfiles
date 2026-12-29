@@ -5,50 +5,12 @@ import Testing
 import TransferEngine
 import VFS
 
-private let far = FileSystemID.connection(UUID())
-
-private func path(_ text: String) throws -> VFSPath {
-    try text.split(separator: "/").reduce(VFSPath.root) { try $0.appending(String($1)) }
-}
-
-private func here(_ text: String) throws -> Location {
-    Location(fileSystem: .local, path: try path(text))
-}
-
-private func there(_ text: String) throws -> Location {
-    Location(fileSystem: far, path: try path(text))
-}
-
-private func newJob(_ operation: JobSpec.Operation) -> TransferJob {
-    TransferJob(
-        id: JobID(), spec: JobSpec(operation: operation), queuePosition: 1, groupID: nil,
-        createdAt: Date(timeIntervalSinceReferenceDate: 0))
-}
-
 private func job(move: Bool, _ sources: [Location], into directory: Location) -> TransferJob {
     let sources = sources.map { SourceRef(location: $0) }
     return newJob(
         move
             ? .move(sources: sources, destinationDirectory: directory)
             : .copy(sources: sources, destinationDirectory: directory))
-}
-
-private func withJournalDirectory(_ body: (URL) async throws -> Void) async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("expansion-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: directory) }
-    try await body(directory)
-}
-
-private func memory(
-    _ nodes: [TreeNode], id: FileSystemID = .local, capabilities: Capabilities = .inMemoryDefault
-) async throws -> InMemoryFileSystem {
-    let fileSystem = InMemoryFileSystem(id: id, capabilities: capabilities)
-    try await TreeBuilder.build(nodes, in: .root, on: fileSystem)
-    return fileSystem
-}
-
-private func provider(_ all: any FileSystem...) -> @Sendable (FileSystemID) async throws -> any FileSystem {
-    { id in try #require(all.first { $0.id == id }) }
 }
 
 private let file = TreeNode("file", .file(size: 1, seed: 1))
@@ -72,22 +34,6 @@ private var ignoringCase: Capabilities {
     var capabilities = Capabilities.inMemoryDefault
     capabilities.caseSensitive = false
     return capabilities
-}
-
-extension ExpansionConsumer {
-    fileprivate var all: [TransferItem] { items.values.sorted { $0.item.id < $1.item.id } }
-
-    fileprivate var sourcePaths: [VFSPath] { all.compactMap(\.item.source?.path) }
-
-    fileprivate func checkComplete(sourceLocation: SourceLocation = #_sourceLocation) throws {
-        #expect(job.job.counters.expansionComplete, sourceLocation: sourceLocation)
-        #expect(try journal.pendingDirectories(of: job.job.id).isEmpty, sourceLocation: sourceLocation)
-        #expect(try journal.jobs() == [job], sourceLocation: sourceLocation)
-        #expect(try journal.items(of: job.job.id) == all, sourceLocation: sourceLocation)
-        #expect(job.job.counters.itemsTotal == items.count, sourceLocation: sourceLocation)
-        #expect(
-            job.job.counters.itemsFailed == all.count { $0.item.state == .failed }, sourceLocation: sourceLocation)
-    }
 }
 
 /// The only source is refused, and nothing below it is listed.

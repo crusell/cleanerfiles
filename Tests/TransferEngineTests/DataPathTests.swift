@@ -8,48 +8,17 @@ import VFS
 
 private typealias Operation = FaultyFileSystem.Operation
 
-private let far = FileSystemID.connection(UUID())
-
 /// The calls that make or move something to the trash.
 private let creatingOrTrashing: Set<Operation> = [
     .createDirectory, .openWrite, .createSymlink, .copyWithinFileSystem, .trash,
 ]
-
-private func path(_ text: String) throws -> VFSPath {
-    try text.split(separator: "/").reduce(VFSPath.root) { try $0.appending(String($1)) }
-}
-
-private func capabilities(_ change: (inout Capabilities) -> Void) -> Capabilities {
-    var capabilities = Capabilities.inMemoryDefault
-    change(&capabilities)
-    return capabilities
-}
 
 private let readOnly = capabilities { $0.readOnly = true }
 private let new = Data("the new content".utf8)
 private let old = Data("what was there before".utf8)
 private let time = Timestamp(seconds: 981_173_106, nanoseconds: 0, precision: .second, zoneKnown: true)
 
-/// A file system with the folders `from` and `to`.
-private func memory(
-    _ id: FileSystemID = .local, _ capabilities: Capabilities = .inMemoryDefault
-) async throws -> InMemoryFileSystem {
-    let fileSystem = InMemoryFileSystem(id: id, capabilities: capabilities)
-    try await fileSystem.createDirectory(path("from"))
-    try await fileSystem.createDirectory(path("to"))
-    return fileSystem
-}
-
 extension InMemoryFileSystem {
-    fileprivate func put(_ data: Data, at text: String) async throws {
-        try await writeFile(path(text), data, options: WriteOptions(mode: .truncate))
-    }
-
-    /// Nil if nothing is there.
-    fileprivate func content(_ text: String) async throws -> Data? {
-        do { return try await readAll(path(text)) } catch VFSError.notFound { return nil }
-    }
-
     fileprivate func exists(_ text: String) async throws -> Bool {
         do {
             _ = try await stat(path(text), followSymlinks: false)
@@ -58,22 +27,6 @@ extension InMemoryFileSystem {
             return false
         }
     }
-
-    fileprivate func names(in text: String) async throws -> [String] {
-        try await entries(path(text)).map(\.name.display)
-    }
-}
-
-/// An item as the queue holds it when it starts.
-private func item(
-    _ action: JobItem.Action, _ kind: JobItem.Kind = .file, from: Location? = nil, to: Location? = nil,
-    size: UInt64 = 0, id: JobItemID = 1
-) -> TransferItem {
-    TransferItem(
-        item: JobItem(
-            id: id, jobID: UUID(), kind: kind, action: action, source: from, destination: to, size: size,
-            bytesDone: 0, state: .running, lastError: nil, conflict: nil, resultPath: nil, resultSnapshot: nil,
-            wasServerSide: false, verification: .notRun, warnings: [], previousAttributes: nil))
 }
 
 /// One item with its file systems, performed directly.
@@ -93,7 +46,7 @@ private struct Performing: Sendable {
         let location = { (end: (any FileSystem, String)?) in
             try end.map { Location(fileSystem: $0.0.id, path: try path($0.1)) }
         }
-        item = TransferEngineTests.item(action, kind, from: try location(from), to: try location(to), size: size)
+        item = runningItem(action, kind, from: try location(from), to: try location(to), size: size)
         source = from?.0
         destination = to?.0
     }
@@ -104,39 +57,6 @@ private struct Performing: Sendable {
             item: item, phase: phase, spec: JobSpec(operation: operation), source: source, destination: destination,
             control: control, save: { [saved] in saved.append($0) })
         return try await DataPath().perform(work)
-    }
-}
-
-/// A file system whose Trash does not say where an item is then.
-private struct UnnamedTrash: FileSystem {
-    let wrapped: InMemoryFileSystem
-
-    var id: FileSystemID { wrapped.id }
-
-    func trash(_ path: VFSPath) async throws -> VFSPath? {
-        _ = try await wrapped.trash(path)
-        return nil
-    }
-
-    func capabilities(at path: VFSPath) async throws -> Capabilities { try await wrapped.capabilities(at: path) }
-    func list(_ directory: VFSPath) -> AsyncThrowingStream<[Entry], any Error> { wrapped.list(directory) }
-    func stat(_ path: VFSPath, followSymlinks: Bool) async throws -> Entry {
-        try await wrapped.stat(path, followSymlinks: followSymlinks)
-    }
-    func makeName(_ display: String) async throws -> FileName { try await wrapped.makeName(display) }
-    func openRead(_ path: VFSPath, offset: UInt64) async throws -> any ByteSource {
-        try await wrapped.openRead(path, offset: offset)
-    }
-    func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
-        try await wrapped.openWrite(path, options: options)
-    }
-    func createDirectory(_ path: VFSPath) async throws { try await wrapped.createDirectory(path) }
-    func remove(_ path: VFSPath) async throws { try await wrapped.remove(path) }
-    func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
-        try await wrapped.rename(from, to: to, overwrite: overwrite)
-    }
-    func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws {
-        try await wrapped.setAttributes(path, changes)
     }
 }
 
@@ -203,7 +123,7 @@ struct Unit_Transfer_DataPath {
 
     @Test(arguments: Refusal.all)
     private func nothingIsCreatedOrTrashedWhereItCannotBe(_ refusal: Refusal) async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         try await memory.createDirectory(path("from/entry"))
         let fileSystem = RecordingFileSystem(memory.view(capabilities: refusal.capabilities))
         let isTrash = refusal.action == .trash
@@ -222,8 +142,8 @@ struct Unit_Transfer_DataPath {
     // MARK: Directories
 
     @Test func aCopiedDirectoryIsCreatedWithoutItsParentsBeingMade() async throws {
-        let source = try await memory()
-        let destination = try await memory(far)
+        let source = try await fromAndTo()
+        let destination = try await fromAndTo(far)
         try await Performing(.copy, .directory, from: (source, "from"), to: (destination, "to/folder")).run()
         #expect(try await destination.stat(path("to/folder"), followSymlinks: false).kind == .directory)
 
@@ -233,8 +153,8 @@ struct Unit_Transfer_DataPath {
     }
 
     @Test func anExistingFolderIsMergedAndNothingInItChanges() async throws {
-        let source = try await memory()
-        let destination = try await memory(far)
+        let source = try await fromAndTo()
+        let destination = try await fromAndTo(far)
         try await destination.createDirectory(path("to/folder"))
         try await destination.put(old, at: "to/folder/kept")
         let recorded = RecordingFileSystem(destination)
@@ -245,8 +165,8 @@ struct Unit_Transfer_DataPath {
 
     @Test(arguments: [false, true])
     func aFileOrALinkInThePlaceOfAFolderStays(isLink: Bool) async throws {
-        let source = try await memory()
-        let destination = try await memory()
+        let source = try await fromAndTo()
+        let destination = try await fromAndTo()
         if isLink {
             // A link to a folder is not merged into: the copies would go to its target.
             try await destination.createSymlink(at: path("to/folder"), target: "/from")
@@ -260,7 +180,7 @@ struct Unit_Transfer_DataPath {
     }
 
     @Test func aFolderIsNotMergedWithItself() async throws {
-        let fileSystem = RecordingFileSystem(try await memory())
+        let fileSystem = RecordingFileSystem(try await fromAndTo())
         var performing = try Performing(.copy, .directory, from: (fileSystem, "from"), to: (fileSystem, "from"))
         performing.item.removeSourceAfter = true
         await #expect(throws: VFSError.alreadyExists(try path("from"))) { try await performing.run() }
@@ -268,8 +188,8 @@ struct Unit_Transfer_DataPath {
     }
 
     @Test func onlyAMovedDirectoryIsRemovedWhenItFinishes() async throws {
-        let source = try await memory()
-        let destination = try await memory(far)
+        let source = try await fromAndTo()
+        let destination = try await fromAndTo(far)
         try await destination.createDirectory(path("to/from"))
         let recorded = RecordingFileSystem(source)
         var performing = try Performing(.copy, .directory, from: (recorded, "from"), to: (destination, "to/from"))
@@ -286,9 +206,9 @@ struct Unit_Transfer_DataPath {
     }
 
     @Test func aMovedFolderWithAFailedChildStays() async throws {
-        let source = try await memory()
+        let source = try await fromAndTo()
         try await source.put(new, at: "from/failed")
-        let destination = try await memory(far)
+        let destination = try await fromAndTo(far)
         var performing = try Performing(.copy, .directory, from: (source, "from"), to: (destination, "to"))
         performing.item.removeSourceAfter = true
         await #expect(throws: VFSError.directoryNotEmpty(try path("from"))) { try await performing.run(.finish) }
@@ -296,9 +216,9 @@ struct Unit_Transfer_DataPath {
     }
 
     @Test func aFileThatTookThePlaceOfAMovedFolderStays() async throws {
-        let source = try await memory()
+        let source = try await fromAndTo()
         try await source.put(new, at: "from/folder")
-        let destination = try await memory(far)
+        let destination = try await fromAndTo(far)
         var performing = try Performing(.copy, .directory, from: (source, "from/folder"), to: (destination, "to"))
         performing.item.removeSourceAfter = true
         await #expect(throws: VFSError.self) { try await performing.run(.finish) }
@@ -306,7 +226,7 @@ struct Unit_Transfer_DataPath {
     }
 
     @Test func anEmptyFolderIsNotLostWhenBothSidesAreOne() async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         let other = RecordingFileSystem(memory, id: far)
         try await memory.createDirectory(path("from/empty"))
         var performing = try Performing(.copy, .directory, from: (memory, "from/empty"), to: (other, "from/empty"))
@@ -320,7 +240,7 @@ struct Unit_Transfer_DataPath {
 
     @Test(arguments: [JobItem.Kind.file, .directory, .symlink])
     func aMoveOnOneFileSystemIsOneRename(_ kind: JobItem.Kind) async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         switch kind {
         case .file: try await memory.put(new, at: "from/entry")
         case .directory: try await memory.createDirectory(path("from/entry"))
@@ -343,7 +263,7 @@ struct Unit_Transfer_DataPath {
 
     @Test(arguments: [JobItem.Kind.file, .symlink])
     func aRenameThatIsNotPossibleBecomesCopyVerifyRemove(_ kind: JobItem.Kind) async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         if kind == .symlink {
             try await memory.createSymlink(at: path("from/entry"), target: "elsewhere")
         } else {
@@ -367,7 +287,7 @@ struct Unit_Transfer_DataPath {
     }
 
     @Test func aDirectoryThatCannotBeRenamedNeedsExpansion() async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         let fileSystem = try withoutRename(of: "from", memory)
         let performing = try Performing(
             .moveByRename, .directory, from: (fileSystem, "from"), to: (fileSystem, "to/from"))
@@ -379,7 +299,7 @@ struct Unit_Transfer_DataPath {
 
     @Test(arguments: [false, true])
     func noOtherErrorOfARenameLeadsToACopy(targetExists: Bool) async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         try await memory.put(new, at: "from/entry")
         var fileSystem = RecordingFileSystem(memory)
         var expected = VFSError.permissionDenied(try path("from/entry"))
@@ -398,7 +318,7 @@ struct Unit_Transfer_DataPath {
 
     @Test(arguments: [TransferItem.Step.copied, .none])
     func aMoveThatHasStartedToCopyIsNotRenamed(_ step: TransferItem.Step) async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         try await memory.put(new, at: step == .copied ? "to/entry" : "from/entry")
         let fileSystem = RecordingFileSystem(memory)
         var performing = try Performing(.moveByRename, from: (fileSystem, "from/entry"), to: (fileSystem, "to/entry"))
@@ -412,28 +332,11 @@ struct Unit_Transfer_DataPath {
         #expect(try await memory.content("from/entry") == nil)
     }
 
-    // MARK: Copying
-
-    @Test func aSinkThatPublishesGetsNoTemporaryName() async throws {
-        let source = try await memory()
-        try await source.put(new, at: "from/entry")
-        let memory = try await memory(far, capabilities { $0.sinkPublishesAtomically = true })
-        let destination = RecordingFileSystem(memory)
-        let performing = try Performing(.copy, from: (source, "from/entry"), to: (destination, "to/entry"))
-        let details = try await performing.run()
-        #expect(details.tempName == nil)
-        #expect(performing.saved.values.allSatisfy { $0.tempName == nil })
-        #expect(destination.calls(.openWrite).map(\.paths) == [[try path("to/entry")]])
-        #expect(destination.calls(.rename) == [])
-        #expect(try await memory.content("to/entry") == new)
-        #expect(try await source.content("from/entry") == new)
-    }
-
     // MARK: Deleting
 
     @Test(arguments: [JobItem.Kind.file, .symlink])
     func aDeleteRemovesTheEntryItself(_ kind: JobItem.Kind) async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         try await memory.put(old, at: "to/target")
         if kind == .symlink {
             try await memory.createSymlink(at: path("from/entry"), target: "/to/target")
@@ -449,7 +352,7 @@ struct Unit_Transfer_DataPath {
     }
 
     @Test func aDeletedDirectoryIsRemovedWhenItFinishes() async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         try await memory.put(new, at: "from/child")
         let fileSystem = RecordingFileSystem(memory)
         let performing = try Performing(.delete, .directory, from: (fileSystem, "from"))
@@ -463,13 +366,13 @@ struct Unit_Transfer_DataPath {
     }
 
     @Test func removeManyIsOneCallAndReportsEachFailure() async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         for name in ["one", "denied", "two"] { try await memory.put(new, at: "from/\(name)") }
         await memory.deny(try path("from/denied"))
         let fileSystem = RecordingFileSystem(memory)
         let names = ["one", "denied", "missing", "two"]
         let items = try names.enumerated().map { index, name in
-            item(
+            runningItem(
                 .delete, from: Location(fileSystem: .local, path: try path("from/\(name)")), id: JobItemID(index + 1))
         }
         let failed = try await DataPath().removeMany(items, on: fileSystem)
@@ -483,11 +386,11 @@ struct Unit_Transfer_DataPath {
     }
 
     @Test func aRemoveManyThatFailsAsAWholeThrows() async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         var fileSystem = RecordingFileSystem(memory)
         fileSystem.before = { _ in throw VFSError.connectionLost }
         let refusing = fileSystem
-        let items = [item(.delete, from: Location(fileSystem: .local, path: try path("from/one")))]
+        let items = [runningItem(.delete, from: Location(fileSystem: .local, path: try path("from/one")))]
         await #expect(throws: VFSError.connectionLost) {
             _ = try await DataPath().removeMany(items, on: refusing)
         }
@@ -496,7 +399,7 @@ struct Unit_Transfer_DataPath {
     // MARK: Trash
 
     @Test func trashKeepsWhereTheItemIsThen() async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         try await memory.put(new, at: "from/entry")
         let fileSystem = RecordingFileSystem(memory)
         let details = try await Performing(.trash, from: (fileSystem, "from/entry")).run()
@@ -507,9 +410,11 @@ struct Unit_Transfer_DataPath {
     }
 
     @Test func trashWithoutAReturnedPathIsDone() async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         try await memory.put(new, at: "from/entry")
-        let details = try await Performing(.trash, from: (UnnamedTrash(wrapped: memory), "from/entry")).run()
+        var unnamed = RecordingFileSystem(memory)
+        unnamed.trashed = { _ in nil }
+        let details = try await Performing(.trash, from: (unnamed, "from/entry")).run()
         #expect(details.resultPath == nil)
         #expect(try await !memory.exists("from/entry"))
     }
@@ -518,7 +423,7 @@ struct Unit_Transfer_DataPath {
 
     @Test(arguments: [false, true])
     func makeDirectoryNeverMerges(isFile: Bool) async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         try await Performing(.makeDirectory, .directory, to: (memory, "to/new")).run()
         #expect(try await memory.stat(path("to/new"), followSymlinks: false).kind == .directory)
 
@@ -532,7 +437,7 @@ struct Unit_Transfer_DataPath {
     }
 
     @Test func createFileMakesAnEmptyFileWithoutATemporaryName() async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         let fileSystem = RecordingFileSystem(memory)
         try await Performing(.createFile, to: (fileSystem, "to/new")).run()
         #expect(try await memory.content("to/new") == Data())
@@ -545,7 +450,7 @@ struct Unit_Transfer_DataPath {
     }
 
     @Test func createFileOnAnExistingNameLeavesTheFileAsItWas() async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         try await memory.put(old, at: "to/taken")
         let performing = try Performing(.createFile, to: (memory, "to/taken"))
         await #expect(throws: VFSError.alreadyExists(try path("to/taken"))) { try await performing.run() }
@@ -553,7 +458,7 @@ struct Unit_Transfer_DataPath {
     }
 
     @Test func aSinkThatCannotBeFinishedIsAborted() async throws {
-        var fileSystem = RecordingFileSystem(try await memory())
+        var fileSystem = RecordingFileSystem(try await fromAndTo())
         fileSystem.before = { if $0.operation == .finish { throw VFSError.insufficientSpace } }
         let performing = try Performing(.createFile, to: (fileSystem, "to/new"))
         await #expect(throws: VFSError.insufficientSpace) { try await performing.run() }
@@ -561,7 +466,7 @@ struct Unit_Transfer_DataPath {
     }
 
     @Test func createSymlinkTakesTheTargetTextOfItsOwnLink() async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         var performing = try Performing(.createSymlink, .symlink, to: (memory, "to/second"))
         performing.operation = .createSymlink(links: [
             SymlinkSpec(at: Location(fileSystem: .local, path: try path("to/first")), target: "one"),
@@ -579,7 +484,7 @@ struct Unit_Transfer_DataPath {
     ])
     private func aRefusalOfTheBackendGoesThroughUnchanged(_ action: JobItem.Action, _ operation: Operation) async throws
     {
-        var fileSystem = RecordingFileSystem(try await memory())
+        var fileSystem = RecordingFileSystem(try await fromAndTo())
         fileSystem.unsupported = [operation]
         var performing = try Performing(action, to: (fileSystem, "to/new"))
         performing.operation = .createSymlink(links: [
@@ -590,7 +495,7 @@ struct Unit_Transfer_DataPath {
 
     @Test(arguments: RefusedChange.all)
     private func aRefusedAttributeIsNamed(_ refused: RefusedChange) async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         try await memory.put(new, at: "from/entry")
         var performing = try Performing(
             .setAttributes, from: (memory.view(capabilities: refused.capabilities), "from/entry"))
@@ -599,7 +504,7 @@ struct Unit_Transfer_DataPath {
     }
 
     @Test func thePreviousAttributesAreSavedBeforeTheChange() async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         try await memory.put(new, at: "from/entry")
         let before = try await memory.stat(path("from/entry"), followSymlinks: false)
 
@@ -633,7 +538,7 @@ struct Unit_Transfer_DataPath {
     }
 
     @Test func thePreviousAttributesOfAnEarlierAttemptStay() async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         try await memory.put(new, at: "from/entry")
         let fileSystem = RecordingFileSystem(memory)
         var performing = try Performing(.setAttributes, from: (fileSystem, "from/entry"))
@@ -647,7 +552,7 @@ struct Unit_Transfer_DataPath {
     }
 
     @Test func noPreviousAttributesAreKeptOfAServer() async throws {
-        let memory = try await memory(far)
+        let memory = try await fromAndTo(far)
         try await memory.put(new, at: "from/entry")
         let fileSystem = RecordingFileSystem(memory)
         var performing = try Performing(.setAttributes, from: (fileSystem, "from/entry"))
@@ -658,7 +563,7 @@ struct Unit_Transfer_DataPath {
     }
 
     @Test func aRenameIsOneRenameThatReplacesNothing() async throws {
-        let memory = try await memory()
+        let memory = try await fromAndTo()
         try await memory.put(new, at: "from/one")
         try await memory.put(old, at: "from/two")
         let fileSystem = RecordingFileSystem(memory)

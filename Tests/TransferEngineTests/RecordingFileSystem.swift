@@ -31,6 +31,8 @@ struct RecordingFileSystem: FileSystem {
     var before: @Sendable (Call) async throws -> Void = { _ in }
     /// What `stat` says instead of the entry.
     var stated: @Sendable (VFSPath, Entry) -> Entry = { $1 }
+    /// What `trash` says instead of where the item is then.
+    var trashed: @Sendable (VFSPath?) -> VFSPath? = { $0 }
     /// `copyWithinFileSystem` first reports these from a thread of its own, as `copyfile` does.
     var reports: [UInt64] = []
     /// What `freeSpace` says instead.
@@ -147,7 +149,7 @@ struct RecordingFileSystem: FileSystem {
 
     func trash(_ path: VFSPath) async throws -> VFSPath? {
         try await enter(.trash, path)
-        return try await wrapped.trash(path)
+        return trashed(try await wrapped.trash(path))
     }
 
     func removeMany(_ paths: [VFSPath]) async throws -> [VFSPath: VFSError] {

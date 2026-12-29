@@ -28,8 +28,7 @@ extension TransferItem {
     /// A file with such a name can be an item too.
     var writtenLocations: [Location] {
         guard let destination = item.destination else { return [] }
-        guard item.kind != .directory, item.action == .copy || item.action == .moveByRename,
-            let directory = destination.path.parent, let name = destination.path.components.last
+        guard isCopyOfOneEntry, let directory = destination.path.parent, let name = destination.path.components.last
         else { return [destination] }
         let beside = [name.partName, name.oldName].compactMap { try? directory.appending($0) }
         return [destination] + beside.map { Location(fileSystem: destination.fileSystem, path: $0) }

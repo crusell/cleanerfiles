@@ -1,5 +1,7 @@
 import EngineProtocol
 import Foundation
+import TestSupport
+import Testing
 import TransferEngine
 import VFS
 
@@ -209,5 +211,70 @@ actor ExpansionConsumer: ExpansionOwner {
         } catch {
             preconditionFailure("The consumer broke its own rules: \(error)")
         }
+    }
+}
+
+// MARK: - What the suites of the expansion share
+
+let far = FileSystemID.connection(UUID())
+
+func path(_ text: String) throws -> VFSPath { try Location.at(text).path }
+
+func here(_ text: String) throws -> Location { try .at(text) }
+
+func there(_ text: String) throws -> Location { try .at(text, on: far) }
+
+func newJob(_ operation: JobSpec.Operation) -> TransferJob {
+    TransferJob(
+        id: JobID(), spec: JobSpec(operation: operation), queuePosition: 1, groupID: nil,
+        createdAt: Date(timeIntervalSinceReferenceDate: 0))
+}
+
+func withJournalDirectory(_ body: (URL) async throws -> Void) async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("expansion-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try await body(directory)
+}
+
+func memory(
+    _ nodes: [TreeNode], id: FileSystemID = .local, capabilities: Capabilities = .inMemoryDefault
+) async throws -> InMemoryFileSystem {
+    let fileSystem = InMemoryFileSystem(id: id, capabilities: capabilities)
+    try await TreeBuilder.build(nodes, in: .root, on: fileSystem)
+    return fileSystem
+}
+
+func provider(_ all: any FileSystem...) -> @Sendable (FileSystemID) async throws -> any FileSystem {
+    { id in try #require(all.first { $0.id == id }) }
+}
+
+extension ExpansionConsumer {
+    /// In the order of their ids.
+    var all: [TransferItem] { items.values.sorted { $0.item.id < $1.item.id } }
+
+    var sourcePaths: [VFSPath] { all.compactMap(\.item.source?.path) }
+
+    func unlisted() throws -> [JobItemID] {
+        try journal.pendingDirectories(of: job.job.id).map(\.itemID)
+    }
+
+    /// The journal, the owner's copy and the counters say the same.
+    func checkAgreement(sourceLocation: SourceLocation = #_sourceLocation) throws {
+        let id = job.job.id
+        #expect(try journal.jobs() == [job], sourceLocation: sourceLocation)
+        #expect(try journal.items(of: id) == all, sourceLocation: sourceLocation)
+        let counters = job.job.counters
+        #expect(counters.itemsTotal == items.count, sourceLocation: sourceLocation)
+        #expect(counters.itemsFailed == all.count { $0.item.state == .failed }, sourceLocation: sourceLocation)
+        #expect(counters.itemsSkipped == all.count { $0.item.state == .skipped }, sourceLocation: sourceLocation)
+        #expect(counters.itemsDone == all.count { $0.item.state == .done }, sourceLocation: sourceLocation)
+        #expect(counters.bytesTotal == all.reduce(0) { $0 + $1.item.size }, sourceLocation: sourceLocation)
+        #expect(pendingItems == all.count { $0.item.state == .pending }, sourceLocation: sourceLocation)
+    }
+
+    func checkComplete(sourceLocation: SourceLocation = #_sourceLocation) throws {
+        #expect(job.job.counters.expansionComplete, sourceLocation: sourceLocation)
+        #expect(try unlisted().isEmpty, sourceLocation: sourceLocation)
+        try checkAgreement(sourceLocation: sourceLocation)
     }
 }

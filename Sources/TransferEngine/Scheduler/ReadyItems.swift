@@ -30,6 +30,11 @@ package struct Lane: Hashable, Sendable {
 extension TransferItem {
     /// `removeMany` can do it, if the file system has that.
     var isRemovalOfOneEntry: Bool { item.action == .delete && item.kind != .directory }
+
+    /// It can be written under a temporary name, also when a rename turns out to be impossible.
+    var isCopyOfOneEntry: Bool {
+        item.kind != .directory && (item.action == .copy || item.action == .moveByRename)
+    }
 }
 
 /// The ready items of one job, by lane, so that a blocked connection is passed over as a whole.
@@ -43,7 +48,9 @@ package struct ReadyItems: Sendable {
 
     private struct Entry: Sendable {
         var id: JobItemID
-        var smallSize: UInt64?  // nil for all but small files
+        /// Counts for a batch. Zero for a file or link to delete, whose size does not matter. Nil for all but these and
+        /// small files.
+        var smallSize: UInt64?
         var isRemoval: Bool
     }
 
@@ -60,9 +67,10 @@ package struct ReadyItems: Sendable {
     /// Inserting an id twice changes nothing.
     package mutating func insert(_ item: TransferItem) {
         let value = item.item
+        let isRemoval = item.isRemovalOfOneEntry
         let isSmall = value.kind == .file && value.state == .pending && value.size <= Self.smallFile
         let entry = Entry(
-            id: value.id, smallSize: isSmall ? value.size : nil, isRemoval: item.isRemovalOfOneEntry)
+            id: value.id, smallSize: isRemoval ? 0 : isSmall ? value.size : nil, isRemoval: isRemoval)
         Self.insert(entry, into: &queues[Lane(item), default: []])
     }
 
@@ -75,32 +83,38 @@ package struct ReadyItems: Sendable {
         if !queue.isEmpty { queues[lane] = queue }
     }
 
-    /// Takes the item with the lowest id among the allowed lanes and, if it is a small file, the small files that
-    /// follow it in its lane, up to a full batch. In a lane that `removesMany`, files and links to delete are taken
+    /// What one run performs.
+    package struct Batch: Sendable, Equatable {
+        package var ids: [JobItemID] = []
+        /// All of them are files and links that one call of `removeMany` deletes.
+        package var removesMany: Bool
+    }
+
+    /// Takes the item with the lowest id among the allowed lanes and, if it is a small file or a file or link to
+    /// delete, those that follow it in its lane, up to a full batch. In a lane that `removesMany`, files and links to delete are taken
     /// together instead, whatever their size, up to `removalItems`. `claim` is asked once for each item, in order. An
     /// item it refuses is taken out and does not end the batch, so the result can be empty. Nil means that nothing is
     /// allowed.
     package mutating func take(
         from allowed: (Lane) -> Bool, removesMany: (Lane) -> Bool, claim: (JobItemID) -> Bool
-    ) -> [JobItemID]? {
+    ) -> Batch? {
         let first = queues.compactMap { lane, queue in allowed(lane) ? queue.first.map { (lane, $0) } : nil }
             .min { $0.1.id < $1.1.id }
         guard let (lane, head) = first, var queue = queues.removeValue(forKey: lane) else { return nil }
         let removesMany = removesMany(lane)
-        let isRemoval = removesMany && head.isRemoval
-        var run: [JobItemID] = []
+        var run = Batch(removesMany: removesMany && head.isRemoval)
         var bytes: UInt64 = 0
         var next: Entry? = head
         while let entry = next {
             queue.removeFirst()
             if claim(entry.id) {
-                run.append(entry.id)
+                run.ids.append(entry.id)
                 bytes += entry.smallSize ?? 0
             }
             next = queue.first.flatMap { following in
-                guard (removesMany && following.isRemoval) == isRemoval else { return nil }
-                if isRemoval { return run.count < Self.removalItems ? following : nil }
-                guard head.smallSize != nil, run.count < Self.batchItems, let size = following.smallSize,
+                guard (removesMany && following.isRemoval) == run.removesMany else { return nil }
+                if run.removesMany { return run.ids.count < Self.removalItems ? following : nil }
+                guard head.smallSize != nil, run.ids.count < Self.batchItems, let size = following.smallSize,
                     bytes + size <= Self.batchBytes
                 else { return nil }
                 return following

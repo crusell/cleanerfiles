@@ -14,14 +14,6 @@ private let creatingOrTrashing: Set<FaultyFileSystem.Operation> = [
     .createDirectory, .openWrite, .createSymlink, .copyWithinFileSystem, .trash,
 ]
 
-private func capabilities(_ change: (inout Capabilities) -> Void) -> Capabilities {
-    var capabilities = Capabilities.inMemoryDefault
-    change(&capabilities)
-    return capabilities
-}
-
-private func path(_ text: String) throws -> VFSPath { try Location.at(text).path }
-
 /// Holds a call until the test opens it. A cancelled task goes on.
 private struct Gate: Sendable {
     private let isReached = Watched(false)
@@ -69,10 +61,6 @@ extension FileSystem {
             do { return .file(try await readAll(path)) } catch VFSError.permissionDenied { return .unreadable }
         }
     }
-
-    fileprivate func put(_ data: Data, at text: String) async throws {
-        try await writeFile(path(text), data, options: WriteOptions(mode: .truncate))
-    }
 }
 
 extension VFSPath {
@@ -95,23 +83,8 @@ private func withDataPath(
 ) async throws {
     let sessions = FakeSessions(fileSystems)
     for fileSystem in fileSystems { try await setStatus(of: fileSystem, in: sessions) }
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("data-path-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let journal = try Journal(directory: directory, engineBuild: "1")
-    var settings = EngineSettings()
-    settings.runningItems = runningItems
-    let time = ManualClock()
-    let changes = Watched<[Job]>([])
-    let writes = Watched(0)
-    journal.afterWrite = { writes.update { $0 += 1 } }
-    let queue = TransferQueue(
-        journal: journal, sessions: sessions, settings: settings, clock: time.engineClock, performer: DataPath(),
-        onJobChange: { job in changes.update { $0.append(job) } })
     // The fake performer has no part in this.
-    try await body(
-        TestQueue(
-            queue: queue, sessions: sessions, performer: FakePerformer(), time: time, changes: changes,
-            writes: writes))
+    try await withQueue(runningItems: runningItems, sessions: sessions, itemPerformer: DataPath(), body)
 }
 
 private typealias Ended = (job: Job, items: [TransferItem])
@@ -427,32 +400,6 @@ struct Unit_Transfer_DataPathQueue: SchedulerFixtures {
         #expect(recorded.calls.filter { creatingOrTrashing.contains($0.operation) } == [])
         #expect(recorded.writes == 0)
         #expect(try await to.tree("to") == [:])
-    }
-
-    @Test func trashWhereThereIsNoneIsRefused() async throws {
-        let memory = try await folders(fileFolderAndLink)
-        let before = try await memory.tree()
-        let recorded = RecordingFileSystem(memory.view(capabilities: capabilities { $0.trash = false }))
-        try await withDataPath(recorded) { test in
-            let ended = try await test.run(.trash(targets: try await everything(in: memory)))
-            isRefused(ended, with: .unsupported(operation: "trash"), topLevel: 3)
-        }
-        #expect(recorded.calls.filter { creatingOrTrashing.contains($0.operation) } == [])
-        #expect(recorded.writes == 0)
-        #expect(try await memory.tree() == before)
-    }
-
-    @Test func linksWhereThereAreNoneAreRefused() async throws {
-        let memory = try await folders([])
-        let recorded = RecordingFileSystem(memory.view(capabilities: capabilities { $0.symlinks = false }))
-        try await withDataPath(recorded) { test in
-            let links = try ["one", "two"].map { SymlinkSpec(at: try .at("to/\($0)"), target: "elsewhere") }
-            let ended = try await test.run(.createSymlink(links: links))
-            isRefused(ended, with: .unsupported(operation: "createSymlink"), topLevel: 2)
-        }
-        #expect(recorded.calls.filter { creatingOrTrashing.contains($0.operation) } == [])
-        #expect(recorded.writes == 0)
-        #expect(try await memory.tree("to") == [:])
     }
 
     /// Like the root of an S3 connection, where an entry would be a bucket: only the calls themselves say so.

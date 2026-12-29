@@ -32,7 +32,7 @@ private func takeAll(_ ready: inout ReadyItems, removesMany: Bool = false) -> [[
     while !ready.isEmpty {
         guard let run = ready.take(from: { _ in true }, removesMany: { _ in removesMany }, claim: { _ in true })
         else { break }
-        runs.append(run)
+        runs.append(run.ids)
     }
     return runs
 }
@@ -79,8 +79,9 @@ struct Unit_Transfer_SchedulerReadyItems {
         let items = (1...2500).map { delete($0, kind: $0.isMultiple(of: 3) ? .symlink : .file) }
         var many = ready(items)
         #expect(takeAll(&many, removesMany: true).map(\.count) == [1000, 1000, 500])
-        var single = ready(Array(items.prefix(4)))
-        #expect(takeAll(&single) == [[1], [2], [3], [4]])
+        // One by one, but in one run: their size does not matter.
+        var single = ready(Array(items.prefix(70)))
+        #expect(takeAll(&single).map(\.count) == [64, 6])
     }
 
     @Test func onlyDeletesThatFollowEachOtherAreRemovedTogether() {
@@ -114,7 +115,7 @@ struct Unit_Transfer_SchedulerReadyItems {
     @Test func aBlockedLaneIsPassedOver() {
         var ready = ready([item(1, to: server), item(2, to: other), item(3, to: server)])
         let taken = ready.take(from: { $0.destination != server }, removesMany: { _ in false }, claim: { _ in true })
-        #expect(taken == [2])
+        #expect(taken?.ids == [2])
         #expect(ready.lanes == [Lane(item(0, to: server))])
 
         let nothing = ready.take(
@@ -212,7 +213,7 @@ struct Unit_Transfer_SchedulerReadyItems {
                 return id != 1 && id != 3
             })
         // Refused items take no place in the batch.
-        #expect(taken == [2] + Array(4...66))
+        #expect(taken?.ids == [2] + Array(4...66))
         #expect(asked == Array(1...66))
         #expect(takeAll(&ready) == [Array(67...70)])
     }
@@ -220,14 +221,14 @@ struct Unit_Transfer_SchedulerReadyItems {
     @Test func aBatchCanBeRefusedWhole() {
         var ready = ready([item(1), item(2), item(3, size: large), item(4)])
         let taken = ready.take(from: { _ in true }, removesMany: { _ in false }, claim: { _ in false })
-        #expect(taken == [])
+        #expect(taken?.ids == [])
         #expect(takeAll(&ready) == [[3], [4]])
     }
 
     @Test func aRefusedLargeFileIsParkedAlone() {
         var ready = ready([item(1, size: large), item(2)])
         let taken = ready.take(from: { _ in true }, removesMany: { _ in false }, claim: { _ in false })
-        #expect(taken == [])
+        #expect(taken?.ids == [])
         #expect(takeAll(&ready) == [[2]])
     }
 

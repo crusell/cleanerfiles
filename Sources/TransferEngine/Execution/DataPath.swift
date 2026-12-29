@@ -51,22 +51,22 @@ package struct DataPath: ItemPerformer {
         case .moveByRename:
             return try await move(work)
         case .rename:
-            let (source, from) = try source(of: work)
-            try await source.rename(from, to: try destination(of: work).path, overwrite: false)
+            let (source, from) = try work.requiredSource
+            try await source.rename(from, to: try work.requiredDestination.path, overwrite: false)
             details.wasServerSide = true
         case .delete:
             // A directory goes when its children are gone.
             guard item.item.kind != .directory else { break }
-            let (source, path) = try source(of: work)
+            let (source, path) = try work.requiredSource
             try await source.removeIfPresent(path)
         case .trash:
-            let (source, path) = try source(of: work)
+            let (source, path) = try work.requiredSource
             guard try await source.capabilities(at: path).trash else {
                 throw VFSError.unsupported(operation: "trash")
             }
             details.resultPath = try await source.trash(path)
         case .makeDirectory:
-            let (destination, path) = try destination(of: work)
+            let (destination, path) = try work.requiredDestination
             _ = try await capabilities(forCreating: path, on: destination)
             try await destination.createDirectory(path)
         case .createFile:
@@ -88,9 +88,9 @@ package struct DataPath: ItemPerformer {
         let copy = ItemCopy(work, removesSource: true, chunkSize: chunkSize)
         // An earlier run has started to copy.
         if item.step != .none || item.tempName != nil { return try await copy.run() }
-        let (source, from) = try source(of: work)
+        let (source, from) = try work.requiredSource
         do {
-            try await source.rename(from, to: try destination(of: work).path, overwrite: false)
+            try await source.rename(from, to: try work.requiredDestination.path, overwrite: false)
         } catch VFSError.unsupported {
             if item.item.kind == .directory { throw NeedsExpansion() }
             return try await copy.run()
@@ -103,7 +103,7 @@ package struct DataPath: ItemPerformer {
 
     /// An existing folder is merged: each child is judged by itself (transfers.md section 9.4). Parents are not made.
     private func createOrMergeDirectory(_ work: ItemWork) async throws {
-        let (destination, path) = try destination(of: work)
+        let (destination, path) = try work.requiredDestination
         // Merged into itself, a move would remove the folders that it takes for copied.
         guard work.item.item.source != work.item.item.destination else { throw VFSError.alreadyExists(path) }
         _ = try await capabilities(forCreating: path, on: destination)
@@ -118,7 +118,7 @@ package struct DataPath: ItemPerformer {
 
     /// An empty file is complete as soon as it exists, so it gets no temporary name (transfers.md section 6.7).
     private func createFile(_ work: ItemWork) async throws {
-        let (destination, path) = try destination(of: work)
+        let (destination, path) = try work.requiredDestination
         _ = try await capabilities(forCreating: path, on: destination)
         let sink = try await destination.openWrite(path, options: WriteOptions(mode: .create, expectedSize: 0))
         do {
@@ -130,7 +130,7 @@ package struct DataPath: ItemPerformer {
     }
 
     private func createSymlink(_ work: ItemWork) async throws {
-        let (destination, path) = try destination(of: work)
+        let (destination, path) = try work.requiredDestination
         guard case .createSymlink(let links) = work.spec.operation,
             let link = links.first(where: { $0.at == work.item.item.destination })
         else { throw VFSError.itemIncomplete }
@@ -141,7 +141,7 @@ package struct DataPath: ItemPerformer {
     }
 
     private func setAttributes(_ work: ItemWork) async throws -> ItemDetails {
-        let (source, path) = try source(of: work)
+        let (source, path) = try work.requiredSource
         guard case .setAttributes(_, let changes) = work.spec.operation else { throw VFSError.itemIncomplete }
         var details = ItemDetails(work.item)
         // The old values, to undo with. Those of an earlier attempt are from before any change.
@@ -170,10 +170,10 @@ package struct DataPath: ItemPerformer {
         let item = work.item
         switch item.item.action {
         case .delete:
-            let (source, path) = try source(of: work)
+            let (source, path) = try work.requiredSource
             try await source.removeIfPresent(path)
         case .copy where item.removeSourceAfter:
-            let (source, from) = try source(of: work)
+            let (source, from) = try work.requiredSource
             if let original = try await source.entryIfPresent(at: from) {
                 // Something else has taken the folder's place, and it was not copied.
                 guard original.kind == .directory else { throw VFSError.sourceChanged }
@@ -181,7 +181,7 @@ package struct DataPath: ItemPerformer {
             }
             // Both sides can be one folder, through two connections or under two spellings of the name. Then an empty
             // folder was removed as the copy of itself.
-            let (destination, to) = try destination(of: work)
+            let (destination, to) = try work.requiredDestination
             if try await destination.entryIfPresent(at: to) == nil { try await destination.createDirectory(to) }
         case .copy, .moveByRename, .removeSource, .trash, .rename, .makeDirectory, .createFile, .createSymlink,
             .setAttributes:
@@ -196,17 +196,5 @@ package struct DataPath: ItemPerformer {
         let capabilities = try await fileSystem.capabilities(at: path.parent ?? path)
         if capabilities.readOnly { throw VFSError.readOnly }
         return capabilities
-    }
-
-    private func source(of work: ItemWork) throws -> (fileSystem: any FileSystem, path: VFSPath) {
-        guard let source = work.source, let location = work.item.item.source else { throw VFSError.itemIncomplete }
-        return (source, location.path)
-    }
-
-    private func destination(of work: ItemWork) throws -> (fileSystem: any FileSystem, path: VFSPath) {
-        guard let destination = work.destination, let location = work.item.item.destination else {
-            throw VFSError.itemIncomplete
-        }
-        return (destination, location.path)
     }
 }

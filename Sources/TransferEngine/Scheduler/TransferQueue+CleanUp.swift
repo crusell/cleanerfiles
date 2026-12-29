@@ -20,10 +20,7 @@ extension TransferQueue {
 
     /// For an item that is cancelled now. What a directory has at its destination stays there.
     func mayLeavePartialData(_ item: TransferItem) -> Bool {
-        guard item.item.kind != .directory, item.item.action == .copy || item.item.action == .moveByRename else {
-            return false
-        }
-        return runOfItem[item.item.id] != nil || item.hasPartialData
+        item.isCopyOfOneEntry && (runOfItem[item.item.id] != nil || item.hasPartialData)
     }
 
     /// Nil also after a halt.

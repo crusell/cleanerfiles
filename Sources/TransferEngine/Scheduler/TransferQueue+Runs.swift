@@ -92,7 +92,7 @@ extension TransferQueue {
                     from: { isOpen($0, reserved: reserved) }, removesMany: canRemoveMany,
                     claim: { claimDestination(of: $0, in: record) })
                 guard let taken else { break }
-                if !taken.isEmpty { guard start(taken, of: record) else { return false } }
+                if !taken.ids.isEmpty { guard start(taken, of: record) else { return false } }
             }
         }
         return true
@@ -173,7 +173,8 @@ extension TransferQueue {
     }
 
     /// False if the queue has halted.
-    private func start(_ ids: [JobItemID], of record: ActiveJob) -> Bool {
+    private func start(_ batch: ReadyItems.Batch, of record: ActiveJob) -> Bool {
+        let ids = batch.ids
         let isFinish = record.items[ids[0]]?.item.state == .awaitingChildren
         let isSaved = commit(record) { change in
             try change.startJob(at: clock.date())
@@ -192,7 +193,7 @@ extension TransferQueue {
         let control = RunControl(speedLimit: isLocal ? nil : speedLimit, onHold: isLocal ? onHold : nil)
         let run = Run(
             id: id, job: record, items: items, phase: isFinish ? .finish : .start, lane: lane,
-            removesMany: canRemoveMany(lane) && items.allSatisfy(\.isRemovalOfOneEntry), control: control)
+            removesMany: batch.removesMany, control: control)
         ledger.take(run.priority, on: lane.transferFileSystems)
         record.runs.append(run)
         for id in ids { runOfItem[id] = run }
@@ -282,21 +283,20 @@ extension TransferQueue {
         _ error: (any Error)?, _ details: ItemDetails? = nil, for item: TransferItem, of run: Run
     ) {
         var error = error
-        var needsExpansion = false
         if error is NeedsExpansion {
-            if item.item.kind == .directory, item.item.action == .moveByRename, run.job.expansion != nil {
-                // After a stop the rename is tried again.
-                needsExpansion = run.control.stop == nil
-            } else {
+            if item.item.kind != .directory || item.item.action != .moveByRename || run.job.expansion == nil {
                 error = VFSError.unsupported(operation: "rename")
+            } else if run.control.stop == nil {  // after a stop the rename is tried again
+                run.results[item.item.id] = Run.Result(
+                    state: .pending, error: nil, bytesDone: run.control.bytesDone, needsExpansion: true)
+                return
             }
         }
         let outcome = Self.outcome(
             of: error, stop: run.control.stop, phase: run.phase, isExpanded: item.isExpanded,
             isConnected: isConnected(run.lane.fileSystems))
         run.results[item.item.id] = Run.Result(
-            state: needsExpansion ? .pending : outcome.state, error: needsExpansion ? nil : outcome.error,
-            bytesDone: run.control.bytesDone, details: details, needsExpansion: needsExpansion)
+            state: outcome.state, error: outcome.error, bytesDone: run.control.bytesDone, details: details)
     }
 
     /// The state of an item whose performer has returned, or has thrown `error`. `isConnected` is for all the file

@@ -20,13 +20,12 @@ package struct ItemCopy: Sendable {
 
     /// Returns the details to save with the end of the item.
     package func run() async throws -> ItemDetails {
-        guard let source = work.source, let destination = work.destination, let from = work.item.item.source,
-            let to = work.item.item.destination
-        else { throw VFSError.itemIncomplete }
-        guard from != to else { throw VFSError.alreadyExists(to.path) }
+        let (source, from) = try work.requiredSource
+        let (destination, to) = try work.requiredDestination
+        guard work.item.item.source != work.item.item.destination else { throw VFSError.alreadyExists(to) }
         var attempt = Attempt(
-            work: work, removesSource: removesSource, chunkSize: chunkSize, source: source, from: from.path,
-            destination: destination, publication: try Publication(of: to.path, on: destination),
+            work: work, removesSource: removesSource, chunkSize: chunkSize, source: source, from: from,
+            destination: destination, publication: try Publication(of: to, on: destination),
             details: ItemDetails(work.item))
         try await attempt.run()
         return attempt.details

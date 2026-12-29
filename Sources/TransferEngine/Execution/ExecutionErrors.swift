@@ -17,11 +17,8 @@ extension VFSError {
         .other(domain: executionDomain, code: code, message: message)
     }
 
-    /// Says nothing about the file: a stop, or an error of the connection.
-    static func isInterruption(_ error: any Error) -> Bool {
-        guard let error = error as? VFSError else { return true }
-        return error.isRetryable || error.concernsConnection
-    }
+    /// An error of another type is a stop, or one of the queue.
+    static func isInterruption(_ error: any Error) -> Bool { (error as? VFSError)?.isInterruption ?? true }
 }
 
 /// Short codes in `JobItem.warnings`.

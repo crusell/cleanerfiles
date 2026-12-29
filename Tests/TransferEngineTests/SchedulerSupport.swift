@@ -445,9 +445,10 @@ struct TestQueue: Sendable {
 }
 
 /// Runs `body` with a queue whose journal is deleted afterwards. `recorded` are jobs that the journal has already.
+/// `itemPerformer` performs the items instead of `performer`.
 func withQueue(
     runningItems: Int = 4, speedLimit: UInt64? = nil, sessions: FakeSessions = FakeSessions(),
-    performer: FakePerformer = FakePerformer(),
+    performer: FakePerformer = FakePerformer(), itemPerformer: (any ItemPerformer)? = nil,
     recorded: [TransferJob] = [], _ body: (TestQueue) async throws -> Void
 ) async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("queue-\(UUID().uuidString)")
@@ -462,7 +463,8 @@ func withQueue(
     let writes = Watched(0)
     journal.afterWrite = { writes.update { $0 += 1 } }
     let queue = TransferQueue(
-        journal: journal, sessions: sessions, settings: settings, clock: time.engineClock, performer: performer,
+        journal: journal, sessions: sessions, settings: settings, clock: time.engineClock,
+        performer: itemPerformer ?? performer,
         onJobChange: { job in changes.update { $0.append(job) } })
     try await body(
         TestQueue(

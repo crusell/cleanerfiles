@@ -79,7 +79,7 @@ The priority class of a job is derived from its operation and is not chosen by t
 | `renameBatch` | one `rename` item per pair, plus temporary steps for swaps | Section 20 |
 | `makeDirectory` | one item | Fails with `alreadyExists` if the name is taken; never merges |
 | `createFile` | one item | Creates an empty file with `openWrite` in mode `.create` followed by `finish()`, with no temporary name. Fails with `alreadyExists` if the name is taken; never overwrites. Section 6.7 |
-| `createSymlink` | one item per `SymlinkSpec`, no expansion | Needs `Capabilities.symlinks` at the destination; otherwise the job is refused in pre-flight with `unsupported`. Fails with `alreadyExists` if the name is taken. Section 6.7 |
+| `createSymlink` | one item per `SymlinkSpec`, no expansion | Needs `Capabilities.symlinks` at the destination; otherwise the item fails with `unsupported` before anything is created (section 6.4). Fails with `alreadyExists` if the name is taken. Section 6.7 |
 | `setAttributes` | one item per target, no expansion | Calls `setAttributes` once per target. "Apply to enclosed items" is not in v1. Section 6.7 |
 | `syncExecution` | the copy and delete items of a confirmed sync plan | Section 18 |
 | `fetchToCache` | one file item whose destination is the cache directory | Sections 15 and 19 |
@@ -117,11 +117,11 @@ The priority class of a job is derived from its operation and is not chosen by t
 | `kind` | file, directory, symlink | |
 | `action` | copy, moveByRename, removeSource, delete, trash, rename, makeDirectory, createFile, createSymlink, setAttributes | What the item does. A cross-file-system move produces a `copy` item whose `removeSourceAfter` flag is set. |
 | `source`, `destination` | `Location`, optional | `destination` is the final name, never the temporary one. Delete and trash items have no destination. |
-| `tempName` | `FileName`, optional | The temporary name in use (section 6.2). |
-| `sourceSnapshot` | `Snapshot`, optional | Taken when the item is discovered. Nil if the item has no source (`makeDirectory`, for example) or its source could not be read (section 3, step 1). |
+| `tempName` | `FileName`, optional | The temporary name in use (section 6.3). Empty after success. In the row of a cancelled item it means that a clean-up is still owed (section 5). |
+| `sourceSnapshot` | `Snapshot`, optional | Taken when the item is discovered, and again each time its copy starts from zero, so that it describes the bytes in the temporary file. Nil if the item was not made by listing (section 6.7) or its source could not be read (section 3, step 1). |
 | `size`, `bytesDone` | `UInt64` | Both are 0 for directories and symbolic links. |
 | `state` | see 2.5 | |
-| `step` | none, replacing, copied, renamedToTemp | Sub-step of a multi-step action, so recovery knows where it stopped (sections 6.3, 6.5, 20). |
+| `step` | none, replacing, copied, renamedToTemp | Sub-step of a multi-step action, so recovery knows where it stopped (sections 6.3, 6.5, 20). `none` after success, except that a file or link moved by copy and remove keeps `copied`. |
 | `attempts` | integer | Attempts made so far (section 8). |
 | `isDirectPartial` | Bool | The partial data is under the final name (direct mode, section 6.3). |
 | `lastError` | `VFSError`, optional | The error of the last failed attempt. |
@@ -129,8 +129,8 @@ The priority class of a job is derived from its operation and is not chosen by t
 | `resultPath` | `VFSPath`, optional | Where the item ended up when that differs from `destination` (keep-both name, Trash location). Needed for undo. |
 | `wasServerSide` | Bool | True when no bytes travelled through the engine (clone, S3 CopyObject, WebDAV COPY, rename). |
 | `verification` | notRun, passed, downgraded(reason), failed | Section 10. |
-| `warnings` | list of short codes | For example `attributesDropped`, `symlinkSkipped`. Collected into the job summary (section 13). |
-| `previousAttributes` | `AttributeChanges`, optional | For a `setAttributes` item on the local file system: the old values of exactly the fields being changed, read with `stat` before the change. Needed for undo (section 17). |
+| `warnings` | list of short codes | `attributesDropped`, `symlinkSkipped`, `sourceNotRemoved` (section 6.5), `replacedFileNotRemoved` (section 6.3). Collected into the job summary (section 13). |
+| `previousAttributes` | `AttributeChanges`, optional | For a `setAttributes` item on the local file system: the old values of the fields being changed, read with `stat` before the change (section 6.7). Needed for undo (section 17). |
 | `resultSnapshot` | `Snapshot`, optional | For an `uploadEditedFile` item: the remote file after the upload, which is the app's next baseline (section 19). |
 
 `parentItemID`, `tempName`, `sourceSnapshot`, `step`, `attempts`, `isDirectPartial` and the `removeSourceAfter` flag exist only in the engine's journal; `JobItem` in `EngineProtocol` does not carry them.
@@ -184,7 +184,7 @@ stateDiagram-v2
     verifying --> done: check passed, rename to final name done
     running --> done: no verification needed
     running --> awaitingChildren: directory created (copy)
-    running --> pending: stopped to make way for an interactive item, or stopped by a pause that was resumed before the item had ended
+    running --> pending: stopped to make way for an interactive item, or stopped by a pause that was resumed before the item had ended, or a directory rename that became copy and remove
     awaitingChildren --> done: all children terminal, directory finalised
     awaitingChildren --> failed: a child failed and the directory cannot be finalised
     running --> paused: job paused
@@ -219,10 +219,10 @@ stateDiagram-v2
 
 Recursive operations are not part of `FileSystem` (architecture section 4.3); the engine walks trees itself.
 
-1. For each source the engine calls `stat` (not following symbolic links) and creates a top-level item. A top-level item that cannot be read becomes a `failed` item; the other sources continue. The first source is handed over before the second is read; the others follow in batches of 500. Sources of a batch that follow each other on one file system are asked for at the same time, at most 16 and at most `maxConcurrentOperations` of them. A file system root has no name, so as the target of a delete or trash, or as the source of a copy or move without a new name, it becomes a `failed` item with `nameInvalid`.
+1. For each source the engine calls `stat` (not following symbolic links) and creates a top-level item. A top-level item that cannot be read becomes a `failed` item; the other sources continue. The first source is handed over before the second is read; the others follow in batches of 500. Sources of a batch that follow each other on one file system are asked for at the same time, at most 16 and at most `maxConcurrentOperations` of them. A file system root has no name, so as the target of a delete or trash, or as the source of a copy or move without a new name, it becomes a `failed` item with `nameInvalid`. A directory that would be copied or moved, on one file system, into itself or below itself fails with `nameInvalid` before it is listed, because the lister would find the new copies for ever; the other sources go on. To find this out, the destination directory and the parent of the source are walked component by component with `stat` without following links. The target of a link is put in the place of the link, at most 40 times, and a component that cannot be read is taken as it is. Names are compared exactly, and without regard to case only where the file system ignores case or does not say.
 2. Each job has one **lister task**. It lists directories breadth-first: all children of the top-level directories first, then their children, and so on. Listing uses the connection's browse session as a "small operation" and yields to interactive listings from panes.
 3. Items are written to the journal in batches of at most 500 and become eligible to run once the journal holds them. The first children of a directory are saved as soon as the listing delivers them, so a small directory costs two transactions: one for its children and one that records it as listed. **Transfers start while listing continues**; the first file starts as soon as the first batch is journalled.
-4. Directories that have been discovered but not yet listed are kept in the journal table `pending_dirs`, so expansion continues after a crash without relisting finished directories. A directory whose listing was interrupted is listed again, and children that are already recorded are left out by name.
+4. Directories that have been discovered but not yet listed are kept in the journal table `pending_dirs`, so expansion continues after a crash without relisting finished directories. A directory whose listing was interrupted is listed again, and children that are already recorded are left out by name. After the last level the lister reads `pending_dirs` again, because a rename that becomes copy and remove can add a directory meanwhile; expansion is complete only when it is empty.
 5. The lister pauses when the job has more than 10,000 `pending` items and continues when the number falls below 5,000. This bounds memory and journal growth for trees with millions of entries. The limit is checked before each batch, so the number can reach 10,500. Directories of a delete are never `pending`, so the limit does not bound a delete of very many directories.
 6. `itemsTotal` and `bytesTotal` grow as items are discovered. `totalsAreEstimates` is true until the last directory is listed. While it is true the UI shows "at least N items" and no time-left figure.
 7. Entries are never followed through symbolic links to directories (section 9.6), so expansion cannot loop.
@@ -232,7 +232,7 @@ Recursive operations are not part of `FileSystem` (architecture section 4.3); th
 
 Order of execution within a job is discovery order, with two constraints: a child item does not start until its parent directory item has created the destination directory, and a directory is finalised only after all of its children are terminal. In a delete, a child does not wait for its parent: the directory is `awaitingChildren` from the start, and is removed when it is listed and all its children are terminal. If it stayed `pending`, more than 10,000 directories would stop the lister for good.
 
-`trash`, same-file-system `move` without a merge, and `renameBatch` do not expand: they act on the named entries only. Three later cases reopen expansion: Retry of a directory whose listing failed (`M2-T17`), a rename that falls back to copy and remove (`M2-T13`), and a move that merges (`M2-T15`). When keep-both gives a directory a new name, the destinations of its children follow it (`M2-T15`).
+`trash`, same-file-system `move` without a merge, and `renameBatch` do not expand: they act on the named entries only. Three later cases reopen expansion: Retry of a directory whose listing failed (`M2-T17`), the rename of a directory that falls back to copy and remove, and a move that merges (`M2-T15`). Such a rename makes the item a copy with `removeSourceAfter`, sets `expansionComplete` back to false and adds the directory to `pending_dirs` at depth 0, in one transaction. If a stop was requested, the rename is tried again instead. When keep-both gives a directory a new name, the destinations of its children follow it (`M2-T15`).
 
 ## 4. Scheduling and concurrency
 
@@ -246,9 +246,9 @@ Order of execution within a job is discovery order, with two constraints: a chil
 | Concurrent items reading one archive | `maxConcurrentOperations` of that archive | n/a | From `Capabilities` |
 | Local file system | no own limit | n/a | Only the global limit applies |
 
-The number of running items is part of `EngineSettings` (section 23.1). An item needs one global slot, plus one transfer slot on each remote connection it touches (two for a remote-to-remote item). The engine asks the pool for transfer slots; how slots map to sessions is the pool's concern ([protocols.md](protocols.md)).
+The number of running items is part of `EngineSettings` (section 23.1). An item needs one global slot, plus one transfer slot on each remote connection it touches (two for a remote-to-remote item). The single-entry items of section 6.7 take a global slot and use the browse session, but take no transfer slot; the connection must be there. The engine asks the pool for transfer slots; how slots map to sessions is the pool's concern ([protocols.md](protocols.md)).
 
-Two items never write the same destination path at the same time: the second waits in `pending` until the first is terminal and its task has returned, because a stopped task can still be deleting its temporary file. A directory in `awaitingChildren` does not hold its destination: it writes nothing until it is finished, and then waits like any other item. Two folders with the same destination can therefore be filled at the same time.
+Two items never write the same destination path at the same time: the second waits in `pending` until the first is terminal and its task has returned, because a stopped task can still be writing its temporary file. The copy or move of a file or link also holds the names `.<name>.cfmpart` and `.<name>.cfmold` beside its destination, all three or none, because a leftover file with such a name can itself be an item. A cancelled item keeps what it holds until its partial data has been deleted (section 5). A directory in `awaitingChildren` does not hold its destination: it writes nothing until it is finished, and then waits like any other item. Two folders with the same destination can therefore be filled at the same time.
 
 ### 4.2 Priorities
 
@@ -262,7 +262,9 @@ The scheduler always picks the runnable item of the highest class; within a clas
 
 ### 4.3 Small-file batching
 
-A **small file** is a file of at most 256 KiB (one chunk). Consecutive small-file items of one job with the same source and destination file systems are grouped into a **batch** of at most 64 items or 16 MiB, whichever comes first. A batch takes one slot, runs its items one after another on one session without returning to the scheduler, and commits its journal updates in one transaction. Each item still has its own state, conflict check and error. Batching exists because for small files the cost is round trips and scheduling, not bytes ([research/ssh.md](research/ssh.md) section 10, item 7).
+A **small file** is a file of at most 256 KiB (one chunk). A file or link to delete counts as one of 0 bytes, whatever its size. Consecutive small-file items of one job with the same source and destination file systems are grouped into a **batch** of at most 64 items or 16 MiB, whichever comes first. A batch takes one slot, runs its items one after another on one session without returning to the scheduler, and saves the end of its items in one transaction. The temporary name is still journalled for each item before its file is created, because otherwise the engine could not tell its own leftover from a foreign file. Each item still has its own state, conflict check and error. Batching exists because for small files the cost is round trips and scheduling, not bytes ([research/ssh.md](research/ssh.md) section 10, item 7).
+
+Where `bulkRemove` is true, consecutive deletes of files and links form one run of at most 1,000 items with no byte limit (section 6.6). A stop before the call leaves all of them to do.
 
 ### 4.4 Speed limit
 
@@ -282,6 +284,10 @@ Pausing a single item is not offered in v1; the unit of pause is the job. A loca
 
 A job in `needsDecision` can be paused and cancelled like any other. Cancelling answers all its open conflicts with "stop".
 
+**Clean-up after a cancel.** The task of a cancelled item only stops. The queue then deletes the partial data, for items with and without a run, one after the other per job, over the browse session and without a slot. The destination stays claimed until that has returned. Without a connection the clean-up waits; after any other error it gives up with a warning in the log and frees the destination.
+
+The renames that publish a copy run in a task that a cancel does not reach, because between the two renames of a replacement the final name is empty (section 6.3). A cancelled task can therefore return after more than 1 s.
+
 ### 5.1 Prepared transfers and saved lists
 
 The user can collect transfers to any number of folders and start them together. This is a matter of the app alone: the engine does not know prepared transfers, and nothing is copied, reserved or locked before Go.
@@ -299,15 +305,15 @@ The user can collect transfers to any number of folders and start them together.
 
 Both ends of every transfer are in the engine (architecture section 2, rule 1). Bytes never cross XPC.
 
-For an item that needs bytes moved, the engine opens a `ByteSource` on the source and a `ByteSink` on the destination and copies in a loop: read up to one chunk, write it, repeat. The chunk is 256 KiB by default; a backend may ask for another size (architecture section 9). There is exactly one chunk in flight per item: the next `read` is not issued until `write` has returned, which is the back-pressure. Buffering and pipelining inside a backend (for example 64 outstanding SFTP requests of 32 KiB, [research/ssh.md](research/ssh.md) section 10) are the backend's business and must themselves be bounded. Spike S4 showed that this loop over our SFTP codec keeps up with `/usr/bin/sftp` at 80 ms of latency; without latency the comparison is open. The SFTP backend asks for a chunk equal to its request size ([protocols.md](protocols.md) section 4.2).
+For an item that needs bytes moved, the engine opens a `ByteSource` on the source and a `ByteSink` on the destination and copies in a loop: read up to one chunk, write it, repeat. The chunk is 256 KiB by default; a backend may ask for another size (architecture section 9), for which the contract has no field yet (architecture section 4.3). There is exactly one chunk in flight per item: the next `read` is not issued until `write` has returned, which is the back-pressure. Buffering and pipelining inside a backend (for example 64 outstanding SFTP requests of 32 KiB, [research/ssh.md](research/ssh.md) section 10) are the backend's business and must themselves be bounded. Spike S4 showed that this loop over our SFTP codec keeps up with `/usr/bin/sftp` at 80 ms of latency; without latency the comparison is open. The SFTP backend asks for a chunk equal to its request size ([protocols.md](protocols.md) section 4.2).
 
 Remote-to-remote items stream through the Mac in the same loop. Server-to-server transfer (FXP) is not used in v1.
 
-**Free-space check.** Before a file of 64 MiB or more starts, and where the destination's `Capabilities.freeSpace` is true, the engine calls `freeSpace`. If less than the file's size is free, the item fails with `insufficientSpace` without writing anything (section 8 then pauses the job). Smaller files are not checked; they fail when the write fails. Local copies that can be clones skip the check ([local-files.md](local-files.md) section 5.3).
+**Free-space check.** Before a file of 64 MiB or more is streamed, and where the destination's `Capabilities.freeSpace` is true, the engine calls `freeSpace`. If less than the file's size is free, the item fails with `insufficientSpace` without writing anything (section 8 then pauses the job). Smaller files are not checked; they fail when the write fails. A copy with `copyWithinFileSystem` is not checked either: it may be a clone that needs no space, and the engine cannot tell. The backend then fails with `insufficientSpace` and removes its unfinished file.
 
 ### 6.2 Same-file-system copies
 
-When source and destination are on the same file system and its `copyWithinFileSystem` capability is true, the engine calls `copyWithinFileSystem` instead of streaming: an APFS clone or `copyfile` locally, `CopyObject` on S3, `COPY` on WebDAV. The item is marked `wasServerSide`. Where section 6.3 uses a temporary name for the destination, `copyWithinFileSystem` is called with the temporary name as its target and the commit step of 6.3 follows, so a same-file-system copy never appears under its final name half-written either; where `sinkPublishesAtomically` is true the target is the final name. If the call throws `unsupported`, the engine falls back to streaming for that item. The engine passes the `progress` closure of `copyWithinFileSystem` (architecture section 4.3); a backend that copies for a long time inside one call (a local cross-volume `copyfile`, an S3 multipart copy of an object over 5 GB) reports `bytesDone` through it, and the engine turns those reports into the item's `bytesDone` and into `jobProgress` events. A backend whose copy is instantaneous (a clone, a single `CopyObject`, WebDAV `COPY`) may never call it; the item's bytes then count as done when the call returns (section 12). Cancellation and pause reach the call through task cancellation and, for the local case, through the `copyfile` progress callback (section 5).
+When source and destination are on the same file system and its `copyWithinFileSystem` capability is true, the engine calls `copyWithinFileSystem` instead of streaming: an APFS clone or `copyfile` locally, `CopyObject` on S3, `COPY` on WebDAV. The item is marked `wasServerSide`. Where section 6.3 uses a temporary name for the destination, `copyWithinFileSystem` is called with the temporary name as its target and the commit step of 6.3 follows, so a same-file-system copy never appears under its final name half-written either; where `sinkPublishesAtomically` is true the target is the final name. If an existing object is to be replaced there, the engine streams, because the contract does not say what `copyWithinFileSystem` does with an existing target. If the call throws `unsupported`, the engine falls back to streaming for that item. The engine passes the `progress` closure of `copyWithinFileSystem` (architecture section 4.3); a backend that copies for a long time inside one call (a local cross-volume `copyfile`, an S3 multipart copy of an object over 5 GB) reports `bytesDone` through it, and the engine turns those reports into the item's `bytesDone` and into `jobProgress` events. A backend whose copy is instantaneous (a clone, a single `CopyObject`, WebDAV `COPY`) may never call it; the item's bytes then count as done when the call returns (section 12). Cancellation and pause reach the call through task cancellation and, for the local case, through the `copyfile` progress callback (section 5).
 
 ### 6.3 Temporary name, then rename
 
@@ -323,38 +329,42 @@ A destination file must never look complete while it is not. The rule depends on
 Details:
 
 - If `.<name>.cfmpart` would exceed 255 bytes, the temporary name is `.cfm-<16 hex digits of a hash of the name>.cfmpart`.
-- The temporary file is what resume continues (section 7).
-- A leftover temporary file that belongs to no journalled item is never deleted or reused silently; it raises the `partialExists` conflict (section 9.2).
+- The temporary file is what resume continues (section 7). Until `M2-T14` every copy starts from zero.
+- A leftover temporary file that belongs to no journalled item is never deleted or reused silently. The engine looks for a foreign `.cfmpart` before it records the temporary name, and for a foreign `.cfmold` before `step` becomes `replacing`. Either raises the `partialExists` conflict (section 9.2); until `M2-T15` the item fails with `alreadyExists`.
+- `replacing` is settled from the names that exist. `.cfmold` without the final name: the old file is put back and the copy starts from zero. The final name without the temporary file: the new file is published, and `.cfmold` is removed. All three: the item fails with `alreadyExists` and nothing is removed. If the new file is not published, `step` `none` is saved before the temporary file is removed.
+- If one of the renames of a replacement is interrupted or ends with `protocolViolation`, or cannot be undone, `step` stays `replacing`, because the server may have done it. A `.cfmold` that cannot be removed gives the warning `replacedFileNotRemoved`.
+- A symbolic link gets a temporary name only when it replaces something. Where `sinkPublishesAtomically` is true, a link neither replaces nor is replaced, because truncating would write through it.
+- A move never replaces its own source. Before the temporary file is published over an existing one, the engine looks for the temporary name in the source folder. If it is there, both sides are one folder (two connections, two mount points or a symbolic link), and the item fails with `alreadyExists`. Where `sinkPublishesAtomically` is true there is no temporary name, so the move is refused before anything is written if the existing file has the size of the source and a date that can be the same: within one step of the coarser precision, or unknown, or with an unknown time zone. A source of unknown size is refused too.
 - Downloads to a local folder use the same rule, so Finder never shows a half-written file under its real name.
 - The engine chooses the row of the table from the destination's capabilities, never from the backend type: `sinkPublishesAtomically` is checked first, then `atomicRename` (architecture section 4.4).
 
-**Direct mode.** Some servers forbid renaming or forbid names that begin with a dot (upload-only FTP drop boxes, for example). When creating the temporary file fails with `permissionDenied` or `nameInvalid`, or the final rename fails with `permissionDenied` or `unsupported`, the item fails with a message that says so and the UI offers "Retry writing directly". Accepting sets the per-connection option "Write directly to the final name" (default off). In direct mode the engine writes to the final name, the journal marks the item as a direct partial, an existing destination is overwritten from the first byte, and on cancel or on a failure that cannot resume the incomplete file is deleted. The engine never switches to direct mode by itself, because direct mode gives up the guarantee of this section. On some servers the old file is lost before the new one is accepted: a WebDAV `PUT` that is refused as too large can leave it empty (spike S11).
+**Direct mode** (not built yet). Some servers forbid renaming or forbid names that begin with a dot (upload-only FTP drop boxes, for example). When creating the temporary file fails with `permissionDenied` or `nameInvalid`, or the final rename fails with `permissionDenied` or `unsupported`, the item fails with a message that says so and the UI offers "Retry writing directly". Accepting sets the per-connection option "Write directly to the final name" (default off). In direct mode the engine writes to the final name, the journal marks the item as a direct partial, an existing destination is overwritten from the first byte, and on cancel or on a failure that cannot resume the incomplete file is deleted. The engine never switches to direct mode by itself, because direct mode gives up the guarantee of this section. On some servers the old file is lost before the new one is accepted: a WebDAV `PUT` that is refused as too large can leave it empty (spike S11).
 
 ### 6.4 Destination directories
 
-A directory item creates the destination directory with `createDirectory`. If it already exists as a directory, that is a merge (section 9.4). Parents of the job's destination directory are not created; a missing destination directory fails the job's top-level items with `notFound`.
+A directory item creates the destination directory with `createDirectory`. If it already exists as a directory, that is a merge (section 9.4); an existing file or link in its place fails the item with `alreadyExists`. An item whose source and destination are the same location fails with `alreadyExists`, so a folder is never merged with itself. Parents of the job's destination directory are not created; a missing destination directory fails the job's top-level items with `notFound`.
 
-**Pre-flight check.** There is no per-directory writability hint in the contract (architecture section 4.4), so the app validates a drop or paste from `Capabilities` only. Before a job's first item runs, the engine asks `capabilities(at:)` for the destination directory and refuses the whole job, before any bytes move, when the destination cannot accept the operation: `readOnly` is true (`VFSError.readOnly`); the operation is `trash` and `trash` is false, or `createSymlink` and `symlinks` is false (`VFSError.unsupported`); or the backend cannot create entries at that path at all (the root of an S3 connection, where creating an entry would mean creating a bucket). The engine learns the last case from the backend, not from the backend type: the creating call of the job's first top-level item (`createDirectory`, `openWrite`, `copyWithinFileSystem` or `createSymlink`) is made before any other item starts, and backends throw `unsupported` from these calls before sending or accepting any data when the path cannot hold an entry ([protocols.md](protocols.md) section 7.3). A refused job ends as `failed` with that error on its top-level items; no other item is attempted.
+**Pre-flight check.** There is no per-directory writability hint in the contract (architecture section 4.4), so the app validates a drop or paste from `Capabilities` only. Each item that creates or trashes something asks `capabilities(at:)` of its destination directory (or of its target) before it acts, and fails with `VFSError.readOnly` when `readOnly` is true for what it would create, or with `VFSError.unsupported` when it is a `trash` and `trash` is false, or a symbolic link and `symlinks` is false. A rename is not checked: it moves no bytes, the backend refuses it, and the copy that it falls back to is checked. Where a path cannot hold an entry at all (the root of an S3 connection, where creating an entry would mean creating a bucket), the engine learns it from the backend, not from the backend type: the creating call (`createDirectory`, `openWrite`, `copyWithinFileSystem` or `createSymlink`) throws `unsupported` before sending or accepting any data ([protocols.md](protocols.md) section 7.3). The items of a job start side by side, so each top-level item is refused by its own check or call. The content of a refused folder is not attempted, and a job whose items are all refused ends `failed`.
 
 ### 6.5 Move
 
-1. Source and destination on the same file system: one `rename(from, to, overwrite: false)` per top-level source after the conflict check. A directory moves as a whole, without expansion, unless it merges into an existing directory; then it is expanded and its children are renamed one by one.
-2. If the backend reports that a rename is impossible between these two paths (a local move across volumes, [local-files.md](local-files.md) section 5.4), or the file systems differ: **copy, verify, delete**. The item is copied as in sections 6.1 to 6.3, verified at level `size` or higher even if the job asked for `none`, its `step` becomes `copied`, and only then is the source removed. Source directories are removed after all their children, and only if every child succeeded.
-3. If removing the source fails, the item is `failed` with the reason "copied, but the original could not be removed"; the destination is kept.
+1. Source and destination on the same file system: one `rename(from, to, overwrite: false)` per top-level source after the conflict check. A directory moves as a whole, without expansion, unless it merges into an existing directory; then it is expanded and its children are renamed one by one. The rename never replaces and never merges, whatever the conflict policy: an existing name fails with `alreadyExists`, also with `overwrite`, until `M2-T15` adds the conflict check and the merge.
+2. If the backend reports that a rename is impossible between these two paths (a local move across volumes, [local-files.md](local-files.md) section 5.4), or the file systems differ: **copy, verify, delete**. Of the errors of a rename, only `unsupported` leads to this. The item is copied as in sections 6.1 to 6.3, verified at level `size` or higher even if the job asked for `none`, its `step` becomes `copied`, and only then is the source removed. A source file or link is removed only if its size and date are unchanged and the copy has the same kind, the right size and, for a link, the same target. Source directories are removed after all their children, only if every child succeeded and only if they are still directories; if that took the destination folder too, it is created again. If both sides turn out to be one folder, each file whose name exists there fails with `alreadyExists` and stays, and so do the folders that hold them (section 6.3).
+3. If removing the source fails, the item is `failed` with the reason "copied, but the original could not be removed" and the warning `sourceNotRemoved`; the destination is kept. The same holds if the source has changed.
 
 ### 6.6 Delete and trash
 
-- `delete` is permanent. The engine expands the tree, removes files and symbolic links with `remove`, and removes each directory after its children. A symbolic link is removed itself; its target is never touched. Where the file system's `Capabilities.bulkRemove` is true (S3 in v1), the engine still expands the tree into items, but removes the files and symbolic links of one job with `removeMany`, in calls of at most 1,000 paths, instead of one `remove` each. A path that `removeMany` returns with an error makes its item `failed` with that `VFSError`; every other path of the call is `done`. If the whole call throws, the retry policy of section 8 applies to all items of the call. Directories are still removed one by one after their children.
+- `delete` is permanent. The engine expands the tree, removes files and symbolic links with `remove`, and removes each directory after its children. A symbolic link is removed itself; its target is never touched. Where the file system's `Capabilities.bulkRemove` is true (S3 in v1), the engine still expands the tree into items, but removes the files and symbolic links of one job with `removeMany`, in calls of at most 1,000 paths, instead of one `remove` each. A path that `removeMany` returns with an error makes its item `failed` with that `VFSError`; every other path of the call is `done`. If the whole call throws, the retry policy of section 8 applies to all items of the call. `notFound` counts as done for `delete` and for each path of `removeMany`, because an interrupted call may already have removed it. Directories are still removed one by one after their children.
 - `trash` exists only where `Capabilities.trash` is true for the target's path, which in v1 means local volumes that have a Trash. It is one `trash` call per target, with no expansion. `trash` returns the item's path in the Trash when the system reports it (architecture section 4.3); the engine stores it in the item's `resultPath`, for undo. When `trash` returns nil the item is still `done`, but it cannot be undone (section 17). Whether Finder's "Put Back" works for items the engine trashed is **[unverified]**; its records are written (spike S5).
 - The UI confirms every remote delete and every permanent local delete before it submits the job; the engine does not ask again.
 
 ### 6.7 Single-entry mutations
 
-New empty files, new symbolic links and attribute changes are jobs like any other (architecture section 4.4), so they are journalled, reported through the same events and retried under section 8. They are small: each item is one backend call, takes a global slot and uses the connection's browse session instead of a transfer session.
+New empty files, new symbolic links and attribute changes are jobs like any other (architecture section 4.4), so they are journalled, reported through the same events and retried under section 8. They are small: each item is one backend call, takes a global slot and uses the connection's browse session instead of a transfer session. The engine makes these items from the spec at `submit`; an impossible new name is refused with `nameInvalid`, and no job is created.
 
 - **`createFile`**: `openWrite(path, options)` with mode `.create` and `expectedSize` 0, then `finish()`. No temporary name is used, because an empty file is complete as soon as it exists. An existing name fails with `alreadyExists`; the conflict policy is not consulted. On servers that ignore the condition the backend looks first ([protocols.md](protocols.md) section 8.3), which leaves a short window.
 - **`createSymlink`**: `createSymlink(at:target:)` once per `SymlinkSpec`. The target text is stored as given. An existing name fails with `alreadyExists`.
-- **`setAttributes`**: `setAttributes(path, changes)` once per target, with only the non-nil fields of `AttributeChanges` applied (architecture section 4.3). A backend that cannot set a field throws `unsupported` naming it, and the item fails with that error; fields the UI offers are limited by `Capabilities` beforehand ([ui.md](ui.md) section 9.8). On the local file system the engine first records the old values in `previousAttributes`. The local meaning of each field (mode bits, locked flag, tags, dates) is in [local-files.md](local-files.md) sections 6 and 7.
+- **`setAttributes`**: `setAttributes(path, changes)` once per target, with only the non-nil fields of `AttributeChanges` applied (architecture section 4.3). A backend that cannot set a field throws `unsupported` naming it, and the item fails with that error; fields the UI offers are limited by `Capabilities` beforehand ([ui.md](ui.md) section 9.8). On the local file system the engine first records the old values in `previousAttributes`: modified, created, permissions, owner and group, only for the fields that change, read from the link itself if the target is one. `locked` and `tags` cannot be recorded yet, because `Entry` does not hold them. The local meaning of each field (mode bits, locked flag, tags, dates) is in [local-files.md](local-files.md) sections 6 and 7.
 - A single rename is a `renameBatch` with one pair (section 20). A new folder is `makeDirectory`.
 
 ## 7. Resume
@@ -456,6 +466,7 @@ While items wait for a decision the rest of the job and the rest of the queue co
 - With policy `ask`, the question is asked once for each top-level directory that already exists. Directories below a merged directory merge without a further question.
 - With `skip`, the whole source subtree is skipped. With `overwrite` and `overwriteIfNewer`, directories merge and the policy applies to the files inside. With `keepBoth`, the whole directory is copied under a new name.
 - **Replace Folder** deletes the existing destination directory first (to the Trash where the destination has one, permanently otherwise) and then copies. It is offered only as an explicit choice in the sheet and is never the result of a policy.
+- Until `M2-T15`, a copy merges into an existing folder under every policy, also `ask`, `skip` and `keepBoth`, because merging changes and replaces nothing that exists. Only `overwrite` replaces a file or link; under every other policy the item fails with `alreadyExists`. A move by rename does neither (section 6.5).
 
 ### 9.5 Names that differ only by case
 
@@ -467,10 +478,10 @@ Whether names that differ only by case are the same name comes from `Capabilitie
 ### 9.6 Symbolic links
 
 - A symbolic link is copied as a link (same target text, not resolved) when the destination's `Capabilities.symlinks` is true. The engine creates it with `createSymlink(at:target:)` (architecture section 4.3), passing the source's `Entry.symlinkTarget` unchanged.
-- Links are never followed. When the destination has no symbolic links, the link is `skipped` with the warning `symlinkSkipped`, and the job summary says how many links were left out.
+- Links are never followed. When the destination has no symbolic links, the link is `skipped` with the warning `symlinkSkipped`, and the job summary says how many links were left out. The lister asks this once, of the job's destination directory. Until `M2-T15`, a link that it could not judge fails with `unsupported`: a link moved by a rename that became copy and remove, or one below a folder on another volume.
 - Expansion never descends through a link to a directory.
 - Deleting or moving a link acts on the link, never on its target.
-- Replacing an existing destination that is a link replaces the link itself. A directory arriving onto a link to a directory is a `typeMismatch`.
+- Replacing an existing destination that is a link replaces the link itself, except where `sinkPublishesAtomically` is true (section 6.3). A directory arriving onto a link to a directory is a `typeMismatch`.
 
 ### 9.7 What "newer" means
 
@@ -587,7 +598,8 @@ Writing rules:
 
 - A change is written before the engine acts on it. The job's row, with its counters, is written in the same transaction as the items that changed. If the write fails, the engine does not act. The queue then halts: it cancels what runs, starts nothing more and answers every command with the error, because memory and journal could otherwise disagree. The app is told with `queueProblem` (journal unavailable), and the halt ends when the journal has been opened again, as after a crash (section 14.3); this is built in `M2-T18` and `M2-T19`.
 - An item's row is written when it is discovered, when it starts, at every change of `step`, and when it reaches a terminal state. `bytes_done` is written at those moments and on pause or failure only; it is not updated during the transfer, because the size of the partial data is the truth on recovery.
-- Small-file batches commit once per batch (section 4.3).
+- The fields that the running item decides (`tempName`, `step`, `sourceSnapshot`, `resultPath`, `wasServerSide`, `previousAttributes`, `warnings`) are saved as a whole, per item also in a batch, before the engine acts on them, and again with the end state.
+- The end states of a small-file batch are committed once per batch (section 4.3).
 - Secrets never enter the journal. Locations contain connection ids and paths, not credentials.
 - Terminal jobs stay until the user clears them. The setting "Remove completed transfers" (manually, on quit, after 1 hour; default manually) is part of `EngineSettings` and is applied by the engine. Independently, the item rows of a terminal job are reduced to its failed items after 7 days, and at most 1,000 terminal jobs are kept (oldest removed first). The engine applies these two limits when it starts and each time a job ends. Before it removes a job, it deletes the partial data of the job's failed items, as for `removeJobs` (section 5).
 
@@ -600,13 +612,13 @@ If `clean_shutdown` is 0, the previous engine did not shut down in order. Then:
 1. Every item in `running`, `verifying`, `retryWait`, `paused` or `waitingForConnection` is set to `pending` and flagged as interrupted. `awaitingChildren` and `needsDecision` are kept.
 2. Every job that was `running` or `waitingForConnection` is set to `queued`. If "Resume interrupted transfers automatically" (part of `EngineSettings`, so it arrives with `hello`) is off, it is set to `paused` with reason `restoredPaused` instead. Jobs that were `paused` stay paused.
 3. Expansion continues from `pending_dirs`.
-4. When an interrupted item is next scheduled, the engine first finds out what actually happened, because the journal may be one step behind reality:
+4. A cancelled item that still has a `tempName` is owed a clean-up. Recovery first claims its destination and the temporary names, then discards, because a later item may use the same temporary name. When an interrupted item is next scheduled, the engine first finds out what actually happened, because the journal may be one step behind reality:
 
 | Interrupted action | Check | Outcome |
 |---|---|---|
 | Copy, data phase | Section 7.2, including its rule for a restarted Mac | Resume or restart |
-| Copy, `step` = `replacing` | Which of final name, `.cfmold` and `.cfmpart` exist | Finish the sequence of section 6.3, or undo it if the temporary file is gone |
-| Copy for a move, `step` = `copied` | Destination exists with the right size | Remove the source |
+| Copy, `step` = `replacing` | Which of final name, `.cfmold` and `.cfmpart` exist | Settled as in section 6.3: the publishing is confirmed, or the old file is put back and the copy starts from zero |
+| Copy for a move, `step` = `copied` | The source is unchanged and the destination is its copy (section 6.5) | Remove the source |
 | Rename, same-file-system move | `stat` both names | Source gone and destination present: done. Source present and destination absent: run it. Both present: conflict check as for a new item. |
 | Rename batch, `step` = `renamedToTemp` | `stat` the temporary name | Continue to the final name (section 20.3) |
 | Delete | `stat` the target | `notFound`: done. Otherwise run it. |
@@ -830,6 +842,8 @@ The app submits one job: `renameBatch(directory:renames:)`. Each pair becomes a 
 
 ### 20.3 Swaps and chains: two phases
 
+Until `M4-T06`, the pairs of a `renameBatch` are independent items that can run side by side, each one rename with `overwrite` false. A swap fails with `alreadyExists`, and a chain can fail or be applied in part. Nothing is overwritten. The rest of this section describes the finished behaviour.
+
 New names may be names that other items of the batch hold now (`a → b` together with `b → a`, or `1 → 2, 2 → 3`).
 
 1. The engine builds a graph with an edge from each item to the item that currently holds its target name.
@@ -925,7 +939,7 @@ The other requests of architecture section 5 are not used by this document and a
 
 ## 24. Decisions made while writing
 
-Approved by the product owner on 2026-12-28.
+Approved by the product owner on 2026-12-28, except the wording of decision 24 and decision 28, which come from `M2-T13`.
 
 These were not settled by the approved decisions; the simplest option was chosen.
 
@@ -952,7 +966,8 @@ These were not settled by the approved decisions; the simplest option was chosen
 21. Edit sessions end when the editor application quits, since closing a single document cannot be observed; sessions are mirrored to `edit-sessions.json` for crash recovery.
 22. Batch rename has no pattern language; patterns are composed from the rule list of the design spec. Cycles use one temporary name each.
 23. New empty files, new symbolic links and attribute changes are `JobSpec` variants (`createFile`, `createSymlink`, `setAttributes`) run on the browse session; a drop that makes several links is one `createSymlink` job.
-24. A job is refused in a pre-flight check, before any bytes move, when the destination's capabilities or the backend rule out the operation.
+24. Each item that creates or trashes something is refused in a pre-flight check, before any of its bytes move, when the destination's capabilities or the backend rule out the operation.
 25. `removeMany` is called with at most 1,000 paths; `jobItems` pages hold 200 items and `syncPlanPage` pages 500 entries.
 26. Quit When Transfers Finish keeps the app running without windows until every job is terminal or needs the user, then shuts the engine down with `prepareShutdown`.
 27. Prepared transfers and saved lists live in the app and become ordinary jobs at Go; the engine and the journal do not know them. Saved lists hold copies only (section 5.1).
+28. A move that would replace a file which can be its own source is refused with `alreadyExists` (section 6.3). The price is that a different file with the same size and date on a publishing sink is refused too.
