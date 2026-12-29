@@ -103,6 +103,25 @@ struct Unit_HTTP_Transport {
         try await waitUntil { source.closes == 1 }
     }
 
+    /// The body is whole when the source has ended, not when enough bytes have come.
+    @Test func theLastChunkWaitsForTheEndOfTheSource() async throws {
+        struct Pausing: ByteSource {
+            let source = CountingSource(length: 1001)
+            func read(upTo count: Int) async throws -> Data? {
+                if source.count == 1000 { try await Task.sleep(for: .milliseconds(300)) }
+                return try await source.read(upTo: source.count == 0 ? 1000 : count)
+            }
+            func close() async {}
+        }
+        let script = try HTTPScript("C: PUT / HTTP/1.1\nC:\nC: {bytes 1000000}\nC: close")
+        defer { script.server.stop() }
+        await #expect(throws: VFSError.other(domain: "http", code: 0, message: "The size of the source has changed")) {
+            _ = try await HTTPTransport().send(
+                HTTPRequest("PUT", script.url("/"), body: .stream(Pausing(), length: 1000)))
+        }
+        #expect(script.server.bodyBytesReceived == 0)
+    }
+
     /// Without a length only the last chunk tells a whole body from one that was given up.
     @Test func aChunkedBodyThatFailsHasNoEnd() async throws {
         struct Failing: ByteSource {
@@ -563,12 +582,13 @@ struct Unit_HTTP_Transport {
 @Suite(.timeLimit(.minutes(1)))
 struct Transcript_HTTP_Errors {
     /// What has arrived is delivered first.
-    @Test(arguments: ["close", "abort"])
-    func aTruncatedBodyIsALostConnection(ending: String) async throws {
+    @Test(
+        arguments: ["close", "abort"], ["HTTP/1.1 200 OK", "HTTP/1.0 200 OK", "HTTP/1.1 200 OK\nS: Connection: close"])
+    func aTruncatedBodyIsALostConnection(ending: String, head: String) async throws {
         let script = """
             C: GET / HTTP/1.1
             C:
-            S: HTTP/1.1 200 OK
+            S: \(head)
             S: Content-Type: a/b
             S: Content-Length: 1000
             S: Content-Encoding: identity

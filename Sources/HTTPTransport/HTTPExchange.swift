@@ -29,7 +29,6 @@ final class HTTPExchange: Sendable {
 
         var chunks: [Data] = []
         var unread = 0
-        var received: UInt64 = 0
         var reader: CheckedContinuation<Void, Never>?
     }
 
@@ -199,7 +198,6 @@ final class HTTPExchange: Sendable {
             state.withLock { state in
                 state.chunks = []
                 state.unread = 0
-                state.received = 0
             }
             if response.statusCode == 401, mayBeChallenged {
                 return state.withLock { $0.response = response }
@@ -229,7 +227,6 @@ final class HTTPExchange: Sendable {
         let reader = state.withLock { state in
             state.lastActivity = .now
             guard state.result == nil else { return nil as CheckedContinuation<Void, Never>? }
-            state.received += UInt64(data.count)
             state.chunks.append(data)
             state.unread += data.count
             defer { state.reader = nil }
@@ -252,21 +249,10 @@ final class HTTPExchange: Sendable {
             if error == .cancelled { error = trust.refusal(at: origin) ?? .connectionLost }
             return settle(error, isAborted: false)
         }
-        let (held, isCut) = state.withLock { state in
-            (state.caller == nil ? nil : state.response, Self.isCut(state, method: request.method))
-        }
+        let held = state.withLock { $0.caller == nil ? nil : $0.response }
         // A 401 that no credential has changed.
         if let held { deliver(held) }
-        settle(isCut ? .connectionLost : nil, isAborted: false)
-    }
-
-    /// URLSession does not report every body that ends too early. The length of a decoded body says nothing.
-    private static func isCut(_ state: State, method: String) -> Bool {
-        guard let response = state.response, method != "HEAD", ![204, 304].contains(response.statusCode),
-            (response.value(forHTTPHeaderField: "Content-Encoding") ?? "identity").lowercased() == "identity",
-            let length = response.value(forHTTPHeaderField: "Content-Length").flatMap(UInt64.init)
-        else { return false }
-        return state.received < length
+        settle(nil, isAborted: false)
     }
 
     /// Gives a `401` to the caller, as an answer without a body.
