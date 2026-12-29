@@ -2,7 +2,6 @@ import Credentials
 import Diagnostics
 import Foundation
 import Security
-import Synchronization
 import TestSupport
 import Testing
 
@@ -167,6 +166,7 @@ struct Unit_App_CredentialsLifecycle {
             saved[kSecAttrAccessible as String] as? String == kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
     }
 
+    /// Also the row of a rejected secret: only a save replaces it.
     @Test func aSecondSaveReplacesSecretAndBinding() async throws {
         var old = item(account: id.uuidString)
         old[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock as String
@@ -184,14 +184,6 @@ struct Unit_App_CredentialsLifecycle {
             saved[kSecAttrAccessible as String] as? String == kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
     }
 
-    @Test func aRejectedSecretIsKeptUntilANewOneIsSaved() async throws {
-        let store = CredentialStore(keychain: keychain)
-        try await store.save(secret("fake-old"), for: connection(id), name: "Example")
-        for _ in 0..<3 { #expect(try await text(store.secret(for: connection(id))) == "fake-old") }
-        try await store.save(secret("fake-new"), for: connection(id), name: "Example")
-        #expect(try await text(store.secret(for: connection(id))) == "fake-new")
-    }
-
     @Test func deletingAConnectionRemovesAllItsItemsOnly() async throws {
         let store = CredentialStore(keychain: keychain)
         let other = UUID()
@@ -200,32 +192,21 @@ struct Unit_App_CredentialsLifecycle {
         keychain.insert(item(account: id.uuidString, synchronizable: true))
         try await store.save(secret("fake-3"), for: connection(other), name: "Other")
         try await store.save(secret("fake-4"), for: passphrase, name: "id_ed25519")
-        try await store.deleteAll(forConnection: id)
+        try await store.forgetPassword(forConnection: id)
         #expect(keychain.accounts == [other.uuidString, "~/.ssh/id_ed25519"])
-        try await store.deleteAll(forConnection: id)
+        #expect(try await isNotFound(store.secret(for: connection(id))))
+        try await store.forgetPassword(forConnection: id)
+        try await store.forgetPassphrase(path: "~/.ssh/id_ed25519")
+        #expect(keychain.accounts == [other.uuidString])
+        try await store.forgetPassphrase(path: "~/.ssh/id_ed25519")
     }
 
     @Test func deletingAConnectionTriesBothServices() async throws {
         keychain.setFixedStatus(errSecInteractionNotAllowed)
         let store = CredentialStore(keychain: keychain)
-        await #expect(throws: CredentialError.locked) { try await store.deleteAll(forConnection: id) }
+        await #expect(throws: CredentialError.locked) { try await store.forgetPassword(forConnection: id) }
         #expect(keychain.calls.map(\.kind) == [.delete, .delete])
         #expect(keychain.calls.compactMap { $0.dictionary[serviceKey] as? String } == [passwordService, s3Service])
-    }
-
-    @Test func forgetRemovesOneItem() async throws {
-        let store = CredentialStore(keychain: keychain)
-        let other = UUID()
-        try await store.save(secret("fake-3"), for: connection(other), name: "Other")
-        try await store.save(secret("fake-1"), for: connection(id), name: "Example")
-        try await store.save(secret("fake-2"), for: passphrase, name: "id_ed25519")
-        // The endpoint is another one by now, which must not keep the item from being forgotten.
-        try await store.forget(connection(id, host: "new.example.com"))
-        #expect(keychain.accounts == [other.uuidString, "~/.ssh/id_ed25519"])
-        #expect(try await isNotFound(store.secret(for: connection(id))))
-        try await store.forget(connection(id))
-        try await store.forget(passphrase)
-        #expect(keychain.accounts == [other.uuidString])
     }
 }
 
@@ -367,7 +348,7 @@ struct Unit_App_CredentialsQueries {
         checkCalls([.read], reads: .any, readsData: true)
         try await store.rebind(reference, to: edited)
         checkCalls([.read])
-        try await store.forget(reference)
+        try await store.forgetPassphrase(path: "~/.ssh/id_ed25519")
         checkCalls([.delete])
 
         try await store.save(secret("fake-1"), for: reference, name: "Example")
@@ -383,7 +364,7 @@ struct Unit_App_CredentialsQueries {
         checkCalls([.read, .read, .delete], deletes: .local, listings: 2)
         try await store.sweepOrphans { [UUID()] }
         checkCalls([.read, .read], listings: 2)
-        try await store.deleteAll(forConnection: id)
+        try await store.forgetPassword(forConnection: id)
         checkCalls([.delete, .delete])
         try await store.save(secret("fake-3"), for: passphrase, name: "id_ed25519")
         try await store.save(secret("fake-4"), for: passphrase, name: "id_ed25519")
@@ -405,9 +386,11 @@ struct Unit_App_CredentialsQueries {
             try await store.rebind(reference, to: connection(id, port: 2222))
         }
         checkCalls([.read])
-        await #expect(throws: CredentialError.self) { try await store.forget(reference) }
+        await #expect(throws: CredentialError.self) {
+            try await store.forgetPassphrase(path: "~/.ssh/id_ed25519")
+        }
         checkCalls([.delete])
-        await #expect(throws: CredentialError.self) { try await store.deleteAll(forConnection: id) }
+        await #expect(throws: CredentialError.self) { try await store.forgetPassword(forConnection: id) }
         checkCalls([.delete, .delete])
         await #expect(throws: CredentialError.self) { try await store.sweepOrphans { [UUID()] } }
         checkCalls([.read], listings: 1)
@@ -432,25 +415,20 @@ struct Unit_App_CredentialsErrors {
     }
 
     @Test func aMissingEntitlementIsLoggedOnce() async throws {
-        let lines = Mutex<[String]>([])
-        let log = Log(.credentials) { line in lines.withLock { $0.append("\(line.level)") } }
+        let levels = Recorder<Log.Level>()
+        let log = Log(.credentials) { levels.append($0.level) }
         let store = CredentialStore(keychain: keychain, log: log)
         let reference = try connection(UUID())
         keychain.setFixedStatus(errSecMissingEntitlement)
         for _ in 0..<3 {
             await #expect(throws: CredentialError.missingEntitlement) { try await store.secret(for: reference) }
         }
-        #expect(lines.withLock { $0 } == ["error"])
+        #expect(levels.values == [.error])
         keychain.setFixedStatus(errSecIO)
         for _ in 0..<2 {
             await #expect(throws: CredentialError.unexpected(errSecIO)) { try await store.secret(for: reference) }
         }
-        #expect(lines.withLock { $0 } == ["error", "error", "error"])
-    }
-
-    @Test func noItemIsNotAnError() async throws {
-        let store = CredentialStore(keychain: keychain)
-        #expect(try await isNotFound(store.secret(for: connection(UUID()))))
+        #expect(levels.values == [.error, .error, .error])
     }
 
     @Test func successWithoutAnItemIsAnError() async throws {

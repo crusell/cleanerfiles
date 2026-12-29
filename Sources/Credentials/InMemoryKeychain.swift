@@ -52,11 +52,7 @@ package final class InMemoryKeychain: Keychain {
             var item = attributes
             item[kSecUseDataProtectionKeychain as String] = nil
             item[kSecAttrSynchronizable as String] = isSynchronizable(attributes)
-            let key = [kSecAttrService, kSecAttrAccount, kSecAttrAccessGroup, kSecAttrSynchronizable] as [CFString]
-            let exists = state.items.contains { other in
-                key.allSatisfy { isEqual(other[$0 as String], item[$0 as String]) }
-            }
-            guard !exists else { return errSecDuplicateItem }
+            guard !state.items.contains(where: { matches($0, item) }) else { return errSecDuplicateItem }
             state.items.append(item)
             return errSecSuccess
         }

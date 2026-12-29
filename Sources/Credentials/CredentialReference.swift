@@ -51,6 +51,8 @@ public struct CredentialReference: Hashable, Sendable {
     }
 
     package static func keyPassphrase(path: String, home: String) -> CredentialReference {
+        // Two spellings of one path are the same key.
+        let path = path.hasPrefix("/") ? URL(filePath: path, directoryHint: .notDirectory).standardized.path : path
         let prefix = home.hasSuffix("/") ? home : home + "/"
         let account = path.hasPrefix(prefix) ? "~/" + path.dropFirst(prefix.count) : path
         return CredentialReference(

@@ -2,6 +2,7 @@ import Credentials
 import Foundation
 import TestSupport
 import Testing
+import VFS
 
 @Suite(.tags(.unit, .app))
 struct Unit_App_CredentialsReference {
@@ -14,7 +15,7 @@ struct Unit_App_CredentialsReference {
     @Test func protocolNamesEqualThoseOfTheStoredConnections() {
         #expect(
             CredentialProtocol.allCases.map(\.rawValue)
-                == ["sftp", "scp", "ftp", "ftpsExplicit", "ftpsImplicit", "s3", "webdav"])
+                == ConnectionProtocol.allCases.filter { !$0.isMountedBySystem }.map(\.rawValue))
     }
 
     @Test(arguments: [
@@ -66,6 +67,7 @@ struct Unit_App_CredentialsReference {
         ("/Users/example/.ssh/id_ed25519", "~/.ssh/id_ed25519"),
         ("~/.ssh/id_ed25519", "~/.ssh/id_ed25519"),
         ("/Users/example2/.ssh/id_ed25519", "/Users/example2/.ssh/id_ed25519"),
+        ("/Users/example//.ssh/./keys/../id_ed25519", "~/.ssh/id_ed25519"),
         ("/Volumes/Keys/id_ed25519", "/Volumes/Keys/id_ed25519"),
     ])
     func passphraseReference(path: String, account: String) throws {

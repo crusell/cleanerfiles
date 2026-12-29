@@ -246,7 +246,7 @@ The binding is the text `v1|<protocol>|<host in lower case>|<port>|<user>`; for 
 | Both a local and a synchronizable item exist for one account | Use the one that matches the connection's current sync setting and delete the other. |
 | Connection deleted on this Mac, or its deletion (a tombstone, section 12.1) arrives from CloudKit | Delete every item whose account is that `<ConnectionID>`, with `kSecAttrSynchronizableAny`. Also remove its TLS pins. Host keys stay until the user chooses Forget, because other connections may use the same host. |
 | Launch | Delete local (non-synchronizable) `password` and `s3-secret` items whose account matches no connection. Synchronizable items are never swept: an item can arrive through iCloud Keychain before its connection record arrives through CloudKit. The items are listed before the connections are loaded, so the secret of a connection created meanwhile is never swept. Nothing is deleted when the list of connections could not be read or is empty, and an account that is no UUID is left alone. |
-| "Forget Password" in the editor | Delete the item. |
+| "Forget Password" in the editor | Delete the items as for a deleted connection. |
 | Key passphrase items | Deleted only by "Forget Passphrase" in the editor; they are not tied to one connection. |
 
 Migration: version 1 is the first schema, so there is nothing to migrate from. The app stores `credentialsSchemaVersion = 1` in `UserDefaults`. A later schema change must be done in the app at launch, item by item, adding the new item before deleting the old one. If spike S6 fails, see section 17 for the fallback, which changes this section.

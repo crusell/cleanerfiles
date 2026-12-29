@@ -56,8 +56,6 @@ public actor CredentialStore {
         // Which item this returns when the account has both a local and a synchronizable one is not defined yet: that
         // row of security.md section 5.4 belongs to M8-T03. The binding check applies to either.
         var query = Self.query(reference.service, account: reference.account, scope: .localAndSynchronizable)
-        query[kSecMatchLimit as String] = kSecMatchLimitOne as String
-        query[kSecReturnAttributes as String] = true
         query[kSecReturnData as String] = true
         guard let item = try read(query).first else { return .notFound }
         guard item[kSecAttrGeneric as String] as? Data == reference.binding else { return .endpointChanged }
@@ -97,10 +95,7 @@ public actor CredentialStore {
     ) throws(CredentialError) -> Bool {
         guard old.service == new.service, old.account == new.account else { return false }
         let query = Self.query(old.service, account: old.account, scope: .local)
-        var readQuery = query
-        readQuery[kSecMatchLimit as String] = kSecMatchLimitOne as String
-        readQuery[kSecReturnAttributes as String] = true
-        guard let item = try read(readQuery).first, item[kSecAttrGeneric as String] as? Data == old.binding else {
+        guard let item = try read(query).first, item[kSecAttrGeneric as String] as? Data == old.binding else {
             return false
         }
         // The description names the protocol, which the edit may have changed.
@@ -111,13 +106,15 @@ public actor CredentialStore {
         return true
     }
 
-    /// Forget Password and Forget Passphrase. No item is not an error.
-    public func forget(_ reference: CredentialReference) throws(CredentialError) {
+    /// Forget Passphrase. No item is not an error.
+    public func forgetPassphrase(path: String) throws(CredentialError) {
+        let reference = CredentialReference.keyPassphrase(path: path)
         try delete([Self.query(reference.service, account: reference.account, scope: .localAndSynchronizable)])
     }
 
-    /// The connection was deleted: both its password and its S3 secret go, whatever they are bound to.
-    public func deleteAll(forConnection id: UUID) throws(CredentialError) {
+    /// Forget Password, and the connection was deleted. Both its password and its S3 secret go, whatever they are bound
+    /// to, because the protocol or address may have changed since. No item is not an error.
+    public func forgetPassword(forConnection id: UUID) throws(CredentialError) {
         try delete(
             [CredentialService.password, .s3Secret].map {
                 Self.query($0, account: id.uuidString, scope: .localAndSynchronizable)
@@ -133,13 +130,13 @@ public actor CredentialStore {
     /// connection of every listed item is in a list loaded afterwards, and the secret of a connection created
     /// meanwhile is not listed.
     public func sweepOrphans(savedConnections: @Sendable () async throws -> Set<UUID>) async throws {
-        var listed: [(service: CredentialService, account: String)] = []
+        var listed: [(service: CredentialService, account: String, id: UUID)] = []
         for service in [CredentialService.password, .s3Secret] {
-            var query = Self.query(service, account: nil, scope: .local)
-            query[kSecMatchLimit as String] = kSecMatchLimitAll as String
-            query[kSecReturnAttributes as String] = true
-            for item in try read(query) {
-                if let account = item[kSecAttrAccount as String] as? String { listed.append((service, account)) }
+            for item in try read(Self.query(service, account: nil, scope: .local), limit: kSecMatchLimitAll) {
+                // An account that is not a UUID was not written by this code.
+                if let account = item[kSecAttrAccount as String] as? String, let id = UUID(uuidString: account) {
+                    listed.append((service, account, id))
+                }
             }
         }
         let saved = try await savedConnections()
@@ -147,11 +144,7 @@ public actor CredentialStore {
             log.info("Orphaned keychain items were not looked for, because the list of connections is empty")
             return
         }
-        let orphans = listed.filter { item in
-            // An account that is not a UUID was not written by this code.
-            guard let id = UUID(uuidString: item.account) else { return false }
-            return !saved.contains(id)
-        }
+        let orphans = listed.filter { !saved.contains($0.id) }
         try delete(orphans.map { Self.query($0.service, account: $0.account, scope: .local) })
     }
 
@@ -176,7 +169,12 @@ public actor CredentialStore {
     }
 
     /// Empty when there is no such item.
-    private func read(_ query: [String: any Sendable]) throws(CredentialError) -> [[String: Any]] {
+    private func read(
+        _ query: [String: any Sendable], limit: CFString = kSecMatchLimitOne
+    ) throws(CredentialError) -> [[String: Any]] {
+        var query = query
+        query[kSecMatchLimit as String] = limit as String
+        query[kSecReturnAttributes as String] = true
         let (status, items) = keychain.copyMatching(query)
         if status == errSecItemNotFound { return [] }
         try check(.read, status)
