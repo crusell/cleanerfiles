@@ -91,9 +91,9 @@ package struct ReadyItems: Sendable {
     }
 
     /// Takes the item with the lowest id among the allowed lanes and, if it is a small file or a file or link to
-    /// delete, those that follow it in its lane, up to a full batch. In a lane that `removesMany`, files and links to delete are taken
-    /// together instead, whatever their size, up to `removalItems`. `claim` is asked once for each item, in order. An
-    /// item it refuses is taken out and does not end the batch, so the result can be empty. Nil means that nothing is
+    /// delete, those that follow it in its lane, up to a full batch. In a lane that `removesMany`, files and links to
+    /// delete are taken together instead, up to `removalItems`. `claim` is asked once for each item, in order. An item
+    /// it refuses is taken out and does not end the batch, so the result can be empty. Nil means that nothing is
     /// allowed.
     package mutating func take(
         from allowed: (Lane) -> Bool, removesMany: (Lane) -> Bool, claim: (JobItemID) -> Bool

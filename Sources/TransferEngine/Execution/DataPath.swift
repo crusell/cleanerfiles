@@ -61,7 +61,8 @@ package struct DataPath: ItemPerformer {
             try await source.removeIfPresent(path)
         case .trash:
             let (source, path) = try work.requiredSource
-            guard try await source.capabilities(at: path).trash else {
+            // Of the folder: the answer for a link is that of its target, which can be missing or on another volume.
+            guard try await source.capabilities(at: path.parent ?? path).trash else {
                 throw VFSError.unsupported(operation: "trash")
             }
             details.resultPath = try await source.trash(path)

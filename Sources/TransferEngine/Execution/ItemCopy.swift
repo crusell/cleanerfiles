@@ -115,7 +115,10 @@ private struct Attempt {
         let isTemporary = isLink ? replaces : !capabilities.sinkPublishesAtomically
         let target = isTemporary ? publication.temporary : publication.final
         if isLink {
-            guard let text = entry.symlinkTarget else { throw VFSError.linkTargetUnknown }
+            // A target that is no valid text arrives with replacement characters, and would be lost by a move.
+            guard let text = entry.symlinkTarget, !text.unicodeScalars.contains("\u{FFFD}") else {
+                throw VFSError.linkTargetUnknown
+            }
             let destination = self.destination
             try await create(isTemporary) { try await destination.createSymlink(at: target, target: text) }
             if removesSource {
@@ -175,6 +178,10 @@ private struct Attempt {
     private mutating func stream(
         _ entry: Entry, to target: VFSPath, _ isTemporary: Bool, _ replaces: Bool, _ capabilities: Capabilities
     ) async throws -> UInt64 {
+        // The run has one session for both sides, and a file cannot be read and written on it at the same time.
+        if source.id == destination.id, capabilities.maxConcurrentOperations < 2 {
+            throw VFSError.unsupported(operation: "copy within one connection")
+        }
         if let size = entry.size, size >= Self.sizeThatNeedsSpaceCheck, capabilities.freeSpace,
             try await destination.freeSpace(at: publication.directory) < size
         {

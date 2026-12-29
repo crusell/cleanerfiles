@@ -137,6 +137,16 @@ struct Unit_Transfer_ExpansionIntoItself {
         try await expectAllowed(move: move, "top", into: "TOP/child", on: fileSystem)
     }
 
+    /// APFS takes both spellings for one name, also where case counts.
+    @Test(arguments: [false, true])
+    func anotherUnicodeFormIsTheSameDirectoryAlsoWhereCaseCounts(move: Bool) async throws {
+        let fileSystem = try await memory([
+            TreeNode("caf\u{E9}", .directory([])),
+            TreeNode("cafe\u{301}", .directory([TreeNode("child", .directory([]))])),
+        ])
+        try await expectRefused(move: move, "caf\u{E9}", into: "cafe\u{301}/child", on: fileSystem)
+    }
+
     @Test(arguments: [false, true])
     func theOtherSourcesOfTheJobAreExpanded(move: Bool) async throws {
         let fileSystem = try await memory(tree)

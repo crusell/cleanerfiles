@@ -236,6 +236,8 @@ package final class Expansion {
         let above = destination.prefix(source.count)
         if above.elementsEqual(source) { return true }
         guard zip(above, source).allSatisfy(Self.differOnlyInCase) else { return false }
+        // Equal but for the Unicode form, which APFS ignores also where it is case-sensitive.
+        if zip(above, source).allSatisfy({ $0 == $1 || $0.display == $1.display }) { return true }
         let fileSystem = try await fileSystem(directory.fileSystem)
         do {
             return try await !fileSystem.capabilities(at: discovery.source.path).caseSensitive

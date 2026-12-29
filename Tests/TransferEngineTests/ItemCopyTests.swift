@@ -189,6 +189,37 @@ struct Unit_Transfer_DataPathCopy {
         #expect(copy.setup.control.bytesDone == UInt64(new.count))
     }
 
+    /// Such as FTP: the run has one session, which cannot read and write at the same time.
+    @Test func aCopyWithinAConnectionThatDoesOneThingAtATimeIsRefused() async throws {
+        let memory = try await fromAndTo(
+            far,
+            capabilities {
+                $0.maxConcurrentOperations = 1
+                $0.copyWithinFileSystem = false
+            })
+        try await memory.put(new, at: "from/file")
+        let recorded = RecordingFileSystem(memory)
+        await #expect(throws: VFSError.unsupported(operation: "copy within one connection")) {
+            _ = try await setup(recorded, recorded).run()
+        }
+        #expect(recorded.calls(.openRead).isEmpty)
+        #expect(try await memory.names(in: "to").isEmpty)
+    }
+
+    /// `LocalFS` reads a target that is no valid UTF-8 with replacement characters.
+    @Test(arguments: [false, true])
+    func aLinkWhoseTargetIsNoTextStays(moves: Bool) async throws {
+        let source = try await fromAndTo()
+        try await source.createSymlink(at: path("from/file"), target: "caf\u{FFFD}")
+        let destination = try await fromAndTo(far)
+        var setup = try setup(source, destination)
+        setup.kind = .symlink
+        setup.removesSource = moves
+        await #expect(throws: VFSError.self) { _ = try await setup.run() }
+        #expect(try await source.names(in: "from") == ["file"])
+        #expect(try await destination.names(in: "to").isEmpty)
+    }
+
     // MARK: Faults
 
     /// Fails each call and each chunk boundary of each way through a copy once. After each fault the item is run

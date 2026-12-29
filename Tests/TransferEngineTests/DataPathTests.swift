@@ -135,8 +135,8 @@ struct Unit_Transfer_DataPath {
         ])
         await #expect(throws: refusal.error) { try await performing.run() }
         #expect(fileSystem.calls.filter { creatingOrTrashing.contains($0.operation) } == [])
-        // Of the destination directory, or of what is to be trashed.
-        #expect(fileSystem.calls(.capabilities).map(\.paths) == [[try path(isTrash ? "from/entry" : "to")]])
+        // Of the folder: a link would answer for its target, which can be missing.
+        #expect(fileSystem.calls(.capabilities).map(\.paths) == [[try path(isTrash ? "from" : "to")]])
     }
 
     // MARK: Directories
