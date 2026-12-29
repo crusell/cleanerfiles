@@ -343,7 +343,7 @@ SMB (own image `images/samba`: Alpine with the packages `samba-server` and `samb
 |---|---|---|---|---|
 | `samba` | 4450, direct (server port 445) | `CFM_TEST_SMB_MAIN` | core | SMB 2 and 3; share `cfmtest` with the login directory (`seed`, `scratch`, `denied`), for the test user; share `cfm share` (a space in the name). Used by `Integration_Local_SMBMount`, on macOS only. |
 
-It is direct, because no fault test uses it: a stalled mount can block system calls of the whole Mac.
+It is direct, because no fault test uses it: a stalled mount can block system calls of the whole Mac. The first run on a Mac makes macOS ask whether the program that started the tests (the terminal, Xcode or Claude Code) may access files on a network volume. Until somebody answers, listing the share and asking for its address wait, and the suite ends with "Time limit was exceeded" and leaves the share mounted. An update of that program can bring the question back.
 
 Trust in the test CA differs by platform. On macOS `HTTPTransport` decides through its server-trust hook. FoundationNetworking on Linux has no such hook, and `URLSessionCertificateAuthorityInfoFile`, `SSL_CERT_FILE` and `CURL_CA_BUNDLE` have no effect there, so the test CA must be installed system-wide: copy its certificate to `/usr/local/share/ca-certificates/` with the extension `.crt` and run `update-ca-certificates` as root (spike S8). Without this every HTTPS test on Linux fails with "self-signed certificate".
 
