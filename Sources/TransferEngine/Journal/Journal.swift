@@ -1,5 +1,7 @@
+import Dispatch
 import EngineProtocol
 import Foundation
+import Synchronization
 import VFS
 
 package enum JournalError: Error, Equatable {
@@ -10,6 +12,18 @@ package enum JournalError: Error, Equatable {
     /// A stored value is not what this column holds.
     case unreadable(column: String)
 }
+
+/// How far the opening of a journal has come.
+package enum OpeningStage: Sendable {
+    /// Nothing was checked or written yet.
+    case connected
+    /// Inside the transaction of the opening, like `marked`.
+    case migrated
+    case marked
+}
+
+/// If it throws, the opening does too, and has changed nothing.
+package typealias OpeningHook = (OpeningStage, Database) throws -> Void
 
 /// A directory that expansion has discovered but not listed yet (transfers.md section 3, step 4).
 package struct PendingDirectory: Sendable, Equatable {
@@ -40,58 +54,225 @@ package final class Journal {
     private static let keptItemRows: TimeInterval = 7 * 24 * 60 * 60
 
     /// `nil` for a new journal.
-    package let previousRun: PreviousRun?
+    package private(set) var previousRun: PreviousRun?
     /// Called after each write, before the call that made it returns. For tests.
     package var afterWrite: () -> Void = {}
     /// Called before each write; if it throws, nothing is written. For tests.
     package var beforeWrite: () throws -> Void = {}
+    /// The queue has halted: every later write throws this, and nothing is written.
+    package var refusal: (any Error)?
 
     private let database: Database
     private let now: () -> Date
-    private var lastItemID: JobItemID
+    private var lastItemID: JobItemID = 0
+    /// Up to when the jobs have ended whose old items are gone already.
+    private var itemsRemovedUpTo = Date.distantPast
     private let encoder = JSONEncoder()
-    private let decoder = JSONDecoder()
 
-    /// Opens the journal in `directory`, or creates both.
-    package init(directory: URL, engineBuild: String, now: @escaping () -> Date = { Date() }) throws {
+    /// Opens the journal in `directory`, or creates both. What an earlier engine left running becomes pending, and what
+    /// it may not have stored is marked (transfers.md section 14.3). If it throws, nothing of that was written, and the
+    /// next opening finds the same.
+    ///
+    /// Without `systemBootedAt` the Mac counts as restarted since. Without `resumesInterruptedTransfers` the jobs that
+    /// were running are paused. `openingHook` is for tests.
+    package init(
+        directory: URL, engineBuild: String, systemBootedAt: Date? = nil, resumesInterruptedTransfers: Bool = true,
+        now: @escaping () -> Date = { Date() }, openingHook: OpeningHook = { _, _ in }
+    ) throws {
         let files = FileManager.default
         try files.createDirectory(at: directory, withIntermediateDirectories: true)
         try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        let file = directory.appendingPathComponent(Self.fileName)
+        // SQLite would delete a log whose database is gone.
+        if Self.size(of: file) == 0, Self.size(of: Self.log(of: file)) > 0 { throw DatabaseError.corrupt }
 
-        let database = try Database(path: directory.appendingPathComponent(Self.fileName).path)
-        try database.execute("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON")
-        // Only this write waits for the disk. If a power loss undid it, the journal would say that the engine had
-        // shut down in order, and partial files that never reached the disk would be resumed.
-        try database.execute("PRAGMA synchronous = FULL; PRAGMA fullfsync = ON")
-        let openedAt = Value(now())
-        previousRun = try database.transaction {
-            try database.execute(Self.metaSchema)
-            let meta = try database.run("SELECT schema_version, last_opened_at, clean_shutdown FROM meta").first
-            guard let meta else {
-                try database.execute(Self.schema)
-                try database.run(
-                    "INSERT INTO meta (schema_version, engine_build, clean_shutdown, last_opened_at) VALUES (?, ?, 0, ?)",
-                    [.integer(Self.schemaVersion), .text(engineBuild), openedAt])
-                return nil
+        database = try Database(path: file.path)
+        self.now = now
+        do {
+            try openingHook(.connected, database)
+            try database.checkIntegrity()
+            try database.execute("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON")
+            // Only this write waits for the disk. If a power loss undid it, the journal would say that the engine had
+            // shut down in order, and partial files that never reached the disk would be resumed.
+            try database.execute("PRAGMA synchronous = FULL; PRAGMA fullfsync = ON")
+            previousRun = try database.transaction {
+                try open(engineBuild, systemBootedAt, resumesInterruptedTransfers, openingHook)
             }
-            guard case .integer(let version) = meta[0] else { throw JournalError.unreadable(column: "schema_version") }
-            guard version == Self.schemaVersion else { throw JournalError.unknownSchema(version: version) }
-            guard case .real(let seconds) = meta[1] else { throw JournalError.unreadable(column: "last_opened_at") }
-            try database.run(
-                "UPDATE meta SET engine_build = ?, clean_shutdown = 0, last_opened_at = ?",
-                [.text(engineBuild), openedAt])
-            return PreviousRun(
-                openedAt: Date(timeIntervalSinceReferenceDate: seconds), endedCleanly: meta[2] == .integer(1))
+            try database.execute("PRAGMA synchronous = NORMAL; PRAGMA fullfsync = OFF")
+        } catch {
+            database.close(keepsLog: Self.meansDamage(error))
+            throw error
         }
-        try database.execute("PRAGMA synchronous = NORMAL; PRAGMA fullfsync = OFF")
+    }
+
+    /// Opens the journal in `directory`. One that is damaged, or that a newer engine has written, gets another name,
+    /// `setAside`, and an empty one takes its place. Any other error is thrown, because the file may be good.
+    package static func openOrReplace(
+        directory: URL, engineBuild: String, systemBootedAt: Date?, resumesInterruptedTransfers: Bool,
+        now: @escaping () -> Date, openingHook: OpeningHook = { _, _ in }
+    ) throws -> (journal: Journal, setAside: URL?) {
+        func open() throws -> Journal {
+            try Journal(
+                directory: directory, engineBuild: engineBuild, systemBootedAt: systemBootedAt,
+                resumesInterruptedTransfers: resumesInterruptedTransfers, now: now, openingHook: openingHook)
+        }
+        do {
+            return (try open(), nil)
+        } catch let error where meansDamage(error) {
+            let setAside = try setAside(in: directory, at: now())
+            return (try open(), setAside)
+        }
+    }
+
+    /// Every later call throws and touches no file. May be called twice.
+    package func close() { database.close() }
+
+    /// What the app is told of an error of the journal.
+    package static func problem(for error: any Error) -> VFSError {
+        switch error {
+        case let error as DatabaseError where error.meansDiskFull: .insufficientSpace
+        case let error as DatabaseError where error.meansReadOnly: .readOnly
+        case let error as DatabaseError: .other(domain: "SQLite", code: Int(error.code), message: "")
+        case let error as CocoaError where error.code == .fileWriteOutOfSpace: .insufficientSpace
+        case let error as CocoaError where error.code == .fileWriteVolumeReadOnly: .readOnly
+        default: VFSError(recording: error)
+        }
+    }
+
+    // MARK: Opening
+
+    /// Inside one transaction.
+    private func open(
+        _ engineBuild: String, _ systemBootedAt: Date?, _ resumesInterruptedTransfers: Bool, _ hook: OpeningHook
+    ) throws -> PreviousRun? {
+        let openedAt = Value(now())
+        try database.execute(Self.metaSchema)
+        var previous: PreviousRun?
+        if let meta = try database.run("SELECT schema_version, last_opened_at, clean_shutdown FROM meta").first {
+            guard case .integer(let version) = meta[0] else { throw JournalError.unreadable(column: "schema_version") }
+            guard case .real(let seconds) = meta[1] else { throw JournalError.unreadable(column: "last_opened_at") }
+            switch version {
+            case 1: try migrateFromVersion1()
+            case Self.schemaVersion: break
+            default: throw JournalError.unknownSchema(version: version)
+            }
+            previous = PreviousRun(
+                openedAt: Date(timeIntervalSinceReferenceDate: seconds), endedCleanly: meta[2] == .integer(1))
+        } else {
+            try database.execute(Self.schema)
+            try database.run(
+                "INSERT INTO meta (schema_version, engine_build, clean_shutdown, last_opened_at) VALUES (?, ?, 0, ?)",
+                [.integer(Self.schemaVersion), .text(engineBuild), openedAt])
+        }
+        try hook(.migrated, database)
+
+        if let previous {
+            try takeOver(resumesInterruptedTransfers)
+            if !previous.endedCleanly {
+                let hasRestarted = systemBootedAt.map { $0 > previous.openedAt } ?? true
+                try markPartialData(hasRestarted: hasRestarted)
+            }
+        }
+        try hook(.marked, database)
+
+        try database.run(
+            "UPDATE meta SET schema_version = ?, engine_build = ?, clean_shutdown = 0, last_opened_at = ?",
+            [.integer(Self.schemaVersion), .text(engineBuild), openedAt])
         // Kept by SQLite also when the rows are gone, so an id is never used twice.
         if case .integer(let id)? = try database.run("SELECT seq FROM sqlite_sequence WHERE name = 'items'").first?[0] {
             lastItemID = id
-        } else {
-            lastItemID = 0
         }
-        self.database = database
-        self.now = now
+        return previous
+    }
+
+    private func migrateFromVersion1() throws {
+        try database.execute(Self.migrationFromVersion1)
+        // Version 1 did not record that the lister had given up. Without this such a job could end as completed.
+        let failure = try encode(ExpansionFailure(error: .sourcesNotListed, isOnItem: false))
+        let listed = try select(
+            ["id", "spec"], "FROM jobs JOIN job_specs ON job_id = id WHERE expansion_complete <> 0"
+        ) { row -> (id: JobID, spec: JobSpec) in (try row.uuid("id"), try row.decoded("spec")) }
+        for job in listed where try topLevelItemCount(of: job.id) < Expansion.sourceCount(of: job.spec.operation) {
+            try database.run("UPDATE jobs SET expansion_failure = ? WHERE id = ?", [failure, Value(job.id)])
+        }
+    }
+
+    /// Nothing runs any more, also after an orderly end. No counter counts one of these states of an item.
+    private func takeOver(_ resumesInterruptedTransfers: Bool) throws {
+        let interrupted: [JobItem.State] = [.running, .verifying, .retryWait, .paused, .waitingForConnection]
+        try database.run(
+            """
+            UPDATE items SET state = '\(JobItem.State.pending.rawValue)', was_interrupted = 1
+            WHERE job_id IN (SELECT id FROM jobs) AND state IN (\(Self.list(interrupted)))
+            """)
+        let state = resumesInterruptedTransfers ? JobState.queued : .paused
+        let reason = resumesInterruptedTransfers ? nil : JobPauseReason.restoredPaused
+        try database.run(
+            "UPDATE jobs SET state = ?, pause_reason = ? WHERE state IN (\(Self.list([JobState.running, .waitingForConnection])))",
+            [.text(state.rawValue), reason.map { .text($0.rawValue) } ?? .null])
+    }
+
+    /// After an end without order. Only a run of the item takes the mark back, never an opening.
+    private func markPartialData(hasRestarted: Bool) throws {
+        let ended = Self.list([JobItem.State.done, .skipped, .cancelled])
+        if hasRestarted {
+            // Whatever else the row says: after a power loss it can be older than what is on the disk or the server,
+            // because only the opening waits for the disk.
+            try database.run("UPDATE items SET distrusts_partial_data = 1 WHERE state NOT IN (\(ended))")
+            return
+        }
+        // What the engine wrote to a local file is there, although the process is gone. A server can lack a part in the
+        // middle, until it has acknowledged all of it: then the step is another one.
+        let writing = try select(
+            ["id", "destination"],
+            """
+            FROM items WHERE job_id IN (SELECT id FROM jobs) AND state NOT IN (\(ended))
+            AND temp_name IS NOT NULL AND step = '\(TransferItem.Step.none.rawValue)'
+            """
+        ) { row -> (id: JobItemID, destination: Location?) in
+            (try row.integer("id"), try row.optional("destination", row.location))
+        }
+        for item in writing {
+            guard let destination = item.destination, destination.fileSystem != .local else { continue }
+            try database.run("UPDATE items SET distrusts_partial_data = 1 WHERE id = ?", [.integer(item.id)])
+        }
+    }
+
+    // MARK: A damaged file
+
+    private static func meansDamage(_ error: any Error) -> Bool {
+        switch error {
+        case let error as DatabaseError: error.meansDamage
+        case JournalError.unknownSchema, JournalError.unreadable: true
+        default: false
+        }
+    }
+
+    private static func log(of file: URL) -> URL { URL(fileURLWithPath: file.path + "-wal") }
+
+    /// 0 also if there is no file.
+    private static func size(of file: URL) -> Int {
+        // A URL keeps what it has read, so not from `file` itself.
+        (try? URL(fileURLWithPath: file.path).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+    }
+
+    /// Renames the closed journal with the files that belong to it, and returns its new place. Overwrites nothing.
+    private static func setAside(in directory: URL, at date: Date) throws -> URL {
+        let files = FileManager.default
+        let time = date.formatted(Date.ISO8601FormatStyle(dateSeparator: .omitted, timeSeparator: .omitted))
+        let endings = ["", "-wal", "-shm"]
+        func path(_ name: String, _ ending: String) -> String { directory.appendingPathComponent(name).path + ending }
+
+        var name = "journal-corrupt-\(time).sqlite"
+        var number = 1
+        while endings.contains(where: { files.fileExists(atPath: path(name, $0)) }) {
+            number += 1
+            name = "journal-corrupt-\(time)-\(number).sqlite"
+        }
+        // The database first: without it, what is left of an interrupted renaming is never taken for a journal.
+        let present = endings.filter { files.fileExists(atPath: path(fileName, $0)) }
+        for ending in present { try files.moveItem(atPath: path(fileName, ending), toPath: path(name, ending)) }
+        return URL(fileURLWithPath: path(name, present.first ?? ""))
     }
 
     /// The last call of an engine that shuts down in order.
@@ -177,15 +358,48 @@ package final class Journal {
         }
     }
 
-    /// Reduces the items of jobs that ended more than 7 days ago to the failed ones (transfers.md section 14.2).
-    package func removeOldItems() throws {
+    /// Reduces the items of jobs that ended more than 7 days ago to the failed ones and what Retry needs with them
+    /// (transfers.md section 14.2): the folders that they are in, and what tells the lister that a source or a child
+    /// has its item already. Also what was skipped in a moved folder, which therefore stays. `inMemory` are the ended
+    /// jobs that the queue still has something to do for. They keep everything.
+    package func removeOldItems(at date: Date? = nil, besides inMemory: [JobID] = []) throws {
+        let failed = "'\(JobItem.State.failed.rawValue)'"
+        let oldest = Self.oldestKept(at: date ?? now())
         try write {
             try database.run(
                 """
-                DELETE FROM items WHERE state <> '\(JobItem.State.failed.rawValue)'
-                AND job_id IN (SELECT id FROM jobs WHERE state IN (\(Self.terminalStates)) AND finished_at < ?)
-                """, [Value(now().addingTimeInterval(-Self.keptItemRows))])
+                WITH RECURSIVE
+                old (id, can_retry) AS (
+                    SELECT id, state IN (\(Self.list([JobState.failed, .completedWithErrors]))) FROM jobs
+                    WHERE state IN (\(Self.terminalStates)) AND finished_at < ?
+                    AND id NOT IN (\(inMemory.map { _ in "?" }.joined(separator: ", ")))),
+                kept (id, parent_id) AS (
+                    SELECT items.id, parent_item_id FROM old JOIN items ON job_id = old.id
+                    WHERE state = \(failed) OR can_retry
+                    AND (parent_item_id IS NULL
+                        OR state = '\(JobItem.State.skipped.rawValue)' AND remove_source_after <> 0)
+                    UNION
+                    SELECT items.id, parent_item_id FROM kept JOIN items ON items.id = parent_id)
+                DELETE FROM items WHERE job_id IN (SELECT id FROM old) AND id NOT IN (SELECT id FROM kept)
+                AND NOT EXISTS (
+                    SELECT 1 FROM items AS folder WHERE folder.id = items.parent_item_id AND folder.state = \(failed))
+                """, [Value(oldest)] + inMemory.map { Value($0) })
         }
+        itemsRemovedUpTo = oldest
+    }
+
+    private static func oldestKept(at date: Date) -> Date { date.addingTimeInterval(-keptItemRows) }
+
+    /// Whether `removeOldItems` and `jobsOverLimit` can have something to do. Reads no items. `finishedAt` is that of a
+    /// job which the queue no longer has in memory: `removeOldItems` can have left it out.
+    package func dueRetention(at date: Date, after finishedAt: Date?) throws -> (oldItems: Bool, jobs: Bool) {
+        if let finishedAt { itemsRemovedUpTo = min(itemsRemovedUpTo, finishedAt) }
+        let (count, old) = ("COUNT(*)", "TOTAL(finished_at >= ? AND finished_at < ?) > 0")
+        let due = try select(
+            [count, old], "FROM jobs WHERE state IN (\(Self.terminalStates))",
+            [Value(itemsRemovedUpTo), Value(Self.oldestKept(at: date))]
+        ) { (oldItems: try $0.bool(old), jobs: try $0.int(count) > Self.keptTerminalJobs) }
+        return due.first ?? (false, false)
     }
 
     /// The jobs beyond the 1,000 that ended last. The caller deletes the partial data of their failed items, which
@@ -207,8 +421,12 @@ package final class Journal {
         }
     }
 
-    private static let terminalStates =
-        JobState.allCases.filter(\.isTerminal).map { "'\($0.rawValue)'" }.joined(separator: ", ")
+    private static let terminalStates = list(JobState.allCases.filter(\.isTerminal))
+
+    /// For `IN`.
+    private static func list<State: RawRepresentable<String>>(_ states: [State]) -> String {
+        states.map { "'\($0.rawValue)'" }.joined(separator: ", ")
+    }
 
     // MARK: Reading
 
@@ -263,26 +481,26 @@ package final class Journal {
             '\(TransferItem.Step.none.rawValue)', '\(TransferItem.Step.madeFolder.rawValue)'))
         """
 
-    private static let statesWithPartialData =
-        JobItem.State.allCases.filter { !$0.isTerminal || $0 == .failed }.map { "'\($0.rawValue)'" }
-        .joined(separator: ", ")
+    private static let statesWithPartialData = list(JobItem.State.allCases.filter { !$0.isTerminal || $0 == .failed })
 
     /// The ended items of the job of which its summary says something, in the order of their ids: those that failed, and
-    /// others with a warning.
-    package func itemsOfSummary(of job: JobID) throws -> [TransferItem] {
+    /// others with a warning. Without `job`, those of all jobs that have not ended.
+    package func itemsOfSummary(of job: JobID? = nil) throws -> [TransferItem] {
         let silent: [JobItem.Verification] = [.notRun, .passed, .failed]
         return try select(
             Self.itemColumns,
             """
-            FROM items WHERE job_id = ? AND (state = '\(JobItem.State.failed.rawValue)'
+            FROM items WHERE job_id IN (\(job == nil ? Self.unfinishedJobs : "?"))
+            AND (state = '\(JobItem.State.failed.rawValue)'
             OR state IN ('\(JobItem.State.done.rawValue)', '\(JobItem.State.skipped.rawValue)')
             AND (warnings <> ? OR verification NOT IN (?, ?, ?))) ORDER BY id
-            """, [Value(job), try encode([String]())] + silent.map { try encode($0) }, read: Self.item)
+            """, (job.map { [Value($0)] } ?? []) + [try encode([String]())] + silent.map { try encode($0) },
+            read: Self.item)
     }
 
     /// The directory of each item of the job that is skipped or failed; nil is for the top level.
     package func parentsOfUnfinished(of job: JobID) throws -> [(parent: JobItemID?, hasFailed: Bool)] {
-        let states = [JobItem.State.failed, .skipped].map { "'\($0.rawValue)'" }.joined(separator: ", ")
+        let states = Self.list([JobItem.State.failed, .skipped])
         return try select(
             ["parent_item_id", "state"], "FROM items WHERE job_id = ? AND state IN (\(states))", [Value(job)]
         ) {
@@ -296,6 +514,67 @@ package final class Journal {
         try select(Self.itemColumns, "FROM items WHERE id = ?", [.integer(id)], read: Self.item).first
     }
 
+    /// The directory of an item. Nil also if the journal does not have the item.
+    package func parent(of id: JobItemID) throws -> JobItemID? {
+        let parent = "parent_item_id"
+        return try select([parent], "FROM items WHERE id = ?", [.integer(id)]) {
+            try $0.optional(parent, $0.integer)
+        }.first ?? nil
+    }
+
+    // MARK: Reading what an earlier engine has left
+
+    /// One query for all jobs each, because there can be very many items.
+    private static let unfinishedJobs = "SELECT id FROM jobs WHERE state NOT IN (\(terminalStates))"
+
+    /// The jobs that have not ended, in queue order.
+    package func unfinishedJobs() throws -> [TransferJob] {
+        try select(
+            Self.jobColumns,
+            """
+            FROM jobs JOIN job_specs ON job_id = id WHERE state NOT IN (\(Self.terminalStates))
+            ORDER BY queue_position, created_at, jobs.rowid
+            """, read: Self.job)
+    }
+
+    /// The items of those jobs that have not ended, and the ended directories that are still to list. Those of one job
+    /// are not in the order of their ids.
+    package func unfinishedItems() throws -> [TransferItem] {
+        let live = Self.list(JobItem.State.allCases.filter { !$0.isTerminal })
+        let items = try selectItems(
+            """
+            FROM items INDEXED BY items_by_job_and_state WHERE job_id IN (\(Self.unfinishedJobs)) AND state IN (\(live))
+            """)
+        return try items
+            + select(
+                Self.itemColumns,
+                """
+                FROM items WHERE id IN (SELECT item_id FROM pending_dirs WHERE job_id IN (\(Self.unfinishedJobs)))
+                AND state NOT IN (\(live))
+                """, read: Self.item)
+    }
+
+    /// The directories of those jobs that are still to list.
+    package func unlistedDirectories() throws -> Set<JobItemID> {
+        Set(
+            try select(["item_id"], "FROM pending_dirs WHERE job_id IN (\(Self.unfinishedJobs))") {
+                try $0.integer("item_id")
+            })
+    }
+
+    /// The items of all jobs for which `TransferItem.owesCleanUp` is true.
+    package func itemsOwedCleanUp() throws -> [TransferItem] {
+        try select(
+            Self.itemColumns,
+            """
+            FROM items INDEXED BY items_by_job_and_state
+            WHERE job_id IN (SELECT id FROM jobs) AND state = '\(JobItem.State.cancelled.rawValue)'
+            AND (temp_name IS NOT NULL OR direct_partial <> 0 OR was_interrupted <> 0
+                OR step = '\(TransferItem.Step.replacing.rawValue)')
+            """, read: Self.item
+        ).filter(\.owesCleanUp)
+    }
+
     /// The items of one directory, or those without one, that come after the item `last`, in the order of their ids and
     /// at most `limit` of them. `name` is that of the destination as it was found, and nil without one.
     package func destinationNames(
@@ -307,7 +586,7 @@ package final class Journal {
             ["id", "destination"], "FROM items WHERE \(place) AND id > ? AND +job_id = ? ORDER BY id LIMIT ?",
             (directory.map { [.integer($0)] } ?? []) + [.integer(last), Value(job), Value(limit)]
         ) {
-            let destination: Location? = try $0.optional("destination", $0.decoded)
+            let destination: Location? = try $0.optional("destination", $0.location)
             return (try $0.integer("id"), destination?.path.components.last)
         }
     }
@@ -338,8 +617,8 @@ package final class Journal {
             ["source", "destination"], "FROM items WHERE +job_id = ? AND parent_item_id IS NULL ORDER BY id",
             [Value(job)]
         ) {
-            let source: Location? = try $0.optional("source", $0.decoded)
-            let destination: Location? = try $0.optional("destination", $0.decoded)
+            let source: Location? = try $0.optional("source", $0.location)
+            let destination: Location? = try $0.optional("destination", $0.location)
             return source.map { ($0, destination?.path.components.last) }
         }.compactMap(\.self)
     }
@@ -347,7 +626,7 @@ package final class Journal {
     /// The names of the children that are already recorded for a directory whose listing was interrupted.
     package func childNames(of directory: JobItemID) throws -> Set<FileName> {
         let names = try select(["source"], "FROM items WHERE parent_item_id = ?", [.integer(directory)]) {
-            let source: Location? = try $0.optional("source", $0.decoded)
+            let source: Location? = try $0.optional("source", $0.location)
             return source?.path.components.last
         }
         return Set(names.compactMap(\.self))
@@ -358,6 +637,7 @@ package final class Journal {
     private typealias Value = Database.Value
 
     private func write(_ body: () throws -> Void) throws {
+        if let refusal { throw refusal }
         try beforeWrite()
         try database.transaction(body)
         afterWrite()
@@ -374,10 +654,32 @@ package final class Journal {
     private func select<Element>(
         _ columns: [String], _ clauses: String, _ values: [Value] = [], read: (Row) throws -> Element
     ) throws -> [Element] {
-        let positions = Dictionary(uniqueKeysWithValues: zip(columns, columns.indices))
+        let positions = Self.positions(of: columns)
+        let decoder = RowDecoder()
         return try database.run("SELECT \(columns.joined(separator: ", ")) \(clauses)", values) {
             try read(Row(columns: positions, values: $0, decoder: decoder))
         }
+    }
+
+    private static func positions(of columns: [String]) -> [String: Int] {
+        Dictionary(uniqueKeysWithValues: zip(columns, columns.indices))
+    }
+
+    /// The same for very many items. Decoding takes nearly all of the time, so all cores take part in it.
+    private func selectItems(_ clauses: String) throws -> [TransferItem] {
+        let rows = try database.run("SELECT \(Self.itemColumns.joined(separator: ", ")) \(clauses)")
+        let positions = Self.positions(of: Self.itemColumns)
+        let size = 1000
+        let parts = Mutex<[Int: Result<[TransferItem], any Error>]>([:])
+        DispatchQueue.concurrentPerform(iterations: (rows.count + size - 1) / size) { part in
+            let decoder = RowDecoder()
+            let own = rows[(part * size)..<min(rows.count, (part + 1) * size)]
+            let items = Result {
+                try own.map { try Self.item(Row(columns: positions, values: $0, decoder: decoder)) }
+            }
+            parts.withLock { $0[part] = items }
+        }
+        return try parts.withLock { $0 }.sorted { $0.key < $1.key }.flatMap { try $0.value.get() }
     }
 
     private static func insert(into table: String, _ columns: [String]) -> String {
@@ -408,13 +710,14 @@ package final class Journal {
             ("summary", try encode(job.job.summary)),
             ("started_at", job.job.startedAt.map(Value.init) ?? .null),
             ("finished_at", job.job.finishedAt.map(Value.init) ?? .null),
+            ("expansion_failure", try encode(job.expansionFailure)),
         ]
     }
 
     private static let jobColumns = [
         "id", "spec", "priority_class", "queue_position", "group_id", "state", "pause_reason", "expansion_complete",
         "items_total", "items_done", "items_failed", "items_skipped", "bytes_total", "bytes_done", "pending_decisions",
-        "remembered_choices", "summary", "created_at", "started_at", "finished_at",
+        "remembered_choices", "summary", "created_at", "started_at", "finished_at", "expansion_failure",
     ]
 
     private static func job(_ row: Row) throws -> TransferJob {
@@ -431,7 +734,9 @@ package final class Journal {
             startedAt: try row.optional("started_at", row.date),
             finishedAt: try row.optional("finished_at", row.date),
             summary: try row.optional("summary", row.decoded))
-        return TransferJob(journalled: job, rememberedChoices: try row.decoded("remembered_choices"))
+        return TransferJob(
+            journalled: job, rememberedChoices: try row.decoded("remembered_choices"),
+            expansionFailure: try row.optional("expansion_failure", row.decoded))
     }
 
     /// In the order of `values(of:)`.
@@ -439,7 +744,7 @@ package final class Journal {
         "id", "job_id", "parent_item_id", "kind", "action", "source", "destination", "temp_name", "source_snapshot",
         "size", "bytes_done", "state", "step", "attempts", "remove_source_after", "last_error", "conflict",
         "result_path", "was_server_side", "verification", "warnings", "previous_attributes", "result_snapshot",
-        "direct_partial",
+        "direct_partial", "was_interrupted", "distrusts_partial_data",
     ]
 
     private static let saveItem: String = {
@@ -477,20 +782,23 @@ package final class Journal {
             try encode(item.previousAttributes),
             try encode(item.resultSnapshot),
             Value(entry.isDirectPartial),
+            Value(entry.wasInterrupted),
+            Value(entry.distrustsPartialData),
         ]
     }
 
     private static func item(_ row: Row) throws -> TransferItem {
         let item = JobItem(
             id: try row.integer("id"), jobID: try row.uuid("job_id"), kind: try row.named("kind"),
-            action: try row.named("action"), source: try row.optional("source", row.decoded),
-            destination: try row.optional("destination", row.decoded), size: try row.unsigned("size"),
+            action: try row.named("action"), source: try row.optional("source", row.location),
+            destination: try row.optional("destination", row.location), size: try row.unsigned("size"),
             bytesDone: try row.unsigned("bytes_done"), state: try row.named("state"),
             lastError: try row.optional("last_error", row.decoded),
             conflict: try row.optional("conflict", row.decoded),
             resultPath: try row.optional("result_path", row.decoded),
             resultSnapshot: try row.optional("result_snapshot", row.decoded),
-            wasServerSide: try row.bool("was_server_side"), verification: try row.decoded("verification"),
+            wasServerSide: try row.bool("was_server_side"),
+            verification: try row.decoded("verification"),
             warnings: try row.decoded("warnings"),
             previousAttributes: try row.optional("previous_attributes", row.decoded))
         return TransferItem(
@@ -498,6 +806,7 @@ package final class Journal {
             tempName: try row.optional("temp_name", row.decoded),
             sourceSnapshot: try row.optional("source_snapshot", row.decoded), step: try row.named("step"),
             attempts: try row.int("attempts"), removeSourceAfter: try row.bool("remove_source_after"),
-            isDirectPartial: try row.bool("direct_partial"))
+            isDirectPartial: try row.bool("direct_partial"), wasInterrupted: try row.bool("was_interrupted"),
+            distrustsPartialData: try row.bool("distrusts_partial_data"))
     }
 }

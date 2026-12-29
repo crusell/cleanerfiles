@@ -28,14 +28,15 @@ extension TransferQueue {
         schedule()
     }
 
-    /// Asks every open question again with fresh entries: after the app has connected again, and for `M2-T18` after a
-    /// restart.
+    /// Asks every open question again with fresh entries: after the app has connected again, also after a restart. In a
+    /// paused job they are asked when it is resumed.
     package func raiseConflictsAgain() throws {
         if let haltError { throw haltError }
         for record in active.values {
             try change(record) { change in
                 for id in record.openConflicts.values.joined() { try change.update(id) { $0.state = .pending } }
             }
+            record.hasLostQuestions = false
         }
         schedule()
     }

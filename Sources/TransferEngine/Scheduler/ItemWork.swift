@@ -203,6 +203,8 @@ package struct ItemDetails: Sendable, Equatable {
     package var conflict: JobItem.ItemConflict?
     package var isDirectPartial: Bool
     package var verification: JobItem.Verification
+    /// See `TransferItem.distrustsPartialData`.
+    package var distrustsPartialData: Bool
 
     package init(_ item: TransferItem) {
         tempName = item.tempName
@@ -215,6 +217,7 @@ package struct ItemDetails: Sendable, Equatable {
         conflict = item.item.conflict
         isDirectPartial = item.isDirectPartial
         verification = item.item.verification
+        distrustsPartialData = item.distrustsPartialData
     }
 
     mutating func warn(_ warning: String) {
@@ -245,6 +248,9 @@ package struct ItemWork: Sendable {
     package let isBeingFilled: @Sendable (_ folder: Location) async throws -> Bool
     /// Whether another item that has not ended yet has made the folder.
     package let isMadeByOther: @Sendable (_ folder: Location) async throws -> Bool
+    /// Call before a folder at the destination is really removed. When it returns, the journal says that the items
+    /// that relied on data below it no longer do.
+    package let willReplaceFolder: @Sendable (_ folder: Location) async throws -> Void
     /// For `finish`: some children were skipped and none has failed, so the source folder of a move is not empty and
     /// stays.
     package let hasSkippedChildren: Bool
@@ -260,6 +266,7 @@ package struct ItemWork: Sendable {
         collidesWithSibling: @escaping @Sendable (_ ignoringCase: Bool) async throws -> Bool = { _ in false },
         isBeingFilled: @escaping @Sendable (_ folder: Location) async throws -> Bool = { _ in false },
         isMadeByOther: @escaping @Sendable (_ folder: Location) async throws -> Bool = { _ in false },
+        willReplaceFolder: @escaping @Sendable (_ folder: Location) async throws -> Void = { _ in },
         hasSkippedChildren: Bool = false, hasFailedChildren: Bool = false, quarantinesDownloads: Bool = true
     ) {
         self.item = item
@@ -273,6 +280,7 @@ package struct ItemWork: Sendable {
         self.collidesWithSibling = collidesWithSibling
         self.isBeingFilled = isBeingFilled
         self.isMadeByOther = isMadeByOther
+        self.willReplaceFolder = willReplaceFolder
         self.hasSkippedChildren = hasSkippedChildren
         self.hasFailedChildren = hasFailedChildren
         self.quarantinesDownloads = quarantinesDownloads

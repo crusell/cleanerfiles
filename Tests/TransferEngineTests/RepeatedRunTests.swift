@@ -314,15 +314,56 @@ struct Unit_Transfer_RepeatedRun {
         #expect(try await copy.destination.stat(path("to/file"), followSymlinks: false).modified == date)
     }
 
-    @Test(arguments: [false, true])
-    func aPublishedCopyIsAskedAboutIfNothingSaysThatItIsOurs(isMove: Bool) async throws {
-        var copy = try await Copy()
-        copy.performing.item.removeSourceAfter = isMove
+    @Test func aPublishedCopyIsAskedAboutIfNothingSaysThatItIsOurs() async throws {
+        let copy = try await Copy()
         await copy.performing.loseAnswer()
         let after = try await copy.trees()
-        let second = isMove ? copy.performing.repeated : copy.performing.again()
-        #expect(try await raised { try await second.run(chunkSize: chunk) }.askedKind == .fileExists)
+        #expect(try await raised { try await copy.performing.again().run(chunkSize: chunk) }.askedKind == .fileExists)
         #expect(try await copy.trees() == after)
+    }
+
+    /// The journal has the step before the rename, so the file is that of the item.
+    @Test func aMoveWhoseRenameLostItsAnswerIsDone() async throws {
+        var copy = try await Copy()
+        copy.performing.item.removeSourceAfter = true
+        await copy.performing.loseAnswer()
+        #expect(copy.performing.savedItem.step == .published)
+        let second = copy.performing.repeated
+        let details = try await second.run(chunkSize: chunk)
+        #expect(details.step == .copied && details.tempName == nil && details.warnings == [])
+        #expect(second.control.bytesDone == UInt64(new.count))
+        let after = try await copy.trees()
+        #expect(after[0]["from/file"] == nil && after[1]["to/file"] == .file(new) && after[1].count == 3)
+    }
+
+    /// Without its date, only the content can say that it is.
+    @Test(arguments: [false, true])
+    func aRenamedMoveWithoutADateIsCompared(isSame: Bool) async throws {
+        var copy = try await Copy()
+        copy.performing.item.removeSourceAfter = true
+        await copy.performing.loseAnswer()
+        try await copy.destination.put(isSame ? new : Data(repeating: 0, count: new.count), at: "to/file")
+        let second = copy.performing.repeated
+        if isSame {
+            #expect(try await second.run(chunkSize: chunk).step == .copied)
+        } else {
+            #expect(try await raised { try await second.run(chunkSize: chunk) }.askedKind == .fileExists)
+        }
+        #expect(try await copy.trees()[0]["from/file"] == (isSame ? nil : .file(new)))
+    }
+
+    /// Somebody has removed the temporary file before it was renamed, so the old file is still there. It has the size and
+    /// the date of the source, but the source is the only one with its content.
+    @Test func aMoveDoesNotTakeTheOldFileForItsOwn() async throws {
+        var copy = try await Copy(existing: old)
+        copy.performing.item.removeSourceAfter = true
+        copy.performing.policy = .overwrite
+        await copy.performing.loseAnswer()
+        #expect(copy.performing.savedItem.step == .published)
+        try await copy.destination.put(Data(repeating: 0, count: new.count), at: "to/file", newTime)
+        try await copy.performing.repeated.run(chunkSize: chunk)
+        let after = try await copy.trees()
+        #expect(after[0]["from/file"] == nil && after[1]["to/file"] == .file(new))
     }
 
     enum Difference: CaseIterable, Sendable {
@@ -444,8 +485,6 @@ struct Unit_Transfer_RepeatedRun {
         let details = try await first.repeated.run()
         #expect(details.step == .madeFolder)
         #expect(try details.resultPath == path("to/folder 2"))
-        #expect(try await memory.tree() == after)
-        #expect(try await raised { try await first.again().run() } == .rename(to: try path("to/folder 3")))
         #expect(try await memory.tree() == after)
     }
 

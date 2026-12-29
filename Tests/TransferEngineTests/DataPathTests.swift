@@ -131,7 +131,7 @@ struct Unit_Transfer_DataPath {
         performing.policy = .overwrite
         try await performing.run()
         #expect(try await destination.content("to/folder/kept") == old)
-        #expect(recorded.calls.map(\.operation) == [.capabilities, .createDirectory, .stat])
+        #expect(recorded.calls.map(\.operation) == [.capabilities, .stat])
     }
 
     @Test(arguments: [false, true])

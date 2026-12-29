@@ -45,6 +45,12 @@ struct Verification: Sendable {
         return .passed
     }
 
+    /// Whatever the job asks for: for a file whose size and date prove nothing.
+    func isSameContent() async throws -> Bool {
+        if let isSame = try await haveSameChecksum() { return isSame }
+        return try await haveSameContent()
+    }
+
     /// Nil if the two sides have no algorithm in common.
     private func haveSameChecksum() async throws -> Bool? {
         let offered = try await source.capabilities(at: from.parent ?? from).checksums

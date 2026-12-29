@@ -1,5 +1,5 @@
 extension Journal {
-    static let schemaVersion: Int64 = 1
+    static let schemaVersion: Int64 = 2
 
     package static let metaSchema = """
         CREATE TABLE IF NOT EXISTS meta (
@@ -33,7 +33,8 @@ extension Journal {
             summary BLOB,
             created_at REAL NOT NULL,
             started_at REAL,
-            finished_at REAL
+            finished_at REAL,
+            expansion_failure BLOB
         ) STRICT;
         CREATE TABLE job_specs (
             job_id BLOB PRIMARY KEY NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
@@ -64,7 +65,9 @@ extension Journal {
             previous_attributes BLOB,
             result_snapshot BLOB,
             direct_partial INTEGER NOT NULL,
-            updated_at REAL NOT NULL
+            updated_at REAL NOT NULL,
+            was_interrupted INTEGER NOT NULL DEFAULT 0,
+            distrusts_partial_data INTEGER NOT NULL DEFAULT 0
         ) STRICT;
         CREATE INDEX items_by_job_and_state ON items (job_id, state);
         CREATE INDEX items_by_parent ON items (parent_item_id);
@@ -74,5 +77,12 @@ extension Journal {
             source BLOB NOT NULL,
             depth INTEGER NOT NULL
         ) STRICT;
+        """
+
+    /// What version 2 added.
+    static let migrationFromVersion1 = """
+        ALTER TABLE jobs ADD COLUMN expansion_failure BLOB;
+        ALTER TABLE items ADD COLUMN was_interrupted INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE items ADD COLUMN distrusts_partial_data INTEGER NOT NULL DEFAULT 0;
         """
 }

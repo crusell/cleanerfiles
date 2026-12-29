@@ -24,6 +24,9 @@ struct ReplacedEntry: Sendable {
             }
         }
         try work.throwIfStopRequested()
+        if kind == .directory {
+            try await work.willReplaceFolder(Location(fileSystem: fileSystem.id, path: path))
+        }
         if try await fileSystem.capabilities(at: path.parent ?? path).trash {
             do { _ = try await fileSystem.trash(path) } catch VFSError.notFound {}
         } else {

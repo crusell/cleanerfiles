@@ -13,6 +13,8 @@ struct HookedFileSystem: FileSystem {
     var listed: @Sendable (Entry) -> Entry = { $0 }
     /// Before a sink writes. It is told how many bytes that sink has written.
     var beforeWrite: @Sendable (Int) async throws -> Void = { _ in }
+    /// What a sink says of the data that it has left, if the wrapped one does not say it.
+    var leavesGap: @Sendable () -> Bool = { false }
     /// When a `rename`, `openWrite`, `finish`, `createDirectory`, `createSymlink` or `trash` has been done. The caller
     /// sees its error, as when the answer of a server is lost. The path of a `rename` is the new one.
     var after: @Sendable (FaultyFileSystem.Operation, VFSPath) async throws -> Void = { _, _ in }
@@ -113,5 +115,12 @@ struct HookedFileSystem: FileSystem {
         }
 
         func abort() async { await wrapped.abort() }
+
+        var leavesGap: Bool {
+            get async {
+                let isGap = await wrapped.leavesGap
+                return isGap || fileSystem.leavesGap()
+            }
+        }
     }
 }

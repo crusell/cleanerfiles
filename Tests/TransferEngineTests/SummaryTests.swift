@@ -60,7 +60,7 @@ struct Unit_Transfer_Summary: SchedulerFixtures {
                 #expect(end.counters.itemsDone == 2 && end.counters.itemsSkipped == 1)
                 #expect(end.counters.itemsFailed == 3)
             }
-            let journal = try Journal(directory: directory, engineBuild: "2")
+            let journal = try Journal(directory: directory, engineBuild: "2", systemBootedAt: .distantPast)
             #expect(try journal.jobs().map(\.job.id) == [job])
             #expect(try journal.jobs().map(\.job.summary) == [expected])
         }
@@ -304,7 +304,7 @@ struct Unit_Transfer_Summary: SchedulerFixtures {
                 await performer.started(1)
                 #expect(
                     await test.queue.wait {
-                        $0.active[id]?.expansionFailed == true && $0.active[id]?.lister == nil
+                        $0.active[id]?.job.expansionFailure != nil && $0.active[id]?.lister == nil
                     })
                 try await test.queue.pause(id)
                 await test.passPauseLimit()
@@ -312,11 +312,14 @@ struct Unit_Transfer_Summary: SchedulerFixtures {
             }
             performer.releaseAll()
             try await withQueue(
-                sessions: sessions(failures, near, server), performer: performer, directory: directory
+                sessions: sessions(failures, near, server), performer: performer, directory: directory,
+                restores: true
             ) { test in
                 let id = try #require(job)
                 try await test.queue.resume(id)
-                #expect(try await test.end(of: id).state == .completedWithErrors)
+                let end = try await test.end(of: id)
+                #expect(end.state == .completedWithErrors)
+                #expect(end.summary?.frequentErrors.map(\.error) == [.protocolViolation(detail: "")])
             }
         }
     }

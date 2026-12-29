@@ -11,13 +11,11 @@ extension TransferQueue {
         guard job.job.state == .failed || job.job.state == .completedWithErrors else { return }
 
         let ended = try journal.itemsOfSummary(of: id)
-        let isMissingSources = try isMissingSources(job)
 
         // Its lister may not have returned yet. Then nothing of the job may be made twice.
         let record = active[id] ?? makeRecord(of: job)
         active[id] = record
         record.tally = OutcomeTally(ended)
-        record.expansionFailed = false
         // Also if there was nothing to do.
         defer { dropIfEnded(record) }
         var failed = Self.retriable(ended.filter { $0.item.state == .failed })
@@ -29,7 +27,11 @@ extension TransferQueue {
         try bringBack(failed, to: record) { change in
             try change.job.move(to: .queued, at: clock.date())
             for item in unseen { change.lookAgain(at: item) }
-            if isMissingSources { change.reopenExpansion() }
+            // Only then can a source have no item. What the items say would not do: old ones that are done can be gone.
+            if change.job.expansionFailure != nil {
+                change.job.expansionFailure = nil
+                change.reopenExpansion()
+            }
         }
         schedule()
     }

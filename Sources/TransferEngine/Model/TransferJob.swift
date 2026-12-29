@@ -17,12 +17,13 @@ extension JobSpec {
 
 /// An item with the fields that only the engine's journal holds (transfers.md section 2.3).
 package struct TransferItem: Sendable, Equatable {
-    package enum Step: String, Sendable {
+    package enum Step: String, CaseIterable, Sendable {
         case none, replacing, copied, renamedToTemp
-        /// The sink has published the file under its final name, and it is not verified yet.
+        /// The complete file is getting its final name from the sink, or for a move that copies from a rename, or has it
+        /// already and is not verified yet.
         case published
         /// The item has made the folder at its destination, or shares one with the item that has, and gives it the
-        /// date and permissions of its own source at the end.
+        /// date and permissions of its own source at the end. Saved before the folder is made, if the name was free.
         case madeFolder
     }
 
@@ -38,10 +39,16 @@ package struct TransferItem: Sendable, Equatable {
     /// The partial data belongs to the final name, either because the connection writes directly, or because this item
     /// started a resumable upload for it (transfers.md section 6.3).
     package var isDirectPartial: Bool
+    /// An earlier run ended without a known outcome: what it asked for last may have been done.
+    package var wasInterrupted: Bool
+    /// The length or the name of what is at the destination proves nothing: the engine or the Mac stopped before it was
+    /// certain that all of it had been stored.
+    package var distrustsPartialData: Bool
 
     package init(
         item: JobItem, parentItemID: JobItemID? = nil, tempName: FileName? = nil, sourceSnapshot: Snapshot? = nil,
-        step: Step = .none, attempts: Int = 0, removeSourceAfter: Bool = false, isDirectPartial: Bool = false
+        step: Step = .none, attempts: Int = 0, removeSourceAfter: Bool = false, isDirectPartial: Bool = false,
+        wasInterrupted: Bool = false, distrustsPartialData: Bool = false
     ) {
         self.item = item
         self.parentItemID = parentItemID
@@ -51,6 +58,8 @@ package struct TransferItem: Sendable, Equatable {
         self.attempts = attempts
         self.removeSourceAfter = removeSourceAfter
         self.isDirectPartial = isDirectPartial
+        self.wasInterrupted = wasInterrupted
+        self.distrustsPartialData = distrustsPartialData
     }
 
     /// Changes nothing that the counters or the state machine know of.
@@ -63,6 +72,7 @@ package struct TransferItem: Sendable, Equatable {
         item.previousAttributes = details.previousAttributes
         item.warnings = details.warnings
         isDirectPartial = details.isDirectPartial
+        distrustsPartialData = details.distrustsPartialData
         item.conflict = details.conflict
         item.verification = details.verification
     }
@@ -77,11 +87,24 @@ extension TransferItem {
     }
 }
 
+/// The error with which the lister gave up before everything was listed. The job must not end as completed.
+package struct ExpansionFailure: Codable, Sendable, Equatable {
+    package var error: VFSError
+    /// An item carries the error already, so the summary must not add it again.
+    package var isOnItem: Bool
+
+    package init(error: VFSError, isOnItem: Bool) {
+        self.error = error
+        self.isOnItem = isOnItem
+    }
+}
+
 /// A job as the engine holds it: what the app sees, plus what stays in the engine (transfers.md section 2.2).
 /// It keeps the counters; the items themselves are held by the caller.
 package struct TransferJob: Sendable, Equatable {
     package private(set) var job: Job
     package var rememberedChoices: [ConflictKind: ConflictDecision]
+    package var expansionFailure: ExpansionFailure?
 
     /// A newly submitted job.
     package init(id: JobID, spec: JobSpec, queuePosition: Int, groupID: UUID?, createdAt: Date) {
@@ -96,9 +119,13 @@ package struct TransferJob: Sendable, Equatable {
     }
 
     /// A job as the journal recorded it, with the counters of its items.
-    package init(journalled job: Job, rememberedChoices: [ConflictKind: ConflictDecision]) {
+    package init(
+        journalled job: Job, rememberedChoices: [ConflictKind: ConflictDecision],
+        expansionFailure: ExpansionFailure? = nil
+    ) {
         self.job = job
         self.rememberedChoices = rememberedChoices
+        self.expansionFailure = expansionFailure
     }
 
     /// `pauseReason` is used only for a move to `paused`, and `summary` only for a move to a terminal state.

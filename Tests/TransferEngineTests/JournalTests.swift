@@ -25,7 +25,7 @@ func withDirectory(_ body: (URL) throws -> Void) throws {
 }
 
 private func open(_ directory: URL, at now: @escaping () -> Date = { date(0) }) throws -> Journal {
-    try Journal(directory: directory, engineBuild: "1", now: now)
+    try Journal(directory: directory, engineBuild: "1", systemBootedAt: .distantPast, now: now)
 }
 
 /// A second connection, which sees only what has been committed.
@@ -280,7 +280,8 @@ struct Unit_Transfer_Journal {
                     createdAt: date(0.1), startedAt: date(1.7), finishedAt: date(1e9 / 3),
                     summary: JobSummary(
                         warned: 1, frequentErrors: [.init(error: .notFound(path), count: 2)], warnings: ["w"])),
-                rememberedChoices: [.fileExists: .keepBoth, .typeMismatch: .stop])
+                rememberedChoices: [.fileExists: .keepBoth, .typeMismatch: .stop],
+                expansionFailure: ExpansionFailure(error: .notFound(path), isOnItem: true))
             let plain = try newJob(position: 1)
 
             let journal = try open(directory)
@@ -290,12 +291,12 @@ struct Unit_Transfer_Journal {
                 item: JobItem(
                     id: journal.makeItemID(), jobID: full.job.id, kind: .symlink, action: .setAttributes,
                     source: archive, destination: archive, size: .max, bytesDone: UInt64(Int64.max) + 1,
-                    state: .retryWait, lastError: .other(domain: "d", code: -1, message: "m"),
+                    state: .needsDecision, lastError: .other(domain: "d", code: -1, message: "m"),
                     conflict: .init(kind: .remoteChanged, decision: .startOver), resultPath: path,
                     resultSnapshot: snapshot, wasServerSide: true, verification: .downgraded(reason: "r"),
                     warnings: ["a", "b"], previousAttributes: changes),
                 parentItemID: 7, tempName: undecodable, sourceSnapshot: snapshot, step: .renamedToTemp, attempts: 3,
-                removeSourceAfter: true, isDirectPartial: true)
+                removeSourceAfter: true, isDirectPartial: true, wasInterrupted: true, distrustsPartialData: true)
             var bare = try newItem(journal.makeItemID(), of: plain).item
             bare.source = nil
             bare.destination = nil
@@ -556,9 +557,9 @@ struct Unit_Transfer_Journal {
         try withDirectory { directory in
             _ = try open(directory)
             let observer = try observer(directory)
-            try observer.execute("UPDATE meta SET schema_version = 2, clean_shutdown = 1, last_opened_at = 5.0")
+            try observer.execute("UPDATE meta SET schema_version = 3, clean_shutdown = 1, last_opened_at = 5.0")
             let before = try observer.run("SELECT * FROM meta")
-            #expect(throws: JournalError.unknownSchema(version: 2)) { try open(directory) }
+            #expect(throws: JournalError.unknownSchema(version: 3)) { try open(directory) }
             #expect(try observer.run("SELECT * FROM meta") == before)
         }
     }
@@ -603,7 +604,6 @@ struct Unit_Transfer_Journal {
 
         var job = try newJob()
         try journal.add(job)
-        try job.move(to: .running, at: date(1))
         var items: [TransferItem] = []
         for _ in 0..<3 {
             let item = try newItem(journal.makeItemID(), of: job)
@@ -719,7 +719,9 @@ struct Unit_Transfer_Journal {
             now = date(7 * day + 1)
             try journal.removeOldItems()
             for job in jobs {
-                #expect(try states(of: job) == (job.job.state.isTerminal ? [.failed] : JobItem.State.allCases))
+                // Retry needs the others at the top level (`Unit_Transfer_RecoveryJournal`).
+                let isReduced = job.job.state == .completed || job.job.state == .cancelled
+                #expect(try states(of: job) == (isReduced ? [.failed] : JobItem.State.allCases))
             }
             #expect(try journal.jobs() == jobs)
         }
@@ -795,6 +797,7 @@ struct Unit_Transfer_Journal {
             for index in after.items.indices where gone.contains(after.items[index].item.id) {
                 after.items[index].tempName = nil
                 after.items[index].isDirectPartial = false
+                after.items[index].distrustsPartialData = false
                 after.items[index].step = .none
                 // Otherwise it would replace what somebody else has written. An open question stays.
                 if after.items[index].item.state != .needsDecision {

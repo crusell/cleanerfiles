@@ -279,6 +279,8 @@ public struct FaultyFileSystem: FileSystem {
             await wrapped.abort()
         }
 
+        var leavesGap: Bool { get async { await wrapped.leavesGap } }
+
         private func runHooks() async {
             for hook in progress.reachedHooks() {
                 await hook()

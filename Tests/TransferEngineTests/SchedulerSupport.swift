@@ -389,6 +389,12 @@ struct Reported: Sendable {
     var event: EngineEvent
 }
 
+extension Watched<[Reported]> {
+    var problems: [QueueProblem] {
+        value.compactMap { if case .queueProblem(let problem) = $0.event { problem } else { nil } }
+    }
+}
+
 /// A queue on a new journal, with its surroundings.
 struct TestQueue: Sendable {
     let queue: TransferQueue
@@ -488,6 +494,9 @@ struct TestQueue: Sendable {
         time.advance(by: .seconds(1))
     }
 
+    /// Every `queueProblem` that was sent.
+    var problems: [QueueProblem] { events.problems }
+
     /// Returns when `count` tasks that were told to pause are waiting for their second to pass, and lets it pass.
     func passPauseLimit(of count: Int = 1) async {
         await time.waitForSleepers(count)
@@ -498,17 +507,20 @@ struct TestQueue: Sendable {
 /// Runs `body` with a queue whose journal is deleted afterwards, unless the test has a `directory` for it. `recorded` are jobs that the journal has already.
 /// Only with `reportsEvents` has the queue an `onEvent`, and with it a timer that samples the progress.
 /// `itemPerformer` performs the items instead of `performer`. Without a `retry` of its own a test has no watchdog, which
-/// would be one more sleeper for each run, and exact delays.
+/// would be one more sleeper for each run, and exact delays. With `restores` the queue goes on with what the journal has.
 func withQueue(
     runningItems: Int = 4, speedLimit: UInt64? = nil, sessions: FakeSessions = FakeSessions(),
     performer: FakePerformer = FakePerformer(), itemPerformer: (any ItemPerformer)? = nil,
     retry: RetryPolicy = RetryPolicy(stallLimit: nil, jitter: { 1 }), directory known: URL? = nil,
-    recorded: [TransferJob] = [], reportsEvents: Bool = false, _ body: (TestQueue) async throws -> Void
+    recorded: [TransferJob] = [], reportsEvents: Bool = false, restores: Bool = false,
+    resumesInterruptedTransfers: Bool = true, _ body: (TestQueue) async throws -> Void
 ) async throws {
     let directory =
         known ?? FileManager.default.temporaryDirectory.appendingPathComponent("queue-\(UUID().uuidString)")
     defer { if known == nil { try? FileManager.default.removeItem(at: directory) } }
-    let journal = try Journal(directory: directory, engineBuild: "1")
+    let journal = try Journal(
+        directory: directory, engineBuild: "1", systemBootedAt: .distantPast,
+        resumesInterruptedTransfers: resumesInterruptedTransfers)
     for job in recorded { try journal.add(job) }
     var settings = EngineSettings()
     settings.runningItems = runningItems
@@ -528,10 +540,37 @@ func withQueue(
         performer: itemPerformer ?? performer, retry: retry,
         onJobChange: { job in changes.update { $0.append(job) } },
         onConflict: { conflict in conflicts.update { $0.append(conflict) } }, onEvent: onEvent)
+    if restores { try await queue.restore() }
     try await body(
         TestQueue(
             queue: queue, sessions: sessions, performer: performer, time: time, changes: changes,
             conflicts: conflicts, writes: writes, events: events))
+}
+
+/// A queue that `TransferQueue.open` makes of the journal in `directory`. `writes` counts from after the opening.
+func openQueue(
+    in directory: URL, sessions: FakeSessions, performer: FakePerformer = FakePerformer(),
+    itemPerformer: (any ItemPerformer)? = nil, runningItems: Int = 4, resumesInterruptedTransfers: Bool = true,
+    engineBuild: String = "1", systemBootedAt: Date = .distantPast, time: ManualClock = ManualClock(),
+    events: Watched<[Reported]> = Watched([]), openingHook: sending OpeningHook = { _, _ in }
+) async throws -> TestQueue {
+    var settings = EngineSettings()
+    settings.runningItems = runningItems
+    settings.resumesInterruptedTransfers = resumesInterruptedTransfers
+    let changes = Watched<[Job]>([])
+    let conflicts = Watched<[Conflict]>([])
+    let writes = Watched(0)
+    let queue = try await TransferQueue.open(
+        directory: directory, engineBuild: engineBuild, systemBootedAt: systemBootedAt, sessions: sessions,
+        settings: settings, clock: time.engineClock, performer: itemPerformer ?? performer,
+        retry: RetryPolicy(stallLimit: nil, jitter: { 1 }), onJobChange: { job in changes.update { $0.append(job) } },
+        onConflict: { conflict in conflicts.update { $0.append(conflict) } },
+        onEvent: { event in events.update { $0.append(Reported(at: time.now.offset, event: event)) } },
+        openingHook: openingHook)
+    await queue.afterEachWrite { writes.update { $0 += 1 } }
+    return TestQueue(
+        queue: queue, sessions: sessions, performer: performer, time: time, changes: changes, conflicts: conflicts,
+        writes: writes, events: events)
 }
 
 /// `first` leaves a job that has ended, or is paused without `endsAtRest`, and `second` goes on with it: with the same queue or, if the engine
@@ -550,17 +589,24 @@ func withQueues(
             let id = try await first(test)
             job = id
             if endsAtRest { #expect(await test.queue.wait { $0.isEmpty }) }
-            if !restarts { try await second(test, id) }
+            if restarts { try await test.queue.shutDown() } else { try await second(test, id) }
         }
         guard restarts, let job else { return }
         try await withQueue(
             runningItems: runningItems, sessions: sessions, performer: performer, itemPerformer: itemPerformer,
-            directory: directory
+            directory: directory, restores: true
         ) { test in try await second(test, job) }
     }
 }
 
 extension TransferQueue {
+    /// The engine shuts down in order, so the next one does not doubt what it has written.
+    /// Also after a halt, with which some tests end an engine.
+    func shutDown() throws {
+        journal.refusal = nil
+        try journal.markCleanShutdown()
+    }
+
     /// What the journal says, in the order of the ids.
     func items(of job: JobID) throws -> [TransferItem] {
         try journal.items(of: job)
@@ -588,6 +634,16 @@ extension TransferQueue {
     /// Called before each write to the journal. If it throws, nothing is written.
     func beforeEachWrite(_ hook: @escaping @Sendable () throws -> Void) {
         journal.beforeWrite = hook
+    }
+
+    func afterEachWrite(_ hook: @escaping @Sendable () -> Void) {
+        journal.afterWrite = hook
+    }
+
+    /// Ends the queue as an engine that is lost does, so that another one can open the journal.
+    func loseEngine() async {
+        halt(DatabaseError(code: 13))
+        await waitUntilStopped()
     }
 
     /// Nothing is left in memory of jobs that have ended.

@@ -22,21 +22,15 @@ extension TransferQueue {
     }
 
     /// Items whose run has not ended yet, or is held, stay with that run. Those that wait for another attempt go on
-    /// waiting, and those that found the disk full are performed again (transfers.md section 8). In a job of an earlier
-    /// queue nobody else will wake those that waited for a connection or for an answer, so they start too: the
-    /// connection can be there already, and the journal does not have the entries of a question.
+    /// waiting, and those that found the disk full are performed again (transfers.md section 8). Those that an earlier
+    /// queue has asked about ask again.
     package func resume(_ id: JobID) throws {
-        let known = try activeJob(id)
-        guard let record = try known ?? loadPausedJob(id), record.job.job.state == .paused else { return }
-        let started: Set<JobItem.State> = known == nil ? [.paused, .waitingForConnection, .needsDecision] : [.paused]
+        guard let record = try activeJob(id), record.job.job.state == .paused else { return }
+        let started: Set<JobItem.State> = record.hasLostQuestions ? [.paused, .needsDecision] : [.paused]
         let full = try itemsThatFoundDiskFull(of: record)
         try bringBack(full, to: record) { change in
             try change.job.move(to: .queued, at: clock.date())
-            // One that is running without a run was so when an earlier queue ended.
-            for item in record.items.values
-            where started.contains(item.item.state)
-                || item.item.state == .running && runOfItem[item.item.id] == nil
-            {
+            for item in record.items.values where started.contains(item.item.state) {
                 try change.update(item.item.id) { $0.state = .pending }
             }
             // It has started before, and waits for the user and not for a slot.
@@ -44,6 +38,7 @@ extension TransferQueue {
                 try change.job.move(to: .running, at: clock.date())
             }
         }
+        record.hasLostQuestions = false
         startLister(of: record)
         schedule()
     }
@@ -56,6 +51,7 @@ extension TransferQueue {
         try change(record) { change in
             for run in record.runs {
                 for (item, result) in run.results { try change.settle(item, result, isConnected: true) }
+                change.interrupt(run)
             }
             for item in record.items.keys { try change.update(item) { $0.state = .cancelled } }
             try change.job.move(to: .cancelled, at: clock.date(), summary: change.tally.summary)
@@ -142,6 +138,13 @@ extension TransferQueue {
 
     /// Throws if the queue halts, or has halted before.
     func change(_ record: ActiveJob, _ body: (inout JobChange) throws -> Void) throws {
+        if record.isBeingRemoved {
+            // Only Retry changes a job that has ended, and what it would go on from is being deleted.
+            var refused = JobChange(of: record)
+            try body(&refused)
+            if refused.job != record.job { throw JournalError.unknownJob(record.job.job.id) }
+            return
+        }
         if !commit(record, body), let haltError { throw haltError }
     }
 }

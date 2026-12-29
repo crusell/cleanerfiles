@@ -15,7 +15,8 @@ struct Resume: Sendable {
     func offset(
         _ details: ItemDetails, _ current: Snapshot, of source: any FileSystem, at from: VFSPath
     ) async throws -> UInt64? {
-        // First what needs no call.
+        // First what needs no call. A length that a server states for an upload is what it has acknowledged.
+        guard !details.distrustsPartialData || capabilities.sinkPublishesAtomically else { return nil }
         guard capabilities.resumeWrite, details.sourceSnapshot?.isSameVersion(as: current) == true,
             let length = try await ownLength(details),
             let offset = Self.offset(length: length, earlier: details.sourceSnapshot, current: current),

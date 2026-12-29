@@ -9,6 +9,16 @@ import Foundation
 /// The result code only: SQLite's message can quote what was stored.
 package struct DatabaseError: Error, Equatable {
     package var code: Int32
+
+    /// What went wrong, without the detail of an extended code.
+    private var primaryCode: Int32 { code & 0xFF }
+
+    /// What the file holds is no database, or not a whole one. Any other error can leave a good file.
+    var meansDamage: Bool { primaryCode == SQLITE_CORRUPT || primaryCode == SQLITE_NOTADB }
+    var meansDiskFull: Bool { primaryCode == SQLITE_FULL }
+    var meansReadOnly: Bool { primaryCode == SQLITE_READONLY }
+
+    static let corrupt = DatabaseError(code: SQLITE_CORRUPT)
 }
 
 /// One connection to an SQLite file, with the few calls that the journal needs. Not for use by several tasks at once.
@@ -21,7 +31,9 @@ package final class Database {
         case blob(Data)
     }
 
-    private let handle: OpaquePointer
+    private let path: String
+    /// Nil once it is closed.
+    private var handle: OpaquePointer?
     private var statements: [String: OpaquePointer] = [:]
 
     /// Creates the file if it does not exist.
@@ -35,17 +47,40 @@ package final class Database {
         sqlite3_extended_result_codes(handle, 1)
         // The engine of an app that was just quit can still have the file open for a moment (ADR 0001).
         sqlite3_busy_timeout(handle, 5000)
+        self.path = path
         self.handle = handle
     }
 
-    deinit {
+    deinit { close() }
+
+    /// Every later call throws and touches no file. Does nothing the second time.
+    package func close() { close(keepsLog: false) }
+
+    /// The last connection that closes writes the log into the file and empties or deletes it. With `keepsLog` both stay
+    /// as they are, for a file that is damaged or that a newer engine has written.
+    func close(keepsLog: Bool) {
+        guard let handle else { return }
+        // While the reader holds the file, this is not the last connection; and the reader cannot write.
+        var reader: OpaquePointer?
+        if keepsLog {
+            sqlite3_open_v2(path, &reader, SQLITE_OPEN_READONLY, nil)
+            sqlite3_exec(reader, "SELECT 1 FROM sqlite_schema LIMIT 1", nil, nil, nil)
+        }
         for statement in statements.values { sqlite3_finalize(statement) }
+        statements = [:]
         sqlite3_close_v2(handle)
+        sqlite3_close_v2(reader)
+        self.handle = nil
+    }
+
+    /// Throws `corrupt` if the file is damaged. Writes nothing.
+    func checkIntegrity() throws {
+        guard try run("PRAGMA quick_check(1)") == [[.text("ok")]] else { throw DatabaseError.corrupt }
     }
 
     /// Runs statements that take no values and whose rows are not wanted.
     package func execute(_ sql: String) throws {
-        try check(sqlite3_exec(handle, sql, nil, nil, nil))
+        try check(sqlite3_exec(try connection(), sql, nil, nil, nil))
     }
 
     /// Runs one statement, which is kept prepared, and returns its rows.
@@ -91,9 +126,15 @@ package final class Database {
     }
 
     /// The rows that the last statement inserted, updated or deleted.
-    package var changes: Int { Int(sqlite3_changes64(handle)) }
+    package var changes: Int { handle.map { Int(sqlite3_changes64($0)) } ?? 0 }
+
+    private func connection() throws -> OpaquePointer {
+        guard let handle else { throw DatabaseError(code: SQLITE_MISUSE) }
+        return handle
+    }
 
     private func prepared(_ sql: String) throws -> OpaquePointer {
+        let handle = try connection()
         if let statement = statements[sql] { return statement }
         var statement: OpaquePointer?
         try check(sqlite3_prepare_v2(handle, sql, -1, &statement, nil))

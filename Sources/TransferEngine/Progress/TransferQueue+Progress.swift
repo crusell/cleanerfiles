@@ -130,7 +130,9 @@ extension TransferQueue {
             state != before?.item.state
             // One that was cancelled while it ran may have got somewhere.
             && (state == .done || state == .failed || state == .cancelled && before?.item.state == .running)
-        let hasMadeFolder = item.step == .madeFolder && before?.step != .madeFolder
+        // The step is saved before the folder is there.
+        let hasMadeFolder =
+            item.step == .madeFolder && state == .awaitingChildren && before?.item.state != .awaitingChildren
         guard hasEnded || hasMadeFolder else { return }
         if let target = item.target { record.progress.note(parentOf: target) }
         let changesSource =

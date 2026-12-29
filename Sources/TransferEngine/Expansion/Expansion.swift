@@ -62,18 +62,20 @@ package final class Expansion {
     /// Where a directory leads once its links are followed. Each is walked once per run.
     private var resolved: [Location: [FileName]] = [:]
     /// A run was interrupted before it was certain that its marker is gone (`FolderMarker`).
-    private var markerMayRemain = false
+    var markerMayRemain: Bool
     /// This run has said that a marker has to stay.
     private var hasWarnedOfMarker = false
     /// As many links as one path is followed through.
     private static let maxLinkHops = 40
 
+    /// `markerMayRemain` if an earlier engine can have listed for the job.
     package init(
-        job: JobID, pendingItems: Int = 0, log: Log = Log(.transferEngine),
+        job: JobID, pendingItems: Int = 0, markerMayRemain: Bool = false, log: Log = Log(.transferEngine),
         fileSystem: @escaping @Sendable (FileSystemID) async throws -> any FileSystem
     ) {
         jobID = job
         self.pendingItems = pendingItems
+        self.markerMayRemain = markerMayRemain
         self.log = log
         self.fileSystem = fileSystem
     }
@@ -109,6 +111,8 @@ package final class Expansion {
 
         var finished = owner.currentJob(jobID)
         finished.finishExpansion()
+        // Sources whose marker may have stayed got no items, so they were looked at again, and the marker went then.
+        markerMayRemain = false
         try commit(finished, on: owner)
     }
 
@@ -168,6 +172,11 @@ package final class Expansion {
     static func fileSystems(of operation: JobSpec.Operation) -> Set<FileSystemID> {
         guard let plan = try? Plan(operation) else { return [] }
         return Set(plan.sources.map(\.location.fileSystem) + [plan.destinationDirectory?.fileSystem].compactMap(\.self))
+    }
+
+    /// Where the marker of the lister is made. Nil if none is.
+    static func destinationDirectory(of operation: JobSpec.Operation) -> Location? {
+        (try? Plan(operation))?.destinationDirectory
     }
 
     /// How many top-level items the expansion of `operation` makes; none if it is not expanded.

@@ -9,7 +9,7 @@ struct PreservedAttributes: Sendable {
     private var permissions: UInt16?
     private var isLocked = false
     /// Something was asked for that the destination cannot store.
-    private var isIncomplete = false
+    private(set) var isIncomplete = false
 
     /// `entry` is asked for only if more than the date is kept. Nil if it is not there. `capabilities` are those of the
     /// destination.
