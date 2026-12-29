@@ -241,9 +241,8 @@ public final class PaneViewController: NSViewController {
             Task { [weak controller] in
                 guard let controller else { return }
                 controller.observeActivePane()
-                let focused = controller.view.window?.firstResponder
-                if controller.folder.window.activePane == controller.folder.side, focused is FileTable,
-                    !controller.isInContainer(focused)
+                if controller.folder.window.activePane == controller.folder.side,
+                    controller.view.window?.firstResponder is FileTable
                 {
                     controller.focusFileView()
                 }
