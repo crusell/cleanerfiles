@@ -2,15 +2,16 @@ import AppCore
 import AppKit
 import VFS
 
-/// The table owns the interaction and the model the names (ui.md section 2.5).
-extension ListViewController {
-    public func tableViewSelectionDidChange(_ notification: Notification) {
-        guard !isChangingTable, !isStale else { return }
+/// The view owns the interaction and the model the names (ui.md section 2.5).
+extension FileViewController {
+    /// To be called when the selection of the view has changed.
+    func viewSelectionDidChange() {
+        guard !isChangingView, !isStale else { return }
         // VoiceOver selects without a click.
         if !folder.isActive { onUse?() }
         let old = folder.selection.names
         let names = Set(
-            table.selectedRowIndexes.lazy.map { [rows = dataSource.rows] in rows.entries[Int(rows.order[$0])].name })
+            content.shownSelectedRows.lazy.map { [rows = dataSource.rows] in rows.entries[Int(rows.order[$0])].name })
         guard names != old else { return }
         var selection = folder.selection
         selection.names = names
@@ -22,21 +23,7 @@ extension ListViewController {
         setSelection(selection)
     }
 
-    /// Extends by the model's anchor on ⇧-click and ⇧-drag. The table keeps its own anchor as a row number, which is
-    /// another row after a batch above, a re-sort or a selection made elsewhere.
-    public func tableView(
-        _ tableView: NSTableView, selectionIndexesForProposedSelection proposed: IndexSet
-    ) -> IndexSet {
-        // The row under the mouse, also during a drag; -1 when the step does not come from the mouse.
-        let target = table.clickedRow
-        let flags = modifierFlags()
-        guard !isStale, target >= 0, flags.contains(.shift), !flags.contains(.command) else { return proposed }
-        var selection = folder.selection
-        selection.extend(to: dataSource.entry(at: target).name, in: dataSource.names)
-        return dataSource.rows(of: selection.names)
-    }
-
-    /// The anchor after a step in the table, by the rules of `Selection`, which are the table's own.
+    /// The anchor after a step in the view, by the rules of `Selection`, which are the table's own.
     private func anchor(after old: Set<FileName>, and new: Selection) -> FileName? {
         if new.names.count <= 1 { return new.names.first }
         if modifierFlags().contains(.shift) {
@@ -54,17 +41,17 @@ extension ListViewController {
         return toggled.anchor
     }
 
-    /// Makes the table show the selection of the model. `rows` are its rows, for a caller that knows them.
+    /// Makes the view show the selection of the model. `rows` are its rows, for a caller that knows them.
     func selectNames(in rows: IndexSet? = nil) {
         shownSelection = folder.selection
         let rows = rows ?? dataSource.rows(of: folder.selection.names)
-        if rows != table.selectedRowIndexes {
-            changeTable { table.selectRowIndexes(rows, byExtendingSelection: false) }
+        if rows != content.shownSelectedRows {
+            changeView { content.selectRows(rows) }
         }
         showFocusRow()
     }
 
-    /// Shows a selection that was not made in the table, and scrolls to a focus row that has moved.
+    /// Shows a selection that was not made in the view, and scrolls to a focus row that has moved.
     func followSelection(in rows: IndexSet? = nil) {
         guard !isStale, folder.selection != shownSelection else { return }
         let old = shownSelection.focusRow
@@ -79,13 +66,13 @@ extension ListViewController {
 
     func scrollToVisible(_ name: FileName) {
         guard let row = dataSource.row(of: name) else { return }
-        table.scrollRowToVisible(row)
+        content.scrollToRow(row)
         dropPendingAnchor()
     }
 
     /// Selected names that have no selected row. Some may still arrive.
     var hasUnlistedNames: Bool {
-        folder.selection.names.count != table.numberOfSelectedRows
+        folder.selection.names.count != content.shownSelectedRows.count
     }
 
     /// Selects those of the new rows whose names were selected before they arrived.
@@ -93,7 +80,7 @@ extension ListViewController {
         let names = folder.selection.names
         let rows = inserted.filteredIndexSet { names.contains(dataSource.entry(at: $0).name) }
         if !rows.isEmpty {
-            changeTable { table.selectRowIndexes(rows, byExtendingSelection: true) }
+            changeView { content.selectRows(content.shownSelectedRows.union(rows)) }
         }
     }
 
@@ -120,7 +107,7 @@ extension ListViewController {
         }
     }
 
-    /// The table shows this selection already, so it is not told.
+    /// The view shows this selection already, so it is not told.
     private func setSelection(_ selection: Selection) {
         shownSelection = selection
         folder.selection = selection

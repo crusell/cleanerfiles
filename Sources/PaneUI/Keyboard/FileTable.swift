@@ -1,58 +1,67 @@
 import AppCore
 import AppKit
 
-/// The table of the list view. It offers every key to the pane first, and turns the standard Edit actions, which stay
-/// ordinary responder-chain actions, into commands (ui.md section 1.5).
-package class FileTable: NSTableView {
-    /// Returns whether it has used the key. The table does what is left.
-    var onKeyDown: ((NSEvent) -> Bool)?
-    /// Whether the key goes on with a name that is being typed, although it is also the key of a command.
-    var isTyping: ((NSEvent) -> Bool)?
-    /// Called before the table selects.
-    var onMouseDown: ((NSEvent) -> Void)?
-    var onCommand: ((Command) -> Void)?
-    var isCommandEnabled: ((Command) -> Bool)?
+/// The table of the list view.
+package class FileTable: NSTableView, FileContentView {
+    package let actions = FileViewActions()
 
     package override func keyDown(with event: NSEvent) {
-        if onKeyDown?(event) != true { super.keyDown(with: event) }
+        if actions.onKeyDown?(event) != true { super.keyDown(with: event) }
     }
 
-    /// AppKit asks here before it asks the menus. While a name is typed, a space belongs to it and not to Quick Look.
     package override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if window?.firstResponder === self, isTyping?(event) == true { return onKeyDown?(event) == true }
-        return super.performKeyEquivalent(with: event)
+        actions.performKeyEquivalent(with: event, in: self) ?? super.performKeyEquivalent(with: event)
     }
 
     package override func mouseDown(with event: NSEvent) {
-        onMouseDown?(event)
+        actions.onMouseDown?(event)
         super.mouseDown(with: event)
     }
 
-    private static let commands: [Selector: Command] = [
-        #selector(cut): .cut, #selector(copy(_:)): .copy, #selector(paste): .paste, #selector(delete): .trashOrDelete,
-        #selector(undo): .undo, #selector(redo): .redo, #selector(selectAll): .selectAll,
-    ]
-
-    @objc func cut(_ sender: Any?) { onCommand?(.cut) }
-    @objc func copy(_ sender: Any?) { onCommand?(.copy) }
-    @objc func paste(_ sender: Any?) { onCommand?(.paste) }
-    @objc func delete(_ sender: Any?) { onCommand?(.trashOrDelete) }
-    @objc func undo(_ sender: Any?) { onCommand?(.undo) }
-    @objc func redo(_ sender: Any?) { onCommand?(.redo) }
-    package override func selectAll(_ sender: Any?) { onCommand?(.selectAll) }
-    /// AppKit sends this for ⌘. too. With nothing to cancel here it is for another responder.
-    package override func cancelOperation(_ sender: Any?) {
-        if isCommandEnabled?(.cancel) == true {
-            onCommand?(.cancel)
-        } else {
-            nextResponder?.tryToPerform(#selector(cancelOperation), with: sender)
-        }
-    }
+    @objc func cut(_ sender: Any?) { actions.onCommand?(.cut) }
+    @objc func copy(_ sender: Any?) { actions.onCommand?(.copy) }
+    @objc func paste(_ sender: Any?) { actions.onCommand?(.paste) }
+    @objc func delete(_ sender: Any?) { actions.onCommand?(.trashOrDelete) }
+    @objc func undo(_ sender: Any?) { actions.onCommand?(.undo) }
+    @objc func redo(_ sender: Any?) { actions.onCommand?(.redo) }
+    package override func selectAll(_ sender: Any?) { actions.onCommand?(.selectAll) }
+    package override func cancelOperation(_ sender: Any?) { actions.cancel(sender, in: self) }
 
     package override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
-        if let command = item.action.flatMap({ Self.commands[$0] }) {
-            return isCommandEnabled?(command) == true
+        actions.validate(item) ?? super.validateUserInterfaceItem(item)
+    }
+
+    // MARK: - Rows
+
+    package var shownSelectedRows: IndexSet { selectedRowIndexes }
+
+    package func selectRows(_ rows: IndexSet) {
+        selectRowIndexes(rows, byExtendingSelection: false)
+    }
+
+    package func reloadRows() {
+        reloadData()
+        // Without this the document keeps its old height until a later pass.
+        tile()
+    }
+
+    package func updateRows(removing removed: IndexSet, inserting inserted: IndexSet, _ change: () -> Void) {
+        change()
+        beginUpdates()
+        if !removed.isEmpty { removeRows(at: removed, withAnimation: []) }
+        insertRows(at: inserted, withAnimation: [])
+        endUpdates()
+    }
+
+    package func frame(ofRow row: Int) -> NSRect { rect(ofRow: row) }
+
+    package func fileRows(in rect: NSRect) -> Range<Int> { Range(rows(in: rect)) ?? 0..<0 }
+
+    package func scrollToRow(_ row: Int) { scrollRowToVisible(row) }
+
+    package func showFocusRow(_ focusRow: Int?) {
+        enumerateAvailableRowViews { view, row in
+            (view as? ListRowView)?.isFocusRow = row == focusRow
         }
-        return super.validateUserInterfaceItem(item)
     }
 }

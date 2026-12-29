@@ -2,15 +2,14 @@ import AppCore
 import AppKit
 import VFS
 
-extension ListViewController {
+extension FileViewController {
     func connectKeyboard() {
-        table.onKeyDown = { [weak self] in self?.keyDown($0) ?? false }
-        table.isTyping = { [weak self] in self?.isTypedSpace($0) ?? false }
-        table.onMouseDown = { [weak self] in self?.willClick(with: $0) }
-        table.onCommand = { [weak self] in self?.perform($0) }
-        table.target = self
-        table.doubleAction = #selector(didDoubleClick)
-        table.isCommandEnabled = { [weak self] in self?.window.state(of: $0).isEnabled ?? false }
+        let actions = content.actions
+        actions.onKeyDown = { [weak self] in self?.keyDown($0) ?? false }
+        actions.isTyping = { [weak self] in self?.isTypedSpace($0) ?? false }
+        actions.onMouseDown = { [weak self] in self?.willClick(with: $0) }
+        actions.onCommand = { [weak self] in self?.perform($0) }
+        actions.isCommandEnabled = { [weak self] in self?.window.state(of: $0).isEnabled ?? false }
     }
 
     /// Returns whether the key is used. A chord with ⌘ or ⌃ or a function key gets here only when no menu has taken it.
@@ -18,7 +17,9 @@ extension ListViewController {
         let chord = KeyChord(event)
         if !isTypedSpace(event), let command = chord.flatMap(KeyBindingTable.cleaner.command) {
             typeSelect = TypeSelect()
-            if command == .cancel { table.cancelOperation(nil) } else { perform(command) }
+            if command == .cancel { content.cancelOperation(nil) } else { perform(command) }
+        } else if let chord, useArrow(chord) {
+            typeSelect = TypeSelect()
         } else if let (direction, extends) = chord.flatMap(Self.step(for:)) {
             typeSelect = TypeSelect()
             show(window.moveSelection(direction, extends: extends))
@@ -48,7 +49,7 @@ extension ListViewController {
         followSelection(in: isEveryRow ? IndexSet(dataSource.rows.order.indices) : nil)
     }
 
-    /// The arrow keys are not left to the table, which goes on from the row that it has itself selected last (see also
+    /// The arrow keys are not left to the view, which goes on from the row that it has itself selected last (see also
     /// `selectionIndexesForProposedSelection`).
     private static func step(for chord: KeyChord) -> (Selection.Direction, extends: Bool)? {
         guard chord.modifiers.isSubset(of: .shift) else { return nil }
@@ -72,7 +73,7 @@ extension ListViewController {
     private var isActive: Bool { window.pane(window.activePane).currentTab === tab && folder.isActive }
 
     /// Shows a selection that a key has just made in the active pane, whose view follows it by itself if it is another.
-    private func show(_ name: FileName?) {
+    func show(_ name: FileName?) {
         followSelection()
         if isActive, let name { scrollToVisible(name) }
     }
@@ -87,12 +88,6 @@ extension ListViewController {
         }
     }
 
-    /// Also called for the header and for the space below the rows. A second ⌘-click takes the row out of the selection,
-    /// and Open would open the other items.
-    @objc private func didDoubleClick() {
-        if table.clickedRow >= 0, table.isRowSelected(table.clickedRow) { window.perform(.open) }
-    }
-
     // MARK: - The focus row
 
     /// The focus row, if it is to be drawn: only in the active pane.
@@ -101,10 +96,7 @@ extension ListViewController {
     }
 
     func showFocusRow() {
-        let focusRow = shownFocusRow.flatMap(dataSource.row)
-        table.enumerateAvailableRowViews { view, row in
-            (view as? ListRowView)?.isFocusRow = row == focusRow
-        }
+        content.showFocusRow(shownFocusRow.flatMap(dataSource.row))
     }
 
     func observeActivePane() {

@@ -63,7 +63,7 @@ final class PreviewItems: NSObject, @preconcurrency QLPreviewPanelDataSource, @p
             return true
         }
         guard [.upArrow, .downArrow].contains(event.specialKey) else { return false }
-        pane?.fileViewController?.table.keyDown(with: event)
+        pane?.fileViewController?.content.keyDown(with: event)
         return true
     }
 }
