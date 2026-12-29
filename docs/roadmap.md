@@ -1830,13 +1830,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M6-T03: S3 SigV4 signer
 
 - **Goal**: Requests are signed with AWS Signature Version 4 exactly as the published vectors require.
-- **Modules and files**: `Sources/S3Backend/Signing/` (canonical request, string to sign, signing key derivation, header signing with `x-amz-content-sha256`, session token, clock offset; CryptoKit on macOS and swift-crypto on Linux); `Package.swift` (apple/swift-crypto pinned, used by `S3Backend` on Linux only); `Tests/S3BackendTests/`.
+- **Modules and files**: `Sources/S3Backend/Signing/` (canonical request, string to sign, signing key derivation, header signing with `x-amz-content-sha256`, session token, clock offset; HMAC over `Digest` of `VFS`); `Tests/S3BackendTests/`.
 - **Depends on**: M6-T01, M0-S10.
 - **Read first**: `protocols.md` sections 7.2 (signing paragraph) and 14 (decision 10); ADR 0008 (including "Spike result"); `security.md` sections 9 and 11.1; `testing.md` section 5 (row `Unit_S3_SigV4`).
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_S3_SigV4'` passes: canonical request, string to sign and signature equal the published values for every vector in `Fixtures/sigv4/`, plus the header-signing examples from the S3 documentation; keys with spaces, `+` and non-ASCII characters are percent-encoded exactly once; a session token and every other `x-amz-*` header that is sent are signed; a clock offset yields the expected signature.
   - [ ] The signing key, the signature and the secret never appear in a log line or error (the suite runs with an injected log sink and searches it for the planted secret and for the computed signature).
-  - [ ] The suite passes on Linux with swift-crypto.
+  - [ ] The suite passes on Linux.
 - **Note**: move the vectors from `spikes/S10-s3-signer/fixtures/sigv4/` with their `LICENSE`, `NOTICE` and `README.md`. Compare the signatures of the documentation examples with the AWS page first; the spike typed them from memory.
 - **Out of scope**: Presigned URLs and chunked payload signing (not used in v1; `protocols.md` section 7.8).
 
@@ -2419,7 +2419,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M9-T10: Release checklist and manual test run
 
 - **Goal**: The manual checklist is run on a release candidate and the result, with known issues, is recorded.
-- **Modules and files**: `docs/release-checklist.md` (the rows of `testing.md` section 16 as a checklist with date, build number, tester and result; third-party licence notices; the statement of what the update check sends, copied from `security.md` section 12; the procedure for a lost or leaked EdDSA key from ADR 0019); `Sources/AppUI/Resources/Acknowledgements` (licence texts of SwiftNIO, the swift-nio-ssl fork, swift-crypto, SwiftTerm, Sparkle with its bundled bsdiff, sais-lite and ed25519 code, libarchive, xz, zstd, zlib, bzip2, whose texts are in `Vendor/CArchive-LICENCES.txt`); the app icon `design/icon/AppIcon.icns`, which `scripts/bundle.sh` copies into `Contents/Resources/` (a placeholder icon: no icon is commissioned for v1, section 6, Q6); `README.md` completed in the siblings' structure (what the app does, Install, Privacy, Size and speed with a link to `docs/perf-results.md`, Left out on purpose, Limits, Build from source, Licence).
+- **Modules and files**: `docs/release-checklist.md` (the rows of `testing.md` section 16 as a checklist with date, build number, tester and result; third-party licence notices; the statement of what the update check sends, copied from `security.md` section 12; the procedure for a lost or leaked EdDSA key from ADR 0019); `Sources/AppUI/Resources/Acknowledgements` (licence texts of SwiftNIO, the swift-nio-ssl fork, SwiftTerm, Sparkle with its bundled bsdiff, sais-lite and ed25519 code, libarchive, xz, zstd, zlib, bzip2, whose texts are in `Vendor/CArchive-LICENCES.txt`); the app icon `design/icon/AppIcon.icns`, which `scripts/bundle.sh` copies into `Contents/Resources/` (a placeholder icon: no icon is commissioned for v1, section 6, Q6); `README.md` completed in the siblings' structure (what the app does, Install, Privacy, Size and speed with a link to `docs/perf-results.md`, Left out on purpose, Limits, Build from source, Licence).
 - **Depends on**: M9-T01, M9-T03, M9-T04, M9-T07, M9-T08, M9-T11, M9-T12. The product owner provides what the manual rows need (section 6, Q8): the second Mac on the same Apple Account, the AWS test bucket, an R2 account, a B2 account or both, the FIDO key, 1Password and Secretive.
 - **Read first**: `testing.md` sections 16 and 17; `security.md` sections 12 and 14; `architecture.md` sections 1 (Licences row) and 3 (dependencies table); ADR 0016; ADR 0019; `ui.md` section 13 (question 16).
 - **Acceptance criteria**:

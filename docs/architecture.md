@@ -153,7 +153,7 @@ flowchart TD
 | `SCPBackend` | Legacy `scp -t/-f` plus shell listing for servers without an SFTP subsystem. Reduced capabilities. | portable | Foundation |
 | `FTPBackend` | FTP/FTPS client: control connection state machine, data connections, listing parsers, TLS session reuse. | portable | SwiftNIO, forked swift-nio-ssl |
 | `HTTPTransport` | Small async wrapper over `URLSession` (request, streamed body up/down, auth challenge hook). Follows the system proxy settings; there is no per-connection proxy for HTTP backends in v1. A slow reader is never held back with `URLSessionTask.suspend()`, which bounds no memory and corrupts data on Linux: macOS blocks the delegate callback, Linux reads in bounded `Range` requests (spike S8). | portable via FoundationNetworking, with the macOS-only features listed in [testing.md](testing.md) section 20 (S8) | Foundation |
-| `S3Backend` | SigV4 signing, bucket/object operations, multipart. | portable | Foundation, CryptoKit/swift-crypto |
+| `S3Backend` | SigV4 signing, bucket/object operations, multipart. | portable | Foundation |
 | `WebDAVBackend` | PROPFIND/MKCOL/MOVE/COPY/PUT/DELETE, server quirk profiles. | portable | Foundation (XMLParser) |
 | `ArchiveBackend` | Read-only `FileSystem` over an archive file via bundled libarchive; index cache. | macOS | Foundation, CryptoKit, `CArchive` (static XCFramework) |
 | `TransferEngine` | Job queue, scheduling, conflict policy, resume, retries, verification, journal. Knows only `FileSystem`. | portable | `EngineProtocol`, Foundation, SQLite3 (the system module on macOS; a `CSQLite` system-library target on Linux) |
@@ -176,7 +176,7 @@ Dependency rules. They follow from the package graph, but a plain `swift build` 
 - `TransferEngine` and `SyncEngine` never import a backend module or XPC. They may import `EngineProtocol`, for the job and sync types; it contains no XPC.
 - Backends never import each other (except through `SSHTransport`/`HTTPTransport`), UI, or XPC.
 - Every module may import `Diagnostics`; it is omitted from the graph above for clarity.
-- "Portable" modules must build and pass unit tests on Linux arm64 (Swift 6.4), so protocol tests can run against containers in CI ([testing.md](testing.md)). They must not import AppKit, Network.framework, Security or XPC, except behind `#if os(macOS)` where the table names it. Use `#if canImport(FoundationNetworking)` for `URLSession` on Linux and swift-crypto where CryptoKit is absent.
+- "Portable" modules must build and pass unit tests on Linux arm64 (Swift 6.4), so protocol tests can run against containers in CI ([testing.md](testing.md)). They must not import AppKit, Network.framework, Security or XPC, except behind `#if os(macOS)` where the table names it. Use `#if canImport(FoundationNetworking)` for `URLSession` on Linux. Where CryptoKit is absent, `Digest` in `VFS` hashes in pure Swift.
 
 Third-party dependencies (complete list for v1; adding one needs an ADR):
 
@@ -184,7 +184,6 @@ Third-party dependencies (complete list for v1; adding one needs an ADR):
 |---|---|---|---|
 | apple/swift-nio, with its own dependencies apple/swift-atomics, swift-collections and swift-system | Apache-2.0 | `FTPBackend` | SwiftPM, swift-nio pinned with `exact:` |
 | swift-nio-ssl (our fork, session get/set patch) | Apache-2.0 | `FTPBackend` | SwiftPM, fork at `crusell/swift-nio-ssl`, pinned to a revision |
-| apple/swift-crypto | Apache-2.0 | `S3Backend` on Linux only | SwiftPM |
 | libarchive 3.8.x with xz, zstd, zlib, bz2 | BSD-2 (zlib: Zlib; bzip2: bzip2-1.0.6; xz, liblzma only: 0BSD; zstd: BSD-3; some libarchive files: BSD-3, CC0, Unicode-3.0 or public domain) | `ArchiveBackend` | static XCFramework in `Vendor/`, built by `scripts/build-libarchive.sh`; licence texts in `Vendor/CArchive-LICENCES.txt` |
 | migueldeicaza/SwiftTerm | MIT | `TerminalUI` | SwiftPM |
 | sparkle-project/Sparkle 2 | MIT (bundled bsdiff: BSD-2; bundled ed25519: zlib) | the `CleanerFiles` executable target only; no library module imports it ([ADR 0019](adr/0019-auto-update-sparkle.md)) | SwiftPM binary package (prebuilt framework with a checksum) in the root `Package.swift`, pinned with `exact:`, declared only when the manifest is evaluated on macOS; `scripts/bundle.sh` embeds the framework |
