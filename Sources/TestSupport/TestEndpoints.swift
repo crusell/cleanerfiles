@@ -15,6 +15,7 @@ extension TestServer {
     public static let sshNoSFTP = TestServer(name: "sshNoSFTP", key: "CFM_TEST_SSH_NOSFTP")
     public static let sshDropbear = TestServer(name: "sshDropbear", key: "CFM_TEST_SSH_DROPBEAR")
     public static let sshSFTPGo = TestServer(name: "sshSFTPGo", key: "CFM_TEST_SSH_SFTPGO")
+    public static let smbMain = TestServer(name: "smbMain", key: "CFM_TEST_SMB_MAIN")
 }
 
 /// Where the test servers are: each key from the environment, else from `.env.generated`.

@@ -41,6 +41,9 @@ is Dropbear with the `ls` of BusyBox and no `sftp-server`. Both take the passwor
 Dropbear allows five connections at a time from one address that have not logged in yet, and behind toxiproxy every test
 has the same address. There is neither server in the native tier.
 
+**SMB.** `samba` (port 4450, without toxiproxy) has the shares `cfmtest`, which is the login directory, and `cfm share`, an
+empty one with a space in its name. Only macOS uses it: `Integration_Local_SMBMount` mounts them.
+
 **Login directory** (`/home/test`, on SFTPGo `/srv/sftpgo/data`), made by `seed/seed.sh`:
 
 - `seed`: the tree of `SeedTree.swift`; `scratch`: empty, for the tests to write in
@@ -67,5 +70,5 @@ Nothing secret is in the repository: the password is new for each `up`, and `.ge
 by git.
 
 Licences: toxiproxy MIT; SFTPGo AGPL-3.0, the unmodified upstream image or program; our own images are Alpine with its packages of
-OpenSSH, Dropbear (MIT), OpenSSL, google-authenticator, iproute2, Perl and, in `sshd-nosftp` only, GNU coreutils
+OpenSSH, Dropbear (MIT), Samba (GPL-3.0), OpenSSL, google-authenticator, iproute2, Perl and, in `sshd-nosftp` only, GNU coreutils
 (GPL-3.0). All of it is for tests only and never shipped with the app.

@@ -1377,6 +1377,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Manual step, with a small signed test app or the debug bundle: mount `smb://127.0.0.1:4450/cfmtest` without a password. ADR 0020 has a section "Measured results" with an answer to each of its eight questions and the macOS version. `local-files.md` section 12.1 has no **[unverified]** mark left, and `NSLocalNetworkUsageDescription` is in `scripts/Info.plist` if question 3 needs it.
   - [ ] On the mounted share, in `Integration_Local_SMBMount` or in the manual step: `VolumeList` lists it as not local, a `DirectoryWatcher` made with the public initialiser reports a change after about 10 s without a local event, and `VolumeList.eject` unmounts it. With the server stopped while the share is mounted, attaching a disk image still updates the list within 1 s; if the share blocks it (`VolumeList` reads the facts of all volumes in one pass), read the volumes apart from each other. `local-files.md` section 12 has no **[unverified]** mark left.
   - [ ] `grep -rln 'import NetFS' Sources` lists files of `Sources/LocalFS/` only.
+- **What is left**: The questions 1 to 3 of ADR 0020 and the manual step need a person at the screen; question 3 also a server on the local network, because one on `127.0.0.1` needs no permission.
 - **Out of scope**: Anything the user sees (`M3-T27`); a password field or Keychain item for SMB; mount options; NFS, AFP and Bonjour (deferred).
 
 #### M3-T27: SMB in the editor, quick connect and the sidebar

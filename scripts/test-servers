@@ -32,8 +32,11 @@ ssh-swap 2207 CFM_TEST_SSH_SWAP
 dropbear 2208 CFM_TEST_SSH_DROPBEAR
 sftpgo 2209 CFM_TEST_SSH_SFTPGO'
 
+# The same for what is reached directly.
+direct='samba 4450 CFM_TEST_SMB_MAIN'
+
 # The services that hold files of the test user.
-file_servers='sshd-main sshd-totp sshd-chroot sshd-nosftp sshd-bastion sshd-bastion-noforward sshd-inner sshd-altkey dropbear sftpgo'
+file_servers='sshd-main sshd-totp sshd-chroot sshd-nosftp sshd-bastion sshd-bastion-noforward sshd-inner sshd-altkey dropbear sftpgo samba'
 
 # The same for the native servers. sshd is reached directly.
 native_endpoints='sshd 2201 CFM_TEST_SSH_MAIN
@@ -274,7 +277,8 @@ up() {
     say "$step"
     create_sftpgo_users "$test_user" /srv/sftpgo/data
     step="writing .env.generated"
-    write_env_file compose "$proxies"
+    write_env_file compose "$proxies
+$direct"
 
     trap - EXIT HUP INT TERM
     say "ready; the endpoints are in Tests/Servers/.env.generated"
@@ -345,6 +349,7 @@ status() {
         [ "$name" != sftpgo ] || endpoint="$endpoint, REST API $sftpgo_admin"
         line "$name" "$state" "$endpoint"
     done <<<"$proxies"
+    line samba "$(health samba)" "smb://127.0.0.1:4450/cfmtest"
     line sshd-inner "$(health sshd-inner)" "sshd-inner:22 behind sshd-bastion"
     line sshd-altkey "$(health sshd-altkey)" "sshd-altkey:22 for ssh-swap"
     return "$unhealthy"

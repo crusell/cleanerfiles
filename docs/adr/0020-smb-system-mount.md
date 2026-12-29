@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-28. The product owner asked for SMB support in v1 on that date. The points under "To be measured" are open until roadmap task `M3-T26` answers them.
+Accepted, 2026-12-28. The product owner asked for SMB support in v1 on that date. Of the points under "To be measured", 1 to 3 are still open: they need a person at the screen.
 
 ## Context
 
@@ -60,7 +60,7 @@ Bad:
 
 ## To be measured
 
-None of these is verified. `M3-T26` records the answers here in a section "Measured results".
+`M3-T26` records the answers here in a section "Measured results".
 
 1. Does the system window offer to remember the password in the Keychain, and does the next mount from our app then work without a window? The header does not say. If not, the user signs in at each mount, which is accepted for v1.
 2. In front of which window does the sign-in window appear, and does the call return -128 when it is cancelled?
@@ -73,10 +73,21 @@ None of these is verified. `M3-T26` records the answers here in a section "Measu
 
 ## Measured results
 
-On macOS 27.2.1, with a small command-line program that calls `NetFSMountURLAsync` with a password and no window. The other questions are still open.
+On macOS 27.2.1 (2026-12-29), against Samba 4.22 in a container on `127.0.0.1:4450`, with a small command-line program and `Integration_Local_SMBMount`. Both pass a password and forbid the window.
 
-- **Question 5, in part.** An unknown host name (`no-such-host.invalid`) gives 65 (`EHOSTUNREACH`), the same as a host that cannot be reached. A closed port on `127.0.0.1` gives 61 (`ECONNREFUSED`). Both arrive in the completion block, not as the return value of the call.
-- **Question 6, in part.** The closed port was 4450, so a high port in the URL is used. `kNetFSAllowLoopbackKey` made no difference up to this point.
+1. **Open.** It needs the window.
+2. **Open.** It needs the window.
+3. **Open.** A mount from `127.0.0.1` needs no permission. That says nothing about a server on the local network.
+4. A share that is mounted already gives 17 (`EEXIST`) at once, with its mount point: also as `localhost` instead of `127.0.0.1`, and also with a wrong password. Another user of the same server was not tried.
+5. A wrong password gives 80 (`EAUTH`), and so does none. A closed port gives 61 (`ECONNREFUSED`). An unknown host name gives 65 (`EHOSTUNREACH`), the same as a host that cannot be reached. **A missing share gives 60 (`ETIMEDOUT`)**, after 0.4 s and also while another share of the server is mounted, so it cannot be told from a server that does not answer. All of them arrive in the completion block, not as the return value of the call. No share name gives 32 (`EPIPE`), because the picker is a window.
+6. A high port works, and `kNetFSAllowLoopbackKey` is not needed.
+7. Yes, under `swift test`, also with the screen locked.
+8. `DOMAIN\user`. `DOMAIN;user` is refused with `EAUTH`, although the remount address of the volume has that form. The mounter converts it.
+
+Also measured:
+
+- macOS passes on what the server tells it: a file made on the server is reported through FSEvents after 0.1 to 0.3 s, as "must scan subdirectories". This depends on the server, so the look every 10 s stays.
+- After the server has stopped, the facts of the mounted volume are still read at once, a disk image that is attached then is in the volume list within 1 s, and the share can be ejected. A server that is frozen but keeps its connection was not tried.
 
 ## Sources
 
