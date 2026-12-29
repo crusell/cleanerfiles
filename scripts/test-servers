@@ -56,13 +56,14 @@ hacdias 8084 CFM_TEST_DAV_HACDIAS
 sftpgo-dav 8086 CFM_TEST_DAV_SFTPGO'
 
 # The services with an image to build, one of each image. compose() switches every profile on, so they are named.
-images='sshd-main sshd-nosftp dropbear vsftpd-tls12 httpd nginx-dav hacdias pki'
+images='sshd-main sshd-nosftp dropbear vsftpd-tls12 samba httpd nginx-dav hacdias pki'
 
 # The same for the servers that have no proxy: <service> <published port> <key in .env.generated>
-direct='vsftpd-badpasv 2125 CFM_TEST_FTP_BADPASV'
+direct='vsftpd-badpasv 2125 CFM_TEST_FTP_BADPASV
+samba 4450 CFM_TEST_SMB_MAIN'
 
 # The services that hold files of the test user.
-file_servers='sshd-main sshd-totp sshd-chroot sshd-nosftp sshd-bastion sshd-bastion-noforward sshd-inner sshd-altkey dropbear sftpgo'
+file_servers='sshd-main sshd-totp sshd-chroot sshd-nosftp sshd-bastion sshd-bastion-noforward sshd-inner sshd-altkey dropbear sftpgo samba'
 file_servers="$file_servers vsftpd-tls12 vsftpd-tls13 vsftpd-noreuse vsftpd-implicit vsftpd-legacy vsftpd-badpasv"
 file_servers="$file_servers vsftpd-selfsigned vsftpd-wronghost vsftpd-expired httpd nginx-dav hacdias"
 

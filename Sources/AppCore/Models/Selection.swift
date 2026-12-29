@@ -64,11 +64,14 @@ public struct Selection: Equatable, Codable, Sendable {
     }
 
     /// Selects the row next to the selection, as an arrow key does, or with no row selected the first (down) or the last
-    /// (up). Returns it, or `nil` for an empty list. In a grid `step` is the number of items in a line.
+    /// (up). Returns it, or `nil` for an empty list. In a grid `step` is the number of items in a line, and `before` the
+    /// number of places before the first item in its line.
     public mutating func move(
-        _ direction: Direction, by step: Int = 1, in order: some RandomAccessCollection<FileName>
+        _ direction: Direction, by step: Int = 1, before: Int = 0, in order: some RandomAccessCollection<FileName>
     ) -> FileName? {
-        guard let target = rowNext(direction, by: step, in: order) ?? (direction == .down ? order.first : order.last)
+        guard
+            let target = rowNext(direction, by: step, before: before, in: order)
+                ?? (direction == .down ? order.first : order.last)
         else {
             return nil
         }
@@ -78,9 +81,11 @@ public struct Selection: Equatable, Codable, Sendable {
 
     /// Extends by one row, as ⇧ with an arrow key does. Returns the row it extends to, or `nil` for an empty list.
     public mutating func extend(
-        _ direction: Direction, by step: Int = 1, in order: some RandomAccessCollection<FileName>
+        _ direction: Direction, by step: Int = 1, before: Int = 0, in order: some RandomAccessCollection<FileName>
     ) -> FileName? {
-        guard let target = rowNext(direction, by: step, in: order) else { return move(direction, in: order) }
+        guard let target = rowNext(direction, by: step, before: before, in: order) else {
+            return move(direction, in: order)
+        }
         extend(to: target, in: order)
         return target
     }
@@ -88,26 +93,26 @@ public struct Selection: Equatable, Codable, Sendable {
     /// The row one step from the end of the run holding the anchor that is not the anchor, because that end is the one
     /// that moved last. nil when no row is selected.
     private func rowNext(
-        _ direction: Direction, by step: Int, in order: some RandomAccessCollection<FileName>
+        _ direction: Direction, by step: Int, before: Int, in order: some RandomAccessCollection<FileName>
     ) -> FileName? {
         guard let (anchor, rows) = anchorRun(in: order) else { return nil }
         let last = order.index(before: rows.upperBound)
         let isAtLast = rows.lowerBound == anchor || (direction == .down && last != anchor)
-        return Self.row(direction, by: step, from: isAtLast ? last : rows.lowerBound, in: order)
+        return Self.row(direction, by: step, before: before, from: isAtLast ? last : rows.lowerBound, in: order)
     }
 
     /// Stops at both ends of the list. From the last line but one of a grid, down goes to the last item if there is none
     /// right below.
     private static func row<Order: RandomAccessCollection<FileName>>(
-        _ direction: Direction, by step: Int, from start: Order.Index, in order: Order
+        _ direction: Direction, by step: Int, before: Int, from start: Order.Index, in order: Order
     ) -> FileName {
         let down = direction == .down
         let last = order.index(before: order.endIndex)
         if let next = order.index(start, offsetBy: down ? step : -step, limitedBy: down ? last : order.startIndex) {
             return order[next]
         }
-        let line = order.distance(from: order.startIndex, to: start) / step
-        let lastLine = (order.count - 1) / step
+        let line = (order.distance(from: order.startIndex, to: start) + before) / step
+        let lastLine = (order.count - 1 + before) / step
         return order[down && line < lastLine ? last : start]
     }
 
@@ -119,7 +124,7 @@ public struct Selection: Equatable, Codable, Sendable {
 
     /// An unused or unlisted focus row starts one row beyond the edge of the selection.
     public mutating func moveFocusRow(
-        _ direction: Direction, by step: Int = 1, in order: some RandomAccessCollection<FileName>
+        _ direction: Direction, by step: Int = 1, before: Int = 0, in order: some RandomAccessCollection<FileName>
     ) {
         guard let first = order.first, let last = order.last else { return }
         let down = direction == .down
@@ -130,7 +135,7 @@ public struct Selection: Equatable, Codable, Sendable {
             focusRow = down ? first : last
             return
         }
-        focusRow = Self.row(direction, by: step, from: start, in: order)
+        focusRow = Self.row(direction, by: step, before: before, from: start, in: order)
     }
 
     /// Does nothing when the focus row is unused or not listed.

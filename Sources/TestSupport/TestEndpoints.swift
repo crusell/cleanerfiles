@@ -30,6 +30,7 @@ extension TestServer {
     public static let tlsExpired = TestServer(name: "tlsExpired", key: "CFM_TEST_TLS_EXPIRED")
     public static let tls12Only = TestServer(name: "tls12Only", key: "CFM_TEST_TLS_12ONLY")
     public static let tls13Only = TestServer(name: "tls13Only", key: "CFM_TEST_TLS_13ONLY")
+    public static let smbMain = TestServer(name: "smbMain", key: "CFM_TEST_SMB_MAIN")
 }
 
 /// Where the test servers are: each key from the environment, else from `.env.generated`.

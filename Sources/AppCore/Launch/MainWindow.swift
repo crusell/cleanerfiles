@@ -115,11 +115,13 @@ public final class MainWindows {
     private var toRestore: [WindowID]
     private let sidebar: SidebarModel
     private let recentFolders = RecentFolders()
+    private let settings: SettingsModel
     private let services: FolderServices
     private let openFile: @MainActor (URL) -> Void
 
     /// `tags` are the names of the system's labels, and `openFile` opens a file in its default app. AppCore does not
-    /// import AppKit. The windows are kept in `defaults`, but not when the arguments name the folders to open.
+    /// import AppKit. The windows are kept in `defaults`, but not when the arguments name the folders to open. The
+    /// settings are kept there in either case.
     public init(
         arguments: [String], services: FolderServices = .system, tags: [String] = [], defaults: UserDefaults? = nil,
         openFile: @escaping @MainActor (URL) -> Void
@@ -127,6 +129,7 @@ public final class MainWindows {
         launchFolders = LaunchFolders(arguments: arguments, homeFolder: services.homeFolder)
         store = launchFolders == nil ? defaults.map { WindowStore($0) } : nil
         toRestore = store?.storedWindows() ?? []
+        settings = SettingsModel(defaults)
         sidebar = SidebarModel(services: services, tags: tags)
         self.services = services
         self.openFile = openFile
@@ -157,7 +160,8 @@ public final class MainWindows {
 
     private func model(_ id: WindowID) -> WindowModel {
         if let snapshot = store?.snapshot(of: id) {
-            return WindowModel(snapshot, id: id, homeFolder: services.homeFolder, recentFolders: recentFolders)
+            return WindowModel(
+                snapshot, id: id, homeFolder: services.homeFolder, recentFolders: recentFolders, settings: settings)
         }
         defer { launchFolders = nil }
         func pane(_ path: VFSPath?) -> PaneModel {
@@ -165,6 +169,6 @@ public final class MainWindows {
         }
         return WindowModel(
             id: id, first: pane(launchFolders?.left), second: pane(launchFolders?.right),
-            homeFolder: services.homeFolder, recentFolders: recentFolders)
+            homeFolder: services.homeFolder, recentFolders: recentFolders, settings: settings)
     }
 }

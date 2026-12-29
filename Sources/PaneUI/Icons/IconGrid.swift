@@ -1,7 +1,8 @@
 import AppCore
 import AppKit
 
-/// The collection view of the icon view. All items are in one section, so a row of the listing is an item number.
+/// The collection view of the icon view. All items are in one section, so a row is an item number. That is not the place
+/// in the listing when there is a parent row (`ListingDataSource`).
 package final class IconGrid: NSCollectionView, FileContentView, NSUserInterfaceValidations {
     package let actions = FileViewActions()
     /// A click on an item. One beside the items is left to AppKit, which draws a frame to select in.
@@ -22,7 +23,7 @@ package final class IconGrid: NSCollectionView, FileContentView, NSUserInterface
     }
 
     package override func mouseDown(with event: NSEvent) {
-        actions.onMouseDown?(event)
+        if actions.onMouseDown?(event) == true { return }
         if let item = indexPathForItem(at: convert(event.locationInWindow, from: nil)) {
             // AppKit does this in the call that is left out here.
             window?.makeFirstResponder(self)

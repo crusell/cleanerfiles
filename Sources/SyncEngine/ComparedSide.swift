@@ -63,21 +63,39 @@ struct ComparedSide: Sendable {
     }
 
     /// Not every listing has the targets of its links.
-    func target(of link: Entry, at names: [FileName]) async throws -> [UInt8]? {
-        let target =
-            if let known = link.symlinkTarget {
-                known
-            } else {
-                try await limit.run { try await fileSystem.stat(path(names), followSymlinks: false).symlinkTarget }
-            }
-        // Bytes that could not be decoded are all the same character, so such a target is not known.
-        guard let target, !target.unicodeScalars.contains("\u{FFFD}") else { return nil }
-        // Two texts that only look the same are different targets.
-        return Array(target.utf8)
+    func withTarget(_ entry: Entry, at names: [FileName]) async throws -> Entry {
+        guard entry.kind == .symlink, entry.symlinkTarget == nil else { return entry }
+        return Entry(
+            name: entry.name, kind: entry.kind, size: entry.size, modified: entry.modified, created: entry.created,
+            permissions: entry.permissions, symlinkTarget: try await stat(names).symlinkTarget,
+            isHidden: entry.isHidden, backendSpecific: entry.backendSpecific)
+    }
+
+    /// Asks `stat` if the listing has only minutes or days.
+    func withPreciseTime(_ file: Entry, at names: [FileName]) async throws -> Entry {
+        guard let listed = file.modified, listed.isCoarse else { return file }
+        let precise = try await stat(names)
+        guard precise.kind == file.kind, let modified = precise.modified,
+            modified.precision.seconds < listed.precision.seconds
+        else { return file }
+        return precise
+    }
+
+    private func stat(_ names: [FileName]) async throws -> Entry {
+        try await limit.run { try await fileSystem.stat(path(names), followSymlinks: false) }
     }
 
     func checksum(_ names: [FileName], _ algorithm: ChecksumAlgorithm) async throws -> Data {
         try await limit.run { try await fileSystem.checksum(path(names), algorithm: algorithm) }
+    }
+}
+
+extension Entry {
+    /// Nil if it is not known: bytes that could not be decoded are all the same character.
+    var comparableTarget: [UInt8]? {
+        guard let symlinkTarget, !symlinkTarget.unicodeScalars.contains("\u{FFFD}") else { return nil }
+        // Two texts that only look the same are different targets.
+        return Array(symlinkTarget.utf8)
     }
 }
 

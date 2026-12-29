@@ -36,7 +36,8 @@ public enum MenuBar {
             [
                 commands(.setViewMode(.icons), .setViewMode(.list), .setViewMode(.columns)),
                 [.submenu("view.sortBy", [SortKey.name, .modified, .created, .size, .kind].map(Command.sortBy))]
-                    + commands(.showHiddenFiles) + [.submenu("view.density", Density.allCases.map(Command.setDensity))]
+                    + commands(.showHiddenFiles, .showParentFolderRow)
+                    + [.submenu("view.density", Density.allCases.map(Command.setDensity))]
                     + commands(.bigger, .smaller),
                 commands(.showSidebar, .showInspector, .showTransfers, .showTerminal, .showTabBar),
                 [.submenu("view.layout", [.setLayout(.sideBySide), .setLayout(.stacked), .setLayout(.single)])]

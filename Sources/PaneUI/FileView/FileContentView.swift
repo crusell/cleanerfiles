@@ -2,7 +2,7 @@ import AppCore
 import AppKit
 
 /// The view that draws the rows of a folder: the table of the list or the grid of the icons. A row is a place in display
-/// order in both.
+/// order in both, after the parent row if there is one (`ListingDataSource`).
 @MainActor
 package protocol FileContentView: NSView {
     var actions: FileViewActions { get }
@@ -27,10 +27,11 @@ package protocol FileContentView: NSView {
 package final class FileViewActions {
     /// Returns whether it has used the key. The view does what is left.
     var onKeyDown: ((NSEvent) -> Bool)?
-    /// Whether the key goes on with a name that is being typed, although it is also the key of a command.
-    var isTyping: ((NSEvent) -> Bool)?
-    /// Called before the view selects.
-    var onMouseDown: ((NSEvent) -> Void)?
+    /// Whether the file view uses the key itself although it is also the key of a command: it goes on with a name that is
+    /// being typed, or opens the parent row.
+    var isOwnKey: ((NSEvent) -> Bool)?
+    /// Called before the view selects. Returns whether it has used the click, and the view then does nothing.
+    var onMouseDown: ((NSEvent) -> Bool)?
     var onCommand: ((Command) -> Void)?
     var isCommandEnabled: ((Command) -> Bool)?
 
@@ -40,10 +41,10 @@ package final class FileViewActions {
         #selector(FileTable.redo): .redo, #selector(FileTable.selectAll): .selectAll,
     ]
 
-    /// AppKit asks here before it asks the menus. While a name is typed, a space belongs to it and not to Quick Look.
-    /// nil for a key that is for others.
+    /// AppKit asks here before it asks the menus. While a name is typed, a space belongs to it and not to Quick Look, and
+    /// at the parent row Return is not that of Rename. nil for a key that is for others.
     func performKeyEquivalent(with event: NSEvent, in view: NSView) -> Bool? {
-        guard view.window?.firstResponder === view, isTyping?(event) == true else { return nil }
+        guard view.window?.firstResponder === view, isOwnKey?(event) == true else { return nil }
         return onKeyDown?(event) == true
     }
 

@@ -113,6 +113,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Filter in Pane" } }
       }
     },
+    "pane.parentRow.accessibility" : {
+      "comment" : "What VoiceOver reads for the row “..” at the top of a pane, which leads to the enclosing folder. %@ is the name of that folder, or / for the root of the disk or server.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Enclosing folder, %@" } }
+      }
+    },
     "pane.path.goToFolder" : {
       "comment" : "Accessibility label of the text field that Go to Folder shows in place of the path bar.",
       "extractionState" : "manual",

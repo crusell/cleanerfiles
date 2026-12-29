@@ -527,6 +527,249 @@ struct Unit_SFTP_Pipeline {
         #expect(session.channel.requests.count == 2)
     }
 
+    // MARK: Requests that are started now and waited for later
+
+    @Test(arguments: [false, true]) func startedRequestsAreSentInTheirOrder(withPayload: Bool) async throws {
+        let session = try await Session()
+        let size: UInt32 = withPayload ? 256 << 10 : 0
+        let window = withPayload ? 32 : 64
+        let replies = await session.start(200) { id, number in
+            .read(id: id, handle: [1], offset: UInt64(number), length: size)
+        }
+        #expect(await session.pipeline.load == (200 - window, window, window * Int(size), 0))
+        for index in 0..<200 {
+            // One more arrives for every reply.
+            let requests = try await session.channel.waitForRequests(1 + min(200, window + index))
+            guard case .read(let id, _, let offset, _) = requests[1 + index] else {
+                Issue.record("Not a request of this test")
+                return
+            }
+            #expect(offset == UInt64(index))
+            session.channel.send(answer(id, index))
+        }
+        for (number, reply) in replies.enumerated() { #expect(try await reply.size == number) }
+        #expect(session.channel.peakRequests == window)
+        #expect(session.channel.peakPayload == window * Int(size))
+        #expect(await session.pipeline.load == (0, 0, 0, 0))
+    }
+
+    /// Unlike `request`, whose reply nobody else could want.
+    @Test func aCancelledWaitLeavesAStartedRequestAlone() async throws {
+        let session = try await Session()
+        let reply = await session.start(1) { id, _ in .opendir(id: id, path: []) }[0]
+        let id = try #require(try await session.channel.waitForRequests(2)[1].id)
+        let waiter = Task { try await reply.value() }
+        try await waitUntil { reply.waiterCount == 1 }
+        waiter.cancel()
+        await expect(.cancelled) { try await waiter.valueInTime }
+        #expect(await session.pipeline.load == (0, 1, 0, 0))
+
+        let second = Task { try await reply.value() }
+        try await waitUntil { reply.waiterCount == 1 }
+        let handle = SFTPReply.handle(id: id, handle: [7])
+        session.channel.send(handle)
+        #expect(try await second.valueInTime == handle)
+        #expect(try await reply.valueInTime == handle)
+        // The handle was not closed here.
+        try await session.expectUsable()
+        #expect(session.channel.requests.count == 3)
+    }
+
+    @Test func aReplyThatCameFirstIsKept() async throws {
+        let session = try await Session()
+        let reply = await session.start(1) { id, _ in .lstat(id: id, path: []) }[0]
+        let id = try #require(try await session.channel.waitForRequests(2)[1].id)
+        session.channel.send(answer(id, 5))
+        try await waitUntil { await session.pipeline.load == (0, 0, 0, 0) }
+        let cancelled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await reply.value()
+        }
+        await expect(.cancelled) { try await cancelled.valueInTime }
+        for _ in 0..<2 { #expect(try await reply.size == 5) }
+    }
+
+    @Test func oneOfThreeWaitersIsCancelled() async throws {
+        let session = try await Session()
+        let reply = await session.start(1) { id, _ in .lstat(id: id, path: []) }[0]
+        let id = try #require(try await session.channel.waitForRequests(2)[1].id)
+        let waiters = (0..<3).map { _ in Task { try await reply.value() } }
+        try await waitUntil { reply.waiterCount == 3 }
+        waiters[1].cancel()
+        await expect(.cancelled) { try await waiters[1].valueInTime }
+        #expect(reply.waiterCount == 2)
+        session.channel.send(answer(id, 1))
+        #expect(try await waiters[0].valueInTime == answer(id, 1))
+        #expect(try await waiters[2].valueInTime == answer(id, 1))
+    }
+
+    @Test func startIgnoresTheCancellationOfItsCaller() async throws {
+        let session = try await Session()
+        let reply = SFTPPendingReply()
+        await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            await session.pipeline.start(reply) { .lstat(id: $0, path: []) }
+        }.value
+        let id = try #require(try await session.channel.waitForRequests(2)[1].id)
+        session.channel.send(answer(id, 1))
+        #expect(try await reply.size == 1)
+    }
+
+    /// Three writes are taken, the fourth is held up, 28 are in the window and 8 wait for it.
+    @Test func withdrawingLeavesWhatTheChannelHas() async throws {
+        let session = try await Session()
+        session.channel.blockWrites(after: 3)
+        let content = Data(count: 256 << 10)
+        let replies = await session.start(40) { id, number in
+            .write(id: id, handle: [1], offset: UInt64(number), data: content)
+        }
+        let behind = await session.lstat(40)
+        try await session.channel.waitForBlockedWrite()
+        #expect(await session.pipeline.load == (9, 32, 8 << 20, 0))
+        await session.pipeline.withdraw(replies)
+        #expect(await session.pipeline.load == (0, 5, 4 * 256 << 10, 0))
+        for reply in replies[4...] { await expect(.cancelled) { try await reply.valueInTime } }
+
+        session.channel.unblockWrites()
+        let requests = try await session.channel.waitForRequests(6).dropFirst()
+        let offsets = requests.prefix(4).map { request -> UInt64? in
+            guard case .write(_, _, let offset, _) = request else { return nil }
+            return offset
+        }
+        #expect(offsets == [0, 1, 2, 3])
+        #expect(requests.last?.id == behind.id)
+        for (index, request) in requests.enumerated() {
+            session.channel.send(answer(try #require(request.id), index))
+        }
+        for (index, reply) in replies[..<4].enumerated() { #expect(try await reply.size == index) }
+        #expect(try await behind.size == 4)
+        // What has its reply is not changed.
+        await session.pipeline.withdraw(replies)
+        #expect(try await replies[0].size == 0)
+        #expect(await session.pipeline.load == (0, 0, 0, 0))
+        try await session.expectUsable()
+        #expect(session.channel.requests.count == 7)
+    }
+
+    @Test func aWithdrawnReplyStartsNothing() async throws {
+        let session = try await Session()
+        let reply = SFTPPendingReply()
+        let nextID = await session.pipeline.nextID
+        await session.pipeline.withdraw([reply])
+        await expect(.cancelled) { try await reply.valueInTime }
+        await session.pipeline.start(reply) { .lstat(id: $0, path: []) }
+        #expect(await session.pipeline.load == (0, 0, 0, 0))
+        #expect(await session.pipeline.nextID == nextID)
+        await expect(.cancelled) { try await reply.valueInTime }
+        try await session.expectUsable()
+        // INIT and that of expectUsable.
+        #expect(session.channel.requests.count == 2)
+    }
+
+    @Test func theEndFailsStartedRequestsToo() async throws {
+        let session = try await Session()
+        let replies = await session.start(70) { id, _ in .lstat(id: id, path: []) }
+        try await session.channel.waitForRequests(65)
+        let waiter = Task { try await replies[0].value() }
+        try await waitUntil { replies[0].waiterCount == 1 }
+        session.channel.end()
+        await expect(.connectionLost) { try await waiter.valueInTime }
+        for reply in replies { await expect(.connectionLost) { try await reply.valueInTime } }
+        // The first result stays.
+        await session.pipeline.withdraw(replies)
+        await expect(.connectionLost) { try await replies[69].valueInTime }
+
+        let late = await session.start(1) { id, _ in .lstat(id: id, path: []) }[0]
+        await expect(.connectionLost) { try await late.valueInTime }
+        try await session.expectEnded(with: .connectionLost)
+    }
+
+    /// Only the caller of `request` keeps the pipeline.
+    @Test func aReleasedPipelineFailsStartedRequests() async throws {
+        let channel = ScriptedChannel()
+        let reply = SFTPPendingReply()
+        do {
+            let pipeline = SFTPPipeline(channel: channel, clock: ManualClock())
+            _ = try await pipeline.handshake()
+            await pipeline.start(reply) { .lstat(id: $0, path: []) }
+            try await channel.waitForRequests(2)
+        }
+        await expect(.connectionLost) { try await reply.valueInTime }
+    }
+
+    // MARK: Slow requests
+
+    /// The server answers one request after the other, so what is sent beside the slow one waits for it.
+    @Test(arguments: [false, true], [false, true])
+    func aSlowRequestHas120Seconds(writeIsBlocked: Bool, isCancelled: Bool) async throws {
+        let session = try await Session()
+        let slow = await session.fsync()
+        let control = await session.lstat(1)
+        try await session.channel.waitForRequests(3)
+        if writeIsBlocked { session.channel.blockWrites() }
+        let write = await session.write(2)
+        if writeIsBlocked {
+            try await session.channel.waitForBlockedWrite()
+        } else {
+            try await session.channel.waitForRequests(4)
+        }
+        if isCancelled {
+            slow.task.cancel()
+            await expect(.cancelled) { try await slow.task.valueInTime }
+        }
+        try await waitForTimer(session.clock, session.channel)
+        session.clock.advance(by: .seconds(119))
+        try await waitForTimer(session.clock, session.channel)
+        #expect(await session.pipeline.load == (0, isCancelled ? 2 : 3, 256 << 10, isCancelled ? 1 : 0))
+        session.clock.advance(by: .seconds(1))
+        for call in isCancelled ? [control, write] : [slow, control, write] {
+            await expect(.timedOut) { try await call.task.valueInTime }
+        }
+        try await session.expectEnded(with: .timedOut)
+    }
+
+    @Test func theUsualLimitsReturnAfterASlowReply() async throws {
+        let session = try await Session()
+        let slow = await session.fsync()
+        let control = await session.lstat(1)
+        try await session.channel.waitForRequests(3)
+        try await waitForTimer(session.clock, session.channel)
+        session.clock.advance(by: .seconds(40))
+        // Now the timer is set for the slow request.
+        try await waitForTimer(session.clock, session.channel)
+        session.channel.send(answer(slow.id, 0))
+        #expect(try await slow.size == 0)
+        try await waitForTimer(session.clock, session.channel)
+        session.clock.advance(by: .seconds(30) - .milliseconds(1))
+        try await waitForTimer(session.clock, session.channel)
+        #expect(await session.pipeline.load == (0, 1, 0, 0))
+        session.clock.advance(by: .milliseconds(1))
+        await expect(.timedOut) { try await control.task.valueInTime }
+        try await session.expectEnded(with: .timedOut)
+    }
+
+    // MARK: Waiting for a clean-up
+
+    @Test(arguments: [false, true], [false, true])
+    func aCleanUpHas500Milliseconds(ends: Bool, callerIsCancelled: Bool) async throws {
+        let session = try await Session()
+        let (gate, opener) = AsyncStream.makeStream(of: Void.self)
+        let cleanUp = Task { for await _ in gate {} }
+        let caller = Task { [pipeline = session.pipeline] in
+            if callerIsCancelled { withUnsafeCurrentTask { $0?.cancel() } }
+            return await pipeline.endsInTime(cleanUp)
+        }
+        try await waitUntil { session.clock.sleeperCount == 1 }
+        session.clock.advance(by: .milliseconds(499))
+        #expect(session.clock.sleeperCount == 1)
+        if ends { opener.finish() } else { session.clock.advance(by: .milliseconds(1)) }
+        #expect(try await withDeadline(.seconds(30)) { await caller.value } == ends)
+        #expect(!cleanUp.isCancelled)
+        opener.finish()
+        await cleanUp.value
+        try await waitUntil { session.clock.sleeperCount == 0 }
+    }
+
     // MARK: The end
 
     @Test(
@@ -666,6 +909,17 @@ private struct Call {
     }
 }
 
+extension SFTPPendingReply {
+    fileprivate var valueInTime: SFTPReply {
+        get async throws { try await Task { try await value() }.valueInTime }
+    }
+
+    /// The number that `answer` put in.
+    fileprivate var size: Int? {
+        get async throws { try await Call(id: 0, task: Task { try await value() }).size }
+    }
+}
+
 /// A pipeline after its handshake.
 private struct Session {
     let channel = ScriptedChannel()
@@ -698,12 +952,30 @@ private struct Session {
         await start { .write(id: $0, handle: [1], offset: UInt64(number), data: Data(count: 256 << 10)) }
     }
 
+    /// As a slow request.
+    func fsync() async -> Call {
+        await start(isSlow: true) { SFTPExtendedRequest.fsync(handle: [1]).request(id: $0) }
+    }
+
+    /// One after the other, with their numbers.
+    func start(_ count: Int, _ make: @Sendable (UInt32, Int) -> SFTPRequest) async -> [SFTPPendingReply] {
+        var replies: [SFTPPendingReply] = []
+        for number in 0..<count {
+            let reply = SFTPPendingReply()
+            await pipeline.start(reply) { make($0, number) }
+            replies.append(reply)
+        }
+        return replies
+    }
+
     /// Returns when the pipeline has the request, so requests are in the order of the calls of this.
-    private func start(_ make: @escaping @Sendable (UInt32) -> SFTPRequest) async -> Call {
+    private func start(
+        isSlow: Bool = false, _ make: @escaping @Sendable (UInt32) -> SFTPRequest
+    ) async -> Call {
         let (ids, sink) = AsyncStream.makeStream(of: UInt32.self)
         let task = Task { [pipeline] in
             defer { sink.finish() }
-            return try await pipeline.request { id in
+            return try await pipeline.request(isSlow: isSlow) { id in
                 sink.yield(id)
                 return make(id)
             }

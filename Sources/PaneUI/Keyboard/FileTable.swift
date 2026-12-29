@@ -14,8 +14,7 @@ package class FileTable: NSTableView, FileContentView {
     }
 
     package override func mouseDown(with event: NSEvent) {
-        actions.onMouseDown?(event)
-        super.mouseDown(with: event)
+        if actions.onMouseDown?(event) != true { super.mouseDown(with: event) }
     }
 
     @objc func cut(_ sender: Any?) { actions.onCommand?(.cut) }

@@ -37,6 +37,8 @@ public final class PaneViewController: NSViewController {
     package private(set) var fileViewController: (any FileView)?
     private var shownViewMode: ViewMode?
     private(set) var stateViewController: NSViewController?
+    /// Of the state view, with the top that it was shown with. nil without one.
+    private var stateViewTop: (constraint: NSLayoutConstraint, shown: CGFloat)?
     private var bannerViewController: NSViewController?
     private var searchBarViewController: NSViewController?
     /// The tab that the search bar has been asked for; nil without a search.
@@ -137,14 +139,18 @@ public final class PaneViewController: NSViewController {
         observeActivePane()
     }
 
-    private func pin(_ view: NSView, to other: NSView, top: CGFloat = 0) {
+    /// Returns the constraint of the top edge.
+    @discardableResult
+    private func pin(_ view: NSView, to other: NSView, top: CGFloat = 0) -> NSLayoutConstraint {
         view.translatesAutoresizingMaskIntoConstraints = false
+        let topEdge = view.topAnchor.constraint(equalTo: other.topAnchor, constant: top)
         NSLayoutConstraint.activate([
-            view.topAnchor.constraint(equalTo: other.topAnchor, constant: top),
+            topEdge,
             view.leadingAnchor.constraint(equalTo: other.leadingAnchor),
             view.trailingAnchor.constraint(equalTo: other.trailingAnchor),
             view.bottomAnchor.constraint(equalTo: other.bottomAnchor),
         ])
+        return topEdge
     }
 
     // MARK: - Following the folder
@@ -187,6 +193,9 @@ public final class PaneViewController: NSViewController {
         // Under a state view, which can be there already.
         container.addSubview(fileView.view, positioned: .below, relativeTo: nil)
         pin(fileView.view, to: container)
+        // Only now: while the view loads, the state view can still be that of another tab. Column view uses the callback
+        // of its columns itself.
+        (fileView as? FileViewController)?.onRowsChange = { [weak self] in self?.placeStateView() }
         if hadFocus { focusFileView() }
     }
 
@@ -290,10 +299,23 @@ public final class PaneViewController: NSViewController {
     private func showStateView(_ stateView: NSViewController?, below top: CGFloat = 0) {
         remove(stateViewController)
         stateViewController = stateView
+        stateViewTop = nil
         guard let stateView else { return }
         addChild(stateView)
         container.addSubview(stateView.view)
-        pin(stateView.view, to: container, top: top)
+        stateViewTop = (pin(stateView.view, to: container, top: top), top)
+        placeStateView()
+    }
+
+    /// Below the parent row, which stays in view and takes clicks, also in a folder without items.
+    private func placeStateView() {
+        guard let (constraint, shown) = stateViewTop else { return }
+        let fileView = fileViewController as? FileViewController
+        let rowBottom = fileView?.parentRowBottom
+        let top = rowBottom.map { max(0, $0) } ?? shown
+        guard constraint.constant != top else { return }
+        constraint.constant = top
+        if rowBottom != nil { fileView?.revealParentRow() }
     }
 
     private func remove(_ child: NSViewController?) {
