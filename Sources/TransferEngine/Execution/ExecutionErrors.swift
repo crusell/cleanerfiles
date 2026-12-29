@@ -62,4 +62,9 @@ extension FileSystem {
     func removeIfPresent(_ path: VFSPath) async throws {
         do { try await remove(path) } catch VFSError.notFound {}
     }
+
+    /// Only the failures: what is not there needs no removal.
+    func removeManyIfPresent(_ paths: [VFSPath]) async throws -> [VFSPath: VFSError] {
+        try await removeMany(paths).filter { if case .notFound = $0.value { false } else { true } }
+    }
 }

@@ -11,7 +11,7 @@ package struct ObjectListing {
         package let storageClass: String?
     }
 
-    package let objects: [Object]
+    package internal(set) var objects: [Object]
     package let commonPrefixes: [Data]
     /// Nil on the last page.
     package let nextToken: String?
@@ -30,10 +30,30 @@ package struct ObjectListing {
         nextToken = root["IsTruncated"] == "true" ? try root.required("NextContinuationToken") : nil
     }
 
+    var isEmpty: Bool { objects.isEmpty && commonPrefixes.isEmpty }
+
+    /// Takes out the objects whose name a folder on a later page can have: the page ends between "a" and "a/".
+    mutating func removeObjectsBeforeTheirFolders() -> [Object] {
+        guard let last = (objects.map(\.key) + commonPrefixes).max(by: { $0.lexicographicallyPrecedes($1) }) else {
+            return []
+        }
+        var held: [Object] = []
+        // Nearly no key begins the last one, and only then can its folder come later.
+        objects.removeAll { object in
+            guard last.starts(with: object.key), last.lexicographicallyPrecedes(object.key + [UInt8(ascii: "/")]) else {
+                return false
+            }
+            held.append(object)
+            return true
+        }
+        return held
+    }
+
     /// The entries of the folder whose key is `prefix`, which ends in "/" or is empty, from a page that was asked for
     /// with the delimiter "/", and the number of keys that were left out: no path can hold them or they are not in that
     /// folder. An object "a" beside a folder "a/" is left out too, because two entries cannot have the same name and
-    /// without the folder everything in it would be missing. The two can be on different pages.
+    /// without the folder everything in it would be missing. The two can be on
+    /// different pages, see `removeObjectsBeforeTheirFolders`.
     package func entries(in prefix: Data) -> (entries: [Entry], unsafeNames: Int) {
         var entries: [Entry] = []
         var unsafeNames = 0
@@ -48,7 +68,7 @@ package struct ObjectListing {
         for folder in commonPrefixes {
             let slash = UInt8(ascii: "/")
             add(folder.last == slash ? folder.dropLast() : folder) {
-                Entry(name: $0, kind: .directory, isHidden: $0.isHidden, backendSpecific: [:])
+                Entry.folder($0)
             }
         }
         // The one with the key of the folder is its marker.
@@ -91,5 +111,5 @@ package struct BucketListing {
 }
 
 extension FileName {
-    fileprivate var isHidden: Bool { raw.first == UInt8(ascii: ".") }
+    var isHidden: Bool { raw.first == UInt8(ascii: ".") }
 }

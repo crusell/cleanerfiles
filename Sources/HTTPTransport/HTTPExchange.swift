@@ -263,7 +263,7 @@ final class HTTPExchange: Sendable {
         #endif
     }
 
-    func complete(_ error: (any Error)?) {
+    func complete(_ error: (any Error)?, _ response: HTTPURLResponse? = nil) {
         defer { upload?.taskHasCompleted() }
         if let error {
             var error = vfsError(error, host: request.url.host() ?? "")
@@ -272,8 +272,9 @@ final class HTTPExchange: Sendable {
             if error == .cancelled { error = trust.refusal(at: origin, since: made) ?? .connectionLost }
             return settle(error, isAborted: false)
         }
-        let held = state.withLock { $0.caller == nil ? nil : $0.response }
-        // A 401 that no credential has changed.
+        // A 401 that no credential has changed. Or a redirect without a `Location`, which FoundationNetworking reports in
+        // no other way; its body is lost.
+        let held = state.withLock { $0.caller == nil ? nil : $0.response ?? response }
         if let held { deliver(held) }
         settle(nil, isAborted: false)
     }

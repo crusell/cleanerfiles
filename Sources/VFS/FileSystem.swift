@@ -32,7 +32,8 @@ public protocol FileSystem: Sendable {
     func freeSpace(at path: VFSPath) async throws -> UInt64
     // local only in v1; returns the path in the Trash when known (needed for undo)
     func trash(_ path: VFSPath) async throws -> VFSPath?
-    // gated by Capabilities.bulkRemove (S3 DeleteObjects); returns per-path failures
+    // gated by Capabilities.bulkRemove (S3 DeleteObjects); returns per-path failures.
+    // A missing path is either among them as notFound or counts as removed.
     func removeMany(_ paths: [VFSPath]) async throws -> [VFSPath: VFSError]
     // bytes of an interrupted write the backend can continue when stat cannot show it (S3 multipart); nil if none
     func resumableWriteOffset(_ path: VFSPath) async throws -> UInt64?
