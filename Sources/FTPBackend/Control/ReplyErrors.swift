@@ -1,0 +1,45 @@
+import Diagnostics
+import VFS
+
+extension Reply {
+    /// For an error or a prompt.
+    var text: String {
+        ServerText.cleaned(lines.map { String(decoding: $0, as: UTF8.self) }.joined(separator: " "))
+    }
+
+    /// The rows of protocols.md section 6.5 that need no path. `421` never gets here, because it ends the connection.
+    func refusal(of command: String) -> VFSError {
+        switch code {
+        case 500, 501, 502, 504: .unsupported(operation: command)
+        case 503: .protocolViolation(detail: "the FTP server refused the order of the commands")
+        case 530: .connectionLost
+        default: .other(domain: "ftp", code: code, message: text)
+        }
+    }
+
+    /// Of `USER` and `PASS`.
+    func loginRefusal(of command: String) -> VFSError {
+        switch code {
+        case 332, 532: .authenticationFailed(reason: "account required")
+        case 430, 530: .authenticationFailed(reason: text)
+        default: refusal(of: command)
+        }
+    }
+
+    /// The folder in a `257` reply (RFC 959): in quotation marks, and one inside the name is doubled.
+    func quotedPath() -> [UInt8]? {
+        let quote = UInt8(ascii: "\"")
+        guard let line = lines.first, let open = line.firstIndex(of: quote) else { return nil }
+        var path: [UInt8] = []
+        var index = open + 1
+        while index < line.endIndex {
+            if line[index] == quote {
+                guard index + 1 < line.endIndex, line[index + 1] == quote else { return path.isEmpty ? nil : path }
+                index += 1
+            }
+            path.append(line[index])
+            index += 1
+        }
+        return nil
+    }
+}

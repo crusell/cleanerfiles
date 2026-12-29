@@ -11,8 +11,15 @@ struct TLSServer {
     let version: TLSVersion
     let port: Int
 
-    /// Runs `body` with a server that speaks only `version` and has a new certificate for `localhost`.
-    static func with(_ version: TLSVersion, _ body: (TLSServer) async throws -> Void) async throws {
+    /// Runs `body` with a server that speaks only `version` and has a new certificate for `localhost`. `accept` gives
+    /// each connection its handlers.
+    static func with(
+        _ version: TLSVersion,
+        accept: @escaping @Sendable (any Channel, NIOSSLContext) throws -> Void = { channel, context in
+            try channel.pipeline.syncOperations.addHandlers(NIOSSLServerHandler(context: context), Greeter())
+        },
+        _ body: (TLSServer) async throws -> Void
+    ) async throws {
         let (certificate, key) = try newCertificate()
         // Nothing here touches session caching or tickets: the server keeps the defaults.
         var configuration = TLSConfiguration.makeServerConfiguration(
@@ -22,9 +29,7 @@ struct TLSServer {
         let context = try NIOSSLContext(configuration: configuration)
         let channel = try await ServerBootstrap(group: .singletonMultiThreadedEventLoopGroup)
             .childChannelInitializer { channel in
-                channel.eventLoop.makeCompletedFuture {
-                    try channel.pipeline.syncOperations.addHandlers(NIOSSLServerHandler(context: context), Greeter())
-                }
+                channel.eventLoop.makeCompletedFuture { try accept(channel, context) }
             }
             .bind(host: "127.0.0.1", port: 0).get()
         let server = TLSServer(certificate: certificate, version: version, port: channel.localAddress?.port ?? 0)

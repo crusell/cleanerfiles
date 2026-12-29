@@ -269,7 +269,7 @@ What the engine keeps in memory, and for how long:
 | S3 secret access key and session token | Same as FTP. | Same as FTP. |
 | Archive password | As long as the file system of the archive, for all its entries. libarchive has a copy while its reader is open, and frees it without overwriting it. | When it proves wrong, when the file system is released, or when the engine exits. |
 
-Secrets cross XPC only inside the reply to `needCredential`. In engine code a secret is held in a `Secret` value (section 11.2), which keeps the bytes in a buffer it allocated itself and overwrites that buffer with `memset_s` when the last reference is released. Zeroing is best effort: XPC decoding and system APIs that take a `String` (for example `URLCredential`) make temporary copies we cannot clear. Code must not convert a `Secret` to `String` or `Data` except at such an API boundary.
+Secrets cross XPC only inside the reply to `needCredential`. In engine code a secret is held in a `Secret` value (section 11.2), which keeps the bytes in a buffer it allocated itself and overwrites that buffer with `memset_s` when the last reference is released. Zeroing is best effort: XPC decoding and system APIs that take a `String` (for example `URLCredential`) make temporary copies we cannot clear; so do the buffers of SwiftNIO and BoringSSL that carry the `PASS` command of FTP. Code must not convert a `Secret` to `String` or `Data` except at such an API boundary.
 
 ### 5.6 The askpass channel
 
@@ -601,7 +601,7 @@ The reason for a compile-time flag is that nothing at run time, such as an envir
 |---|---|---|
 | TLS minimum version | 1.2, all backends | No |
 | TLS certificate validation | System trust with host-name check | Per-connection pin only (section 7.2) |
-| Explicit FTPS | `AUTH TLS` and `PROT P` required; fail closed | No |
+| Explicit FTPS | `AUTH TLS` and `PROT P` required; fail closed, also when clear text arrives where TLS should start | No |
 | Plain FTP, HTTP WebDAV, HTTP S3-compatible | Allowed with permanent indicator and warning before the first password | The warning can be turned off in Settings; the indicator cannot |
 | SMB sign-in, signing and encryption | The macOS settings (section 7.5) | Only through the system's own `nsmb.conf` |
 | XPC peer requirement (same team) | On in every build except an ad hoc debug bundle (section 13.1) | No |

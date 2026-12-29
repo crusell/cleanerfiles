@@ -102,7 +102,7 @@ Rules:
 
 | Timeout | Default | Applies to |
 |---|---|---|
-| Connect | 20 s | TCP connect plus protocol greeting (SSH banner, FTP `220`, TLS handshake, first HTTP response headers). |
+| Connect | 20 s | TCP connect plus protocol greeting (SSH banner, FTP `220`, TLS handshake, first HTTP response headers). With explicit FTPS the TLS handshake comes after the greeting and counts as authentication. |
 | Authentication | 30 s, not counting time during which a prompt is waiting for the user | From greeting to authenticated session. For SSH, connecting and authentication share one limit of 50 s from the start of the master, because they cannot be told apart from outside. |
 | Reply | 30 s | One control request without its reply: an SFTP request, an FTP command, HTTP response headers, a shell command in SCP mode. Exception: the S3 requests CopyObject, UploadPartCopy and CompleteMultipartUpload may take 120 s, the limit of the engine's stall watchdog ([transfers.md](transfers.md) section 8), and the data-stall limit does not apply while they wait. The server does the work before it answers; one 512 MiB UploadPartCopy range took up to 10.6 s on a loaded Mac (spike S10). This is a precaution: no request was seen to exceed 30 s. The same holds for the WebDAV requests `PUT` (from the last body byte), `MOVE` and `COPY`: the reply to a 5 GiB `PUT` came up to 23 s after the last byte, in one unrecorded run 59 s, and the final `MOVE` of a Nextcloud chunked upload took up to 51 s (spike S11). |
 | Data stall | 60 s | A transfer or listing during which no byte moved in either direction. |
@@ -558,6 +558,8 @@ sequenceDiagram
 Details:
 
 - A multi-line reply is read to its last line, the first one that starts with the reply's code and a space. Lines may end without a carriage return. A line that breaks a limit of [security.md](security.md) section 4.2, or that is no reply, is `protocolViolation` and ends the session. `120` at greeting means wait for `220`. `421` at greeting or login is `serverBusy`.
+- The server owes one reply for the greeting and one for each command; `1xx` replies come in between. Any other reply is `protocolViolation` and ends the session, or it would count as the answer to the next command. When TLS starts, the session fails with `protocolViolation` if the server has sent anything that was not asked for, be it a part of a line: clear text is never read as part of the TLS session.
+- The password is asked for when the server answers `USER` with `331`, so with FTPS only after the certificate was accepted. If the refusal of a login repeats the password, its text is not shown.
 - `ftpsExplicit` requires TLS: if `AUTH TLS` is refused the connection fails with `unsupported(operation: "AUTH TLS")`. There is no silent downgrade to plain FTP. If `PROT P` is refused the connection fails with `unsupported(operation: "PROT P")`.
 - Anonymous login sends user `anonymous` and password `anonymous`. Reply `332` (account required) is `authenticationFailed(reason: "account required")`.
 - `FEAT` is sent once, after login. A server without `FEAT` gets the conservative defaults: `LIST`, no `MLSD`, no `MFMT`, resume attempted with `REST`.
@@ -611,7 +613,7 @@ Capabilities: section 10; most values come from `FEAT`. `maxConcurrentOperations
 
 ### 6.6 Pooling and keep-alive
 
-Each session is its own control connection and logs in with the secret held in engine memory. `NOOP` is sent on a control connection every `keepAliveInterval` (30 s) while it is idle. During a transfer `NOOP` is also sent every 30 s when `ftp.keepAliveDuringTransfers` is on; some servers answer it only after the transfer, so the reply parser counts outstanding `NOOP` commands, accepts their `200` replies before or after the `226`, and stops sending when two are unanswered. TCP keep-alive is enabled on the control socket in all cases.
+Each session is its own control connection and logs in with the secret held in engine memory. It sends one command at a time; the others wait. A command that runs out of time or is cancelled closes the control connection, because its late reply could not be told from the next one. A command that is cancelled while it waits for its turn does not. `NOOP` is sent on a control connection every `keepAliveInterval` (30 s) while it is idle. During a transfer `NOOP` is also sent every 30 s when `ftp.keepAliveDuringTransfers` is on; some servers answer it only after the transfer, so the reply parser counts outstanding `NOOP` commands, accepts their `200` replies before or after the `226`, and stops sending when two are unanswered. TCP keep-alive is enabled on the control socket in all cases.
 
 ### 6.7 Names and timestamps
 

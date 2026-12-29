@@ -1686,6 +1686,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] A path with CR or LF is rejected with `nameInvalid` before anything is sent; the reply time-out yields `timedOut`; cancellation closes the socket within 1 s.
   - [ ] After `disconnect` the session holds no `Secret` (test hook).
   - [ ] Bytes that arrive in clear text after the `234` reply are never read as part of the TLS session: when TLS starts, the connection fails with `protocolViolation` if the parser holds input or half a reply (asserted from a transcript).
+- **What is left**: `M3-T10` did not exist yet, so nothing in the engine uses `FTPSession`. `M5-T13` makes one per pooled session: it answers `needCredential` from one `Secret` per connection, so that a second session or a reconnection does not ask again, also when the server hung up while the user typed the password, and it calls `disconnect` on every session. A session that is lost while idle shows it with the next command only; the pool may want to be told. `NOOP` during a transfer comes with the data connections (`M5-T06`), and so does the use of `1xx` replies, which are skipped now.
 - **Out of scope**: Data connections (`M5-T06`); TLS certificate decisions (`M5-T10`).
 
 #### M5-T05: FTP listing parsers and the listing corpus
