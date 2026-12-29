@@ -1,5 +1,5 @@
-PROPFIND /remote.php/dav/files/user1/seed/ -> HTTP 401
-Date: Mon, 28 Dec 2026 20:13:43 GMT
+PROPFIND /remote.php/dav/files/cfmtest/recording/seed/ -> HTTP 401
+Date: Tue, 29 Dec 2026 10:03:41 GMT
 Server: Apache/2.4.72 (Debian)
 X-Content-Type-Options: nosniff
 X-Frame-Options: SAMEORIGIN

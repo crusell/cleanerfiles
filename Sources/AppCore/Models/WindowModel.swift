@@ -62,15 +62,17 @@ public final class WindowModel {
 
     let homeFolder: VFSPath
     public let recentFolders: RecentFolders
+    public let settings: SettingsModel
 
     public init(
         id: WindowID = WindowID(), first: PaneModel, second: PaneModel, homeFolder: VFSPath = LocalFS.homeFolder,
-        recentFolders: RecentFolders = RecentFolders()
+        recentFolders: RecentFolders = RecentFolders(), settings: SettingsModel = SettingsModel()
     ) {
         self.id = id
         panes = (first, second)
         self.homeFolder = homeFolder
         self.recentFolders = recentFolders
+        self.settings = settings
     }
 
     public func pane(_ side: PaneSide) -> PaneModel {
@@ -100,6 +102,18 @@ public final class WindowModel {
                 }
             }
         }
+    }
+
+    /// Whether the tab has the row ".." above its items. The setting comes first, so that nothing else is read while it
+    /// is off.
+    package func hasParentRow(_ tab: TabModel) -> Bool {
+        settings.showsParentFolderRow && tab.location.path.parent != nil && !tab.showsResults
+            && tab.shownViewMode != .columns
+    }
+
+    /// Whether the keyboard is at that row.
+    package func isAtParentRow(_ tab: TabModel) -> Bool {
+        hasParentRow(tab) && tab.isAtParentRow
     }
 
     private func leaveHiddenSidebar() {

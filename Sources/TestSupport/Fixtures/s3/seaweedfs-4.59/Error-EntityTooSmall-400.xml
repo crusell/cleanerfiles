@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>EntityTooSmall</Code><Message>Your proposed upload is smaller than the minimum allowed object size.</Message><Resource>/cfm-s10/cfm-err/small</Resource><RequestId>18F5676465E86BBCAB191E4A</RequestId><Key>cfm-err/small</Key><BucketName>cfm-s10</BucketName></Error>

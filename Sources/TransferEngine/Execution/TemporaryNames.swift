@@ -4,11 +4,16 @@ import VFS
 
 /// The names that keep an unfinished file apart from the finished one (transfers.md section 6.3).
 extension FileName {
+    package static let partSuffix = ".cfmpart"
+    package static let oldSuffix = ".cfmold"
+    /// Of a name that is made from a hash.
+    package static let hashedPrefix = ".cfm-"
+
     /// `.<name>.cfmpart`, or `.cfm-<16 hex digits>.cfmpart` if that would exceed 255 bytes.
-    package var partName: FileName { temporaryName(".cfmpart") }
+    package var partName: FileName { temporaryName(Self.partSuffix) }
 
     /// The same with `.cfmold`: the replaced file while its place is being taken.
-    package var oldName: FileName { temporaryName(".cfmold") }
+    package var oldName: FileName { temporaryName(Self.oldSuffix) }
 
     /// From the bytes, because a name need not be valid UTF-8.
     private func temporaryName(_ suffix: String) -> FileName {
@@ -27,7 +32,8 @@ extension FileName {
     /// `.cfm-<16 hex digits><suffix>`.
     static func hashed(_ hash: UInt64, _ suffix: String) -> FileName {
         let digits = String(hash, radix: 16)
-        return FileName(raw: Data((".cfm-" + String(repeating: "0", count: 16 - digits.count) + digits + suffix).utf8))
+        return FileName(
+            raw: Data((hashedPrefix + String(repeating: "0", count: 16 - digits.count) + digits + suffix).utf8))
     }
 }
 

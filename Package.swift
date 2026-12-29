@@ -98,7 +98,7 @@ var targets: [Target] = [
         ),
         module("EngineClient", ["EngineProtocol"], settings: peerSettings),
         module("ConnectionStore", ["VFS"]),
-        module("Credentials"),
+        module("Credentials", tests: ["VFS"]),
         module("AppCore", ["EngineClient", "LocalFS", "ConnectionStore", "Credentials"]),
         module("PaneUI", ["AppCore"], resources: [.process("Resources")]),
         module("TerminalUI", ["AppCore"]),

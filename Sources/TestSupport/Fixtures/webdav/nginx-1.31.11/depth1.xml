@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <D:multistatus xmlns:D="DAV:">
 <D:response>
-<D:href>/seed/</D:href>
+<D:href>/recording/seed/</D:href>
 <D:propstat>
 <D:prop>
 <D:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</D:getlastmodified>
@@ -11,7 +11,7 @@
 </D:propstat>
 </D:response>
 <D:response>
-<D:href>/seed/a%20b.txt</D:href>
+<D:href>/recording/seed/a%20b.txt</D:href>
 <D:propstat>
 <D:prop>
 <D:getcontentlength>11</D:getcontentlength>
@@ -22,7 +22,7 @@
 </D:propstat>
 </D:response>
 <D:response>
-<D:href>/seed/100%25.txt</D:href>
+<D:href>/recording/seed/100%25.txt</D:href>
 <D:propstat>
 <D:prop>
 <D:getcontentlength>11</D:getcontentlength>
@@ -33,7 +33,7 @@
 </D:propstat>
 </D:response>
 <D:response>
-<D:href>/seed/semi%3Bcolon.txt</D:href>
+<D:href>/recording/seed/semi%3Bcolon.txt</D:href>
 <D:propstat>
 <D:prop>
 <D:getcontentlength>11</D:getcontentlength>
@@ -44,7 +44,7 @@
 </D:propstat>
 </D:response>
 <D:response>
-<D:href>/seed/dir.with.dot/</D:href>
+<D:href>/recording/seed/dir.with.dot/</D:href>
 <D:propstat>
 <D:prop>
 <D:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</D:getlastmodified>
@@ -54,7 +54,7 @@
 </D:propstat>
 </D:response>
 <D:response>
-<D:href>/seed/%C3%A5%C3%A4%C3%B6.txt</D:href>
+<D:href>/recording/seed/%C3%A5%C3%A4%C3%B6.txt</D:href>
 <D:propstat>
 <D:prop>
 <D:getcontentlength>11</D:getcontentlength>
@@ -65,7 +65,7 @@
 </D:propstat>
 </D:response>
 <D:response>
-<D:href>/seed/sub%20dir/</D:href>
+<D:href>/recording/seed/sub%20dir/</D:href>
 <D:propstat>
 <D:prop>
 <D:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</D:getlastmodified>
@@ -75,7 +75,7 @@
 </D:propstat>
 </D:response>
 <D:response>
-<D:href>/seed/m%C3%A5l/</D:href>
+<D:href>/recording/seed/m%C3%A5l/</D:href>
 <D:propstat>
 <D:prop>
 <D:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</D:getlastmodified>
@@ -85,7 +85,7 @@
 </D:propstat>
 </D:response>
 <D:response>
-<D:href>/seed/huge.bin</D:href>
+<D:href>/recording/seed/huge.bin</D:href>
 <D:propstat>
 <D:prop>
 <D:getcontentlength>5368709121</D:getcontentlength>
@@ -96,7 +96,7 @@
 </D:propstat>
 </D:response>
 <D:response>
-<D:href>/seed/empty.bin</D:href>
+<D:href>/recording/seed/empty.bin</D:href>
 <D:propstat>
 <D:prop>
 <D:getcontentlength>0</D:getcontentlength>
@@ -107,7 +107,7 @@
 </D:propstat>
 </D:response>
 <D:response>
-<D:href>/seed/hash%23tag.txt</D:href>
+<D:href>/recording/seed/hash%23tag.txt</D:href>
 <D:propstat>
 <D:prop>
 <D:getcontentlength>11</D:getcontentlength>
@@ -118,7 +118,7 @@
 </D:propstat>
 </D:response>
 <D:response>
-<D:href>/seed/plus%2Bsign.txt</D:href>
+<D:href>/recording/seed/plus%2Bsign.txt</D:href>
 <D:propstat>
 <D:prop>
 <D:getcontentlength>11</D:getcontentlength>
@@ -129,7 +129,7 @@
 </D:propstat>
 </D:response>
 <D:response>
-<D:href>/seed/.hidden</D:href>
+<D:href>/recording/seed/.hidden</D:href>
 <D:propstat>
 <D:prop>
 <D:getcontentlength>11</D:getcontentlength>
@@ -140,7 +140,7 @@
 </D:propstat>
 </D:response>
 <D:response>
-<D:href>/seed/amp%20%26%20%3Ctag%3E.txt</D:href>
+<D:href>/recording/seed/amp%20%26%20%3Ctag%3E.txt</D:href>
 <D:propstat>
 <D:prop>
 <D:getcontentlength>11</D:getcontentlength>
@@ -151,7 +151,7 @@
 </D:propstat>
 </D:response>
 <D:response>
-<D:href>/seed/quote%27single.txt</D:href>
+<D:href>/recording/seed/quote%27single.txt</D:href>
 <D:propstat>
 <D:prop>
 <D:getcontentlength>11</D:getcontentlength>
@@ -162,7 +162,7 @@
 </D:propstat>
 </D:response>
 <D:response>
-<D:href>/seed/%E6%97%A5%E6%9C%AC%E8%AA%9E.txt</D:href>
+<D:href>/recording/seed/%E6%97%A5%E6%9C%AC%E8%AA%9E.txt</D:href>
 <D:propstat>
 <D:prop>
 <D:getcontentlength>11</D:getcontentlength>
@@ -173,7 +173,7 @@
 </D:propstat>
 </D:response>
 <D:response>
-<D:href>/seed/100%2525.txt</D:href>
+<D:href>/recording/seed/100%2525.txt</D:href>
 <D:propstat>
 <D:prop>
 <D:getcontentlength>11</D:getcontentlength>
@@ -184,7 +184,7 @@
 </D:propstat>
 </D:response>
 <D:response>
-<D:href>/seed/what%3F.txt</D:href>
+<D:href>/recording/seed/what%3F.txt</D:href>
 <D:propstat>
 <D:prop>
 <D:getcontentlength>11</D:getcontentlength>
@@ -195,7 +195,7 @@
 </D:propstat>
 </D:response>
 <D:response>
-<D:href>/seed/%5Bbrackets%5D.txt</D:href>
+<D:href>/recording/seed/%5Bbrackets%5D.txt</D:href>
 <D:propstat>
 <D:prop>
 <D:getcontentlength>11</D:getcontentlength>

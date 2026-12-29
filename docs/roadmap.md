@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T20` (one manual check of `M1-T12`, gap 18, and those of `M1-T16` to `M1-T20` open), `M3-T01`, `M3-T02` (its first criterion, the native servers, waits for a download that needs the product owner's agreement), `M3-T03`, `M3-T04`, `M3-T05`, `M3-T06` (its live server tests have not run on Linux), `M3-T07`, `M3-T09`, `M3-T12`, `M3-T13`, `M3-T14` and `M3-T15`; `M7-T01` to `M7-T03`, `M7-T08` and `M7-T09` (its fish tests were skipped); `M2-T01` to `M2-T05`, `M2-T09` to `M2-T16`, `M5-T01`, `M5-T02`, `M5-T03`, `M5-T05` and `M5-T07` (a `curl` check by hand is open, and it has not run on Linux); `M2-T06` to `M2-T08`; `M4-T08` (its manual check is open, and drag and drop and the context menu in columns come with `M2-T22` and `M2-T23`); `M4-T09` (its measurement on the reference Mac and its manual check are open; drag and drop and the context menu as for `M4-T08`); `M4-T01`; `M4-T14` (its manual check is open). The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there, last checked at `c0de153`, which has everything above but `M4-T09` and `M7-T09`; tests that need the servers were not run there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T20` (one manual check of `M1-T12`, gap 18, and those of `M1-T16` to `M1-T20` open), `M3-T01`, `M3-T02` (its first criterion, the native servers, waits for a download that needs the product owner's agreement), `M3-T03`, `M3-T04`, `M3-T05`, `M3-T06` (its live server tests have not run on Linux), `M3-T07`, `M3-T08` (its second criterion waits for the provisioning profile of `M8-T04`), `M3-T09`, `M3-T12`, `M3-T13`, `M3-T14`, `M3-T15` and `M3-T26` (its steps at the screen are open); `M7-T01` to `M7-T03`, `M7-T08` and `M7-T09` (its fish tests were skipped); `M2-T01` to `M2-T05`, `M2-T09` to `M2-T16`, `M5-T01`, `M5-T02`, `M5-T03`, `M5-T05` and `M5-T07` (a `curl` check by hand is open, and it has not run on Linux); `M2-T06` to `M2-T08`; `M4-T08` (its manual check is open, and drag and drop and the context menu in columns come with `M2-T22` and `M2-T23`); `M4-T09` (its measurement on the reference Mac and its manual check are open; drag and drop and the context menu as for `M4-T08`); `M4-T01`; `M4-T02` (the wording of its second criterion waits for the product owner, and it has not run on Linux); `M4-T14` (its manual check is open); `M4-T16` (its manual check is open); `M6-T02` (its servers have not run on Linux or with Colima); `M6-T03`, `M6-T04` and `M6-T09`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there, last checked with `M3-T26` (one test of `scripts/test-fault` can fail there with "Text file busy"); tests that need the servers were not run there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -282,7 +282,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] A 2 GB upload killed midway and resumed through ListParts yields an identical object; an object over 5 GiB is copied with UploadPartCopy. Run on SeaweedFS only.
   - [x] It reports whether `<bucket>.s3.localhost` resolves on macOS 27 and Ubuntu 24.04 without configuration. The answer is in `testing.md` section 6; Ubuntu was checked by hand in a container.
   - [ ] ADR 0008 has a "Spike result" section; the preset table of `protocols.md` section 7.2 is confirmed or corrected. Partly met: the section exists; the endpoint templates agree with the providers' documentation, but no provider was contacted.
-- **Still open**: AWS, R2 and B2, which need the product owner's test keys (section 6, Q8); `RESULT.md` gives the command. At the latest `M6-T07` covers AWS and `M9-T10` covers R2 and B2. The fixtures and configurations are in the spike folder only: `M6-T02` moves `config/seaweedfs/` and `config/garage/`, `M6-T03` moves `fixtures/sigv4/`, `M6-T04` moves `fixtures/s3/`. There is no `Integration_S3_Multipart` suite; `M6-T06` writes it.
+- **Still open**: AWS, R2 and B2, which need the product owner's test keys (section 6, Q8); `RESULT.md` gives the command. At the latest `M6-T07` covers AWS and `M9-T10` covers R2 and B2. `M6-T02` has moved `config/seaweedfs/` and `config/garage/` and recorded 15 S3 documents of each server into `Sources/TestSupport/Fixtures/s3/`. The other fixtures are in the spike folder only: `M6-T03` moves `fixtures/sigv4/`, and `M6-T04` moves the other documents of `fixtures/s3/` and does not overwrite those that `M6-T02` recorded. There is no `Integration_S3_Multipart` suite; `M6-T06` writes it.
 - **Out of scope**: `S3Backend`. Fallback: fix provider quirks in presets; if the signer or XML handling proves a lasting burden, adopt Soto by a new ADR and re-slice the S3 tasks of milestone 6.
 
 #### M0-S11: WebDAV fixtures and 5 GB PUT
@@ -1137,12 +1137,12 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 - **Goal**: The app stores and retrieves connection secrets in the data protection keychain, bound to their endpoint, with the documented lifecycle.
 - **Modules and files**: `Sources/Credentials/` (generic password items with the attributes of `security.md` section 5.2, the binding of section 5.3, add, read, update, delete, the launch sweep of orphaned local items, a protocol seam with an in-memory implementation for tests); `Tests/CredentialsTests/`.
-- **Depends on**: M1-T03. The keychain access group is `W6GD3S4634.org.crusell.cleanerfiles` (`architecture.md` section 1.1). It works only in a bundle signed with the provisioning profile of `M8-T04`; until then, and under `swift test`, the tests use the in-memory seam and a local-only keychain access group of the test host.
+- **Depends on**: M1-T03. The keychain access group is `W6GD3S4634.org.crusell.cleanerfiles` (`architecture.md` section 1.1). It works only in a bundle signed with the provisioning profile of `M8-T04`; until then, and under `swift test`, the tests use the in-memory seam only, and a keychain call in the app is expected to end in `CredentialError.missingEntitlement`.
 - **Read first**: `security.md` sections 5.1, 5.2, 5.3, 5.4 and 19 (decisions 5 to 9); ADR 0012; `architecture.md` sections 2 (rule 3) and 8.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_App_Credentials'` passes against the in-memory seam: a secret is returned only when the stored binding equals the binding computed from the connection; each lifecycle row of `security.md` section 5.4 that does not involve sync; queries always state `kSecAttrSynchronizable` (asserted on the query dictionaries).
-  - [ ] A test in the `XPC` plan (`XPC_Engine_KeychainIsolation`) adds, reads, updates and deletes a real local item from the app and shows that the same query from the engine process finds nothing.
-  - [ ] The module exposes secrets only as `Secret` values; `grep -n 'String' Sources/Credentials/*.swift | grep -i 'password\|secret'` shows no public API that returns a secret as `String`.
+  - [x] `swift test --filter 'Unit_App_Credentials'` passes against the in-memory seam: a secret is returned only when the stored binding equals the binding computed from the connection; each lifecycle row of `security.md` section 5.4 that does not involve sync; queries always state `kSecAttrSynchronizable` (asserted on the query dictionaries).
+  - [ ] A test in the `XPC` plan (`XPC_Engine_KeychainIsolation`) adds, reads, updates and deletes a real local item from the app and shows that the same query from the engine process finds nothing. (Open: without the entitlement `keychain-access-groups`, which needs the provisioning profile of `M8-T04`, no real item can be made. `M8-T04` writes this test.)
+  - [x] The module exposes secrets only as `Secret` values; `grep -n 'String' Sources/Credentials/*.swift | grep -i 'password\|secret'` shows no public API that returns a secret as `String`.
 - **Out of scope**: Synchronizable items and the sync on/off transitions (`M8-T03`).
 
 #### M3-T09: `ConnectionStore`: models and local persistence
@@ -1184,6 +1184,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] A background-origin request raises no sheet and sets the banner; Review starts a foreground attempt.
   - [ ] Journey 6: `Unit_App_CredentialPrompts` and `Unit_App_TrustPrompts` (above) are the unit-level checks. Manual step after `scripts/test-servers up --native`: open Connect to Server, enter the SFTPGo address and user from `Tests/Servers/.env.generated`, expected: the first-use host-key sheet appears with the server's fingerprint; choose Trust and Connect and enter the password from the same file, expected: the pane reaches "connected" (and shows the remote listing once `M3-T16` is done).
 - **Note from `M3-T07`**: Connect Once can end in `hostKeyRejected` for a host that a `ProxyCommand` of the user reaches with an `ssh` of its own (`security.md` section 6.2).
+- **Note from `M3-T08`**: `Credentials` does not import `VFS`, so the app maps `ConnectionProtocol` to `CredentialProtocol` by raw value (a test in `CredentialsTests` keeps the two equal, `smb` aside). A nil `CredentialReference` means no stored secret and no "Remember". Until `M8-T04` every keychain call is expected to end in `missingEntitlement`: show the sheet as if nothing were stored, and no error. The closure given to `sweepOrphans` must throw when the connections could not be read. `rebind` takes the reference from before the edit, and is called only for an edit in the editor on this Mac, never for a change from CloudKit. "Forget Password" and the deletion of a connection both call `forgetPassword(forConnection:)`. This task also stores `credentialsSchemaVersion` (`security.md` section 5.4).
 - **Out of scope**: Certificate sheets (`M5-T10`); S3 key and archive password sheets (`M6-T14`, `M7-T05`).
 
 #### M3-T12: SFTP codec: packet framing and version 3 packet types
@@ -1375,12 +1376,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M1-T09, M3-T01, M3-T09.
 - **Read first**: ADR 0020; `local-files.md` sections 12 and 12.1; `protocols.md` section 2.1; `architecture.md` sections 3 and 6; `testing.md` sections 6 (SMB table), 7 and 11; `NetFS.h` in the macOS SDK.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_VFS_Connection|Unit_App_ConnectionStore'` passes on macOS, and the `Unit_VFS_` part on Linux: an SMB connection round-trips through the store and an export; a share name with `/`, a control character, `.` or `..` is refused; an empty share name is accepted; the default port is nil.
-  - [ ] `swift test --filter 'Unit_Local_ShareMounter'` passes with a fake NetFS: the address is right for a port, an IPv6 literal and a share name with a space and `%`, and never holds a user name or password; a mounted volume is matched by host, port, share and user as in `local-files.md` section 12.1; every row of its error table is mapped; cancelling ends the wait once with `cancelled`, also when the completion arrives at the same time; the call does not run on the main thread.
-  - [ ] `scripts/test-servers up`, then `swift test --filter 'Integration_Local_SMBMount'` passes on a Mac: mount, list the seed tree, mount again without a second volume, wrong password, missing share, eject. If ADR 0020 records that a mount cannot run unattended, the suite is removed and the manual step below replaces it.
+  - [x] `swift test --filter 'Unit_VFS_Connection|Unit_App_ConnectionStore'` passes on macOS, and the `Unit_VFS_` part on Linux: an SMB connection round-trips through the store and an export; a share name with `/`, a control character, `.` or `..` is refused; an empty share name is accepted; the default port is nil.
+  - [x] `swift test --filter 'Unit_Local_ShareMounter'` passes with a fake NetFS: the address is right for a port, an IPv6 literal and a share name with a space and `%`, and never holds a user name or password; a mounted volume is matched by host, port, share and user as in `local-files.md` section 12.1; every row of its error table is mapped; cancelling ends the wait once with `cancelled`, also when the completion arrives at the same time; the call does not run on the main thread.
+  - [x] `scripts/test-servers up`, then `swift test --filter 'Integration_Local_SMBMount'` passes on a Mac: mount, list the seed tree, mount again without a second volume, wrong password, missing share, eject. If ADR 0020 records that a mount cannot run unattended, the suite is removed and the manual step below replaces it.
   - [ ] Manual step, with a small signed test app or the debug bundle: mount `smb://127.0.0.1:4450/cfmtest` without a password. ADR 0020 has a section "Measured results" with an answer to each of its eight questions and the macOS version. `local-files.md` section 12.1 has no **[unverified]** mark left, and `NSLocalNetworkUsageDescription` is in `scripts/Info.plist` if question 3 needs it.
-  - [ ] On the mounted share, in `Integration_Local_SMBMount` or in the manual step: `VolumeList` lists it as not local, a `DirectoryWatcher` made with the public initialiser reports a change after about 10 s without a local event, and `VolumeList.eject` unmounts it. With the server stopped while the share is mounted, attaching a disk image still updates the list within 1 s; if the share blocks it (`VolumeList` reads the facts of all volumes in one pass), read the volumes apart from each other. `local-files.md` section 12 has no **[unverified]** mark left.
-  - [ ] `grep -rln 'import NetFS' Sources` lists files of `Sources/LocalFS/` only.
+  - [x] On the mounted share, in `Integration_Local_SMBMount` or in the manual step: `VolumeList` lists it as not local, a `DirectoryWatcher` made with the public initialiser reports a change after about 10 s without a local event, and `VolumeList.eject` unmounts it. With the server stopped while the share is mounted, attaching a disk image still updates the list within 1 s; if the share blocks it (`VolumeList` reads the facts of all volumes in one pass), read the volumes apart from each other. `local-files.md` section 12 has no **[unverified]** mark left.
+  - [x] `grep -rln 'import NetFS' Sources` lists files of `Sources/LocalFS/` only.
+- **What is left**: The questions 1 to 3 of ADR 0020 and the manual step need a person at the screen; question 3 also a server on the local network, because one on `127.0.0.1` needs no permission.
 - **Out of scope**: Anything the user sees (`M3-T27`); a password field or Keychain item for SMB; mount options; NFS, AFP and Bonjour (deferred).
 
 #### M3-T27: SMB in the editor, quick connect and the sidebar
@@ -1418,7 +1420,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] Case-insensitive against case-sensitive sides and NFC against NFD names are matched as `transfers.md` section 18.3 specifies, and a pair that differs only by case is reported as a conflict, never as two files.
   - [x] Cancelling a comparison of two 100,000-entry trees returns within 1 s; the plan never contains a path outside the two roots.
   - [ ] `CFM_PERF=1 swift test -c release --filter 'Perf_Sync_Compare'` compares two in-memory trees of 100,000 files within the P12 budget scaled for memory-only I/O (the value is recorded in `Tests/Perf/baseline.json`).
-- **What is left**: every entry has the action `skip`, and `counts` has only identical items, conflicts and errors, until `M4-T02` adds the modes. An error of the connection ends the comparison; pausing and `reconnectedDuringCompare` need the pool (`M4-T03`). So does one busy answer or timeout of a server, because nothing is retried yet. A name that a server stores in another encoding than UTF-8 does not match the same name in UTF-8.
+- **What is left**: An error of the connection ends the comparison; pausing and `reconnectedDuringCompare` need the pool (`M4-T03`). So does one busy answer or timeout of a server, because nothing is retried yet. A name that a server stores in another encoding than UTF-8 does not match the same name in UTF-8.
 - **Out of scope**: Modes and exclusions (`M4-T02`); execution (`M4-T03`).
 
 #### M4-T02: `SyncEngine`: modes, exclusions, edge cases and properties
@@ -1428,9 +1430,11 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M4-T01.
 - **Read first**: `transfers.md` sections 18.1, 18.4, 18.5 and 22 (sync items); `testing.md` section 10.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_Sync_Properties'` passes with 500 seeds per property (seed printed on failure): the six properties of `testing.md` section 10, with plan execution simulated by applying the plan to the in-memory trees.
+  - [x] `swift test --filter 'Unit_Sync_Properties'` passes with 500 seeds per property (seed printed on failure): the six properties of `testing.md` section 10, with plan execution simulated by applying the plan to the in-memory trees.
   - [ ] `swift test --filter 'Unit_Sync_EdgeCases'` passes: clock skew of 5 minutes either way and of exactly 1 hour never deletes or overwrites the newer file because of skew alone; a destination that cannot set times treats an equal-size pair with a later destination time as identical; excluded entries appear in no count and are never deleted by Mirror; a file replaced by a directory; symbolic links on one side only.
-  - [ ] With `CFM_TEST_NIGHTLY=1` each property runs 20,000 seeds.
+  - [x] With `CFM_TEST_NIGHTLY=1` each property runs 20,000 seeds.
+- **Open, for the product owner**: the second criterion cannot be met as it is worded. A file that was changed on a server carries the clock of the server, so a file that is newer by less than the skew looks older, and nothing in two listings can tell. Proposed wording: "clock skew of 5 minutes either way and of exactly 1 hour never deletes a file, and never overwrites a file that is newer by more than the skew, except in Mirror, where the source wins". The tests pin both sides of that limit, and the rest of the criterion passes.
+- **What was built**: the modes, the exclusions, the reasons (`PlanReason`) and the counts. A plan is still only a value; `M4-T03` carries it out.
 - **Out of scope**: Scheduling or remembering earlier runs (deferred).
 
 #### M4-T03: Sync execution and engine messages
@@ -1438,6 +1442,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Goal**: A reviewed plan runs as one job group through `TransferEngine`, revalidated item by item, and the app can start comparisons and page through plans over XPC.
 - **Modules and files**: `Sources/SyncEngine/Execution.swift` (the `syncExecution` operation, overrides, per-item revalidation, deletions through trash where available); `Sources/EngineService/Sync/` (`syncCompare` with `syncCompareProgress` events and `cancelRequest`, `syncPlanPage` with pages of 500, `discardSyncPlan`, plan storage and expiry); `Sources/EngineClient/`; `Tests/SyncEngineTests/`.
 - **Depends on**: M4-T02, M3-T21.
+- **Notes from `M4-T02`**: (1) A `typeMismatch` with a copy action means: delete the item on the destination, then copy. (2) An override must never delete an entry with the reason `containsExcluded` or `nameEncoding`. (3) Copying or deleting a folder that is one entry must apply the exclusions again, and must stop if an excluded item has appeared in it since the comparison. (4) Links that the destination cannot hold are left out of a copied folder.
 - **Read first**: `transfers.md` sections 2.1 (`syncExecution`), 18.2, 18.5, 18.6 and 23; `architecture.md` section 5.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_Sync_Execution'` passes: executing a one-way plan and comparing again yields an empty plan; executing the same plan twice equals executing it once; an entry that changed or disappeared between compare and execute is skipped with a reason and nothing else is affected; a dry run changes nothing.
@@ -1450,6 +1455,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Goal**: The user sets up, compares, reviews and runs a sync in its own window, and can save and rerun presets.
 - **Modules and files**: `Sources/AppCore/Sync/` (`SyncSessionModel` with the three steps, per-row overrides, the "may have changed" rule after 10 minutes or a reconnect); `Sources/ConnectionStore/` (sync preset model and persistence); `Sources/AppUI/Sync/` (the `WindowGroup(id: "sync")` scene, setup form, progress, preview `Table`, Save as Preset, the Server, Sync Presets submenu); `Tests/AppCoreTests/`.
 - **Depends on**: M4-T03.
+- **Note from `M4-T02`**: the preview needs a text for every `PlanReason`. For `containsExcluded` it says that the folder stays because it holds excluded items, for example a `.DS_Store`; no count shows it. An empty source folder makes Mirror delete everything on the destination, so the confirmation must say so.
 - **Read first**: `ui.md` sections 1.2, 9.3, 13 (question 7) and 14 (D3); `transfers.md` sections 18.1, 18.2 and 18.6; DS 13.1, 13.2 and 13.3; mockup `07-folder-sync.html`.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_App_SyncSession'` passes with a fake engine: Setup builds the `SyncSpec` from two `Location`s and the options of DS 13.1; Compare sends `syncCompare` and Stop sends `cancelRequest`; Run is impossible without a preview; overrides edit only the model's copy and are sent with the job; a preview older than 10 minutes or made before a reconnect sets the "may have changed" flag; running a preset starts at Compare.
@@ -1556,6 +1562,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_Settings'` passes: every setting of DS 18.1 that `ui.md` section 14 keeps has a typed key with the documented default; the removed "keep local copies for" setting does not exist; settings the "Secure defaults" table of `security.md` section 15 marks as not changeable are shown read-only or absent; a change is observed by its consumer without relaunch (one test per consumer listed above, using fakes); a change of any field of `EngineSettings` sends one `updateSettings` with all of them. `swift test --filter 'Unit_App_KnownHosts'` passes with a fake engine: opening the sheet sends `listKnownHosts`; Forget sends one `forgetKnownHost(entry)` per selected row and reloads.
   - [ ] Manual check: Settings (⌘,) shows the tabs of DS 18.1; changing "When a file exists" to Skip makes the next conflicting copy skip without a sheet; Settings, Connections, Manage Known Hosts… lists `127.0.0.1` with port 2201 after an SFTP connection to the native server of `scripts/test-servers up --native` was trusted, and Forget removes the row; the next connection shows the host-key sheet again.
 - **Note from `M3-T07`**: The engine answers `listKnownHosts` and `forgetKnownHost(entry)` already.
+- **Note from `M4-T16`**: Settings › Appearance has a switch for the parent folder row, for the value that View › Show Parent Folder Row changes.
 - **Out of scope**: The Shortcuts tab's recording UI (`M4-T13`); onboarding (`M9-T01`).
 
 #### M4-T13: Shortcut presets and customisation
@@ -1597,6 +1604,23 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_SelectByPattern'` and `swift test --filter 'Unit_App_FocusRegions'` pass: Select by Pattern supports `*` and `?` and reports the number of matches; Focus Next Region cycles sidebar, first pane, second pane, bottom panel and inspector, skipping hidden regions (`M1-T17` builds it for the sidebar and the two panes).
   - [ ] Manual check: drag a tab out of a pane to create a new window; ⌘U swaps the panes' contents; Share… opens the system share picker for a local file.
 - **Out of scope**: Commands of milestones 7 and 8.
+
+#### M4-T16: Parent folder row
+
+- **Goal**: A setting, off by default, puts a row named ".." at the top of each pane that is not at the root (product owner, 2026-12-29).
+- **Modules and files**: `Sources/AppCore/Settings/` (one app-wide `UserDefaults` value, observed by every window); `Sources/AppCore/Commands/` (View › Show Parent Folder Row, with a tick and no default shortcut); `Sources/PaneUI/FileView/`, `Sources/PaneUI/` for the icon view; the Help; `Tests/AppCoreTests/`, `Tests/PaneUITests/`.
+- **Depends on**: M1-T16, M4-T09, M4-T14.
+- **Read first**: `ui.md` sections 4, 5 and 9.9; DS 8, 18.1 and 19.1.
+- **Rules**:
+  - The row is there in list and icon view, also in an empty folder, on local disks and on servers. It is not there at the root of the location, in search and tag results, and in column view, where the parent is the column to the left.
+  - It is no entry of the listing: it always comes first whatever the sort and the filter, it is in no item count, and Select All, type to select, dragging, Quick Look and every file command leave it out.
+  - A double-click on it, or Return or ⌘↓ while it has the focus, does what Enclosing Folder does. ↑ from the first item reaches it, and the selection is then empty.
+  - VoiceOver reads it as "Enclosing folder" with the name of that folder.
+- **Acceptance criteria**:
+  - [x] `swift test --filter 'Unit_App_ParentRow'` passes: the rules above for the root, a folder, an empty folder, a search and each view mode; a change of the setting reaches every open pane at once, causes no listing and keeps the selection and the scroll position; the value is still there after a relaunch.
+  - [x] Going up through the row selects the folder that was left, as Enclosing Folder does.
+  - [ ] Manual check: turn it on in the View menu; both panes show ".." at once; use it with the mouse and with the keyboard in list and icon view; at the root of the startup disk it is gone (at the top of another disk it leads to `/Volumes`, as Enclosing Folder does); four quick clicks on it go up two folders.
+- **Out of scope**: Dropping items on the row (`M2-T22` decides it with the rest of drag and drop); the switch in Settings › Appearance, which `M4-T12` adds for the same value.
 
 ## Milestone 5: FTP and FTPS
 
@@ -1815,36 +1839,38 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M3-T02, M0-S10, M0-S11.
 - **Read first**: `testing.md` sections 6 (S3 table, WebDAV and HTTPS table, licence note) and 7.
 - **Acceptance criteria**:
-  - [ ] `scripts/test-servers up` then `status` lists `seaweedfs`, `httpd`, `nginx-dav`, `hacdias` healthy; `.env.generated` has `CFM_TEST_S3_MAIN`, `CFM_TEST_S3_ACCESS_KEY`, `CFM_TEST_S3_SECRET_KEY`, `CFM_TEST_DAV_APACHE`, `_APACHE_DIGEST`, `_APACHE_TLS`, `CFM_TEST_TLS_SELFSIGNED`, `_WRONGHOST`, `_EXPIRED`, `_12ONLY`, `_13ONLY`, `CFM_TEST_DAV_NGINX`, `_HACDIAS` and `_SFTPGO`.
-  - [ ] `scripts/test-servers status` prints, for each new endpoint, the result of one request made by the script itself (an S3 ListBuckets signed with the generated key; a `PROPFIND` depth 0), all successful.
-  - [ ] `scripts/test-servers hosts` checks whether `s3.localhost` and `<bucket>.s3.localhost` resolve to `127.0.0.1`, prints the two `/etc/hosts` lines when they do not, and otherwise states that none are needed.
-  - [ ] `scripts/test-servers up --profile nightly` additionally starts `garage` and `nextcloud` and writes `CFM_TEST_S3_SECOND` and `CFM_TEST_DAV_NEXTCLOUD`.
-- **Note**: start from `config/` and `up.sh` in `spikes/S10-s3-signer/`; the server options are in `testing.md` section 6. Use the Debian image `httpd:2.4`: `httpd:2.4-alpine` answered `PUT` and `COPY` with `500` under `mod_dav`. Give `httpd` 1,500 MB of memory if it stores files of 1 GiB; with 512 MB it was killed (S8). HTTPS tests on Linux need the test CA installed (`testing.md` section 6).
+  - [x] `scripts/test-servers up` then `status` lists `seaweedfs`, `httpd`, `nginx-dav`, `hacdias` healthy; `.env.generated` has `CFM_TEST_S3_MAIN`, `CFM_TEST_S3_ACCESS_KEY`, `CFM_TEST_S3_SECRET_KEY`, `CFM_TEST_DAV_APACHE`, `_APACHE_DIGEST`, `_APACHE_TLS`, `CFM_TEST_TLS_SELFSIGNED`, `_WRONGHOST`, `_EXPIRED`, `_12ONLY`, `_13ONLY`, `CFM_TEST_DAV_NGINX`, `_HACDIAS` and `_SFTPGO`.
+  - [x] `scripts/test-servers status` prints, for each new endpoint, the result of one request made by the script itself (an S3 ListBuckets signed with the generated key; a `PROPFIND` depth 0), all successful.
+  - [x] `scripts/test-servers hosts` checks whether `s3.localhost` and `<bucket>.s3.localhost` resolve to `127.0.0.1`, prints the two `/etc/hosts` lines when they do not, and otherwise states that none are needed.
+  - [x] `scripts/test-servers up --profile nightly` additionally starts `garage` and `nextcloud` and writes `CFM_TEST_S3_SECOND` and `CFM_TEST_DAV_NEXTCLOUD`.
+- **Note**: start from `config/` and `up.sh` in `spikes/S10-s3-signer/`; the server options are in `testing.md` section 6. Use the Debian image `httpd:2.4`: `httpd:2.4-alpine` answered `PUT` and `COPY` with `500` under `mod_dav`. Give `httpd` 1,500 MB of memory if it stores files of 1 GiB; with 512 MB it was killed (S8). HTTPS tests on Linux need the test CA installed (`testing.md` section 6). `up` took 19 to 43 s with cached images, with the nightly profile 37 to 53 s.
+- **Still open**: `hosts` was run where the names resolve; the other case is covered by `Unit_VFS_TestServersScript`. Not run on Linux or with Colima. Virtual-hosted requests against Garage were not tested.
 - **Out of scope**: A native S3 server for the macOS smoke tier (none exists in v1).
 
 #### M6-T03: S3 SigV4 signer
 
 - **Goal**: Requests are signed with AWS Signature Version 4 exactly as the published vectors require.
-- **Modules and files**: `Sources/S3Backend/Signing/` (canonical request, string to sign, signing key derivation, header signing with `x-amz-content-sha256`, session token, clock offset; CryptoKit on macOS and swift-crypto on Linux); `Package.swift` (apple/swift-crypto pinned, used by `S3Backend` on Linux only); `Tests/S3BackendTests/`.
-- **Depends on**: M6-T01, M0-S10.
+- **Modules and files**: `Sources/S3Backend/Signing/` (canonical request, string to sign, signing key derivation, header signing with `x-amz-content-sha256`, session token, clock offset; HMAC over `Digest` of `VFS`); `Tests/S3BackendTests/`.
+- **Depends on**: M0-S10. (M6-T01 is needed from `M6-T05` on: the signer takes the parts of a request.)
 - **Read first**: `protocols.md` sections 7.2 (signing paragraph) and 14 (decision 10); ADR 0008 (including "Spike result"); `security.md` sections 9 and 11.1; `testing.md` section 5 (row `Unit_S3_SigV4`).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_S3_SigV4'` passes: canonical request, string to sign and signature equal the published values for every vector in `Fixtures/sigv4/`, plus the header-signing examples from the S3 documentation; keys with spaces, `+` and non-ASCII characters are percent-encoded exactly once; a session token and every other `x-amz-*` header that is sent are signed; a clock offset yields the expected signature.
-  - [ ] The signing key, the signature and the secret never appear in a log line or error (the suite runs with an injected log sink and searches it for the planted secret and for the computed signature).
-  - [ ] The suite passes on Linux with swift-crypto.
-- **Note**: move the vectors from `spikes/S10-s3-signer/fixtures/sigv4/` with their `LICENSE`, `NOTICE` and `README.md`. Compare the signatures of the documentation examples with the AWS page first; the spike typed them from memory.
+  - [x] `swift test --filter 'Unit_S3_SigV4'` passes: canonical request, string to sign and signature equal the published values for every vector in `Fixtures/sigv4/`, plus the header-signing examples from the S3 documentation; keys with spaces, `+` and non-ASCII characters are percent-encoded exactly once; a session token and every other `x-amz-*` header that is sent are signed; a clock offset yields the expected signature.
+  - [x] The signing key, the signature and the secret never appear in a log line or error (the suite runs with an injected log sink and searches it for the planted secret and for the computed signature).
+  - [x] The suite passes on Linux.
+- **Note**: move the vectors from `spikes/S10-s3-signer/fixtures/sigv4/` with their `LICENSE`, `NOTICE` and `README.md`. Compare the signatures of the documentation examples with the AWS page first; the spike typed them from memory. (Done on 2026-12-29.) For `M6-T05`: the path and query that the signer returns are both the ones signed and the ones to send, and its headers replace those of an earlier signature.
 - **Out of scope**: Presigned URLs and chunked payload signing (not used in v1; `protocols.md` section 7.8).
 
 #### M6-T04: S3 XML documents
 
 - **Goal**: S3 response and request documents are parsed and produced safely.
 - **Modules and files**: `Sources/S3Backend/XML/` (parsers for ListBuckets, ListObjectsV2 with `encoding-type=url`, errors, InitiateMultipartUpload, ListParts, ListMultipartUploads, CompleteMultipartUpload result, CopyObject result, DeleteObjects result; builders for CompleteMultipartUpload and DeleteObjects; abort on entity and notation declarations; size limits); `Tests/S3BackendTests/`.
-- **Depends on**: M6-T01.
+- **Depends on**: M0-S10. (M6-T01 is needed from `M6-T05` on: the parsers take whole documents.)
 - **Read first**: `protocols.md` sections 7.3, 7.5 and 7.6; `security.md` sections 4.2 and 16 (parsing and limits); `testing.md` section 5 (row `Unit_S3_XML`).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_S3_XML'` passes on the fixtures recorded from SeaweedFS and Garage (moved from `spikes/S10-s3-signer/fixtures/s3/`; AWS recordings follow in `M6-T07`): list documents with continuation tokens and URL-encoded keys, where `+` is a space only when the document names `EncodingType` `url`; an error body delivered with status 200; multipart documents.
-  - [ ] A document with a `DOCTYPE`, an entity declaration or more than the limit of elements is rejected with `protocolViolation`; a fuzz test mutates the fixtures 100,000 times from a fixed seed without a crash.
-  - [ ] `swift test --filter 'Unit_Security_ListingTraversal'` passes for S3 keys (`..` segments, empty segments, absolute forms).
+  - [x] `swift test --filter 'Unit_S3_XML'` passes on the fixtures recorded from SeaweedFS and Garage (by `scripts/test-servers record`, the others moved from `spikes/S10-s3-signer/fixtures/s3/`; AWS recordings follow in `M6-T07`): list documents with continuation tokens and URL-encoded keys, where `+` is a space only when the document names `EncodingType` `url`; an error body delivered with status 200; multipart documents.
+  - [x] A document with a `DOCTYPE`, an entity declaration or more than the limit of elements is rejected with `protocolViolation`; a fuzz test mutates the fixtures 100,000 times from a fixed seed without a crash.
+  - [x] `swift test --filter 'Unit_Security_ListingTraversal'` passes for S3 keys (`..` segments, empty segments, absolute forms).
+- **Note**: the date parser of S3 and WebDAV is shared, in `Sources/VFS/GregorianDate.swift` (`Unit_VFS_Dates`). For `M6-T05`: GetBucketLocation has no parser yet, and an object is left out beside a folder of the same name only when one page has both.
 - **Out of scope**: HTTP requests (`M6-T05`).
 
 #### M6-T05: `S3Backend`: object operations
@@ -1905,12 +1931,12 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 - **Goal**: `PROPFIND` responses from every server in the fixture set parse into the same entries.
 - **Modules and files**: `Sources/WebDAVBackend/XML/` (namespace-aware streaming parser for 207 documents: `resourcetype`, `getcontentlength`, `getlastmodified`, `creationdate`, `getetag`, quota properties, Nextcloud `oc:` properties; `href` resolution with percent-decoding to raw bytes; skipping the collection's own response; abort on entity declarations; limits); `Tests/WebDAVBackendTests/`.
-- **Depends on**: M6-T01, M0-S11.
+- **Depends on**: M0-S11. (M6-T01 is needed from `M6-T10` on: the parser takes its bytes from a closure.)
 - **Read first**: `protocols.md` sections 8.3 (rows `list`, `stat`), 8.5 and 8.6; `security.md` sections 4.2 and 16; `testing.md` section 5 (row `Unit_WebDAV_Multistatus`); ADR 0009 (including "Spike result").
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_WebDAV_Multistatus'` passes with one parameterised test per directory under `Fixtures/webdav/`: differing namespace prefixes, absolute and relative `href` values, percent-encoding, missing `getcontentlength`, each server's date format and Nextcloud `oc:` properties all yield the expected entries; the quirk list from `M0-S11` is asserted.
-  - [ ] `swift test --filter 'Unit_Security_ListingTraversal'` passes for WebDAV: an `href` on another host, with `..`, or outside the requested collection is dropped and counted.
-  - [ ] Malformed XML yields `protocolViolation`, and so does a multistatus cut off at any byte before the end of its root element, on macOS and Linux. `parse()` returns `true` for a truncated document on Linux, so the parser fails on `parseErrorOccurred` or a non-nil `parserError` (S8); a fuzz test mutates the fixtures 100,000 times from a fixed seed without a crash.
+  - [x] `swift test --filter 'Unit_WebDAV_Multistatus'` passes with one parameterised test per directory under `Fixtures/webdav/`: differing namespace prefixes, absolute and relative `href` values, percent-encoding, missing `getcontentlength`, each server's date format and Nextcloud `oc:` properties all yield the expected entries; the quirk list from `M0-S11` is asserted.
+  - [x] `swift test --filter 'Unit_Security_ListingTraversal'` passes for WebDAV: an `href` on another host, with `..`, or outside the requested collection is dropped and counted.
+  - [x] Malformed XML yields `protocolViolation`, and so does a multistatus cut off at any byte before the end of its root element, on macOS and Linux. `parse()` returns `true` for a truncated document on Linux, so the parser fails on `parseErrorOccurred` or a non-nil `parserError` (S8); a fuzz test mutates the fixtures 100,000 times from a fixed seed without a crash.
 - **Out of scope**: Requests (`M6-T10`).
 
 #### M6-T10: `WebDAVBackend`: operations and authentication
@@ -1974,6 +2000,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_QuickConnect'` covers `s3://bucket/prefix`, `https://`, `http://`, `davs://` and `dav://`.
   - [ ] Manual check against the compose stack: create a Generic S3 connection to `http://127.0.0.1:9001`; the "Not encrypted" warning appears before the keys are sent; the bucket lists; upload a 100 MiB file and see it complete as multipart.
 - **Note**: a wrong S3 key can arrive as `permissionDenied` (Garage), so the message shown when an S3 connection fails that way names the keys as a possible cause (`protocols.md` section 7.5).
+- **Note from `M3-T08`**: pass the host and port parsed from the endpoint URL to `CredentialReference.connection`, because `ConnectionSpec.host` may be empty here.
 - **Out of scope**: `~/.aws` profiles and SSO, proxy fields, client certificates (deferred).
 
 ## Milestone 7: Archives, terminal, legacy SCP
@@ -2197,18 +2224,19 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_App_Credentials'` passes for every row of the lifecycle table in `security.md` section 5.4, including turning "Sync with iCloud" on (the local item becomes synchronizable) and off (as the table states), against the in-memory seam; every query states `kSecAttrSynchronizable` explicitly.
   - [ ] Key passphrases are never made synchronizable (asserted for the passphrase kind).
-  - [ ] A test in the `XPC` plan (`XPC_Engine_KeychainIsolation`) repeats the engine-cannot-read check for a synchronizable item on a signed build.
+  - [ ] A test in the `XPC` plan (`XPC_Engine_KeychainIsolation`) repeats the engine-cannot-read check for a synchronizable item on a signed build. (It needs the entitlement, so it is run with `M8-T04`.)
   - [ ] Manual check on two Macs: the password part of the milestone's first exit check; with sync off the second Mac asks for the password once.
 - **Out of scope**: A Touch ID gate (not in v1).
 
 #### M8-T04: iCloud settings, entitlements and provisioning
 
 - **Goal**: The app is signed with the iCloud, push and keychain entitlements, and the user can turn sync on per connection and see its state.
-- **Modules and files**: `scripts/Entitlements/` (entitlement files per signed item as in `security.md` section 13, with the CloudKit container `iCloud.org.crusell.cleanerfiles` and the keychain access group `W6GD3S4634.org.crusell.cleanerfiles`; push registration); `scripts/embedded.provisionprofile` (the Developer ID provisioning profile) and the step in `scripts/bundle.sh` that copies it to `Contents/embedded.provisionprofile` when the file is present and the identity is not ad hoc; `scripts/check-entitlements` and `scripts/Entitlements/allowlist.json` from `M1-T02`, extended with the iCloud, push and keychain entries; `Sources/AppUI/` ("Sync with iCloud" switch in the editor's iCloud section, the iCloud group in the Connections tab of Settings with account state and sync state, `ui.md` sections 7 and 9.9); `Tests/AppCoreTests/`.
+- **Modules and files**: `scripts/Entitlements/` (entitlement files per signed item as in `security.md` section 13, with the CloudKit container `iCloud.org.crusell.cleanerfiles` and the keychain access group `W6GD3S4634.org.crusell.cleanerfiles`; push registration); `scripts/embedded.provisionprofile` (the Developer ID provisioning profile) and the step in `scripts/bundle.sh` that copies it to `Contents/embedded.provisionprofile` when the file is present and the identity is not ad hoc; `scripts/check-entitlements` and `scripts/Entitlements/allowlist.json` from `M1-T02`, extended with the iCloud, push and keychain entries; `Sources/AppUI/` ("Sync with iCloud" switch in the editor's iCloud section, the iCloud group in the Connections tab of Settings with account state and sync state, `ui.md` sections 7 and 9.9); `Tests/AppCoreTests/`; `Tests/EngineClientTests/` and `Sources/EngineProbe/` (the keychain test).
 - **Depends on**: M8-T02, M8-T03, M4-T12, M0-S6 (its signing checklist says how the script embeds the profile). The product owner provides the provisioning profile.
 - **Read first**: `security.md` sections 13 and 14; ADR 0004 and ADR 0012 ("Spike result" for S6); `security.md` section 12.1 (container, "What the user sees"); `ui.md` sections 7, 9.9 and 14 (D17); `testing.md` section 18 (`scripts/check-entitlements`); DS 10.2 and 18.1.
 - **Acceptance criteria**:
   - [ ] `scripts/check-entitlements` passes on a bundle built by `scripts/bundle.sh` with a real identity: the app has exactly the entitlements of the table in `security.md` section 13; the engine has no keychain access group and no iCloud entitlement; `cfm-askpass` has none; no target has any of the forbidden hardened-runtime exceptions.
+  - [ ] `CFM_TEST_REQUIRE_BUNDLE=1 swift test --filter 'XPC_Engine_KeychainIsolation'` passes on a bundle with the entitlement (left over from `M3-T08`): a process with the app's entitlement adds, reads, updates and deletes a local item with a unique test account; the same query from the engine process gets no item; the item is removed also when the test fails. Without the entitlement the test is skipped with that reason. `errSecItemNotFound` and `errSecMissingEntitlement` are told apart. macOS may refuse to launch `EngineProbe` with this entitlement, because the profile is for the app; a debug-only mode of the app itself is the alternative.
   - [ ] `swift test --filter 'Unit_App_Settings'` covers the iCloud section: the switch is off for a new connection and is disabled with a reason when the account state is not `available`; the sync state from `M8-T02` is shown.
   - [ ] Manual check: on a clean user account a notarised build (or a development-signed build with the same entitlements) launches, and turning on "Sync with iCloud" for one connection creates one record visible in the CloudKit console's private database for the test account.
 - **Out of scope**: The release signing pipeline (`M9-T08`).
@@ -2328,6 +2356,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_Strings'` passes: every key resolves in `en-GB`; every key with a count has plural variations; no catalogue entry is marked stale or untranslated; protocol names appear unlocalised.
   - [ ] A pseudo-language run (double-length strings through the scheme's application-language option) of the main window, Settings, Connections and the transfer panel shows no clipped or overlapping text (manual check with four screenshots attached to the task's pull request).
   - [ ] `scripts/lint-strings` also fails on the US spellings "color", "center", "favorite", "canceled" and "synchronize" inside catalogue values (keys and code identifiers are exempt), and reports none.
+- **Note from `M3-T08`**: the lint needs an exception for the label and description of keychain items in `Sources/Credentials`, which `security.md` section 5.2 prescribes.
 - **Out of scope**: Translations.
 
 #### M9-T04: Error presentation, Activity log and diagnostics export
@@ -2414,7 +2443,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M9-T10: Release checklist and manual test run
 
 - **Goal**: The manual checklist is run on a release candidate and the result, with known issues, is recorded.
-- **Modules and files**: `docs/release-checklist.md` (the rows of `testing.md` section 16 as a checklist with date, build number, tester and result; third-party licence notices; the statement of what the update check sends, copied from `security.md` section 12; the procedure for a lost or leaked EdDSA key from ADR 0019); `Sources/AppUI/Resources/Acknowledgements` (licence texts of SwiftNIO, the swift-nio-ssl fork, swift-crypto, SwiftTerm, Sparkle with its bundled bsdiff, sais-lite and ed25519 code, libarchive, xz, zstd, zlib, bzip2, whose texts are in `Vendor/CArchive-LICENCES.txt`); the app icon `design/icon/AppIcon.icns`, which `scripts/bundle.sh` copies into `Contents/Resources/` (a placeholder icon: no icon is commissioned for v1, section 6, Q6); `README.md` completed in the siblings' structure (what the app does, Install, Privacy, Size and speed with a link to `docs/perf-results.md`, Left out on purpose, Limits, Build from source, Licence).
+- **Modules and files**: `docs/release-checklist.md` (the rows of `testing.md` section 16 as a checklist with date, build number, tester and result; third-party licence notices; the statement of what the update check sends, copied from `security.md` section 12; the procedure for a lost or leaked EdDSA key from ADR 0019); `Sources/AppUI/Resources/Acknowledgements` (licence texts of SwiftNIO, the swift-nio-ssl fork, SwiftTerm, Sparkle with its bundled bsdiff, sais-lite and ed25519 code, libarchive, xz, zstd, zlib, bzip2, whose texts are in `Vendor/CArchive-LICENCES.txt`); the app icon `design/icon/AppIcon.icns`, which `scripts/bundle.sh` copies into `Contents/Resources/` (a placeholder icon: no icon is commissioned for v1, section 6, Q6); `README.md` completed in the siblings' structure (what the app does, Install, Privacy, Size and speed with a link to `docs/perf-results.md`, Left out on purpose, Limits, Build from source, Licence).
 - **Depends on**: M9-T01, M9-T03, M9-T04, M9-T07, M9-T08, M9-T11, M9-T12. The product owner provides what the manual rows need (section 6, Q8): the second Mac on the same Apple Account, the AWS test bucket, an R2 account, a B2 account or both, the FIDO key, 1Password and Secretive.
 - **Read first**: `testing.md` sections 16 and 17; `security.md` sections 12 and 14; `architecture.md` sections 1 (Licences row) and 3 (dependencies table); ADR 0016; ADR 0019; `ui.md` section 13 (question 16).
 - **Acceptance criteria**:
@@ -2626,7 +2655,7 @@ Every v1 backend and feature of `architecture.md` section 1, and the supporting 
 | Batch rename | `M4-T06`, `M4-T07` | `M4-T06` |
 | Built-in SSH terminal | `M7-T06`, `M7-T07` | `M7-T06`, `M7-T07` |
 | Quick Look | `M1-T19` (local), `M3-T23` (remote) | `M1-T19`, `M3-T23` |
-| Inspector, command palette, settings, shortcut presets, search, menus | `M4-T10` to `M4-T15` | The same tasks |
+| Inspector, command palette, settings, shortcut presets, search, menus | `M4-T10` to `M4-T16` | The same tasks |
 | Finder Sync and Share extensions | `M8-T05`, `M8-T06`, `M8-T07`, `M8-T08` | `M0-S7`, `M8-T06`, `M8-T07`, `M8-T08`, `M9-T10` |
 | iCloud sync of connections | `M8-T01` to `M8-T04` | `M0-S6`, `M8-T02`, `M9-T10` |
 | Onboarding and Full Disk Access guide | `M9-T01` | `M0-S5`, `M9-T01` |

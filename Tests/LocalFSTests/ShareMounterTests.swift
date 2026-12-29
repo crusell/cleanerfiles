@@ -31,6 +31,12 @@
             #expect(system.mounts.values == [.init(address: address, user: "DOMAIN\\someone", isOnMainThread: false)])
         }
 
+        @Test func theDomainIsPassedWithABackslash() async throws {
+            system.answer = .completes(0, ["/Volumes/x"])
+            _ = try await mount(smb("nas.local", user: "DOMAIN;someone"))
+            #expect(system.mounts.values.map(\.user) == ["DOMAIN\\someone"])
+        }
+
         @Test func theFirstMountPointIsReturned() async throws {
             system.answer = .completes(0, ["/Volumes/cfm share", "/Volumes/other"])
             #expect(try await mount(smb("nas")) == VFSPath.root.appending("Volumes").appending("cfm share"))
