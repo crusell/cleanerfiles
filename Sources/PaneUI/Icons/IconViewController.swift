@@ -60,6 +60,7 @@ package final class IconViewController: FileViewController {
         super.viewDidLayout()
         if !isLaidOut { keepTopRow(showLineLength) }
         loadIcons()
+        parentRowMayHaveMoved()
     }
 
     override var isLaidOut: Bool { itemsInLine == lineLength }
@@ -103,18 +104,26 @@ package final class IconViewController: FileViewController {
             showLineLength()
         }
         loadIcons()
+        parentRowMayHaveMoved()
     }
 
     // MARK: - Items
 
     /// Reads only the entry and the caches.
     private func configure(_ item: IconItem, at row: Int) {
-        let entry = dataSource.entry(at: row)
-        let icon = thumbnails.cached(for: entry) ?? icon(for: entry)
-        item.icon.show(
-            IconItemView.Content(name: entry.name.display, icon: icon, isDimmed: entry.isHidden), metrics: metrics)
+        if dataSource.isParentRow(row) {
+            item.icon.show(
+                IconItemView.Content(name: "..", icon: parentRowIcon, isDimmed: false, spokenText: parentRowText),
+                metrics: metrics)
+            item.icon.setAccessibilityIdentifier("pane.icons.parentRow")
+        } else {
+            let entry = dataSource.entry(at: row)
+            let icon = thumbnails.cached(for: entry) ?? icon(for: entry)
+            item.icon.show(
+                IconItemView.Content(name: entry.name.display, icon: icon, isDimmed: entry.isHidden), metrics: metrics)
+        }
         item.icon.isEmphasized = grid.isEmphasized
-        item.icon.isFocusRow = entry.name == shownFocusRow
+        item.icon.isFocusRow = isFocusRow(row)
     }
 
     override func rewriteItems(_ isIncluded: (Int) -> Bool) {
@@ -166,7 +175,7 @@ package final class IconViewController: FileViewController {
             window.moveFocusRow(direction, inLine: true)
             followSelection()
         } else if modifiers.isSubset(of: .shift) {
-            show(window.moveSelection(direction, inLine: true, extends: modifiers == .shift))
+            moveSelection(direction, inLine: true, extends: modifiers == .shift)
         } else {
             return false
         }
@@ -176,7 +185,7 @@ package final class IconViewController: FileViewController {
 
 extension IconViewController: NSCollectionViewDataSource, NSCollectionViewDelegate {
     package func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
-        dataSource.rows.order.count
+        dataSource.rowCount
     }
 
     package func collectionView(
@@ -192,8 +201,27 @@ extension IconViewController: NSCollectionViewDataSource, NSCollectionViewDelega
         _ collectionView: NSCollectionView, willDisplay item: NSCollectionViewItem,
         forRepresentedObjectAt indexPath: IndexPath
     ) {
-        guard dataSource.rows.order.indices.contains(indexPath.item), let item = item as? IconItem else { return }
+        guard (0..<dataSource.rowCount).contains(indexPath.item), let item = item as? IconItem else { return }
         configure(item, at: indexPath.item)
+    }
+
+    package func collectionView(
+        _ collectionView: NSCollectionView, shouldSelectItemsAt indexPaths: Set<IndexPath>
+    ) -> Set<IndexPath> {
+        withoutParentRow(indexPaths)
+    }
+
+    /// While the mouse draws a frame, only the highlight shows what it will select.
+    package func collectionView(
+        _ collectionView: NSCollectionView, shouldChangeItemsAt indexPaths: Set<IndexPath>,
+        to highlightState: NSCollectionViewItem.HighlightState
+    ) -> Set<IndexPath> {
+        withoutParentRow(indexPaths)
+    }
+
+    private func withoutParentRow(_ indexPaths: Set<IndexPath>) -> Set<IndexPath> {
+        guard dataSource.hasParentRow else { return indexPaths }
+        return indexPaths.filter { !dataSource.isParentRow($0.item) }
     }
 
     /// These come from the frame that the mouse draws, and from VoiceOver.

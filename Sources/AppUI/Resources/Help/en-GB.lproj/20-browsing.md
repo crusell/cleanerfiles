@@ -8,6 +8,15 @@
 - Choose **Go › Back**, **Go › Forward** or **Go › Enclosing Folder** to move between folders.
 - The **Go** menu also has your home folder, Desktop, Documents and Downloads. **Go › Recent Folders** has the folders you opened last, until you quit CleanerFiles.
 
+## Show the enclosing folder as a row
+
+Choose **View › Show Parent Folder Row** to put a row named `..` at the top of every pane, in all windows. Choose it again to take the row away.
+
+- Double-click the row to go to the enclosing folder.
+- Or press the up arrow key from the first item, and then Return.
+
+The row is not there at the top of the startup disk or of a server, in column view, or in the results of a search in **Subfolders** or of a click on a tag. At the top of another disk it leads to the folder that has all disks, as **Go › Enclosing Folder** does.
+
 ## Go to a folder by its path
 
 1. Choose **Go › Go to Folder…** and the path bar becomes a text field.

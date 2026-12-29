@@ -8,7 +8,13 @@ extension WindowModel {
         guard state(of: command).isEnabled else { return }
         switch command {
         case .open:
-            if let folder = tab.selectedFolder { tab.navigate(to: folder) } else { onOpen?() }
+            if isAtParentRow(tab) {
+                tab.goToEnclosingFolder()
+            } else if let folder = tab.selectedFolder {
+                tab.navigate(to: folder)
+            } else {
+                onOpen?()
+            }
         case .quickLook: onQuickLook?()
         case .find:
             // The user can take the field out of the toolbar.
@@ -44,6 +50,7 @@ extension WindowModel {
         case .setLayout(let layout): self.layout = layout
         case .showHiddenFiles: showsHiddenFiles.toggle()
         case .showTabBar: showsTabBar.toggle()
+        case .showParentFolderRow: settings.showsParentFolderRow.toggle()
         case .showSidebar: sidebarVisible.toggle()
         case .bigger: changeSize(by: 1)
         case .smaller: changeSize(by: -1)
@@ -72,21 +79,51 @@ extension WindowModel {
         if sizes.indices.contains(index) { iconSize = sizes[index] }
     }
 
-    /// An arrow key, with ⇧ if it extends. Returns the row it moves to. ↑ and ↓ move by a line, and ← and →, which only
-    /// the icon view has, by one item.
+    /// An arrow key, with ⇧ if it extends. Returns the row it moves to, and nil also for the parent row. ↑ and ↓ move by
+    /// a line, and ← and →, which only the icon view has, by one item.
     package func moveSelection(
         _ direction: Selection.Direction, inLine: Bool = false, extends: Bool
     ) -> FileName? {
+        let tab = tab
         let names = tab.listing.rows.orderedNames
         let step = inLine ? 1 : tab.lineLength
+        // The parent row takes the first place of the first line.
+        let before = hasParentRow(tab) ? 1 : 0
+        if before == 1 {
+            if tab.isAtParentRow {
+                // Only down leaves it, for the item right below.
+                guard direction == .down, let name = names.dropFirst(step - 1).first else { return nil }
+                tab.selection.select(name)
+                return name
+            }
+            if !extends && arrowReachesParentRow(direction, by: step, from: tab.selection.names, in: names) {
+                tab.goToParentRow()
+                return nil
+            }
+        }
         return extends
-            ? tab.selection.extend(direction, by: step, in: names) : tab.selection.move(direction, by: step, in: names)
+            ? tab.selection.extend(direction, by: step, before: before, in: names)
+            : tab.selection.move(direction, by: step, before: before, in: names)
     }
 
-    /// ⌥ with an arrow key.
+    /// Either arrow reaches it in a listing without rows. Otherwise only up does, from the only selected item, if that is
+    /// the first one or the one right below the parent row. The count comes first, so that nothing is looked up for a
+    /// large selection.
+    private func arrowReachesParentRow(
+        _ direction: Selection.Direction, by step: Int, from selected: Set<FileName>,
+        in names: some RandomAccessCollection<FileName>
+    ) -> Bool {
+        if names.isEmpty { return true }
+        guard direction == .up, selected.count == 1, let name = selected.first else { return false }
+        return name == names.first || name == names.dropFirst(step - 1).first
+    }
+
+    /// ⌥ with an arrow key. It never reaches the parent row.
     package func moveFocusRow(_ direction: Selection.Direction, inLine: Bool = false) {
+        if direction == .up && isAtParentRow(tab) { return }
         tab.selection.moveFocusRow(
-            direction, by: inLine ? 1 : tab.lineLength, in: tab.listing.rows.orderedNames)
+            direction, by: inLine ? 1 : tab.lineLength, before: hasParentRow(tab) ? 1 : 0,
+            in: tab.listing.rows.orderedNames)
     }
 
     /// Selects the first row whose name starts with `text`, case and diacritics aside, and returns it.
@@ -122,6 +159,8 @@ extension WindowModel {
             return CommandState(isChecked: showsHiddenFiles)
         case .showTabBar:
             return CommandState(isChecked: showsTabBar)
+        case .showParentFolderRow:
+            return CommandState(isChecked: settings.showsParentFolderRow)
         case .showSidebar:
             return CommandState(isChecked: sidebarVisible)
         case .back:
@@ -141,7 +180,7 @@ extension WindowModel {
             return tab.location.fileSystem == .local ? .enabled : .disabled(.searchIsLocalOnly)
         case .open:
             // Not from the kind of the item: the listing is not observable, so a menu would not see the item arrive.
-            return tab.selection.names.isEmpty ? .disabled(.nothingSelected) : .enabled
+            return tab.selection.names.isEmpty && !isAtParentRow(tab) ? .disabled(.nothingSelected) : .enabled
         default:
             return .disabled(.notAvailableYet)
         }

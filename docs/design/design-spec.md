@@ -282,7 +282,7 @@ Mockup: [14-appearances-and-states.html](mockups/14-appearances-and-states.html)
 
 ### 8.1 Selection and keyboard focus
 
-Finder model (OQ-2): the selection is the cursor. Arrow keys move the selection; ⇧-arrows extend; ⌘-click toggles; ⇧-click extends; ⌘A selects all; type-to-select jumps by prefix. ⌥↑ / ⌥↓ move a keyboard focus row without changing the selection, and ⌥↩ toggles the focused row, so non-contiguous selection works from the keyboard. The focus row is drawn as a 2 pt inner ring in the focus colour, only in the active pane and only after the focus row has been used.
+Finder model (OQ-2): the selection is the cursor. Arrow keys move the selection; ⇧-arrows extend; ⌘-click toggles; ⇧-click extends; ⌘A selects all; type-to-select jumps by prefix. ⌥↑ / ⌥↓ move a keyboard focus row without changing the selection, and ⌥↩ toggles the focused row, so non-contiguous selection works from the keyboard. The focus row is drawn as a 2 pt inner ring in the focus colour, only in the active pane and only after the focus row has been used. The parent folder row ".." (off by default) is never selected; when the keyboard is there it has the same ring.
 
 Rename in place: Return on one selected item edits its name (name without extension pre-selected). With several items selected, Return opens Batch Rename (section 14). Esc cancels.
 
@@ -295,6 +295,7 @@ Rename in place: Return on one selected item edits its name (name without extens
 | Selected | Section 7. |
 | Cut / pending move | Icon and name at 50% opacity until pasted or cancelled. |
 | Hidden file (when shown) | Icon and name at 50% opacity. |
+| Parent folder row (when shown) | Folder icon and "..", at full opacity; the other columns are empty. VoiceOver reads "Enclosing folder" and the name of that folder. |
 | Transferring | Trailing accessory in the name cell: 14 pt determinate progress ring and percentage (11 pt, secondary). The Size column shows the final size. |
 | Being edited remotely | Trailing accessory: `pencil` and "Editing". While uploading after a save: progress ring. On failure: `exclamationmark.triangle` in red. |
 | Unreadable / no permission | `lock` badge on the icon; opening shows the error state (section 9). |

@@ -42,7 +42,7 @@ public class FileViewController: NSViewController, FileView {
     /// Replaced by tests, which must not depend on the keys that somebody holds down.
     var modifierFlags: () -> NSEvent.ModifierFlags = { NSEvent.modifierFlags }
 
-    /// Called with every baseline and after every update.
+    /// Called with every baseline and after every update, and whenever `parentRowBottom` can have changed.
     var onRowsChange: (() -> Void)?
     /// Called before the view deals with a click, and before a selection made in another way in a column that is not
     /// the active one.
@@ -101,6 +101,7 @@ public class FileViewController: NSViewController, FileView {
         connectKeyboard()
         observeSelection()
         observeActivePane()
+        observeParentRow()
         takeBaseline()
     }
 
@@ -112,7 +113,7 @@ public class FileViewController: NSViewController, FileView {
     /// Whether the rows are where the view's size puts them. Until then the top row is not the one to remember.
     var isLaidOut: Bool { true }
 
-    /// Updates the cells or items that exist, which are a few more than the visible ones.
+    /// Updates the cells or items that exist, which are a few more than the visible ones. Asks for the parent row too.
     func rewriteItems(_ isIncluded: (Int) -> Bool) {}
 
     /// Asks for the icons of these local files.
@@ -133,8 +134,17 @@ public class FileViewController: NSViewController, FileView {
         icons.cached(for: entry) ?? typeIcons.icon(for: kinds.type(for: entry))
     }
 
+    var parentRowIcon: NSImage { typeIcons.icon(for: .folder) }
+
+    /// What VoiceOver reads for the parent row.
+    var parentRowText: String {
+        let name = tab.location.path.parent?.components.last?.display ?? "/"
+        return String(
+            localized: "pane.parentRow.accessibility", defaultValue: "Enclosing folder, \(name)", bundle: .module)
+    }
+
     func rewriteItem(of name: FileName) {
-        rewriteItems { dataSource.entry(at: $0).name == name }
+        rewriteItems { !dataSource.isParentRow($0) && dataSource.entry(at: $0).name == name }
     }
 
     /// Asks for the icons of the visible rows. Nothing is read from a server for them (ui.md section 6). Without a window
@@ -142,7 +152,7 @@ public class FileViewController: NSViewController, FileView {
     func loadIcons() {
         guard folder.location.fileSystem == .local, !isStale, let window = view.window else { return }
         load(
-            content.fileRows(in: content.visibleRect).map(dataSource.entry),
+            content.fileRows(in: content.visibleRect).clamped(to: dataSource.entryRows).map(dataSource.entry),
             for: LocalIcons.Drawing(
                 size: iconSize, scale: window.backingScaleFactor,
                 appearance: content.effectiveAppearance.name))
@@ -197,6 +207,7 @@ public class FileViewController: NSViewController, FileView {
         pendingAnchor = folder.scrollAnchor
         keepsSelectionInView = !folder.isActive && pendingAnchor == nil
         changeView {
+            dataSource.showParentRow(wantsParentRow)
             show(listing.rows)
             content.reloadRows()
             scrollToTop()
@@ -218,8 +229,10 @@ public class FileViewController: NSViewController, FileView {
             let position = topRows()
             let hadUnlistedNames = hasUnlistedNames
             changeView {
+                // The places in an update are those of the listing.
                 switch update.change {
-                case .inserted(let inserted):
+                case .inserted(let places):
+                    let inserted = dataSource.viewRows(places)
                     let isSelected = content.updateRows(removing: [], inserting: inserted) { show(update.rows) }
                     if !isSelected {
                         selectNames()
@@ -228,7 +241,10 @@ public class FileViewController: NSViewController, FileView {
                     }
                     restore(position)
                 case .refreshed(let removed, let inserted, let updated):
-                    content.updateRows(removing: removed, inserting: inserted) { show(update.rows) }
+                    let updated = dataSource.viewRows(updated)
+                    content.updateRows(
+                        removing: dataSource.viewRows(removed), inserting: dataSource.viewRows(inserted)
+                    ) { show(update.rows) }
                     rewriteItems { updated.contains($0) }
                     selectNames()
                     restore(position)
@@ -279,6 +295,59 @@ public class FileViewController: NSViewController, FileView {
         onRowsChange?()
     }
 
+    // MARK: - The parent row
+
+    /// A column has none: its parent is the column to the left.
+    private var wantsParentRow: Bool { folder === tab && window.hasParentRow(tab) }
+
+    /// The lower edge of the parent row, from the top of the scroll view with the header included. nil without the row.
+    var parentRowBottom: CGFloat? {
+        dataSource.hasParentRow ? headerHeight + content.frame(ofRow: ListingDataSource.parentRow).maxY : nil
+    }
+
+    /// To be called after a change of the sizes. Without the row nobody has to hear of that.
+    func parentRowMayHaveMoved() {
+        if dataSource.hasParentRow { onRowsChange?() }
+    }
+
+    /// Whatever else decides whether there is a row raises `visit` too, and so takes a new baseline.
+    private func observeParentRow() {
+        track(for: self) {
+            _ = window.settings.showsParentFolderRow
+        } onChange: { controller in
+            Task { [weak controller] in
+                controller?.observeParentRow()
+                controller?.showParentRow()
+            }
+        }
+    }
+
+    /// Reloads, because the icon view takes long to insert an item into a large folder. Updates that still wait are turned
+    /// into rows when they are applied.
+    func showParentRow() {
+        guard !isStale, dataSource.hasParentRow != wantsParentRow else { return }
+        let position = topRows()
+        changeView {
+            dataSource.showParentRow(wantsParentRow)
+            content.reloadRows()
+            selectNames()
+            restore(position)
+        }
+        rowsDidChange(isComplete: false)
+    }
+
+    /// To the very top, so that rows that arrive later do not push it out of view.
+    func scrollToParentRow() {
+        scrollToTop()
+        dropPendingAnchor()
+    }
+
+    /// For a state view, which begins below the row: rows that are kept under it, as after a failed refresh, may have
+    /// scrolled the row away. A list at its top keeps the anchor that it still has to scroll to.
+    func revealParentRow() {
+        if !isStale, top > 0.5 { scrollToParentRow() }
+    }
+
     // MARK: - Scroll position
 
     /// The header lies over the clip view, so the top of the list is at minus this.
@@ -304,11 +373,11 @@ public class FileViewController: NSViewController, FileView {
         return content.fileRows(in: NSRect(x: 0, y: top, width: content.bounds.width, height: height))
     }
 
-    /// The visible rows from the top, and how far below the header each begins. Empty when the list is at its top.
+    /// The visible entries from the top, and how far below the header each begins. Empty when the list is at its top.
     func topRows() -> [(name: FileName, offset: CGFloat)] {
         let top = top
         guard top > 0.5 else { return [] }
-        return shownRows.map {
+        return shownRows.clamped(to: dataSource.entryRows).map {
             (dataSource.entry(at: $0).name, content.frame(ofRow: $0).minY - top)
         }
     }
@@ -332,7 +401,12 @@ public class FileViewController: NSViewController, FileView {
     func keepTopRow(_ change: () -> Void) {
         let anchor = folder.scrollAnchor
         change()
-        if let anchor { changeView { restore([(anchor, 0)]) } }
+        if let anchor {
+            changeView { restore([(anchor, 0)]) }
+        } else if dataSource.hasParentRow {
+            // The parent row is no anchor, but was in the top line.
+            changeView { scrollToTop() }
+        }
     }
 
     private func scrollToPendingAnchor(isComplete: Bool) {
@@ -355,7 +429,9 @@ public class FileViewController: NSViewController, FileView {
     /// Keeps the anchor of a folder that is not that far yet.
     private func recordScrollAnchor() {
         guard pendingAnchor == nil, isLaidOut else { return }
-        let anchor = top > 0.5 ? shownRows.first.map { dataSource.entry(at: $0).name } : nil
+        // A view that still shows the parent row counts as one at its top.
+        let first = top > 0.5 ? shownRows.first : nil
+        let anchor = first.flatMap { dataSource.isParentRow($0) ? nil : dataSource.entry(at: $0).name }
         if folder.scrollAnchor != anchor {
             folder.scrollAnchor = anchor
         }

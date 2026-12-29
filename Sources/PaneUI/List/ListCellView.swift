@@ -29,10 +29,12 @@ package final class ListCellView: NSTableCellView {
         package var alignment: NSTextAlignment
         /// At the end of the cell, for a folder in column view.
         package var hasChevron: Bool
+        /// What VoiceOver reads instead of the text. Empty for a cell that it passes over.
+        package var spokenText: String?
 
         package init(
             text: String, icon: NSImage?, isName: Bool, isDimmed: Bool, alignment: NSTextAlignment,
-            hasChevron: Bool = false
+            hasChevron: Bool = false, spokenText: String? = nil
         ) {
             self.text = text
             self.icon = icon
@@ -40,6 +42,7 @@ package final class ListCellView: NSTableCellView {
             self.isDimmed = isDimmed
             self.alignment = alignment
             self.hasChevron = hasChevron
+            self.spokenText = spokenText
         }
     }
 
@@ -120,7 +123,7 @@ package final class ListCellView: NSTableCellView {
         path.stroke()
     }
 
-    package override func isAccessibilityElement() -> Bool { true }
+    package override func isAccessibilityElement() -> Bool { content?.spokenText != "" }
     package override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
-    package override func accessibilityValue() -> Any? { content?.text }
+    package override func accessibilityValue() -> Any? { content?.spokenText ?? content?.text }
 }

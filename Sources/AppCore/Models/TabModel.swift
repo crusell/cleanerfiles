@@ -11,7 +11,9 @@ public final class TabModel {
     public private(set) var location: Location
     public private(set) var history = NavigationHistory()
     /// Raised by every navigation, also one to the same location, before anything else changes.
-    package private(set) var visit = 0
+    package private(set) var visit = 0 {
+        didSet { leaveParentRow() }
+    }
     /// Where the history has the folder that the tab showed before this one. nil also after `cancelLoading`, so that a
     /// second one does not go back to the folder that the first one left.
     @ObservationIgnored private var cameFrom: HistoryDirection?
@@ -52,9 +54,13 @@ public final class TabModel {
     public var selection = Selection() {
         didSet {
             selectsFirst = false
+            // Not compared with the old value, which would copy the names of a large selection.
+            if !selection.names.isEmpty || selection.focusRow != nil { leaveParentRow() }
             updateFolderColumns()
         }
     }
+    /// Whether the keyboard is at the parent row. Never stored, and no part of `selection`, which holds names.
+    package var isAtParentRow = false
     /// The name of the top visible row.
     public var scrollAnchor: FileName?
     /// What the file system allows in this folder. nil until whoever lists the folder has set it.
@@ -166,6 +172,18 @@ public final class TabModel {
         let rows = listing.rows
         let selected = Set(selection.names.compactMap { rows.indexByName[$0] })
         return rows.order.filter(selected.contains).map { rows.entries[Int($0)] }
+    }
+
+    // MARK: - Parent row
+
+    /// Empties the selection and moves the keyboard to the parent row.
+    package func goToParentRow() {
+        selection = Selection()
+        isAtParentRow = true
+    }
+
+    private func leaveParentRow() {
+        if isAtParentRow { isAtParentRow = false }
     }
 
     // MARK: - Columns

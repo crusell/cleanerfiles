@@ -73,13 +73,27 @@ public final class ListViewController: FileViewController {
         super.viewDidLayout()
         if isColumn { table.sizeToFit() }
         loadIcons()
+        parentRowMayHaveMoved()
     }
 
     // MARK: - Cells
 
-    /// Reads only the entry and the caches (ui.md section 2.6).
-    private func configure(_ cell: ListCellView, for field: ColumnSpec.Field, with entry: Entry) {
+    /// nil for the parent row.
+    private func entry(at row: Int) -> Entry? {
+        dataSource.isParentRow(row) ? nil : dataSource.entry(at: row)
+    }
+
+    /// Reads only the entry and the caches (ui.md section 2.6). Without an entry it is a cell of the parent row.
+    private func configure(_ cell: ListCellView, for field: ColumnSpec.Field, with entry: Entry?) {
         let isName = field == .name
+        guard let entry else {
+            cell.show(
+                ListCellView.Content(
+                    text: isName ? ".." : "", icon: isName ? parentRowIcon : nil, isName: isName, isDimmed: false,
+                    alignment: field.alignment, spokenText: isName ? parentRowText : ""),
+                metrics: metrics)
+            return
+        }
         cell.show(
             ListCellView.Content(
                 text: field == .kind ? kinds.text(for: entry) : text.text(for: field, of: entry),
@@ -92,8 +106,8 @@ public final class ListViewController: FileViewController {
     /// Updates the cells that exist, which are a few more than the visible ones.
     override func rewriteItems(_ isIncluded: (Int) -> Bool = { _ in true }) {
         table.enumerateAvailableRowViews { rowView, row in
-            guard dataSource.rows.order.indices.contains(row), isIncluded(row) else { return }
-            let entry = dataSource.entry(at: row)
+            guard (0..<dataSource.rowCount).contains(row), isIncluded(row) else { return }
+            let entry = entry(at: row)
             for (index, column) in table.tableColumns.enumerated() {
                 if let field = (column as? ListTableColumn)?.field,
                     let cell = rowView.view(atColumn: index) as? ListCellView
@@ -146,6 +160,7 @@ public final class ListViewController: FileViewController {
         rewriteItems()
         restore(position.map { ($0.name, $0.offset * scale) })
         loadIcons()
+        parentRowMayHaveMoved()
     }
 
     private func showSort() {
@@ -205,7 +220,7 @@ public final class ListViewController: FileViewController {
 
 extension ListViewController: NSTableViewDataSource {
     public func numberOfRows(in tableView: NSTableView) -> Int {
-        dataSource.rows.order.count
+        dataSource.rowCount
     }
 
     public func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
@@ -221,16 +236,23 @@ extension ListViewController: NSTableViewDelegate {
     }
 
     /// Extends by the model's anchor on ⇧-click and ⇧-drag. The table keeps its own anchor as a row number, which is
-    /// another row after a batch above, a re-sort or a selection made elsewhere.
+    /// another row after a batch above, a re-sort or a selection made elsewhere. The parent row is never selected, and
+    /// counts as the first entry there.
     public func tableView(
         _ tableView: NSTableView, selectionIndexesForProposedSelection proposed: IndexSet
     ) -> IndexSet {
         // The row under the mouse, also during a drag; -1 when the step does not come from the mouse.
         let target = table.clickedRow
         let flags = modifierFlags()
-        guard !isStale, target >= 0, flags.contains(.shift), !flags.contains(.command) else { return proposed }
+        guard !isStale, target >= 0, flags.contains(.shift), !flags.contains(.command) else {
+            guard dataSource.hasParentRow else { return proposed }
+            return proposed.subtracting([ListingDataSource.parentRow])
+        }
+        let entryRows = dataSource.entryRows
+        guard !entryRows.isEmpty else { return [] }
         var selection = folder.selection
-        selection.extend(to: dataSource.entry(at: target).name, in: dataSource.names)
+        selection.extend(
+            to: dataSource.entry(at: max(target, entryRows.lowerBound)).name, in: dataSource.names)
         return dataSource.rows(of: selection.names)
     }
 
@@ -243,7 +265,7 @@ extension ListViewController: NSTableViewDelegate {
             cell = ListCellView()
             cell.identifier = column.identifier
         }
-        configure(cell, for: column.field, with: dataSource.entry(at: row))
+        configure(cell, for: column.field, with: entry(at: row))
         return cell
     }
 
@@ -257,9 +279,10 @@ extension ListViewController: NSTableViewDelegate {
 
     /// Called for reused row views too.
     public func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
-        guard dataSource.rows.order.indices.contains(row) else { return }
-        rowView.setAccessibilityIdentifier("pane.list.row." + dataSource.entry(at: row).name.display)
-        (rowView as? ListRowView)?.isFocusRow = dataSource.entry(at: row).name == shownFocusRow
+        guard (0..<dataSource.rowCount).contains(row) else { return }
+        rowView.setAccessibilityIdentifier(
+            entry(at: row).map { "pane.list.row." + $0.name.display } ?? "pane.list.parentRow")
+        (rowView as? ListRowView)?.isFocusRow = isFocusRow(row)
     }
 
     public func tableViewColumnDidMove(_ notification: Notification) {

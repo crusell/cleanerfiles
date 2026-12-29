@@ -44,6 +44,8 @@ final class IconItemView: NSView {
         var name: String
         var icon: NSImage
         var isDimmed: Bool
+        /// What VoiceOver reads instead of the name.
+        var spokenText: String?
     }
 
     private(set) var content: Content?
@@ -156,6 +158,6 @@ final class IconItemView: NSView {
 
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .image }
-    override func accessibilityLabel() -> String? { content?.name }
+    override func accessibilityLabel() -> String? { content?.spokenText ?? content?.name }
     override func isAccessibilitySelected() -> Bool { isSelected }
 }
