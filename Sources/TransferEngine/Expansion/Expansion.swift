@@ -1,4 +1,5 @@
 import EngineProtocol
+import Foundation
 import VFS
 
 /// The actor that owns the journal, the jobs and their items: the queue of M2-T12.
@@ -47,6 +48,10 @@ package final class Expansion {
     private var nextLevel: [PendingDirectory] = []
     /// Nil until the first link of a copy is met in this run.
     private var destinationHasLinks: Bool?
+    /// Where a directory leads once its links are followed. Each is walked once per run.
+    private var resolved: [Location: [FileName]] = [:]
+    /// As many links as one path is followed through.
+    private static let maxLinkHops = 40
 
     package init(
         job: JobID, pendingItems: Int = 0,
@@ -64,14 +69,20 @@ package final class Expansion {
         if job.counters.expansionComplete { return }
         let plan = try Plan(job.spec.operation)
         destinationHasLinks = nil
+        resolved = [:]
         nextLevel = try owner.journal.pendingDirectories(of: jobID)
 
         try await addSources(of: plan, on: owner)
-        while !nextLevel.isEmpty {
-            let level = nextLevel
-            nextLevel = []
-            for directory in level { try await list(directory, plan, on: owner) }
-        }
+        // A directory can join the journal's list while this runs: a rename that becomes copy and remove. So the list
+        // is read again after the last level, with no await from the read that finds nothing to the end.
+        repeat {
+            while !nextLevel.isEmpty {
+                let level = nextLevel
+                nextLevel = []
+                for directory in level { try await list(directory, plan, on: owner) }
+            }
+            nextLevel = try owner.journal.pendingDirectories(of: jobID)
+        } while !nextLevel.isEmpty
 
         var finished = owner.currentJob(jobID)
         finished.finishExpansion()
@@ -146,6 +157,9 @@ package final class Expansion {
                 found += try await Self.discover(
                     together, into: plan.destinationDirectory, window: window ?? 1, from: fileSystem)
             }
+            for index in found.indices where try await leadsIntoItself(found[index], plan.destinationDirectory) {
+                found[index].error = .nameInvalid(found[index].source.path.components.last?.display ?? "")
+            }
             try await save(found, plan, on: owner)
             size = Self.batchSize
         }
@@ -200,6 +214,76 @@ package final class Expansion {
             discovery.error = try outcome(of: error)
         }
         return discovery
+    }
+
+    // MARK: A directory into itself
+
+    /// True for a directory that would be copied or moved into itself or below itself: the lister would find the new
+    /// copies for ever (local-files.md section 5.8). Links in the destination and above the source are followed.
+    private nonisolated(nonsending) func leadsIntoItself(_ discovery: Discovery, _ directory: Location?) async throws
+        -> Bool
+    {
+        guard let directory, directory.fileSystem == discovery.source.fileSystem, discovery.error == nil,
+            discovery.kind == .directory, discovery.action == .copy || discovery.action == .moveByRename
+        else { return false }
+        // The source is a directory and no link, so only what is above it is resolved. The root holds everything.
+        var source: [FileName] = []
+        if let name = discovery.source.path.components.last, let parent = discovery.source.path.parent {
+            source = try await resolve(Location(fileSystem: directory.fileSystem, path: parent)) + [name]
+        }
+        let destination = try await resolve(directory)
+        guard destination.count >= source.count else { return false }
+        let above = destination.prefix(source.count)
+        if above.elementsEqual(source) { return true }
+        guard zip(above, source).allSatisfy(Self.differOnlyInCase) else { return false }
+        let fileSystem = try await fileSystem(directory.fileSystem)
+        do {
+            return try await !fileSystem.capabilities(at: discovery.source.path).caseSensitive
+        } catch {
+            // Without an answer the source is refused: a list without end is worse.
+            _ = try Self.outcome(of: error)
+            return true
+        }
+    }
+
+    /// The components of where `directory` leads. A component that cannot be read is taken as it is.
+    private nonisolated(nonsending) func resolve(_ directory: Location) async throws -> [FileName] {
+        if let known = resolved[directory] { return known }
+        let fileSystem = try await fileSystem(directory.fileSystem)
+        var rest = Array(directory.path.components.reversed())
+        var result: [FileName] = []
+        var hops = 0
+        while let name = rest.popLast() {
+            // Only the target of a link can have these.
+            if name.raw.elementsEqual(".".utf8) { continue }
+            if name.raw.elementsEqual("..".utf8) {
+                _ = result.popLast()
+                continue
+            }
+            result.append(name)
+            let entry: Entry
+            do {
+                entry = try await fileSystem.stat(try VFSPath(components: result), followSymlinks: false)
+            } catch {
+                _ = try Self.outcome(of: error)
+                continue
+            }
+            guard entry.kind == .symlink, let target = entry.symlinkTarget, hops < Self.maxLinkHops else { continue }
+            hops += 1
+            result.removeLast()
+            if target.hasPrefix("/") { result = [] }
+            rest += target.split(separator: "/").reversed().map { FileName(raw: Data($0.utf8)) }
+        }
+        resolved[directory] = result
+        return result
+    }
+
+    /// Also true for equal names.
+    private static func differOnlyInCase(_ one: FileName, _ other: FileName) -> Bool {
+        guard let first = String(validating: one.raw, as: UTF8.self),
+            let second = String(validating: other.raw, as: UTF8.self)
+        else { return one == other }
+        return first.lowercased() == second.lowercased()
     }
 
     // MARK: Directories
@@ -359,7 +443,7 @@ package final class Expansion {
                 removeSourceAfter: discovery.removeSourceAfter)
             job.add(item)
             items.append(item)
-            if item.isExpanded {
+            if item.isExpanded, discovery.error == nil {
                 directories.append(
                     PendingDirectory(
                         itemID: item.item.id, source: discovery.source, depth: parent.map { $0.depth + 1 } ?? 0))

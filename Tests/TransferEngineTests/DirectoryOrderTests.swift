@@ -101,4 +101,24 @@ struct Unit_Transfer_DirectoryOrder {
         order.ended(sibling)
         #expect(order.mayFinish(1))
     }
+
+    /// A directory whose rename becomes copy and remove. Its parent waits for it once, not twice.
+    @Test func aDirectoryThatIsReopenedWaitsForItsListingAndItsChildren() {
+        var order = DirectoryOrder()
+        let moved = item(2, .directory, parent: 1, action: .moveByRename)
+        order.add([item(1, .directory), moved])
+        order.listed(1)
+        #expect(order.mayFinish(2))
+        order.reopen(2)
+        #expect(!order.mayFinish(2))
+        let child = item(3, parent: 2)
+        order.add([child])
+        order.listed(2)
+        #expect(!order.mayFinish(2))
+        order.ended(child)
+        #expect(order.mayFinish(2))
+        #expect(!order.mayFinish(1))
+        order.ended(moved)
+        #expect(order.mayFinish(1))
+    }
 }

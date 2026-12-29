@@ -21,9 +21,9 @@ private struct Arrival: Sendable {
 
 /// testing.md section 14. No result file yet: a later roadmap task owns that writer.
 ///
-/// Target P1 of transfers.md section 21 as far as expansion decides it: how soon the scheduler has something to work
-/// on. The real first byte is measured once M2-T13 has the data path.
-@Suite(.tags(.unit), .enabled(if: ProcessInfo.processInfo.environment["CFM_PERF"] == "1"))
+/// Target P1 of transfers.md section 21, measured twice: up to the hand-over of the first file, which is the part that
+/// expansion decides, and up to the first byte written, with the whole queue and the data path.
+@Suite(.tags(.unit), .serialized, .enabled(if: ProcessInfo.processInfo.environment["CFM_PERF"] == "1"))
 struct Perf_Transfer_FirstByte {
     @Test("The first file of 500,000 is handed over within 200 ms of submit")
     func firstFile() async throws {
@@ -86,6 +86,61 @@ struct Perf_Transfer_FirstByte {
         print("Perf_Transfer_FirstByte: median of 5 runs, \(file) from submit to the first file")
         if ProcessInfo.processInfo.environment["CFM_PERF_STRICT"] == "1" {
             #expect(file <= .milliseconds(200))
+        }
+    }
+
+    @Test("The first byte of 500,000 files is written within 200 ms of submit", .timeLimit(.minutes(5)))
+    func firstByte() async throws {
+        let source = SyntheticFileSystem(id: .connection(UUID()), files: manyFiles, seed: 1)
+        let from = Location(fileSystem: source.id, path: .root)
+        let to = Location(fileSystem: .local, path: .root)
+        let spec = JobSpec(
+            operation: .copy(
+                sources: [SourceRef(location: from, newName: FileName(raw: Data("tree".utf8)))],
+                destinationDirectory: to))
+
+        var toFirstByte: [Duration] = []
+        for _ in 0..<5 {
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("first-byte-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let (writes, write) = AsyncStream.makeStream(of: ContinuousClock.Instant.self)
+            // Each sink runs the hook, and only the first call counts.
+            let destination = FaultyFileSystem(
+                InMemoryFileSystem(id: .local),
+                faults: [
+                    .hook(
+                        .write, atBytes: 1,
+                        {
+                            write.yield(ContinuousClock.now)
+                            write.finish()
+                        })
+                ])
+            let queue = TransferQueue(
+                journal: try Journal(directory: directory, engineBuild: "1"),
+                sessions: FakeSessions([source, destination]), settings: EngineSettings(), clock: .system,
+                performer: DataPath(),
+                // A job that ends without a byte must not leave the test waiting.
+                onJobChange: { if $0.state.isTerminal { write.finish() } })
+
+            let submitted = ContinuousClock.now
+            let job = try await queue.submit(spec)
+            var first: ContinuousClock.Instant?
+            for await time in writes { first = time }
+            // At once, so that 500,000 rows are not written five times.
+            try await queue.cancel(job)
+            #expect(await queue.wait { $0.isEmpty })
+
+            toFirstByte.append(try #require(first) - submitted)
+            let counters = try #require(try await queue.jobs().first).counters
+            #expect(!counters.expansionComplete)
+            #expect(counters.itemsTotal < fileCount)
+        }
+
+        let byte = toFirstByte.sorted()[2]
+        print("Perf_Transfer_FirstByte: median of 5 runs, \(byte) from submit to the first byte written")
+        if ProcessInfo.processInfo.environment["CFM_PERF_STRICT"] == "1" {
+            #expect(byte <= .milliseconds(200))
         }
     }
 }

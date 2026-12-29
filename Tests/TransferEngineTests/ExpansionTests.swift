@@ -218,19 +218,21 @@ struct Unit_Transfer_Expansion {
         }
     }
 
-    /// The root of a file system has no name of its own.
+    /// The root of a file system has no name of its own. It goes to another file system: on its own it would be
+    /// copied into itself.
     @Test(arguments: ["a", ""])
     func aNewNameIsUsedForTheDestinationOnly(source path: String) async throws {
         let source = try await memory([TreeNode("a", .directory(files(1)))])
         let job = newJob(
             .copy(
                 sources: [SourceRef(location: try here(path), newName: FileName(raw: Data("b".utf8)))],
-                destinationDirectory: try here("in")))
+                destinationDirectory: path.isEmpty ? try there("in") : try here("in")))
         let below = path.isEmpty ? ["", "/a", "/a/\(name(0))"] : ["", "/\(name(0))"]
         let sources = try below.map { try here(path + $0) }
-        let destinations = try below.map { try here("in/b" + $0) }
+        let destinations = try below.map { path.isEmpty ? try there("in/b" + $0) : try here("in/b" + $0) }
         try await withJournalDirectory { directory in
-            let consumer = try ExpansionConsumer(journalIn: directory, job: job, fileSystem: provider(source))
+            let consumer = try ExpansionConsumer(
+                journalIn: directory, job: job, fileSystem: provider(source, InMemoryFileSystem(id: far)))
             try await consumer.run()
             #expect(await consumer.all.map(\.item.source) == sources)
             #expect(await consumer.all.map(\.item.destination) == destinations)

@@ -1,0 +1,214 @@
+import Foundation
+import Synchronization
+import TestSupport
+import VFS
+
+/// Lists the calls it receives and passes them on. Copies share one list.
+struct RecordingFileSystem: FileSystem {
+    typealias Operation = FaultyFileSystem.Operation
+
+    /// Reads and writes of a stream are not listed, but `finish` is.
+    struct Call: Sendable, Equatable {
+        let operation: Operation
+        /// Two for `rename` and `copyWithinFileSystem`: from, to.
+        let paths: [VFSPath]
+        var mode: WriteOptions.Mode?
+        var overwrite: Bool?
+    }
+
+    private final class Log: Sendable {
+        let calls = Recorder<Call>()
+        let openStreams = Mutex(0)
+        let writes = Mutex(0)
+    }
+
+    let id: FileSystemID
+    private let wrapped: any FileSystem
+    private let log = Log()
+    /// These throw `unsupported` and are not passed on. They are listed.
+    var unsupported: Set<Operation> = []
+    /// Runs after the call is listed and before it is passed on.
+    var before: @Sendable (Call) async throws -> Void = { _ in }
+    /// What `stat` says instead of the entry.
+    var stated: @Sendable (VFSPath, Entry) -> Entry = { $1 }
+    /// `copyWithinFileSystem` first reports these from a thread of its own, as `copyfile` does.
+    var reports: [UInt64] = []
+    /// What `freeSpace` says instead.
+    var freeSpace: UInt64?
+
+    /// With another `id` it is the same folder tree through a second connection.
+    init(_ wrapped: any FileSystem, id: FileSystemID? = nil) {
+        self.wrapped = wrapped
+        self.id = id ?? wrapped.id
+    }
+
+    var calls: [Call] { log.calls.values }
+
+    func calls(_ operation: Operation) -> [Call] { calls.filter { $0.operation == operation } }
+
+    /// Sources that were not closed, and sinks that were neither finished nor aborted.
+    var openStreams: Int { log.openStreams.withLock { $0 } }
+
+    /// How often a sink was asked to write.
+    var writes: Int { log.writes.withLock { $0 } }
+
+    private func enter(
+        _ operation: Operation, _ paths: VFSPath..., mode: WriteOptions.Mode? = nil, overwrite: Bool? = nil
+    ) async throws {
+        try await enter(Call(operation: operation, paths: paths, mode: mode, overwrite: overwrite))
+    }
+
+    private func enter(_ call: Call) async throws {
+        log.calls.append(call)
+        try await before(call)
+        if unsupported.contains(call.operation) {
+            throw VFSError.unsupported(operation: call.operation.rawValue)
+        }
+    }
+
+    func capabilities(at path: VFSPath) async throws -> Capabilities {
+        try await enter(.capabilities, path)
+        return try await wrapped.capabilities(at: path)
+    }
+
+    func list(_ directory: VFSPath) -> AsyncThrowingStream<[Entry], any Error> {
+        log.calls.append(Call(operation: .list, paths: [directory]))
+        return wrapped.list(directory)
+    }
+
+    func stat(_ path: VFSPath, followSymlinks: Bool) async throws -> Entry {
+        try await enter(.stat, path)
+        return stated(path, try await wrapped.stat(path, followSymlinks: followSymlinks))
+    }
+
+    func makeName(_ display: String) async throws -> FileName {
+        try await enter(.makeName)
+        return try await wrapped.makeName(display)
+    }
+
+    func openRead(_ path: VFSPath, offset: UInt64) async throws -> any ByteSource {
+        try await enter(.openRead, path)
+        let source = try await wrapped.openRead(path, offset: offset)
+        return Stream(self, source: source)
+    }
+
+    func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
+        try await enter(.openWrite, path, mode: options.mode)
+        let sink = try await wrapped.openWrite(path, options: options)
+        return Stream(self, sink: sink, path: path)
+    }
+
+    func createDirectory(_ path: VFSPath) async throws {
+        try await enter(.createDirectory, path)
+        try await wrapped.createDirectory(path)
+    }
+
+    func remove(_ path: VFSPath) async throws {
+        try await enter(.remove, path)
+        try await wrapped.remove(path)
+    }
+
+    func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
+        try await enter(.rename, from, to, overwrite: overwrite)
+        try await wrapped.rename(from, to: to, overwrite: overwrite)
+    }
+
+    func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws {
+        try await enter(.setAttributes, path)
+        try await wrapped.setAttributes(path, changes)
+    }
+
+    func copyWithinFileSystem(
+        _ from: VFSPath, to: VFSPath, progress: (@Sendable (_ bytesDone: UInt64) -> Void)?
+    ) async throws {
+        try await enter(.copyWithinFileSystem, from, to)
+        if !reports.isEmpty, let progress {
+            await withCheckedContinuation { continuation in
+                Thread.detachNewThread { [reports] in
+                    for bytes in reports { progress(bytes) }
+                    continuation.resume()
+                }
+            }
+            try Task.checkCancellation()
+        }
+        try await wrapped.copyWithinFileSystem(from, to: to, progress: progress)
+    }
+
+    func checksum(_ path: VFSPath, algorithm: ChecksumAlgorithm) async throws -> Data {
+        try await enter(.checksum, path)
+        return try await wrapped.checksum(path, algorithm: algorithm)
+    }
+
+    func freeSpace(at path: VFSPath) async throws -> UInt64 {
+        try await enter(.freeSpace, path)
+        if let freeSpace { return freeSpace }
+        return try await wrapped.freeSpace(at: path)
+    }
+
+    func trash(_ path: VFSPath) async throws -> VFSPath? {
+        try await enter(.trash, path)
+        return try await wrapped.trash(path)
+    }
+
+    func removeMany(_ paths: [VFSPath]) async throws -> [VFSPath: VFSError] {
+        try await enter(Call(operation: .removeMany, paths: paths))
+        return try await wrapped.removeMany(paths)
+    }
+
+    func resumableWriteOffset(_ path: VFSPath) async throws -> UInt64? {
+        try await enter(.resumableWriteOffset, path)
+        return try await wrapped.resumableWriteOffset(path)
+    }
+
+    func createSymlink(at path: VFSPath, target: String) async throws {
+        try await enter(.createSymlink, path)
+        try await wrapped.createSymlink(at: path, target: target)
+    }
+
+    private actor Stream: ByteSource, ByteSink {
+        private let fileSystem: RecordingFileSystem
+        private let source: (any ByteSource)?
+        private let sink: (any ByteSink)?
+        private let path: VFSPath
+        private var isOpen = true
+
+        init(
+            _ fileSystem: RecordingFileSystem, source: (any ByteSource)? = nil, sink: (any ByteSink)? = nil,
+            path: VFSPath = .root
+        ) {
+            self.fileSystem = fileSystem
+            self.source = source
+            self.sink = sink
+            self.path = path
+            fileSystem.log.openStreams.withLock { $0 += 1 }
+        }
+
+        func read(upTo count: Int) async throws -> Data? { try await source?.read(upTo: count) }
+
+        func close() async {
+            await source?.close()
+            ended()
+        }
+
+        func write(_ data: Data) async throws {
+            fileSystem.log.writes.withLock { $0 += 1 }
+            try await sink?.write(data)
+        }
+
+        func finish() async throws {
+            try await fileSystem.enter(.finish, path)
+            try await sink?.finish()
+            ended()
+        }
+
+        func abort() async {
+            await sink?.abort()
+            ended()
+        }
+
+        private func ended() {
+            if isOpen { fileSystem.log.openStreams.withLock { $0 -= 1 } }
+            isOpen = false
+        }
+    }
+}

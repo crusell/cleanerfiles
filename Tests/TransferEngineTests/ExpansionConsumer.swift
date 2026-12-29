@@ -159,6 +159,21 @@ actor ExpansionConsumer: ExpansionOwner {
         try journal.save(job, items: [item])
     }
 
+    /// What the queue does with a directory whose rename became copy and remove: its children are still to be listed.
+    func copyInstead(_ id: JobItemID) throws {
+        var item = currentItem(id)
+        try change(&item, to: .running)
+        try job.update(&item) {
+            $0.action = .copy
+            $0.state = .awaitingChildren
+        }
+        item.removeSourceAfter = true
+        items[id] = item
+        order.add([item])
+        guard let source = item.item.source else { preconditionFailure("A directory to move has a source") }
+        try journal.save(job, items: [item], discovered: [PendingDirectory(itemID: id, source: source, depth: 0)])
+    }
+
     private func change(_ item: inout TransferItem, to state: JobItem.State) throws {
         let before = item.item.state
         try job.update(&item) { $0.state = state }

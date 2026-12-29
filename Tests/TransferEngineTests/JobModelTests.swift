@@ -98,6 +98,26 @@ struct Unit_Transfer_JobModel {
         #expect(job.job == expected)
     }
 
+    @Test func theDetailsOfAnItemReplaceEachOtherAsAWhole() throws {
+        let job = newJob()
+        let item = newItem(1, of: job, size: 10)
+        var details = ItemDetails(item)
+        details.tempName = FileName(raw: Data("t".utf8))
+        details.step = .replacing
+        details.sourceSnapshot = Snapshot(size: 1, modified: nil, etag: nil)
+        details.resultPath = try VFSPath.root.appending("r")
+        details.wasServerSide = true
+        details.previousAttributes = AttributeChanges(locked: true)
+        details.warnings = ["w"]
+        var changed = item
+        changed.apply(details)
+        #expect(changed != item)
+        #expect(ItemDetails(changed) == details)
+        // Nothing else has changed.
+        changed.apply(ItemDetails(item))
+        #expect(changed == item)
+    }
+
     @Test func aRejectedMoveChangesNothing() {
         var job = newJob()
         var item = newItem(1, of: job, size: 10)
