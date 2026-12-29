@@ -45,11 +45,7 @@ public actor KnownHostsStore {
     public func forget(_ entry: KnownHost) throws(VFSError) {
         var wanted = entry
         wanted.trustedAt = nil
-        let lines = try Self.lines(of: path)
-        let kept = lines.filter { KnownHostsLine($0)?.knownHost != wanted }
-        guard kept.count < lines.count else { return }
-        try Self.replace(path, with: Data(kept.joined()))
-        changeDates { $0[Self.dateKey(entry)] = nil }
+        _ = try remove(from: Self.lines(of: path)) { $0.knownHost == wanted }
     }
 
     /// Before an `ssh` starts: creates the folder (0700) and an empty file (0600) when they are missing.
@@ -117,11 +113,18 @@ public actor KnownHostsStore {
         guard Self.oldKey(in: lines, host: host, line: line, keyType: keyType, offered: offered) != nil else {
             throw .hostKeyRejected
         }
+        return try remove(from: lines) { $0.names(host) }
+    }
+
+    /// Writes `lines` without the entries that match, if there are any, and takes away their dates.
+    private func remove(
+        from lines: [Data], where matches: (KnownHostsLine) -> Bool
+    ) throws(VFSError) -> RemovedKnownHosts {
         var kept: [Data] = []
         var removed = RemovedKnownHosts(lines: [], dates: [:])
         let dates = dates()
         for line in lines {
-            if let entry = KnownHostsLine(line), entry.names(host) {
+            if let entry = KnownHostsLine(line), matches(entry) {
                 removed.lines.append(line)
                 let key = Self.dateKey(entry.knownHost)
                 removed.dates[key] = dates[key]
@@ -129,6 +132,7 @@ public actor KnownHostsStore {
                 kept.append(line)
             }
         }
+        guard !removed.lines.isEmpty else { return removed }
         try Self.replace(path, with: Data(kept.joined()))
         changeDates { dates in
             for key in removed.dates.keys { dates[key] = nil }

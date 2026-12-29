@@ -23,7 +23,6 @@ actor HostKeyFlow {
     private struct ChangedKey {
         let key: ChangedHostKey
         let request: HostKeyRequest
-        let isReplaceable: Bool
     }
 
     private let connection: ConnectionID
@@ -34,8 +33,6 @@ actor HostKeyFlow {
 
     /// By the name in known_hosts, in lower case. The last one counts.
     private var decisions: [String: Decision] = [:]
-    /// The names about whose changed key the user was asked.
-    private var askedAboutChange: Set<String> = []
     /// The user chose "connect once", so no later attempt may write a key straight into the app's file.
     private var usesScratchFile = false
     /// The next attempt can go on without another question.
@@ -55,7 +52,7 @@ actor HostKeyFlow {
         self.connection = connection
         self.store = store
         self.scratchPath = scratchPath
-        userFile = "\(homeDirectory)/.ssh/known_hosts"
+        userFile = SSHConfigFile.userKnownHostsFile(in: homeDirectory)
         self.handler = handler
     }
 
@@ -169,8 +166,9 @@ actor HostKeyFlow {
     func readChangedKey(in standardError: Data) async {
         guard let key = ChangedHostKey(standardError: standardError) else { return }
         let name = key.address.name.lowercased()
-        guard let hop = hops.first(where: { $0.knownHostsName == name }), !askedAboutChange.contains(name),
-            [scratchFile, store.path, userFile, "/etc/ssh/ssh_known_hosts"].contains(key.file)
+        // The user is asked about a changed key once: after any other answer than "replace" the connect has ended.
+        guard let hop = hops.first(where: { $0.knownHostsName == name }), decisions[name]?.kind != .replace,
+            [scratchFile, store.path, userFile, SSHConfigFile.systemKnownHostsFile].contains(key.file)
         else { return }
 
         var old = TrustedHostKey(
@@ -188,8 +186,7 @@ actor HostKeyFlow {
             key: key,
             request: HostKeyRequest(
                 connection: connection, host: key.address.host, port: hop.port, keyType: key.keyType,
-                fingerprint: key.fingerprint, state: .changed(old)),
-            isReplaceable: old.isReplaceable)
+                fingerprint: key.fingerprint, state: .changed(old)))
     }
 
     /// After `settle`: returns when the user's decision allows another attempt, and asks about a changed key for that.
@@ -206,10 +203,9 @@ actor HostKeyFlow {
 
         let (key, request) = (changed.key, changed.request)
         let name = key.address.name.lowercased()
-        askedAboutChange.insert(name)
         let answer = await untilCancelled { [handler] in await handler.confirmHostKey(request) }
         guard let answer, !Task.isCancelled else { throw .cancelled }
-        guard answer == .replace, changed.isReplaceable else { throw .hostKeyRejected }
+        guard answer == .replace, key.file == store.path else { throw .hostKeyRejected }
         let entries = try await store.remove(
             host: name, line: key.line, keyType: key.oldKeyType, offered: key.fingerprint)
         removed = (name, entries)

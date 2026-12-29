@@ -146,7 +146,7 @@ public struct ComposeStack: Sendable {
             process.standardInput = FileHandle.nullDevice
             // Both streams of `compose logs` go to one file. sshd logs to its standard error, and `docker compose logs`
             // may pass that on to its own (Compose 2.39 writes it to standard output).
-            let merged = arguments.drop { $0 != "--profile" }.dropFirst(2).first == Verb.logs.rawValue
+            let merged = arguments.contains(Verb.logs.rawValue)
             let out = try FileHandle(forWritingTo: files[0])
             process.standardOutput = out
             process.standardError = merged ? out : try FileHandle(forWritingTo: files[1])

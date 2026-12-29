@@ -16,6 +16,7 @@ public struct SSHResolvedHost: Sendable, Equatable {
     /// The way to this host may lead over hosts that are not in `jumpHosts`: a `ProxyCommand` may run an `ssh` of its
     /// own, and `ssh -G` expands neither a `%` token in a `ProxyJump` nor what the shell replaces when `ssh` runs it.
     let hasUnknownProxy: Bool
+    var isBehindProxy: Bool { !jumpHosts.isEmpty || hasUnknownProxy }
 
     /// Nil when the user or the host name is missing. `homeDirectory` replaces the `~` that `ssh -G` leaves in the
     /// path of a key.

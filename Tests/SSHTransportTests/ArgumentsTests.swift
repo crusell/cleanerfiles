@@ -75,6 +75,10 @@ import VFS
             #expect(ssh.resolve(channel) == ["/usr/bin/ssh", "-G"] + ssh.controlMaster(channel).dropFirst())
         }
         #expect(
+            ssh.controlMaster(.sftp, behindProxy: true)
+                == master[..<11] + ["-o", "ConnectTimeout=86400"] + master[11...]
+                + ["-s", "--", "files.example.com", "sftp"])
+        #expect(
             try ssh.subsystem("sftp") == [
                 "/usr/bin/ssh", "-T", "-S", Self.control, "-F", Self.config, "-o", "ControlMaster=no",
                 "-o", "RemoteCommand=none", "-o", "StdinNull=no", "-o", "ProxyCommand=/usr/bin/false",

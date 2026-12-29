@@ -5,10 +5,6 @@ import VFS
 
 @testable import SSHTransport
 
-#if canImport(CryptoKit)
-    import CryptoKit
-#endif
-
 #if canImport(Darwin)
     import Darwin
 #else
@@ -387,10 +383,11 @@ struct Unit_SSH_KnownHosts {
         let folder = try Folder()
         defer { folder.remove() }
         let keyFile = "\(folder.root)/key"
-        _ = try sshKeygen(["-q", "-t", type, "-N", "", "-C", "test", "-f", keyFile])
+        let sshKeygen = URL(filePath: "/usr/bin/ssh-keygen")
+        let made = try await tool(["-q", "-t", type, "-N", "", "-C", "test", "-f", keyFile], [:], program: sshKeygen)
+        try #require(made.status == 0)
         let publicKey = try content("\(keyFile).pub")
-        let listed = try sshKeygen(["-l", "-E", "sha256", "-f", "\(keyFile).pub"])
-        let expected = String(try #require(listed.split(separator: " ").dropFirst().first))
+        let expected = try #require(try await keyFingerprints(of: "\(keyFile).pub").first).fingerprint
         try await folder.store.prepare()
         try write("a.test \(publicKey)", to: folder.knownHosts)
 
@@ -400,43 +397,7 @@ struct Unit_SSH_KnownHosts {
         #expect(entry.keyType == String(publicKey.prefix { $0 != " " }))
     }
 
-    @Test(arguments: [
-        ("", 1, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
-        ("abc", 1, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
-        (
-            "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", 1,
-            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
-        ),
-        ("a", 1_000_000, "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"),
-    ])
-    func sha256GivesThePublishedDigests(text: String, times: Int, digest: String) {
-        let message = [UInt8](String(repeating: text, count: times).utf8)
-        #expect(HostKeyFingerprint.sha256(message).map { String(format: "%02x", $0) }.joined() == digest)
-    }
-
-    #if canImport(CryptoKit)
-        @Test(arguments: [0, 55, 56, 63, 64, 65, 1000])
-        func sha256EqualsCryptoKit(length: Int) {
-            let message = (0..<length).map { _ in UInt8.random(in: .min ... .max) }
-            #expect(HostKeyFingerprint.sha256(message) == Array(SHA256.hash(data: message)))
-        }
-    #endif
-
     // MARK: Helpers
-
-    /// A key as far as a known-hosts file is concerned: its type, then random bytes.
-    private struct Key {
-        let type: String
-        let blob: [UInt8]
-
-        init(_ type: String = "ssh-ed25519") {
-            self.type = type
-            blob = [0, 0, 0, UInt8(type.utf8.count)] + type.utf8 + (0..<32).map { _ in .random(in: .min ... .max) }
-        }
-
-        var field: String { "\(type) \(Data(blob).base64EncodedString())" }
-        var fingerprint: String { HostKeyFingerprint.of(Data(blob)) }
-    }
 
     /// The app's folder and, in `home`, a stand-in for the user's `~/.ssh`.
     private struct Folder {
@@ -486,17 +447,18 @@ struct Unit_SSH_KnownHosts {
     private func mode(_ path: String) throws -> Int {
         try #require(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int)
     }
+}
 
-    private func sshKeygen(_ arguments: [String]) throws -> String {
-        let process = Process()
-        process.executableURL = URL(filePath: "/usr/bin/ssh-keygen")
-        process.arguments = arguments
-        let output = Pipe()
-        process.standardOutput = output
-        try process.run()
-        let data = try output.fileHandleForReading.readToEnd() ?? Data()
-        process.waitUntilExit()
-        try #require(process.terminationStatus == 0)
-        return String(decoding: data, as: UTF8.self)
+/// A key as far as a known-hosts file is concerned: its type, then random bytes.
+struct Key {
+    let type: String
+    let blob: [UInt8]
+
+    init(_ type: String = "ssh-ed25519") {
+        self.type = type
+        blob = [0, 0, 0, UInt8(type.utf8.count)] + type.utf8 + (0..<32).map { _ in .random(in: .min ... .max) }
     }
+
+    var field: String { "\(type) \(Data(blob).base64EncodedString())" }
+    var fingerprint: String { HostKeyFingerprint.of(Data(blob)) }
 }

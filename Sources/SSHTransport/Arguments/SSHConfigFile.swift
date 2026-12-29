@@ -10,13 +10,17 @@ import VFS
 /// The generated `-F` file. It exists because options on the command line do not reach the `ssh` that a jump host
 /// needs. The first value of an option wins, so the forced options come before the user's config.
 public struct SSHConfigFile: Sendable {
+    static let systemKnownHostsFile = "/etc/ssh/ssh_known_hosts"
+
+    static func userKnownHostsFile(in homeDirectory: String) -> String { "\(homeDirectory)/.ssh/known_hosts" }
+
     public let contents: String
 
     /// The paths must have passed `String.isAbsoluteSSHPath`. With a scratch file, `ssh` adds a new key to it and not
     /// to `knownHostsFile`.
     init(knownHostsFile: String, scratchKnownHostsFile: String?, homeDirectory: String, useUserConfig: Bool) {
         // Never `~`: ssh takes it from the password database, not from HOME.
-        let knownHosts = [scratchKnownHostsFile, knownHostsFile, "\(homeDirectory)/.ssh/known_hosts"]
+        let knownHosts = [scratchKnownHostsFile, knownHostsFile, Self.userKnownHostsFile(in: homeDirectory)]
             .compactMap { $0.map(SSHQuoting.optionValue) }.joined(separator: " ")
         var lines = [
             "ControlMaster no",
@@ -39,7 +43,7 @@ public struct SSHConfigFile: Sendable {
             "ForwardX11 no",
             // With any of these a user's config can make ssh trust a key that the app has never shown: from another
             // file, from a command, from DNS, or without any check.
-            "GlobalKnownHostsFile /etc/ssh/ssh_known_hosts",
+            "GlobalKnownHostsFile \(Self.systemKnownHostsFile)",
             "KnownHostsCommand none",
             "VerifyHostKeyDNS no",
             "NoHostAuthenticationForLocalhost no",
@@ -60,7 +64,7 @@ public struct SSHConfigFile: Sendable {
 
     /// Creates or replaces the file with mode 0600. The replacement is one step, because an `ssh` that starts
     /// meanwhile must not read a file without some of the forced options.
-    public func write(to path: String) throws {
+    public func write(to path: String) throws(VFSError) {
         let directory = path.lastIndex(of: "/").map { path[...$0] } ?? ""
         var template = Array("\(directory)wXXXXXXXXXX".utf8CString)
         // mkstemp creates the file with mode 0600.

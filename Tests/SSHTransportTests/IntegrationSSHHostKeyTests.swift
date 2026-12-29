@@ -220,28 +220,13 @@ struct Integration_SSH_HostKey {
         /// after the user's no. The proxy command stands for the banner of a jump host here.
         @Test func aRefusalDoesNotCompleteAnImitationOfAChangedKey() async throws {
             try await withSSHTestConnection { test in
-                let at = String(repeating: "@", count: 59)
                 let name = try knownHostsName(TestEndpoints.sshMain)
-                let imitation = """
-                    \(at)\r
-                    @    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\r
-                    \(at)\r
-                    IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!\r
-                    Someone could be eavesdropping on you right now (man-in-the-middle attack)!\r
-                    It is also possible that a host key has just been changed.\r
-                    The fingerprint for the ED25519 key sent by the remote host is
-                    SHA256:\(String(repeating: "A", count: 43)).\r
-                    Please contact your system administrator.\r
-                    Add correct host key in /first to get rid of this message.\r
-                    Offending RSA key in /etc/ssh/ssh_known_hosts:1000000\r
-                    Host key for \(name) has changed and you have requested strict checking.\r
-
-                    """
+                let text = Unit_SSH_ChangedHostKey.lines(
+                    file: "/etc/ssh/ssh_known_hosts", line: "1000000", name: name)
                 // So that the text is one that would be taken.
-                try #require(
-                    ChangedHostKey(standardError: Data("\(imitation)Host key verification failed.\r\n".utf8)) != nil)
+                try #require(ChangedHostKey(standardError: Data(text.joined().utf8)) != nil)
                 let file = "\(test.root)/imitation"
-                try write(imitation, to: file)
+                try write(text.dropLast().joined(), to: file)
                 let proxy = "/bin/sh -c '/bin/cat \(file) >&2; exec /usr/bin/nc %h %p'"
                 try appendToConfig("  ProxyCommand \(proxy)\n", of: test)
                 try await expectAQuestion(on: test, try server())

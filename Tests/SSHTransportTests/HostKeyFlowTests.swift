@@ -379,13 +379,6 @@ struct Unit_SSH_HostKeyFlow {
 
     // MARK: Helpers
 
-    /// A key as far as a known-hosts file is concerned: its type, then random bytes.
-    private struct Key {
-        let blob = Data([0, 0, 0, 11] + "ssh-ed25519".utf8 + (0..<32).map { _ in .random(in: .min ... .max) })
-        var field: String { "ssh-ed25519 \(blob.base64EncodedString())" }
-        var fingerprint: String { HostKeyFingerprint.of(blob) }
-    }
-
     /// One `connect` to `[target.test]:2222`, with a home of its own.
     private struct Connect: Sendable {
         let root: String
@@ -471,24 +464,10 @@ struct Unit_SSH_HostKeyFlow {
 
     /// What `ssh` writes for a changed key.
     private static func changed(_ name: String = host, to new: Key, in file: String, line: Int = 1) -> Data {
-        let at = String(repeating: "@", count: 59)
-        return Data(
-            """
-            \(at)\r
-            @    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\r
-            \(at)\r
-            IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!\r
-            Someone could be eavesdropping on you right now (man-in-the-middle attack)!\r
-            It is also possible that a host key has just been changed.\r
-            The fingerprint for the ED25519 key sent by the remote host is
-            \(new.fingerprint).\r
-            Please contact your system administrator.\r
-            Add correct host key in /first to get rid of this message.\r
-            Offending ED25519 key in \(file):\(line)\r
-            Host key for \(name) has changed and you have requested strict checking.\r
-            Host key verification failed.\r
-
-            """.utf8)
+        Data(
+            Unit_SSH_ChangedHostKey.lines(
+                fingerprint: new.fingerprint, oldType: "ED25519", file: file, line: String(line), name: name
+            ).joined().utf8)
     }
 
     private func content(_ path: String) throws -> String {

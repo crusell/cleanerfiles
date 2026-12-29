@@ -179,19 +179,29 @@ public actor SSHProcessTransport: SSHChannelProvider {
         let hostKeys = HostKeyFlow(
             connection: connection, store: settings.knownHosts, scratchPath: paths.scratchKnownHostsFile,
             homeDirectory: settings.homeDirectory, handler: prompts)
+        // For every `ssh` but the master. None of them asks, and `cfm-askpass` would find no engine there.
+        let environment = try settings.environment(askpassSocket: "/dev/null", askpassToken: "")
+        let channel: SSHMasterChannel = spec.protocol == .scp ? .cat : .sftp
+        var hosts: SSHResolution?
         while true {
             let failure: VFSError
             do throws(VFSError) {
                 let configFile = try invocation.configFile(
                     knownHostsFile: settings.knownHosts.path,
                     scratchKnownHostsFile: try await hostKeys.prepareAttempt())
-                do {
-                    try configFile.write(to: paths.configFile)
-                } catch {
-                    throw error as? VFSError ?? .posix(EIO)
+                try configFile.write(to: paths.configFile)
+                // Once, because a later attempt differs in the scratch file only.
+                let resolved: SSHResolution
+                if let hosts {
+                    resolved = hosts
+                } else {
+                    resolved = try await invocation.resolveHosts(
+                        channel: channel, environment: environment, homeDirectory: settings.homeDirectory)
+                    hosts = resolved
+                    await hostKeys.setHops(resolved)
                 }
                 let connection = try await startMaster(
-                    invocation, paths: paths, channel: spec.protocol == .scp ? .cat : .sftp,
+                    invocation, hosts: resolved, paths: paths, channel: channel, environment: environment,
                     authentication: options.authentication, prompts: prompts, hostKeys: hostKeys)
                 await hostKeys.finishLogin()
                 return connection
@@ -206,15 +216,10 @@ public actor SSHProcessTransport: SSHChannelProvider {
     }
 
     private func startMaster(
-        _ invocation: SSHInvocation, paths: SSHRuntimePaths, channel: SSHMasterChannel,
-        authentication: SSHAuthentication, prompts: any SSHPromptHandler, hostKeys: HostKeyFlow
+        _ invocation: SSHInvocation, hosts: SSHResolution, paths: SSHRuntimePaths, channel: SSHMasterChannel,
+        environment: [String: String], authentication: SSHAuthentication, prompts: any SSHPromptHandler,
+        hostKeys: HostKeyFlow
     ) async throws(VFSError) -> SSHConnection {
-        // For every `ssh` but the master. None of them asks, and `cfm-askpass` would find no engine there.
-        let environment = try settings.environment(askpassSocket: "/dev/null", askpassToken: "")
-        let hosts = try await invocation.resolveHosts(
-            channel: channel, environment: environment, homeDirectory: settings.homeDirectory)
-        await hostKeys.setHops(hosts)
-
         let router = SSHPromptRouter(
             classifier: PromptClassifier(
                 target: hosts.target, jumpHosts: hosts.jumpHosts, authentication: authentication),
@@ -225,16 +230,11 @@ public actor SSHProcessTransport: SSHChannelProvider {
         defer { askpass.close() }
         let masterEnvironment = try settings.environment(
             askpassSocket: askpass.socketPath, askpassToken: askpass.token)
-        var arguments = invocation.controlMaster(channel)
-        // Behind a proxy, `ConnectTimeout` also counts while the jump host's `ssh` waits for the user, so it must be
-        // long; `loginTimeLimit` does not count that time. Not `none`: that leaves the value of the `-F` file in force.
-        // A second jump host's `ssh` still has that one.
-        if !hosts.target.jumpHosts.isEmpty || hosts.target.hasUnknownProxy {
-            arguments.insert(contentsOf: ["-o", "ConnectTimeout=86400"], at: 1)
-        }
         let master = try askpass.admitGroup(\.pid) { () throws(VFSError) in
             // Nothing is ever written to the pipe. The master ends when it closes, so also when the engine dies.
-            try ChildProcess(arguments, environment: masterEnvironment, input: .pipe, output: .null)
+            try ChildProcess(
+                invocation.controlMaster(channel, behindProxy: hosts.target.isBehindProxy),
+                environment: masterEnvironment, input: .pipe, output: .null)
         }
         loginMaster = master
         defer { loginMaster = nil }
@@ -268,9 +268,9 @@ public actor SSHProcessTransport: SSHChannelProvider {
             if let refusal = router.refusal { throw refusal }
             if let exit = master.exit {
                 log.warning("The login failed: ssh ended with status \(.public(String(exit.status)))")
-                throw SSHFailure.error(
-                    standardError: master.errorOutput, status: exit.status, source: .master,
-                    refusal: router.refusal)
+                // A refusal can have come since the look at the start of the loop.
+                throw router.refusal
+                    ?? SSHFailure.error(standardError: master.errorOutput, status: exit.status, source: .master)
             }
             switch check?.exit?.status {
             case 0: return

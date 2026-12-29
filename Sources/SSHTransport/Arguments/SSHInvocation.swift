@@ -70,17 +70,21 @@ public struct SSHInvocation: Sendable {
 
     /// Not with `-N`: such a master outlives an engine that is killed. It carries `channel` on a pipe of ours instead,
     /// and ends when the pipe closes. The options before `-p` keep a user's config away from that pipe.
-    public func controlMaster(_ channel: SSHMasterChannel) -> [String] {
+    ///
+    /// Behind a proxy, `ConnectTimeout` also counts while the jump host's `ssh` waits for the user, so it must be long.
+    /// Not `none`: that leaves the value of the `-F` file in force. A second jump host's `ssh` still has that one.
+    public func controlMaster(_ channel: SSHMasterChannel, behindProxy: Bool = false) -> [String] {
         let start = [
             "/usr/bin/ssh", "-M", "-T", "-S", paths.controlPath, "-F", paths.configFile,
             "-o", "RemoteCommand=none", "-o", "StdinNull=no",
         ]
+        let timeout = behindProxy ? ["-o", "ConnectTimeout=86400"] : []
         let carried =
             switch channel {
             case .sftp: ["-s", "--", host, "sftp"]
             case .cat: ["-o", "SessionType=default", "--", host, "cat"]
             }
-        return start + port + user + jumpHost + agent + authentication + carried
+        return start + timeout + port + user + jumpHost + agent + authentication + carried
     }
 
     /// Makes `ssh` print, without a connection, what it would use for the master: input for `SSHResolvedHost`.

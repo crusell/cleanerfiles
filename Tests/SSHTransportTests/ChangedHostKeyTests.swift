@@ -5,13 +5,13 @@ import Testing
 @testable import SSHTransport
 
 @Suite(.tags(.unit, .ssh)) struct Unit_SSH_ChangedHostKey {
-    private static let fingerprint = "SHA256:yN9o18sPSRwrzL7zZwAk7fnrOt84Oc6y7TEhXSr9pVw"
+    static let fingerprint = "SHA256:yN9o18sPSRwrzL7zZwAk7fnrOt84Oc6y7TEhXSr9pVw"
     private static let at = String(repeating: "@", count: 59)
     private static let proxyEnd = "Connection closed by UNKNOWN port 65535\r\n"
     private static let forwardingFailed = "stdio forwarding failed\r\n"
 
     /// The lines that `ssh` writes for a changed key, each with its line end, as recorded from OpenSSH.
-    private static func lines(
+    static func lines(
         type: String = "ED25519", fingerprint: String = fingerprint, oldType: String = "RSA",
         file: String = "/tmp/known_hosts", line: String = "1", name: String = "[127.0.0.1]:22991"
     ) -> [String] {
