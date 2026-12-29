@@ -12,6 +12,16 @@ package func resultETag(_ document: Data) throws -> String {
     try XMLTree(document, root: "CompleteMultipartUploadResult", "CopyObjectResult", "CopyPartResult").required("ETag")
 }
 
+/// The region in the answer to `GetBucketLocation`. Amazon leaves out that of its first region, and has an old name for
+/// another.
+func bucketRegion(_ document: Data) throws -> String {
+    switch try XMLTree(document, root: "LocationConstraint").text {
+    case "": "us-east-1"
+    case "EU": "eu-west-1"
+    case let region: region
+    }
+}
+
 /// One page of `ListMultipartUploads`.
 package struct UploadListing {
     package struct Upload: Equatable {
@@ -89,15 +99,18 @@ package func completeUploadBody(_ parts: [(number: Int, etag: String)]) -> Data 
 package func deleteObjectsBody(_ keys: [Data]) -> Data? {
     var objects = ""
     for key in keys {
-        guard let text = String(validating: key, as: UTF8.self), text.unicodeScalars.allSatisfy(isAllowedInXML) else {
-            return nil
-        }
+        guard let text = textForXML(key) else { return nil }
         objects += "<Object><Key>\(escaped(text))</Key></Object>"
     }
     return Data("<Delete xmlns=\"\(namespace)\"><Quiet>true</Quiet>\(objects)</Delete>".utf8)
 }
 
 private let namespace = "http://s3.amazonaws.com/doc/2006-03-01/"
+
+/// Nil if XML cannot hold the key.
+func textForXML(_ key: Data) -> String? {
+    String(validating: key, as: UTF8.self).flatMap { $0.unicodeScalars.allSatisfy(isAllowedInXML) ? $0 : nil }
+}
 
 private func isAllowedInXML(_ scalar: Unicode.Scalar) -> Bool {
     switch scalar.value {

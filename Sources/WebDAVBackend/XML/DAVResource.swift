@@ -37,7 +37,7 @@ package struct DAVResource: Equatable {
         switch property {
         case .resourceType: break
         case .contentLength: size = UInt64(text)
-        case .modified: modified = httpDate(text)
+        case .modified: modified = Timestamp(httpDate: text)
         // Nextcloud says 1970 when it does not know.
         case .created: created = Timestamp(iso8601: text).flatMap { $0.seconds == 0 ? nil : $0.wholeSeconds }
         case .etag: details["etag"] = text
@@ -65,19 +65,4 @@ package struct DAVResource: Equatable {
             name: name, kind: isCollection ? .directory : .file, size: isCollection ? nil : size, modified: modified,
             created: created, isHidden: name.raw.first == UInt8(ascii: "."), backendSpecific: details)
     }
-}
-
-/// `Thu, 29 Feb 2024 12:34:56 GMT`, the only form that a server may write (RFC 9110 section 5.6.7).
-private func httpDate(_ text: String) -> Timestamp? {
-    let parts = text.split(separator: " ")
-    let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-    guard parts.count == 6, parts[5] == "GMT", let day = Int(parts[1]),
-        let month = months.firstIndex(of: String(parts[2])), let year = Int(parts[3])
-    else { return nil }
-    let clock = parts[4].split(separator: ":", omittingEmptySubsequences: false).map { Int($0) }
-    guard clock.count == 3, let hour = clock[0], let minute = clock[1], let second = clock[2],
-        let seconds = secondsSince1970(
-            year: year, month: month + 1, day: day, hour: hour, minute: minute, second: second)
-    else { return nil }
-    return Timestamp(seconds: seconds, nanoseconds: 0, precision: .second, zoneKnown: true)
 }

@@ -8,8 +8,8 @@ func encodedPath(_ path: Data) -> String {
 }
 
 /// The query of a URL, encoded once and in the order that is signed. The same text must be sent and signed.
-func encodedQuery(_ items: [(name: String, value: String)]) -> String {
-    items.map { (percentEncoded(Data($0.name.utf8)), percentEncoded(Data($0.value.utf8))) }
+func encodedQuery(_ items: [(name: String, value: Data)]) -> String {
+    items.map { (percentEncoded(Data($0.name.utf8)), percentEncoded($0.value)) }
         .sorted { $0 < $1 }
         .map { "\($0)=\($1)" }.joined(separator: "&")
 }
