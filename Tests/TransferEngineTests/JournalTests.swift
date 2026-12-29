@@ -741,7 +741,9 @@ struct Unit_Transfer_Journal {
         let name = try VFSPath.root.appending("part").components[0]
         try add { $0.tempName = name }
         try add { $0.isDirectPartial = true }
-        for step in [TransferItem.Step.replacing, .copied, .renamedToTemp, .published] { try add { $0.step = step } }
+        for step in [TransferItem.Step.replacing, .copied, .renamedToTemp, .published, .continuing] {
+            try add { $0.step = step }
+        }
         func decide(_ item: inout TransferItem, _ decision: ConflictDecision?) {
             var details = ItemDetails(item)
             details.conflict = decision.map { JobItem.ItemConflict(kind: .fileExists, decision: $0) }

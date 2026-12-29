@@ -248,10 +248,14 @@ package struct ItemWork: Sendable {
     /// For `finish`: some children were skipped and none has failed, so the source folder of a move is not empty and
     /// stays.
     package let hasSkippedChildren: Bool
+    /// Whether another item of the job can have written what has the item's final name.
+    package let isWrittenByOther: @Sendable () async throws -> Bool
     /// For `finish`: some children have failed, so the folder is not complete.
     package let hasFailedChildren: Bool
     /// The setting: see `isDownload`.
     package let quarantinesDownloads: Bool
+    /// The setting: if not, an interrupted item asks before it goes on (transfers.md section 7.2).
+    package let resumesAutomatically: Bool
 
     package init(
         item: TransferItem, phase: Phase, spec: JobSpec, source: (any FileSystem)?, destination: (any FileSystem)?,
@@ -260,7 +264,9 @@ package struct ItemWork: Sendable {
         collidesWithSibling: @escaping @Sendable (_ ignoringCase: Bool) async throws -> Bool = { _ in false },
         isBeingFilled: @escaping @Sendable (_ folder: Location) async throws -> Bool = { _ in false },
         isMadeByOther: @escaping @Sendable (_ folder: Location) async throws -> Bool = { _ in false },
-        hasSkippedChildren: Bool = false, hasFailedChildren: Bool = false, quarantinesDownloads: Bool = true
+        isWrittenByOther: @escaping @Sendable () async throws -> Bool = { false },
+        hasSkippedChildren: Bool = false, hasFailedChildren: Bool = false, quarantinesDownloads: Bool = true,
+        resumesAutomatically: Bool = true
     ) {
         self.item = item
         self.phase = phase
@@ -273,9 +279,11 @@ package struct ItemWork: Sendable {
         self.collidesWithSibling = collidesWithSibling
         self.isBeingFilled = isBeingFilled
         self.isMadeByOther = isMadeByOther
+        self.isWrittenByOther = isWrittenByOther
         self.hasSkippedChildren = hasSkippedChildren
         self.hasFailedChildren = hasFailedChildren
         self.quarantinesDownloads = quarantinesDownloads
+        self.resumesAutomatically = resumesAutomatically
     }
 }
 

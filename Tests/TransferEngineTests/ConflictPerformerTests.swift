@@ -356,8 +356,10 @@ struct Unit_Transfer_ConflictsPerformer {
             try await copy.destination.put(foreign, at: "to/.file.\(suffix)")
             let first = try await raised { try await copy.run() }
             #expect(first.askedKind == .partialExists)
+            #expect(first.isAboutOldFile == (suffix == "cfmold"))
 
-            var next = copy.performing.decided(.partialExists, .startOver)
+            var next = copy.performing.decided(
+                .partialExists, .startOver, isAboutOldFile: first.isAboutOldFile)
             let second = try await raised { try await next.run() }
             #expect(second.askedKind == .fileExists)
             #expect(next.savedItem.item.conflict == nil)

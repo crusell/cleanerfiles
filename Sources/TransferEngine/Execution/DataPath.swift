@@ -408,9 +408,9 @@ private struct MoveByRename {
         guard (source.kind == .directory) == (work.item.item.kind == .directory) else { throw VFSError.sourceChanged }
         let check = ConflictCheck(work: work, destination: fileSystem, capabilities: capabilities, source: source)
         let isExchange = !capabilities.atomicRename && source.kind != .directory && existing.isFileOrLink
-        let names = isExchange ? [try exchange.old] : []
+        let old = isExchange ? try exchange.old : nil
 
-        switch try await check.resolution(onto: existing, needing: names, &details) {
+        switch try await check.resolution(onto: existing, needing: old, &details) {
         case .merge:
             details.conflict = JobItem.ItemConflict(kind: .directoryExists, decision: .merge)
             try await work.save(details)

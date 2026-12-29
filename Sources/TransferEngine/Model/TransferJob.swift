@@ -24,6 +24,9 @@ package struct TransferItem: Sendable, Equatable {
         /// The item has made the folder at its destination, or shares one with the item that has, and gives it the
         /// date and permissions of its own source at the end.
         case madeFolder
+        /// The item writes at the end of the file with its final name (policy `resume`), and `sourceSnapshot` is that of
+        /// the version that it writes.
+        case continuing
     }
 
     /// Changed only by `TransferJob.update`, which keeps the counters, and by `apply`.

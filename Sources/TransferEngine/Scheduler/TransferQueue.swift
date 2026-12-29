@@ -17,6 +17,8 @@ package actor TransferQueue: ExpansionOwner {
     let speedLimit: SpeedLimit
     /// The setting. A fetch to the cache does not ask it.
     var quarantinesDownloads: Bool
+    /// The setting.
+    var resumesAutomatically: Bool
     private let onJobChange: @Sendable (Job) -> Void
     private let onConflict: @Sendable (Conflict) -> Void
     let onEvent: (@Sendable (EngineEvent) -> Void)?
@@ -65,6 +67,7 @@ package actor TransferQueue: ExpansionOwner {
         speedLimit = SpeedLimit(bytesPerSecond: settings.speedLimit, clock: clock)
         ledger = SlotLedger(runningItems: settings.runningItems)
         quarantinesDownloads = settings.quarantinesDownloads
+        resumesAutomatically = settings.resumesInterruptedTransfers
     }
 
     // MARK: Commands
@@ -109,7 +112,9 @@ package actor TransferQueue: ExpansionOwner {
     /// For a job of the journal that is not in memory.
     func makeRecord(of job: TransferJob) -> ActiveJob {
         let isExpanded = !Expansion.fileSystems(of: job.job.spec.operation).isEmpty
-        return ActiveJob(job, expansion: isExpanded ? makeExpansion(of: job.job.id) : nil)
+        let record = ActiveJob(job, expansion: isExpanded ? makeExpansion(of: job.job.id) : nil)
+        record.writers = nil
+        return record
     }
 
     /// The lister takes up the sources that have no item.
@@ -390,6 +395,12 @@ final class ActiveJob {
     var deadlines: [JobItemID: Duration] = [:]
     /// The furthest byte that the failed attempts of an item got to, until it ends.
     var reached: [JobItemID: UInt64] = [:]
+    /// The items that a pause or an interactive item stopped, and not a failure. They go on without a question. Only in
+    /// memory: of a job from the journal nobody knows why its items stopped.
+    var stoppedInOrder: Set<JobItemID> = []
+    /// Under the policy `resume`: which item may have written to a final name last, if one has. Nil if that is not known,
+    /// because the job is from the journal.
+    var writers: [ClaimKey: JobItemID]? = [:]
     var ready = ReadyItems()
     /// How many of `items` are `pending`.
     var pendingItems = 0
@@ -466,6 +477,12 @@ final class ActiveJob {
         siblingNames[item.item.id] = nil
         deadlines[item.item.id] = nil
         reached[item.item.id] = nil
+        stoppedInOrder.remove(item.item.id)
+        if job.job.spec.conflictPolicy == .resume, item.item.kind != .directory,
+            [.done, .failed].contains(item.item.state), let target = item.target
+        {
+            writers?[ClaimKey(target)] = item.item.id
+        }
         if item.item.kind == .directory, let folder = item.target {
             madeFolders[folder]?.remove(item.item.id)
             if madeFolders[folder]?.isEmpty == true { madeFolders[folder] = nil }

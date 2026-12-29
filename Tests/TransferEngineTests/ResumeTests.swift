@@ -22,17 +22,6 @@ private let foreign = bytes(chunk, seed: 4)
 private let (longAgo, later) = (date(981_173_106), date(981_173_107))
 private let aMomentLater = date(longAgo.seconds, nanoseconds: 1)
 
-/// Where the data of an unfinished copy is kept.
-private enum Partial: Sendable, CaseIterable {
-    case temporaryFile
-    /// The parts of an upload to a sink that publishes on finish.
-    case upload
-
-    var capabilities: Capabilities {
-        TransferEngineTests.capabilities { $0.sinkPublishesAtomically = self == .upload }
-    }
-}
-
 private enum Side: Sendable, CaseIterable {
     case source, destination
 }
@@ -40,8 +29,7 @@ private enum Side: Sendable, CaseIterable {
 extension InMemoryFileSystem {
     /// The content of `/from/file`, with a date that does not depend on the clock.
     fileprivate func setSource(_ data: Data, _ modified: Timestamp) async throws {
-        try await put(data, at: "from/file")
-        try await setAttributes(path("from/file"), AttributeChanges(modified: modified))
+        try await put(data, at: "from/file", modified)
     }
 }
 
@@ -84,21 +72,14 @@ private struct Case {
         setup = first.again()
         setup.source = recordedSource
         setup.destination = recordedDestination
-        held = try await Self.length(of: partial, on: destination) ?? 0
+        held = try await partial.length(on: destination) ?? 0
         #expect(held > 0)
         #expect((setup.details.tempName != nil) == (partial == .temporaryFile))
         #expect(setup.details.isDirectPartial == (partial == .upload))
         #expect(try await destination.content("to/file") == existing)
     }
 
-    private static func length(of partial: Partial, on destination: InMemoryFileSystem) async throws -> UInt64? {
-        switch partial {
-        case .temporaryFile: try await destination.content("to/.file.cfmpart").map { UInt64($0.count) }
-        case .upload: try await destination.resumableWriteOffset(path("to/file"))
-        }
-    }
-
-    var length: UInt64? { get async throws { try await Self.length(of: partial, on: destination) } }
+    var length: UInt64? { get async throws { try await partial.length(on: destination) } }
 
     func run() async throws -> ItemDetails { try await setup.run(chunkSize: chunk) }
 
@@ -272,6 +253,8 @@ struct Unit_Transfer_Resume {
         _ partial: Partial, stated: (size: UInt64?, modified: Timestamp?)
     ) async throws {
         var copy = try await Case(partial)
+        // `ask` would ask.
+        copy.setup.policy = .overwrite
         copy.recordedSource.stated = { _, entry in
             Entry(
                 name: entry.name, kind: .file, size: stated.size, modified: stated.modified, isHidden: false,
@@ -478,6 +461,7 @@ struct Unit_Transfer_Resume {
         copy.checkStreams()
 
         copy.setup = copy.setup.again()
+        copy.setup.policy = .overwrite
         copy.recordedSource = RecordingFileSystem(copy.source)
         copy.recordedDestination = RecordingFileSystem(copy.destination)
         try await copy.checkResult(try await copy.run(), changed)
