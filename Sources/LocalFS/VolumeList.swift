@@ -70,14 +70,18 @@
         }
     }
 
+    /// For all lists, so that a share without an answer holds one thread only.
+    private let networkVolumes = NetworkVolumes(limit: .milliseconds(300)) { fileURL($0).flatMap(Volume.init) }
+
     /// Blocks. The URLs are new in each call, so no value comes from the cache of a URL.
     private func mountedVolumes(includesHidden: Bool) -> [Volume] {
-        mountPoints(includesHidden: includesHidden).compactMap(fileURL).compactMap(Volume.init)
-    }
-
-    private func mountPoints(includesHidden: Bool) -> [VFSPath] {
-        mountedFileSystems().filter { includesHidden || $0.f_flags & UInt32(MNT_DONTBROWSE) == 0 }
-            .compactMap(mountPoint)
+        let mounts = mountedFileSystems().filter { includesHidden || $0.f_flags & UInt32(MNT_DONTBROWSE) == 0 }
+        let shares = networkVolumes.volumes(mounts.filter { $0.f_flags & UInt32(MNT_LOCAL) == 0 })
+        return mounts.compactMap { mount in
+            guard let path = mountPoint(of: mount) else { return nil }
+            guard mount.f_flags & UInt32(MNT_LOCAL) != 0 else { return shares[path] }
+            return fileURL(path).flatMap(Volume.init)
+        }
     }
 
     /// Not `FileManager.mountedVolumeURLs`, which can lack a volume for 8 to 17 ms after it was mounted (macOS 27.2.1).

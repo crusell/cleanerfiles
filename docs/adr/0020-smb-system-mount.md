@@ -88,7 +88,7 @@ Also measured:
 
 - macOS passes on what the server tells it: a file made on the server is reported through FSEvents after 0.1 to 0.3 s, as "must scan subdirectories". This depends on the server, so the look every 10 s stays.
 - macOS goes on with the session of a user who has signed in to the server: always while another of its shares is mounted, and sometimes just after the last one was ejected. The next mount then works without the right password.
-- After the server has stopped, the facts of the mounted volume are still read at once, a disk image that is attached then is in the volume list within 1 s, and the share can be ejected. A server that is frozen but keeps its connection was not tried.
+- After the server has stopped, `statfs` and the resource values of the mounted share often block, for more than 60 s or until the share is ejected; on an idle Mac they mostly do not. `getfsstat` with `MNT_NOWAIT` does not block. `VolumeList` therefore reads network volumes apart from the others and for a limited time, and a disk image that is attached then is in the list within 1 s. The share can be ejected. A server that is frozen but keeps its connection was not tried.
 
 ## Sources
 
