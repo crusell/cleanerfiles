@@ -344,6 +344,7 @@ struct Unit_Transfer_RecoveryJournal: SchedulerFixtures {
             Left(state: .running, isRemote: true, tempName: .part, step: $0)
         }
         + [false, true].map { Left(state: .running, isRemote: $0, step: .continuing, isMarked: $0) }
+        + [Left(state: .cancelled, tempName: .part, step: .replacing)]
 
     @Test(arguments: End.allCases)
     private func dataIsNotTrustedAfterAnEndWithoutOrder(_ end: End) throws {
@@ -374,7 +375,8 @@ struct Unit_Transfer_RecoveryJournal: SchedulerFixtures {
                         switch end {
                         case .clean: false
                         case .killed: $0.isMarked
-                        case .restarted, .unknownBoot: ![.done, .skipped, .cancelled].contains($0.state)
+                        case .restarted, .unknownBoot:
+                            ![.done, .skipped, .cancelled].contains($0.state) || $0.step == .replacing
                         }
                     })
         }

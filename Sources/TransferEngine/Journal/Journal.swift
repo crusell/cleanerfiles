@@ -223,6 +223,14 @@ package final class Journal {
             // Whatever else the row says: after a power loss it can be older than what is on the disk or the server,
             // because only the opening waits for the disk.
             try database.run("UPDATE items SET distrusts_partial_data = 1 WHERE id IN (SELECT id \(unfinished))")
+            // Its clean-up would delete the old file for the new one, which can be damaged.
+            try database.run(
+                """
+                UPDATE items SET distrusts_partial_data = 1 WHERE id IN (
+                    SELECT id FROM items INDEXED BY items_by_job_and_state
+                    WHERE job_id IN (SELECT id FROM jobs) AND state = '\(JobItem.State.cancelled.rawValue)'
+                    AND step = '\(TransferItem.Step.replacing.rawValue)')
+                """)
             return
         }
         // What the engine wrote to a local file is there, although the process is gone. A server can lack a part in the
