@@ -136,7 +136,8 @@ private func response(_ href: String, _ properties: String, status: String = "HT
 
     @Test(arguments: servers)
     func aNegativeQuotaIsUnknown(_ server: String) throws {
-        let resource = try parse(fixture(server, "depth0-quota"), path: path(of: "depth0-quota", server)).result.requested
+        let resource = try parse(fixture(server, "depth0-quota"), path: path(of: "depth0-quota", server)).result
+            .requested
         #expect(resource.availableBytes == (server.hasPrefix("sabredav") ? 906_844_295_168 : nil))
         let used: [String: UInt64] = [
             "nextcloud-35.0.4": 5_434_354_964, "owncloud-10.16.8": 5_373_397_835, "sabredav-4.7.0": 71_051_829_248,

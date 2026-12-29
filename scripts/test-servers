@@ -86,6 +86,10 @@ nginx-dav dav http://127.0.0.1:8083/
 hacdias dav http://127.0.0.1:8084/
 sftpgo-dav dav http://127.0.0.1:8086/'
 
+# The folder of the test user in Nextcloud: on the server and on disk.
+nextcloud_dav=/remote.php/dav/files/$test_user/
+nextcloud_files=/var/www/html/data/$test_user/files
+
 # The servers of the nightly profile, which run together or not at all.
 add_nightly() {
     proxies="$proxies
@@ -95,7 +99,7 @@ garage 9002 CFM_TEST_S3_SECOND
 nextcloud 8085 CFM_TEST_DAV_NEXTCLOUD"
     requests="$requests
 garage s3:garage http://127.0.0.1:9002/
-nextcloud dav http://127.0.0.1:8085/remote.php/dav/files/$test_user/"
+nextcloud dav http://127.0.0.1:8085$nextcloud_dav"
     other_servers="$other_servers garage"
     images="$images proftpd"
     file_servers="$file_servers proftpd proftpd-implicit nextcloud"
@@ -251,32 +255,29 @@ create_sftpgo_users() {
 
 # --- Seed ---
 
-nextcloud_files=/var/www/html/data/$test_user/files
-
 # Nextcloud lists what its database holds, so it scans the files after they are made.
 seed_nextcloud() {
     compose exec -T -u root nextcloud sh -c "install -d -o 33 -g 33 ${nextcloud_files%/files} $nextcloud_files &&
         sh /seed/seed.sh $nextcloud_files 33:33" </dev/null || return 1
-    settle_nextcloud 'Wed, 01 Jan 2020 00:00:00 GMT' 202001010000.00 $'seed/empty\nseed/many\nseed/names\nseed' \
+    settle_nextcloud 'Wed, 01 Jan 2020 00:00:00 GMT' 202001010000.00 seed \
         $'0 seed/\n0 seed/empty/\n0 seed/many/\n0 seed/names/'
 }
 
-# settle_nextcloud <HTTP date> <the same for touch> <folders on disk, inner ones first>
-#     <"depth path" lines to check>: scans the files. A scan can give a folder that has changed, and those above it, the
-# time of the scan. Until the listings have the times on disk, the folders get another time on disk and then the right
-# one again, inner ones first, each with a scan.
+# settle_nextcloud <HTTP date> <the same for touch> <folder on disk> <"depth path" lines to check>: scans the files. A
+# scan can give a folder that has changed, and those above it, the time of the scan. Until the listings have the times on
+# disk, every folder of the tree gets another time on disk and then the right one again, inner ones first, each with a
+# scan of that folder alone.
 settle_nextcloud() {
-    local attempt folder time
+    local attempt
     scan_nextcloud || return 1
     for attempt in 1 2 3; do
         ! nextcloud_times_are "$1" "$4" || return 0
-        while IFS= read -r folder; do
-            for time in 201912310000.00 "$2"; do
-                compose exec -T -u 33 nextcloud env TZ=UTC0 touch -t "$time" "$nextcloud_files/$folder" </dev/null ||
-                    return 1
-                scan_nextcloud || return 1
-            done
-        done <<<"$3"
+        compose exec -T -u 33 nextcloud env TZ=UTC0 sh -c 'find "$1/$2" -depth -type d | while IFS= read -r folder; do
+                for time in 201912310000.00 "$3"; do
+                    touch -t "$time" "$folder" &&
+                        php occ files:scan --quiet --shallow --path="$4/files${folder#"$1"}" </dev/null || exit 1
+                done
+            done' sh "$nextcloud_files" "$3" "$2" "$test_user" </dev/null || return 1
     done
     nextcloud_times_are "$1" "$4"
 }
@@ -291,7 +292,7 @@ nextcloud_times_are() {
     while read -r depth folder; do
         answer=$(printf 'user = "%s:%s"\n' "$test_user" "$CFM_TEST_PASSWORD" |
             http --config - --request PROPFIND --header "Depth: $depth" \
-                "http://127.0.0.1:8085/remote.php/dav/files/$test_user/$folder") || return 1
+                "http://127.0.0.1:8085$nextcloud_dav$folder") || return 1
         times=$(grep -o '<d:getlastmodified>[^<]*' <<<"$answer") || return 1
         ! grep -qvF "$1" <<<"$times" || return 1
     done <<<"$2"
@@ -359,8 +360,13 @@ abandon_on_exit() {
     trap 'exit 143' TERM
 }
 
+# random_hex <number of bytes>
+random_hex() {
+    od -An -v -N "$1" -t x1 /dev/urandom | tr -d ' \n'
+}
+
 new_password() {
-    od -An -v -N 24 -t x1 /dev/urandom | tr -d ' \n'
+    random_hex 24
 }
 
 keys_are_current() {
@@ -409,9 +415,9 @@ up() {
     CFM_TEST_PASSWORD=$(new_password)
     export CFM_TEST_USER CFM_TEST_PASSWORD
     # In the form that Garage takes: GK and 24 hexadecimal digits, and 64 of them.
-    CFM_TEST_S3_ACCESS_KEY=GK$(od -An -v -N 12 -t x1 /dev/urandom | tr -d ' \n')
-    CFM_TEST_S3_SECRET_KEY=$(od -An -v -N 32 -t x1 /dev/urandom | tr -d ' \n')
-    CFM_TEST_GARAGE_RPC_SECRET=$(od -An -v -N 32 -t x1 /dev/urandom | tr -d ' \n')
+    CFM_TEST_S3_ACCESS_KEY=GK$(random_hex 12)
+    CFM_TEST_S3_SECRET_KEY=$(random_hex 32)
+    CFM_TEST_GARAGE_RPC_SECRET=$(random_hex 32)
     export CFM_TEST_GARAGE_RPC_SECRET
     # Signs the session tokens of SeaweedFS; no test needs to know it.
     CFM_TEST_S3_STS_KEY=$(head -c 32 /dev/urandom | base64)
@@ -497,11 +503,11 @@ dav_recordings="httpd httpd 8081 / /home/test 1000:1000
 nginx nginx-dav 8083 / /home/test 1000:1000
 hacdias hacdias 8084 / /home/test 1000:1000
 sftpgo sftpgo 8086 / /srv/sftpgo/data 1000:1000
-nextcloud nextcloud 8085 /remote.php/dav/files/$test_user/ /var/www/html/data/$test_user/files 33:33"
+nextcloud nextcloud 8085 $nextcloud_dav $nextcloud_files 33:33"
 
-# The same for the S3 servers, with their region.
-s3_recordings='seaweedfs seaweedfs 9001 us-east-1
-garage garage 9002 garage'
+# The S3 servers: <service, which is also the software> <port of its proxy> <region>
+s3_recordings='seaweedfs 9001 us-east-1
+garage 9002 garage'
 
 # server_version <software> <service>: from the program or its package, without the revision of the distribution.
 server_version() {
@@ -619,8 +625,7 @@ make_recording_folder() {
     # Remembered first, so that a half-made folder is removed too.
     recording_folder="$1 $2"
     compose exec -T -u root "$1" sh /seed/recording.sh "$2" "$3" </dev/null
-    [ "$1" != nextcloud ] || settle_nextcloud 'Thu, 29 Feb 2024 12:34:56 GMT' 202402291234.56 \
-        $'recording/seed/sub dir\nrecording/seed/dir.with.dot\nrecording/seed/mål\nrecording/seed\nrecording/seed-odd\nrecording' \
+    [ "$1" != nextcloud ] || settle_nextcloud 'Thu, 29 Feb 2024 12:34:56 GMT' 202402291234.56 recording \
         $'1 recording/seed/\n0 recording/seed-odd/\n0 recording/' ||
         fail "Nextcloud does not list the folder times of the recording"
 }
@@ -704,8 +709,15 @@ s3_document() {
     cp "$work/body" "$folder/$name-$code.xml"
 }
 
+# s3_put <key>: notes the key for the removal and stores the object.
 s3_put() {
+    note_key "$1"
     s3_expect 200 PUT "/cfmtest/$1" --header 'Content-Type: application/octet-stream' --data-binary 'hello world'
+}
+
+note_key() {
+    s3_keys="$s3_keys$1
+"
 }
 
 # s3_upload <key>: starts a multipart upload, notes it for the removal and sets $upload.
@@ -732,10 +744,10 @@ remove_recorded_objects() {
         [ -z "$path" ] || case $(s3_call DELETE "/cfmtest/$path") in 204 | 404) ;; *) failed=1 ;; esac
     done <<<"$s3_uploads"
     # The two folders last: SeaweedFS keeps an empty one.
-    for key in a%20b.txt c%2Bd.txt %C3%A5.txt plain.txt copy%20of%20c%2Bd.txt one%20part%2B%C3%A5.bin \
-        folder%20%2B%C3%A5/inner.txt folder%20%2B%C3%A5/ ''; do
-        case $(s3_call DELETE "/cfmtest/$s3_prefix/$key") in 204 | 404) ;; *) failed=1 ;; esac
-    done
+    while IFS= read -r key; do
+        case $(s3_call DELETE "/cfmtest/$key") in 204 | 404) ;; *) failed=1 ;; esac
+    done <<<"$s3_keys$s3_prefix/folder%20%2B%C3%A5/
+$s3_prefix/"
     [ "$(s3_call GET "/cfmtest?list-type=2&prefix=$s3_prefix%2F")" = 200 ] && ! grep -q '<Key>' "$work/body" || failed=1
     [ "$(s3_call GET "/cfmtest?prefix=$s3_prefix%2F&uploads=")" = 200 ] && ! grep -q '<Upload>' "$work/body" || failed=1
     [ "$failed" -eq 0 ] || return 1
@@ -745,16 +757,16 @@ remove_recorded_objects() {
 # Replaces S3 recordings one file at a time, and never removes or changes a file that it did not write: the other
 # documents in these directories come from spike S10.
 record_s3() {
-    local software service port region version folder target file upload etag page md5 key
-    while read -r software service port region; do
-        has_service "$service" "$running" || continue
-        recorded_version "$software" "$service"
+    local software port region version folder target file upload etag page md5 key
+    while read -r software port region; do
+        has_service "$software" "$running" || continue
+        recorded_version "$software" "$software"
         folder=$work/$software-$version
         target=Sources/TestSupport/Fixtures/s3/$software-$version
         mkdir "$folder"
         s3_secret=$CFM_TEST_S3_SECRET_KEY
-        s3_prefix=record-$(od -An -v -N 4 -t x1 /dev/urandom | tr -d ' \n')
-        s3_uploads=
+        s3_prefix=record-$(random_hex 4)
+        s3_uploads= s3_keys=
         for key in a%20b.txt c%2Bd.txt %C3%A5.txt plain.txt folder%20%2B%C3%A5/inner.txt; do
             s3_put "$s3_prefix/$key"
         done
@@ -780,6 +792,7 @@ record_s3() {
         s3_document ListMultipartUploads 200 GET "/cfmtest?encoding-type=url&prefix=$s3_prefix%2F&uploads="
 
         key=$s3_prefix/one%20part%2B%C3%A5.bin
+        note_key "$key"
         s3_upload "$key"
         s3_expect 200 PUT "/cfmtest/$key?partNumber=1&uploadId=$upload" \
             --header 'Content-Type: application/octet-stream' --data-binary 'one part'
@@ -788,7 +801,9 @@ record_s3() {
             --header 'Content-Type: application/xml' --data-binary \
             "<CompleteMultipartUpload xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Part><PartNumber>1</PartNumber><ETag>\"$etag\"</ETag></Part></CompleteMultipartUpload>"
 
-        s3_document CopyObject 200 PUT "/cfmtest/$s3_prefix/copy%20of%20c%2Bd.txt" \
+        key=$s3_prefix/copy%20of%20c%2Bd.txt
+        note_key "$key"
+        s3_document CopyObject 200 PUT "/cfmtest/$key" \
             --header "x-amz-copy-source: /cfmtest/$s3_prefix/c%2Bd.txt"
 
         key="<Delete xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Object><Key>$s3_prefix/plain.txt</Key></Object>"
@@ -805,7 +820,7 @@ record_s3() {
         s3_document Error-WrongSecret 403 GET "/cfmtest/$s3_prefix/x"
         s3_secret=$CFM_TEST_S3_SECRET_KEY
 
-        remove_recorded_objects || fail "objects or uploads of the recording are left on $service"
+        remove_recorded_objects || fail "objects or uploads of the recording are left on $software"
 
         # The XML stays as the server sent it, apart from these values: no header lines, which would change it.
         CFM_PORT=$port perl -0777 -pi -e '
@@ -840,7 +855,7 @@ end_record() {
 record() {
     local running
     # Read by end_record, after the functions that set them have ended.
-    work=$generated/record recording_folder= s3_prefix= s3_uploads=
+    work=$generated/record recording_folder= s3_prefix= s3_uploads= s3_keys=
     check_running
     CFM_TEST_USER=$(env_value CFM_TEST_USER)
     CFM_TEST_PASSWORD=$(env_value CFM_TEST_PASSWORD)
