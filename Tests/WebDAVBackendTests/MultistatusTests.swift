@@ -125,9 +125,8 @@ private func response(_ href: String, _ properties: String, status: String = "HT
     @Test(arguments: servers)
     func missingPropertiesAreUnknown(_ server: String) throws {
         let listing = try parse(fixture(server, "depth1"), path: path(of: "depth1", server))
-        // Only Apache knows the creation date. Nextcloud says 1970.
-        let created = Timestamp(seconds: 1_798_488_389, nanoseconds: 0, precision: .second, zoneKnown: true)
-        #expect(listing.entries.allSatisfy { $0.created == (server.hasPrefix("httpd") ? created : nil) })
+        // Only Apache knows the creation date, which is that of the recording. Nextcloud says 1970.
+        #expect(listing.entries.allSatisfy { ($0.created != nil) == server.hasPrefix("httpd") })
         let etag = { (name: String) in listing[name]?.backendSpecific["etag"] }
         #expect((etag("a b.txt") != nil) == !server.hasPrefix("nginx"))
         let hasFolderTags = ownClouds.contains(server) || server.hasPrefix("httpd")
@@ -139,10 +138,13 @@ private func response(_ href: String, _ properties: String, status: String = "HT
         let resource = try parse(fixture(server, "depth0-quota"), path: path(of: "depth0-quota", server)).result
             .requested
         #expect(resource.availableBytes == (server.hasPrefix("sabredav") ? 906_844_295_168 : nil))
-        let used: [String: UInt64] = [
-            "nextcloud-35.0.4": 5_434_354_964, "owncloud-10.16.8": 5_373_397_835, "sabredav-4.7.0": 71_051_829_248,
-        ]
-        #expect(resource.usedBytes == used[server])
+        if server.hasPrefix("nextcloud") {
+            // Another number in each recording.
+            #expect(resource.usedBytes != nil)
+        } else {
+            let used: [String: UInt64] = ["owncloud-10.16.8": 5_373_397_835, "sabredav-4.7.0": 71_051_829_248]
+            #expect(resource.usedBytes == used[server])
+        }
     }
 
     @Test(arguments: [
