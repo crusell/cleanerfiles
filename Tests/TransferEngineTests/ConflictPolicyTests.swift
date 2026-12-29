@@ -116,10 +116,6 @@ private func present(_ kind: Kind) -> [String: Node] {
     return item.merging(["beside": .file(aside)]) { $1 }
 }
 
-private func under(_ folder: String, _ tree: [String: Node]) -> [String: Node] {
-    tree.reduce(into: [folder: .directory]) { $0["\(folder)/\($1.key)"] = $1.value }
-}
-
 /// What the destination folder holds in the end.
 private func destinationTree(_ outcome: Outcome, _ source: Kind, _ existing: Kind) -> [String: Node] {
     var tree = present(existing)

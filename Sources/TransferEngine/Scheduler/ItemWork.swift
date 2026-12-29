@@ -169,6 +169,14 @@ package struct ItemWork: Sendable {
 }
 
 extension ItemWork {
+    /// Of the marker folder that a replacement by this item makes.
+    var markerName: FileName { FolderMarker.name(for: item.item.jobID, item: item.item.id) }
+
+    /// Unlike `RunControl.willWrite`, it does not look at the task.
+    func throwIfStopRequested() throws {
+        if control.stop != nil { throw CancellationError() }
+    }
+
     var requiredSource: (fileSystem: any FileSystem, path: VFSPath) {
         get throws { try Self.required(source, item.item.source) }
     }

@@ -13,14 +13,6 @@ private typealias Tree = [String: Node]
 
 private func text(_ content: String) -> Node { .file(Data(content.utf8)) }
 
-private func under(_ folder: String, _ tree: Tree) -> Tree {
-    tree.reduce(into: [folder: .directory]) { $0["\(folder)/\($1.key)"] = $1.value }
-}
-
-private func isMarker(_ path: VFSPath?) -> Bool {
-    path?.components.last?.display.hasSuffix(".cfmmark") == true
-}
-
 extension TransferItem {
     fileprivate var sourceText: String { item.source?.path.text ?? "" }
 }
@@ -60,20 +52,6 @@ extension TestQueue {
         for id in fileSystems { sessions.setStatus(of: id, isConnected: isConnected, slots: 4) }
         await queue.sessionsChanged()
     }
-}
-
-/// Waits in a hook until the test lets it go on, or until its task is cancelled.
-private struct Gate: Sendable {
-    private let isReached = Watched(false)
-    private let isOpen = Watched(false)
-
-    func pass() async {
-        isReached.update { $0 = true }
-        await isOpen.wait { $0 }
-    }
-
-    func reached() async { await isReached.wait { $0 } }
-    func open() { isOpen.update { $0 = true } }
 }
 
 /// How a folder gets to its destination.

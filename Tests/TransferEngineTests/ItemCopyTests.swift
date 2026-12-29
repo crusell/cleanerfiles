@@ -539,7 +539,7 @@ struct Unit_Transfer_DataPathCopy {
         var setup = try setup(source, recorded)
         setup.kind = .symlink
         #expect(try await raised { try await setup.run() } == .skip(warning: "symlinkSkipped"))
-        #expect(Set(recorded.calls.map(\.operation)) == [.capabilities])
+        #expect(recorded.calls.map(\.operation) == [.capabilities])
     }
 
     @Test(arguments: [(64 << 20, true), (64 << 20 - 1, false)] as [(UInt64, Bool)])

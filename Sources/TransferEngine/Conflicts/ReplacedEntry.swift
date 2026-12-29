@@ -17,7 +17,7 @@ struct ReplacedEntry: Sendable {
         guard let entry = try await fileSystem.entryIfPresent(at: path) else { return }
         guard entry.kind == kind else { throw VFSError.alreadyExists(path) }
         if kind == .directory { try await checkSources() }
-        try throwIfStopped()
+        try work.throwIfStopRequested()
         if try await fileSystem.capabilities(at: path.parent ?? path).trash {
             do { _ = try await fileSystem.trash(path) } catch VFSError.notFound {}
         } else {
@@ -27,13 +27,13 @@ struct ReplacedEntry: Sendable {
 
     /// Depth first. A link is removed itself.
     private func remove(_ path: VFSPath, _ kind: Entry.Kind) async throws {
-        try throwIfStopped()
+        try work.throwIfStopRequested()
         if kind == .directory {
             // Read to its end first: a session with one channel cannot remove during a listing.
             var entries: [Entry] = []
             for try await batch in fileSystem.list(path) { entries += batch }
             for entry in entries { try await remove(path.appending(entry.name), entry.kind) }
-            try throwIfStopped()
+            try work.throwIfStopRequested()
         }
         try await fileSystem.removeIfPresent(path)
     }
@@ -49,7 +49,7 @@ struct ReplacedEntry: Sendable {
         guard !sources.contains(where: { $0.fileSystem == fileSystem.id && $0.path.components.starts(with: folder) })
         else { throw VFSError.replacedHoldsSource }
 
-        let name = FolderMarker.name(for: work.item.item.jobID, item: work.item.item.id)
+        let name = work.markerName
         // A source can be the folder itself, or below it.
         let own = Set(sources.filter { $0.fileSystem == source.id }.map(\.path))
         var above: Set<VFSPath> = []
@@ -59,11 +59,11 @@ struct ReplacedEntry: Sendable {
         }
         let isSeenFromSource = { @Sendable [above] () async throws -> Bool in
             for folder in above {
-                try throwIfStopped()
+                try work.throwIfStopRequested()
                 if try await source.entryIfPresent(at: folder.appending(name)) != nil { return true }
             }
             for path in own.subtracting(above) {
-                try throwIfStopped()
+                try work.throwIfStopRequested()
                 // Not through a link, which stays when the folder that it leads to goes. And servers do not agree on
                 // what they answer for a path below a file.
                 guard try await source.entryIfPresent(at: path)?.kind == .directory else { continue }
@@ -81,9 +81,5 @@ struct ReplacedEntry: Sendable {
         case .copy(let sources, _), .move(let sources, _): sources.map(\.location)
         default: []
         }
-    }
-
-    private func throwIfStopped() throws {
-        if work.control.stop != nil { throw CancellationError() }
     }
 }

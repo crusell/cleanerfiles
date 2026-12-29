@@ -56,35 +56,19 @@ extension InMemoryFileSystem {
 
     /// Every path with its content; nil for a folder. Links are not followed.
     fileprivate func everything() async throws -> [String: Data?] {
-        var result: [String: Data?] = [:]
-        try await add("", to: &result)
-        return result
-    }
-
-    private func add(_ folder: String, to result: inout [String: Data?]) async throws {
-        for entry in try await entries(path(folder)) {
-            let text = folder.isEmpty ? entry.name.display : folder + "/" + entry.name.display
-            switch entry.kind {
-            case .directory:
-                result.updateValue(nil, forKey: text)
-                try await add(text, to: &result)
-            case .symlink: result[text] = Data((entry.symlinkTarget ?? "").utf8)
-            case .file, .other: result[text] = try await readAll(path(text))
+        try await tree().mapValues { node in
+            switch node {
+            case .directory, .unreadable: nil
+            case .link(let target): Data(target.utf8)
+            case .file(let data): data
             }
         }
     }
 }
 
-/// Runs its body the first time that it is asked to.
-private final class Once: Sendable {
-    private let isDone = Mutex(false)
-
-    func run(_ body: () async throws -> Void) async throws {
-        let isFirst = isDone.withLock { done in
-            defer { done = true }
-            return !done
-        }
-        if isFirst { try await body() }
+extension Once {
+    fileprivate func run(_ body: () async throws -> Void) async throws {
+        if first() { try await body() }
     }
 }
 
@@ -949,9 +933,9 @@ struct Unit_Transfer_ConflictsPerformer {
         var stopping = recorded
         stopping.before = { [control = performing.control] call in
             guard call.operation == .remove else { return }
-            let isMarker = call.paths[0].components.last?.display.hasSuffix(".cfmmark") == true
-            if isMarkerRefused, isMarker { throw VFSError.permissionDenied(call.paths[0]) }
-            if !isMarker { control.request(.pause) }
+            let isOfMarker = isMarker(call.paths[0])
+            if isMarkerRefused, isOfMarker { throw VFSError.permissionDenied(call.paths[0]) }
+            if !isOfMarker { control.request(.pause) }
         }
         (performing.source, performing.destination) = (stopping, stopping)
         if isMarkerRefused {

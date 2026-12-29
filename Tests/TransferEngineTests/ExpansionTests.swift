@@ -37,24 +37,12 @@ private func walk(_ directory: VFSPath, on fileSystem: any FileSystem) async thr
     return result
 }
 
-/// True the first time only, for a failure that does not come back.
-private final class Once: Sendable {
-    private let used = Mutex(false)
-
-    func first() -> Bool {
-        used.withLock {
-            defer { $0 = true }
-            return !$0
-        }
-    }
-}
-
 private struct ForeignError: Error {
     let secret = "raw server text"
 }
 
 /// Holds each `stat` until the test lets it answer.
-private final class Gate: Sendable {
+private final class StatGate: Sendable {
     /// One element for each call that waits: finish it and the call answers. A cancelled call answers by itself.
     let calls: AsyncStream<AsyncStream<Void>.Continuation>
     private let arrival: AsyncStream<AsyncStream<Void>.Continuation>.Continuation
@@ -451,7 +439,7 @@ struct Unit_Transfer_Expansion {
     func theOtherSourcesAreAskedForInAWindow(limit: Int, window: Int) async throws {
         var capabilities = Capabilities.inMemoryDefault
         capabilities.maxConcurrentOperations = limit
-        let gate = Gate()
+        let gate = StatGate()
         let tree = try await memory(files(40))
         let source = HookedFileSystem(
             wrapped: tree.view(capabilities: capabilities), beforeStat: { _ in await gate.pass() })
@@ -472,7 +460,7 @@ struct Unit_Transfer_Expansion {
     /// The path may be gone or refused, which fails one source and not the job.
     @Test(arguments: [VFSError.notFound(.root), .permissionDenied(.root)])
     func sourcesAreAskedForOneByOneWithoutCapabilities(error: VFSError) async throws {
-        let gate = Gate()
+        let gate = StatGate()
         let asked = Recorder<VFSPath>()
         let source = HookedFileSystem(
             wrapped: try await memory(files(4)), beforeStat: { _ in await gate.pass() },
@@ -551,7 +539,7 @@ struct Unit_Transfer_Expansion {
     }
 
     @Test func cancellingEndsTheAskingForSources() async throws {
-        let gate = Gate()
+        let gate = StatGate()
         let source = HookedFileSystem(wrapped: try await memory(files(40)), beforeStat: { _ in await gate.pass() })
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(

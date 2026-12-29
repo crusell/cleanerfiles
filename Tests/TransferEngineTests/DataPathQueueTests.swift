@@ -14,20 +14,6 @@ private let creatingOrTrashing: Set<FaultyFileSystem.Operation> = [
     .createDirectory, .openWrite, .createSymlink, .copyWithinFileSystem, .trash,
 ]
 
-/// Holds a call until the test opens it. A cancelled task goes on.
-private struct Gate: Sendable {
-    private let isReached = Watched(false)
-    private let isOpen = Watched(false)
-
-    func pass() async {
-        isReached.update { $0 = true }
-        await isOpen.wait { $0 }
-    }
-
-    func reached() async { await isReached.wait { $0 } }
-    func open() { isOpen.update { $0 = true } }
-}
-
 extension TestQueue {
     /// The connection is lost or has come back, and the queue is told.
     fileprivate func setConnection(of fileSystem: any FileSystem, _ isConnected: Bool) async throws {

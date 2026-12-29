@@ -38,10 +38,6 @@ private func server() async throws -> InMemoryFileSystem {
     return store
 }
 
-private func isMarker(_ path: VFSPath?) -> Bool {
-    path?.components.last?.display.hasSuffix(".cfmmark") == true
-}
-
 /// Where a marker is, anywhere in the store.
 private func markers(in store: InMemoryFileSystem) async throws -> [VFSPath] {
     var folders = [VFSPath.root]
@@ -591,14 +587,6 @@ struct Unit_Transfer_ConflictsSecondRoute {
             #expect(await consumer.sourceErrors == [.nameInvalid("ftp")])
             #expect(far.markerCalls == [1, 1])
         }
-    }
-}
-
-extension Entry {
-    fileprivate func dated(_ modified: Timestamp?) -> Entry {
-        Entry(
-            name: name, kind: kind, size: size, modified: modified, created: created, permissions: permissions,
-            symlinkTarget: symlinkTarget, isHidden: isHidden, backendSpecific: backendSpecific)
     }
 }
 

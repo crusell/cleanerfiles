@@ -466,7 +466,7 @@ extension TransferQueue {
         guard let keys = record.claimed[id], runOfItem[id] == nil, record.leftovers[id] == nil else { return }
         if let item = record.items[id], !item.item.state.isTerminal, item.item.state != .awaitingChildren {
             let mayGo = item.item.state == .needsDecision || item.claimKeys != keys
-            guard mayGo, item.tempName == nil, item.step == .none else { return }
+            guard mayGo, !item.hasPartialData, item.step == .none else { return }
         }
         record.claimed[id] = nil
         let freed = keys.compactMap { claims.removeValue(forKey: $0) }

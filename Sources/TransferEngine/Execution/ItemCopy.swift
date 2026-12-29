@@ -71,25 +71,11 @@ private struct Attempt {
     var details: ItemDetails
 
     /// What to do with what has the final name. Nil if the name is free.
-    private var resolution: ConflictCheck.Resolution?
+    var resolution: ConflictCheck.Resolution?
     /// `alreadyExists` then means that something has appeared since the look at the name.
-    private var hasLookedFree = false
+    var hasLookedFree = false
     /// Where the source folder shows our temporary file if it is the destination folder too. Nil if that is no proof.
-    private var proofOfOneFolder: VFSPath?
-
-    init(
-        work: ItemWork, removesSource: Bool, chunkSize: Int, source: any FileSystem, from: VFSPath,
-        destination: any FileSystem, publication: Publication, details: ItemDetails
-    ) {
-        self.work = work
-        self.removesSource = removesSource
-        self.chunkSize = chunkSize
-        self.source = source
-        self.from = from
-        self.destination = destination
-        self.publication = publication
-        self.details = details
-    }
+    var proofOfOneFolder: VFSPath?
 
     var isLink: Bool { work.item.item.kind == .symlink }
 
@@ -123,7 +109,7 @@ private struct Attempt {
             do { try await copy() } catch VFSError.alreadyExists where hasLookedFree { try await copy() }
         } catch let outcome as ConflictOutcome {
             // The item can end with this, or go on under another name.
-            try await startOver(try await destination.capabilities(at: publication.directory))
+            try await startOver()
             throw outcome
         }
     }
@@ -205,9 +191,13 @@ private struct Attempt {
             let shown = try from.parent?.appending(publication.tempName)
         {
             // The partial file of an earlier run can be what shows there.
-            if offset != nil, try await source.entryIfPresent(at: shown) != nil { offset = nil }
-            if offset == nil { try await startOver(capabilities) }
-            if try await source.entryIfPresent(at: shown) == nil { proofOfOneFolder = shown }
+            var isShown = try await offset == nil ? true : source.entryIfPresent(at: shown) != nil
+            if isShown {
+                offset = nil
+                try await startOver(capabilities)
+                isShown = try await source.entryIfPresent(at: shown) != nil
+            }
+            if !isShown { proofOfOneFolder = shown }
         } else if offset == nil {
             try await startOver(capabilities)
         }
@@ -239,10 +229,13 @@ private struct Attempt {
         Resume(publication: publication, capabilities: capabilities)
     }
 
-    /// Removes what an earlier run of this item has left, or this one so far.
-    private mutating func startOver(_ capabilities: Capabilities) async throws {
+    /// Removes what an earlier run of this item has left, or this one so far. Without `capabilities` it asks for them,
+    /// if it needs any.
+    private mutating func startOver(_ known: Capabilities? = nil) async throws {
         try await removeOwnTemporary()
         if details.isDirectPartial {
+            let capabilities =
+                if let known { known } else { try await destination.capabilities(at: publication.directory) }
             try await resume(capabilities).dropUpload()
             details.isDirectPartial = false
             try await work.save(details)
@@ -391,7 +384,7 @@ private struct Attempt {
         } else if let upload {
             // Here too the look comes before the save.
             try await check.clear(upload, &details)
-            details.isDirectPartial = try await upload.startsUpload()
+            details.isDirectPartial = upload.keepsUpload
         }
         try await work.save(details)
         do {

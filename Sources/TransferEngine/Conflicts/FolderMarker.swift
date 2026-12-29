@@ -16,13 +16,9 @@ enum FolderMarker {
     static func name(for job: JobID, item: JobItemID? = nil) -> FileName {
         var bytes = withUnsafeBytes(of: job.uuid) { Array($0) }
         if let item { withUnsafeBytes(of: item.bigEndian) { bytes += $0 } }
-        // FNV-1a, as for the names of unfinished files: never `Hasher`, which differs in each process.
-        var hash = bytes.reduce(0xcbf2_9ce4_8422_2325 as UInt64) { ($0 ^ UInt64($1)) &* 0x0000_0100_0000_01b3 }
+        let hash = FileName.hash(of: bytes)
         // The last bit says which of the two uses it is.
-        hash = item == nil ? hash & ~1 : hash | 1
-        let digits = String(hash, radix: 16)
-        return FileName(
-            raw: Data((".cfm-" + String(repeating: "0", count: 16 - digits.count) + digits + ".cfmmark").utf8))
+        return .hashed(item == nil ? hash & ~1 : hash | 1, ".cfmmark")
     }
 
     /// Whether `entry` has the name of a marker. It is somebody else's, of this moment or left behind.

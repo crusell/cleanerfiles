@@ -11,10 +11,6 @@ extension TransferQueue {
         active[job]?.expansion?.isWaitingForRoom == true
     }
 
-    fileprivate func listerWaitsForDecision(_ job: JobID) -> Bool {
-        active[job]?.lister == nil && active[job]?.expansion?.waitsForDecision == true
-    }
-
     /// Looks many times, so that a lister that starts again and again is seen.
     fileprivate func listerStaysAway(_ job: JobID) async -> Bool {
         for _ in 0..<1000 {

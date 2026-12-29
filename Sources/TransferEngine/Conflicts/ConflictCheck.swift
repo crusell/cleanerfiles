@@ -63,24 +63,25 @@ struct ConflictCheck: Sendable {
         guard !details.isDirectPartial, let size = try await upload.uploadLength(),
             let name = upload.publication.final.components.last
         else { return }
-        switch action(for: .partialExists, details.conflict, .undetermined) {
-        case .startOver:
-            try await upload.dropUpload()
-            details.conflict = nil
-            try await work.save(details)
-        case .skip: throw ConflictOutcome.skip(warning: nil)
-        default:
-            let partial = Entry(name: name, kind: .file, size: size, isHidden: false, backendSpecific: [:])
-            throw ConflictOutcome.ask(.partialExists, source: source, destination: partial)
-        }
+        try checkStartOver(
+            Entry(name: name, kind: .file, size: size, isHidden: false, backendSpecific: [:]), details)
+        try await upload.dropUpload()
+        details.conflict = nil
+        try await work.save(details)
     }
 
     /// Looks for a partial file of somebody else at `path`, which is a temporary name. Returns when the name is free:
     /// only the user can decide to remove such a file.
     func clear(_ path: VFSPath, _ details: inout ItemDetails) async throws {
         guard let partial = try await destination.entryIfPresent(at: path) else { return }
+        try checkStartOver(partial, details)
+        try await remove(partial, at: path, &details)
+    }
+
+    /// Returns only if `partial` is to be given up.
+    private func checkStartOver(_ partial: Entry, _ details: ItemDetails) throws {
         switch action(for: .partialExists, details.conflict, .undetermined) {
-        case .startOver: try await remove(partial, at: path, &details)
+        case .startOver: return
         case .skip: throw ConflictOutcome.skip(warning: nil)
         default: throw ConflictOutcome.ask(.partialExists, source: source, destination: partial)
         }
@@ -102,10 +103,9 @@ struct ConflictCheck: Sendable {
             existing.kind == source.kind, existing.canBeSameFile(as: source),
             let to = work.item.target?.path, canBeOneName(from, to), let start = from.parent, let end = to.parent
         else { return false }
-        let name = FolderMarker.name(for: work.item.item.jobID, item: work.item.item.id)
-        let shown = try start.appending(name)
+        let shown = try start.appending(work.markerName)
         do {
-            return try await FolderMarker.within(end, on: destination, named: name) {
+            return try await FolderMarker.within(end, on: destination, named: work.markerName) {
                 try await origin.entryIfPresent(at: shown) != nil
             }
         } catch VFSError.permissionDenied {
@@ -145,7 +145,7 @@ struct ConflictCheck: Sendable {
             let name = path.components.last
         else { throw VFSError.itemIncomplete }
         for number in KeepBoth.numbers {
-            if work.control.stop != nil { throw CancellationError() }
+            try work.throwIfStopRequested()
             let numbered = try directory.appending(name.numbered(number))
             if try await destination.entryIfPresent(at: numbered) == nil { return .rename(to: numbered) }
         }

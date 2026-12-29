@@ -336,7 +336,7 @@ final class ActiveJob {
     /// The sum of `held`.
     private(set) var heldItems = 0
     /// What became of the children of the directories that have not ended.
-    private var outcomes: [JobItemID: ChildOutcomes] = [:]
+    private var outcomes: [JobItemID: ChildOutcome] = [:]
     /// By the directory they are in; nil is for the top level. Only where a collision was asked about.
     var siblingNames: [JobItemID?: SiblingNames] = [:]
     /// What each item has in `TransferQueue.claims`.
@@ -420,27 +420,25 @@ final class ActiveJob {
 
     // MARK: Children
 
-    private struct ChildOutcomes {
-        var isSkipped = false
-        var isFailed = false
-    }
+    /// A failure counts for more.
+    private enum ChildOutcome: Comparable { case skipped, failed }
 
     /// `item` is terminal, and new or still to be ended.
     fileprivate func noteOutcome(of item: TransferItem) {
         guard let parent = item.parentItemID, items[parent]?.item.state.isTerminal == false else { return }
+        let own: ChildOutcome? =
+            switch item.item.state {
+            case .skipped: .skipped
+            case .failed: .failed
+            default: nil
+            }
         // A directory hands on what became of its own children: it stayed for the same reason.
-        var outcome = outcomes[item.item.id] ?? ChildOutcomes()
-        if item.item.state == .skipped { outcome.isSkipped = true }
-        if item.item.state == .failed { outcome.isFailed = true }
-        guard outcome.isSkipped || outcome.isFailed else { return }
-        outcomes[parent, default: ChildOutcomes()].isSkipped =
-            outcome.isSkipped || outcomes[parent]?.isSkipped == true
-        outcomes[parent, default: ChildOutcomes()].isFailed = outcome.isFailed || outcomes[parent]?.isFailed == true
+        outcomes[parent] = [own, outcomes[item.item.id], outcomes[parent]].compactMap(\.self).max()
     }
 
     /// Some children of the directory, or of those below it, were skipped and none has failed.
     func hasSkippedChildren(_ directory: JobItemID) -> Bool {
-        outcomes[directory].map { $0.isSkipped && !$0.isFailed } ?? false
+        outcomes[directory] == .skipped
     }
 }
 

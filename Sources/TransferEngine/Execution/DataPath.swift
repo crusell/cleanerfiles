@@ -125,10 +125,10 @@ package struct DataPath: ItemPerformer {
                     guard attemptsLeft > 0 else { throw VFSError.alreadyExists(path) }
                     try await check.remove(existing, at: path, &details)
                 } else {
+                    guard attemptsLeft > 0 else { throw VFSError.alreadyExists(path) }
                     details.dropDecision()
                     try await work.save(details)
                 }
-                guard attemptsLeft > 0 else { throw VFSError.alreadyExists(path) }
             }
         }
     }
@@ -138,8 +138,8 @@ package struct DataPath: ItemPerformer {
         let (destination, path) = try work.requiredDestination
         let capabilities = try await capabilities(forCreating: path, on: destination)
         // Without this look, the sink would drop the parts of somebody else's upload.
-        _ = try await Resume(publication: Publication(of: path, on: destination), capabilities: capabilities)
-            .startsUpload()
+        let upload = Resume(publication: try Publication(of: path, on: destination), capabilities: capabilities)
+        if try await upload.uploadLength() != nil { throw VFSError.alreadyExists(path) }
         let sink = try await destination.openWrite(path, options: WriteOptions(mode: .create, expectedSize: 0))
         do {
             try await sink.finish()
@@ -244,7 +244,8 @@ private struct MoveByRename {
             let exchange = try exchange
             if try await exchange.settle(moveOf: work.item) {
                 if try await !exchange.removeOld() { details.warnings.append(ItemWarning.replacedFileNotRemoved) }
-                return end()
+                end()
+                return true
             }
             try await forgetStep()
         }
@@ -252,24 +253,28 @@ private struct MoveByRename {
         var attemptsLeft = 2
         while true {
             attemptsLeft -= 1
-            switch try await rename(overwrite: false) {
-            case .moved: return end()
+            var answer = try await rename(overwrite: false)
+            if answer == .taken {
+                if let existing = try await fileSystem.entryIfPresent(at: to) {
+                    answer = try await take(the: existing, mayRemove: attemptsLeft > 0)
+                } else {
+                    details.dropDecision()
+                    try await work.save(details)
+                }
+            }
+            switch answer {
+            case .moved:
+                end()
+                return true
             case .impossible: return false
             case .taken: break
-            }
-            let existing = try await fileSystem.entryIfPresent(at: to)
-            if let existing {
-                if let answer = try await take(the: existing, mayRemove: attemptsLeft > 0) { return answer }
-            } else {
-                details.dropDecision()
-                try await work.save(details)
             }
             guard attemptsLeft > 0 else { throw VFSError.alreadyExists(to) }
         }
     }
 
-    /// Nil if the name is to be tried again.
-    private mutating func take(the existing: Entry, mayRemove: Bool) async throws -> Bool? {
+    /// `taken` if the name is to be tried again.
+    private mutating func take(the existing: Entry, mayRemove: Bool) async throws -> Answer {
         let capabilities = try await fileSystem.capabilities(at: to.parent ?? to)
         let source = try await fileSystem.stat(from, followSymlinks: false)
         guard (source.kind == .directory) == (work.item.item.kind == .directory) else { throw VFSError.sourceChanged }
@@ -283,19 +288,15 @@ private struct MoveByRename {
             try await work.save(details)
             throw NeedsExpansion()
         case .remove:
-            guard mayRemove else { return nil }
+            guard mayRemove else { return .taken }
             // A folder is copied after the removal in any case (transfers.md section 9.4).
-            if source.kind != .directory, try await !canRenameBetweenFolders() { return false }
+            if source.kind != .directory, try await !canRenameBetweenFolders() { return .impossible }
             try await check.remove(existing, at: to, &details)
-            return nil
+            return .taken
         case .replace:
             let answer = capabilities.atomicRename ? try await replaceAtOnce() : try await exchangeFiles(source)
             if answer == .moved { await check.correctSpelling(at: to, after: existing) }
-            return switch answer {
-            case .moved: end()
-            case .impossible: false
-            case .taken: nil
-            }
+            return answer
         }
     }
 
@@ -304,7 +305,7 @@ private struct MoveByRename {
     /// So an empty folder goes first.
     private func canRenameBetweenFolders() async throws -> Bool {
         guard let start = from.parent, let end = to.parent, start != end else { return true }
-        let name = FolderMarker.name(for: work.item.item.jobID, item: work.item.item.id)
+        let name = work.markerName
         let (origin, target) = (try start.appending(name), try end.appending(name))
         do {
             // The outer one removes what the rename has made, on every way out.
@@ -384,10 +385,9 @@ private struct MoveByRename {
         }
     }
 
-    private mutating func end() -> Bool {
+    private mutating func end() {
         details.step = .none
         details.wasServerSide = true
         work.control.bytesDone = work.item.item.size
-        return true
     }
 }

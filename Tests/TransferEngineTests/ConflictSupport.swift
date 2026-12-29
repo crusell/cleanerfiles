@@ -1,5 +1,6 @@
 import EngineProtocol
 import Foundation
+import Synchronization
 import TestSupport
 import Testing
 import VFS
@@ -68,13 +69,57 @@ func dated(
     _ fileSystem: any FileSystem, _ date: @escaping @Sendable (VFSPath) -> Timestamp?
 ) -> RecordingFileSystem {
     var result = RecordingFileSystem(fileSystem)
-    result.stated = { path, entry in
-        Entry(
-            name: entry.name, kind: entry.kind, size: entry.size, modified: date(path), created: entry.created,
-            permissions: entry.permissions, symlinkTarget: entry.symlinkTarget, isHidden: entry.isHidden,
-            backendSpecific: entry.backendSpecific)
-    }
+    result.stated = { path, entry in entry.dated(date(path)) }
     return result
+}
+
+extension Entry {
+    func dated(_ modified: Timestamp?) -> Entry {
+        Entry(
+            name: name, kind: kind, size: size, modified: modified, created: created, permissions: permissions,
+            symlinkTarget: symlinkTarget, isHidden: isHidden, backendSpecific: backendSpecific)
+    }
+}
+
+/// `tree` in a folder.
+func under(_ folder: String, _ tree: [String: Node]) -> [String: Node] {
+    tree.reduce(into: [folder: .directory]) { $0["\(folder)/\($1.key)"] = $1.value }
+}
+
+func isMarker(_ path: VFSPath?) -> Bool {
+    path?.components.last?.display.hasSuffix(".cfmmark") == true
+}
+
+/// True the first time only, for a failure that does not come back.
+final class Once: Sendable {
+    private let used = Mutex(false)
+
+    func first() -> Bool {
+        used.withLock {
+            defer { $0 = true }
+            return !$0
+        }
+    }
+}
+
+/// Holds a call until the test opens it. A cancelled task goes on.
+struct Gate: Sendable {
+    private let isReached = Watched(false)
+    private let isOpen = Watched(false)
+
+    func pass() async {
+        isReached.update { $0 = true }
+        await isOpen.wait { $0 }
+    }
+
+    func reached() async { await isReached.wait { $0 } }
+    func open() { isOpen.update { $0 = true } }
+}
+
+extension TransferQueue {
+    func listerWaitsForDecision(_ job: JobID) -> Bool {
+        active[job]?.lister == nil && active[job]?.expansion?.waitsForDecision == true
+    }
 }
 
 /// As the pool will have to: `canRemoveMany` comes from the capabilities of the very file system that is served.

@@ -81,10 +81,6 @@ extension TransferQueue {
         startLister(of: record)
     }
 
-    fileprivate func listerWaitsForDecision(_ job: JobID) -> Bool {
-        active[job]?.lister == nil && active[job]?.expansion?.waitsForDecision == true
-    }
-
     fileprivate func isListing(_ job: JobID) -> Bool { active[job]?.lister != nil }
 
     fileprivate func unlisted(_ job: JobID) throws -> Int { try journal.pendingDirectories(of: job).count }

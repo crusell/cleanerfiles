@@ -261,7 +261,7 @@ package final class Expansion {
         guard destination.count >= source.count else { return false }
         let above = destination.prefix(source.count)
         if above.elementsEqual(source) { return true }
-        guard zip(above, source).allSatisfy(Self.differOnlyInCase) else { return false }
+        guard zip(above, source).allSatisfy({ FoldedName($0) == FoldedName($1) }) else { return false }
         // Equal but for the Unicode form, which APFS ignores also where it is case-sensitive.
         if zip(above, source).allSatisfy({ $0 == $1 || $0.display == $1.display }) { return true }
         let fileSystem = try await fileSystem(directory.fileSystem)
@@ -304,14 +304,6 @@ package final class Expansion {
         }
         resolved[directory] = result
         return result
-    }
-
-    /// Also true for equal names.
-    private static func differOnlyInCase(_ one: FileName, _ other: FileName) -> Bool {
-        guard let first = String(validating: one.raw, as: UTF8.self),
-            let second = String(validating: other.raw, as: UTF8.self)
-        else { return one == other }
-        return first.lowercased() == second.lowercased()
     }
 
     // MARK: A directory into itself by a second route
@@ -398,7 +390,7 @@ package final class Expansion {
                 if depth > 0 {
                     below.append(candidate)
                 } else if let name = source.path.components.last, let other = end.last,
-                    Self.differOnlyInCase(name, other)
+                    FoldedName(name) == FoldedName(other)
                 {
                     result.append(candidate)
                 } else {
