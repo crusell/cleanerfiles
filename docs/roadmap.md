@@ -1905,7 +1905,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - A folder `a` beside an object `a`: `stat` reports the object, so a job on the folder takes the object that the pane does not show, and `remove(a)` after the last child deletes it. It needs either the kind of the item in `remove`, or a second request in each `stat`.
   - `hasRenamed` and `Publication.settle(moveOf:)` know a finished rename by the date of the source, which a copy on S3 does not keep. A repeat after a lost answer then fails, with nothing lost.
   - The expansion of a delete fails on a folder that is gone when it is listed (`protocols.md` section 7.6).
-- **Left for later**: the registration of the backend factory and the pool wait for the engine's part. Uploads above 16 MiB and `resumeWrite` come with `M6-T06`; until then both are `unsupported`. A copy above 5 GiB is refused by the server. No request has gone to AWS, R2 or B2 (section 9).
+- **Left for later**: the registration of the backend factory and the pool wait for the engine's part. No request has gone to AWS, R2 or B2 (section 9).
 - **Note from `M2-T15`**: Replace Folder on a destination without a Trash removes the old folder entry by entry (`ReplacedEntry`). Where `bulkRemove` is true it should use `removeMany` in batches of 1,000, with a test here.
 
 #### M6-T06: `S3Backend`: multipart upload with resume
@@ -1922,6 +1922,12 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Out of scope**: Aborting stale uploads on the server automatically (not in v1).
 - **Notes from `M2-T14`**: (1) The engine records per item that it started an upload for a key, not the upload id, and it sees only what `resumableWriteOffset` counts. An upload for which that returns nil can belong to somebody else, so `.create` must not abort it. Abort only when the engine opens with `.truncate` and then calls `abort`, or put the upload id in the journal. (2) `Entry` has no ETag, so the engine's snapshot never has one. S3 and WebDAV (`M6-T10`) need a field in `VFS` for the comparison.
 - **Note**: `.resume(at:)` on a complete object throws `unsupported(operation: "resume")` (`protocols.md` section 7.4); conformance check C17 expects this from every sink that publishes atomically. A single CopyObject reports no progress and may take 120 s (`protocols.md` section 2.4); time one of nearly 5 GiB, and lower the size from which UploadPartCopy is used if it comes close.
+- **Measured**: a 1 GiB upload to SeaweedFS lets resident memory grow by about 48 MB on macOS. On Linux it grows further, because glibc keeps freed blocks for each thread (with `MALLOC_MMAP_THRESHOLD_` set it stays below 40 MB), so the memory test runs on macOS only.
+- **Settled**: the size from which UploadPartCopy is used stays 5 GiB. One CopyObject of nearly 5 GiB took 31 to 36 s on SeaweedFS with another such copy beside it; AWS was not timed.
+- **Open, before the backend is registered** (in the engine):
+  - Nothing records which upload is ours. If another client starts an upload in equal parts for the same key while ours is interrupted, the item goes on in the other one, and the object has the right size but mixed content; a move then removes the source. Note (1) above names the way out: the upload id in the journal, given to `resumableWriteOffset` and `.resume(at:)`.
+  - `finish` runs in the task of the item. If the job is paused or the connection is lost while the store completes the object, the look that recognises it cannot be sent either, and a later run finds the item's own object as a conflict. It is the same for one PutObject. The engine's own check for a lost answer (`isPublishedWithoutAnswer`) needs a temporary name, which this item does not have.
+  - The stall watchdog sees a sign of life only between two writes, and a write that fills a part returns when the whole part is sent. A part of 16 MiB needs 1.1 Mbit/s to pass within 120 s, one of 64 MiB (objects near 625 GiB) 4.5 Mbit/s. On a slower line each attempt ends as `timedOut` at the same part. It needs a sign of life from the sink, or a watchdog that leaves uploads in parts to the limits of the transport.
 
 #### M6-T07: `S3Backend` passes the `FileSystem` conformance suite; real AWS
 

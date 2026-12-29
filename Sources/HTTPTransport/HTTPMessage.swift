@@ -42,7 +42,7 @@ public struct HTTPResponse: Sendable {
     /// The body, without its content coding if `URLSession` knows it. Read it to the end or close it, or the
     /// connection stays in use.
     public let body: any ByteSource
-    let headers: [String: String]  // names in lower case
+    package let headers: [String: String]  // names in lower case
 
     init(status: Int, url: URL, headers: [String: String], body: any ByteSource) {
         self.status = status

@@ -16,8 +16,7 @@ func vfsError(_ error: any Error, at path: VFSPath, _ operation: String) -> VFSE
     switch code {
     case "NoSuchKey", "NoSuchBucket": return .notFound(path)
     case "AccessDenied": return .permissionDenied(path)
-    case "InvalidAccessKeyId", "SignatureDoesNotMatch", "ExpiredToken", "InvalidToken":
-        return .authenticationFailed(reason: code)
+    case _ where refusal.isAboutTheKeys: return .authenticationFailed(reason: code)
     case "SlowDown", "ServiceUnavailable", "InternalError": return .serverBusy
     case "RequestTimeout": return .timedOut
     case "InvalidBucketName", "KeyTooLongError": return .nameInvalid(path.components.last?.display ?? "")
@@ -33,5 +32,11 @@ func vfsError(_ error: any Error, at path: VFSPath, _ operation: String) -> VFSE
     case 429, 500, 502, 503, 504: return .serverBusy
     case 405, 501: return .unsupported(operation: operation)
     default: return .other(domain: "s3", code: refusal.status, message: code)
+    }
+}
+
+extension S3Refusal {
+    var isAboutTheKeys: Bool {
+        ["InvalidAccessKeyId", "SignatureDoesNotMatch", "ExpiredToken", "InvalidToken"].contains(code)
     }
 }

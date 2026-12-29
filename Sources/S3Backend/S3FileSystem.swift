@@ -7,17 +7,17 @@ import VFS
 final class S3FileSystem: FileSystem {
     typealias NeedCredential = @Sendable (CredentialRequest) async throws -> Secret
 
-    /// The most that goes into one request.
-    static let mostInOneObject = 16 << 20
     private static let mostInOneRemoval = 1000
 
     let id: FileSystemID
     let client: S3Client
+    private let sizes: PartSizes
     private let log: Log
 
-    init(id: FileSystemID, client: S3Client, log: Log = Log(.s3Backend)) {
+    init(id: FileSystemID, client: S3Client, sizes: PartSizes = PartSizes(), log: Log = Log(.s3Backend)) {
         self.id = id
         self.client = client
+        self.sizes = sizes
         self.log = log
     }
 
@@ -25,7 +25,7 @@ final class S3FileSystem: FileSystem {
     /// the certificate.
     static func connect(
         _ configuration: S3Configuration, id: FileSystemID, checkServer: HTTPTransport.ServerTrustHook? = nil,
-        needCredential: NeedCredential
+        sizes: PartSizes = PartSizes(), needCredential: NeedCredential
     ) async throws -> S3FileSystem {
         let secretKey = try await needCredential(
             CredentialRequest(kind: .s3SecretKey, fileSystem: id, prompt: configuration.accessKeyID))
@@ -36,7 +36,7 @@ final class S3FileSystem: FileSystem {
         let signer = RequestSigner(
             accessKeyID: configuration.accessKeyID, secretKey: secretKey, sessionToken: sessionToken)
         let client = S3Client(configuration, signer: signer, transport: HTTPTransport(checkServer: checkServer))
-        let fileSystem = S3FileSystem(id: id, client: client)
+        let fileSystem = S3FileSystem(id: id, client: client, sizes: sizes)
         do {
             try await fileSystem.check()
         } catch {
@@ -61,7 +61,7 @@ final class S3FileSystem: FileSystem {
 
     func capabilities(at path: VFSPath) -> Capabilities {
         Capabilities(
-            caseSensitive: true, resumeRead: true, resumeWrite: false, atomicRename: false,
+            caseSensitive: true, resumeRead: true, resumeWrite: true, atomicRename: false,
             sinkPublishesAtomically: true, bulkRemove: true, copyWithinFileSystem: true, checksums: [],
             setModifiedOnWrite: false, setModified: false, posixPermissions: false, symlinks: false, trash: false,
             freeSpace: false, maxConcurrentOperations: 4, readOnly: false, limited: false)
@@ -218,24 +218,36 @@ final class S3FileSystem: FileSystem {
 
     func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
         let place = try object(at: path)
-        if case .resume = options.mode { throw VFSError.unsupported(operation: "resume") }
-        guard options.expectedSize ?? 0 <= Self.mostInOneObject else { throw S3ObjectSink.tooLarge }
-        try await reporting(path, "write") {
-            // `If-None-Match` does not do it: Garage ignores it.
-            if options.mode == .create, try await object(place) != nil { throw VFSError.alreadyExists(path) }
-            // An object beside a folder of its name is in no listing.
-            if try await isFolder(place) { throw VFSError.isADirectory(path) }
+        let partSize = try sizes.part(for: options.expectedSize)
+        let uploads = ObjectUploads(client: client, place: place)
+        let stored = try await reporting(path, "write") { () -> StoredParts? in
+            // First, because the upload is to go also if the object cannot be made.
+            if options.mode == .truncate { try await uploads.abortStale() }
+            try await checkFree(place, path, options.mode)
+            guard case .resume(let offset) = options.mode else { return nil }
+            guard let stored = try await uploads.continuable(), stored.byteCount == offset,
+                stored.canHold(options.expectedSize)
+            else { throw VFSError.unsupported(operation: "resume") }
+            return stored
         }
-        return S3ObjectSink(capacity: options.expectedSize) { [self] content in
-            try await reporting(path, "write") { try await put(content, at: place) }
-        }
+        return S3ObjectSink(
+            uploads, path, partSize: partSize, expectedSize: options.expectedSize, continuing: stored
+        ) { [self] in try await checkFree(place, path, options.mode) }
     }
 
-    private func put(_ content: Data, at place: Place) async throws {
-        var request = place.request("PUT")
-        request.body = content
-        if client.configuration.sendsACLHeaders { request.headers.append(("x-amz-acl", "private")) }
-        try await client.head(request)
+    /// Whether an object may be made there.
+    private func checkFree(_ place: Place, _ path: VFSPath, _ mode: WriteOptions.Mode) async throws {
+        // `If-None-Match` does not do it: Garage ignores it.
+        if mode == .create, try await object(place) != nil { throw VFSError.alreadyExists(path) }
+        // An object beside a folder of its name is in no listing.
+        if try await isFolder(place) { throw VFSError.isADirectory(path) }
+    }
+
+    func resumableWriteOffset(_ path: VFSPath) async throws -> UInt64? {
+        guard let place = Place(path), !place.key.isEmpty else { return nil }
+        return try await reporting(path, "resume") {
+            try await ObjectUploads(client: client, place: place).continuable()?.byteCount
+        }
     }
 
     /// Where an object may be made.
@@ -251,14 +263,14 @@ final class S3FileSystem: FileSystem {
         try await reporting(path, "create folder") {
             if try await object(place) != nil { throw VFSError.alreadyExists(path) }
             if try await isFolder(place) { throw VFSError.alreadyExists(path) }
-            try await put(Data(), at: place.marker)
+            try await ObjectUploads(client: client, place: place.marker).put(Data())
         }
     }
 
     func copyWithinFileSystem(
         _ from: VFSPath, to: VFSPath, progress: (@Sendable (_ bytesDone: UInt64) -> Void)?
     ) async throws {
-        try await copy(from, to: to, "copy folder")
+        try await copy(from, to: to, .create, "copy folder", progress)
     }
 
     func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
@@ -274,7 +286,7 @@ final class S3FileSystem: FileSystem {
                 throw overwrite ? VFSError.isADirectory(to) : VFSError.alreadyExists(to)
             }
         }
-        let source = try await copy(from, to: to, "rename folder")
+        let source = try await copy(from, to: to, overwrite ? .truncate : .create, "rename folder")
         try await reporting(from, "rename") {
             do { try await client.head(source.request("DELETE")) } catch {
                 // Only the answer was lost.
@@ -291,17 +303,25 @@ final class S3FileSystem: FileSystem {
 
     /// Copies an object. `folder` names the operation that is refused for a folder.
     @discardableResult
-    private func copy(_ from: VFSPath, to: VFSPath, _ folder: String) async throws -> Place {
+    private func copy(
+        _ from: VFSPath, to: VFSPath, _ mode: WriteOptions.Mode, _ folder: String,
+        _ progress: (@Sendable (_ bytesDone: UInt64) -> Void)? = nil
+    ) async throws -> Place {
         let target = try object(at: to)
         guard let source = Place(from), !source.key.isEmpty else { throw VFSError.unsupported(operation: folder) }
-        var request = target.request("PUT")
-        request.headers.append(("x-amz-copy-source", "/" + encodedPath(source.bucket + Data("/".utf8) + source.key)))
-        request.isSlow = true
-        try await reporting(from, "copy") { [request] in
-            try await missing(source, from, orFolder: .unsupported(operation: folder)) {
-                // An error can come with status 200.
-                _ = try resultETag(await client.document(request))
+        try await reporting(from, "copy") {
+            let object = try await missing(source, from, orFolder: .unsupported(operation: folder)) {
+                try await client.head(source.request("HEAD"))
             }
+            if let size = object["Content-Length"].flatMap(UInt64.init), size > sizes.oneCopy {
+                try await ObjectUploads(client: client, place: target).copy(
+                    from: source, object, size: size, partSize: sizes.copyPart(for: size), progress: progress
+                ) { try await checkFree(target, to, mode) }
+                return
+            }
+            var request = target.request("PUT")
+            request.headers.append(source.copySource)
+            _ = try await client.result(request)
         }
         return source
     }
@@ -393,7 +413,7 @@ final class S3FileSystem: FileSystem {
 }
 
 /// A bucket, or a key in it.
-private struct Place {
+struct Place {
     let bucket: Data
     /// Empty for the bucket itself.
     var key = Data()
@@ -421,26 +441,4 @@ extension Entry {
     static func folder(_ name: FileName) -> Entry {
         Entry(name: name, kind: .directory, isHidden: name.isHidden, backendSpecific: [:])
     }
-}
-
-/// Keeps the content, because the signature needs the hash of all of it. The object appears when `finish` returns.
-private actor S3ObjectSink: ByteSink {
-    static let tooLarge = VFSError.unsupported(operation: "upload larger than 16 MiB")
-
-    private var content = Data()
-    private let put: @Sendable (Data) async throws -> Void
-
-    init(capacity: UInt64?, _ put: @escaping @Sendable (Data) async throws -> Void) {
-        self.put = put
-        content.reserveCapacity(Int(capacity ?? 0))
-    }
-
-    func write(_ data: Data) throws {
-        guard content.count + data.count <= S3FileSystem.mostInOneObject else { throw Self.tooLarge }
-        content += data
-    }
-
-    func finish() async throws { try await put(content) }
-
-    func abort() { content = Data() }
 }

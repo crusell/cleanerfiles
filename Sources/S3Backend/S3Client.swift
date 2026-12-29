@@ -67,6 +67,17 @@ final class S3Client: Sendable {
         return response
     }
 
+    /// Sends a request with which the server makes an object or a part of it, and returns the ETag of that. It can take
+    /// long, and an error can come with status 200.
+    func result(_ request: S3Request) async throws -> String {
+        var request = request
+        request.isSlow = true
+        let document = try await document(request)
+        do { return try resultETag(document) } catch let error as S3Error {
+            throw S3Refusal(status: 200, code: error.code)
+        }
+    }
+
     /// Returns the response if it is a success, else throws `S3Refusal` or `VFSError`.
     func send(_ request: S3Request) async throws -> HTTPResponse {
         let hash = hexadecimal(Digest.of(request.body ?? Data(), .sha256))

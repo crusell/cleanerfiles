@@ -2,6 +2,7 @@ import Diagnostics
 import Foundation
 import HTTPTransport
 import TestSupport
+import Testing
 import VFS
 
 @testable import S3Backend
@@ -48,17 +49,19 @@ func configuration(port: UInt16) -> S3Configuration {
     S3Configuration(endpoint: URL(string: "http://127.0.0.1:\(port)")!, accessKeyID: "user")
 }
 
-/// Its clock stands at 2001-09-09.
-func client(_ configuration: S3Configuration) -> S3Client {
+/// Its clock stands at 2001-09-09 unless another is given.
+func client(
+    _ configuration: S3Configuration, secret: String = "any",
+    now: @escaping @Sendable () -> Date = { Date(timeIntervalSince1970: 1_000_000_000) }
+) -> S3Client {
     let signer = RequestSigner(
-        accessKeyID: configuration.accessKeyID, secretKey: Secret(bytes: Array("any".utf8)), sessionToken: nil)
-    return S3Client(
-        configuration, signer: signer, transport: HTTPTransport(), now: { Date(timeIntervalSince1970: 1_000_000_000) })
+        accessKeyID: configuration.accessKeyID, secretKey: Secret(bytes: Array(secret.utf8)), sessionToken: nil)
+    return S3Client(configuration, signer: signer, transport: HTTPTransport(), now: now)
 }
 
 /// Plays the exchanges to `body`. Reports what the server has seen before what the client made of it.
 func play(
-    _ exchanges: [Exchange], bucket: String? = nil, sendsACLHeaders: Bool = false,
+    _ exchanges: [Exchange], bucket: String? = nil, sendsACLHeaders: Bool = false, sizes: PartSizes = PartSizes(),
     _ body: (S3FileSystem) async throws -> Void
 ) async throws {
     // A script needs a step. Without one nothing may be sent, and nobody listens at port 1.
@@ -68,10 +71,47 @@ func play(
     var configuration = configuration(port: server?.port ?? 1)
     configuration.bucket = bucket
     configuration.sendsACLHeaders = sendsACLHeaders
-    let files = S3FileSystem(id: .local, client: client(configuration))
+    let files = S3FileSystem(id: .local, client: client(configuration), sizes: sizes)
     let result: Result<Void, any Error>
     do { result = .success(try await body(files)) } catch { result = .failure(error) }
     try await server?.finish()
     files.disconnect()
     try result.get()
+}
+
+// MARK: - Test servers
+
+enum Addressing { case pathStyle, virtualHosted }
+
+/// With a folder of its own in the bucket.
+func withFolder(
+    _ server: TestServer, _ addressing: Addressing = .pathStyle, sizes: PartSizes = PartSizes(),
+    _ body: (S3FileSystem, VFSPath) async throws -> Void
+) async throws {
+    let files = try await connect(server, addressing, sizes: sizes)
+    defer { files.disconnect() }
+    #expect(try await files.entries(.root).map(\.name.display).contains("cfmtest"))
+    let folder = path("cfmtest/basics-\(UUID().uuidString)")
+    try await files.createDirectory(folder)
+    try await withCleanup {
+        try await body(files, folder)
+    } cleanup: {
+        try? await files.removeTree(folder)
+    }
+}
+
+func connect(
+    _ server: TestServer, _ addressing: Addressing = .pathStyle, secret: String? = nil, sizes: PartSizes = PartSizes()
+) async throws -> S3FileSystem {
+    let address = try #require(TestEndpoints.current.value(for: server.key))
+    let port = try #require(address.split(separator: ":").last)
+    let host = addressing == .pathStyle ? "127.0.0.1" : "s3.localhost"
+    var configuration = S3Configuration(
+        endpoint: try #require(URL(string: "http://\(host):\(port)")),
+        accessKeyID: try #require(TestEndpoints.s3AccessKey))
+    configuration.usesPathStyle = addressing == .pathStyle
+    let key = try secret ?? #require(TestEndpoints.s3SecretKey)
+    return try await S3FileSystem.connect(configuration, id: .connection(UUID()), sizes: sizes) { _ in
+        Secret(bytes: Array(key.utf8))
+    }
 }

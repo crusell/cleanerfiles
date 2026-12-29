@@ -193,6 +193,13 @@ struct Transcript_S3_Operations {
         Exchange("GET /b?\(query("\(name)%2F", most: 1))", reply(listing(keys)))
     }
 
+    /// Of a path that is to be replaced.
+    private static func noUploads(_ name: String) -> Exchange {
+        Exchange(
+            "GET /b?encoding-type=url&prefix=\(name)&uploads=",
+            reply("<ListMultipartUploadsResult></ListMultipartUploadsResult>"))
+    }
+
     @Test func aNewObjectIsOnePut() async throws {
         try await play([
             Exchange("HEAD /b/f", status(404)), Self.folder("f"),
@@ -210,7 +217,9 @@ struct Transcript_S3_Operations {
     @Test func anExistingObjectIsReplacedOnlyWhenAsked() async throws {
         try await play(
             [
-                Exchange("HEAD /b/f", status(200)), Self.folder("f"),
+                Exchange("HEAD /b/f", status(200)),
+                Self.noUploads("f"),
+                Self.folder("f"),
                 Exchange("PUT /b/f", headers: ["Content-Length: 0", "x-amz-acl: private"], status(200)),
             ], sendsACLHeaders: true
         ) { files async throws in
@@ -224,8 +233,9 @@ struct Transcript_S3_Operations {
     /// The object would be in no listing.
     @Test func nothingIsWrittenBesideAFolderOfTheSameName() async throws {
         try await play([
-            Exchange("HEAD /b/d", status(404)), Self.folder("d", "d/x"), Self.folder("d", "d/x"),
-            Exchange("HEAD /b/d", status(404)), Self.folder("d", "d/x"), Self.folder("d", "d/x"),
+            Exchange("HEAD /b/d", status(404)), Self.folder("d", "d/x"), Self.noUploads("d"),
+            Self.folder("d", "d/x"), Exchange("HEAD /b/d", status(404)), Self.folder("d", "d/x"),
+            Self.folder("d", "d/x"),
         ]) { files async throws in
             let folder = path("b/d")
             for mode in [WriteOptions.Mode.create, .truncate] {
@@ -251,31 +261,12 @@ struct Transcript_S3_Operations {
                 Exchange("GET /b?continuation-token=t&\(query)", reply(listing(["d/x"]))),
             ]
         }
-        try await play(pages(most: 1) + pages(most: 2)) { files async throws in
+        try await play([Self.noUploads("d")] + pages(most: 1) + pages(most: 2)) { files async throws in
             let folder = path("b/d")
             await #expect(throws: VFSError.isADirectory(folder)) {
                 try await files.writeFile(folder, Data(), options: WriteOptions(mode: .truncate))
             }
             await #expect(throws: VFSError.directoryNotEmpty(folder)) { try await files.remove(folder) }
-        }
-    }
-
-    /// Until there are multipart uploads.
-    @Test func aLargeObjectIsRefusedBeforeItIsSent() async throws {
-        try await play([Self.folder("f")]) { files async throws in
-            let tooLarge = VFSError.unsupported(operation: "upload larger than 16 MiB")
-            let limit = S3FileSystem.mostInOneObject
-            await #expect(throws: tooLarge) {
-                _ = try await files.openWrite(
-                    path("b/f"), options: WriteOptions(mode: .truncate, expectedSize: UInt64(limit) + 1))
-            }
-            let sink = try await files.openWrite(path("b/f"), options: WriteOptions(mode: .truncate))
-            try await sink.write(Data(count: limit))
-            await #expect(throws: tooLarge) { try await sink.write(Data(count: 1)) }
-            await sink.abort()
-            await #expect(throws: VFSError.unsupported(operation: "resume")) {
-                _ = try await files.openWrite(path("b/f"), options: WriteOptions(mode: .resume(at: 1)))
-            }
         }
     }
 
@@ -315,7 +306,8 @@ struct Transcript_S3_Operations {
 
     @Test func aCopyIsMadeByTheServer() async throws {
         try await play([
-            Exchange("PUT /c/g", headers: ["x-amz-copy-source: /b/d/a%20%2B"], Self.copied)
+            Exchange("HEAD /b/d/a%20%2B", status(200)),
+            Exchange("PUT /c/g", headers: ["x-amz-copy-source: /b/d/a%20%2B"], Self.copied),
         ]) { files async throws in
             try await files.copyWithinFileSystem(path("b/d/a +"), to: path("c/g"), progress: nil)
         }
@@ -324,7 +316,8 @@ struct Transcript_S3_Operations {
     @Test func anErrorWithStatus200FailsTheCopy() async throws {
         let answer = reply("<Error><Code>InternalError</Code></Error>")
         try await play([
-            Exchange("GET /c?\(Self.query("g%2F", most: 1))", reply(listing([]))), Exchange("PUT /c/g", answer),
+            Exchange("GET /c?\(Self.query("g%2F", most: 1))", reply(listing([]))),
+            Exchange("HEAD /b/f", status(200)), Exchange("PUT /c/g", answer),
         ]) { files async throws in
             // The source stays.
             await #expect(throws: VFSError.serverBusy) {
@@ -335,7 +328,8 @@ struct Transcript_S3_Operations {
 
     @Test func aRenameIsACopyAndADelete() async throws {
         try await play([
-            Exchange("HEAD /b/g", status(404)), Self.folder("g"), Exchange("PUT /b/g", Self.copied),
+            Exchange("HEAD /b/g", status(404)), Self.folder("g"), Exchange("HEAD /b/f", status(200)),
+            Exchange("PUT /b/g", Self.copied),
             Exchange("DELETE /b/f", status(204)), Exchange("HEAD /b/g", status(200)),
             Exchange("HEAD /b/g", status(200)),
         ]) { files async throws in
@@ -353,7 +347,8 @@ struct Transcript_S3_Operations {
     func aRenameThatCannotRemoveTheSourceIsUndone(code: Int, isUndone: Bool) async throws {
         try await play(
             [
-                Exchange("HEAD /b/g", status(404)), Self.folder("g"), Exchange("PUT /b/g", Self.copied),
+                Exchange("HEAD /b/g", status(404)), Self.folder("g"), Exchange("HEAD /b/f", status(200)),
+                Exchange("PUT /b/g", Self.copied),
                 Exchange("DELETE /b/f", status(code)), Exchange("HEAD /b/f", status(200)),
             ] + (isUndone ? [Exchange("DELETE /b/g", status(204))] : [])
         ) { files async throws in
@@ -366,7 +361,8 @@ struct Transcript_S3_Operations {
     /// What was replaced is gone, so the copy stays.
     @Test func aReplacingRenameThatCannotRemoveTheSourceKeepsTheCopy() async throws {
         try await play([
-            Self.folder("g"), Exchange("PUT /b/g", Self.copied), Exchange("DELETE /b/f", status(403)),
+            Self.folder("g"), Exchange("HEAD /b/f", status(200)), Exchange("PUT /b/g", Self.copied),
+            Exchange("DELETE /b/f", status(403)),
             Exchange("HEAD /b/f", status(200)),
         ]) { files async throws in
             await #expect(throws: VFSError.permissionDenied(path("b/f"))) {
@@ -377,7 +373,8 @@ struct Transcript_S3_Operations {
 
     @Test func aRenameWhoseLastAnswerWasLostIsDone() async throws {
         try await play([
-            Self.folder("g"), Exchange("PUT /b/g", Self.copied), Exchange("DELETE /b/f", status(500)),
+            Self.folder("g"), Exchange("HEAD /b/f", status(200)), Exchange("PUT /b/g", Self.copied),
+            Exchange("DELETE /b/f", status(500)),
             Exchange("HEAD /b/f", status(404)),
         ]) { files async throws in
             try await files.rename(path("b/f"), to: path("b/g"), overwrite: true)
@@ -387,8 +384,8 @@ struct Transcript_S3_Operations {
     @Test func aFolderIsNotRenamed() async throws {
         let list = "GET /b?\(Self.query("d%2F", most: 1))"
         try await play([
-            Self.folder("e"), Exchange("PUT /b/e", refusal(404, "NoSuchKey")), Exchange(list, reply(listing(["d/x"]))),
-            Self.folder("e"), Exchange("PUT /b/e", refusal(404, "NoSuchKey")), Exchange(list, reply(listing([]))),
+            Self.folder("e"), Exchange("HEAD /b/d", status(404)), Exchange(list, reply(listing(["d/x"]))),
+            Self.folder("e"), Exchange("HEAD /b/d", status(404)), Exchange(list, reply(listing([]))),
         ]) { files async throws in
             await #expect(throws: VFSError.unsupported(operation: "rename folder")) {
                 try await files.rename(path("b/d"), to: path("b/e"), overwrite: true)

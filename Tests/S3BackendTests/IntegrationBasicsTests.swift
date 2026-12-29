@@ -11,8 +11,6 @@ import VFS
 /// The configured region is wrong for Garage, so every test there also corrects it.
 @Suite(.serialized, .timeLimit(.minutes(5)))
 struct Integration_S3_Basics {
-    private enum Addressing { case pathStyle, virtualHosted }
-
     @Test(.requires(.s3Main)) func filesOnSeaweedFS() async throws { try await files(.s3Main, .pathStyle) }
     @Test(.requires(.s3Main)) func manyFilesOnSeaweedFS() async throws { try await manyFiles(.s3Main, .pathStyle) }
     @Test(.requires(.s3Second)) func filesOnGarage() async throws { try await files(.s3Second, .pathStyle) }
@@ -147,38 +145,6 @@ struct Integration_S3_Basics {
                 #expect(rest == stored.dropFirst(offset), "offset \(offset)")
             }
             #expect(try await files.stat(file, followSymlinks: true).size == UInt64(stored.count))
-        }
-    }
-
-    // MARK: - Helpers
-
-    private func withFolder(
-        _ server: TestServer, _ addressing: Addressing, _ body: (S3FileSystem, VFSPath) async throws -> Void
-    ) async throws {
-        let files = try await connect(server, addressing)
-        defer { files.disconnect() }
-        #expect(try await files.entries(.root).map(\.name.display).contains("cfmtest"))
-        let folder = path("cfmtest/basics-\(UUID().uuidString)")
-        try await files.createDirectory(folder)
-        let result: Result<Void, any Error>
-        do { result = .success(try await body(files, folder)) } catch { result = .failure(error) }
-        try? await files.removeTree(folder)
-        try result.get()
-    }
-
-    private func connect(
-        _ server: TestServer, _ addressing: Addressing, secret: String? = nil
-    ) async throws -> S3FileSystem {
-        let address = try #require(TestEndpoints.current.value(for: server.key))
-        let port = try #require(address.split(separator: ":").last)
-        let host = addressing == .pathStyle ? "127.0.0.1" : "s3.localhost"
-        var configuration = S3Configuration(
-            endpoint: try #require(URL(string: "http://\(host):\(port)")),
-            accessKeyID: try #require(TestEndpoints.s3AccessKey))
-        configuration.usesPathStyle = addressing == .pathStyle
-        let key = try secret ?? #require(TestEndpoints.s3SecretKey)
-        return try await S3FileSystem.connect(configuration, id: .connection(UUID())) { _ in
-            Secret(bytes: Array(key.utf8))
         }
     }
 }
