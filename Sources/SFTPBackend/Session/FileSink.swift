@@ -70,20 +70,20 @@ extension SFTPSession {
         let handle: [UInt8]
         switch options.mode {
         case .create:
-            handle = try await pipeline.openFile(path, [.write, .create, .exclusive], initial, operation: "OPEN")
+            handle = try await pipeline.openFile(path, [.write, .create, .exclusive], initial)
             gaps.opened(path, isNew: true)
         case .truncate:
-            handle = try await pipeline.openFile(path, [.write, .create, .truncate], initial, operation: "OPEN")
+            handle = try await pipeline.openFile(path, [.write, .create, .truncate], initial)
             gaps.opened(path, isNew: false)
         case .resume(let length):
             guard !gaps.contains(path) else { throw VFSError.unsupported(operation: "resume") }
-            handle = try await pipeline.openFile(path, .write, operation: "OPEN")
+            handle = try await pipeline.openFile(path, .write)
             do {
-                guard try await pipeline.attributes(of: handle, path: path, operation: "FSTAT").size == length else {
+                guard try await pipeline.attributes(of: handle, path: path).size == length else {
                     throw VFSError.unsupported(operation: "resume")
                 }
             } catch {
-                pipeline.closeFile(handle, path: path)
+                pipeline.closeFile(handle)
                 throw error
             }
             offset = length
@@ -204,10 +204,10 @@ private final class SFTPUpload: Sendable {
 
     enum Phase {
         case open, finishing
-        /// By a successful finish.
-        case finished
-        /// By the ending. Nothing more is started for the caller.
-        case ended
+        /// The ending runs. Nothing more is started for the caller.
+        case ending
+        /// By a successful finish or by the ending: it is decided whether there is a gap.
+        case settled
     }
 
     private struct State {
@@ -229,8 +229,6 @@ private final class SFTPUpload: Sendable {
         var endingError: VFSError?
         /// fsync or CLOSE was refused, so bytes may be missing although the length is right.
         var hasGap = false
-        /// It is decided whether there is a gap.
-        var isSettled = false
         /// Nobody waits for the ending.
         var isGivenUp = false
     }
@@ -343,8 +341,7 @@ private final class SFTPUpload: Sendable {
     func succeed() throws {
         try state.withLock { state in
             try Self.check(.finishing, state)
-            state.phase = .finished
-            state.isSettled = true
+            state.phase = .settled
         }
     }
 
@@ -358,10 +355,10 @@ private final class SFTPUpload: Sendable {
             guard !isWrongPhase, state.failure == nil, state.phase == .open || state.phase == .finishing else {
                 return nil
             }
-            if error == .cancelled { state.failure = error }
-            if error == .cancelled, state.phase == .open { return nil }
-            let ending = startEnding(&state)
-            return error == .cancelled ? nil : ending
+            guard error == .cancelled else { return startEnding(&state) }
+            state.failure = error
+            if state.phase == .finishing { _ = startEnding(&state) }
+            return nil
         }
         if let ending {
             // `value` alone would ignore the cancellation.
@@ -379,9 +376,9 @@ private final class SFTPUpload: Sendable {
 
     // MARK: The ending
 
-    /// Starts the ending if nobody has. nil after a successful finish.
+    /// Starts the ending if nobody has. nil when there is nothing left to wait for.
     func end() -> Task<Void, Never>? {
-        state.withLock { $0.phase == .finished ? nil : startEnding(&$0) }
+        state.withLock { $0.phase == .settled ? nil : startEnding(&$0) }
     }
 
     /// The caller of the sink goes on without waiting for the ending, and may then delete the file or open it again. So
@@ -389,7 +386,7 @@ private final class SFTPUpload: Sendable {
     /// zero, and `.create` makes a new file that the old handle cannot reach.
     func giveUp() {
         state.withLock { state in
-            guard !state.isSettled, !state.isGivenUp else { return }
+            guard state.phase != .settled, !state.isGivenUp else { return }
             state.isGivenUp = true
             gaps.markUnsettled(path, by: ObjectIdentifier(self))
         }
@@ -398,7 +395,7 @@ private final class SFTPUpload: Sendable {
     private func startEnding(_ state: inout State) -> Task<Void, Never> {
         if let ending = state.ending { return ending }
         // Before anything is awaited, so that write and finish start nothing more.
-        state.phase = .ended
+        state.phase = .ending
         // Not cancelled with the caller: a cancelled task can send nothing.
         let ending = Task { await runEnding() }
         state.ending = ending
@@ -455,21 +452,20 @@ private final class SFTPUpload: Sendable {
             // Before the cut, which frees space.
             if code == .failure, mayChangeFile, try await isDiskFull() { error = .insufficientSpace }
 
-            let changes: [(operation: String, make: @Sendable (UInt32) -> SFTPRequest)] = [
-                (
-                    "FSETSTAT",
-                    { [handle] in .fsetstat(id: $0, handle: handle, attributes: SFTPAttributes(size: cut)) }
-                ),
-                ("REMOVE", { [bytes = path.sftpBytes] in .remove(id: $0, path: bytes) }),
-            ]
-            for change in changes {
-                guard mayChangeFile else { break }
-                guard case .status(_, let code, _) = try await pipeline.request(change.make) else {
-                    throw await pipeline.violation("SFTP reply of the wrong type to \(change.operation)")
+            func changes(_ operation: String, _ make: @Sendable (UInt32) -> SFTPRequest) async throws -> Bool {
+                guard mayChangeFile else { return false }
+                guard case .status(_, let code, _) = try await pipeline.request(make) else {
+                    throw await pipeline.violation("SFTP reply of the wrong type to \(operation)")
                 }
-                if code == .ok { return (error, false) }
+                return code == .ok
             }
-            return (error, true)
+            let (handle, bytes) = (handle, path.sftpBytes)
+            if try await changes(
+                "FSETSTAT", { .fsetstat(id: $0, handle: handle, attributes: SFTPAttributes(size: cut)) })
+            {
+                return (error, false)
+            }
+            return (error, try await !changes("REMOVE") { .remove(id: $0, path: bytes) })
         } catch {
             // The session has ended. Its error and not the refusal, because it is retried: then the engine comes back
             // soon, while the record still knows of the gap.
@@ -494,7 +490,7 @@ private final class SFTPUpload: Sendable {
         let hasGap = state.withLock { state in
             let hasGap = hasGap || state.hasGap
             state.endingError = error
-            state.isSettled = true
+            state.phase = .settled
             if state.isGivenUp {
                 gaps.settle(path, by: ObjectIdentifier(self), hasGap: hasGap)
             } else if hasGap {

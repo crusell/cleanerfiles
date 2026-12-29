@@ -60,14 +60,14 @@ struct Unit_SFTP_FileIO {
         let server = ScriptedFileServer()
         let (session, channel) = try await server.session()
         await expect(.notFound(someFile)) {
-            try await session.pipeline.openFile(someFile, .read, operation: "OPEN")
+            try await session.pipeline.openFile(someFile, .read)
         }
         server.override = { request in
             guard case .fstat(let id, _) = request else { return nil }
             return .reply(.status(id: id, code: .permissionDenied, text: nil))
         }
         await expect(.permissionDenied(someFile)) {
-            try await session.pipeline.attributes(of: [0, 0, 0, 0], path: someFile, operation: "FSTAT")
+            try await session.pipeline.attributes(of: [0, 0, 0, 0], path: someFile)
         }
         #expect(!channel.hasEnded)
     }
@@ -78,9 +78,9 @@ struct Unit_SFTP_FileIO {
         let server = ScriptedFileServer()
         let (session, channel) = try await server.session()
         let handle = try await session.pipeline.openFile(
-            someFile, [.write, .create], SFTPAttributes(permissions: 0o600), operation: "OPEN")
+            someFile, [.write, .create], SFTPAttributes(permissions: 0o600))
         #expect(server.openHandles == 1)
-        let attributes = try await session.pipeline.attributes(of: handle, path: someFile, operation: "FSTAT")
+        let attributes = try await session.pipeline.attributes(of: handle, path: someFile)
         #expect(attributes.size == 0)
         #expect(attributes.permissions == 0o100600)
         #expect(
@@ -89,7 +89,7 @@ struct Unit_SFTP_FileIO {
                 return path == someFile.sftpBytes && flags == [.write, .create]
                     && attributes == SFTPAttributes(permissions: 0o600)
             })
-        session.pipeline.closeFile(handle, path: someFile)
+        session.pipeline.closeFile(handle)
         try await waitUntil { server.openHandles == 0 }
         #expect(server.violations == [])
     }
@@ -98,10 +98,10 @@ struct Unit_SFTP_FileIO {
         let server = ScriptedFileServer()
         server.put(someFile.sftpBytes, Data())
         let (session, channel) = try await server.session()
-        let handle = try await session.pipeline.openFile(someFile, .read, operation: "OPEN")
+        let handle = try await session.pipeline.openFile(someFile, .read)
         let task = Task {
             withUnsafeCurrentTask { $0?.cancel() }
-            session.pipeline.closeFile(handle, path: someFile)
+            session.pipeline.closeFile(handle)
         }
         await task.value
         try await waitUntil { server.openHandles == 0 }
@@ -114,7 +114,7 @@ struct Unit_SFTP_FileIO {
         server.put(someFile.sftpBytes, Data())
         let (session, channel) = try await server.session()
         server.override = { if case .open = $0 { .hold } else { nil } }
-        let task = Task { try await session.pipeline.openFile(someFile, .read, operation: "OPEN") }
+        let task = Task { try await session.pipeline.openFile(someFile, .read) }
         try await waitUntil { server.held.count == 1 }
         task.cancel()
         // The caller has its answer before the server's arrives.
@@ -141,7 +141,7 @@ struct Unit_SFTP_FileIO {
             let (start, go) = AsyncStream.makeStream(of: Never.self)
             let task = Task {
                 for await _ in start {}
-                return try await session.pipeline.openFile(someFile, .read, operation: "OPEN")
+                return try await session.pipeline.openFile(someFile, .read)
             }
             caller.withLock { $0 = task }
             go.finish()
@@ -150,8 +150,8 @@ struct Unit_SFTP_FileIO {
         }
         // A request and its reply, so that a second CLOSE of the last round would have arrived.
         server.override = nil
-        let handle = try await session.pipeline.openFile(someFile, .read, operation: "OPEN")
-        _ = try await session.pipeline.attributes(of: handle, path: someFile, operation: "FSTAT")
+        let handle = try await session.pipeline.openFile(someFile, .read)
+        _ = try await session.pipeline.attributes(of: handle, path: someFile)
         #expect(closes(in: channel).count == 200)
         #expect(server.openHandles == 1)
         #expect(server.violations == [])
@@ -163,7 +163,7 @@ struct Unit_SFTP_FileIO {
     func handleReplyOfTheWrongTypeToOpenEndsTheSession(_ reply: WrongReply) async throws {
         let (session, channel) = try await answering({ if case .open = $0 { true } else { false } }, with: reply)
         await expect(.protocolViolation(detail: "SFTP reply of the wrong type to OPEN")) {
-            try await session.pipeline.openFile(someFile, .read, operation: "OPEN")
+            try await session.pipeline.openFile(someFile, .read)
         }
         try await expectViolationEnded(session, channel)
     }
@@ -172,7 +172,7 @@ struct Unit_SFTP_FileIO {
     func handleReplyOfTheWrongTypeToFstatEndsTheSession(_ reply: WrongReply) async throws {
         let (session, channel) = try await answering({ if case .fstat = $0 { true } else { false } }, with: reply)
         await expect(.protocolViolation(detail: "SFTP reply of the wrong type to FSTAT")) {
-            try await session.pipeline.attributes(of: [0, 0, 0, 0], path: someFile, operation: "FSTAT")
+            try await session.pipeline.attributes(of: [0, 0, 0, 0], path: someFile)
         }
         try await expectViolationEnded(session, channel)
     }
@@ -180,7 +180,7 @@ struct Unit_SFTP_FileIO {
     @Test(arguments: [WrongReply.handle, .data, .attributes, .extendedReply])
     func handleReplyOfTheWrongTypeToCloseEndsTheSession(_ reply: WrongReply) async throws {
         let (session, channel) = try await answering({ if case .close = $0 { true } else { false } }, with: reply)
-        session.pipeline.closeFile([0, 0, 0, 0], path: someFile)
+        session.pipeline.closeFile([0, 0, 0, 0])
         try await expectViolationEnded(session, channel)
     }
 
@@ -190,7 +190,7 @@ struct Unit_SFTP_FileIO {
     @Test func serverFillsAHoleWithZeros() async throws {
         let server = ScriptedFileServer()
         let (session, _) = try await server.session()
-        let handle = try await session.pipeline.openFile(someFile, [.write, .create], operation: "OPEN")
+        let handle = try await session.pipeline.openFile(someFile, [.write, .create])
         server.override = { request in
             guard case .write(let id, _, 2, _) = request else { return nil }
             return .reply(.status(id: id, code: .failure, text: nil))
@@ -208,9 +208,9 @@ struct Unit_SFTP_FileIO {
         let server = ScriptedFileServer()
         server.put(someFile.sftpBytes, Data("old".utf8))
         let (session, _) = try await server.session()
-        let old = try await session.pipeline.openFile(someFile, .write, operation: "OPEN")
+        let old = try await session.pipeline.openFile(someFile, .write)
         _ = try await session.pipeline.request { .remove(id: $0, path: someFile.sftpBytes) }
-        let new = try await session.pipeline.openFile(someFile, [.write, .create], operation: "OPEN")
+        let new = try await session.pipeline.openFile(someFile, [.write, .create])
         _ = try await session.pipeline.request { .write(id: $0, handle: old, offset: 0, data: Data("gone".utf8)) }
         #expect(server.content(someFile.sftpBytes) == Data())
         #expect(old != new)
@@ -220,10 +220,10 @@ struct Unit_SFTP_FileIO {
     @Test func serverGivesTheLowestFreeHandleAndRecordsASecondClose() async throws {
         let server = ScriptedFileServer()
         let (session, _) = try await server.session()
-        let first = try await session.pipeline.openFile(someFile, [.write, .create], operation: "OPEN")
-        session.pipeline.closeFile(first, path: someFile)
+        let first = try await session.pipeline.openFile(someFile, [.write, .create])
+        session.pipeline.closeFile(first)
         try await waitUntil { server.openHandles == 0 }
-        #expect(try await session.pipeline.openFile(someFile, .read, operation: "OPEN") == first)
+        #expect(try await session.pipeline.openFile(someFile, .read) == first)
         for _ in 1...2 { _ = try await session.pipeline.request { .close(id: $0, handle: first) } }
         #expect(server.violations == ["CLOSE of a handle that is not open"])
     }

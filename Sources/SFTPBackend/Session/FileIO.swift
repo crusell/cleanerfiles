@@ -37,33 +37,31 @@ extension VFSError {
 extension SFTPPipeline {
     /// OPEN. In a cancelled task no handle is left open on the server.
     nonisolated func openFile(
-        _ path: VFSPath, _ flags: SFTPOpenFlags, _ attributes: SFTPAttributes = SFTPAttributes(), operation: String
+        _ path: VFSPath, _ flags: SFTPOpenFlags, _ attributes: SFTPAttributes = SFTPAttributes()
     ) async throws -> [UInt8] {
         let bytes = path.sftpBytes
         switch try await request({ .open(id: $0, path: bytes, flags: flags, attributes: attributes) }) {
         case .handle(_, let handle):
             // The reply can arrive before the cancellation: then the handle is ours, and nobody else would close it.
             guard !Task.isCancelled else {
-                closeFile(handle, path: path)
+                closeFile(handle)
                 throw VFSError.cancelled
             }
             return handle
         case .status(_, let code, let text) where code != .ok:
-            throw VFSError(code, text, path: path, operation: operation)
+            throw VFSError(code, text, path: path, operation: "OPEN")
         default:
             throw await violation("SFTP reply of the wrong type to OPEN")
         }
     }
 
     /// FSTAT.
-    nonisolated func attributes(
-        of handle: [UInt8], path: VFSPath, operation: String
-    ) async throws -> SFTPAttributes {
+    nonisolated func attributes(of handle: [UInt8], path: VFSPath) async throws -> SFTPAttributes {
         switch try await request({ .fstat(id: $0, handle: handle) }) {
         case .attributes(_, let attributes):
             return attributes
         case .status(_, let code, let text) where code != .ok:
-            throw VFSError(code, text, path: path, operation: operation)
+            throw VFSError(code, text, path: path, operation: "FSTAT")
         default:
             throw await violation("SFTP reply of the wrong type to FSTAT")
         }
@@ -88,11 +86,12 @@ extension SFTPPipeline {
     /// Sends CLOSE and does not wait for it, for a handle whose CLOSE can tell nothing: one that was only read or that
     /// nobody wrote to. In a task of its own, because a cancelled task can send nothing. The caller calls it once per
     /// handle.
-    nonisolated func closeFile(_ handle: [UInt8], path: VFSPath) {
+    nonisolated func closeFile(_ handle: [UInt8]) {
         Task {
             guard let reply = try? await request({ .close(id: $0, handle: handle) }) else { return }
-            // What a STATUS says changes nothing here. A reply of another type ends the session in `checkStatus`.
-            try? await checkStatus(reply, path: path, operation: "CLOSE")
+            // What a STATUS says changes nothing here.
+            if case .status = reply { return }
+            _ = await violation("SFTP reply of the wrong type to CLOSE")
         }
     }
 }

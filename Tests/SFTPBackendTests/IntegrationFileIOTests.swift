@@ -161,7 +161,7 @@ struct Integration_SFTP_FileIO {
         .enabled(if: TestEndpoints.current.value(for: "CFM_TEST_RUNTIME") == "compose", "needs the compose servers"))
     func aFullFileSystemLeavesAPrefixOrNothing() async throws {
         try await withSession { session in
-            let file = try loginFolder(session).appending("full").appending("fileio-\(UUID().uuidString.prefix(8))")
+            let file = try session.loginFolder.appending("full").appending("fileio-\(UUID().uuidString.prefix(8))")
             let gaps = SFTPGapRecord()
             do {
                 await #expect(throws: VFSError.insufficientSpace) {
@@ -183,10 +183,10 @@ struct Integration_SFTP_FileIO {
                     print("Integration_SFTP_FileIO: the full file system kept no file")
                 }
             } catch {
-                try? await remove(file, session)
+                try? await session.remove(file)
                 throw error
             }
-            try await remove(file, session)
+            try await session.remove(file)
         }
     }
 
@@ -205,15 +205,11 @@ struct Integration_SFTP_FileIO {
         }
     }
 
-    private func loginFolder(_ session: SFTPSession) throws -> VFSPath {
-        try VFSPath(components: session.home.split(separator: UInt8(ascii: "/")).map { FileName(raw: Data($0)) })
-    }
-
     /// Makes a folder below `scratch` and removes it with the files of the tests, also when `body` throws. Over a
     /// connection of its own, which a session that a test has broken does not take with it.
     private func withScratchFolder(_ body: (VFSPath) async throws -> Void) async throws {
         try await withSession { session in
-            let folder = try loginFolder(session).appending("scratch")
+            let folder = try session.loginFolder.appending("scratch")
                 .appending("fileio-\(UUID().uuidString.prefix(8))")
             let bytes = folder.sftpBytes
             let made = try await session.pipeline.request {
@@ -221,7 +217,7 @@ struct Integration_SFTP_FileIO {
             }
             try await session.pipeline.checkStatus(made, path: folder, operation: "MKDIR")
             func removeAll() async throws {
-                for name in ["file", "interrupted", "small"] { try await remove(folder.appending(name), session) }
+                for name in ["file", "interrupted", "small"] { try await session.remove(folder.appending(name)) }
                 let removed = try await session.pipeline.request { .rmdir(id: $0, path: bytes) }
                 try await session.pipeline.checkStatus(removed, path: folder, operation: "RMDIR")
             }
@@ -233,14 +229,6 @@ struct Integration_SFTP_FileIO {
             }
             try await removeAll()
         }
-    }
-
-    /// A file that is not there is no error.
-    private func remove(_ path: VFSPath, _ session: SFTPSession) async throws {
-        let bytes = path.sftpBytes
-        let reply = try await session.pipeline.request { .remove(id: $0, path: bytes) }
-        if case .status(_, .noSuchFile, _) = reply { return }
-        try await session.pipeline.checkStatus(reply, path: path, operation: "REMOVE")
     }
 
     /// LSTAT; nil if there is no file.

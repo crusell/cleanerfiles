@@ -21,10 +21,7 @@ struct Fault_SFTP_Latency {
         let toxiproxy = try #require(Toxiproxy.current)
         try await withSFTPChannel(to: .sshMain) { channel in
             let session = try await SFTPSession.open(on: channel)
-            // Below the login folder.
-            let file = try VFSPath(
-                components: session.home.split(separator: UInt8(ascii: "/")).map { FileName(raw: Data($0)) }
-            ).appending("scratch").appending("latency-\(UUID().uuidString.prefix(8))")
+            let file = try session.loginFolder.appending("scratch").appending("latency-\(UUID().uuidString.prefix(8))")
             let toxic = Toxic.latency(.milliseconds(300))
             do {
                 try await toxiproxy.add(toxic, to: "sshd-main")
@@ -35,19 +32,13 @@ struct Fault_SFTP_Latency {
                 try await toxiproxy.remove(toxic, from: "sshd-main")
             } catch {
                 try? await toxiproxy.remove(toxic, from: "sshd-main")
-                try? await remove(file, session)
+                try? await session.remove(file)
                 await session.pipeline.close()
                 throw error
             }
-            try await remove(file, session)
+            try await session.remove(file)
             await session.pipeline.close()
         }
-    }
-
-    private func remove(_ path: VFSPath, _ session: SFTPSession) async throws {
-        let bytes = path.sftpBytes
-        let reply = try await session.pipeline.request { .remove(id: $0, path: bytes) }
-        try await session.pipeline.checkStatus(reply, path: path, operation: "REMOVE")
     }
 
     private func transfer(_ path: VFSPath, _ session: SFTPSession, window: Int) async throws -> Times {

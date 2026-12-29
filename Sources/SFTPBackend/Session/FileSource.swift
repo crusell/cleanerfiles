@@ -6,16 +6,16 @@ extension SFTPSession {
     func openRead(
         _ path: VFSPath, offset: UInt64, window: Int = SFTPPipeline.maximumRequests
     ) async throws -> SFTPFileSource {
-        let handle = try await pipeline.openFile(path, .read, operation: "OPEN")
+        let handle = try await pipeline.openFile(path, .read)
         do {
-            let attributes = try await pipeline.attributes(of: handle, path: path, operation: "FSTAT")
+            let attributes = try await pipeline.attributes(of: handle, path: path)
             // S_IFMT and S_IFDIR. Some servers open a directory and refuse only the READ.
             if let mode = attributes.permissions, mode & 0o170000 == 0o040000 { throw VFSError.isADirectory(path) }
             return await SFTPFileSource(
                 pipeline: pipeline, handle: handle, path: path, size: attributes.size ?? 0, offset: offset,
                 readLength: readLength, window: window)
         } catch {
-            pipeline.closeFile(handle, path: path)
+            pipeline.closeFile(handle)
             throw error
         }
     }
@@ -32,8 +32,6 @@ extension SFTPSession {
 actor SFTPFileSource: ByteSource {
     private struct Chunk {
         let length: Int
-        /// Beyond the size.
-        let isProbe: Bool
         /// Does not hold the source, so that one that is released without `close` ends.
         let task: Task<Fetched, Never>
     }
@@ -73,7 +71,7 @@ actor SFTPFileSource: ByteSource {
 
     deinit {
         for chunk in chunks { chunk.task.cancel() }
-        if !isClosed { pipeline.closeFile(handle, path: path) }
+        if !isClosed { pipeline.closeFile(handle) }
     }
 
     /// The bytes that came before an error are given out first, and then every call throws the error. A cancelled call
@@ -119,7 +117,7 @@ actor SFTPFileSource: ByteSource {
         guard !isClosed else { return }
         isClosed = true
         // Behind every READ: those that are not with the pipeline yet are cancelled and never sent.
-        pipeline.closeFile(handle, path: path)
+        pipeline.closeFile(handle)
     }
 
     private func checkStop() throws {
@@ -141,14 +139,13 @@ actor SFTPFileSource: ByteSource {
     /// Asks for as many chunks as the bounds allow, and always for at least one. Beyond the size there is one at a time.
     private func readAhead() {
         while chunks.isEmpty || chunks.count < window {
-            let isProbe = nextOffset >= size
-            if isProbe, chunks.last?.isProbe == true { return }
-            let length = isProbe ? readLength : Int(min(UInt64(readLength), size - nextOffset))
+            if nextOffset > size, !chunks.isEmpty { return }
+            let length = nextOffset < size ? Int(min(UInt64(readLength), size - nextOffset)) : readLength
             guard chunks.reduce(length, { $0 + $1.length }) <= SFTPPipeline.maximumPayload else { return }
             let task = Task { [pipeline, handle, path, nextOffset] in
                 await pipeline.fetch(length, at: nextOffset, of: handle, path: path)
             }
-            chunks.append(Chunk(length: length, isProbe: isProbe, task: task))
+            chunks.append(Chunk(length: length, task: task))
             nextOffset += UInt64(length)
         }
     }
