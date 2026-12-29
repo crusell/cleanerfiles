@@ -59,6 +59,30 @@ struct Unit_App_GoCommands {
         #expect(shown == (try location("c")))
     }
 
+    @Test("Going to the folder that a pane shows changes nothing in it")
+    func currentFolder() throws {
+        let home = try location("Users", "me")
+        window.perform(.home)
+        window.perform(.go(try location("c")))
+        window.perform(.back)
+        let tab = window.pane(.first).currentTab
+        tab.selection.select(name("file"))
+        tab.filter = "fi"
+        let visit = tab.visit
+
+        window.perform(.home)
+        window.perform(.go(home))
+        window.activePane = .second
+        window.perform(.home)
+        window.perform(.sameFolderInOtherPane)
+
+        #expect(tab.location == home)
+        #expect(tab.visit == visit)
+        #expect(tab.history.forward.map(\.location) == [try location("c")])
+        #expect(tab.selection.names == [name("file")])
+        #expect(tab.filter == "fi")
+    }
+
     @Test("Go to Folder asks whoever shows the window")
     func goToFolder() {
         var count = 0
