@@ -6,6 +6,8 @@ import VFS
 extension ListViewController {
     public func tableViewSelectionDidChange(_ notification: Notification) {
         guard !isChangingTable, !isStale else { return }
+        // VoiceOver selects without a click.
+        if !folder.isActive { onUse?() }
         let old = folder.selection.names
         let names = Set(
             table.selectedRowIndexes.lazy.map { [rows = dataSource.rows] in rows.entries[Int(rows.order[$0])].name })

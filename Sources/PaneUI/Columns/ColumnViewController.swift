@@ -15,6 +15,8 @@ package final class ColumnViewController: NSViewController, FileView {
     let preview = PreviewColumnView()
     /// The size of the pane when the columns were laid out.
     private var laidOutSize = NSSize.zero
+    private var lastClick: ContinuousClock.Instant?
+    private var waitingToScroll: Task<Void, Never>?
 
     package init(tab: TabModel, window: WindowModel) {
         self.tab = tab
@@ -26,6 +28,8 @@ package final class ColumnViewController: NSViewController, FileView {
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not used")
     }
+
+    isolated deinit { waitingToScroll?.cancel() }
 
     /// The column of the tab's folder.
     var activeColumn: ColumnView { columns.first(where: \.folder.isActive) ?? columns[0] }
@@ -104,8 +108,10 @@ package final class ColumnViewController: NSViewController, FileView {
             if column?.folder.isActive == true { self?.showPreview() }
         }
         list.onSideways = { [weak self] in self?.move(isForward: $0) }
-        list.onClick = { [weak self, weak column] in
-            guard let self, let column, !column.folder.isActive else { return }
+        list.onUse = { [weak self, weak column] in
+            guard let self, let column else { return }
+            lastClick = .now
+            guard !column.folder.isActive else { return }
             tab.enter(column.folder)
             update()
             view.window?.makeFirstResponder(table)
@@ -155,14 +161,33 @@ package final class ColumnViewController: NSViewController, FileView {
             preview.frame = NSRect(x: x, y: 0, width: width, height: size.height)
             x += width
         }
-        content.setFrameSize(NSSize(width: max(x, size.width), height: size.height))
+        // Less than what shows now would scroll the columns away under the mouse.
+        content.setFrameSize(NSSize(width: max(x, scrollView.contentView.bounds.maxX), height: size.height))
         return x
     }
 
-    /// Lays out the columns and scrolls to the last one.
+    /// Lays out the columns and scrolls to the last one. After a click that waits until it cannot become a double-click,
+    /// whose second click has to meet the same row.
     private func showEnd() {
+        waitingToScroll?.cancel()
         let end = layoutColumns()
+        let interval = Duration.seconds(NSEvent.doubleClickInterval)
+        guard let lastClick, lastClick + interval > .now else {
+            scroll(toEnd: end)
+            return
+        }
+        waitingToScroll = Task { [weak self] in
+            repeat {
+                try? await Task.sleep(for: interval)
+            } while !Task.isCancelled && NSEvent.pressedMouseButtons & 1 != 0
+            guard !Task.isCancelled, let self else { return }
+            scroll(toEnd: layoutColumns())
+        }
+    }
+
+    private func scroll(toEnd end: CGFloat) {
         let clip = scrollView.contentView
+        content.setFrameSize(NSSize(width: max(end, clip.bounds.width), height: content.frame.height))
         clip.scroll(to: NSPoint(x: max(0, end - clip.bounds.width), y: 0))
         scrollView.reflectScrolledClipView(clip)
     }

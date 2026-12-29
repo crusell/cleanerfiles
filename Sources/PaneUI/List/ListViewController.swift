@@ -47,8 +47,9 @@ public final class ListViewController: NSViewController, FileView {
     var onRowsChange: (() -> Void)?
     /// → (true) and ←, which the list itself does not use.
     var onSideways: ((_ isForward: Bool) -> Void)?
-    /// Called for a click before the table deals with it.
-    var onClick: (() -> Void)?
+    /// Called before the table deals with a click, and before a selection made in another way in a column that is not
+    /// the active one.
+    var onUse: (() -> Void)?
 
     /// Raised with every baseline, so that an update for an older one is recognised.
     private(set) var generation = 0

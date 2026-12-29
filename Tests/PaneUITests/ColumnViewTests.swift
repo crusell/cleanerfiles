@@ -65,18 +65,28 @@ import VFS
     var visible: NSRect { view.scrollView.documentVisibleRect }
 }
 
+/// In a pane that is too narrow for the columns, which must stay under the mouse until the second click.
 @MainActor private func clickInOtherColumn() async throws {
-    let columns = try await Columns()
+    let columns = try await Columns(size: NSSize(width: 900, height: 400))
     defer { columns.close() }
+    columns.press(.down)
+    await columns.wait { columns.view.columns.count == 4 }
     let table = columns.view.columns[1].list.table
-    let point = table.convert(NSPoint(x: 40, y: table.rect(ofRow: 2).midY), to: nil)
-    click(following: [mouse(.leftMouseUp, at: point, in: columns.window)]) {
-        table.mouseDown(with: mouse(.leftMouseDown, at: point, in: columns.window))
+    let visible = columns.visible
+    #expect(visible.minX > 190, "The column is cut off")
+    let point = columns.view.columns[1].convert(NSPoint(x: 185, y: 0), to: nil)
+    let row = table.convert(NSPoint(x: 0, y: table.rect(ofRow: 2).midY), to: nil)
+    let place = NSPoint(x: point.x, y: row.y)
+    click(following: [mouse(.leftMouseUp, at: place, in: columns.window)]) {
+        table.mouseDown(with: mouse(.leftMouseDown, at: place, in: columns.window))
     }
     #expect(columns.tab.location.path == path("a"))
     #expect(columns.tab.selection.names == [name("x")])
     #expect(columns.focus == 1)
     await columns.wait { columns.view.columns.count == 2 && !columns.view.preview.isHidden }
+    #expect(columns.visible == visible)
+    await columns.wait { columns.visible.minX < visible.minX }
+    #expect(columns.view.scrollView.documentView?.frame.width == max(570, columns.visible.width))
 }
 
 @MainActor
@@ -233,6 +243,59 @@ struct Unit_App_ColumnView {
         // The width is the column's, not the folder's of the tab.
         columns.press(.left)
         #expect(columns.view.columns.map(\.frame.width) == [190, 100, 190])
+    }
+
+    @Test("The mouse keeps the divider when the columns are scrolled to their end")
+    func dividerAtEnd() async throws {
+        let columns = try await Columns(size: NSSize(width: 900, height: 400))
+        defer { columns.close() }
+        let column = columns.view.columns[2]
+        let start = column.convert(NSPoint(x: 189, y: 50), to: nil)
+        column.divider.mouseDown(with: mouse(.leftMouseDown, at: start, in: columns.window))
+        for _ in 0..<5 {
+            let point = NSPoint(x: start.x - 10, y: start.y)
+            column.divider.mouseDragged(with: mouse(.leftMouseDragged, at: point, in: columns.window))
+            columns.window.update()
+        }
+        #expect(column.frame.width == 180)
+    }
+
+    @Test("A selection that VoiceOver makes in another column enters it")
+    func selectionWithoutClick() async throws {
+        let columns = try await Columns()
+        defer { columns.close() }
+        columns.view.columns[1].list.table.selectRowIndexes([1], byExtendingSelection: false)
+        #expect(columns.tab.location.path == path("a"))
+        #expect(columns.tab.selection.names == [name("c")])
+        #expect(columns.focus == 1)
+        await columns.wait { columns.shown.last == ["z"] }
+    }
+
+    @Test("An error after rows have been read is shown below them")
+    func errorBelowRows() async throws {
+        let files = ListingFileSystem(
+            InMemoryFileSystem(id: .local),
+            batches: [[Entry(name: name("x"), kind: .file, isHidden: false, backendSpecific: [:])]])
+        let tab = TabModel(location: Location(fileSystem: .local, path: .root))
+        tab.viewMode = .columns
+        let model = WindowModel(first: PaneModel(tab: tab), second: PaneModel(tab: TabModel(location: tab.location)))
+        let view = ColumnViewController(tab: tab, window: model)
+        let window = OffscreenWindow(showing: view)
+        defer { window.close() }
+        tab.listing.list(.root, on: files)
+        files.release()
+        while view.table.numberOfRows == 0, !Task.isCancelled { try await Task.sleep(for: .milliseconds(1)) }
+        let column = view.columns[0]
+        window.update()
+        #expect(column.message.isHidden)
+        #expect(column.list.view.frame.height == column.bounds.height)
+        files.fail(VFSError.connectionLost)
+        while column.message.isHidden, !Task.isCancelled { try await Task.sleep(for: .milliseconds(1)) }
+        window.update()
+        #expect(view.table.numberOfRows == 1)
+        #expect(!column.message.stringValue.isEmpty)
+        #expect(column.message.frame.minY > column.list.view.frame.maxY)
+        #expect(column.message.frame.maxY <= column.bounds.height)
     }
 
     @Test("Back from a folder elsewhere shows the columns of the old one again, and the focus stays in the file view")

@@ -79,7 +79,7 @@ extension ListViewController {
 
     /// The table reports no change for a click on the only selected row, but that clears the focus row too.
     private func willClick(with event: NSEvent) {
-        onClick?()
+        onUse?()
         typeSelect = TypeSelect()
         if !event.modifierFlags.contains(.command), folder.selection.focusRow != nil {
             folder.selection.focusRow = nil

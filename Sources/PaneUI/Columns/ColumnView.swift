@@ -7,7 +7,7 @@ final class ColumnView: NSView {
     let folder: FolderColumn
     let list: ListViewController
     var onResize: (() -> Void)?
-    /// What went wrong. Hidden otherwise.
+    /// What went wrong, below the rows if there are any. Hidden otherwise.
     let message = NSTextField(wrappingLabelWithString: "")
     let spinner = NSProgressIndicator()
     let divider = ColumnDivider()
@@ -41,19 +41,22 @@ final class ColumnView: NSView {
 
     override func layout() {
         super.layout()
-        list.view.frame = NSRect(x: 0, y: 0, width: bounds.width - 1, height: bounds.height)
         divider.frame = NSRect(
             x: bounds.width - ColumnDivider.width, y: 0, width: ColumnDivider.width, height: bounds.height)
         let width = max(0, bounds.width - 24)
         let height = message.sizeThatFits(NSSize(width: width, height: .greatestFiniteMagnitude)).height
-        message.frame = NSRect(x: 12, y: 16, width: width, height: height)
+        let isBelowRows = !message.isHidden && !folder.listing.rows.order.isEmpty
+        let listHeight = isBelowRows ? max(0, bounds.height - height - 16) : bounds.height
+        list.view.frame = NSRect(x: 0, y: 0, width: bounds.width - 1, height: listHeight)
+        message.frame = NSRect(x: 12, y: isBelowRows ? listHeight + 8 : 16, width: width, height: height)
         spinner.sizeToFit()
         spinner.setFrameOrigin(NSPoint(x: (bounds.width - spinner.frame.width) / 2, y: 16))
     }
 
-    /// A column that has rows keeps showing them, whatever has happened since.
+    /// Rows that were read before an error stay.
     func showState() {
         let state = folder.listing.state
+        needsLayout = true
         switch state {
         case .idle, .loading:
             message.isHidden = true
@@ -63,10 +66,9 @@ final class ColumnView: NSView {
             stopSpinner()
         case .error, .disconnected:
             stopSpinner()
-            message.isHidden = !folder.listing.rows.entries.isEmpty
+            message.isHidden = false
             let condition = PaneCondition(listing: state, fileSystem: folder.location.fileSystem)
             message.stringValue = statusText(PaneSummary(state: condition.paneState))
-            needsLayout = true
         }
     }
 

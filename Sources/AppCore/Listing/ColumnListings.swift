@@ -46,18 +46,26 @@ final class ColumnListings {
                 try? await sleep(Self.pause)
                 guard !Task.isCancelled else { return }
             }
-            // The watcher comes first, so that no change falls between it and the listing.
-            let watch = location.fileSystem == .local ? try? await services.watch(location.path) : nil
-            guard !Task.isCancelled, let listing = column?.isShown == true ? column?.listing : nil else { return }
-            if listing.state == .idle {
-                listing.list(location.path, on: fileSystem)
-            } else if watch != nil {
-                refresh.request()
-            }
-            // Of a volume that has to be asked again and again, only the folder of the tab is watched.
-            guard let watch, !watch.polls else { return }
-            // The column of a folder that is gone goes with its row in the column before.
-            for await change in watch.changes where change != .rootChanged { refresh.request() }
+            var isReplaced: Bool
+            repeat {
+                isReplaced = false
+                // The watcher comes first, so that no change falls between it and the listing.
+                let watch = location.fileSystem == .local ? try? await services.watch(location.path) : nil
+                guard !Task.isCancelled, let column, column.isShown else { return }
+                if column.listing.state == .idle {
+                    column.listing.list(location.path, on: fileSystem)
+                } else if location.fileSystem == .local {
+                    refresh.request()
+                }
+                // Of a volume that has to be asked again and again, only the folder of the tab is watched.
+                guard let watch, !watch.polls else { return }
+                for await change in watch.changes {
+                    // The last change of a watcher. Another folder can be at the path now; if there is none, the listing
+                    // says so until the row in the column before goes.
+                    isReplaced = change == .rootChanged
+                    if !isReplaced { refresh.request() }
+                }
+            } while isReplaced && !Task.isCancelled
         }
         return [following, watching]
     }

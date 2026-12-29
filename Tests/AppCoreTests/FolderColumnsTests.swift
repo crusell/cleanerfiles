@@ -11,8 +11,10 @@ import VFS
 private final class Watches: Sendable {
     let started = Recorder<(folder: VFSPath, changes: AsyncStream<DirectoryChange>.Continuation)>()
 
-    func change(_ folder: VFSPath) {
-        started.values.last { $0.folder == folder }?.changes.yield(.changed)
+    func change(_ folder: VFSPath, _ change: DirectoryChange = .changed) {
+        let watch = started.values.last { $0.folder == folder }
+        watch?.changes.yield(change)
+        if change == .rootChanged { watch?.changes.finish() }
     }
 }
 
@@ -197,6 +199,40 @@ struct Unit_App_FolderColumns {
         try await columns.files.writeFile(location("a", "new").path, Data())
         columns.watches.change(try location("a").path)
         await columns.wait { columns.rows(1) == ["b", "c", "new", "x"] }
+    }
+
+    @Test("A folder that is replaced by another at the same path is read and watched again")
+    func replaced() async throws {
+        let columns = try await Columns()
+        await columns.waitUntilLoaded()
+        columns.select("d")
+        await columns.waitUntilLoaded()
+        let path = try location("a", "b", "d").path
+        for file in ["one", "two"] {
+            try await columns.files.writeFile(path.appending(file), Data())
+            columns.watches.change(path, file == "one" ? .rootChanged : .changed)
+            await columns.wait { columns.rows(3).last == file }
+        }
+        #expect(columns.watches.started.values.filter { $0.folder == path }.count == 2)
+    }
+
+    @Test(
+        "→ into a folder that is still to be read selects the first item when it has been, unless another is selected")
+    func enterBeforeRows() async throws {
+        let columns = try await Columns()
+        await columns.waitUntilLoaded()
+        columns.tab.goToEnclosingFolder()
+        columns.select("c")
+        #expect(columns.tab.enterNextColumn())
+        #expect(columns.tab.selection == Selection())
+        await columns.wait { columns.tab.selection.names == [name("z")] }
+
+        columns.tab.goToEnclosingFolder()
+        columns.select("b")
+        #expect(columns.tab.enterNextColumn())
+        columns.select("y")
+        await columns.waitUntilLoaded()
+        #expect(columns.tab.selection.names == [name("y")])
     }
 
     @Test("A pane that does not show lists no columns")

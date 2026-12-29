@@ -21,6 +21,8 @@ public final class TabModel {
     public var viewMode = ViewMode.list {
         didSet { updateFolderColumns() }
     }
+    /// Whether the first item is to be selected when the folder has been read. Any other selection ends it.
+    @ObservationIgnored private var selectsFirst = false
     /// The columns of the column view: the folders from the root to `location`, and the selected folder. Empty in the
     /// other view modes.
     package private(set) var folderColumns: [FolderColumn] = []
@@ -42,7 +44,10 @@ public final class TabModel {
     }
     public var columns = ColumnSpec.defaults
     public var selection = Selection() {
-        didSet { updateFolderColumns() }
+        didSet {
+            selectsFirst = false
+            updateFolderColumns()
+        }
     }
     /// The name of the top visible row.
     public var scrollAnchor: FileName?
@@ -159,9 +164,18 @@ public final class TabModel {
 
     // MARK: - Columns
 
-    /// Brings the columns in line with the location and the selection. To be called too when the rows of `listing` have
-    /// changed, which is not observable: whether the selected item is a folder is known only when it has been read.
-    func updateFolderColumns() {
+    /// To be called when the rows of `listing` have changed, which is not observable.
+    func listingChanged() {
+        if selectsFirst, listing.state == .loaded, selection.names.isEmpty, let first = listing.rows.orderedNames.first
+        {
+            selection.select(first)
+        }
+        updateFolderColumns()
+    }
+
+    /// Brings the columns in line with the location and the selection. Whether the selected item is a folder is known
+    /// only when it has been read.
+    private func updateFolderColumns() {
         var folders: [Location] = []
         if viewMode == .columns {
             folders = sequence(first: location.path, next: \.parent).reversed().map {
@@ -195,11 +209,11 @@ public final class TabModel {
         navigate(to: HistoryEntry(location: column.location, selection: column.selection))
     }
 
-    /// Enters the column of the selected folder and selects its first item. Returns false when no folder is selected.
+    /// Enters the column of the selected folder and selects its first item, or does that when the folder has been read. Returns false when no folder is selected.
     package func enterNextColumn() -> Bool {
         guard let column = folderColumns.last, !column.isActive else { return false }
         enter(column)
-        if let first = listing.rows.orderedNames.first { selection.select(first) }
+        if let first = listing.rows.orderedNames.first { selection.select(first) } else { selectsFirst = true }
         return true
     }
 
