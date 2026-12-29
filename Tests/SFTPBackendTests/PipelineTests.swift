@@ -420,6 +420,20 @@ struct Unit_SFTP_Pipeline {
         #expect(session.channel.requests.count == 4)
     }
 
+    /// Or a server that does so could keep the session busy for ever.
+    @Test func aHandleInReplyToACloseIsNotClosed() async throws {
+        let session = try await Session()
+        let call = await session.open(1)
+        try await session.channel.waitForRequests(2)
+        call.task.cancel()
+        await expect(.cancelled) { try await call.task.valueInTime }
+        session.channel.send(.handle(id: call.id, handle: [7]))
+        let close = try await session.channel.waitForRequests(3)[2]
+        session.channel.send(.handle(id: try #require(close.id), handle: [8]))
+        try await session.expectUsable()
+        #expect(session.channel.requests.count == 4)
+    }
+
     @Test func aCloseOfOursThatIsNeverAnsweredTimesOut() async throws {
         let session = try await Session()
         let call = await session.open(1)

@@ -5,7 +5,7 @@ import VFS
 
 private let log = Log(.sftpBackend)
 
-/// protocols.md section 2.4.
+/// protocols.md section 2.4. The time in which the Mac sleeps does not count.
 struct SFTPTimeLimits: Sendable {
     var reply: Duration = .seconds(30)
     var dataStall: Duration = .seconds(60)
@@ -54,7 +54,7 @@ actor SFTPPipeline {
     private var closing: Task<Void, Never>?
 
     init<C: Clock<Duration>>(
-        channel: any SSHChannel, timeLimits: SFTPTimeLimits = SFTPTimeLimits(), clock: C = ContinuousClock()
+        channel: any SSHChannel, timeLimits: SFTPTimeLimits = SFTPTimeLimits(), clock: C = SuspendingClock()
     ) {
         self.channel = channel
         self.timeLimits = timeLimits
@@ -233,7 +233,7 @@ actor SFTPPipeline {
         calls[reply.id] = nil
         if let continuation = call.continuation {
             continuation.resume(returning: reply)
-        } else if case .handle(_, let handle) = reply {
+        } else if call.opensHandle, case .handle(_, let handle) = reply {
             // Nobody else knows the handle, and it would stay open as long as the session. The CLOSE takes the place of
             // the cancelled call, so it waits for no window.
             let id = takeID()
@@ -348,14 +348,18 @@ private struct Call {
     let payload: Int
     /// READ and WRITE.
     let isData: Bool
+    /// OPEN and OPENDIR. A HANDLE in reply to anything else, our own CLOSE included, is not closed, or a server could
+    /// keep the session busy for ever.
+    let opensHandle: Bool
 
     init(_ request: SFTPRequest, _ continuation: CheckedContinuation<SFTPReply, any Error>?) {
         self.request = request
         self.continuation = continuation
         payload = request.payload
         switch request {
-        case .read, .write: isData = true
-        default: isData = false
+        case .read, .write: (isData, opensHandle) = (true, false)
+        case .open, .opendir: (isData, opensHandle) = (false, true)
+        default: (isData, opensHandle) = (false, false)
         }
     }
 }

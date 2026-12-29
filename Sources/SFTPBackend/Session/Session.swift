@@ -22,7 +22,7 @@ struct SFTPSession: Sendable {
     /// (the system's ssh does not tell it). Throws only VFSError; `unsupported` when the server has no SFTP.
     static func open<C: Clock<Duration>>(
         on channel: any SSHChannel, serverVersion: String? = nil, timeLimits: SFTPTimeLimits = SFTPTimeLimits(),
-        clock: C = ContinuousClock()
+        clock: C = SuspendingClock()
     ) async throws -> SFTPSession {
         let pipeline = SFTPPipeline(channel: channel, timeLimits: timeLimits, clock: clock)
         do {
