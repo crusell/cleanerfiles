@@ -117,13 +117,13 @@ The priority class of a job is derived from its operation and is not chosen by t
 | `kind` | file, directory, symlink | |
 | `action` | copy, moveByRename, removeSource, delete, trash, rename, makeDirectory, createFile, createSymlink, setAttributes | What the item does. A cross-file-system move produces a `copy` item whose `removeSourceAfter` flag is set. |
 | `source`, `destination` | `Location`, optional | `destination` is the final name, never the temporary one. Delete and trash items have no destination. |
-| `tempName` | `FileName`, optional | The temporary name in use (section 6.3). Empty after success. In the row of a cancelled item it means that a clean-up is still owed (section 5). |
-| `sourceSnapshot` | `Snapshot`, optional | Taken when the item is discovered, and again each time its copy starts from zero, so that it describes the bytes in the temporary file. Nil if the item was not made by listing (section 6.7) or its source could not be read (section 3, step 1). |
+| `tempName` | `FileName`, optional | The temporary name in use (section 6.3). Empty after success. In the row of a cancelled item it means, like `isDirectPartial`, that a clean-up is still owed (section 5). |
+| `sourceSnapshot` | `Snapshot`, optional | Taken when the item is discovered, and again each time its copy starts from zero, so that it describes the bytes in the temporary file. It is saved only after the partial data of an earlier version is gone, so the journal never has the two together. Nil if the item was not made by listing (section 6.7) or its source could not be read (section 3, step 1). |
 | `size`, `bytesDone` | `UInt64` | Both are 0 for directories and symbolic links. |
 | `state` | see 2.5 | |
 | `step` | none, replacing, copied, renamedToTemp | Sub-step of a multi-step action, so recovery knows where it stopped (sections 6.3, 6.5, 20). `none` after success, except that a file or link moved by copy and remove keeps `copied`. |
 | `attempts` | integer | Attempts made so far (section 8). |
-| `isDirectPartial` | Bool | The partial data is under the final name (direct mode, section 6.3). |
+| `isDirectPartial` | Bool | The partial data belongs to the final name: the connection writes directly (direct mode, section 6.3), or the item has started a resumable upload for it. The engine continues or drops such an upload only while this is set. |
 | `lastError` | `VFSError`, optional | The error of the last failed attempt. |
 | `conflict` | kind and chosen resolution, optional | Section 9. |
 | `resultPath` | `VFSPath`, optional | Where the item ended up when that differs from `destination` (keep-both name, Trash location). Needed for undo. |
@@ -276,7 +276,7 @@ One global limit in bytes per second, default off, part of `EngineSettings` (sec
 |---|---|---|---|
 | Pause job | Each stops at the next chunk boundary, within 1 s. The sink is ended with `abort()`, which leaves resumable state where the backend can. If the item does not react within 1 s, its task is cancelled; its partial data is kept all the same. | Kept. | Items `paused`, job `paused`. Slots are released. |
 | Resume job | n/a | Validated and continued under the rules of section 7. | Job `queued`, items `pending`. |
-| Cancel job | Stopped within 1 s through task cancellation (architecture section 9). | Deleted: temporary files are removed and S3 multipart uploads are aborted, best effort. | Items that were already `done` stay done; nothing is rolled back. Job `cancelled`. |
+| Cancel job | Stopped within 1 s through task cancellation (architecture section 9). | Deleted: temporary files are removed and S3 multipart uploads that the item started are aborted, best effort. | Items that were already `done` stay done; nothing is rolled back. Job `cancelled`. |
 | Pause All, Resume All | The same for every job that is not terminal. | | |
 | Remove terminal jobs from the queue (`removeJobs([JobID])`): one job, or all of them with Clear Completed | n/a | Partial data of its failed items is deleted, best effort. | Jobs and items leave the journal. A job that is not terminal is not removed; it must be cancelled first. |
 
@@ -284,7 +284,7 @@ Pausing a single item is not offered in v1; the unit of pause is the job. A loca
 
 A job in `needsDecision` can be paused and cancelled like any other. Cancelling answers all its open conflicts with "stop".
 
-**Clean-up after a cancel.** The task of a cancelled item only stops. The queue then deletes the partial data, for items with and without a run, one after the other per job, over the browse session and without a slot. The destination stays claimed until that has returned. Without a connection the clean-up waits; after any other error it gives up with a warning in the log and frees the destination.
+**Clean-up after a cancel.** The task of a cancelled item only stops. The queue then deletes the partial data, for items with and without a run, one after the other per job, over the browse session and without a slot. A resumable upload for the final name is dropped only if the item started it (`isDirectPartial`), and only where `sinkPublishesAtomically` and `resumeWrite` are both true: elsewhere, opening the final name would empty the file that has it. The destination stays claimed until that has returned. Without a connection the clean-up waits; after any other error it gives up with a warning in the log and frees the destination.
 
 The renames that publish a copy run in a task that a cancel does not reach, because between the two renames of a replacement the final name is empty (section 6.3). A cancelled task can therefore return after more than 1 s.
 
@@ -309,7 +309,7 @@ For an item that needs bytes moved, the engine opens a `ByteSource` on the sourc
 
 Remote-to-remote items stream through the Mac in the same loop. Server-to-server transfer (FXP) is not used in v1.
 
-**Free-space check.** Before a file of 64 MiB or more is streamed, and where the destination's `Capabilities.freeSpace` is true, the engine calls `freeSpace`. If less than the file's size is free, the item fails with `insufficientSpace` without writing anything (section 8 then pauses the job). Smaller files are not checked; they fail when the write fails. A copy with `copyWithinFileSystem` is not checked either: it may be a clone that needs no space, and the engine cannot tell. The backend then fails with `insufficientSpace` and removes its unfinished file.
+**Free-space check.** Before 64 MiB or more are streamed (a whole file, or what a resumed copy still misses), and where the destination's `Capabilities.freeSpace` is true, the engine calls `freeSpace`. If less than that is free, the item fails with `insufficientSpace` without writing anything (section 8 then pauses the job). Smaller files are not checked; they fail when the write fails. A copy with `copyWithinFileSystem` is not checked either: it may be a clone that needs no space, and the engine cannot tell. The backend then fails with `insufficientSpace` and removes its unfinished file.
 
 ### 6.2 Same-file-system copies
 
@@ -329,9 +329,10 @@ A destination file must never look complete while it is not. The rule depends on
 Details:
 
 - If `.<name>.cfmpart` would exceed 255 bytes, the temporary name is `.cfm-<16 hex digits of a hash of the name>.cfmpart`.
-- The temporary file is what resume continues (section 7). Until `M2-T14` every copy starts from zero.
+- The temporary file is what resume continues (section 7). A run that may not continue it removes it first and starts from zero. Where the sink publishes on finish and can resume, the upload that the item itself started takes its place. The engine asks `resumableWriteOffset` before it records such an upload. If there are parts already, they belong to somebody else: they are left alone, and the item fails with `alreadyExists` until `M2-T15`.
+- A resumed upload that replaces nothing looks for the final name again before `finish`, because `.resume`, unlike `.create`, does not refuse an existing one.
 - A leftover temporary file that belongs to no journalled item is never deleted or reused silently. The engine looks for a foreign `.cfmpart` before it records the temporary name, and for a foreign `.cfmold` before `step` becomes `replacing`. Either raises the `partialExists` conflict (section 9.2); until `M2-T15` the item fails with `alreadyExists`.
-- `replacing` is settled from the names that exist. `.cfmold` without the final name: the old file is put back and the copy starts from zero. The final name without the temporary file: the new file is published, and `.cfmold` is removed. All three: the item fails with `alreadyExists` and nothing is removed. If the new file is not published, `step` `none` is saved before the temporary file is removed.
+- `replacing` is settled from the names that exist. `.cfmold` without the final name: the old file is put back and the copy goes on under the rules of section 7, so that a complete temporary file is only published. The final name without the temporary file: the new file is published, and `.cfmold` is removed. All three: the item fails with `alreadyExists` and nothing is removed. If the new file is not published, `step` `none` is saved before the temporary file is removed.
 - If one of the renames of a replacement is interrupted or ends with `protocolViolation`, or cannot be undone, `step` stays `replacing`, because the server may have done it. A `.cfmold` that cannot be removed gives the warning `replacedFileNotRemoved`.
 - A symbolic link gets a temporary name only when it replaces something. Where `sinkPublishesAtomically` is true, a link neither replaces nor is replaced, because truncating would write through it.
 - A move never replaces its own source. Before the temporary file is published over an existing one, the engine looks for the temporary name in the source folder. If it is there, both sides are one folder (two connections, two mount points or a symbolic link), and the item fails with `alreadyExists`. Where `sinkPublishesAtomically` is true there is no temporary name, so the move is refused before anything is written if the existing file has the size of the source and a date that can be the same: within one step of the coarser precision, or unknown, or with an unknown time zone. A source of unknown size is refused too.
@@ -383,22 +384,24 @@ An interrupted item can continue from the middle only if the backend can read fr
 | WebDAV | Yes if the server answers `Range` requests with 206 | No. The baseline is to restart the `PUT`. | Server-specific upload resume (Apache `Content-Range`, SabreDAV `PATCH`, Nextcloud chunking) exists but is not relied on in v1. |
 | Archive | Yes for zip members; for compressed tar streams the backend must decompress from the start | n/a (read-only) | |
 
-The engine does not look at the backend type. It reads `Capabilities.resumeRead` of the source and `Capabilities.resumeWrite` of the destination; a backend sets them per connection after probing the server. If either is false the item restarts from zero and the existing partial data is discarded first.
+The engine does not look at the backend type. It reads `Capabilities.resumeRead` of the source and `Capabilities.resumeWrite` of the destination; a backend sets them per connection after probing the server. If either is false the item restarts from zero and the existing partial data is discarded first. An item that is copied with `copyWithinFileSystem` (section 6.2) also restarts from zero.
 
 ### 7.2 Validation before resuming
 
 A partial file is continued only if all of these hold:
 
-1. The journal has an item for this source and destination with a recorded `sourceSnapshot` and `tempName`.
-2. A new `stat` of the source equals the snapshot: the same size, and the same modification time within the precision of the timestamp (section 9.7). Where both snapshots carry an ETag, the ETags are equal too.
-3. The partial data exists and is not larger than the source.
-4. The resume offset is exactly the size of the partial data; `WriteOptions.mode` is `.resume(at:)` with that size. One exception: if the journal was not shut down cleanly **and** the Mac has restarted since the journal was last written (`EngineService` compares the system boot time with `meta.last_opened_at`), partial files on local volumes are discarded and their items restart from zero, because after a power loss the tail of a local file may not have reached the disk. Data a server has acknowledged is trusted.
+1. The journal has an item for this source and destination with a recorded `sourceSnapshot` and `tempName`. For an upload, `isDirectPartial` takes the place of `tempName`.
+2. A new `stat` of the source equals the snapshot: the same size and exactly the same modification time. The tolerance of section 9.7 does not apply: both snapshots describe one file at one source, and a tolerance could mix two versions. A size or time that is not known counts as changed. Where both snapshots carry an ETag, the ETags are equal too.
+3. The partial data exists, is not empty and is not larger than the source.
+4. The resume offset is exactly the size of the partial data; `WriteOptions.mode` is `.resume(at:)` with that size. It is not compared with `bytesDone`: a chunk can be written in part, a server can hold less than it was sent, and after a crash the journal knows less than there is. That there is no gap before that length is a promise of the backend (`ByteSink` in architecture section 4.3). One exception: if the journal was not shut down cleanly **and** the Mac has restarted since the journal was last written (`EngineService` compares the system boot time with `meta.last_opened_at`), partial files on local volumes are discarded and their items restart from zero, because after a power loss the tail of a local file may not have reached the disk. Data a server has acknowledged is trusted.
 
 Where `stat` cannot show the partial data (S3, whose partial file is the stored parts of a multipart upload), the engine calls `resumableWriteOffset(path)` on the destination (architecture section 4.3). The value it returns takes the place of "the size of the partial data" in checks 3 and 4; nil means there is nothing to continue and the item restarts from zero. The engine calls `resumableWriteOffset` whenever the destination's `sinkPublishesAtomically` and `resumeWrite` are both true, and uses `stat` of the temporary file otherwise.
 
+Before a resumed copy is finished, the engine calls `stat` on the source again. If it no longer equals the snapshot, the item fails with `sourceChanged`, nothing is published, and the next run starts from zero. If the number of bytes is not the size of the source, the item drops its own partial data and fails, because the next run would otherwise fail in the same way. The size of a resumed temporary file is also checked before it is published.
+
 If check 2 fails the source changed: the partial data is discarded and the item restarts, or, when the policy is `ask`, the Resume sheet of the design spec (section 12.4) is shown with Resume unavailable. If check 1 fails (a `.cfmpart` file with no journal record) the conflict `partialExists` is raised; Resume is then offered only when check 3 holds and the partial file was last modified after the source was.
 
-"Resume interrupted transfers automatically" is on by default. When it is off, every resumable interruption raises `partialExists`.
+"Resume interrupted transfers automatically" is on by default. When it is off, every resumable interruption raises `partialExists`. The engine does not read the setting yet and always resumes when the checks allow it; until `M2-T15` a changed source restarts from zero under every policy.
 
 ## 8. Retry policy
 
@@ -598,7 +601,7 @@ Writing rules:
 
 - A change is written before the engine acts on it. The job's row, with its counters, is written in the same transaction as the items that changed. If the write fails, the engine does not act. The queue then halts: it cancels what runs, starts nothing more and answers every command with the error, because memory and journal could otherwise disagree. The app is told with `queueProblem` (journal unavailable), and the halt ends when the journal has been opened again, as after a crash (section 14.3); this is built in `M2-T18` and `M2-T19`.
 - An item's row is written when it is discovered, when it starts, at every change of `step`, and when it reaches a terminal state. `bytes_done` is written at those moments and on pause or failure only; it is not updated during the transfer, because the size of the partial data is the truth on recovery.
-- The fields that the running item decides (`tempName`, `step`, `sourceSnapshot`, `resultPath`, `wasServerSide`, `previousAttributes`, `warnings`) are saved as a whole, per item also in a batch, before the engine acts on them, and again with the end state.
+- The fields that the running item decides (`tempName`, `step`, `sourceSnapshot`, `resultPath`, `wasServerSide`, `previousAttributes`, `warnings`, `isDirectPartial`) are saved as a whole, per item also in a batch, before the engine acts on them, and again with the end state.
 - The end states of a small-file batch are committed once per batch (section 4.3).
 - Secrets never enter the journal. Locations contain connection ids and paths, not credentials.
 - Terminal jobs stay until the user clears them. The setting "Remove completed transfers" (manually, on quit, after 1 hour; default manually) is part of `EngineSettings` and is applied by the engine. Independently, the item rows of a terminal job are reduced to its failed items after 7 days, and at most 1,000 terminal jobs are kept (oldest removed first). The engine applies these two limits when it starts and each time a job ends. Before it removes a job, it deletes the partial data of the job's failed items, as for `removeJobs` (section 5).
@@ -612,12 +615,12 @@ If `clean_shutdown` is 0, the previous engine did not shut down in order. Then:
 1. Every item in `running`, `verifying`, `retryWait`, `paused` or `waitingForConnection` is set to `pending` and flagged as interrupted. `awaitingChildren` and `needsDecision` are kept.
 2. Every job that was `running` or `waitingForConnection` is set to `queued`. If "Resume interrupted transfers automatically" (part of `EngineSettings`, so it arrives with `hello`) is off, it is set to `paused` with reason `restoredPaused` instead. Jobs that were `paused` stay paused.
 3. Expansion continues from `pending_dirs`.
-4. A cancelled item that still has a `tempName` is owed a clean-up. Recovery first claims its destination and the temporary names, then discards, because a later item may use the same temporary name. When an interrupted item is next scheduled, the engine first finds out what actually happened, because the journal may be one step behind reality:
+4. A cancelled item that still has a `tempName` or `isDirectPartial` is owed a clean-up. Recovery first claims its destination and the temporary names, then discards, because a later item may use the same temporary name. When an interrupted item is next scheduled, the engine first finds out what actually happened, because the journal may be one step behind reality:
 
 | Interrupted action | Check | Outcome |
 |---|---|---|
 | Copy, data phase | Section 7.2, including its rule for a restarted Mac | Resume or restart |
-| Copy, `step` = `replacing` | Which of final name, `.cfmold` and `.cfmpart` exist | Settled as in section 6.3: the publishing is confirmed, or the old file is put back and the copy starts from zero |
+| Copy, `step` = `replacing` | Which of final name, `.cfmold` and `.cfmpart` exist | Settled as in section 6.3: the publishing is confirmed, or the old file is put back and the copy goes on under the rules of section 7 |
 | Copy for a move, `step` = `copied` | The source is unchanged and the destination is its copy (section 6.5) | Remove the source |
 | Rename, same-file-system move | `stat` both names | Source gone and destination present: done. Source present and destination absent: run it. Both present: conflict check as for a new item. |
 | Rename batch, `step` = `renamedToTemp` | `stat` the temporary name | Continue to the final name (section 20.3) |

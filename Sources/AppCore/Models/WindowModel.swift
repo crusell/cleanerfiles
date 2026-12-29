@@ -34,6 +34,8 @@ public final class WindowModel {
     public var sidebarHasFocus = false
     /// The part of the pane area that the first pane has when both show, from 0 to 1.
     public var paneSplit = 0.5
+    /// The place and size on the screen, as AppKit writes them. Set by whoever shows the window.
+    public var frame: String?
     /// Set by whoever sees the first responder.
     public var keyFocus = KeyFocus.elsewhere
     /// Asks whoever shows the window to close it, which it may refuse.
@@ -42,6 +44,8 @@ public final class WindowModel {
     @ObservationIgnored public var onFocusFileView: (() -> Void)?
     /// Lets the user type a folder for the active pane.
     @ObservationIgnored public var onGoToFolder: (() -> Void)?
+    /// Shows or hides the preview of what is selected in the active pane.
+    @ObservationIgnored public var onQuickLook: (() -> Void)?
     /// Opens the selection of the active pane when it is not one folder.
     @ObservationIgnored var onOpen: (() -> Void)?
 

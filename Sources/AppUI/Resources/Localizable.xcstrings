@@ -1,11 +1,53 @@
 {
   "sourceLanguage" : "en-GB",
   "strings" : {
+    "command.app.hide" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Hide CleanerFiles" } }
+      }
+    },
+    "command.app.hideOthers" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Hide Others" } }
+      }
+    },
+    "command.app.quit" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Quit CleanerFiles" } }
+      }
+    },
     "command.app.settings" : {
       "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Settings…" } }
+      }
+    },
+    "command.context.cancel" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel Loading" } }
+      }
+    },
+    "command.context.openContextMenu" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Open Context Menu" } }
+      }
+    },
+    "command.edit.copy" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy" } }
       }
     },
     "command.edit.copyPath" : {
@@ -20,6 +62,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy URL" } }
+      }
+    },
+    "command.edit.cut" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cut" } }
       }
     },
     "command.edit.deselectAll" : {
@@ -71,6 +120,27 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move Item Here" } }
       }
     },
+    "command.edit.paste" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Paste" } }
+      }
+    },
+    "command.edit.redo" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Redo" } }
+      }
+    },
+    "command.edit.selectAll" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Select All" } }
+      }
+    },
     "command.edit.selectByPattern" : {
       "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
       "extractionState" : "manual",
@@ -83,6 +153,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Toggle Focus Row" } }
+      }
+    },
+    "command.edit.undo" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Undo" } }
       }
     },
     "command.file.batchRename" : {
@@ -342,6 +419,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles Help" } }
+      }
+    },
+    "command.help.keyboardShortcuts" : {
+      "comment" : "Item of the Help menu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Keyboard Shortcuts" } }
       }
     },
     "command.server.clearCompletedTransfers" : {
@@ -631,6 +715,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Swap Panes" } }
       }
     },
+    "command.window.minimise" : {
+      "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Minimise" } }
+      }
+    },
     "command.window.moveTabToNewWindow" : {
       "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
       "extractionState" : "manual",
@@ -659,6 +750,55 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Previous Tab" } }
       }
     },
+    "key.escape" : {
+      "comment" : "Name of a key in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Esc" } }
+      }
+    },
+    "key.insert" : {
+      "comment" : "Name of a key in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Insert" } }
+      }
+    },
+    "key.space" : {
+      "comment" : "Name of a key in the Keyboard Shortcuts topic of the Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Space" } }
+      }
+    },
+    "menu.app" : {
+      "comment" : "Heading in the Keyboard Shortcuts topic of the Help: a menu, or the commands that are in no menu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles" } }
+      }
+    },
+    "menu.context" : {
+      "comment" : "Heading in the Keyboard Shortcuts topic of the Help: a menu, or the commands that are in no menu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "In a Pane" } }
+      }
+    },
+    "menu.edit" : {
+      "comment" : "Heading in the Keyboard Shortcuts topic of the Help: a menu, or the commands that are in no menu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Edit" } }
+      }
+    },
+    "menu.file" : {
+      "comment" : "Heading in the Keyboard Shortcuts topic of the Help: a menu, or the commands that are in no menu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "File" } }
+      }
+    },
     "menu.go" : {
       "comment" : "Title of the menu with the commands that change the folder of a pane.",
       "extractionState" : "manual",
@@ -666,11 +806,32 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Go" } }
       }
     },
+    "menu.help" : {
+      "comment" : "Heading in the Keyboard Shortcuts topic of the Help: a menu, or the commands that are in no menu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Help" } }
+      }
+    },
     "menu.server" : {
       "comment" : "Title of the menu with the commands for connections, sync and transfers.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server" } }
+      }
+    },
+    "menu.view" : {
+      "comment" : "Heading in the Keyboard Shortcuts topic of the Help: a menu, or the commands that are in no menu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "View" } }
+      }
+    },
+    "menu.window" : {
+      "comment" : "Heading in the Keyboard Shortcuts topic of the Help: a menu, or the commands that are in no menu.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Window" } }
       }
     },
     "sidebar.addFolder %@" : {

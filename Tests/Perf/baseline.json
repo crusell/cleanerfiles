@@ -1,7 +1,7 @@
 {
   "machine": "Macmini9,1",
   "macOS": "27.2.1",
-  "date": "2026-12-28",
+  "date": "2026-12-29",
   "Perf_App_PaneLoad.folder.load.block.median_ms": 55.04,
   "Perf_App_PaneLoad.folder.load.block.max_ms": 86.85,
   "Perf_App_PaneLoad.folder.scroll.block.median_ms": 25.89,
@@ -24,5 +24,10 @@
   "Perf_App_PaneLoad.icons.block.max_ms": 27.12,
   "Perf_App_PaneLoad.selectAll.median_ms": 67.00,
   "Perf_App_PaneLoad.selectAll.max_ms": 117.96,
-  "Perf_App_PaneLoad.process.peakMemory.max_MB": 178
+  "Perf_App_PaneLoad.process.peakMemory.max_MB": 178,
+  "Perf_Local_Listing.firstBatch.median_ms": 2.63,
+  "Perf_Local_Listing.complete.median_ms": 273.60,
+  "Perf_Local_Listing.cold.firstBatch_ms": 114.17,
+  "Perf_Local_Listing.cold.complete_ms": 1157.68,
+  "Perf_Local_Listing.memory_MB": 35.13
 }

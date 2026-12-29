@@ -5,6 +5,7 @@ import SwiftUI
 /// The menu bar (ui.md section 9.10). `TextEditingCommands` and `InspectorCommands` are left out, because they bring
 /// shortcuts of their own (ui.md section 3.2).
 struct AppCommands: Commands {
+    let help: HelpModel
     @FocusedValue(\.mainWindow) private var window
     @Environment(\.openWindow) private var openWindow
 
@@ -36,6 +37,9 @@ struct AppCommands: Commands {
     private func perform(_ command: Command) {
         switch command {
         case .newWindow: openWindow(id: MainWindowView.sceneID, value: WindowID())
+        case .help, .keyboardShortcuts:
+            help.show(command == .help ? nil : HelpTopic.keyboardShortcuts)
+            openWindow(id: HelpWindow.sceneID)
         // Another window, such as the About panel, has no model.
         case .closeTab where window == nil, .closeWindow where window == nil:
             NSApplication.shared.keyWindow?.performClose(nil)
@@ -94,7 +98,7 @@ struct MenuItems: View {
     private func state(of command: Command) -> CommandState {
         if let window { return window.menuState(of: command) }
         return switch command {
-        case .newWindow, .closeTab, .closeWindow: .enabled
+        case .newWindow, .closeTab, .closeWindow, .help, .keyboardShortcuts: .enabled
         default: .disabled(.notAvailableYet)
         }
     }
@@ -110,5 +114,12 @@ extension Command {
     /// Of a command, or of a submenu of the menu bar.
     static func title(for id: String) -> String {
         Bundle.module.localizedString(forKey: "command.\(id)", value: nil, table: nil)
+    }
+}
+
+extension MenuBar {
+    /// Of a menu, or "context" for the commands that are in none.
+    static func title(for menu: String) -> String {
+        Bundle.module.localizedString(forKey: "menu.\(menu)", value: nil, table: nil)
     }
 }

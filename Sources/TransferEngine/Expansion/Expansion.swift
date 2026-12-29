@@ -401,7 +401,7 @@ package final class Expansion {
                 kind = .file
                 size = entry.size ?? 0
             }
-            snapshot = Snapshot(size: entry.size, modified: entry.modified, etag: nil)
+            snapshot = Snapshot(entry)
         }
 
         /// A link that is copied has to be created at the destination.

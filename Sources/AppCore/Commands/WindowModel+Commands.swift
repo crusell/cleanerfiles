@@ -9,6 +9,7 @@ extension WindowModel {
         switch command {
         case .open:
             if let folder = tab.selectedFolder { tab.navigate(to: folder) } else { onOpen?() }
+        case .quickLook: onQuickLook?()
         case .back: tab.goBack()
         case .forward: tab.goForward()
         case .enclosingFolder: tab.goToEnclosingFolder()
@@ -77,7 +78,7 @@ extension WindowModel {
         switch command {
         case .reload, .switchPane, .newWindow, .newTab, .closeTab, .closeWindow, .go, .selectAll, .moveFocusRowUp,
             .moveFocusRowDown, .toggleFocusRow, .home, .desktop, .documents, .downloads, .goToFolder,
-            .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion:
+            .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion, .help, .keyboardShortcuts:
             return .enabled
         // The other two come with their views (M4-T08 and M4-T09).
         case .setViewMode(.list):
@@ -102,6 +103,9 @@ extension WindowModel {
             return tab.location.path.parent == nil ? .disabled(.topFolder) : .enabled
         case .cancel:
             return tab.canCancelLoading ? .enabled : .disabled(.nothingToCancel)
+        case .quickLook:
+            // Previews of files on servers are M3-T23.
+            return tab.location.fileSystem == .local ? .enabled : .disabled(.notAvailableYet)
         case .open:
             // Not from the kind of the item: the listing is not observable, so a menu would not see the item arrive.
             return tab.selection.names.isEmpty ? .disabled(.nothingSelected) : .enabled

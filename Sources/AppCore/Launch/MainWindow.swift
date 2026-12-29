@@ -10,18 +10,14 @@ public final class MainWindow {
     public let sidebar: SidebarModel
     private let services: FolderServices
     private let openFile: @MainActor (URL) -> Void
+    private let store: WindowStore?
 
     init(
-        id: WindowID, left: VFSPath, right: VFSPath, services: FolderServices, sidebar: SidebarModel,
-        recentFolders: RecentFolders,
+        model: WindowModel, services: FolderServices, sidebar: SidebarModel, store: WindowStore?,
         openFile: @escaping @MainActor (URL) -> Void
     ) {
-        func pane(_ path: VFSPath) -> PaneModel {
-            PaneModel(tab: TabModel(location: Location(fileSystem: .local, path: path)))
-        }
-        model = WindowModel(
-            id: id, first: pane(left), second: pane(right), homeFolder: services.homeFolder,
-            recentFolders: recentFolders)
+        self.model = model
+        self.store = store
         folders = (
             PaneFolder(window: model, side: .first, services: services),
             PaneFolder(window: model, side: .second, services: services)
@@ -35,6 +31,14 @@ public final class MainWindow {
     public func folder(_ side: PaneSide) -> PaneFolder {
         side == .first ? folders.first : folders.second
     }
+
+    /// The window is on the screen.
+    public func didOpen() { store?.opened(model) }
+
+    public func didBecomeKey() { store?.becameKey(model.id) }
+
+    /// The user has closed the window, or the app quits.
+    public func willClose() { store?.closed(model.id) }
 
     public enum Target: Sendable { case activePane, newTab, otherPane }
 
@@ -85,34 +89,62 @@ public final class MainWindows {
 
     private var windows: [WindowID: Weak] = [:]
     private var launchFolders: LaunchFolders?
+    /// nil when windows are not stored.
+    private let store: WindowStore?
+    /// The windows of the last run that are still to be opened.
+    private var toRestore: [WindowID]
     private let sidebar: SidebarModel
     private let recentFolders = RecentFolders()
     private let services: FolderServices
     private let openFile: @MainActor (URL) -> Void
 
     /// `tags` are the names of the system's labels, and `openFile` opens a file in its default app. AppCore does not
-    /// import AppKit.
+    /// import AppKit. The windows are kept in `defaults`, but not when the arguments name the folders to open.
     public init(
-        arguments: [String], services: FolderServices = .system, tags: [String] = [],
+        arguments: [String], services: FolderServices = .system, tags: [String] = [], defaults: UserDefaults? = nil,
         openFile: @escaping @MainActor (URL) -> Void
     ) {
         launchFolders = LaunchFolders(arguments: arguments, homeFolder: services.homeFolder)
+        store = launchFolders == nil ? defaults.map { WindowStore($0) } : nil
+        toRestore = store?.storedWindows() ?? []
         sidebar = SidebarModel(services: services, tags: tags)
         self.services = services
         self.openFile = openFile
     }
 
-    /// The same window for as long as somebody holds it. The first one gets the folders of the launch arguments, and any
-    /// other the home folder.
+    /// For a window that nobody has asked for: the first of the last run, or a new one. SwiftUI can ask more than once
+    /// for the same window.
+    public func nextWindow() -> WindowID { toRestore.first ?? WindowID() }
+
+    /// The other windows of the last run, once.
+    public func otherWindows() -> [WindowID] {
+        defer { toRestore = [] }
+        return toRestore.filter { windows[$0]?.window == nil }
+    }
+
+    public func appWillQuit() { store?.appWillQuit() }
+
+    /// The same window for as long as somebody holds it. One of the last run is as it was. The first one gets the folders
+    /// of the launch arguments, and any other the home folder.
     public func window(_ id: WindowID) -> MainWindow {
         if let window = windows[id]?.window { return window }
         let window = MainWindow(
-            id: id, left: launchFolders?.left ?? services.homeFolder,
-            right: launchFolders?.right ?? services.homeFolder, services: services, sidebar: sidebar,
-            recentFolders: recentFolders, openFile: openFile)
-        launchFolders = nil
+            model: model(id), services: services, sidebar: sidebar, store: store, openFile: openFile)
         windows = windows.filter { $0.value.window != nil }
         windows[id] = Weak(window: window)
         return window
+    }
+
+    private func model(_ id: WindowID) -> WindowModel {
+        if let snapshot = store?.snapshot(of: id) {
+            return WindowModel(snapshot, id: id, homeFolder: services.homeFolder, recentFolders: recentFolders)
+        }
+        defer { launchFolders = nil }
+        func pane(_ path: VFSPath?) -> PaneModel {
+            PaneModel(tab: TabModel(location: Location(fileSystem: .local, path: path ?? services.homeFolder)))
+        }
+        return WindowModel(
+            id: id, first: pane(launchFolders?.left), second: pane(launchFolders?.right),
+            homeFolder: services.homeFolder, recentFolders: recentFolders)
     }
 }

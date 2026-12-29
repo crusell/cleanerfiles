@@ -1,3 +1,4 @@
+import Foundation
 import LocalFS
 import Observation
 import VFS
@@ -216,6 +217,13 @@ public final class PaneFolder {
         stopWatching()
         let location = visit.location
         watching = Task { [weak self, services] in
+            if visit.tab.isUnchecked, location.fileSystem == .local {
+                let whereabouts = await services.whereabouts(of: location, bookmark: visit.tab.bookmark)
+                let nearest =
+                    whereabouts == .unchanged
+                    ? location.path : await services.nearestFolder(to: location, whereabouts)
+                guard !Task.isCancelled, self?.checked(visit, whereabouts, nearest: nearest) == true else { return }
+            }
             // Without a watcher the listing says what is wrong with the folder.
             var watch = location.fileSystem == .local ? try? await services.watch(location.path) : nil
             guard !Task.isCancelled, let isWatched = self?.start(visit, watch) else { return }
@@ -275,6 +283,23 @@ public final class PaneFolder {
 
     // MARK: - A folder that is gone
 
+    /// The folder of a restored tab. Returns whether it is still where it was; the tab goes elsewhere if it is not.
+    private func checked(
+        _ visit: Visit, _ whereabouts: FolderBookmark.Whereabouts, nearest: VFSPath
+    ) -> Bool {
+        guard isCurrent(visit) else { return false }
+        guard nearest != visit.location.path else {
+            visit.tab.isUnchecked = false
+            return true
+        }
+        if case .moved = whereabouts {
+            visit.tab.folderMoved(to: nearest)
+        } else {
+            rootChanged(visit, whereabouts, nearest: nearest)
+        }
+        return false
+    }
+
     private func rootChanged(_ visit: Visit, _ whereabouts: FolderBookmark.Whereabouts, nearest: VFSPath) {
         guard isCurrent(visit) else { return }
         let left = visit.location.path
@@ -282,6 +307,9 @@ public final class PaneFolder {
             leave(for: nearest, nil)
         } else if nearest == left {
             show()
+        } else if nearest.typed.caseInsensitiveCompare("/Volumes") == .orderedSame {
+            // Nobody wants to see the list of volumes in place of one that is not mounted.
+            leave(for: services.homeFolder, .volumeGone(name: left.components[1].display))
         } else {
             leave(for: nearest, .folderGone(name: left.components.last?.display ?? ""))
         }
@@ -332,7 +360,17 @@ public final class PaneFolder {
             if let visit, !visit.isRecorded, isCurrent(visit) {
                 self.visit?.isRecorded = true
                 window.recentFolders.add(visit.location)
+                makeBookmark(visit)
             }
+        }
+    }
+
+    /// For the next start of the app. Only of a folder that has been listed, so that macOS does not ask about others.
+    private func makeBookmark(_ visit: Visit) {
+        guard visit.location.fileSystem == .local else { return }
+        Task { [services, weak tab = visit.tab] in
+            let found = await services.findFolder(visit.location.path, tab?.bookmark)
+            if let tab, tab.visit == visit.number { tab.bookmark = found?.bookmark }
         }
     }
 
@@ -433,6 +471,20 @@ private func isLocalDenial(_ update: ListingUpdate, at location: Location) -> Bo
 }
 
 extension FolderServices {
+    /// Whether a local folder is still there. Only a folder that is certainly missing is looked for elsewhere; for
+    /// anything else the listing says what is wrong.
+    fileprivate func whereabouts(of location: Location, bookmark: Data?) async -> FolderBookmark.Whereabouts {
+        guard let fileSystem = fileSystem(location.fileSystem) else { return .unchanged }
+        do {
+            if try await fileSystem.stat(location.path, followSymlinks: true).kind == .directory { return .unchanged }
+        } catch VFSError.notFound, VFSError.notADirectory {
+        } catch {
+            return .unchanged
+        }
+        let found = await findFolder(location.path, bookmark)
+        return found.map { .moved(to: $0.path) } ?? .gone
+    }
+
     /// Where to go after the folder at `location` has been moved, renamed or deleted: its new place, or the first
     /// folder that exists from its own path upwards, as that path is spelled.
     fileprivate func nearestFolder(

@@ -13,6 +13,33 @@ extension KeyboardShortcut {
     }
 }
 
+extension KeyChord {
+    /// As the menus write it, for example "⌃⌘P".
+    var symbols: String {
+        let signs: [(Modifiers, String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
+        return signs.filter { modifiers.contains($0.0) }.map(\.1).joined() + key.symbol
+    }
+}
+
+extension KeyChord.Key {
+    fileprivate var symbol: String {
+        switch self {
+        case .character(let character): character.uppercased()
+        case .up: "↑"
+        case .down: "↓"
+        case .left: "←"
+        case .right: "→"
+        case .tab: "⇥"
+        case .return: "↩"
+        case .delete: "⌫"
+        case .space: String(localized: "key.space", bundle: .module)
+        case .escape: String(localized: "key.escape", bundle: .module)
+        case .insert: String(localized: "key.insert", bundle: .module)
+        case .function(let number): "F\(number)"
+        }
+    }
+}
+
 extension KeyEquivalent {
     fileprivate init(_ key: KeyChord.Key) {
         self =

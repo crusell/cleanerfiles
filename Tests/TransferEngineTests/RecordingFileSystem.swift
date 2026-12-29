@@ -14,12 +14,15 @@ struct RecordingFileSystem: FileSystem {
         let paths: [VFSPath]
         var mode: WriteOptions.Mode?
         var overwrite: Bool?
+        /// Of `openRead`.
+        var offset: UInt64?
     }
 
     private final class Log: Sendable {
         let calls = Recorder<Call>()
         let openStreams = Mutex(0)
         let writes = Mutex(0)
+        let bytesWritten = Mutex<UInt64>(0)
     }
 
     let id: FileSystemID
@@ -53,6 +56,9 @@ struct RecordingFileSystem: FileSystem {
 
     /// How often a sink was asked to write.
     var writes: Int { log.writes.withLock { $0 } }
+
+    /// The bytes of the writes that the wrapped sinks have accepted.
+    var bytesWritten: UInt64 { log.bytesWritten.withLock { $0 } }
 
     private func enter(
         _ operation: Operation, _ paths: VFSPath..., mode: WriteOptions.Mode? = nil, overwrite: Bool? = nil
@@ -89,7 +95,7 @@ struct RecordingFileSystem: FileSystem {
     }
 
     func openRead(_ path: VFSPath, offset: UInt64) async throws -> any ByteSource {
-        try await enter(.openRead, path)
+        try await enter(Call(operation: .openRead, paths: [path], offset: offset))
         let source = try await wrapped.openRead(path, offset: offset)
         return Stream(self, source: source)
     }
@@ -195,6 +201,7 @@ struct RecordingFileSystem: FileSystem {
         func write(_ data: Data) async throws {
             fileSystem.log.writes.withLock { $0 += 1 }
             try await sink?.write(data)
+            fileSystem.log.bytesWritten.withLock { $0 += UInt64(data.count) }
         }
 
         func finish() async throws {

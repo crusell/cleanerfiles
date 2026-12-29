@@ -313,6 +313,8 @@ public protocol ByteSource: Sendable {   // pull model, engine controls chunk si
     func read(upTo count: Int) async throws -> Data?   // nil at end
     func close() async
 }
+// What it leaves for .resume(at:) has no gap, also after a write that failed: the engine takes its
+// length as proof that every byte before it is there.
 public protocol ByteSink: Sendable {
     func write(_ data: Data) async throws
     func finish() async throws           // commits; for S3 completes the multipart upload
@@ -533,7 +535,7 @@ The engine downloads into `~/Library/Caches/org.crusell.cleanerfiles/Remote/<Con
 | TLS certificate exceptions and the acknowledgement of an unencrypted connection | `ConnectionStore`, `Store/trust.json`, per connection; exceptions by SHA-256 of the leaf certificate | Not synced, exported or duplicated. Forgotten when the protocol, host or port changes. |
 | Transfer journal | `~/Library/Application Support/org.crusell.cleanerfiles/Transfers/journal.sqlite` (SQLite through the system library), owned by the engine | Survives crashes and relaunch. |
 | Prepared transfers and saved transfer lists | `~/Library/Application Support/org.crusell.cleanerfiles/Store/transfer-lists.json` through `ConnectionStore` | Locations and names only, no secrets. Not synced in v1. See [transfers.md](transfers.md) section 5.1. |
-| Settings, window state | `UserDefaults`, AppKit state restoration | |
+| Settings, window state | `UserDefaults` | |
 | Runtime sockets (ssh ControlPath sockets, askpass socket) | A directory the engine creates with mode 0700 under the per-user temporary directory (`confstr(_CS_DARWIN_USER_TEMP_DIR)`), removed on engine exit | Kept there, not in Application Support, because Unix socket paths are limited to 104 bytes. See [security.md](security.md). |
 | Remote file cache, archive indexes | `~/Library/Caches/org.crusell.cleanerfiles/` | Size-capped, cleared on quit for edit/preview files unless an edit is unsaved-to-server. |
 

@@ -124,6 +124,30 @@ struct Unit_App_PaneArea {
         #expect((offscreen.firstResponder as? NSView)?.isDescendant(of: controller.paneArea.panes[1].view) == true)
     }
 
+    @Test("The window goes back to its place, tells the model of a new one, and is forgotten when it closes")
+    func restoredFrame() throws {
+        let suite = "cfm-tests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let files = InMemoryFileSystem(id: .local)
+        let window = MainWindows(arguments: [], services: quietServices(files), defaults: defaults) { _ in }
+            .window(UUID())
+        let key = "window.\(window.model.id.uuidString)"
+        let model = NSWindow(
+            contentRect: NSRect(x: 60, y: 70, width: 900, height: 500), styleMask: [.titled], backing: .buffered,
+            defer: true)
+        window.model.frame = model.frameDescriptor
+        let offscreen = OffscreenWindow(
+            showing: ContentSplitViewController(window: window, chrome: NoChrome()),
+            styleMask: [.borderless, .resizable])
+        #expect(offscreen.frame.size == model.frame.size)
+        #expect(defaults.data(forKey: key) != nil)
+        offscreen.setContentSize(NSSize(width: 800, height: 450))
+        #expect(window.model.frame == offscreen.frameDescriptor)
+        offscreen.close()
+        #expect(defaults.data(forKey: key) == nil)
+    }
+
     @Test("The window knows whether its keys go to a file view, to text or elsewhere")
     func keyFocus() async {
         let area = Area()

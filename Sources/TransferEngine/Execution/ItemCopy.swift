@@ -36,14 +36,10 @@ package struct ItemCopy: Sendable {
         guard let final = item.item.destination?.path else { return }
         let publication = try Publication(of: final, on: destination)
         let capabilities = try await destination.capabilities(at: publication.directory)
-        if capabilities.sinkPublishesAtomically {
-            // Starting over drops the parts, and without `finish` the published object stays (protocols.md section 7.4).
-            if capabilities.resumeWrite, try await destination.resumableWriteOffset(final) != nil {
-                let sink = try await destination.openWrite(final, options: WriteOptions(mode: .truncate))
-                await sink.abort()
-            }
-            return
+        if item.isDirectPartial {
+            try await Resume(publication: publication, capabilities: capabilities).dropUpload()
         }
+        if capabilities.sinkPublishesAtomically { return }
         if item.step == .replacing, try await publication.settle() {
             try await destination.removeIfPresent(publication.old)
         }
@@ -99,21 +95,26 @@ private struct Attempt {
         let existing = try await existingToReplace(capabilities)
         let replaces = existing != nil
 
-        work.control.bytesDone = 0
         let entry = try await source.stat(from, followSymlinks: false)
         // Opening a link would read its target.
         guard (entry.kind == .symlink) == isLink else { throw VFSError.sourceChanged }
         if removesSource, capabilities.sinkPublishesAtomically, let existing, existing.canBeSameFile(as: entry) {
             throw VFSError.alreadyExists(publication.final)
         }
-        // Not the one from discovery: this describes the bytes that are copied now.
-        details.sourceSnapshot = Snapshot(size: entry.size, modified: entry.modified, etag: nil)
-        details.wasServerSide = false
-        try await removeOwnTemporary()
-
         // A link appears at once and complete, so it needs a temporary name only to replace something.
         let isTemporary = isLink ? replaces : !capabilities.sinkPublishesAtomically
         let target = isTemporary ? publication.temporary : publication.final
+
+        let snapshot = Snapshot(entry)
+        var offset: UInt64?
+        if !isLink, !copiesWithin(isTemporary, replaces, capabilities) {
+            offset = try await resume(capabilities).offset(details, snapshot, of: source, at: from)
+        }
+        if offset == nil { try await startOver(capabilities) }
+        // Not the one from discovery: this describes the bytes that are copied now. And not before the data of an
+        // earlier version is gone: the journal must never have the two together.
+        details.sourceSnapshot = snapshot
+        details.wasServerSide = false
         if isLink {
             // A target that is no valid text arrives with replacement characters, and would be lost by a move.
             guard let text = entry.symlinkTarget, !text.unicodeScalars.contains("\u{FFFD}") else {
@@ -125,13 +126,8 @@ private struct Attempt {
                 try await verify(target, isTemporary) { $0.symlinkTarget == text ? nil : .copyHasWrongTarget }
             }
         } else {
-            let copied = try await copyBytes(of: entry, to: target, isTemporary, replaces, capabilities)
-            if removesSource {
-                try await verify(target, isTemporary) { copy in
-                    guard let size = copy.size, let copied else { return .copySizeUnknown }
-                    return size == copied ? nil : .copyHasWrongSize
-                }
-            }
+            let copied = try await copyBytes(of: entry, to: target, isTemporary, replaces, capabilities, from: offset)
+            if removesSource { try await verifySize(of: target, isTemporary, copied) }
         }
         if isTemporary { try await publish(replaces, atomically: capabilities.atomicRename) }
     }
@@ -149,13 +145,32 @@ private struct Attempt {
         return existing
     }
 
-    /// Returns the number of bytes, if it is known.
-    private mutating func copyBytes(
-        of entry: Entry, to target: VFSPath, _ isTemporary: Bool, _ replaces: Bool, _ capabilities: Capabilities
-    ) async throws -> UInt64? {
+    private func resume(_ capabilities: Capabilities) -> Resume {
+        Resume(publication: publication, capabilities: capabilities)
+    }
+
+    /// Removes what an earlier run of this item has left, or this one so far.
+    private mutating func startOver(_ capabilities: Capabilities) async throws {
+        try await removeOwnTemporary()
+        if details.isDirectPartial {
+            try await resume(capabilities).dropUpload()
+            details.isDirectPartial = false
+            try await work.save(details)
+        }
+        work.control.bytesDone = 0
+    }
+
+    private func copiesWithin(_ isTemporary: Bool, _ replaces: Bool, _ capabilities: Capabilities) -> Bool {
         // The contract does not say what `copyWithinFileSystem` does with an existing target.
-        let mayCopyWithin = isTemporary || !replaces
-        if source.id == destination.id, capabilities.copyWithinFileSystem, mayCopyWithin {
+        source.id == destination.id && capabilities.copyWithinFileSystem && (isTemporary || !replaces)
+    }
+
+    /// Returns the number of bytes of the whole copy, if it is known. `offset` is where it goes on.
+    private mutating func copyBytes(
+        of entry: Entry, to target: VFSPath, _ isTemporary: Bool, _ replaces: Bool, _ capabilities: Capabilities,
+        from offset: UInt64?
+    ) async throws -> UInt64? {
+        if copiesWithin(isTemporary, replaces, capabilities) {
             let (destination, from, control) = (self.destination, self.from, work.control)
             do {
                 try await create(isTemporary) {
@@ -172,48 +187,107 @@ private struct Attempt {
                 control.bytesDone = 0
             }
         }
-        return try await stream(entry, to: target, isTemporary, replaces, capabilities)
-    }
-
-    private mutating func stream(
-        _ entry: Entry, to target: VFSPath, _ isTemporary: Bool, _ replaces: Bool, _ capabilities: Capabilities
-    ) async throws -> UInt64 {
         // The run has one session for both sides, and a file cannot be read and written on it at the same time.
         if source.id == destination.id, capabilities.maxConcurrentOperations < 2 {
             throw VFSError.unsupported(operation: "copy within one connection")
         }
-        if let size = entry.size, size >= Self.sizeThatNeedsSpaceCheck, capabilities.freeSpace,
-            try await destination.freeSpace(at: publication.directory) < size
+        if let offset {
+            do {
+                let count = try await stream(entry, to: target, isTemporary, replaces, capabilities, from: offset)
+                // Of a move, every copy is verified.
+                if isTemporary, !removesSource { try await verifySize(of: target, isTemporary, count) }
+                return count
+            } catch VFSError.unsupported {
+                // It cannot go on from there after all. That is no failed attempt (protocols.md section 2.8).
+                try await startOver(capabilities)
+            } catch let error as VFSError where error == .copyHasWrongSize {
+                // The next run would find the same source and the same length, and fail in the same way.
+                try? await startOver(capabilities)
+                throw error
+            }
+        }
+        return try await stream(entry, to: target, isTemporary, replaces, capabilities, from: nil)
+    }
+
+    private mutating func stream(
+        _ entry: Entry, to target: VFSPath, _ isTemporary: Bool, _ replaces: Bool, _ capabilities: Capabilities,
+        from offset: UInt64?
+    ) async throws -> UInt64 {
+        let start = offset ?? 0
+        // An offset is never beyond the size.
+        if let size = entry.size, size - start >= Self.sizeThatNeedsSpaceCheck, capabilities.freeSpace,
+            try await destination.freeSpace(at: publication.directory) < size - start
         {
             throw VFSError.insufficientSpace
         }
-        let options = WriteOptions(mode: replaces && !isTemporary ? .truncate : .create, expectedSize: entry.size)
+        let mode = offset.map { .resume(at: $0) } ?? (replaces && !isTemporary ? .truncate : WriteOptions.Mode.create)
+        let options = WriteOptions(mode: mode, expectedSize: entry.size)
         let destination = self.destination
-        let input = try await source.openRead(from, offset: 0)
+        if offset != nil {
+            try await work.save(details)
+            work.control.bytesDone = start
+        }
+        let input = try await source.openRead(from, offset: start)
+        var isReading = true
         do {
-            let output = try await create(isTemporary) { try await destination.openWrite(target, options: options) }
+            let output: any ByteSink
+            if offset != nil {
+                // Not with `create`: if this fails, the partial data is still there and still ours.
+                output = try await destination.openWrite(target, options: options)
+            } else {
+                output = try await create(isTemporary, upload: resume(capabilities)) {
+                    try await destination.openWrite(target, options: options)
+                }
+            }
             do {
-                let count = try await TransferEngine.copyBytes(
-                    from: input, to: output, chunkSize: chunkSize, control: work.control)
+                let count =
+                    try await start
+                    + TransferEngine.copyBytes(
+                        from: input, to: output, chunkSize: chunkSize, control: work.control)
+                if offset != nil {
+                    // A connection that does one thing at a time cannot answer while the file is open.
+                    await input.close()
+                    isReading = false
+                    try await checkResumed(count, mayReplace: isTemporary || replaces)
+                }
                 // The last chunk boundary is past, and `finish` can publish.
                 try throwIfCancelled()
                 try await output.finish()
-                await input.close()
+                if isReading { await input.close() }
+                if details.isDirectPartial {
+                    details.isDirectPartial = false
+                    // The check of a move can fail before the next save, and a later upload is not ours.
+                    if removesSource { try? await work.save(details) }
+                }
                 return count
             } catch {
                 await output.abort()
                 throw error
             }
         } catch {
-            await input.close()
+            if isReading { await input.close() }
             throw error
         }
     }
 
+    /// Before the end of a copy that went on from partial data. Except for a wrong size, an error leaves that data to the
+    /// next run, which sees what has changed.
+    private func checkResumed(_ count: UInt64, mayReplace: Bool) async throws {
+        let entry = try await source.stat(from, followSymlinks: false)
+        guard entry.kind == .file, let snapshot = details.sourceSnapshot, snapshot.isSameVersion(as: Snapshot(entry))
+        else { throw VFSError.sourceChanged }
+        guard count == snapshot.size else { throw VFSError.copyHasWrongSize }
+        // `.create` would refuse it, `.resume` does not.
+        if !mayReplace, try await destination.entryIfPresent(at: publication.final) != nil {
+            throw VFSError.alreadyExists(publication.final)
+        }
+    }
+
     /// Runs the call that creates the file. The journal has the temporary name before the file exists, and forgets it
-    /// if the file was not made: then one with that name belongs to somebody else.
+    /// if the file was not made: then one with that name belongs to somebody else. The same for an upload whose parts
+    /// are kept.
     private mutating func create<Created: Sendable>(
-        _ isTemporary: Bool, _ call: @Sendable () async throws -> Created
+        _ isTemporary: Bool, upload: Resume? = nil, _ call: @Sendable () async throws -> Created
     ) async throws -> Created {
         if isTemporary {
             // The call finds it too. But if the item is cancelled meanwhile, the name cannot be forgotten any more, and
@@ -222,13 +296,17 @@ private struct Attempt {
                 throw VFSError.alreadyExists(publication.temporary)
             }
             details.tempName = publication.tempName
+        } else if let upload {
+            // Here too the look comes before the save.
+            details.isDirectPartial = try await upload.startsUpload()
         }
         try await work.save(details)
         do {
             return try await call()
         } catch {
-            if isTemporary {
+            if isTemporary || details.isDirectPartial {
                 details.tempName = nil
+                details.isDirectPartial = false
                 try? await work.save(details)
             }
             throw error
@@ -241,6 +319,13 @@ private struct Attempt {
         try await destination.removeIfPresent(publication.directory.appending(tempName))
         details.tempName = nil
         try await work.save(details)
+    }
+
+    private mutating func verifySize(of target: VFSPath, _ isTemporary: Bool, _ copied: UInt64?) async throws {
+        try await verify(target, isTemporary) { copy in
+            guard let size = copy.size, let copied else { return .copySizeUnknown }
+            return size == copied ? nil : .copyHasWrongSize
+        }
     }
 
     /// The least that a move needs to know before it removes the source. `problem` looks at the written entry.
@@ -315,6 +400,12 @@ private struct Attempt {
         // The sizes of links differ between servers. Without a size at the source, the copy was checked against the
         // number of bytes when it was made.
         guard isLink || snapshot.size == nil || copy.size == snapshot.size else { throw VFSError.copyHasWrongSize }
+    }
+}
+
+extension Snapshot {
+    init(_ entry: Entry) {
+        self.init(size: entry.size, modified: entry.modified, etag: nil)
     }
 }
 
