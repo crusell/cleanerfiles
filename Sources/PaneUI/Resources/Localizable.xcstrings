@@ -50,6 +50,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Owner" } }
       }
     },
+    "pane.column.path" : {
+      "comment" : "Title of the list column that shows the folder of an item that a search has found.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Path" } }
+      }
+    },
     "pane.column.permissions" : {
       "comment" : "Title of the list column that shows POSIX permissions such as rwxr-xr-x.",
       "extractionState" : "manual",
@@ -97,6 +104,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Yesterday at %@" } }
+      }
+    },
+    "pane.filter.placeholder" : {
+      "comment" : "Placeholder and accessibility label of the field of Filter in Pane.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Filter in Pane" } }
       }
     },
     "pane.path.goToFolder" : {
@@ -405,6 +419,27 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reconnecting" } }
+      }
+    },
+    "pane.status.searching" : {
+      "comment" : "Status bar while a search is running and nothing has been found.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Searching…" } }
+      }
+    },
+    "pane.status.searchingMore" : {
+      "comment" : "Status bar while a search is running. The argument is the number of items found so far.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Searching… %lld found so far" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Searching… %lld found so far" } }
+            }
+          }
+        }
       }
     },
     "pane.status.selected" : {

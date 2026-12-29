@@ -124,6 +124,22 @@ final class Unit_App_QuickLookItems {
         #expect(!items.previewPanel(nil, handle: TestKey.return.event(in: window)))
     }
 
+    @Test("In icon view ← and → select the next item too, unless the panel has several to go through")
+    func keysOfIcons() async throws {
+        tab.viewMode = .icons
+        await wait { self.pane.fileViewController is IconViewController }
+        select("x")
+        let items = items()
+        #expect(items.previewPanel(nil, handle: TestKey.right.event(in: window)))
+        #expect(tab.selection.names == [name("y")])
+        await wait { self.paths(items) == ["/a/y"] }
+        #expect(items.previewPanel(nil, handle: TestKey.left.event(in: window)))
+        #expect(tab.selection.names == [name("x")])
+        select("x", "y")
+        await wait { self.paths(items).count == 2 }
+        #expect(!items.previewPanel(nil, handle: TestKey.right.event(in: window)))
+    }
+
     @Test("The pane with the focus is where the panel finds its controller")
     func responderChain() throws {
         window.makeFirstResponder(pane.fileViewController?.table)

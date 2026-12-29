@@ -1,5 +1,7 @@
+import Diagnostics
 import EngineProtocol
 import Foundation
+import Synchronization
 import VFS
 
 /// The actor that owns the journal, the jobs and their items: the queue of M2-T12.
@@ -12,6 +14,9 @@ package protocol ExpansionOwner: Actor {
     func currentJob(_ id: JobID) -> TransferJob
     /// The item as it is now.
     func currentItem(_ id: JobItemID) -> TransferItem
+    /// The directory or one of those above it waits for a decision of the user. One that the owner no longer has counts
+    /// as decided.
+    func isUndecided(_ directory: JobItemID) -> Bool
     /// The journal holds this. The owner replaces its copy of the job and of `items` (new ones, or a directory that
     /// failed), after which they are eligible to run. `listed` is a directory that has no more children to come.
     /// The owner updates `Expansion.pendingItems` before it returns.
@@ -30,15 +35,21 @@ package final class Expansion {
     package static let pauseAbove = 10_000
     package static let continueBelow = 5_000
 
-    /// How many items of the job are `pending`. Kept by the owner; the lister waits while there are too many.
+    /// How many items of the job are `pending`. Kept by the owner; the lister waits while there are too many. The owner
+    /// leaves out those below a directory that waits for a decision, because they cannot start: one open question must
+    /// not stop the rest.
     package var pendingItems: Int {
         didSet { waitSignal?.yield() }
     }
     /// Called on the owner's actor each time the lister starts to wait, or looks at a new `pendingItems` and goes on
     /// waiting.
     package var onWait: () -> Void = {}
+    /// The last run has listed everything but the directories that wait for a decision. A new run makes sense only when
+    /// the owner has set this back to false: a question was answered or withdrawn, or a directory has joined.
+    package var waitsForDecision = false
 
     private let jobID: JobID
+    private let log: Log
     private let fileSystem: @Sendable (FileSystemID) async throws -> any FileSystem
     /// Only while the lister waits, so that no signal is left over from before.
     private var waitSignal: AsyncStream<Void>.Continuation?
@@ -50,26 +61,33 @@ package final class Expansion {
     private var destinationHasLinks: Bool?
     /// Where a directory leads once its links are followed. Each is walked once per run.
     private var resolved: [Location: [FileName]] = [:]
+    /// A run was interrupted before it was certain that its marker is gone (`FolderMarker`).
+    private var markerMayRemain = false
+    /// This run has said that a marker has to stay.
+    private var hasWarnedOfMarker = false
     /// As many links as one path is followed through.
     private static let maxLinkHops = 40
 
     package init(
-        job: JobID, pendingItems: Int = 0,
+        job: JobID, pendingItems: Int = 0, log: Log = Log(.transferEngine),
         fileSystem: @escaping @Sendable (FileSystemID) async throws -> any FileSystem
     ) {
         jobID = job
         self.pendingItems = pendingItems
+        self.log = log
         self.fileSystem = fileSystem
     }
 
-    /// Returns when everything is listed. If it throws or is cancelled, the journal holds what was found and a new
-    /// call continues from there.
+    /// Returns when everything is listed, or everything but what `waitsForDecision`. If it throws or is cancelled, the
+    /// journal holds what was found and a new call continues from there.
     package func run(on owner: isolated some ExpansionOwner) async throws {
+        waitsForDecision = false
         let job = owner.currentJob(jobID).job
         if job.counters.expansionComplete { return }
         let plan = try Plan(job.spec.operation)
         destinationHasLinks = nil
         resolved = [:]
+        hasWarnedOfMarker = false
         nextLevel = try owner.journal.pendingDirectories(of: jobID)
 
         try await addSources(of: plan, on: owner)
@@ -81,7 +99,12 @@ package final class Expansion {
                 nextLevel = []
                 for directory in level { try await list(directory, plan, on: owner) }
             }
-            nextLevel = try owner.journal.pendingDirectories(of: jobID)
+            let unlisted = try owner.journal.pendingDirectories(of: jobID)
+            nextLevel = unlisted.filter { !owner.isUndecided($0.itemID) }
+            if nextLevel.isEmpty, !unlisted.isEmpty {
+                waitsForDecision = true
+                return
+            }
         } while !nextLevel.isEmpty
 
         var finished = owner.currentJob(jobID)
@@ -157,8 +180,13 @@ package final class Expansion {
                 found += try await Self.discover(
                     together, into: plan.destinationDirectory, window: window ?? 1, from: fileSystem)
             }
-            for index in found.indices where try await leadsIntoItself(found[index], plan.destinationDirectory) {
-                found[index].error = .nameInvalid(found[index].source.path.components.last?.display ?? "")
+            if let directory = plan.destinationDirectory {
+                for index in found.indices where try await leadsIntoItself(found[index], directory) {
+                    found[index].refuseItself()
+                }
+                for index in try await sourcesHolding(directory, among: found, windows: windows) {
+                    found[index].refuseItself()
+                }
             }
             try await save(found, plan, on: owner)
             size = Self.batchSize
@@ -220,12 +248,10 @@ package final class Expansion {
 
     /// True for a directory that would be copied or moved into itself or below itself: the lister would find the new
     /// copies for ever (local-files.md section 5.8). Links in the destination and above the source are followed.
-    private nonisolated(nonsending) func leadsIntoItself(_ discovery: Discovery, _ directory: Location?) async throws
+    private nonisolated(nonsending) func leadsIntoItself(_ discovery: Discovery, _ directory: Location) async throws
         -> Bool
     {
-        guard let directory, directory.fileSystem == discovery.source.fileSystem, discovery.error == nil,
-            discovery.kind == .directory, discovery.action == .copy || discovery.action == .moveByRename
-        else { return false }
+        guard directory.fileSystem == discovery.source.fileSystem, discovery.isPutIntoFolder else { return false }
         // The source is a directory and no link, so only what is above it is resolved. The root holds everything.
         var source: [FileName] = []
         if let name = discovery.source.path.components.last, let parent = discovery.source.path.parent {
@@ -235,7 +261,7 @@ package final class Expansion {
         guard destination.count >= source.count else { return false }
         let above = destination.prefix(source.count)
         if above.elementsEqual(source) { return true }
-        guard zip(above, source).allSatisfy(Self.differOnlyInCase) else { return false }
+        guard zip(above, source).allSatisfy({ FoldedName($0) == FoldedName($1) }) else { return false }
         // Equal but for the Unicode form, which APFS ignores also where it is case-sensitive.
         if zip(above, source).allSatisfy({ $0 == $1 || $0.display == $1.display }) { return true }
         let fileSystem = try await fileSystem(directory.fileSystem)
@@ -280,16 +306,182 @@ package final class Expansion {
         return result
     }
 
-    /// Also true for equal names.
-    private static func differOnlyInCase(_ one: FileName, _ other: FileName) -> Bool {
-        guard let first = String(validating: one.raw, as: UTF8.self),
-            let second = String(validating: other.raw, as: UTF8.self)
-        else { return one == other }
-        return first.lowercased() == second.lowercased()
+    // MARK: A directory into itself by a second route
+
+    /// Where the destination directory is for a source that holds it, or that is it.
+    private struct Candidate {
+        /// The index of the source.
+        var source: Int
+        /// On the file system of the source.
+        var location: Location
+        /// How far below the source.
+        var depth: Int
+    }
+
+    /// The sources in `found` that hold `directory` or are it although their paths do not show it: through another
+    /// connection to the same server, another mount point of the same share, or a firmlink. Where that is possible, a
+    /// marker is made in `directory` and looked for through the source: one for all of `found`, because the look-up
+    /// that ends first would take its own away from the others.
+    private nonisolated(nonsending) func sourcesHolding(
+        _ directory: Location, among found: [Discovery], windows: [FileSystemID: Int]
+    ) async throws -> Set<Int> {
+        let candidates = try await candidates(for: directory, among: found, windows: windows)
+        guard !candidates.isEmpty || markerMayRemain else { return [] }
+        let name = FolderMarker.name(for: jobID)
+        let marks = try candidates.map { try $0.location.appending(name) }
+        let destination = try await fileSystem(directory.fileSystem)
+        let refusal = Mutex<VFSError?>(nil)
+        defer { if let error = refusal.withLock({ $0 }) { warn(ofMarkerAt: directory.path, name, error) } }
+
+        markerMayRemain = true
+        let answer: Result<[Entry?], any Error>
+        do {
+            answer = try await FolderMarker.within(
+                directory.path, on: destination, named: name,
+                onRefusedRemoval: { error in refusal.withLock { $0 = error } },
+                { [fileSystem] in
+                    do {
+                        return .success(try await Self.entries(at: marks, windows: windows, from: fileSystem))
+                    } catch {
+                        return .failure(error)
+                    }
+                })
+        } catch {
+            // Where the marker cannot be made, nothing can be copied to either.
+            _ = try Self.outcome(of: error)
+            markerMayRemain = false
+            return []
+        }
+        markerMayRemain = false
+
+        var holding: Set<Int> = []
+        for (candidate, mark) in zip(candidates, try answer.get())
+        where mark != nil && !holding.contains(candidate.source) {
+            // A link below the source can lead there too, but the lister does not follow it.
+            let path = candidate.location.path.components
+            let between = try (1..<max(1, candidate.depth)).map {
+                Location(
+                    fileSystem: candidate.location.fileSystem, path: try VFSPath(components: path.dropLast($0)))
+            }
+            let entries = try await Self.entries(at: between, windows: windows, from: fileSystem)
+            if !entries.contains(where: { $0?.kind == .symlink }) { holding.insert(candidate.source) }
+        }
+        return holding
+    }
+
+    /// `directory` is below a source only if a folder with the end of its path is there, and it is the source itself
+    /// only if the names or the dates allow it. A mount that shows old dates or names can hide a candidate.
+    private nonisolated(nonsending) func candidates(
+        for directory: Location, among found: [Discovery], windows: [FileSystemID: Int]
+    ) async throws -> [Candidate] {
+        let folders = found.indices.filter { found[$0].isPutIntoFolder }
+        guard !folders.isEmpty else { return [] }
+        let end = try await resolve(directory)
+        var below: [Candidate] = []
+        var result: [Candidate] = []
+        var undated: [Candidate] = []
+        for index in folders {
+            let source = found[index].source
+            for depth in 0...end.count {
+                // Only the target of a link can have a name that is none.
+                guard let path = try? VFSPath(components: source.path.components + end.suffix(depth)) else { continue }
+                let candidate = Candidate(
+                    source: index, location: Location(fileSystem: source.fileSystem, path: path), depth: depth)
+                if depth > 0 {
+                    below.append(candidate)
+                } else if let name = source.path.components.last, let other = end.last,
+                    FoldedName(name) == FoldedName(other)
+                {
+                    result.append(candidate)
+                } else {
+                    undated.append(candidate)
+                }
+            }
+        }
+        let there = try await Self.entries(at: below.map(\.location), windows: windows, from: fileSystem)
+        result += zip(below, there).filter { $1?.kind == .directory }.map(\.0)
+
+        guard !undated.isEmpty, let path = try? VFSPath(components: end) else { return result }
+        let place = [Location(fileSystem: directory.fileSystem, path: path)]
+        guard let before = try await Self.entries(at: place, windows: windows, from: fileSystem)[0] else {
+            return result
+        }
+        let sources = try await Self.entries(at: undated.map(\.location), windows: windows, from: fileSystem)
+        let after = try await Self.entries(at: place, windows: windows, from: fileSystem)[0]
+        // Earlier items of this job write into it meanwhile. Then its date says nothing.
+        let hasChanged = before.modified != after?.modified
+        for (candidate, entry) in zip(undated, sources) {
+            guard let entry, hasChanged || Self.canBeOneDate(before.modified, entry.modified) else { continue }
+            result.append(candidate)
+        }
+        return result
+    }
+
+    /// What is at each of `locations`, without following a link in the last place; nil if nothing can be read there.
+    /// The file systems are asked at the same time, each for at most its window of entries.
+    private static func entries(
+        at locations: [Location], windows: [FileSystemID: Int],
+        from fileSystem: @escaping @Sendable (FileSystemID) async throws -> any FileSystem
+    ) async throws -> [Entry?] {
+        try await withThrowingTaskGroup(of: [(Int, Entry?)].self) { group in
+            for (id, indices) in Dictionary(grouping: locations.indices, by: { locations[$0].fileSystem }) {
+                let window = windows[id] ?? 1
+                group.addTask {
+                    let fileSystem = try await fileSystem(id)
+                    return try await withThrowingTaskGroup(of: (Int, Entry?).self) { group in
+                        var answers: [(Int, Entry?)] = []
+                        for (number, index) in indices.enumerated() {
+                            if number >= window, let answer = try await group.next() { answers.append(answer) }
+                            group.addTask { (index, try await entry(at: locations[index].path, on: fileSystem)) }
+                        }
+                        for try await answer in group { answers.append(answer) }
+                        return answers
+                    }
+                }
+            }
+            var result = [Entry?](repeating: nil, count: locations.count)
+            for try await answers in group {
+                for (index, entry) in answers { result[index] = entry }
+            }
+            return result
+        }
+    }
+
+    private static func entry(at path: VFSPath, on fileSystem: any FileSystem) async throws -> Entry? {
+        try Task.checkCancellation()
+        do {
+            return try await fileSystem.stat(path, followSymlinks: false)
+        } catch {
+            _ = try outcome(of: error)
+            return nil
+        }
+    }
+
+    /// Two routes can show the date of one folder with different precision, or one of them without it.
+    private static func canBeOneDate(_ one: Timestamp?, _ other: Timestamp?) -> Bool {
+        guard let one, let other, one.zoneKnown, other.zoneKnown else { return true }
+        let difference =
+            Duration.seconds(one.seconds) + .nanoseconds(one.nanoseconds)
+            - (.seconds(other.seconds) + .nanoseconds(other.nanoseconds))
+        if one.precision == .nanosecond, other.precision == .nanosecond { return difference == .zero }
+        let step = Duration.seconds(max(one.precision.seconds, other.precision.seconds))
+        return (.zero - step)...step ~= difference
+    }
+
+    /// Once per run: the next batches would only say the same.
+    private func warn(ofMarkerAt directory: VFSPath, _ name: FileName, _ error: VFSError) {
+        guard !hasWarnedOfMarker else { return }
+        hasWarnedOfMarker = true
+        let path = "/" + (directory.components + [name]).map(\.display).joined(separator: "/")
+        // Without the associated values, which can hold names and the text of a server.
+        let reason = Mirror(reflecting: error).children.first?.label ?? "\(error)"
+        log.warning("Could not remove the marker folder \(.path(path)): \(.public(reason))")
     }
 
     // MARK: Directories
 
+    /// Leaves a directory that waits for a decision as it is, still to list: its children could only wait too, and
+    /// where they go is part of the answer.
     private func list(
         _ directory: PendingDirectory, _ plan: Plan, on owner: isolated some ExpansionOwner
     ) async throws {
@@ -300,12 +492,15 @@ package final class Expansion {
             try saveListed(directory, on: owner)
             return
         }
+        if owner.isUndecided(directory.itemID) { return }
         let fileSystem = try await fileSystem(directory.source.fileSystem)
         // From a run that was interrupted in the middle of this directory.
         let recorded = try owner.journal.childNames(of: directory.itemID)
         var listing = fileSystem.list(directory.source.path).makeAsyncIterator()
         var found: [Discovery] = []
         var isFirst = true
+        // A marker is no content, and goes while it is copied. A move takes it along: what stays would keep the folder.
+        let leavesMarkers = parent.item.action == .copy && !parent.removeSourceAfter
         while true {
             let entries: [Entry]
             do {
@@ -316,7 +511,8 @@ package final class Expansion {
                 return
             }
             // The listing decides how many entries come at once: it can be the whole directory.
-            for entry in entries where !recorded.contains(entry.name) {
+            for entry in entries
+            where !recorded.contains(entry.name) && !(leavesMarkers && FolderMarker.isMarker(entry)) {
                 do {
                     found.append(try Discovery(entry, in: directory.source, parent))
                 } catch {
@@ -339,6 +535,7 @@ package final class Expansion {
         // The stream of a cancelled task ends without an error, although there may be more children.
         try Task.checkCancellation()
         if found.isEmpty {
+            if owner.isUndecided(directory.itemID) { return }
             try saveListed(directory, on: owner)
         } else {
             try await save(found, plan, in: directory, isLast: true, on: owner)
@@ -354,6 +551,8 @@ package final class Expansion {
             try saveListed(directory, on: owner)
             return
         }
+        // It is listed again after the answer.
+        if owner.isUndecided(directory.itemID) { return }
         var job = owner.currentJob(jobID)
         try job.fail(&item, with: error)
         try commit(job, items: [item], listed: directory.itemID, on: owner)
@@ -383,13 +582,27 @@ package final class Expansion {
             self.removeSourceAfter = removeSourceAfter
         }
 
-        /// A child does what its directory does. Throws `nameInvalid` for a name that cannot be part of a path.
+        /// Throws `nameInvalid` for a name that cannot be part of a path. The destination is that of `follow`.
         init(_ entry: Entry, in directory: Location, _ parent: TransferItem) throws {
             self.init(
                 source: try directory.appending(entry.name), action: parent.item.action,
                 removeSourceAfter: parent.removeSourceAfter)
-            destination = try parent.item.destination?.appending(entry.name)
             read(entry)
+        }
+
+        /// A child does what its directory does, and goes where that is: keep-both can have given it another name.
+        /// `parent` is the directory as it is when the child is saved.
+        mutating func follow(_ parent: TransferItem) throws {
+            // The children of a merging move are renamed one by one, if that is possible (transfers.md section 6.5).
+            let isRenamed =
+                parent.item.action == .copy && parent.removeSourceAfter && parent.item.conflict?.decision == .merge
+                && parent.item.source?.fileSystem == parent.item.destination?.fileSystem
+            action = isRenamed ? .moveByRename : parent.item.action
+            removeSourceAfter = !isRenamed && parent.removeSourceAfter
+            guard let into = parent.item.destination, let name = source.path.components.last else { return }
+            destination = try Location(
+                fileSystem: into.fileSystem, path: parent.item.resultPath ?? into.path
+            ).appending(name)
         }
 
         mutating func read(_ entry: Entry) {
@@ -404,12 +617,20 @@ package final class Expansion {
             snapshot = Snapshot(entry)
         }
 
+        /// A directory that can hold the folder that it is put into.
+        var isPutIntoFolder: Bool {
+            error == nil && kind == .directory && (action == .copy || action == .moveByRename)
+        }
+
+        mutating func refuseItself() { error = .nameInvalid(source.path.components.last?.display ?? "") }
+
         /// A link that is copied has to be created at the destination.
         var isCopiedLink: Bool { kind == .symlink && action == .copy }
     }
 
     /// Makes items of one batch: top-level ones, or children of `parent`. `isLast` if it has no more children.
     /// False if `parent` ended while it was being listed: then `found` is dropped and the directory counts as listed.
+    /// False also if `parent` waits for a decision: then `found` is dropped, and the directory is still to list.
     @discardableResult
     private func save(
         _ found: [Discovery], _ plan: Plan, in parent: PendingDirectory? = nil, isLast: Bool = false,
@@ -421,9 +642,15 @@ package final class Expansion {
         try await waitForRoom(on: owner)
 
         // From here to the end without an await, so that nobody changes the job in between.
-        if let parent, owner.currentItem(parent.itemID).item.state.endsListing {
-            try saveListed(parent, on: owner)
-            return false
+        var found = found
+        if let parent {
+            let directory = owner.currentItem(parent.itemID)
+            if directory.item.state.endsListing {
+                try saveListed(parent, on: owner)
+                return false
+            }
+            if owner.isUndecided(parent.itemID) { return false }
+            for index in found.indices { try found[index].follow(directory) }
         }
         var job = owner.currentJob(jobID)
         var items: [TransferItem] = []

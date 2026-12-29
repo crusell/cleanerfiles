@@ -45,14 +45,12 @@ struct Resume: Sendable {
         return partial.size
     }
 
-    /// Whether a new sink for the final name starts an upload whose parts are kept. Parts that are there already belong to
-    /// somebody else.
-    func startsUpload() async throws -> Bool {
-        guard keepsUpload else { return false }
-        if try await publication.fileSystem.resumableWriteOffset(publication.final) ?? 0 > 0 {
-            throw VFSError.alreadyExists(publication.final)
-        }
-        return true
+    /// How much an unfinished upload to the final name has. Nil if there is none.
+    func uploadLength() async throws -> UInt64? {
+        guard keepsUpload, let length = try await publication.fileSystem.resumableWriteOffset(publication.final),
+            length > 0
+        else { return nil }
+        return length
     }
 
     /// Drops the parts of an upload that the item has started. Where no parts are kept it calls nothing: opening the

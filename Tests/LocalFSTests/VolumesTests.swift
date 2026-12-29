@@ -75,15 +75,13 @@
                     Issue.record("Unexpected error: \(String(describing: error))")
                     return
                 }
-                #expect(
-                    await self.volume(at: mountPoint) != nil,
-                    "mounted: \(DiskImage.isMount(DiskFileSystem.filePath(mountPoint)))")
+                await expectListed(mountPoint)
             }
         }
 
         @Test func hiddenVolumesAreLeftOut() async throws {
             try await withVolume { _, mountPoint in  // with -nobrowse
-                #expect(await volume(at: mountPoint) != nil)
+                await expectListed(mountPoint)
                 let paths = await VolumeList().volumes().map(\.path)
                 #expect(paths.contains(.root))
                 #expect(!paths.contains(mountPoint))
@@ -114,6 +112,20 @@
 
         private func volume(at mountPoint: VFSPath) async -> Volume? {
             await list.volumes().first { $0.path == mountPoint }
+        }
+
+        /// Seen to fail three times on a busy Mac, when the list still came from `FileManager.mountedVolumeURLs`. If it
+        /// fails again, the message tells where the volume was lost.
+        private func expectListed(_ mountPoint: VFSPath) async {
+            guard await volume(at: mountPoint) == nil else { return }
+            let path = DiskFileSystem.filePath(mountPoint)
+            let facts = Result { try URL(filePath: path).resourceValues(forKeys: [.volumeUUIDStringKey]) }
+            let isListedAgain = await volume(at: mountPoint) != nil
+            Issue.record(
+                """
+                The volume is not in the list. Mounted: \(DiskImage.isMount(path)), its facts: \(facts), in the list \
+                when read again: \(isListedAgain)
+                """)
         }
 
         /// Runs `body` with a volume of its own, and detaches it.

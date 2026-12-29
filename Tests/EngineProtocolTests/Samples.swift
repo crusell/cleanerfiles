@@ -51,9 +51,8 @@ enum Samples {
         .jobItems(JobItemPage(items: [jobItem], hasMore: true)),
         .cachedFile(CachedFile(path: "/cache/file", snapshot: snapshot)),
         .terminalInfo(TerminalInfo(arguments: ["ssh", "example.org"])), .treeSize(treeSize),
-        .sshConfigHosts(["work"]), .syncPlan(SyncPlan(id: id, spec: syncSpec)),
-        .syncPlanPage(
-            SyncPlanPage(entries: [SyncPlanEntry(index: 0, action: .copyToRight)], hasMore: false)),
+        .sshConfigHosts(["work"]), .syncPlan(syncPlan),
+        .syncPlanPage(SyncPlanPage(entries: [syncPlanEntry], hasMore: false)),
         .fullDiskAccess(.notGranted), .knownHosts([knownHost]), .logLines([logLine]),
     ]
 
@@ -179,7 +178,16 @@ enum Samples {
     private static let timestamp = Timestamp(seconds: -1, nanoseconds: 5, precision: .nanosecond, zoneKnown: true)
     private static let snapshot = Snapshot(size: 10, modified: timestamp, etag: "etag")
     private static let source = SourceRef(location: location, newName: name)
-    private static let syncSpec = SyncSpec(left: location, right: connectionLocation)
+    private static let syncSpec = SyncSpec(
+        left: location, right: connectionLocation, mode: .mirror, direction: .rightToLeft, compareBy: .checksum,
+        exclude: ["*.tmp"], includeHidden: false, trashLocalDeletions: false, preserveModified: false)
+    private static let syncPlan = SyncPlan(
+        id: id, spec: syncSpec, createdAt: date, reconnectedDuringCompare: true,
+        counts: SyncPlan.Counts(copy: 1, update: 2, delete: 3, conflict: 4, identical: 5, error: 6, bytesToCopy: 7))
+    private static let syncPlanEntry = SyncPlanEntry(
+        index: 1, relativePath: [name, brokenName], rightPath: [brokenName, brokenName], kind: .directory, left: entry,
+        right: entry, contents: SyncPlanEntry.Contents(items: 14, bytes: 8), difference: .unreadable,
+        action: .copyToRight, reason: "code", error: .permissionDenied(path), isConflict: true)
     private static let treeSize = TreeSize(bytes: 10, items: 2, unreadableDirectories: 1)
     private static let attributeChanges = AttributeChanges(
         modified: timestamp, created: timestamp, permissions: 0o644, owner: "root", group: "wheel", locked: true,

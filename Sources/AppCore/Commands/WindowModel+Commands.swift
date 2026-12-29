@@ -10,6 +10,12 @@ extension WindowModel {
         case .open:
             if let folder = tab.selectedFolder { tab.navigate(to: folder) } else { onOpen?() }
         case .quickLook: onQuickLook?()
+        case .find:
+            // The user can take the field out of the toolbar.
+            if onFind?() != true { perform(.filterInPane) }
+        case .filterInPane:
+            tab.openFilter()
+            onFilterInPane?()
         case .back: tab.goBack()
         case .forward: tab.goForward()
         case .enclosingFolder: tab.goToEnclosingFolder()
@@ -23,10 +29,10 @@ extension WindowModel {
         case .focusNextRegion: moveFocus(by: 1)
         case .focusPreviousRegion: moveFocus(by: -1)
         case .reload: for listing in tab.listings { listing.reload() }
-        case .cancel: tab.cancelLoading()
+        case .cancel: tab.cancel()
         case .selectAll: tab.selection.selectAll(in: tab.listing.rows.orderedNames)
-        case .moveFocusRowUp: tab.selection.moveFocusRow(.up, in: tab.listing.rows.orderedNames)
-        case .moveFocusRowDown: tab.selection.moveFocusRow(.down, in: tab.listing.rows.orderedNames)
+        case .moveFocusRowUp: moveFocusRow(.up)
+        case .moveFocusRowDown: moveFocusRow(.down)
         case .toggleFocusRow: tab.selection.toggleFocusRow(in: tab.listing.rows.orderedNames)
         case .switchPane: switchPane()
         case .newTab: pane(activePane).addTab(TabModel(location: tab.location))
@@ -39,15 +45,14 @@ extension WindowModel {
         case .showHiddenFiles: showsHiddenFiles.toggle()
         case .showTabBar: showsTabBar.toggle()
         case .showSidebar: sidebarVisible.toggle()
+        case .bigger: changeSize(by: 1)
+        case .smaller: changeSize(by: -1)
         default: break
         }
     }
 
-    /// Does nothing when the pane shows the folder already: another visit would empty the history of Forward, the
-    /// selection and the filter.
     private func go(to location: Location, in side: PaneSide? = nil) {
-        let tab = pane(side ?? activePane).currentTab
-        if tab.location != location { tab.navigate(to: location) }
+        pane(side ?? activePane).currentTab.open(location)
     }
 
     /// The home folder, or the folder of this name in it.
@@ -56,10 +61,32 @@ extension WindowModel {
         go(to: Location(fileSystem: .local, path: path))
     }
 
-    /// An arrow key, with ⇧ if it extends. Returns the row it moves to.
-    package func moveSelection(_ direction: Selection.Direction, extends: Bool) -> FileName? {
+    /// The icons in icon view, and the text in the other views.
+    private func changeSize(by step: Int) {
+        guard tab.shownViewMode == .icons else {
+            listTextSize += step
+            return
+        }
+        let sizes = Self.iconSizes
+        let index = sizes.firstIndex(of: iconSize)! + step
+        if sizes.indices.contains(index) { iconSize = sizes[index] }
+    }
+
+    /// An arrow key, with ⇧ if it extends. Returns the row it moves to. ↑ and ↓ move by a line, and ← and →, which only
+    /// the icon view has, by one item.
+    package func moveSelection(
+        _ direction: Selection.Direction, inLine: Bool = false, extends: Bool
+    ) -> FileName? {
         let names = tab.listing.rows.orderedNames
-        return extends ? tab.selection.extend(direction, in: names) : tab.selection.move(direction, in: names)
+        let step = inLine ? 1 : tab.lineLength
+        return extends
+            ? tab.selection.extend(direction, by: step, in: names) : tab.selection.move(direction, by: step, in: names)
+    }
+
+    /// ⌥ with an arrow key.
+    package func moveFocusRow(_ direction: Selection.Direction, inLine: Bool = false) {
+        tab.selection.moveFocusRow(
+            direction, by: inLine ? 1 : tab.lineLength, in: tab.listing.rows.orderedNames)
     }
 
     /// Selects the first row whose name starts with `text`, case and diacritics aside, and returns it.
@@ -78,11 +105,13 @@ extension WindowModel {
         switch command {
         case .reload, .switchPane, .newWindow, .newTab, .closeTab, .closeWindow, .go, .selectAll, .moveFocusRowUp,
             .moveFocusRowDown, .toggleFocusRow, .home, .desktop, .documents, .downloads, .goToFolder,
-            .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion, .help, .keyboardShortcuts:
+            .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion, .filterInPane, .help,
+            .keyboardShortcuts, .bigger, .smaller:
             return .enabled
-        // The icon view is M4-T09.
-        case .setViewMode(let mode) where mode != .icons:
-            return CommandState(isChecked: tab.viewMode == mode)
+        case .setViewMode(let mode):
+            return CommandState(
+                disabledReason: mode != .list && tab.showsResults ? .resultsAreAList : nil,
+                isChecked: tab.shownViewMode == mode)
         case .sortBy(let key):
             return CommandState(isChecked: tab.sort.key == key)
         case .setDensity(let density):
@@ -102,10 +131,14 @@ extension WindowModel {
         case .enclosingFolder:
             return tab.location.path.parent == nil ? .disabled(.topFolder) : .enabled
         case .cancel:
-            return tab.canCancelLoading ? .enabled : .disabled(.nothingToCancel)
+            return tab.canCancel ? .enabled : .disabled(.nothingToCancel)
         case .quickLook:
             // Previews of files on servers are M3-T23.
             return tab.location.fileSystem == .local ? .enabled : .disabled(.notAvailableYet)
+        case .find:
+            // Not a capability: the kind of location says whether Spotlight and LocalFS can reach the path. The type of
+            // a backend is never asked for.
+            return tab.location.fileSystem == .local ? .enabled : .disabled(.searchIsLocalOnly)
         case .open:
             // Not from the kind of the item: the listing is not observable, so a menu would not see the item arrive.
             return tab.selection.names.isEmpty ? .disabled(.nothingSelected) : .enabled

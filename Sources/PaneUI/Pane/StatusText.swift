@@ -39,8 +39,13 @@ func statusText(_ summary: PaneSummary, locale: Locale = .current) -> String {
     switch summary.state {
     case .notConnected: return text("pane.status.notConnected", "Not connected")
     case .connecting: return text("pane.status.connecting", "Connecting")
-    case .loading: return text("pane.status.loading", "Loading…")
-    case .loadingMore(let count): return text("pane.status.loadingMore", "Loading… \(count) items so far")
+    case .loading:
+        return summary.isSearch
+            ? text("pane.status.searching", "Searching…") : text("pane.status.loading", "Loading…")
+    case .loadingMore(let count):
+        return summary.isSearch
+            ? text("pane.status.searchingMore", "Searching… \(count) found so far")
+            : text("pane.status.loadingMore", "Loading… \(count) items so far")
     case .refreshing: return text("pane.status.updating", "Updating…")
     case .content:
         var counts = items(summary.itemCount)

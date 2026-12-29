@@ -73,6 +73,10 @@ final class PaneAreaViewController: NSSplitViewController {
         activePane.goToFolder()
     }
 
+    func focusFilter() {
+        activePane.focusFilter()
+    }
+
     // MARK: - Following the window
 
     private func observe() {
@@ -86,7 +90,7 @@ final class PaneAreaViewController: NSSplitViewController {
 
     private func arrange() {
         // A pane that is hidden loses the focus.
-        let hadFocus = view.window?.firstResponder is FileTable
+        let hadFocus = view.window?.firstResponder is any FileContentView
         splitView.isVertical = model.layout != .stacked
         for (item, side) in zip(splitViewItems, [PaneSide.first, .second]) {
             item.minimumThickness = splitView.isVertical ? Self.minimumWidth : Self.minimumHeight

@@ -245,8 +245,10 @@ extension Unit_App_PaneChrome {
             #expect(
                 frames([controller.tabStrip] + parts) == [
                     NSRect(x: 0, y: 472, width: 700, height: 28), NSRect(x: 0, y: 442, width: 700, height: 30),
-                    NSRect(x: 0, y: 22, width: 700, height: 420), NSRect(x: 0, y: 0, width: 700, height: 22),
+                    NSRect(x: 0, y: 22, width: 700, height: 388), NSRect(x: 0, y: 0, width: 700, height: 22),
                 ])
+            // A filter has its bar between the path bar and the file view.
+            #expect(frames([controller.filterBar]) == [NSRect(x: 0, y: 410, width: 700, height: 32)])
 
             // The parts follow the width of the pane, also the tab strip, which has been taken out and put back.
             for width: CGFloat in [320, 900] {
@@ -428,7 +430,11 @@ extension Unit_App_PaneChrome {
             await check()
             #expect(pane.window.firstResponder === pane.list.table, "The keyboard stays with the file view")
             pane.tab.viewMode = .icons
-            await check()
+            await updated()
+            let icons = try #require(pane.controller.fileViewController as? IconViewController)
+            #expect(pane.tables.isEmpty)
+            #expect(pane.controller.container.subviews == [icons.view])
+            #expect(pane.window.firstResponder === icons.grid)
             pane.tab.viewMode = .columns
             await updated()
             let columns = try #require(pane.controller.fileViewController as? ColumnViewController)
@@ -444,7 +450,7 @@ extension Unit_App_PaneChrome {
             await check()
             pane.model.closeTab(at: 1, in: .first)
             await check()
-            #expect(seen.count == 7)
+            #expect(seen.count == 6)
             #expect(first == nil)
         }
 

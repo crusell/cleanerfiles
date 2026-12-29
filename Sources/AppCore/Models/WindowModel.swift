@@ -22,6 +22,13 @@ public final class WindowModel {
         set { textSize = min(max(newValue, Self.listTextSizes.lowerBound), Self.listTextSizes.upperBound) }
     }
     private var textSize = 13
+    package static let iconSizes = [48, 64, 96, 128]
+    /// Of the icon view, in points, always one of `iconSizes`. Another value is ignored.
+    package var iconSize: Int {
+        get { sizeOfIcons }
+        set { if Self.iconSizes.contains(newValue) { sizeOfIcons = newValue } }
+    }
+    private var sizeOfIcons = 64
     public var sidebarVisible = true {
         didSet { leaveHiddenSidebar() }
     }
@@ -44,6 +51,10 @@ public final class WindowModel {
     @ObservationIgnored public var onFocusFileView: (() -> Void)?
     /// Lets the user type a folder for the active pane.
     @ObservationIgnored public var onGoToFolder: (() -> Void)?
+    /// Moves the focus to the search field of the toolbar. False when the field is not there.
+    @ObservationIgnored public var onFind: (() -> Bool)?
+    /// Moves the focus to the filter field of the active pane.
+    @ObservationIgnored public var onFilterInPane: (() -> Void)?
     /// Shows or hides the preview of what is selected in the active pane.
     @ObservationIgnored public var onQuickLook: (() -> Void)?
     /// Opens the selection of the active pane when it is not one folder.
@@ -73,7 +84,8 @@ public final class WindowModel {
         layout == .single ? [activePane] : [.first, .second]
     }
 
-    /// Held by the listings of all tabs, which are not observable. Setting it changes every tab of the window.
+    /// Held by the listings of all tabs, which are not observable. Setting it changes every tab of the window. A search
+    /// leaves hidden items out itself, so results are searched for again.
     public var showsHiddenFiles: Bool {
         get {
             access(keyPath: \.showsHiddenFiles)
@@ -81,8 +93,10 @@ public final class WindowModel {
         }
         set {
             withMutation(keyPath: \.showsHiddenFiles) {
-                for listing in (panes.first.tabs + panes.second.tabs).flatMap(\.listings) {
-                    listing.arrangement.showsHiddenFiles = newValue
+                for tab in panes.first.tabs + panes.second.tabs {
+                    guard tab.listing.arrangement.showsHiddenFiles != newValue else { continue }
+                    for listing in tab.listings { listing.arrangement.showsHiddenFiles = newValue }
+                    if tab.showsResults { tab.listing.reload() }
                 }
             }
         }

@@ -24,6 +24,10 @@ extension TransferQueue {
             for item in record.items.values where item.item.state == .paused {
                 try change.update(item.item.id) { $0.state = .pending }
             }
+            // It has started before, and waits for the user and not for a slot.
+            if change.job.job.counters.pendingDecisions > 0 {
+                try change.job.move(to: .running, at: clock.date())
+            }
         }
         startLister(of: record)
         schedule()
@@ -92,9 +96,16 @@ extension TransferQueue {
             let goesOn = record.job.job.state == .waitingForConnection && !needsOnlyLostConnections(record)
             commit(record) { change in
                 if goesOn { try change.job.move(to: .running, at: clock.date()) }
-                for item in record.items.values
-                where item.item.state == .waitingForConnection && isConnected(Lane(item).fileSystems) {
-                    try change.update(item.item.id) { $0.state = .pending }
+                for item in record.items.values {
+                    // A question goes with the connection, and comes again when the item starts again (ui.md section
+                    // 9.2).
+                    let isDue =
+                        switch item.item.state {
+                        case .waitingForConnection: isConnected(Lane(item).fileSystems)
+                        case .needsDecision: !isConnected(Lane(item).fileSystems)
+                        default: false
+                        }
+                    if isDue { try change.update(item.item.id) { $0.state = .pending } }
                 }
             }
             if record.listerWaits, isConnected(record.fileSystems) {
@@ -106,7 +117,7 @@ extension TransferQueue {
     }
 
     /// Nil if the job has ended and nothing of it is left to do.
-    private func activeJob(_ id: JobID) throws -> ActiveJob? {
+    func activeJob(_ id: JobID) throws -> ActiveJob? {
         if let haltError { throw haltError }
         if let record = active[id] { return record }
         guard try journal.contains(id) else { throw JournalError.unknownJob(id) }

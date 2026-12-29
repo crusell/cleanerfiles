@@ -49,3 +49,8 @@ func testServices(
         watch: watch,
         volumes: volumes, isPrivacyDenial: { _ in false }, homeFolder: home, library: library, eject: eject)
 }
+
+/// Lets everything run that waits for the main actor now.
+@MainActor func mainActorTurns() async {
+    for _ in 0..<20 { await Task {}.value }
+}

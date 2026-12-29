@@ -2,6 +2,8 @@ import EngineProtocol
 
 // The arrows drawn in transfers.md sections 2.4 (jobs) and 2.5 (items). Every pair that is not drawn is rejected.
 // The only exit of `failed` and `completedWithErrors` is Retry.
+// Whether a name is taken at the destination can only be asked with a session, so the item's run asks it: `running`
+// leads to `needsDecision` and to `skipped`.
 // An arrow is added when the engine first makes that move, so some that other sections of transfers.md need are not
 // here yet (roadmap.md, gap 13).
 
@@ -45,8 +47,8 @@ extension JobItem.State {
         case .pending: [.running, .needsDecision, .skipped, .failed, .cancelled]
         case .running:
             [
-                .pending, .verifying, .done, .awaitingChildren, .paused, .waitingForConnection, .retryWait, .failed,
-                .cancelled,
+                .pending, .needsDecision, .skipped, .verifying, .done, .awaitingChildren, .paused,
+                .waitingForConnection, .retryWait, .failed, .cancelled,
             ]
         case .needsDecision: [.pending, .skipped, .cancelled]
         case .awaitingChildren: [.done, .failed, .cancelled]

@@ -21,10 +21,14 @@ public final class TabModel {
     public var viewMode = ViewMode.list {
         didSet { updateFolderColumns() }
     }
+    /// How many items the icon view shows in a line. Set by that view.
+    @ObservationIgnored package var iconsInLine = 1
+    /// The items from one line of the file view to the next, by which ↑ and ↓ move.
+    var lineLength: Int { shownViewMode == .icons ? iconsInLine : 1 }
     /// Whether the first item is to be selected when the folder has been read. Any other selection ends it.
     @ObservationIgnored private var selectsFirst = false
     /// The columns of the column view: the folders from the root to `location`, and the selected folder. Empty in the
-    /// other view modes.
+    /// other view modes, and while results show.
     package private(set) var folderColumns: [FolderColumn] = []
     /// Of all folders that the tab shows.
     var listings: [ListingModel] { folderColumns.isEmpty ? [listing] : folderColumns.map(\.listing) }
@@ -42,6 +46,8 @@ public final class TabModel {
     public var filter: String? {
         didSet { listing.arrangement.filter = filter }
     }
+    /// nil without a search. `TabModel+Search.swift` changes it.
+    public internal(set) var search: TabSearch?
     public var columns = ColumnSpec.defaults
     public var selection = Selection() {
         didSet {
@@ -82,8 +88,8 @@ public final class TabModel {
     func folderMoved(to path: VFSPath) {
         show(
             HistoryEntry(
-                location: Location(fileSystem: location.fileSystem, path: path), scrollAnchor: scrollAnchor,
-                selection: selection))
+                location: Location(fileSystem: location.fileSystem, path: path), scrollAnchor: current.scrollAnchor,
+                selection: current.selection))
     }
 
     /// Always adds a history entry, also when `location` is the current one.
@@ -144,7 +150,7 @@ public final class TabModel {
 
     /// The folder that Open enters: the only selected item, if it is shown and is a folder.
     var selectedFolder: Location? {
-        guard let entry = selectedEntry, entry.isFolder, let path = try? location.path.appending(entry.name) else {
+        guard let entry = selectedEntry, entry.isFolder, let path = path(of: entry) else {
             return nil
         }
         return Location(fileSystem: location.fileSystem, path: path)
@@ -182,7 +188,7 @@ public final class TabModel {
     /// only when it has been read.
     private func updateFolderColumns() {
         var folders: [Location] = []
-        if viewMode == .columns {
+        if shownViewMode == .columns {
             folders = sequence(first: location.path, next: \.parent).reversed().map {
                 Location(fileSystem: location.fileSystem, path: $0)
             }
@@ -231,8 +237,17 @@ public final class TabModel {
         show(entry)
     }
 
+    /// The folder as the history and a stored window keep it, also while results show in its place.
     var current: HistoryEntry {
-        HistoryEntry(location: location, scrollAnchor: scrollAnchor, selection: selection)
+        search?.folder ?? HistoryEntry(location: location, scrollAnchor: scrollAnchor, selection: selection)
+    }
+
+    /// The rows are about to come from elsewhere in the same place: results instead of the folder, or the folder again.
+    /// Not a navigation: the history, the capabilities and the bookmark stay.
+    func beginVisit() {
+        visit += 1
+        listing.stop()
+        cameFrom = nil  // so that Esc after a search does not go back a folder
     }
 
     private func show(_ entry: HistoryEntry) {
@@ -241,6 +256,7 @@ public final class TabModel {
         let column = folderColumns.first { $0.location == entry.location }
         // Observers are called at each change, so the old folder's rows have to be gone before the location changes.
         if folderColumns.isEmpty { listing.stop() } else { listing = column?.listing ?? newListing() }
+        search = nil
         capabilities = nil
         bookmark = nil
         isUnchecked = false
