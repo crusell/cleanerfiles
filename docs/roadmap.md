@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T18` and `M1-T20` (one manual check of `M1-T12`, gap 18, and those of `M1-T16`, `M1-T17`, `M1-T18` and `M1-T20` open), `M3-T01`, `M3-T02` (its first criterion, the native servers, waits for a download that needs the product owner's agreement), `M3-T03`, `M3-T04`, `M3-T05`, `M3-T06` (its live server tests have not run on Linux), `M3-T09`, `M3-T12` and `M3-T13`; `M7-T01` to `M7-T03`; `M2-T01` to `M2-T05`, `M2-T09` to `M2-T14`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there, last checked with `M1-T16`. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T18` and `M1-T20` (one manual check of `M1-T12`, gap 18, and those of `M1-T16`, `M1-T17`, `M1-T18` and `M1-T20` open), `M3-T01`, `M3-T02` (its first criterion, the native servers, waits for a download that needs the product owner's agreement), `M3-T03`, `M3-T04`, `M3-T05`, `M3-T06` (its live server tests have not run on Linux), `M3-T09`, `M3-T12`, `M3-T13` and `M3-T14` (not yet built on Linux); `M7-T01` to `M7-T03`; `M2-T01` to `M2-T05`, `M2-T09` to `M2-T14`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there, last checked with `M1-T16`. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -1197,17 +1197,19 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M3-T13, M3-T06.
 - **Read first**: `protocols.md` sections 2.4, 4.2 and 4.5; `architecture.md` section 9.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_SFTP_Pipeline'` passes with the channel double: replies arriving in any order reach the right callers; never more than 64 requests or 8 MiB outstanding; a reply time-out yields `timedOut`; a cancelled caller frees its slot and a late reply for it is discarded; end of file on the channel fails every pending request with `connectionLost`.
-  - [ ] Session establishment: a version other than 3 is `protocolViolation`; request sizes follow `limits@openssh.com` capped at 256 KiB, or 32 KiB without it; the home folder comes from `REALPATH`.
-  - [ ] `swift test --filter 'Integration_SFTP_Session'` passes against `sshd-main` and `sftpgo`: handshake, negotiated extensions recorded, 1,000 concurrent `LSTAT` requests complete.
+  - [x] `swift test --filter 'Unit_SFTP_Pipeline'` passes with the channel double: replies arriving in any order reach the right callers; never more than 64 requests or 8 MiB outstanding; a reply time-out yields `timedOut`; a cancelled caller frees its slot and a late reply for it is discarded; end of file on the channel fails every pending request with `connectionLost`.
+  - [x] Session establishment: a version other than 3 is `protocolViolation`; request sizes follow `limits@openssh.com` capped at 256 KiB, or 32 KiB without it; the home folder comes from `REALPATH`.
+  - [x] `swift test --filter 'Integration_SFTP_Session'` passes against `sshd-main` and `sftpgo`: handshake, negotiated extensions recorded, 1,000 concurrent `LSTAT` requests complete.
+- **Result**: `sshd-main` gives 261,120 bytes for `READ` and `WRITE`; SFTPGo 2.8.0 has no `limits@openssh.com`, so 32 KiB. The two unit suites also pass 20 times in a row and under the thread sanitiser. Not run on Linux, with `up --native`, or against a server without SFTP.
 - **Out of scope**: File data (`M3-T15`); `FileSystem` mapping (`M3-T16`).
 
 #### M3-T15: SFTP file handles: pipelined reads and writes
 
 - **Goal**: `ByteSource` and `ByteSink` over SFTP handles read and write with pipelining, at explicit offsets, with resume.
 - **Modules and files**: `Sources/SFTPBackend/Session/FileIO.swift` (`OPEN` flags per write mode, `FSTAT`, pipelined `READ` with short-read handling and reordering, pipelined `WRITE`, `finish` waiting for every status then optional `fsync` and `CLOSE`, `abort`, `FSETSTAT` for modification time and permissions on finish); `Tests/SFTPBackendTests/`.
+- **Note from `M3-T14`**: a control request without any byte from the server for 30 s ends the whole session, so `fsync@openssh.com` after a large upload needs a longer limit of its own; decide it here and record it in `protocols.md` section 2.4. A cancelled task can send nothing, and a handle that arrived before the cancellation is returned to it, so `CLOSE` has to come from another task. A payload of more than 256 KiB stops the process (precondition): use `SFTPSession.readLength` and `writeLength`.
 - **Depends on**: M3-T14.
-- **Read first**: `protocols.md` sections 4.3 (rows `openRead` and `openWrite`), 4.4 and 4.6; `architecture.md` sections 4.3 (`ByteSource`, `ByteSink`, `WriteOptions`) and 9; `transfers.md` section 6.1.
+- **Read first**: `protocols.md` sections 2.4, 4.2, 4.3 (rows `openRead` and `openWrite`), 4.4 and 4.6; `architecture.md` sections 4.3 (`ByteSource`, `ByteSink`, `WriteOptions`) and 9; `transfers.md` section 6.1.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_SFTP_FileIO'` passes with the channel double: bytes are delivered in order although `READ` replies arrive out of order; a short read is completed by a follow-up request; `read(upTo:)` never returns more than asked; a failed `WRITE` status surfaces from `write` or `finish`; `.resume(at:)` fails with `unsupported(operation: "resume")` when `FSTAT` shows another size.
   - [ ] A `WRITE` that the server refuses while later ones succeed leaves no gap: after `abort` the file ends where the refused `WRITE` began, or is gone (`Unit_SFTP_FileIO`). `M2-T14` continues a partial file by its length and would publish the gap as zeros. Decide what happens if the connection is lost between the refusal and the cut.
@@ -1219,8 +1221,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 
 - **Goal**: `SFTPBackend` implements `FileSystem` over a session, with capabilities from the negotiated extensions and the documented error mapping.
 - **Modules and files**: `Sources/SFTPBackend/` (`list` with two outstanding `READDIR`s and dropped unsafe names, `stat`, `makeName`, `createDirectory`, `remove`, `rename` with and without `posix-rename`, `setAttributes`, `copyWithinFileSystem` through `copy-data`, `freeSpace`, `createSymlink`, capabilities, status-to-`VFSError` table, registration in the engine's backend factory); `Tests/SFTPBackendTests/`.
+- **Note from `M3-T14`**: `copy-data` is one request for the whole copy and can take longer than the 30 s after which the session ends; it needs the longer limit of `M3-T15`, or a copy in ranges.
 - **Depends on**: M3-T15, M3-T10.
-- **Read first**: `protocols.md` sections 4.3, 4.4, 4.5, 4.6, 4.7 and 10; `security.md` sections 4.2 and 16 (names and paths; parsing and limits); `testing.md` section 15 (row `Unit_Security_ListingTraversal`).
+- **Read first**: `protocols.md` sections 2.4, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7 and 10; `security.md` sections 4.2 and 16 (names and paths; parsing and limits); `testing.md` section 15 (row `Unit_Security_ListingTraversal`).
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_SFTP_Mapping'` passes with the channel double: each row of the operation table in `protocols.md` section 4.3 sends the listed wire operations; each row of the error table in section 4.5 maps as listed; capabilities follow the offered extensions.
   - [ ] `swift test --filter 'Unit_Security_ListingTraversal'` passes for SFTP: `READDIR` names that are empty, `.`, `..`, contain `/` or a zero byte are dropped and counted, and no `VFSPath` outside the listed directory is produced.
