@@ -79,6 +79,13 @@ struct ChangedHostKey: Sendable, Equatable {
             lines.removeLast()
         }
 
+        // Ubuntu's ssh says before the last two lines how to remove the old key. The command is checked below.
+        var removal: ArraySlice<UInt8>?
+        if lines.count >= 4, lines[lines.count - 4].elementsEqual("  remove with:\r".utf8) {
+            removal = lines[lines.count - 3]
+            lines.removeSubrange(lines.count - 4..<lines.count - 2)
+        }
+
         let header = String(repeating: "@", count: 59)
         let length = 13
         guard lines.count >= length else { return nil }
@@ -123,6 +130,14 @@ struct ChangedHostKey: Sendable, Equatable {
             let file = Self.path(known[keyIn.upperBound..<colon]),
             let named = part(11, "Host key for ", " has changed and you have requested strict checking.")
         else { return nil }
+        if let removal {
+            // Both as they are written in the other lines, so nothing is decoded or unquoted.
+            let command = [
+                Array("  ssh-keygen -f '".utf8), Array(known[keyIn.upperBound..<colon]), Array("' -R '".utf8),
+                Array(named), Array("'\r".utf8),
+            ]
+            guard removal.elementsEqual(command.joined()) else { return nil }
+        }
         let name = String(decoding: named, as: UTF8.self)
         // Not the longer forms of the question.
         guard let address = HostKeyAddress(name), address.name == name else { return nil }

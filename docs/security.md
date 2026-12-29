@@ -349,6 +349,8 @@ A decision holds for the later attempts of the same connect call, for the same h
 
 With `StrictHostKeyChecking=ask`, ssh exits without prompting when the offered key differs from a known one. The engine recognises this from ssh's error output (run with `LC_ALL=C`), reads the offered fingerprint and the file and line of the old key from it, and sends `confirmHostKey(fingerprint, state: changed)`. Spike S1 found all of these in the output. A key marked `@revoked` gives a different text, `REVOKED HOST KEY DETECTED`, and is always `hostKeyRejected`. If the output cannot be parsed, the connection fails with `hostKeyRejected` and no option to replace anything.
 
+The text is the same in `OpenSSH_10.5p1` of macOS 27.2.1 and `OpenSSH_10.2p1` of Ubuntu 26.04, except that Ubuntu adds two lines between `Offending ...` and `Host key for ...`: `  remove with:` and `  ssh-keygen -f '<file>' -R '<name>'`. The engine accepts them only together, only there, and only when file and name are written as in the other lines.
+
 The text is only a claim, because a server on the way can print it. The engine reads it only when every host-key question of the attempt was approved. It asks the user only when the host is the target or a resolved jump host, the file is one that we named, and, for the app-owned file, the line in it holds another key of that host and type. A hashed or pattern line in the app-owned file gives `hostKeyRejected` without a question. A changed key is asked about once per host and connect call.
 
 The sheet (design-spec section 11.2) says that Cleaner did not connect, and shows the trusted key with the date it was trusted and the offered key.

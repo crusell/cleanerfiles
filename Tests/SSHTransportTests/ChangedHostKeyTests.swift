@@ -32,6 +32,17 @@ import Testing
         ]
     }
 
+    /// The two lines that Ubuntu's `ssh` adds before the last two, as recorded from `OpenSSH_10.2p1`.
+    private static func removal(
+        file: String = "/tmp/known_hosts", name: String = "[127.0.0.1]:22991"
+    ) -> [String] {
+        ["  remove with:\r\n", "  ssh-keygen -f '\(file)' -R '\(name)'\r\n"]
+    }
+
+    private static func lines(_ lines: [String] = lines(), with added: [String], at index: Int = 11) -> [String] {
+        Array(lines[..<index]) + added + lines[index...]
+    }
+
     private static func parse(_ parts: [String]) -> ChangedHostKey? {
         ChangedHostKey(standardError: Data(parts.joined().utf8))
     }
@@ -108,6 +119,36 @@ import Testing
     func textMayStandBeforeTheBlock(banner: [String]) throws {
         let key = try #require(Self.parse(banner + Self.lines()))
         #expect(key == Self.parse(Self.lines()))
+    }
+
+    // MARK: The two lines of Ubuntu
+
+    @Test(arguments: [
+        ("/tmp/known_hosts", "[127.0.0.1]:22991"), ("/tmp/known_hosts", "myalias"),
+        (#"/tmp/a b:\303\274 \\q'z/k h"#, "[127.0.0.1]:22991"),
+    ])
+    func howToRemoveTheOldKeyMayBeAdded(file: String, name: String) throws {
+        let plain = Self.lines(file: file, name: name)
+        let key = try #require(Self.parse(Self.lines(plain, with: Self.removal(file: file, name: name))))
+        #expect(key == Self.parse(plain))
+        #expect(Self.parse(Self.lines(plain, with: Self.removal(file: file, name: name)) + [Self.proxyEnd]) == key)
+    }
+
+    @Test(arguments: [
+        [removal()[0]], [removal()[1]], removal().reversed(), removal() + removal(),
+        removal(file: "/tmp/other"), removal(file: "/tmp/known_hosts:1"), removal(name: "[127.0.0.1]:22992"),
+        removal(name: "127.0.0.1"), removal().map { $0.replacing("\r\n", with: "\n") },
+        [removal()[0], "  ssh-keygen -f '/tmp/known_hosts' -R '[127.0.0.1]:22991' \r\n"],
+        [removal()[0], "  ssh-keygen -R '[127.0.0.1]:22991' -f '/tmp/known_hosts'\r\n"],
+    ])
+    func anyOtherAdditionIsRefused(added: [String]) {
+        #expect(Self.parse(Self.lines(with: added)) == nil)
+    }
+
+    /// Before the whole block it is text like any other.
+    @Test(arguments: Array(1...10) + [12, 13])
+    func theAdditionHasOnePlace(index: Int) {
+        #expect(Self.parse(Self.lines(with: Self.removal(), at: index)) == nil)
     }
 
     // MARK: Names in the first-contact question
