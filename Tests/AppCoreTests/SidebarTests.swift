@@ -168,7 +168,7 @@ final class Unit_App_Sidebar {
         #expect(await next.locate(.favourite(try id(0, of: next))) == (try inHome("two", "again")))
     }
 
-    @Test("A folder that has taken the old name wins, because macOS tries the path of a bookmark first")
+    @Test("A folder that has taken the old name wins")
     func replaced() async throws {
         let sidebar = try await sidebar()
         try move("home/one", to: "home/new name")
@@ -206,6 +206,36 @@ final class Unit_App_Sidebar {
         #expect(await sidebar.locate(.favourite(try id(2, of: sidebar))) == (try inHome("link")))
     }
 
+    @Test("A symbolic link is followed to its new target and stays the favourite")
+    func retargetedSymlink() async throws {
+        let sidebar = try await sidebar()
+        let link = root.appending(path: "home/link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: root.appending(path: "home/one"))
+        await sidebar.addFavourite(try inHome("link"))
+        try await expect(sidebar, ["one", "two", "link"])
+        try FileManager.default.removeItem(at: link)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: root.appending(path: "home/two"))
+        #expect(await sidebar.locate(.favourite(try id(2, of: sidebar))) == (try inHome("link")))
+        #expect(names(sidebar) == ["one", "two", "link"])
+    }
+
+    @Test("A favourite takes the new spelling of a folder whose name changed in case only")
+    func respelled() async throws {
+        let sidebar = try await sidebar()
+        try move("home/one", to: "home/One")
+        #expect(await sidebar.locate(.favourite(try id(0, of: sidebar))) == (try inHome("One")))
+        try await expect(sidebar, ["One", "two"])
+    }
+
+    @Test("The root of a volume is a favourite with the name of the volume")
+    func volumeRoot() async throws {
+        let sidebar = try await sidebar()
+        mounted.continuation.yield([.root: MountedVolume(name: "Macintosh HD")])
+        try await observed({ self.names(sidebar, .locations) }, where: { !$0.isEmpty })
+        await sidebar.addFavourite(Location(fileSystem: .local, path: .root))
+        try await expect(sidebar, ["one", "two", "Macintosh HD"])
+    }
+
     @Test("Favourites that cannot be read are left alone")
     func damaged() async throws {
         let file = store.appending(path: "favourites.json")
@@ -213,6 +243,7 @@ final class Unit_App_Sidebar {
         let sidebar = SidebarModel(services: services())
         await sidebar.addFavourite(try inHome("one"))
         #expect(names(sidebar).isEmpty)
+        #expect(!sidebar.canAddFavourite(try inHome("one")))
         #expect(try Data(contentsOf: file) == Data("damaged".utf8))
     }
 

@@ -22,9 +22,13 @@ public final class WindowModel {
         set { textSize = min(max(newValue, Self.listTextSizes.lowerBound), Self.listTextSizes.upperBound) }
     }
     private var textSize = 13
-    public var sidebarVisible = true
+    public var sidebarVisible = true {
+        didSet { leaveHiddenSidebar() }
+    }
     /// False in a window that is too narrow for the sidebar. Set by whoever lays out the window.
-    public var hasRoomForSidebar = true
+    public var hasRoomForSidebar = true {
+        didSet { leaveHiddenSidebar() }
+    }
     var showsSidebar: Bool { sidebarVisible && hasRoomForSidebar }
     /// Follows the focus, and setting it moves the focus.
     public var sidebarHasFocus = false
@@ -78,6 +82,12 @@ public final class WindowModel {
                 }
             }
         }
+    }
+
+    private func leaveHiddenSidebar() {
+        guard sidebarHasFocus, !showsSidebar else { return }
+        sidebarHasFocus = false
+        onFocusFileView?()
     }
 
     /// Moves the focus by `step` among the visible regions: the sidebar and the panes. The bottom panel and the

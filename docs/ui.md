@@ -572,7 +572,7 @@ While a drag hovers over the same folder row, crumb, tab or sidebar item for the
 
 ## 5. Sidebar, toolbar and path bar
 
-- Sidebar (DS 2.2): a SwiftUI `List` in sidebar style over `SidebarModel`, which merges favourites and favourite servers from `ConnectionStore`, mounted volumes from `LocalFS`, and Finder tags. One model serves all windows. `MainWindow.open` finds the folder of an item and navigates to it; a server will send `Command.connect` (`M3-T20`). Favourites are reordered by drag. The active pane's folder is added with the context menu; adding one by drag is `M2-T23`.
+- Sidebar (DS 2.2): a SwiftUI `List` in sidebar style over `SidebarModel`, which merges favourites and favourite servers from `ConnectionStore`, mounted volumes from `LocalFS`, and Finder tags. One model serves all windows. `MainWindow.open` finds the folder of an item and navigates to it; a server will send `Command.connect` (`M3-T20`). Favourites are reordered by drag or with Move Up and Move Down in the context menu. The active pane's folder is added with the context menu; adding one by drag is `M2-T23`.
 - Default favourites, when none were ever stored: the home folder, Desktop, Documents and Downloads. They have no bookmark until they are first opened, so that the app touches no protected folder by itself.
 - Tags: the system's labels with their colours. Their rows cannot be chosen until the query for tagged items exists (`M4-T14`). Tags that the user has made up are not listed, because macOS has no public list of them.
 - Recent Folders: the folders that panes of any window have listed, newest first, each once. Not stored between launches.

@@ -18,22 +18,25 @@ struct FoundFolder: Equatable, Sendable {
         }
     }
 
+    /// The path comes first, as it does for macOS itself, so that a symbolic link that now leads elsewhere is followed.
     private static func found(_ path: VFSPath, _ bookmark: Data?) -> FoundFolder? {
-        let folder = FolderIdentity(path)
         var isStale = false
-        if let bookmark,
-            let url = try? URL(
+        let place = bookmark.flatMap { bookmark in
+            try? URL(
                 resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
-                bookmarkDataIsStale: &isStale),
-            let place = VFSPath(url), let bookmarked = FolderIdentity(place)
-        {
-            // Also when the stored path goes through a symbolic link, which it keeps.
-            if bookmarked == folder {
-                return FoundFolder(path: path, bookmark: isStale ? newBookmark(path) ?? bookmark : bookmark)
-            }
-            if !place.isInTrash || path.isInTrash { return FoundFolder(path: place, bookmark: newBookmark(place)) }
+                bookmarkDataIsStale: &isStale)
+        }.flatMap(VFSPath.init)
+        let marked = place.flatMap(FolderIdentity.init)
+
+        guard let folder = FolderIdentity(path) else {
+            guard let place, marked != nil, !place.isInTrash || path.isInTrash else { return nil }
+            return FoundFolder(path: place, bookmark: newBookmark(place))
         }
-        return folder == nil ? nil : FoundFolder(path: path, bookmark: newBookmark(path))
+        guard let place, marked == folder else { return FoundFolder(path: path, bookmark: newBookmark(path)) }
+        // A new spelling with the same letters leaves the old path valid. A symbolic link keeps its own path.
+        let isRespelled = place != path && place.typed.caseInsensitiveCompare(path.typed) == .orderedSame
+        return FoundFolder(
+            path: isRespelled ? place : path, bookmark: isStale || isRespelled ? newBookmark(place) : bookmark)
     }
 
     /// Of the folder that a symbolic link leads to, not of the link.

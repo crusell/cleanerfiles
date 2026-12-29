@@ -132,6 +132,23 @@ struct Unit_App_GoCommands {
         #expect([1, 2].map { _ in move(.focusNextRegion) } == [nil, .first])
     }
 
+    @Test("A sidebar that is hidden while it has the focus gives it to the active pane")
+    func hidingSidebar() {
+        var count = 0
+        window.onFocusFileView = { count += 1 }
+        window.sidebarHasFocus = true
+        window.perform(.showSidebar)
+        #expect(!window.sidebarHasFocus)
+        #expect(count == 1)
+        window.perform(.showSidebar)
+        window.sidebarHasFocus = true
+        window.hasRoomForSidebar = false
+        #expect(!window.sidebarHasFocus)
+        #expect(count == 2)
+        window.perform(.showSidebar)
+        #expect(count == 2, "The focus was elsewhere")
+    }
+
     @Test("The key works in the sidebar too, and not in a text field")
     func regionKeys() {
         for command in [Command.focusNextRegion, .focusPreviousRegion] {

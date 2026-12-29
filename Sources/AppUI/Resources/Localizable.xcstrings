@@ -701,6 +701,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Locations" } }
       }
     },
+    "sidebar.moveDown" : {
+      "comment" : "Item of the context menu of a favourite in the sidebar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move Down" } }
+      }
+    },
+    "sidebar.moveUp" : {
+      "comment" : "Item of the context menu of a favourite in the sidebar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move Up" } }
+      }
+    },
     "sidebar.notFound" : {
       "comment" : "Shown beside a favourite in the sidebar whose folder does not exist.",
       "extractionState" : "manual",

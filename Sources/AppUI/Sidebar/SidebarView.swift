@@ -32,7 +32,7 @@ struct SidebarView: View {
         .contextMenu { addButton }
         .focused($hasFocus)
         .onKeyPress(keys: [.return], phases: .down) { press in
-            guard let selection else { return .ignored }
+            guard let selection, isVisible(selection) else { return .ignored }
             open(selection, Self.target(press.modifiers.contains(.command), press.modifiers.contains(.option)))
             return .handled
         }
@@ -41,9 +41,15 @@ struct SidebarView: View {
         .onChange(of: hasFocus) {
             model.sidebarHasFocus = $1
             // The arrow keys do not start from an empty selection.
-            selection = $1 ? selection ?? sidebar.sections.lazy.flatMap(\.items).first?.id : shownItem
+            if !$1 { selection = shownItem } else if !isVisible(selection) { selection = visibleItems.first?.id }
         }
     }
+
+    private var visibleItems: [SidebarItem] {
+        sidebar.sections.filter { !collapsed.contains($0.kind) && $0.kind != .tags }.flatMap(\.items)
+    }
+
+    private func isVisible(_ id: SidebarItem.ID?) -> Bool { visibleItems.contains { $0.id == id } }
 
     // MARK: - Rows
 
@@ -70,6 +76,9 @@ struct SidebarView: View {
                 }
             }
             .contextMenu {
+                moveButton(id, by: -1, Text("sidebar.moveUp", bundle: .module))
+                moveButton(id, by: 1, Text("sidebar.moveDown", bundle: .module))
+                Divider()
                 Button {
                     remove(id)
                 } label: {
@@ -100,15 +109,17 @@ struct SidebarView: View {
         }
     }
 
-    /// The tap takes the click from the list, whose selection then follows the pane.
     private func link(_ item: SidebarItem, symbol: String) -> some View {
         Label(item.name, systemImage: symbol)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .onTapGesture {
-                let modifiers = NSEvent.modifierFlags
-                open(item.id, Self.target(modifiers.contains(.command), modifiers.contains(.option)))
-            }
+            // Beside the list, which still has to select and drag the row.
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    let modifiers = NSEvent.modifierFlags
+                    open(item.id, Self.target(modifiers.contains(.command), modifiers.contains(.option)))
+                }
+            )
             .accessibilityAddTraits(.isButton)
     }
 
@@ -135,6 +146,18 @@ struct SidebarView: View {
         guard let position = source.first, case .favourite(let id) = items[position].id else { return }
         // The list counts the row itself, which the model does not.
         Task { await sidebar.moveFavourite(id, to: destination > position ? destination - 1 : destination) }
+    }
+
+    /// The way to reorder without a drag.
+    private func moveButton(_ id: UUID, by step: Int, _ title: Text) -> some View {
+        let favourites = sidebar.sections.first { $0.kind == .favourites }?.items ?? []
+        let target = favourites.firstIndex { $0.id == .favourite(id) }.map { $0 + step }
+        return Button {
+            if let target { Task { await sidebar.moveFavourite(id, to: target) } }
+        } label: {
+            title
+        }
+        .disabled(target.map { !favourites.indices.contains($0) } ?? true)
     }
 
     private var addButton: some View {

@@ -34,6 +34,8 @@ public struct SidebarSection: Equatable, Sendable {
 public final class SidebarModel {
     private var favourites: [FavouriteFolder] = []
     private var missing: Set<UUID> = []
+    /// False until the stored favourites have been read, and when they cannot be.
+    private var canStore = false
     private var volumes: [VFSPath: MountedVolume] = [:]
     private let tags: [String]
     @ObservationIgnored private let services: FolderServices
@@ -57,7 +59,10 @@ public final class SidebarModel {
         following = [
             Task { [weak self, library] in
                 guard let changes = await library.value?.changes() else { return }
-                for await contents in changes { self?.favourites = contents.sortedFavourites }
+                for await contents in changes {
+                    self?.favourites = contents.sortedFavourites
+                    self?.canStore = true
+                }
             },
             Task { [weak self, volumes = services.volumes()] in
                 for await mounted in volumes { self?.volumes = mounted }
@@ -105,18 +110,20 @@ public final class SidebarModel {
     // MARK: - Favourites
 
     public func canAddFavourite(_ location: Location) -> Bool {
-        location.fileSystem == .local && !favourites.contains { $0.location == location }
+        canStore && location.fileSystem == .local && !favourites.contains { $0.location == location }
     }
 
     /// Adds a local folder as the last favourite.
     public func addFavourite(_ location: Location) async {
-        guard canAddFavourite(location), let found = await FoundFolder.find(location.path, bookmark: nil) else {
+        guard location.fileSystem == .local, let found = await FoundFolder.find(location.path, bookmark: nil) else {
             return
         }
+        // The root has no name of its own.
+        let name = volumes[location.path]?.name ?? location.path.name
         await change { library in
             guard await !library.contents.favourites.contains(where: { $0.location == location }) else { return }
             try await library.save(
-                FavouriteFolder(name: location.path.name, location: location, bookmark: found.bookmark))
+                FavouriteFolder(name: name, location: location, bookmark: found.bookmark))
         }
     }
 
