@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>cfm-s10</Name><Prefix>ops-seaweedfs-path-1798457293/folder%20marker/</Prefix><MaxKeys>1000</MaxKeys><Delimiter>/</Delimiter><IsTruncated>false</IsTruncated><Contents><Key>ops-seaweedfs-path-1798457293/folder+marker/</Key><ETag>&#34;d41d8cd98f00b204e9800998ecf8427e&#34;</ETag><Size>0</Size><StorageClass>STANDARD</StorageClass><LastModified>2026-12-28T11:28:21.000Z</LastModified></Contents><EncodingType>url</EncodingType><KeyCount>1</KeyCount></ListBucketResult>

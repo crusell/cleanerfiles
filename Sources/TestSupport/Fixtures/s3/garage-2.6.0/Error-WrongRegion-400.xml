@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="UTF-8"?><Error><Code>AuthorizationHeaderMalformed</Code><Message>Authorization header malformed, unexpected scope: &apos;20261228/eu-wrong-9/s3/aws4_request&apos;, expected: &apos;20261228/garage/s3/aws4_request&apos;</Message><Resource>/cfm-s10/cfm-err/x</Resource><Region>garage</Region></Error>
