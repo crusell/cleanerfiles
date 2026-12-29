@@ -790,26 +790,26 @@ A hand-written client on `HTTPTransport`. Methods: `OPTIONS`, `PROPFIND` (depth 
 
 The connection carries a base URL (`webdav.url`). Connecting means:
 
-1. `OPTIONS <base>`; read the `DAV` and `Server` headers. A server that answers `405` or lacks `PROPFIND` (plain nginx `ngx_http_dav_module` without the dav-ext module) fails with `unsupported(operation: "PROPFIND")`.
-2. `PROPFIND <base>` with `Depth: 0`, asking also for `quota-available-bytes`. A `401` raises an authentication challenge: the transport calls the backend's challenge hook, which sends `needCredential(password)` the first time and afterwards answers each challenge from engine memory, with credential persistence `forSession` on the connection's own ephemeral session ([security.md](security.md) section 5.5). Because of this request the first `PUT` of a session is not challenged. A Negotiate challenge is answered with `rejectProtectionSpace`, so that the server's NTLM offer is tried next. `webdav.authentication` restricts which challenge types are answered.
+1. `OPTIONS <base>`; read the `DAV` and `Server` headers. A server that answers `405` or `501`, or sends no `DAV` header and an `Allow` header without `PROPFIND` (plain nginx `ngx_http_dav_module` without the dav-ext module) fails with `unsupported(operation: "PROPFIND")`.
+2. `PROPFIND <base>` with `Depth: 0`, asking also for `quota-available-bytes`. A `401` raises an authentication challenge: the transport calls the backend's challenge hook, which sends `needCredential(password)` the first time and afterwards answers each challenge from engine memory, with credential persistence `forSession` on the connection's own ephemeral session ([security.md](security.md) section 5.5). Because of this request the first `PUT` of a session is not challenged. A server that lets everybody read challenges it all the same, and a streamed body cannot be sent again: the backend then sends `MKCOL` for the root, which exists, only to answer the challenge, and the upload fails with `serverBusy`, so that it is repeated, or with `authenticationFailed` if the `MKCOL` gets a `401` too. A Negotiate challenge is answered with `rejectProtectionSpace`, so that the server's NTLM offer is tried next. `webdav.authentication` restricts which challenge types are answered.
 3. Choose the quirk profile (section 8.5).
 
 A server-trust challenge that fails system evaluation becomes `confirmCertificate` ([security.md](security.md)). Redirects are followed only within the same scheme, host and port; any other redirect fails with `other(domain: "webdav", code: <status>, …)`.
 
 ### 8.3 Operation mapping
 
-Collection URLs are always sent with a trailing slash. Every path component is percent-encoded from `FileName.raw`. `Destination` headers are absolute URLs.
+Collection URLs are sent with a trailing slash. Where the backend does not know the kind, the first `PROPFIND` goes without it, and once more with it after a redirect. Every path component is percent-encoded from `FileName.raw`. `Destination` headers are absolute URLs.
 
 | `FileSystem` operation | Requests |
 |---|---|
-| `list` | `PROPFIND` with `Depth: 1` and an explicit property list: `resourcetype`, `getcontentlength`, `getlastmodified`, `creationdate`, `getetag`. The 207 response is parsed as a stream with a namespace-aware parser (for truncated documents see section 8.6); the response whose href equals the request URL is dropped; entries are emitted in batches of 1,000. |
+| `list` | `PROPFIND` with `Depth: 1` and an explicit property list: `resourcetype`, `getcontentlength`, `getlastmodified`, `creationdate`, `getetag`. The 207 response is parsed as a stream with a namespace-aware parser (for truncated documents see section 8.6); the response whose href equals the request URL is dropped; entries are emitted in batches of 1,000. After an error a `PROPFIND` with `Depth: 0` tells whether the path is a file (`notADirectory`). |
 | `stat` | `PROPFIND` with `Depth: 0`. |
-| `openRead(offset:)` | `GET`, with `Range: bytes=<offset>-` when offset is above 0. A `200` reply to a ranged request means the server ignored the range: `unsupported(operation: "resume")`. |
-| `openWrite` | `PUT` with a streamed body and `Content-Length` when `expectedSize` is known. `.create` adds `If-None-Match: *` (`412` is `alreadyExists`). nginx, rclone and SFTPGo ignore that header and replace the file (spike S11), so on the profiles Generic and nginx a `PROPFIND` with `Depth: 0` comes first; between the two requests another client can still create the file. From 1 MiB, `Expect: 100-continue` is set, so that a `401` or `413` arrives before the body is sent; a server that ignores it costs 5 s. `.resume` is `unsupported(operation: "resume")`. Nextcloud profile and a size of 64 MiB or more: chunked upload (section 8.5). `abort` cancels the request. |
-| `createDirectory` | `MKCOL`. rclone answers `201` for a folder that exists already, so on the profile Generic a `PROPFIND` with `Depth: 0` comes first. |
-| `remove` | `PROPFIND` with `Depth: 1` on the path; if it is a collection with members, `directoryNotEmpty`; otherwise `DELETE`. The check exists because `DELETE` on a collection is recursive. |
-| `rename` | `MOVE` with `Overwrite: T` or `F` (`412` with `F` is `alreadyExists`). |
-| `copyWithinFileSystem` | `COPY` with `Overwrite: F`. |
+| `openRead(offset:)` | `PROPFIND` with `Depth: 0`, because hacdias, SFTPGo and Nextcloud answer the `GET` of a folder with `200` and a page about it. Then `GET`, with `Range: bytes=<offset>-` when offset is above 0. A `200` reply to a ranged request means the server ignored the range: `unsupported(operation: "resume")`. |
+| `openWrite` | `PUT` with a streamed body and `Content-Length` when `expectedSize` is known. `.create` adds `If-None-Match: *` (`412` is `alreadyExists`). nginx, rclone and SFTPGo ignore that header and replace the file (spike S11), so a `PROPFIND` with `Depth: 0` comes first, on every profile and also for `.truncate`, because it finds a folder of that name and answers a Digest challenge that is due; between the two requests another client can still create the file. From 1 MiB, `Expect: 100-continue` is set, so that a `401` or `413` arrives before the body is sent; a server that ignores it costs 5 s. `.resume` is `unsupported(operation: "resume")`. Nextcloud profile and a size of 64 MiB or more: chunked upload (section 8.5). `abort` cancels the request. After `.create` it then sends `DELETE`, because some servers keep the part that arrived; not after `401`, `403`, `404`, `405`, `409`, `412`, `423`, `429` or `501`, which leave no part of it: a file there is somebody else's. For the answer after the last byte the server has the time that `COPY` has. |
+| `createDirectory` | `MKCOL`. rclone answers `201` for a folder that exists already, so a `PROPFIND` with `Depth: 0` comes first. |
+| `remove` | `PROPFIND` with `Depth: 1` on the path; if it is a collection with members, `directoryNotEmpty`; otherwise `DELETE`. A member that a listing leaves out counts too. The check exists because `DELETE` on a collection is recursive. The root cannot be removed. |
+| `rename` | `MOVE` with `Overwrite: T` or `F` (`412` with `F` is `alreadyExists`), after a `PROPFIND` with `Depth: 0` on the source for its kind. With `overwrite` one on the target too: `Overwrite: T` would remove a folder with its content, so an existing folder is `isADirectory`, and a folder does not replace a file (`notADirectory`). `Overwrite: T` is sent only if that look finds a file. `Destination` leaves out the default port and has the host in lower case, like the `Host` header, because servers in Go compare the two. |
+| `copyWithinFileSystem` | `COPY` with `Overwrite: F`, after a `PROPFIND` with `Depth: 0`. A folder is `unsupported(operation: "copy folder")`, because the server would copy all that is in it. The server answers only at the end, so it has 120 s and one more for each 10 MB. |
 | `freeSpace` | `PROPFIND` `Depth: 0` for `quota-available-bytes`. |
 | `makeName` | Local: UTF-8 bytes of the NFC form, checked as in section 2.6. No request. |
 | `setAttributes`, `checksum`, `trash`, `createSymlink`, `removeMany`, `resumableWriteOffset` | `unsupported`. `DELETE` on a collection is recursive on the server, but it is not offered as `removeMany`, because the engine must see every item; `bulkRemove` is false. An interrupted `PUT` leaves nothing to continue. |
@@ -825,14 +825,14 @@ Capabilities: section 10. `freeSpace` is true only if the connect probe returned
 | `404` | `notFound` |
 | `405` on `MKCOL` | `alreadyExists` |
 | `405`, `501` otherwise | `unsupported(operation: <method>)` |
-| `409` | `notFound` (a parent collection is missing; nginx and Apache can answer `500` instead, and rclone, hacdias and SFTPGo `403` on `MOVE`, which keep their own mapping) |
-| `412` | `alreadyExists` |
+| `409` | `notFound`, on `MOVE` and `COPY` with the target (a parent collection is missing; nginx and Apache can answer `500` instead, and rclone, hacdias and SFTPGo `403` on `MOVE`, which keep their own mapping) |
+| `412` | `alreadyExists`, on `MOVE` and `COPY` with the target |
 | `429`, `502`, `503`, `504` | `serverBusy` |
 | `507` | `quotaExceeded` on the Nextcloud profile, `insufficientSpace` otherwise |
-| `207` on `DELETE`, `MOVE`, `COPY` | the mapping of the first failing status inside it |
+| `207` on `DELETE`, `MOVE`, `COPY` | the mapping of the first failing status directly in a `response`; none is a success. The same in the `response` of the requested file on `PROPFIND` |
 | malformed or truncated multistatus XML | `protocolViolation` |
 | `URLError` values | as in section 7.5 |
-| anything else, including `413` and `423` | `other(domain: "webdav", code: <status>, message:)` |
+| anything else, including `413`, `423` and a redirect that is not followed | `other(domain: "webdav", code: <status>, message:)` |
 
 ### 8.5 Quirk profiles
 
@@ -853,7 +853,7 @@ Capabilities: section 10. `freeSpace` is true only if the connect probe returned
 - `getlastmodified` is an HTTP date in GMT: precision `.second`, `zoneKnown` true. `creationdate` is ISO 8601.
 - `Depth: infinity` is never sent; many servers refuse it.
 - A streamed request body without a declared length is sent with chunked transfer encoding, which some servers and proxies reject or buffer. Setting `Content-Length` on a streamed `URLSession` upload avoids this on macOS: 5 GiB arrived intact on eight servers with the client at no more than 17 MiB (spike S11). On Linux `Transfer-Encoding` must also be set to a single blank, or both headers are sent (spike S8).
-- `URLSession` decompresses a file that the server sends with `Content-Encoding: gzip` and fails a ranged read of it, as section 7.3 describes for S3. WebDAV has no request parameter that prevents this. What the backend does then is open: spike S11 did not test it, `M6-T10` does ([roadmap.md](roadmap.md) section 9, item 14).
+- `URLSession` decompresses a file that the server sends with `Content-Encoding: gzip` and fails a ranged read of it, as section 7.3 describes for S3. Every request therefore says `Accept-Encoding: identity`, and a server that compresses while it sends (`mod_deflate`) then does not. A file that is stored with a coding (`AddEncoding x-gzip .gz` in Apache) keeps the header all the same. Reading it fails with `unsupported(operation: "read file with a content encoding")`, because nothing tells whether the body was decoded: macOS leaves `application/x-tar` alone and Linux does not ([roadmap.md](roadmap.md) section 9, item 14). `COPY` and `MOVE` of such a file work.
 - Parsing rules from the fixtures of spike S11: match elements by namespace and never by prefix (Apache binds `DAV:` to four); read properties only from a `propstat` with a 2xx status; accept percent-encoding in either case; treat a negative quota and the creation date 1970-01-01 as unknown (Nextcloud, ownCloud); expect folders without an etag and servers without a creation date or quota.
 - An absolute href is compared by host, without regard to case; its scheme and port are ignored, because a server behind a proxy that ends TLS can write `http` or an explicit port. This is safe: only the path is used, and requests always go to the base URL. If no response matches the requested collection itself, the listing fails with `protocolViolation` instead of looking like an empty folder.
 - **A `PUT` straight onto an existing file is not safe.** Refused with `413`, it empties the file on Nextcloud and SabreDAV; Nextcloud then still lists the old size. Cancelled, it leaves a partial file on SabreDAV, rclone and SFTPGo (spike S11). The engine writes to a temporary name and renames ([transfers.md](transfers.md) section 6.2), and `MOVE` behaves the same on all eight servers: `412` with `Overwrite: F`, `204` with `T`.

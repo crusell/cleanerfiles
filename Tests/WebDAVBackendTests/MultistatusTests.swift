@@ -223,7 +223,7 @@ private func response(_ href: String, _ properties: String, status: String = "HT
         let body = response("/dir/", "<quota-available-bytes/>", status: "HTTP/1.1 404 Not Found")
         #expect(try parse(document(body: body), path: "/dir").result.requested.availableBytes == nil)
         let gone = "<response><href>/dir/</href><status>HTTP/1.1 404 Not Found</status></response>"
-        #expect(throws: violation("without the requested resource")) { try parse(document(body: gone), path: "/dir") }
+        #expect(throws: WebDAVRefusal(status: 404)) { try parse(document(body: gone), path: "/dir") }
     }
 
     @Test func aStatusOnItsOwnLineIsRead() throws {

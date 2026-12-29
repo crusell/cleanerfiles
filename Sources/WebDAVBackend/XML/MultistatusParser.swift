@@ -3,7 +3,7 @@ import VFS
 
 /// Reads the 207 document that answers `PROPFIND` (protocols.md sections 8.5 and 8.6). A document that is malformed,
 /// cut off, declares an entity or a notation, or breaks a limit of security.md section 4.2 throws
-/// `VFSError.protocolViolation`.
+/// `VFSError.protocolViolation`, and one that only says why the requested file cannot be read throws `WebDAVRefusal`.
 package struct MultistatusParser {
     package struct Result {
         /// The file or folder that the request named. Without a value if the server knew none of the properties.
@@ -12,6 +12,8 @@ package struct MultistatusParser {
         package let unsafeNames: Int
         /// Responses without any property that the server could read.
         package let unreadable: Int
+        /// All, also those that were dropped.
+        package let responses: Int
     }
 
     fileprivate let target: HrefResolver
@@ -36,15 +38,18 @@ package struct MultistatusParser {
         try reader.flush()
         // Otherwise a wrong base URL would look like an empty folder.
         guard let requested = reader.requested else {
+            if let status = reader.refusal { throw WebDAVRefusal(status: status) }
             throw VFSError.protocolViolation(detail: "WebDAV multistatus without the requested resource")
         }
-        return Result(requested: requested, unsafeNames: reader.unsafeNames, unreadable: reader.unreadable)
+        return Result(
+            requested: requested, unsafeNames: reader.unsafeNames, unreadable: reader.unreadable,
+            responses: reader.responses)
     }
 }
 
 private final class MultistatusReader: XMLElementReader {
     private enum Element {
-        case multistatus, response, href, propstat, status, prop, collection
+        case multistatus, response, href, responseStatus, propstat, status, prop, collection
         case property(DAVResource.Property)
         case other
 
@@ -68,7 +73,7 @@ private final class MultistatusReader: XMLElementReader {
         func isChild(of parent: Element?) -> Bool {
             switch (parent, self) {
             case (nil, .multistatus), (.multistatus, .response), (.response, .href), (.response, .propstat),
-                (.propstat, .status), (.propstat, .prop), (.prop, .property),
+                (.response, .responseStatus), (.propstat, .status), (.propstat, .prop), (.prop, .property),
                 (.property(.resourceType), .collection):
                 true
             default: false
@@ -77,8 +82,11 @@ private final class MultistatusReader: XMLElementReader {
     }
 
     private(set) var requested: DAVResource?
+    /// The status of the requested file, if there is one in place of its properties.
+    private(set) var refusal: Int?
     private(set) var unsafeNames = 0
     private(set) var unreadable = 0
+    private(set) var responses = 0
 
     private let options: MultistatusParser
     private let onBatch: ([Entry]) throws -> Void
@@ -86,11 +94,11 @@ private final class MultistatusReader: XMLElementReader {
     /// An element in a place where it has no meaning is `other`, so the last one tells the whole path.
     private var open: [Element] = []
     private var batch: [Entry] = []
-    private var responses = 0
     // Of the open response.
     private var href = ""
     private var resource: DAVResource?
     private var hasProperties = false
+    private var status: Int?
     // Of the open propstat, whose status can follow its properties.
     private var properties = DAVResource()
     private var isFound = false
@@ -108,6 +116,7 @@ private final class MultistatusReader: XMLElementReader {
 
     func start(_ name: String, namespace: String?) throws -> Bool {
         var element = Element(name, namespace: namespace)
+        if case (.response, .status) = (open.last, element) { element = .responseStatus }
         if !element.isChild(of: open.last) { element = .other }
         if open.isEmpty, case .other = element {
             throw VFSError.protocolViolation(detail: "XML that is no WebDAV multistatus")
@@ -122,6 +131,7 @@ private final class MultistatusReader: XMLElementReader {
             href = ""
             resource = nil
             hasProperties = false
+            status = nil
             return true
         case .propstat:
             properties = DAVResource()
@@ -138,7 +148,8 @@ private final class MultistatusReader: XMLElementReader {
         case .response: try finishResponse()
         case .href: href = text
         case .propstat where isFound: resource = resource?.merging(properties) ?? properties
-        case .status: isFound = text.split(whereSeparator: \.isWhitespace).dropFirst().first?.first == "2"
+        case .responseStatus: status = statusCode(text)
+        case .status: isFound = isSuccess(statusCode(text))
         case .property(let property): properties.set(property, to: text.trimmingCharacters(in: .whitespacesAndNewlines))
         default: break
         }
@@ -154,7 +165,10 @@ private final class MultistatusReader: XMLElementReader {
         case (.member(let name), let resource?):
             batch.append(resource.entry(named: name))
             if batch.count >= options.batchSize { try flush() }
-        case (.requested, _), (.member, nil): unreadable += 1
+        case (.requested, _):
+            refusal = status
+            unreadable += 1
+        case (.member, nil): unreadable += 1
         }
     }
 
