@@ -34,7 +34,7 @@
                 #expect(response["Content-Range"] == nil)
                 let data = try await response.data()
                 #expect(data.count == Self.total)
-                #expect(data.suffix(15) == Data(HTTPTranscriptServer.pattern(from: 0, count: 15)))
+                #expect(data.suffix(15) == HTTPTranscriptServer.content(count: 15))
             }
         }
 

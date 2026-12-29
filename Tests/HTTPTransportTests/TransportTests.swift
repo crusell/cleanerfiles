@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 import TestSupport
 import Testing
 import VFS
@@ -10,14 +9,12 @@ import VFS
     import FoundationNetworking
 #endif
 
-private let ok = "C:\nS: HTTP/1.1 200 OK\nS: Content-Length: {length}\nS:\nS: done\n"
-
 @Suite(.timeLimit(.minutes(1)))
 struct Unit_HTTP_Transport {
     // MARK: - Requests and responses
 
     @Test func aRequestGoesOutAsItIsWritten() async throws {
-        let script = "C: PROPFIND /a%2Fb%20c/%C3%A9 HTTP/1.1\nC: X-Any: some value\nC: no Cookie\n" + ok
+        let script = "C: PROPFIND /a%2Fb%20c/%C3%A9 HTTP/1.1\nC: X-Any: some value\nC: no Cookie\n" + okReply
         let text = try await play(script) { transport, script in
             let response = try await transport.send(
                 HTTPRequest("PROPFIND", script.url("/a%2Fb%20c/%C3%A9"), headers: ["X-Any": "some value"]))
@@ -48,7 +45,7 @@ struct Unit_HTTP_Transport {
 
     @Test func cookiesAreNotKept() async throws {
         let first = "C: GET /1 HTTP/1.1\nC:\nS: HTTP/1.1 204 No Content\nS: Set-Cookie: a=b\nS:\n"
-        try await play(first + "C: GET /2 HTTP/1.1\nC: no Cookie\n" + ok) { transport, script in
+        try await play(first + "C: GET /2 HTTP/1.1\nC: no Cookie\n" + okReply) { transport, script in
             for path in ["/1", "/2"] {
                 _ = try await transport.send(HTTPRequest("GET", script.url(path))).data()
             }
@@ -73,7 +70,7 @@ struct Unit_HTTP_Transport {
         let count = 300_000
         let header =
             hasLength ? "C: Content-Length: \(count)\nC: no Transfer-Encoding" : "C: Transfer-Encoding: chunked"
-        let script = "C: PUT / HTTP/1.1\n\(header)\n" + ok
+        let script = "C: PUT / HTTP/1.1\n\(header)\n" + okReply
         let source = CountingSource(length: count)
         let received = try await play(script) { transport, script in
             let body = HTTPRequest.Body.stream(source, length: hasLength ? UInt64(count) : nil)
@@ -81,12 +78,11 @@ struct Unit_HTTP_Transport {
             return script.server.bodyBytesReceived
         }
         #expect(hasLength ? received == count : received > count)
-        try await eventually { source.closes == 1 }
-        #expect(source.closes == 1)
+        try await waitUntil { source.closes == 1 }
     }
 
     @Test func anEmptyStreamIsAnEmptyBody() async throws {
-        try await play("C: PUT / HTTP/1.1\nC: Content-Length: 0\n" + ok) { transport, script in
+        try await play("C: PUT / HTTP/1.1\nC: Content-Length: 0\n" + okReply) { transport, script in
             let body = HTTPRequest.Body.stream(CountingSource(length: 0), length: 0)
             let response = try await transport.send(HTTPRequest("PUT", script.url("/"), body: body))
             #expect(response.status == 200)
@@ -98,13 +94,13 @@ struct Unit_HTTP_Transport {
     func aSourceOfAnotherSizeFails(size: Int) async throws {
         let source = CountingSource(length: size)
         let script = try HTTPScript("C: PUT / HTTP/1.1\nC:\nC: {bytes 1000000}\nC: close")
+        defer { script.server.stop() }
         await #expect(throws: VFSError.other(domain: "http", code: 0, message: "The size of the source has changed")) {
             let body = HTTPRequest.Body.stream(source, length: 100_000)
             _ = try await HTTPTransport().send(HTTPRequest("PUT", script.url("/"), body: body))
         }
         #expect(script.server.bodyBytesReceived < 100_000)
-        try await eventually { source.closes == 1 }
-        #expect(source.closes == 1)
+        try await waitUntil { source.closes == 1 }
     }
 
     @Test func anErrorOfTheSourceIsTheErrorOfTheRequest() async throws {
@@ -113,6 +109,7 @@ struct Unit_HTTP_Transport {
             func close() async {}
         }
         let script = try HTTPScript("C: PUT / HTTP/1.1\nC:\nC: close")
+        defer { script.server.stop() }
         await #expect(throws: VFSError.permissionDenied(.root)) {
             _ = try await HTTPTransport().send(
                 HTTPRequest("PUT", script.url("/"), body: .stream(Broken(), length: 10)))
@@ -137,8 +134,7 @@ struct Unit_HTTP_Transport {
             await #expect(throws: VFSError.cancelled) { _ = try await sending.value }
             script.server.proceed()
         }
-        try await eventually { source.closes == 1 }
-        #expect(source.closes == 1)
+        try await waitUntil { source.closes == 1 }
     }
 
     // MARK: - Downloads
@@ -209,7 +205,8 @@ struct Unit_HTTP_Transport {
     func aRedirectToAnotherOriginIsNotFollowed(status: Int) async throws {
         for target in ["http://localhost:{port}/", "https://127.0.0.1:{port}/", "http://127.0.0.1:1/"] {
             let transport = HTTPTransport()
-            let other = try HTTPScript("C: GET / HTTP/1.1\n" + ok)
+            let other = try HTTPScript("C: GET / HTTP/1.1\n" + okReply)
+            defer { other.server.stop() }
             let location = target.replacing("{port}", with: "\(other.server.port)")
             let script = "C: GET / HTTP/1.1\nC:\nS: HTTP/1.1 \(status) Moved\nS: Location: \(location)\n"
             try await play(script + "S: Content-Length: 0\nS:", with: transport) { transport, script in
@@ -225,9 +222,10 @@ struct Unit_HTTP_Transport {
         "HTTP/1.1\nC:\nS: HTTP/1.1 307 Moved\nS: Location: /b\nS: Content-Length: 0\nS:\n"
 
     @Test func aRedirectWithinTheOriginIsFollowed() async throws {
-        try await play("C: GET /a \(Self.redirect)C: GET /b HTTP/1.1\n" + ok) { transport, script in
+        try await play("C: GET /a \(Self.redirect)C: GET /b HTTP/1.1\n" + okReply) { transport, script in
             let response = try await transport.send(HTTPRequest("GET", script.url("/a")))
             #expect(response.status == 200)
+            #expect(response.url == script.url("/b"))
         }
     }
 
@@ -302,22 +300,25 @@ struct Unit_HTTP_Transport {
     @Test func aBodyThatStopsTimesOut() async throws {
         let script =
             "C: GET / HTTP/1.1\nC:\nS: HTTP/1.1 200 OK\nS: Content-Type: a/b\nS: Content-Length: 100\nS:\nS: first\nC: close"
-        try await play(script, with: HTTPTransport(dataStall: .milliseconds(300))) { transport, script in
-            let response = try await transport.send(HTTPRequest("GET", script.url("/")))
+        try await play(script) { transport, script in
+            var request = HTTPRequest("GET", script.url("/"))
+            request.dataStall = .milliseconds(300)
+            let response = try await transport.send(request)
             await #expect(throws: VFSError.timedOut) { _ = try await response.data() }
         }
     }
 
     @Test func aSlowReaderIsNoTimeout() async throws {
         let script = "C: GET / HTTP/1.1\nC:\nS: HTTP/1.1 200 OK\nS: Content-Length: {length}\nS:\nS: {bytes 3000000}"
-        let transport = HTTPTransport(dataStall: .milliseconds(200))
-        let data = try await play(script, with: transport) { transport, script in
-            let response = try await transport.send(HTTPRequest("GET", script.url("/")))
+        let data = try await play(script) { transport, script in
+            var request = HTTPRequest("GET", script.url("/"))
+            request.dataStall = .milliseconds(200)
+            let response = try await transport.send(request)
             let first = try await response.body.read(upTo: 1) ?? Data()
             try await Task.sleep(for: .milliseconds(800))
             return first + (try await response.data())
         }
-        #expect(data == Data(HTTPTranscriptServer.pattern(from: 0, count: 3_000_000)))
+        #expect(data == HTTPTranscriptServer.content(count: 3_000_000))
     }
 
     // MARK: - Challenges
@@ -335,29 +336,29 @@ struct Unit_HTTP_Transport {
         """
 
     @Test func aBasicChallengeIsAskedOncePerTransport() async throws {
-        let asked = Mutex<[HTTPChallenge]>([])
+        let asked = Recorder<HTTPChallenge>()
         let hook: HTTPTransport.ChallengeHook = { challenge in
-            asked.withLock { $0.append(challenge) }
+            asked.append(challenge)
             return .credential(user: "demo", password: secret("wörd"))
         }
         let value = "Basic " + Data("demo:wörd".utf8).base64EncodedString()
         let script =
-            Self.challenge + "C: GET /1 HTTP/1.1\nC: Authorization: \(value)\n" + ok
-            + "C: GET /2 HTTP/1.1\nC: Authorization: \(value)\n" + ok
+            Self.challenge + "C: GET /1 HTTP/1.1\nC: Authorization: \(value)\n" + okReply
+            + "C: GET /2 HTTP/1.1\nC: Authorization: \(value)\n" + okReply
         try await play(script, with: HTTPTransport(answerChallenge: hook)) { transport, script in
             for path in ["/1", "/2"] {
                 let text = try await transport.send(HTTPRequest("GET", script.url(path))).text()
                 #expect(text == "done\r\n")
             }
         }
-        #expect(asked.withLock { $0 } == [HTTPChallenge(method: .basic, realm: "files", previousFailures: 0)])
+        #expect(asked.values == [HTTPChallenge(method: .basic, realm: "files", previousFailures: 0)])
 
-        let second = Self.challenge + "C: GET /1 HTTP/1.1\nC: Authorization: \(value)\n" + ok
+        let second = Self.challenge + "C: GET /1 HTTP/1.1\nC: Authorization: \(value)\n" + okReply
         try await play(second, with: HTTPTransport(answerChallenge: hook)) { transport, script in
             let response = try await transport.send(HTTPRequest("GET", script.url("/1")))
             #expect(response.status == 200)
         }
-        #expect(asked.withLock { $0.count } == 2)
+        #expect(asked.values.count == 2)
     }
 
     @Test(arguments: [true, false])

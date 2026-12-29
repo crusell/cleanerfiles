@@ -11,8 +11,7 @@ struct HTTPScript {
     let base: String
 
     init(_ script: String) throws {
-        server = try HTTPTranscriptServer(
-            Transcript(name: "inline", text: script, isHTTP: true))
+        server = try HTTPTranscriptServer(name: "inline", text: script)
         base = "http://127.0.0.1:\(server.port)"
     }
 
@@ -96,10 +95,7 @@ func heldByKernel(port: UInt16) throws -> Int {
     #endif
 }
 
-/// Waits until `condition` holds, for at most 5 s.
-func eventually(_ condition: () -> Bool) async throws {
-    let end = ContinuousClock.now + .seconds(5)
-    while !condition(), ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
-}
-
 func secret(_ text: String) -> Secret { Secret(bytes: Array(text.utf8)) }
+
+/// The end of a request without a body, and an answer.
+let okReply = "C:\nS: HTTP/1.1 200 OK\nS: Content-Length: {length}\nS:\nS: done\n"

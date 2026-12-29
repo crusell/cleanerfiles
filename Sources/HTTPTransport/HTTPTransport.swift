@@ -18,22 +18,8 @@ public final class HTTPTransport: Sendable {
 
     private let session: URLSession
     private let exchanges: HTTPExchanges
-    private let dataStall: Duration
 
-    public convenience init(
-        answerChallenge: ChallengeHook? = nil, checkServer: ServerTrustHook? = nil,
-        dataStall: Duration = .seconds(60)
-    ) {
-        self.init(
-            answerChallenge: answerChallenge, checkServer: checkServer, dataStall: dataStall,
-            configuration: Self.configuration())
-    }
-
-    private init(
-        answerChallenge: ChallengeHook?, checkServer: ServerTrustHook?, dataStall: Duration,
-        configuration: URLSessionConfiguration
-    ) {
-        self.dataStall = dataStall
+    public init(answerChallenge: ChallengeHook? = nil, checkServer: ServerTrustHook? = nil) {
         exchanges = HTTPExchanges(answerChallenge: answerChallenge, checkServer: checkServer)
         let queue = OperationQueue()
         #if canImport(Darwin)
@@ -44,7 +30,7 @@ public final class HTTPTransport: Sendable {
             // Here only the queue keeps them in order, and none of them blocks.
             queue.maxConcurrentOperationCount = 1
         #endif
-        session = URLSession(configuration: configuration, delegate: exchanges, delegateQueue: queue)
+        session = URLSession(configuration: Self.configuration(), delegate: exchanges, delegateQueue: queue)
     }
 
     deinit { onSessionCalls { [session] in session.invalidateAndCancel() } }
@@ -66,7 +52,7 @@ public final class HTTPTransport: Sendable {
     }
 
     private func exchange(_ request: HTTPRequest) async throws -> HTTPResponse {
-        let exchange = HTTPExchange(request: request, dataStall: dataStall)
+        let exchange = HTTPExchange(request: request)
         do {
             let message = try urlRequest(request, body: exchange.takeStream())
             let made = await withCheckedContinuation { made in
@@ -77,8 +63,9 @@ public final class HTTPTransport: Sendable {
             guard let task = made else { throw VFSError.connectionLost }
             return try await exchange.start(task)
         } catch {
-            exchange.end(vfsError(error, host: request.url.host() ?? ""))
-            throw vfsError(error, host: request.url.host() ?? "")
+            let error = vfsError(error, host: request.url.host() ?? "")
+            exchange.end(error)
+            throw error
         }
     }
 

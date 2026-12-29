@@ -11,16 +11,14 @@
     // What FoundationNetworking on Linux cannot do (testing.md section 20, S8).
 
     private let refusal = "S: Content-Length: {length}\nS:\nS: who?\n"
-    private let ok = "C:\nS: HTTP/1.1 200 OK\nS: Content-Length: {length}\nS:\nS: done\n"
-
     /// Answers every challenge that `accepts` names, and keeps all of them.
     private final class Answers: Sendable {
-        private let state = Mutex<[HTTPChallenge]>([])
-        var challenges: [HTTPChallenge] { state.withLock { $0 } }
+        private let recorder = Recorder<HTTPChallenge>()
+        var challenges: [HTTPChallenge] { recorder.values }
 
         func hook(for accepts: HTTPChallenge.Method) -> HTTPTransport.ChallengeHook {
             { challenge in
-                self.state.withLock { $0.append(challenge) }
+                self.recorder.append(challenge)
                 guard challenge.method == accepts else { return .otherMethod }
                 guard challenge.previousFailures == 0 else { return .none }
                 return .credential(user: "demo", password: secret("password"))
@@ -37,8 +35,8 @@
         @Test func aDigestChallengeIsAskedOncePerTransport() async throws {
             let script =
                 "C: GET /1 HTTP/1.1\nC: no Authorization\nC:\n" + Self.offer
-                + "C: GET /1 HTTP/1.1\nC: Authorization: Digest *\n" + ok
-                + "C: GET /2 HTTP/1.1\nC: Authorization: Digest *\n" + ok
+                + "C: GET /1 HTTP/1.1\nC: Authorization: Digest *\n" + okReply
+                + "C: GET /2 HTTP/1.1\nC: Authorization: Digest *\n" + okReply
             let answers = Answers()
             for expected in 1...2 {
                 let transport = HTTPTransport(answerChallenge: answers.hook(for: .digest))
@@ -85,7 +83,7 @@
                 + "S: WWW-Authenticate: Negotiate\nS: WWW-Authenticate: NTLM\n" + refusal
                 + "C: GET / HTTP/1.1\nC: Authorization: NTLM *\nC:\nS: HTTP/1.1 401 Unauthorized\n"
                 + "S: WWW-Authenticate: NTLM \(Self.typeTwo)\n" + refusal
-                + "C: GET / HTTP/1.1\nC: Authorization: NTLM *\n" + ok
+                + "C: GET / HTTP/1.1\nC: Authorization: NTLM *\n" + okReply
             let answers = Answers()
             let transport = HTTPTransport(answerChallenge: answers.hook(for: .ntlm))
             try await play(script, with: transport) { transport, script in
@@ -103,7 +101,7 @@
     @Suite(.timeLimit(.minutes(1)))
     struct Transcript_HTTP_DownloadBackPressure {
         @Test func aSlowReaderHoldsTheServerBackAndNobodyElse() async throws {
-            let script = download() + "C: close\nC: GET /small HTTP/1.1\n" + ok
+            let script = download() + "C: close\nC: GET /small HTTP/1.1\n" + okReply
             try await play(script) { transport, script in
                 let body = try await transport.send(HTTPRequest("GET", script.url("/large"))).body
                 let first = try await body.read(upTo: 1000)
@@ -113,7 +111,7 @@
                 let small = try await transport.send(HTTPRequest("GET", script.url("/small")))
                 #expect(try await small.text() == "done\r\n")
 
-                #expect(first == Data(HTTPTranscriptServer.pattern(from: 0, count: 1000)))
+                #expect(first == HTTPTranscriptServer.content(count: 1000))
                 await body.close()
             }
         }
@@ -127,7 +125,7 @@
                     if received.count < 4 << 20 { try await Task.sleep(for: .milliseconds(2)) }
                     received += part
                 }
-                return received == Data(HTTPTranscriptServer.pattern(from: 0, count: size))
+                return received == HTTPTranscriptServer.content(count: size)
             }
             #expect(isWhole)
         }
@@ -244,7 +242,7 @@
                 server.terminate()
                 server.waitUntilExit()
             }
-            try await eventually {
+            try await waitUntil {
                 (try? LoopbackSocket.connect(port: port, deadline: .now + .seconds(1))) != nil
             }
             try await body(

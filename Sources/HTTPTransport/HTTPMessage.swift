@@ -20,6 +20,8 @@ public struct HTTPRequest: Sendable {
     public var followsRedirects = true
     /// From the last byte of the body to the response. The time in which a hook is asked does not count.
     public var replyTimeout: Duration = .seconds(30)
+    /// How long no byte may move, in either direction.
+    public var dataStall: Duration = .seconds(60)
     /// For a `GET` with a large body. It changes something on Linux only, where a slow reader cannot hold the server
     /// back: the body is fetched in ranges.
     public var isDownload = false
@@ -34,13 +36,16 @@ public struct HTTPRequest: Sendable {
 
 public struct HTTPResponse: Sendable {
     public let status: Int
+    /// Where the response came from, which is another place than asked after a redirect.
+    public let url: URL
     /// The body, without its content coding if `URLSession` knows it. Read it to the end or close it, or the
     /// connection stays in use.
     public let body: any ByteSource
     let headers: [String: String]  // names in lower case
 
-    init(status: Int, headers: [String: String], body: any ByteSource) {
+    init(status: Int, url: URL, headers: [String: String], body: any ByteSource) {
         self.status = status
+        self.url = url
         self.headers = Dictionary(headers.map { ($0.lowercased(), $1) }, uniquingKeysWith: { first, _ in first })
         self.body = body
     }

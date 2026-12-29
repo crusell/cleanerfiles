@@ -32,7 +32,6 @@ final class HTTPExchange: Sendable {
     }
 
     private let request: HTTPRequest
-    private let dataStall: Duration
     private let upload: HTTPUpload?
     private let state: Mutex<State>
     /// One signal for each time that the reader has made room, or the exchange has ended.
@@ -41,9 +40,8 @@ final class HTTPExchange: Sendable {
     /// The callback of the session waits while the reader has this much before it.
     private static let mostUnread = 256 << 10
 
-    init(request: HTTPRequest, dataStall: Duration) {
+    init(request: HTTPRequest) {
         self.request = request
-        self.dataStall = dataStall
         if case .stream(let source, let length) = request.body {
             upload = HTTPUpload(source: source, length: length)
         } else {
@@ -89,28 +87,31 @@ final class HTTPExchange: Sendable {
     }
 
     /// Ends the exchange with `error`, or in order if the reader wants no more. The first end counts.
-    func end(_ error: VFSError?) {
-        let (task, caller, reader, hook, isFirst) = state.withLock { state in
-            let isFirst = state.result == nil
-            if isFirst { state.result = .some(error) }
+    func end(_ error: VFSError?) { settle(error, isAborted: true) }
+
+    /// Without `isAborted` the server has made the end, and what has arrived can still be read.
+    private func settle(_ error: VFSError?, isAborted: Bool) {
+        let ended = state.withLock { state -> State? in
+            guard state.result == nil else { return nil }
+            state.result = .some(error)
             defer {
                 state.caller = nil
                 state.reader = nil
                 state.hook = nil
             }
-            if isFirst {
+            if isAborted {
                 state.chunks = []
                 state.unread = 0
             }
-            state.watchdog?.cancel()
-            return (state.task, state.caller, state.reader, state.hook, isFirst)
+            return state
         }
-        guard isFirst else { return }
-        hook?.cancel()
+        guard let ended else { return }
+        ended.watchdog?.cancel()
+        ended.hook?.cancel()
         upload?.end()
-        if let task { onSessionCalls { task.cancel() } }
-        caller?.resume(throwing: error ?? .connectionLost)
-        reader?.resume()
+        if isAborted, let task = ended.task { onSessionCalls { task.cancel() } }
+        ended.caller?.resume(throwing: error ?? .connectionLost)
+        ended.reader?.resume()
         room.signal()
     }
 
@@ -212,7 +213,9 @@ final class HTTPExchange: Sendable {
             if let name = field.key as? String, let value = field.value as? String { headers[name] = value }
         }
         caller?.resume(
-            returning: HTTPResponse(status: response.statusCode, headers: headers, body: HTTPBody(exchange: self)))
+            returning: HTTPResponse(
+                status: response.statusCode, url: response.url ?? request.url, headers: headers,
+                body: HTTPBody(exchange: self)))
     }
 
     func receive(_ data: Data) {
@@ -234,13 +237,13 @@ final class HTTPExchange: Sendable {
     }
 
     func complete(_ error: (any Error)?) {
-        if let error { return finish(vfsError(error, host: request.url.host() ?? "")) }
+        if let error { return settle(vfsError(error, host: request.url.host() ?? ""), isAborted: false) }
         let (held, isCut) = state.withLock { state in
             (state.caller == nil ? nil : state.response, Self.isCut(state, method: request.method))
         }
         // A 401 that no credential has changed.
         if let held { deliver(held) }
-        finish(isCut ? .connectionLost : nil)
+        settle(isCut ? .connectionLost : nil, isAborted: false)
     }
 
     /// URLSession does not report every body that ends too early. The length of a decoded body says nothing.
@@ -255,26 +258,7 @@ final class HTTPExchange: Sendable {
     /// Gives a `401` to the caller, as an answer without a body.
     func leaveUnanswered(_ response: HTTPURLResponse) {
         deliver(response)
-        finish(nil)
-    }
-
-    /// The end that the server has made. What has arrived can still be read.
-    private func finish(_ error: VFSError?) {
-        let (caller, reader, hook) = state.withLock { state in
-            defer {
-                state.caller = nil
-                state.reader = nil
-                state.hook = nil
-            }
-            if state.result == nil { state.result = .some(error) }
-            state.watchdog?.cancel()
-            return (state.caller, state.reader, state.hook)
-        }
-        hook?.cancel()
-        upload?.end()
-        caller?.resume(throwing: error ?? .connectionLost)
-        reader?.resume()
-        room.signal()
+        settle(nil, isAborted: false)
     }
 
     // MARK: - Reading
@@ -282,7 +266,7 @@ final class HTTPExchange: Sendable {
     func read(upTo count: Int) async throws -> Data? {
         try await withTaskCancellationHandler {
             while true {
-                let next = try state.withLock { state -> Data?? in
+                let (next, hasRoom) = try state.withLock { state -> (Data??, Bool) in
                     if let first = state.chunks.first {
                         let part = first.prefix(count)
                         if part.count == first.count {
@@ -290,17 +274,16 @@ final class HTTPExchange: Sendable {
                         } else {
                             state.chunks[0] = first.dropFirst(count)
                         }
+                        let wasFull = state.unread >= Self.mostUnread
                         state.unread -= part.count
-                        return .some(part)
+                        return (.some(part), wasFull && state.unread < Self.mostUnread)
                     }
-                    guard let result = state.result else { return nil }
+                    guard let result = state.result else { return (nil, false) }
                     if let error = result { throw error }
-                    return .some(nil)
+                    return (.some(nil), false)
                 }
-                if let next {
-                    room.signal()
-                    return next
-                }
+                if hasRoom { room.signal() }
+                if let next { return next }
                 await withCheckedContinuation { reader in
                     let mustWait = state.withLock { state in
                         guard state.chunks.isEmpty, state.result == nil else { return false }
@@ -324,13 +307,13 @@ final class HTTPExchange: Sendable {
     private func timeLeft() -> Duration? {
         let left = state.withLock { state -> Duration? in
             guard state.result == nil else { return nil }
-            let shortest = min(dataStall, request.replyTimeout)
+            let shortest = min(request.dataStall, request.replyTimeout)
             let limit: Duration
             switch state.phase {
             case .asking, .waitingForSource: return shortest
             // A reader or a source that takes its time is not the fault of the server.
             case .receiving where state.reader == nil: return shortest
-            case .sending, .receiving: limit = dataStall
+            case .sending, .receiving: limit = request.dataStall
             case .waitingForReply: limit = request.replyTimeout
             }
             // Another phase can begin at any moment, with a shorter limit.

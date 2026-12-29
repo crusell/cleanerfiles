@@ -26,7 +26,7 @@ C:
 S: HTTP/1.1 200 OK
 S: Content-Length: {length}
 S:
-# {bytes N} sends N bytes of a pattern, without a line end. As the first line of a body, C: {bytes N} reads that many
+# {bytes N} sends N bytes of seeded content, without a line end. As the first line of a body, C: {bytes N} reads that many
 # bytes from the client and leaves the rest where it is.
 S: {bytes 100000}
 # 'wait' goes on when the test calls proceed().

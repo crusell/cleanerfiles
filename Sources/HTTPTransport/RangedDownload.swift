@@ -33,7 +33,7 @@
             headers["content-length"] = String(content.total - start)
             headers["content-range"] = range == nil ? nil : "bytes \(start)-\(content.total - 1)/\(content.total)"
             return HTTPResponse(
-                status: range == nil ? 200 : 206, headers: headers,
+                status: range == nil ? 200 : 206, url: response.url, headers: headers,
                 body: RangedDownload(request: request, send: send, first: response, content: content))
         }
 

@@ -1,5 +1,6 @@
 import Diagnostics
 import Dispatch
+import Foundation
 import Synchronization
 
 /// Replays a transcript of HTTP requests and responses on 127.0.0.1. Fixtures/transcripts/http/example.transcript
@@ -10,7 +11,7 @@ package final class HTTPTranscriptServer: Sendable {
     fileprivate struct Exchange {
         let line: Int
         let request: String
-        var headers: [Transcript.Step] = []
+        var headers: [(line: Int, text: String)] = []
         var steps: [Transcript.Step] = []  // after the head of the request
     }
 
@@ -19,6 +20,7 @@ package final class HTTPTranscriptServer: Sendable {
         var playing = 0
         var failure: TranscriptFailure?
         var end: ContinuousClock.Instant?  // set by finish
+        var isStopped = false
         var bodyBytesReceived = 0
         var bytesSent = 0
         var connections = 0
@@ -32,7 +34,16 @@ package final class HTTPTranscriptServer: Sendable {
     private let replay = Mutex<Task<Void, any Error>?>(nil)
 
     /// Listens, then serves until `finish`. `timeout` limits each single wait for the client.
-    package init(_ transcript: Transcript, timeout: Duration = .seconds(10)) throws {
+    package convenience init(name: String, text: String, timeout: Duration = .seconds(10)) throws {
+        try self.init(Transcript(name: name, text: text, isHTTP: true), timeout: timeout)
+    }
+
+    /// Plays `Fixtures/transcripts/<path>`.
+    package convenience init(fixture path: String, timeout: Duration = .seconds(10)) throws {
+        try self.init(Transcript(fixture: path, isHTTP: true), timeout: timeout)
+    }
+
+    private init(_ transcript: Transcript, timeout: Duration) throws {
         let listener = try LoopbackSocket.listen()
         port = listener.port
         name = transcript.name
@@ -58,23 +69,39 @@ package final class HTTPTranscriptServer: Sendable {
         if let failure = state.withLock({ $0.failure }) { throw failure }
     }
 
+    /// Ends the server, whatever has been played. For a server that `finish` does not end.
+    package func stop() { state.withLock { $0.isStopped = true } }
+
     private func serve(_ listener: LoopbackSocket) async throws {
+        let (connections, accepted) = AsyncStream.makeStream(of: LoopbackSocket.self)
         try await withThrowingTaskGroup(of: Void.self) { group in
-            defer { listener.close() }
-            while !isOver {
-                let connection = try await onDedicatedThread {
-                    try Self.unlessLate { try listener.accept(deadline: .now + .milliseconds(20)) }
+            group.addTask {
+                try await onDedicatedThread {
+                    defer {
+                        accepted.finish()
+                        listener.close()
+                    }
+                    while !self.isOver {
+                        guard
+                            let connection = try Self.unlessLate({
+                                try listener.accept(deadline: .now + .milliseconds(20))
+                            })
+                        else { continue }
+                        self.state.withLock { $0.connections += 1 }
+                        accepted.yield(connection)
+                    }
                 }
-                guard let connection else { continue }
-                state.withLock { $0.connections += 1 }
+            }
+            for await connection in connections {
                 group.addTask { try await onDedicatedThread { self.serve(connection: connection) } }
             }
+            try await group.waitForAll()
         }
     }
 
     private var isOver: Bool {
         state.withLock { state in
-            if state.failure != nil { return true }
+            if state.failure != nil || state.isStopped { return true }
             guard let end = state.end, state.playing == 0 else { return false }
             guard let next = state.waiting.first else { return true }
             guard ContinuousClock.now >= end else { return false }
@@ -114,10 +141,8 @@ package final class HTTPTranscriptServer: Sendable {
                 goesOn = try replay.play(exchange, request: request)
             } catch let reason as TranscriptFailure.Reason {
                 return fail(replay.line, reason)
-            } catch LoopbackSocket.Failure.timedOut {
-                return fail(replay.line, .timedOut)
-            } catch LoopbackSocket.Failure.system(let code) {
-                return fail(replay.line, .socket(code))
+            } catch let failure as LoopbackSocket.Failure {
+                return fail(replay.line, .init(failure))
             } catch {
                 return fail(replay.line, .closedByClient)
             }
@@ -155,7 +180,8 @@ package final class HTTPTranscriptServer: Sendable {
                 isInHead = true
                 hasAnswer = false
             case .expect(""): isInHead = false
-            case .expect where isInHead: exchanges[exchanges.count - 1].headers.append(step)
+            case .expect(let text) where isInHead:
+                exchanges[exchanges.count - 1].headers.append((step.line, text))
             case .send(.data, _), .close(.data), .abort(.data): throw invalid(step, "D in an HTTP transcript")
             default:
                 guard !isInHead, !exchanges.isEmpty else { throw invalid(step, "no empty C line after the request") }
@@ -178,20 +204,9 @@ private struct HTTPReplay {
     let gate: DispatchSemaphore
     var line: Int
 
-    private var length: Int?  // of the request body
-    private var isChunked = false
-    private var unread: [UInt8] = []  // received, but not yet part of a step
-    private var hasReadBody = false
-
-    init(
-        server: HTTPTranscriptServer, connection: LoopbackSocket, timeout: Duration, gate: DispatchSemaphore, line: Int
-    ) {
-        self.server = server
-        self.connection = connection
-        self.timeout = timeout
-        self.gate = gate
-        self.line = line
-    }
+    var length: Int?  // of the request body
+    var isChunked = false
+    var unread: [UInt8] = []  // received, but not yet part of a step
 
     private var deadline: ContinuousClock.Instant { .now + timeout }
 
@@ -202,12 +217,15 @@ private struct HTTPReplay {
         }
         try checkHead(exchange.headers)
         let steps = exchange.steps
+        let hasReadBody: Bool
         let expected = steps.prefix { if case .expect(let text) = $0.action { text != "close" } else { false } }
         if case .expect(let text)? = expected.first?.action, let count = Self.byteCount(text) {
             line = expected[0].line
-            try readPart(count)
+            _ = try receive(exactly: count)
+            hasReadBody = false
         } else {
             let body = String(decoding: try readBody(), as: UTF8.self)
+            hasReadBody = true
             let lines = expected.compactMap { if case .expect(let text) = $0.action { text } else { nil } }
             if let first = expected.first {
                 line = first.line
@@ -218,9 +236,11 @@ private struct HTTPReplay {
         for (index, step) in steps.enumerated().dropFirst(expected.count) {
             line = step.line
             switch step.action {
-            case .expect: return try expectClose()
+            case .expect:
+                try expectClose()
+                return false
             case .send(_, "wait"):
-                guard gate.wait(timeout: .now() + .milliseconds(Int(timeout.components.seconds * 1000))) == .success
+                guard gate.wait(timeout: .now() + .nanoseconds(Int(timeout / .nanoseconds(1)))) == .success
                 else { throw TranscriptFailure.Reason.timedOut }
             case .send(_, let text):
                 if let count = Self.byteCount(text) {
@@ -232,7 +252,9 @@ private struct HTTPReplay {
                         return false
                     }
                 } else {
-                    try send(text.replacing("{length}", with: "\(Self.length(of: steps[index...]))"), step)
+                    try connection.send(
+                        text.replacing("{length}", with: "\(Self.length(of: steps[index...]))"), as: step,
+                        timeout: timeout)
                 }
             case .close, .abort:
                 waitOnThisThread(until: .now + step.delay)
@@ -245,7 +267,7 @@ private struct HTTPReplay {
 
     // MARK: - Request
 
-    private mutating func checkHead(_ expected: [Transcript.Step]) throws {
+    private mutating func checkHead(_ expected: [(line: Int, text: String)]) throws {
         var headers: [(name: String, value: String)] = []
         while true {
             let text = HTTPTranscriptServer.text(try connection.readLine(deadline: deadline))
@@ -254,9 +276,8 @@ private struct HTTPReplay {
         }
         length = headers.first { $0.name == "content-length" }.flatMap { Int($0.value) }
         isChunked = headers.contains { $0.name == "transfer-encoding" && $0.value.lowercased() == "chunked" }
-        for step in expected {
-            guard case .expect(let text) = step.action else { continue }
-            line = step.line
+        for (line, text) in expected {
+            self.line = line
             if text.hasPrefix("no ") {
                 if let found = headers.first(where: { $0.name == text.dropFirst(3).lowercased() }) {
                     throw unexpected("\(found.name): \(found.value)", expected: text)
@@ -279,22 +300,12 @@ private struct HTTPReplay {
 
     /// Reads the whole body, without the lines of the chunks.
     private mutating func readBody() throws -> [UInt8] {
-        hasReadBody = true
-        guard isChunked else {
-            var body: [UInt8] = []
-            while let length, body.count < length { body += try receive(upTo: length - body.count) }
-            return body
-        }
+        guard isChunked else { return try receive(exactly: length ?? 0) }
         var body: [UInt8] = []
         while true {
             let size = try chunkLine()
             guard let count = Int(size, radix: 16) else { throw unexpected(size, expected: "the size of a chunk") }
-            var rest = count
-            while rest > 0 {
-                let part = try receive(upTo: rest)
-                body += part
-                rest -= part.count
-            }
+            body += try receive(exactly: count)
             // After the data of a chunk, or in place of the trailer.
             _ = try chunkLine()
             if count == 0 { return body }
@@ -311,16 +322,16 @@ private struct HTTPReplay {
         }
     }
 
-    /// Reads `count` bytes of the body as they come, and nothing after them.
-    private mutating func readPart(_ count: Int) throws {
-        var rest = count
-        while rest > 0 { rest -= try receive(upTo: rest).count }
-    }
-
-    private mutating func receive(upTo count: Int) throws -> [UInt8] {
-        if unread.isEmpty { unread = try read() }
-        defer { unread.removeFirst(min(count, unread.count)) }
-        return Array(unread.prefix(count))
+    /// Reads `count` bytes and nothing after them.
+    private mutating func receive(exactly count: Int) throws -> [UInt8] {
+        var bytes: [UInt8] = []
+        while bytes.count < count {
+            if unread.isEmpty { unread = try read() }
+            let part = unread.prefix(count - bytes.count)
+            bytes += part
+            unread.removeFirst(part.count)
+        }
+        return bytes
     }
 
     private func read() throws -> [UInt8] {
@@ -330,15 +341,14 @@ private struct HTTPReplay {
         return bytes
     }
 
-    /// Skips what the client still sends. Returns false: the connection is over.
-    private func expectClose() throws -> Bool {
+    /// Skips what the client still sends, until it closes the connection.
+    private func expectClose() throws {
         let end = deadline
         do {
             while try !connection.read(deadline: end).isEmpty {
                 if ContinuousClock.now >= end { throw TranscriptFailure.Reason.timedOut }
             }
         } catch LoopbackSocket.Failure.reset {}
-        return false
     }
 
     // MARK: - Response
@@ -352,23 +362,13 @@ private struct HTTPReplay {
         }
     }
 
-    private func send(_ text: String, _ step: Transcript.Step) throws {
-        var rest = Array("\(text)\r\n".utf8)[...]
-        while !rest.isEmpty {
-            let piece = rest.prefix(step.fragment ?? rest.count)
-            rest = rest.dropFirst(piece.count)
-            waitOnThisThread(until: .now + step.delay)
-            try connection.write(Array(piece), deadline: deadline)
-        }
-    }
-
     /// Returns false if the client closed the connection first.
     private func sendBytes(_ count: Int) throws -> Bool {
         var sent = 0
         while sent < count {
-            let piece = HTTPTranscriptServer.pattern(from: sent, count: min(count - sent, 16 << 10))
+            let piece = HTTPTranscriptServer.content(from: sent, count: min(count - sent, 64 << 10))
             do {
-                try connection.write(piece, deadline: deadline)
+                try connection.write(Array(piece), deadline: deadline)
             } catch LoopbackSocket.Failure.reset {
                 return false
             }
@@ -390,8 +390,10 @@ private struct HTTPReplay {
 }
 
 extension HTTPTranscriptServer {
-    /// What `{bytes N}` sends, from `offset` on. No stretch of it repeats soon, so bytes in the wrong place are seen.
-    package static func pattern(from offset: Int, count: Int) -> [UInt8] {
-        (offset..<offset + count).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 8 &+ $0 >> 16) }
+    private static let content = SeededContent(seed: 1)
+
+    /// What `{bytes N}` sends, from `offset` on.
+    package static func content(from offset: Int = 0, count: Int) -> Data {
+        content.bytes(at: UInt64(offset), count: count)
     }
 }

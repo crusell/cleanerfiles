@@ -26,6 +26,30 @@ package struct TranscriptFailure: Error, Equatable, CustomStringConvertible {
     }
 }
 
+extension TranscriptFailure.Reason {
+    init(_ failure: LoopbackSocket.Failure) {
+        self =
+            switch failure {
+            case .timedOut: .timedOut
+            case .closed, .reset: .closedByClient
+            case .system(let code): .socket(code)
+            }
+    }
+}
+
+extension LoopbackSocket {
+    /// Sends `text` and CRLF with the options of `step`. `timeout` limits each piece.
+    func send(_ text: String, as step: Transcript.Step, timeout: Duration) throws {
+        var rest = Array("\(text)\r\n".utf8)[...]
+        while !rest.isEmpty {
+            let piece = rest.prefix(step.fragment ?? rest.count)
+            rest = rest.dropFirst(piece.count)
+            waitOnThisThread(until: .now + step.delay)
+            try write(Array(piece), deadline: .now + timeout)
+        }
+    }
+}
+
 /// Replays one transcript to one client on 127.0.0.1.
 package final class TranscriptServer: Sendable {
     /// The port of the control connection.
@@ -82,13 +106,7 @@ private struct Replay {
             data?.close()
             try expectEnd(of: connection, at: line)
         } catch let failure as LoopbackSocket.Failure {
-            let reason: TranscriptFailure.Reason =
-                switch failure {
-                case .timedOut: .timedOut
-                case .closed, .reset: .closedByClient
-                case .system(let code): .socket(code)
-                }
-            throw TranscriptFailure(transcript: transcript.name, line: line, reason: reason)
+            throw TranscriptFailure(transcript: transcript.name, line: line, reason: .init(failure))
         }
     }
 
@@ -104,13 +122,7 @@ private struct Replay {
                 dialPort = nil
                 while let unused = try? dataListener.accept(deadline: .now) { unused.close() }
             }
-            var rest = Array("\(filled)\r\n".utf8)[...]
-            while !rest.isEmpty {
-                let piece = rest.prefix(step.fragment ?? rest.count)
-                rest = rest.dropFirst(piece.count)
-                waitOnThisThread(until: .now + step.delay)
-                try connection.write(Array(piece), deadline: deadline)
-            }
+            try connection.send(filled, as: step, timeout: timeout)
         case .close(let channel), .abort(let channel):
             let connection = try connection(channel, control: control)
             waitOnThisThread(until: .now + step.delay)

@@ -8,7 +8,7 @@ struct Transcript_HTTP_Harness {
         "PUT /folder/hello%20there.txt HTTP/1.1\r\nx-any: 1\r\nContent-Length: 11\r\n\r\nfirst\nagain"
 
     @Test func exampleReplaysFromStartToEnd() async throws {
-        let server = try HTTPTranscriptServer(Transcript(fixture: "http/example.transcript", isHTTP: true))
+        let server = try HTTPTranscriptServer(fixture: "http/example.transcript")
         try await onDedicatedThread {
             let first = try LoopbackSocket.connect(port: server.port, deadline: limit())
             try first.send(Self.put)
@@ -58,14 +58,13 @@ struct Transcript_HTTP_Harness {
     @Test(arguments: ["S: x", "C: GET / HTTP/1.1\nS: x", "C: GET / HTTP/1.1\nC:\nD: x"])
     func aScriptWithoutOrderIsRejected(script: String) throws {
         #expect(throws: Transcript.ParseError.self) {
-            _ = try HTTPTranscriptServer(Transcript(name: "inline", text: script, isHTTP: true))
+            _ = try HTTPTranscriptServer(name: "inline", text: script)
         }
     }
 
     /// Sends `request` in one piece and then ends the connection.
     private func failure(_ script: String, _ request: String) async throws -> TranscriptFailure? {
-        let server = try HTTPTranscriptServer(
-            Transcript(name: "inline", text: script, isHTTP: true), timeout: .milliseconds(500))
+        let server = try HTTPTranscriptServer(name: "inline", text: script, timeout: .milliseconds(500))
         try await onDedicatedThread {
             let client = try LoopbackSocket.connect(port: server.port, deadline: limit())
             try client.send(request)
