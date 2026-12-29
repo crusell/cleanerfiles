@@ -46,7 +46,7 @@ has the same address. There is neither server in the native tier.
 
 **SMB.** `samba` (port 4450, without toxiproxy) has the shares `cfmtest`, which is the login directory, and `cfm share`, an
 empty one with a space in its name. Only macOS uses it: `Integration_Local_SMBMount` mounts them.
-Its second user, `<CFM_TEST_USER>-refused`, is only for the test of a wrong password.
+macOS can keep a sign-in and use it in place of a wrong password; the test of that is then cancelled with a message.
 
 **FTP.** vsftpd runs once per configuration, `images/vsftpd/conf/<name>.conf` after `common.inc`, as `vsftpd-<name>`:
 
