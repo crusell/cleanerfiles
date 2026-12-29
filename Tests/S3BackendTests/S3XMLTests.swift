@@ -5,16 +5,24 @@ import VFS
 
 @testable import S3Backend
 
-/// Each has the recorded answers of one server (spike S10).
+/// Each has the answers of one server. `scripts/test-servers record` makes 15 of them anew, with other times, upload ids
+/// and key prefixes each time; the others are from spike S10 (README.md of the fixtures).
 private let servers = ["garage-2.6.0", "seaweedfs-4.59"]
 
 private func fixture(_ server: String, _ name: String) throws -> Data {
     try Fixtures.data("s3/\(server)/\(name).xml")
 }
 
-/// The keys of the run begin with its name.
-private func folder(of server: String) -> String {
+/// The keys of spike S10 begin with the name of its run.
+private func spikeFolder(of server: String) -> String {
     server.hasPrefix("garage") ? "ops-garage-path-1798457327/" : "ops-seaweedfs-path-1798457293/"
+}
+
+/// The folder in which `record` made its objects, from the key of an upload: "record-<id>/multi part+å.bin".
+private func recordedFolder(of server: String) throws -> String {
+    let uploads = try UploadListing(fixture(server, "ListMultipartUploads-200"))
+    let key = String(decoding: try #require(uploads.uploads.first).key, as: UTF8.self)
+    return String(try #require(key.split(separator: "/").first)) + "/"
 }
 
 private func listing(_ body: String) -> Data {
@@ -29,10 +37,23 @@ private func violation(_ reason: String) -> VFSError { .protocolViolation(detail
     // MARK: Listings
 
     @Test(arguments: servers)
-    func aFolderIsListed(_ server: String) throws {
+    func aRecordedFolderIsListed(_ server: String) throws {
         let page = try ObjectListing(fixture(server, "ListObjectsV2-delimiter-200"))
         #expect(page.nextToken == nil)
-        let (entries, unsafeNames) = page.entries(in: Data(folder(of: server).utf8))
+        let (entries, unsafeNames) = page.entries(in: Data(try recordedFolder(of: server).utf8))
+        #expect(unsafeNames == 0)
+        let files = entries.filter { $0.kind == .file }
+        #expect(Set(files.map(\.name.display)) == ["a b.txt", "c+d.txt", "plain.txt", "å.txt"])
+        #expect(files.allSatisfy { $0.size == 11 && $0.modified?.precision == .second })
+        #expect(entries.filter { $0.kind == .directory }.map(\.name.display) == ["folder +å"])
+    }
+
+    /// Names that are hard to carry, which `record` does not make.
+    @Test(arguments: servers)
+    func everyNameOfAFolderIsRead(_ server: String) throws {
+        let page = try ObjectListing(fixture(server, "ListObjectsV2-names-200"))
+        #expect(page.nextToken == nil)
+        let (entries, unsafeNames) = page.entries(in: Data(spikeFolder(of: server).utf8))
         #expect(unsafeNames == 0)
         let files = [
             "%41.txt", "(paren)[br]{ce}!*$,~.txt", "100%.txt", "a+b c%20d.txt", "a+b.txt", "back\\slash.txt",
@@ -59,17 +80,18 @@ private func violation(_ reason: String) -> VFSError { .protocolViolation(detail
     @Test(arguments: servers)
     func theTokenOfTheNextPageIsTakenAsItIs(_ server: String) throws {
         let page = try ObjectListing(fixture(server, "ListObjectsV2-page-200"))
-        #expect(page.objects.count == 4)
-        let token =
-            server.hasPrefix("garage")
-            ? "]b3BzLWdhcmFnZS1wYXRoLTE3OTg0NTczMjcvYStiIGMlMjBkLnR4dA==" : folder(of: server) + "a+b c%20d.txt"
-        #expect(page.nextToken == token)
+        #expect(page.objects.count == 2)
+        // Both name the last key of the page. Only SeaweedFS writes it as it is, and with the plus that a decoder would
+        // turn into a space.
+        let last = try recordedFolder(of: server) + "c+d.txt"
+        #expect(page.objects.last?.key == Data(last.utf8))
+        #expect(page.nextToken == (server.hasPrefix("garage") ? "]" + Data(last.utf8).base64EncodedString() : last))
     }
 
     @Test(arguments: servers)
     func theMarkerOfAFolderIsNoEntry(_ server: String) throws {
         let page = try ObjectListing(fixture(server, "ListObjectsV2-marker-200"))
-        let prefix = Data((folder(of: server) + "folder marker/").utf8)
+        let prefix = Data((spikeFolder(of: server) + "folder marker/").utf8)
         #expect(page.objects.map(\.key) == [prefix])
         #expect(page.entries(in: prefix).entries.isEmpty)
         #expect(page.entries(in: prefix).unsafeNames == 0)
@@ -97,7 +119,7 @@ private func violation(_ reason: String) -> VFSError { .protocolViolation(detail
     @Test(arguments: servers)
     func theBucketsAreListed(_ server: String) throws {
         let listing = try BucketListing(fixture(server, "ListBuckets-200"))
-        #expect(Set(listing.entries.map(\.name.display)) == ["cfm-s10", "cfm-s10-second"])
+        #expect(Set(listing.entries.map(\.name.display)) == ["cfmtest", "cfmtest-second"])
         #expect(listing.entries.allSatisfy { $0.kind == .directory && $0.created?.precision == .second })
         #expect(listing.unsafeNames == 0)
     }
@@ -150,26 +172,25 @@ private func violation(_ reason: String) -> VFSError { .protocolViolation(detail
     @Test(arguments: servers)
     func theDocumentsOfAnUploadAreRead(_ server: String) throws {
         let id = try uploadID(fixture(server, "CreateMultipartUpload-200"))
-        let key = Data((folder(of: server) + "multi part+å📦.bin").utf8)
+        let key = Data((try recordedFolder(of: server) + "multi part+å.bin").utf8)
         let uploads = try UploadListing(fixture(server, "ListMultipartUploads-200"))
         #expect(uploads.next == nil)
-        #expect(uploads.uploads.count == 3)
-        #expect(uploads.uploads.filter { $0.key == key }.count == 2)
-        #expect(uploads.uploads.filter { $0.id == id }.map(\.key) == [key])
+        #expect(uploads.uploads.map(\.key) == [key])
+        #expect(uploads.uploads.map(\.id) == [id])
         let isGarage = server.hasPrefix("garage")
         #expect(uploads.uploads.allSatisfy { $0.initiated?.precision == (isGarage ? .nanosecond : .second) })
-        if isGarage { #expect(uploads.uploads.first { $0.id == id }?.initiated?.nanoseconds == 496_000_000) }
 
+        // The first page of two parts.
         let parts = try PartListing(fixture(server, "ListParts-200"))
-        #expect(parts.parts.map(\.number) == [1, 2, 3])
-        #expect(parts.parts.allSatisfy { $0.size == 5_242_880 })
-        #expect(parts.parts.first?.etag == "\"07e6b17d45fcad70190d4e11a5bdab37\"")
-        #expect(parts.nextMarker == 3)
+        #expect(parts.parts.map(\.number) == [1])
+        #expect(parts.parts.map(\.size) == [6])
+        #expect(parts.parts.map(\.etag) == ["\"7d3fedcaf1bbe1100d0d2b19f56cfdd4\""])
+        #expect(parts.nextMarker == 1)
 
         let etag = try resultETag(fixture(server, "CompleteMultipartUpload-200"))
-        #expect(etag == "\"3f2231314298d8f4e5dd594868738133-4\"")
-        #expect(try resultETag(fixture(server, "CopyObject-200")).count == 34)
-        #expect(try resultETag(fixture(server, "UploadPartCopy-200")) == parts.parts.first?.etag)
+        #expect(etag == "\"496e3d87d1723822c46f1ffe2e15c1a6-1\"")
+        #expect(try resultETag(fixture(server, "CopyObject-200")) == "\"5eb63bbbe01eeed093cb22bb8f5acdc3\"")
+        #expect(try resultETag(fixture(server, "UploadPartCopy-200")) == "\"07e6b17d45fcad70190d4e11a5bdab37\"")
         #expect(try deleteFailures(fixture(server, "DeleteObjects-200")).isEmpty)
     }
 

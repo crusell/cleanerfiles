@@ -282,7 +282,7 @@ Mockup: [14-appearances-and-states.html](mockups/14-appearances-and-states.html)
 
 ### 8.1 Selection and keyboard focus
 
-Finder model (OQ-2): the selection is the cursor. Arrow keys move the selection; ⇧-arrows extend; ⌘-click toggles; ⇧-click extends; ⌘A selects all; type-to-select jumps by prefix. ⌥↑ / ⌥↓ move a keyboard focus row without changing the selection, and ⌥↩ toggles the focused row, so non-contiguous selection works from the keyboard. The focus row is drawn as a 2 pt inner ring in the focus colour, only in the active pane and only after the focus row has been used.
+Finder model (OQ-2): the selection is the cursor. Arrow keys move the selection; ⇧-arrows extend; ⌘-click toggles; ⇧-click extends; ⌘A selects all; type-to-select jumps by prefix. ⌥↑ / ⌥↓ move a keyboard focus row without changing the selection, and ⌥↩ toggles the focused row, so non-contiguous selection works from the keyboard. The focus row is drawn as a 2 pt inner ring in the focus colour, only in the active pane and only after the focus row has been used. The parent folder row ".." (off by default) is never selected; when the keyboard is there it has the same ring.
 
 Rename in place: Return on one selected item edits its name (name without extension pre-selected). With several items selected, Return opens Batch Rename (section 14). Esc cancels.
 
@@ -295,6 +295,7 @@ Rename in place: Return on one selected item edits its name (name without extens
 | Selected | Section 7. |
 | Cut / pending move | Icon and name at 50% opacity until pasted or cancelled. |
 | Hidden file (when shown) | Icon and name at 50% opacity. |
+| Parent folder row (when shown) | Folder icon and "..", at full opacity; the other columns are empty. VoiceOver reads "Enclosing folder" and the name of that folder. |
 | Transferring | Trailing accessory in the name cell: 14 pt determinate progress ring and percentage (11 pt, secondary). The Size column shows the final size. |
 | Being edited remotely | Trailing accessory: `pencil` and "Editing". While uploading after a save: progress ring. On failure: `exclamationmark.triangle` in red. |
 | Unreadable / no permission | `lock` badge on the icon; opening shows the error state (section 9). |
@@ -638,7 +639,7 @@ Mockup: [11-settings.html](mockups/11-settings.html). A standard SwiftUI `Settin
 | Tab | Contents |
 |---|---|
 | General | New windows open with (last session / home + last server / two home panes); default view mode; folders first; confirm before (deleting remote items, moving to Trash, quitting with active transfers); default file handler for double-click on remote files (edit / download and open / Quick Look); archives open as (folders / in default app) |
-| Appearance | Appearance (Auto, Light, Dark); accent colour (read-only: follows System Settings); sidebar icon size; density; list text size; alternating rows; show extensions; show hidden files; relative dates; emphasise the active pane (Standard / Strong: Strong adds the 2 pt accent rule always); dim file icons in the inactive pane |
+| Appearance | Appearance (Auto, Light, Dark); accent colour (read-only: follows System Settings); sidebar icon size; density; list text size; alternating rows; show extensions; show hidden files; show parent folder row ("..", off by default); relative dates; emphasise the active pane (Standard / Strong: Strong adds the 2 pt accent rule always); dim file icons in the inactive pane |
 | Panes | Default columns per location type; sort defaults; path bar style (breadcrumb / full path text); always show tab bar; new tab opens (same folder / home); spring-loading delay; single-click opens in column view |
 | Transfers | Simultaneous transfers per server; when a file exists (Ask / Skip / Replace if newer / Replace / Keep both); resume automatically; verify after upload; speed limit; notifications; remove completed transfers (manually / on quit / after 1 hour); preserve modification dates; preserve permissions |
 | Connections | Unknown host keys (Always ask is the only option in v1, shown for transparency); warn before unencrypted FTP and HTTP; store passwords in Keychain; Manage Known Hosts… (sheet with a table: host, key type, fingerprint, date trusted, Forget); idle disconnect; reconnect attempts; keep-alive interval |
@@ -683,7 +684,7 @@ Menus: **Cleaner**, **File**, **Edit**, **View**, **Go**, **Server**, **Window**
 | Cleaner | About Cleaner · Settings… (⌘,) · Services ▸ · Hide Cleaner (⌘H) · Hide Others (⌥⌘H) · Show All · Quit Cleaner (⌘Q) |
 | File | New Window (⌘N) · New Tab (⌘T) · New Folder (⇧⌘N) · New File (⌃⌘N) — Open (⌘↓) · Open With ▸ · Edit in External Editor (F4) · Quick Look (Space, ⌘Y) — Copy to Other Pane (F5) · Move to Other Pane (F6) · Prepare Copy to Other Pane (⇧F5) · Prepare Move to Other Pane (⇧F6) · Rename (↩) · Rename Items… (⌃⌘R) · Duplicate (⌘D) · Compress · Extract Here · Extract to Other Pane — Get Info (⌘I) · Share… · Move to Trash / Delete… (⌘⌫) — Close Tab (⌘W) · Close Window (⇧⌘W) |
 | Edit | Undo (⌘Z) · Redo (⇧⌘Z) — Cut (⌘X) · Copy (⌘C) · Paste (⌘V) · Move Item Here (⌥⌘V) · Copy Path (⌥⌘C) · Copy URL — Select All (⌘A) · Select by Pattern… (⌃⌘A) · Invert Selection (⇧⌘I) · Deselect All (⌥⌘A) — Find (⌘F) · Filter in Pane (⌥⌘F) |
-| View | as Icons (⌘1) · as List (⌘2) · as Columns (⌘3) — Sort By ▸ · Show Hidden Files (⇧⌘.) · Density ▸ · Bigger (⌘+) · Smaller (⌘−) — Show Sidebar (⌃⌘S) · Show Inspector (⌥⌘I) · Show Transfers (⇧⌘J) · Show Terminal (⌃`) · Show Tab Bar (⇧⌘T) — Single Pane (⌃⌘D) · Swap Panes (⌘U) · Equalise Panes — Command Palette… (⇧⌘P) · Customise Toolbar… · Enter Full Screen (fn F) |
+| View | as Icons (⌘1) · as List (⌘2) · as Columns (⌘3) — Sort By ▸ · Show Hidden Files (⇧⌘.) · Show Parent Folder Row · Density ▸ · Bigger (⌘+) · Smaller (⌘−) — Show Sidebar (⌃⌘S) · Show Inspector (⌥⌘I) · Show Transfers (⇧⌘J) · Show Terminal (⌃`) · Show Tab Bar (⇧⌘T) — Single Pane (⌃⌘D) · Swap Panes (⌘U) · Equalise Panes — Command Palette… (⇧⌘P) · Customise Toolbar… · Enter Full Screen (fn F) |
 | Go | Back (⌘[) · Forward (⌘]) · Enclosing Folder (⌘↑) · Switch Pane (⇥) · Same Folder in Other Pane (⌥⌘O) — Home (⇧⌘H) · Desktop (⇧⌘D) · Documents (⇧⌘O) · Downloads (⌥⌘L) · Go to Folder… (⇧⌘G) · Recent Folders ▸ — Reload (⌘R) |
 | Server | Connect to Server… (⌘K) · Connections… (⇧⌘K) · Favourite Servers ▸ — Disconnect (⌥⌘K) · Reconnect · Open Terminal Here — Synchronise Folders… (⌃⌘Y) · Sync Presets ▸ — Start Prepared Transfers · Transfer Lists ▸ · Pause All Transfers · Resume All Transfers · Clear Completed |
 | Window | Minimise (⌘M) · Zoom · Fill / tiling items (system) — Show Previous Tab (⌃⇧⇥) · Show Next Tab (⌃⇥) · Move Tab to Other Pane (⇧⌘M) · Move Tab to New Window — Connections · Bring All to Front · window list |

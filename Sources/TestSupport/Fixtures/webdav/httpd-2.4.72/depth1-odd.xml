@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <D:multistatus xmlns:D="DAV:" xmlns:ns0="DAV:">
 <D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/" xmlns:g0="DAV:">
-<D:href>/seed-odd/</D:href>
+<D:href>/recording/seed-odd/</D:href>
 <D:propstat>
 <D:prop>
 <lp1:resourcetype><D:collection/></lp1:resourcetype>
 <lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
-<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:creationdate>2026-12-29T10:04:34Z</lp1:creationdate>
 <lp1:getetag>"1000-612847c9e5c00"</lp1:getetag>
 </D:prop>
 <D:status>HTTP/1.1 200 OK</D:status>
@@ -19,91 +19,91 @@
 </D:propstat>
 </D:response>
 <D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
-<D:href>/seed-odd/trailing%20</D:href>
+<D:href>/recording/seed-odd/trailing%20</D:href>
 <D:propstat>
 <D:prop>
 <lp1:resourcetype/>
 <lp1:getcontentlength>1</lp1:getcontentlength>
 <lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
-<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:creationdate>2026-12-29T10:04:34Z</lp1:creationdate>
 <lp1:getetag>"1-612847c9e5c00"</lp1:getetag>
 </D:prop>
 <D:status>HTTP/1.1 200 OK</D:status>
 </D:propstat>
 </D:response>
 <D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
-<D:href>/seed-odd/nfd-e%cc%81.txt</D:href>
+<D:href>/recording/seed-odd/nfd-e%cc%81.txt</D:href>
 <D:propstat>
 <D:prop>
 <lp1:resourcetype/>
 <lp1:getcontentlength>1</lp1:getcontentlength>
 <lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
-<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:creationdate>2026-12-29T10:04:34Z</lp1:creationdate>
 <lp1:getetag>"1-612847c9e5c00"</lp1:getetag>
 </D:prop>
 <D:status>HTTP/1.1 200 OK</D:status>
 </D:propstat>
 </D:response>
 <D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
-<D:href>/seed-odd/back%5cslash.txt</D:href>
+<D:href>/recording/seed-odd/back%5cslash.txt</D:href>
 <D:propstat>
 <D:prop>
 <lp1:resourcetype/>
 <lp1:getcontentlength>1</lp1:getcontentlength>
 <lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
-<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:creationdate>2026-12-29T10:04:34Z</lp1:creationdate>
 <lp1:getetag>"1-612847c9e5c00"</lp1:getetag>
 </D:prop>
 <D:status>HTTP/1.1 200 OK</D:status>
 </D:propstat>
 </D:response>
 <D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
-<D:href>/seed-odd/colon:x.txt</D:href>
+<D:href>/recording/seed-odd/colon:x.txt</D:href>
 <D:propstat>
 <D:prop>
 <lp1:resourcetype/>
 <lp1:getcontentlength>1</lp1:getcontentlength>
 <lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
-<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:creationdate>2026-12-29T10:04:34Z</lp1:creationdate>
 <lp1:getetag>"1-612847c9e5c00"</lp1:getetag>
 </D:prop>
 <D:status>HTTP/1.1 200 OK</D:status>
 </D:propstat>
 </D:response>
 <D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
-<D:href>/seed-odd/bad%ffbyte.txt</D:href>
+<D:href>/recording/seed-odd/bad%ffbyte.txt</D:href>
 <D:propstat>
 <D:prop>
 <lp1:resourcetype/>
 <lp1:getcontentlength>1</lp1:getcontentlength>
 <lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
-<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:creationdate>2026-12-29T10:04:34Z</lp1:creationdate>
 <lp1:getetag>"1-612847c9e5c00"</lp1:getetag>
 </D:prop>
 <D:status>HTTP/1.1 200 OK</D:status>
 </D:propstat>
 </D:response>
 <D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
-<D:href>/seed-odd/ctl%01x.txt</D:href>
+<D:href>/recording/seed-odd/ctl%01x.txt</D:href>
 <D:propstat>
 <D:prop>
 <lp1:resourcetype/>
 <lp1:getcontentlength>1</lp1:getcontentlength>
 <lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
-<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:creationdate>2026-12-29T10:04:34Z</lp1:creationdate>
 <lp1:getetag>"1-612847c9e5c00"</lp1:getetag>
 </D:prop>
 <D:status>HTTP/1.1 200 OK</D:status>
 </D:propstat>
 </D:response>
 <D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
-<D:href>/seed-odd/new%0aline.txt</D:href>
+<D:href>/recording/seed-odd/new%0aline.txt</D:href>
 <D:propstat>
 <D:prop>
 <lp1:resourcetype/>
 <lp1:getcontentlength>1</lp1:getcontentlength>
 <lp1:getlastmodified>Thu, 29 Feb 2024 12:34:56 GMT</lp1:getlastmodified>
-<lp1:creationdate>2026-12-28T20:06:29Z</lp1:creationdate>
+<lp1:creationdate>2026-12-29T10:04:34Z</lp1:creationdate>
 <lp1:getetag>"1-612847c9e5c00"</lp1:getetag>
 </D:prop>
 <D:status>HTTP/1.1 200 OK</D:status>

@@ -75,7 +75,10 @@ struct Unit_Sync_Compare {
         let denied = try #require(result.entries.first { $0.difference == .unreadable })
         #expect(denied.error == .permissionDenied(path("denied")))
         #expect(denied.isConflict)
-        #expect(result.plan.counts == SyncPlan.Counts(identical: 1, error: 1))
+        // One-way: "left" and "newer" are copied; "unclear" and the three of another type are conflicts.
+        #expect(
+            result.plan.counts
+                == SyncPlan.Counts(copy: 1, update: 1, conflict: 4, identical: 1, error: 1, bytesToCopy: 2))
     }
 
     @Test("A file that differs in size only has the direction of its times")
@@ -324,7 +327,8 @@ struct Unit_Sync_Compare {
         #expect(try await difference(time(noon - 3)) == ["a: leftNewer"])
         #expect(try await difference(time(noon + 61, .minute)) == ["a: rightNewer"])
         #expect(try await difference(time(noon + 86_401, .day)) == ["a: rightNewer"])
-        #expect(try await difference(time(noon + 3_600, zoneKnown: false)) == ["a: differentUndetermined"])
+        #expect(try await difference(time(noon + 3_600, zoneKnown: false)) == [])
+        #expect(try await difference(time(noon + 3_700, zoneKnown: false)) == ["a: differentUndetermined"])
         #expect(try await difference(time(noon + 60_000, zoneKnown: false)) == ["a: rightNewer"])
     }
 
@@ -333,6 +337,8 @@ struct Unit_Sync_Compare {
         side.listed = { _, entries in
             entries.map { $0.with(size: $0.size, modified: modified) }
         }
+        // Nor does `stat` know more.
+        side.described = { _, entry in entry.with(size: entry.size, modified: modified) }
         return side
     }
 

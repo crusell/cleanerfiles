@@ -40,11 +40,13 @@ final class PreviewColumnView: NSView {
         addSubview(stack)
         let width = picture.widthAnchor.constraint(equalToConstant: Self.pictureSize)
         width.priority = .defaultHigh
+        // The view has no width before its first layout.
+        let trailing = stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14)
+        trailing.priority = .required - 1
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: topAnchor, constant: 18),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            width, picture.heightAnchor.constraint(equalToConstant: Self.pictureSize),
+            trailing, width, picture.heightAnchor.constraint(equalToConstant: Self.pictureSize),
         ])
         for label in [name, details] {
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

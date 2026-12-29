@@ -3,9 +3,8 @@ import Foundation
 import TransferEngine
 import VFS
 
-/// Compares two directory trees (transfers.md section 18.3). It changes nothing on either side.
-///
-/// Every entry has the action `skip`: the action follows from the mode.
+/// Compares two directory trees and says what the mode does with each difference (transfers.md section 18.3). It changes
+/// nothing on either side.
 package struct TreeComparison: Sendable {
     package struct Result: Sendable {
         package var plan: SyncPlan
@@ -31,35 +30,12 @@ package struct TreeComparison: Sendable {
         -> Result
     {
         let walk = try await Walk(
-            compareBy: spec.compareBy, left: ComparedSide(fileSystem: left, location: spec.left),
+            spec: spec, left: ComparedSide(fileSystem: left, location: spec.left),
             right: ComparedSide(fileSystem: right, location: spec.right), progress: progress)
-        var entries = try await walk.entries()
-        for index in entries.indices { entries[index].decide() }
+        let entries = try await walk.entries()
         let plan = SyncPlan(
             id: id, spec: spec, createdAt: createdAt, reconnectedDuringCompare: false,
-            counts: SyncPlan.Counts(of: entries))
+            counts: .counting(entries))
         return Result(plan: plan, entries: entries)
-    }
-}
-
-extension SyncPlanEntry {
-    /// What follows from the difference, whatever the mode is.
-    fileprivate mutating func decide() {
-        isConflict = difference == .caseCollision || difference == .unreadable
-    }
-}
-
-extension SyncPlan.Counts {
-    fileprivate init(of entries: [SyncPlanEntry]) {
-        self.init()
-        for entry in entries {
-            if entry.difference == .identical {
-                identical += 1
-            } else if entry.difference == .unreadable {
-                error += 1
-            } else if entry.isConflict {
-                conflict += 1
-            }
-        }
     }
 }

@@ -21,6 +21,9 @@
     ],
     "passive_port_range": { "start": 21190, "end": 21193 }
   },
+  "webdavd": {
+    "bindings": [{ "port": 10080, "address": "" }]
+  },
   "data_provider": {
     "create_default_admin": true
   },

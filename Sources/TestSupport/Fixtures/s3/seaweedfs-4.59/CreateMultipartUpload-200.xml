@@ -1,2 +1,2 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<InitiateMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Bucket>cfm-s10</Bucket><Key>ops-seaweedfs-path-1798457293/multi part+å📦.bin</Key><UploadId>c91860f4fe47bbd573a3dc86ace5d69b3dadff51_01a2bc689dd37bad84ba31bbfd98fb09</UploadId></InitiateMultipartUploadResult>
+<InitiateMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Bucket>cfmtest</Bucket><Key>record-dd4fe498/multi part+å.bin</Key><UploadId>cdbf9cf7838fbb3c73eebe19a56a588e74d7ebe7_01a2c14250cf752dbbf8135da705b364</UploadId></InitiateMultipartUploadResult>

@@ -10,8 +10,7 @@ extension FileViewController {
         // VoiceOver selects without a click.
         if !folder.isActive { onUse?() }
         let old = folder.selection.names
-        let names = Set(
-            content.shownSelectedRows.lazy.map { [rows = dataSource.rows] in rows.entries[Int(rows.order[$0])].name })
+        let names = dataSource.names(ofRows: content.shownSelectedRows)
         guard names != old else { return }
         var selection = folder.selection
         selection.names = names
@@ -29,7 +28,7 @@ extension FileViewController {
         if modifierFlags().contains(.shift) {
             // ⇧ keeps the anchor. Without a selected one the table starts at the last selected row or the first row.
             if let anchor = new.anchor, old.contains(anchor), new.names.contains(anchor) { return anchor }
-            return dataSource.entry(at: dataSource.rows(of: old).last ?? 0).name
+            return dataSource.entry(at: dataSource.rows(of: old).last ?? dataSource.entryRows.lowerBound).name
         }
         // Comparing the names takes long for 100,000 rows, so only after a step that can be one row.
         guard abs(new.names.count - old.count) == 1 else { return new.anchor }
@@ -53,7 +52,12 @@ extension FileViewController {
 
     /// Shows a selection that was not made in the view, and scrolls to a focus row that has moved.
     func followSelection(in rows: IndexSet? = nil) {
-        guard !isStale, folder.selection != shownSelection else { return }
+        guard !isStale else { return }
+        guard folder.selection != shownSelection else {
+            // In an empty folder the keyboard reaches and leaves the parent row without a change of the selection.
+            if dataSource.hasParentRow { showFocusRow() }
+            return
+        }
         let old = shownSelection.focusRow
         if folder.selection.names == shownSelection.names {
             shownSelection = folder.selection
@@ -99,6 +103,7 @@ extension FileViewController {
     func observeSelection() {
         track(for: self) {
             _ = folder.selection
+            _ = tab.isAtParentRow
         } onChange: { controller in
             Task { [weak controller] in
                 controller?.observeSelection()

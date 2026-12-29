@@ -48,14 +48,26 @@ struct Unit_VFS_TestEndpoints {
         let root = URL(filePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let script = try String(contentsOf: root.appending(path: "scripts/test-servers"), encoding: .utf8)
-        for server in [TestServer.sshMain, .sshBastion, .sshSwap, .sshNoSFTP, .sshDropbear, .ftpMain] {
-            #expect(script.contains(" \(server.key)\n"), "\(server.name)")
+        let servers: [TestServer] = [
+            .sshMain, .sshBastion, .sshSwap, .sshNoSFTP, .sshDropbear, .ftpMain,
+            .s3Main, .s3Second, .davApache, .davApacheDigest, .davApacheTLS, .davNginx, .davHacdias, .davSFTPGo,
+            .davNextcloud, .tlsSelfSigned, .tlsWrongHost, .tlsExpired, .tls12Only, .tls13Only,
+        ]
+        for server in servers {
+            // A key ends its row: a new line follows, or the quote that closes the list.
+            let row = ["\n", "'", "\""].contains { script.contains(" \(server.key)\($0)") }
+            #expect(row, "\(server.name)")
         }
+        #expect(TestEndpoints.s3AccessKey == TestEndpoints.current.value(for: "CFM_TEST_S3_ACCESS_KEY"))
+        #expect(TestEndpoints.s3SecretKey == TestEndpoints.current.value(for: "CFM_TEST_S3_SECRET_KEY"))
         #expect(TestEndpoints.sshSwap == TestEndpoints.current.value(for: "CFM_TEST_SSH_SWAP"))
         #expect(TestEndpoints.user == TestEndpoints.current.value(for: "CFM_TEST_USER"))
         #expect(TestEndpoints.password == TestEndpoints.current.value(for: "CFM_TEST_PASSWORD"))
         #expect(TestEndpoints.keyDirectory == TestEndpoints.current.value(for: "CFM_TEST_KEY_DIR"))
-        for key in ["CFM_TEST_USER", "CFM_TEST_PASSWORD", "CFM_TEST_KEY_DIR"] {
+        for key in [
+            "CFM_TEST_USER", "CFM_TEST_PASSWORD", "CFM_TEST_KEY_DIR", "CFM_TEST_S3_ACCESS_KEY",
+            "CFM_TEST_S3_SECRET_KEY",
+        ] {
             #expect(script.contains("echo \"\(key)="), "\(key)")
         }
     }

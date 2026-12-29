@@ -100,11 +100,12 @@ extension WindowSnapshot.Tab {
 
 extension WindowModel {
     convenience init(
-        _ snapshot: WindowSnapshot, id: WindowID, homeFolder: VFSPath, recentFolders: RecentFolders
+        _ snapshot: WindowSnapshot, id: WindowID, homeFolder: VFSPath, recentFolders: RecentFolders,
+        settings: SettingsModel
     ) {
         self.init(
             id: id, first: PaneModel(snapshot.first), second: PaneModel(snapshot.second), homeFolder: homeFolder,
-            recentFolders: recentFolders)
+            recentFolders: recentFolders, settings: settings)
         frame = snapshot.frame
         layout = snapshot.layout
         activePane = snapshot.activePane

@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T20` (one manual check of `M1-T12`, gap 18, and those of `M1-T16` to `M1-T20` open), `M3-T01`, `M3-T02` (its first criterion, the native servers, waits for a download that needs the product owner's agreement), `M3-T03`, `M3-T04`, `M3-T05`, `M3-T06` (its live server tests have not run on Linux), `M3-T07`, `M3-T09`, `M3-T12`, `M3-T13`, `M3-T14`, `M3-T15` and `M3-T26` (its steps at the screen are open); `M7-T01` to `M7-T03`, `M7-T08` and `M7-T09` (its fish tests were skipped); `M2-T01` to `M2-T05`, `M2-T09` to `M2-T16`, `M5-T01`, `M5-T02`, `M5-T03`, `M5-T05` and `M5-T07` (a `curl` check by hand is open, and it has not run on Linux); `M2-T06` to `M2-T08`; `M4-T08` (its manual check is open, and drag and drop and the context menu in columns come with `M2-T22` and `M2-T23`); `M4-T09` (its measurement on the reference Mac and its manual check are open; drag and drop and the context menu as for `M4-T08`); `M4-T01`; `M4-T14` (its manual check is open); `M6-T09`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there, last checked with `M3-T26` (one test of `scripts/test-fault` can fail there with "Text file busy"); tests that need the servers were not run there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T20` (one manual check of `M1-T12`, gap 18, and those of `M1-T16` to `M1-T20` open), `M3-T01`, `M3-T02` (its first criterion, the native servers, waits for a download that needs the product owner's agreement), `M3-T03`, `M3-T04`, `M3-T05`, `M3-T06` (its live server tests have not run on Linux), `M3-T07`, `M3-T09`, `M3-T12`, `M3-T13`, `M3-T14`, `M3-T15` and `M3-T26` (its steps at the screen are open); `M7-T01` to `M7-T03`, `M7-T08` and `M7-T09` (its fish tests were skipped); `M2-T01` to `M2-T05`, `M2-T09` to `M2-T16`, `M5-T01`, `M5-T02`, `M5-T03`, `M5-T05` and `M5-T07` (a `curl` check by hand is open, and it has not run on Linux); `M2-T06` to `M2-T08`; `M4-T08` (its manual check is open, and drag and drop and the context menu in columns come with `M2-T22` and `M2-T23`); `M4-T09` (its measurement on the reference Mac and its manual check are open; drag and drop and the context menu as for `M4-T08`); `M4-T01`; `M4-T02` (the wording of its second criterion waits for the product owner, and it has not run on Linux); `M4-T14` (its manual check is open); `M4-T16` (its manual check is open); `M6-T02` (its servers have not run on Linux or with Colima); `M6-T09`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there, last checked with `M3-T26` (one test of `scripts/test-fault` can fail there with "Text file busy"); tests that need the servers were not run there. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -282,7 +282,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] A 2 GB upload killed midway and resumed through ListParts yields an identical object; an object over 5 GiB is copied with UploadPartCopy. Run on SeaweedFS only.
   - [x] It reports whether `<bucket>.s3.localhost` resolves on macOS 27 and Ubuntu 24.04 without configuration. The answer is in `testing.md` section 6; Ubuntu was checked by hand in a container.
   - [ ] ADR 0008 has a "Spike result" section; the preset table of `protocols.md` section 7.2 is confirmed or corrected. Partly met: the section exists; the endpoint templates agree with the providers' documentation, but no provider was contacted.
-- **Still open**: AWS, R2 and B2, which need the product owner's test keys (section 6, Q8); `RESULT.md` gives the command. At the latest `M6-T07` covers AWS and `M9-T10` covers R2 and B2. The fixtures and configurations are in the spike folder only: `M6-T02` moves `config/seaweedfs/` and `config/garage/`, `M6-T03` moves `fixtures/sigv4/`, `M6-T04` moves `fixtures/s3/`. There is no `Integration_S3_Multipart` suite; `M6-T06` writes it.
+- **Still open**: AWS, R2 and B2, which need the product owner's test keys (section 6, Q8); `RESULT.md` gives the command. At the latest `M6-T07` covers AWS and `M9-T10` covers R2 and B2. `M6-T02` has moved `config/seaweedfs/` and `config/garage/` and recorded 15 S3 documents of each server into `Sources/TestSupport/Fixtures/s3/`. The other fixtures are in the spike folder only: `M6-T03` moves `fixtures/sigv4/`, and `M6-T04` moves the other documents of `fixtures/s3/` and does not overwrite those that `M6-T02` recorded. There is no `Integration_S3_Multipart` suite; `M6-T06` writes it.
 - **Out of scope**: `S3Backend`. Fallback: fix provider quirks in presets; if the signer or XML handling proves a lasting burden, adopt Soto by a new ADR and re-slice the S3 tasks of milestone 6.
 
 #### M0-S11: WebDAV fixtures and 5 GB PUT
@@ -1419,7 +1419,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [x] Case-insensitive against case-sensitive sides and NFC against NFD names are matched as `transfers.md` section 18.3 specifies, and a pair that differs only by case is reported as a conflict, never as two files.
   - [x] Cancelling a comparison of two 100,000-entry trees returns within 1 s; the plan never contains a path outside the two roots.
   - [ ] `CFM_PERF=1 swift test -c release --filter 'Perf_Sync_Compare'` compares two in-memory trees of 100,000 files within the P12 budget scaled for memory-only I/O (the value is recorded in `Tests/Perf/baseline.json`).
-- **What is left**: every entry has the action `skip`, and `counts` has only identical items, conflicts and errors, until `M4-T02` adds the modes. An error of the connection ends the comparison; pausing and `reconnectedDuringCompare` need the pool (`M4-T03`). So does one busy answer or timeout of a server, because nothing is retried yet. A name that a server stores in another encoding than UTF-8 does not match the same name in UTF-8.
+- **What is left**: An error of the connection ends the comparison; pausing and `reconnectedDuringCompare` need the pool (`M4-T03`). So does one busy answer or timeout of a server, because nothing is retried yet. A name that a server stores in another encoding than UTF-8 does not match the same name in UTF-8.
 - **Out of scope**: Modes and exclusions (`M4-T02`); execution (`M4-T03`).
 
 #### M4-T02: `SyncEngine`: modes, exclusions, edge cases and properties
@@ -1429,9 +1429,11 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M4-T01.
 - **Read first**: `transfers.md` sections 18.1, 18.4, 18.5 and 22 (sync items); `testing.md` section 10.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Unit_Sync_Properties'` passes with 500 seeds per property (seed printed on failure): the six properties of `testing.md` section 10, with plan execution simulated by applying the plan to the in-memory trees.
+  - [x] `swift test --filter 'Unit_Sync_Properties'` passes with 500 seeds per property (seed printed on failure): the six properties of `testing.md` section 10, with plan execution simulated by applying the plan to the in-memory trees.
   - [ ] `swift test --filter 'Unit_Sync_EdgeCases'` passes: clock skew of 5 minutes either way and of exactly 1 hour never deletes or overwrites the newer file because of skew alone; a destination that cannot set times treats an equal-size pair with a later destination time as identical; excluded entries appear in no count and are never deleted by Mirror; a file replaced by a directory; symbolic links on one side only.
-  - [ ] With `CFM_TEST_NIGHTLY=1` each property runs 20,000 seeds.
+  - [x] With `CFM_TEST_NIGHTLY=1` each property runs 20,000 seeds.
+- **Open, for the product owner**: the second criterion cannot be met as it is worded. A file that was changed on a server carries the clock of the server, so a file that is newer by less than the skew looks older, and nothing in two listings can tell. Proposed wording: "clock skew of 5 minutes either way and of exactly 1 hour never deletes a file, and never overwrites a file that is newer by more than the skew, except in Mirror, where the source wins". The tests pin both sides of that limit, and the rest of the criterion passes.
+- **What was built**: the modes, the exclusions, the reasons (`PlanReason`) and the counts. A plan is still only a value; `M4-T03` carries it out.
 - **Out of scope**: Scheduling or remembering earlier runs (deferred).
 
 #### M4-T03: Sync execution and engine messages
@@ -1439,6 +1441,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Goal**: A reviewed plan runs as one job group through `TransferEngine`, revalidated item by item, and the app can start comparisons and page through plans over XPC.
 - **Modules and files**: `Sources/SyncEngine/Execution.swift` (the `syncExecution` operation, overrides, per-item revalidation, deletions through trash where available); `Sources/EngineService/Sync/` (`syncCompare` with `syncCompareProgress` events and `cancelRequest`, `syncPlanPage` with pages of 500, `discardSyncPlan`, plan storage and expiry); `Sources/EngineClient/`; `Tests/SyncEngineTests/`.
 - **Depends on**: M4-T02, M3-T21.
+- **Notes from `M4-T02`**: (1) A `typeMismatch` with a copy action means: delete the item on the destination, then copy. (2) An override must never delete an entry with the reason `containsExcluded` or `nameEncoding`. (3) Copying or deleting a folder that is one entry must apply the exclusions again, and must stop if an excluded item has appeared in it since the comparison. (4) Links that the destination cannot hold are left out of a copied folder.
 - **Read first**: `transfers.md` sections 2.1 (`syncExecution`), 18.2, 18.5, 18.6 and 23; `architecture.md` section 5.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_Sync_Execution'` passes: executing a one-way plan and comparing again yields an empty plan; executing the same plan twice equals executing it once; an entry that changed or disappeared between compare and execute is skipped with a reason and nothing else is affected; a dry run changes nothing.
@@ -1451,6 +1454,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Goal**: The user sets up, compares, reviews and runs a sync in its own window, and can save and rerun presets.
 - **Modules and files**: `Sources/AppCore/Sync/` (`SyncSessionModel` with the three steps, per-row overrides, the "may have changed" rule after 10 minutes or a reconnect); `Sources/ConnectionStore/` (sync preset model and persistence); `Sources/AppUI/Sync/` (the `WindowGroup(id: "sync")` scene, setup form, progress, preview `Table`, Save as Preset, the Server, Sync Presets submenu); `Tests/AppCoreTests/`.
 - **Depends on**: M4-T03.
+- **Note from `M4-T02`**: the preview needs a text for every `PlanReason`. For `containsExcluded` it says that the folder stays because it holds excluded items, for example a `.DS_Store`; no count shows it. An empty source folder makes Mirror delete everything on the destination, so the confirmation must say so.
 - **Read first**: `ui.md` sections 1.2, 9.3, 13 (question 7) and 14 (D3); `transfers.md` sections 18.1, 18.2 and 18.6; DS 13.1, 13.2 and 13.3; mockup `07-folder-sync.html`.
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_App_SyncSession'` passes with a fake engine: Setup builds the `SyncSpec` from two `Location`s and the options of DS 13.1; Compare sends `syncCompare` and Stop sends `cancelRequest`; Run is impossible without a preview; overrides edit only the model's copy and are sent with the job; a preview older than 10 minutes or made before a reconnect sets the "may have changed" flag; running a preset starts at Compare.
@@ -1557,6 +1561,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_Settings'` passes: every setting of DS 18.1 that `ui.md` section 14 keeps has a typed key with the documented default; the removed "keep local copies for" setting does not exist; settings the "Secure defaults" table of `security.md` section 15 marks as not changeable are shown read-only or absent; a change is observed by its consumer without relaunch (one test per consumer listed above, using fakes); a change of any field of `EngineSettings` sends one `updateSettings` with all of them. `swift test --filter 'Unit_App_KnownHosts'` passes with a fake engine: opening the sheet sends `listKnownHosts`; Forget sends one `forgetKnownHost(entry)` per selected row and reloads.
   - [ ] Manual check: Settings (⌘,) shows the tabs of DS 18.1; changing "When a file exists" to Skip makes the next conflicting copy skip without a sheet; Settings, Connections, Manage Known Hosts… lists `127.0.0.1` with port 2201 after an SFTP connection to the native server of `scripts/test-servers up --native` was trusted, and Forget removes the row; the next connection shows the host-key sheet again.
 - **Note from `M3-T07`**: The engine answers `listKnownHosts` and `forgetKnownHost(entry)` already.
+- **Note from `M4-T16`**: Settings › Appearance has a switch for the parent folder row, for the value that View › Show Parent Folder Row changes.
 - **Out of scope**: The Shortcuts tab's recording UI (`M4-T13`); onboarding (`M9-T01`).
 
 #### M4-T13: Shortcut presets and customisation
@@ -1598,6 +1603,23 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_SelectByPattern'` and `swift test --filter 'Unit_App_FocusRegions'` pass: Select by Pattern supports `*` and `?` and reports the number of matches; Focus Next Region cycles sidebar, first pane, second pane, bottom panel and inspector, skipping hidden regions (`M1-T17` builds it for the sidebar and the two panes).
   - [ ] Manual check: drag a tab out of a pane to create a new window; ⌘U swaps the panes' contents; Share… opens the system share picker for a local file.
 - **Out of scope**: Commands of milestones 7 and 8.
+
+#### M4-T16: Parent folder row
+
+- **Goal**: A setting, off by default, puts a row named ".." at the top of each pane that is not at the root (product owner, 2026-12-29).
+- **Modules and files**: `Sources/AppCore/Settings/` (one app-wide `UserDefaults` value, observed by every window); `Sources/AppCore/Commands/` (View › Show Parent Folder Row, with a tick and no default shortcut); `Sources/PaneUI/FileView/`, `Sources/PaneUI/` for the icon view; the Help; `Tests/AppCoreTests/`, `Tests/PaneUITests/`.
+- **Depends on**: M1-T16, M4-T09, M4-T14.
+- **Read first**: `ui.md` sections 4, 5 and 9.9; DS 8, 18.1 and 19.1.
+- **Rules**:
+  - The row is there in list and icon view, also in an empty folder, on local disks and on servers. It is not there at the root of the location, in search and tag results, and in column view, where the parent is the column to the left.
+  - It is no entry of the listing: it always comes first whatever the sort and the filter, it is in no item count, and Select All, type to select, dragging, Quick Look and every file command leave it out.
+  - A double-click on it, or Return or ⌘↓ while it has the focus, does what Enclosing Folder does. ↑ from the first item reaches it, and the selection is then empty.
+  - VoiceOver reads it as "Enclosing folder" with the name of that folder.
+- **Acceptance criteria**:
+  - [x] `swift test --filter 'Unit_App_ParentRow'` passes: the rules above for the root, a folder, an empty folder, a search and each view mode; a change of the setting reaches every open pane at once, causes no listing and keeps the selection and the scroll position; the value is still there after a relaunch.
+  - [x] Going up through the row selects the folder that was left, as Enclosing Folder does.
+  - [ ] Manual check: turn it on in the View menu; both panes show ".." at once; use it with the mouse and with the keyboard in list and icon view; at the root of the startup disk it is gone (at the top of another disk it leads to `/Volumes`, as Enclosing Folder does); four quick clicks on it go up two folders.
+- **Out of scope**: Dropping items on the row (`M2-T22` decides it with the rest of drag and drop); the switch in Settings › Appearance, which `M4-T12` adds for the same value.
 
 ## Milestone 5: FTP and FTPS
 
@@ -1816,11 +1838,12 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M3-T02, M0-S10, M0-S11.
 - **Read first**: `testing.md` sections 6 (S3 table, WebDAV and HTTPS table, licence note) and 7.
 - **Acceptance criteria**:
-  - [ ] `scripts/test-servers up` then `status` lists `seaweedfs`, `httpd`, `nginx-dav`, `hacdias` healthy; `.env.generated` has `CFM_TEST_S3_MAIN`, `CFM_TEST_S3_ACCESS_KEY`, `CFM_TEST_S3_SECRET_KEY`, `CFM_TEST_DAV_APACHE`, `_APACHE_DIGEST`, `_APACHE_TLS`, `CFM_TEST_TLS_SELFSIGNED`, `_WRONGHOST`, `_EXPIRED`, `_12ONLY`, `_13ONLY`, `CFM_TEST_DAV_NGINX`, `_HACDIAS` and `_SFTPGO`.
-  - [ ] `scripts/test-servers status` prints, for each new endpoint, the result of one request made by the script itself (an S3 ListBuckets signed with the generated key; a `PROPFIND` depth 0), all successful.
-  - [ ] `scripts/test-servers hosts` checks whether `s3.localhost` and `<bucket>.s3.localhost` resolve to `127.0.0.1`, prints the two `/etc/hosts` lines when they do not, and otherwise states that none are needed.
-  - [ ] `scripts/test-servers up --profile nightly` additionally starts `garage` and `nextcloud` and writes `CFM_TEST_S3_SECOND` and `CFM_TEST_DAV_NEXTCLOUD`.
-- **Note**: start from `config/` and `up.sh` in `spikes/S10-s3-signer/`; the server options are in `testing.md` section 6. Use the Debian image `httpd:2.4`: `httpd:2.4-alpine` answered `PUT` and `COPY` with `500` under `mod_dav`. Give `httpd` 1,500 MB of memory if it stores files of 1 GiB; with 512 MB it was killed (S8). HTTPS tests on Linux need the test CA installed (`testing.md` section 6).
+  - [x] `scripts/test-servers up` then `status` lists `seaweedfs`, `httpd`, `nginx-dav`, `hacdias` healthy; `.env.generated` has `CFM_TEST_S3_MAIN`, `CFM_TEST_S3_ACCESS_KEY`, `CFM_TEST_S3_SECRET_KEY`, `CFM_TEST_DAV_APACHE`, `_APACHE_DIGEST`, `_APACHE_TLS`, `CFM_TEST_TLS_SELFSIGNED`, `_WRONGHOST`, `_EXPIRED`, `_12ONLY`, `_13ONLY`, `CFM_TEST_DAV_NGINX`, `_HACDIAS` and `_SFTPGO`.
+  - [x] `scripts/test-servers status` prints, for each new endpoint, the result of one request made by the script itself (an S3 ListBuckets signed with the generated key; a `PROPFIND` depth 0), all successful.
+  - [x] `scripts/test-servers hosts` checks whether `s3.localhost` and `<bucket>.s3.localhost` resolve to `127.0.0.1`, prints the two `/etc/hosts` lines when they do not, and otherwise states that none are needed.
+  - [x] `scripts/test-servers up --profile nightly` additionally starts `garage` and `nextcloud` and writes `CFM_TEST_S3_SECOND` and `CFM_TEST_DAV_NEXTCLOUD`.
+- **Note**: start from `config/` and `up.sh` in `spikes/S10-s3-signer/`; the server options are in `testing.md` section 6. Use the Debian image `httpd:2.4`: `httpd:2.4-alpine` answered `PUT` and `COPY` with `500` under `mod_dav`. Give `httpd` 1,500 MB of memory if it stores files of 1 GiB; with 512 MB it was killed (S8). HTTPS tests on Linux need the test CA installed (`testing.md` section 6). `up` took 19 to 43 s with cached images, with the nightly profile 37 to 53 s.
+- **Still open**: `hosts` was run where the names resolve; the other case is covered by `Unit_VFS_TestServersScript`. Not run on Linux or with Colima. Virtual-hosted requests against Garage were not tested.
 - **Out of scope**: A native S3 server for the macOS smoke tier (none exists in v1).
 
 #### M6-T03: S3 SigV4 signer
@@ -2627,7 +2650,7 @@ Every v1 backend and feature of `architecture.md` section 1, and the supporting 
 | Batch rename | `M4-T06`, `M4-T07` | `M4-T06` |
 | Built-in SSH terminal | `M7-T06`, `M7-T07` | `M7-T06`, `M7-T07` |
 | Quick Look | `M1-T19` (local), `M3-T23` (remote) | `M1-T19`, `M3-T23` |
-| Inspector, command palette, settings, shortcut presets, search, menus | `M4-T10` to `M4-T15` | The same tasks |
+| Inspector, command palette, settings, shortcut presets, search, menus | `M4-T10` to `M4-T16` | The same tasks |
 | Finder Sync and Share extensions | `M8-T05`, `M8-T06`, `M8-T07`, `M8-T08` | `M0-S7`, `M8-T06`, `M8-T07`, `M8-T08`, `M9-T10` |
 | iCloud sync of connections | `M8-T01` to `M8-T04` | `M0-S6`, `M8-T02`, `M9-T10` |
 | Onboarding and Full Disk Access guide | `M9-T01` | `M0-S5`, `M9-T01` |

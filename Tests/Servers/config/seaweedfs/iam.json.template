@@ -1,0 +1,13 @@
+{
+  "sts": { "tokenDuration": "1h", "maxSessionLength": "12h", "issuer": "seaweedfs-sts", "signingKey": "@SIGNING@" },
+  "policy": { "defaultEffect": "Deny" },
+  "policies": [
+    {
+      "name": "CfmFullAccess",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [{ "Effect": "Allow", "Action": ["s3:*", "sts:*"], "Resource": ["*"] }]
+      }
+    }
+  ]
+}

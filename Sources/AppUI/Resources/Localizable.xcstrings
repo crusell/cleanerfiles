@@ -631,6 +631,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Inspector" } }
       }
     },
+    "command.view.showParentFolderRow" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Parent Folder Row" } }
+      }
+    },
     "command.view.showSidebar" : {
       "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
       "extractionState" : "manual",
