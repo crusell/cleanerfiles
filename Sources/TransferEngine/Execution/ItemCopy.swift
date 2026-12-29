@@ -502,13 +502,16 @@ private struct Attempt {
             throw VFSError.unsupported(operation: "copy within one connection")
         }
         if let offset {
+            let step = details.step
             do {
                 return try await stream(entry, to: target, isTemporary, replaces, check, attributes, from: offset)
             } catch VFSError.unsupported {
                 if let continued {
-                    // Nothing was written.
-                    details.step = .none
-                    try await work.save(details)
+                    if work.control.bytesDone == offset {
+                        // Nothing was written in this run.
+                        details.step = step
+                        try await work.save(details)
+                    }
                     throw ConflictOutcome.ask(.fileExists, source: entry, destination: continued)
                 }
                 // It cannot go on from there after all. That is no failed attempt (protocols.md section 2.8).
@@ -549,7 +552,13 @@ private struct Attempt {
             let output: any ByteSink
             if offset != nil {
                 // Not with `create`: if this fails, the partial data is still there and still ours.
-                output = try await destination.openWrite(target, options: options)
+                do { output = try await destination.openWrite(target, options: options) } catch VFSError
+                    .permissionDenied
+                    where ownData == .takenOver
+                {
+                    // The file of another user. Every retry would end like this, so it counts as refused.
+                    throw VFSError.unsupported(operation: "resume")
+                }
             } else {
                 output = try await create(isTemporary, check, upload: resume(capabilities)) {
                     try await destination.openWrite(target, options: options)

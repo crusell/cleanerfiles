@@ -77,11 +77,13 @@ struct ConflictCheck: Sendable {
         return try await canReadOn()
     }
 
-    /// Whether it is open to nobody who could not read a new file, and nobody else can write to it. So it is not the file
-    /// of another user either, which this one could not open then (security.md section 4.3).
+    /// Whether nobody else can write to it, or read it who could not read a new file. The mode of a new file is that of the
+    /// source, or the usual one if permissions are not kept (security.md section 4.3).
     private func isPrivateEnough(_ partial: Entry) -> Bool {
         guard let mode = partial.permissions?.mode else { return true }
-        return mode & 0o077 & ~((source.permissions?.mode ?? 0o644) & 0o055) == 0
+        let isLocal = destination.id == .local && work.source?.id == .local
+        let kept = isLocal || work.spec.preservePermissions ? source.permissions?.mode : nil
+        return mode & 0o077 & ~((kept ?? 0o644) & 0o055) == 0
     }
 
     private func canReadOn() async throws -> Bool {
