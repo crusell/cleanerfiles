@@ -41,8 +41,8 @@ struct PreservedAttributes: Sendable {
         }
     }
 
-    /// The date of a moved file that replaces one where the sink publishes. If the two are one object after all, only
-    /// the new date tells before the source is removed (transfers.md section 6.3).
+    /// For a moved file that replaces one that can be itself, seen on another way. If it is, only the new date tells
+    /// before the source is removed (transfers.md section 6.3).
     mutating func leaveNewDate() {
         if modified != nil { isIncomplete = true }
         modified = nil
@@ -56,18 +56,22 @@ struct PreservedAttributes: Sendable {
     }
 
     /// Sets what is left when the file has its final name, or the folder all of its children. By then the data is
-    /// complete, so what cannot be kept is a warning. Throws only an interruption, after which it can be called again.
+    /// complete, so what cannot be kept is a warning. Throws only what ends the run, and can then be called again.
     ///
-    /// `isCloned`: the file system has copied all but the lock itself.
+    /// `isServerSide`: the file system has made the copy itself. The local one keeps all but the lock then, and a server
+    /// nothing.
     func apply(
-        to path: VFSPath, on destination: any FileSystem, isCloned: Bool = false, _ details: inout ItemDetails
+        to path: VFSPath, on destination: any FileSystem, _ work: ItemWork, isServerSide: Bool = false,
+        _ details: inout ItemDetails
     ) async throws {
-        if isIncomplete, !isCloned { details.warn(ItemWarning.attributesDropped) }
-        for change in remaining(isCloned: isCloned) {
+        let isCloned = isServerSide && destination.id == .local
+        let isDateLost = isServerSide && !isCloned && modified != nil && !capabilities.setModified
+        if isIncomplete && !isCloned || isDateLost { details.warn(ItemWarning.attributesDropped) }
+        for change in remaining(isCloned: isCloned, isWritten: !isDirectory && !isServerSide) {
             do {
                 try await destination.setAttributes(path, change)
             } catch {
-                if VFSError.isInterruption(error) { throw error }
+                if work.isEnded(by: error) { throw error }
                 details.warn(ItemWarning.attributesDropped)
             }
         }
@@ -75,13 +79,13 @@ struct PreservedAttributes: Sendable {
 
     /// The lock goes last, because nothing can be changed after it. One by one, so that one that is refused does not
     /// take the others with it.
-    private func remaining(isCloned: Bool) -> [AttributeChanges] {
+    private func remaining(isCloned: Bool, isWritten: Bool) -> [AttributeChanges] {
         var changes: [AttributeChanges] = []
         if !isCloned {
-            if let modified, isDirectory || !capabilities.setModifiedOnWrite {
+            if let modified, isWritten ? !capabilities.setModifiedOnWrite : capabilities.setModified {
                 changes.append(AttributeChanges(modified: modified))
             }
-            if let permissions, isDirectory || isRestrictive {
+            if let permissions, !isWritten || isRestrictive {
                 changes.append(AttributeChanges(permissions: permissions))
             }
         }
@@ -91,6 +95,14 @@ struct PreservedAttributes: Sendable {
 
     /// Nothing more can be written after `apply`.
     var stopsWriting: Bool { isLocked || isRestrictive }
+
+    /// Leaves out what `stopsWriting`.
+    mutating func stayWritable() {
+        guard stopsWriting else { return }
+        if isRestrictive { permissions = nil }
+        isLocked = false
+        isIncomplete = true
+    }
 
     private var isRestrictive: Bool { permissions.map { $0 & needed != needed } ?? false }
     /// Without this the engine could not go on writing, or read its file back.

@@ -319,7 +319,8 @@ public protocol ByteSource: Sendable {   // pull model, engine controls chunk si
 // length as proof that every byte before it is there.
 public protocol ByteSink: Sendable {
     func write(_ data: Data) async throws
-    func finish() async throws           // commits; for S3 completes the multipart upload
+    func finish() async throws           // commits; for S3 completes the multipart upload. Throws
+                                         // VFSError.attributesNotSet if all but the date or mode is done
     func abort() async                   // discards; leaves resumable state if the backend can
 }
 

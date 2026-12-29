@@ -37,6 +37,8 @@ struct RecordingFileSystem: FileSystem {
     var before: @Sendable (Call) async throws -> Void = { _ in }
     /// Runs when a `rename` has been done. The caller sees its error, as when the answer of a server is lost.
     var afterRename: @Sendable (Call) async throws -> Void = { _ in }
+    /// The same of the `finish` of a sink.
+    var afterFinish: @Sendable () async throws -> Void = {}
     /// What `stat` says instead of the entry.
     var stated: @Sendable (VFSPath, Entry) -> Entry = { $1 }
     /// What `trash` says instead of where the item is then.
@@ -222,6 +224,7 @@ struct RecordingFileSystem: FileSystem {
             try await fileSystem.enter(.finish, path)
             try await sink?.finish()
             ended()
+            try await fileSystem.afterFinish()
         }
 
         func abort() async {

@@ -128,7 +128,7 @@ package struct DataPath: ItemPerformer {
                         source: try await source.stat(from, followSymlinks: false))
                     if try await check.resolution(onto: existing, details.conflict) == .merge {
                         // Before the first child moves. Below a folder that is not the same, nothing is.
-                        if work.item.parentItemID == nil, try await check.isMovedOntoItself(existing) {
+                        if work.item.parentItemID == nil, try await isMovedOntoItself(existing, check, work) {
                             throw ConflictOutcome.skip(warning: ItemWarning.sameFile)
                         }
                         // A folder that was there before keeps its own date and permissions.
@@ -144,6 +144,17 @@ package struct DataPath: ItemPerformer {
                     try await work.save(details)
                 }
             }
+        }
+    }
+
+    /// Not known counts as no: then each child is judged by itself, and `finish` makes the folder again.
+    private func isMovedOntoItself(_ existing: Entry, _ check: ConflictCheck, _ work: ItemWork) async throws -> Bool {
+        do {
+            return try await check.isMovedOntoItself(existing)
+        } catch {
+            // Such as a server that takes no name with a dot.
+            if work.isEnded(by: error) { throw error }
+            return false
         }
     }
 
@@ -234,22 +245,35 @@ package struct DataPath: ItemPerformer {
     }
 
     /// The date, the permissions and the lock of a folder that this item is to give them to (transfers.md section 2.5).
-    /// The folder is complete, so what cannot be kept is a warning. An interruption is not: the folder is finished again.
+    /// What cannot be kept is a warning.
     private func applyAttributes(_ work: ItemWork, _ details: inout ItemDetails) async throws {
         guard details.step == .madeFolder else { return }
         let (source, from) = try work.requiredSource
         let (destination, to) = try work.requiredDestination
-        let attributes = try await PreservedAttributes(
-            modified: details.sourceSnapshot?.modified, isDirectory: true, work,
-            for: try await destination.capabilities(at: to), entry: { try await source.entryIfPresent(at: from) })
-        // The source is gone after an earlier run that has removed it, and that had done this before.
-        guard let attributes else { return }
-        if attributes.stopsWriting, try await work.isBeingFilled(Location(fileSystem: destination.id, path: to)) {
-            // It would fail there. If that is a folder that gets its attributes too, they come with the last one.
+        do {
+            let attributes = try await PreservedAttributes(
+                modified: details.sourceSnapshot?.modified, isDirectory: true, work,
+                for: try await destination.capabilities(at: to),
+                entry: {
+                    let entry = try await source.entryIfPresent(at: from)
+                    return entry?.kind == .directory ? entry : nil
+                })
+            guard var attributes else {
+                // An earlier run of a move has removed it, and had done this before.
+                if !work.item.removeSourceAfter { details.warn(ItemWarning.attributesDropped) }
+                return
+            }
+            // What failed can still be copied into the folder. And if another item fills it that gets its attributes
+            // too, they come with the last one.
+            if attributes.stopsWriting {
+                let isBeingFilled = try await work.isBeingFilled(Location(fileSystem: destination.id, path: to))
+                if work.hasFailedChildren || isBeingFilled { attributes.stayWritable() }
+            }
+            try await attributes.apply(to: to, on: destination, work, &details)
+        } catch {
+            if work.isEnded(by: error) || !(error is VFSError) { throw error }
             details.warn(ItemWarning.attributesDropped)
-            return
         }
-        try await attributes.apply(to: to, on: destination, &details)
     }
 
     // MARK: Helpers

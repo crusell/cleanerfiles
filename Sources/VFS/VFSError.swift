@@ -21,6 +21,11 @@ public enum VFSError: Error, Equatable, Codable, Sendable {
     case protocolViolation(detail: String)  // server sent something we cannot parse
     case other(domain: String, code: Int, message: String)
 
+    /// Of `ByteSink.finish`: the content is complete and in its place, but not the date or the permissions that
+    /// `WriteOptions` asked for.
+    public static let attributesNotSet = VFSError.other(
+        domain: "VFS", code: 1, message: "The date or the permissions of the file could not be set")
+
     public var isRetryable: Bool {
         switch self {
         case .connectionLost, .timedOut, .serverBusy: true

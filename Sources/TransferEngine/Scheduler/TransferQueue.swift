@@ -343,8 +343,9 @@ final class ActiveJob {
     private var outcomes: [JobItemID: ChildOutcome] = [:]
     /// By the directory they are in; nil is for the top level. Only where a collision was asked about.
     var siblingNames: [JobItemID?: SiblingNames] = [:]
-    /// The items that have not ended and whose `step` is `madeFolder`, by that folder.
-    private(set) var madeFolders: [ClaimKey: Set<JobItemID>] = [:]
+    /// The items that have not ended and whose `step` is `madeFolder`, by that folder. Not by its `ClaimKey`, which
+    /// takes two names for one where a server may tell them apart: then the other folder can have been there before.
+    private(set) var madeFolders: [Location: Set<JobItemID>] = [:]
     /// What each item has in `TransferQueue.claims`.
     var claimed: [JobItemID: [ClaimKey]] = [:]
     /// Nil if the items were submitted with the job.
@@ -391,7 +392,7 @@ final class ActiveJob {
         order.ended(item)
         outcomes[item.item.id] = nil
         siblingNames[item.item.id] = nil
-        if item.item.kind == .directory, let folder = item.target.map(ClaimKey.init) {
+        if item.item.kind == .directory, let folder = item.target {
             madeFolders[folder]?.remove(item.item.id)
             if madeFolders[folder]?.isEmpty == true { madeFolders[folder] = nil }
         }
@@ -403,7 +404,7 @@ final class ActiveJob {
     }
 
     fileprivate func noteFolder(of item: TransferItem) {
-        guard item.step == .madeFolder, let folder = item.target.map(ClaimKey.init) else { return }
+        guard item.step == .madeFolder, let folder = item.target else { return }
         madeFolders[folder, default: []].insert(item.item.id)
     }
 
@@ -454,6 +455,10 @@ final class ActiveJob {
     /// Some children of the directory, or of those below it, were skipped and none has failed.
     func hasSkippedChildren(_ directory: JobItemID) -> Bool {
         outcomes[directory] == .skipped
+    }
+
+    func hasFailedChildren(_ directory: JobItemID) -> Bool {
+        outcomes[directory] == .failed
     }
 }
 

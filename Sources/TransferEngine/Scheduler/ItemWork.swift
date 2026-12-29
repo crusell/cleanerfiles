@@ -157,6 +157,8 @@ package struct ItemWork: Sendable {
     /// For `finish`: some children were skipped and none has failed, so the source folder of a move is not empty and
     /// stays.
     package let hasSkippedChildren: Bool
+    /// For `finish`: some children have failed, so the folder is not complete.
+    package let hasFailedChildren: Bool
     /// The setting: see `isDownload`.
     package let quarantinesDownloads: Bool
 
@@ -167,7 +169,7 @@ package struct ItemWork: Sendable {
         collidesWithSibling: @escaping @Sendable (_ ignoringCase: Bool) async throws -> Bool = { _ in false },
         isBeingFilled: @escaping @Sendable (_ folder: Location) async throws -> Bool = { _ in false },
         isMadeByOther: @escaping @Sendable (_ folder: Location) async throws -> Bool = { _ in false },
-        hasSkippedChildren: Bool = false, quarantinesDownloads: Bool = true
+        hasSkippedChildren: Bool = false, hasFailedChildren: Bool = false, quarantinesDownloads: Bool = true
     ) {
         self.item = item
         self.phase = phase
@@ -181,6 +183,7 @@ package struct ItemWork: Sendable {
         self.isBeingFilled = isBeingFilled
         self.isMadeByOther = isMadeByOther
         self.hasSkippedChildren = hasSkippedChildren
+        self.hasFailedChildren = hasFailedChildren
         self.quarantinesDownloads = quarantinesDownloads
     }
 }
@@ -194,6 +197,14 @@ extension ItemWork {
     var isDownload: Bool {
         let isForCache = if case .fetchToCache = spec.operation { true } else { false }
         return (quarantinesDownloads || isForCache) && destination?.id == .local && source?.id.connectionID != nil
+    }
+
+    /// Whether an error of something that the item can do without ends the run all the same: the item is performed again
+    /// then, or nothing else can be done either.
+    func isEnded(by error: any Error) -> Bool {
+        if control.stop != nil || error is CancellationError { return true }
+        guard let error = error as? VFSError else { return false }
+        return error == .connectionLost || error.concernsConnection
     }
 
     /// Unlike `RunControl.willWrite`, it does not look at the task.

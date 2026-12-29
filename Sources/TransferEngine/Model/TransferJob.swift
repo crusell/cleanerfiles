@@ -19,6 +19,8 @@ extension JobSpec {
 package struct TransferItem: Sendable, Equatable {
     package enum Step: String, Sendable {
         case none, replacing, copied, renamedToTemp
+        /// The sink has published the file under its final name, and it is not verified yet.
+        case published
         /// The item has made the folder at its destination, or shares one with the item that has, and gives it the
         /// date and permissions of its own source at the end.
         case madeFolder

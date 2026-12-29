@@ -12,6 +12,8 @@ struct Verification: Sendable {
         case noCommonChecksum
         /// The destination has made the copy itself, and only its size was compared.
         case serverSideCopy
+        /// The same, and the source is not what it was before the copy.
+        case sourceChanged
     }
 
     let source: any FileSystem

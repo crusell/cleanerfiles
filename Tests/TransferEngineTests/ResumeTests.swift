@@ -339,7 +339,8 @@ struct Unit_Transfer_Resume {
             if details.sourceSnapshot?.modified == later { withNew.append(try await copy.length) }
         }
         try await copy.checkResult(try await copy.run(), changed)
-        #expect(withNew.values == [nil])
+        // Of an upload also when it is published.
+        #expect(withNew.values == (partial == .upload ? [nil, nil] : [nil]))
     }
 
     /// Then nothing is known yet that would make the item start over.

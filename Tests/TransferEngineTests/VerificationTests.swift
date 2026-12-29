@@ -173,6 +173,72 @@ struct Unit_Transfer_Verification {
         #expect(copy.recorded.openStreams == 0)
     }
 
+    /// A log that is written to all the time.
+    @Test(arguments: [false, true])
+    func aSourceThatGrowsWhileTheSystemCopiesIt(moves: Bool) async throws {
+        let memory = try await fromAndTo()
+        try await memory.put(new, at: "from/file")
+        var recorded = RecordingFileSystem(memory)
+        recorded.before = {
+            guard $0.operation == .copyWithinFileSystem else { return }
+            let length = try await memory.stat($0.paths[0], followSymlinks: false).size ?? 0
+            try await memory.put(bytes(Int(length) + 5, seed: 1), at: "from/file")
+        }
+        var setup = ItemCopySetup(
+            source: recorded, try path("from/file"), destination: recorded, try path("to/file"))
+        setup.removesSource = moves
+        if moves {
+            await #expect(throws: VFSError.copyHasWrongSize) { _ = try await setup.run() }
+            #expect(try await memory.names(in: "from") == ["file"])
+        } else {
+            #expect(try await setup.run().verification == .downgraded(reason: "sourceChanged"))
+            #expect(try await memory.content("to/file") == bytes(new.count + 5, seed: 1))
+        }
+    }
+
+    // MARK: After an interruption
+
+    /// What another program does with the object before the next run.
+    private enum Meanwhile: CaseIterable, Sendable { case nothing, removed, replaced }
+
+    @Test(arguments: Meanwhile.allCases)
+    private func aPublishedCopyIsVerifiedInTheNextRun(_ meanwhile: Meanwhile) async throws {
+        var copy = try await Case(.readBack, to: Self.publishing)
+        copy.recorded.before = { if $0.operation == .openRead { throw VFSError.connectionLost } }
+        await #expect(throws: VFSError.connectionLost) { _ = try await copy.run() }
+        #expect(copy.setup.item.step == .published)
+
+        var next = copy.setup.again()
+        next.source = copy.source
+        let recorded = RecordingFileSystem(copy.destination)
+        next.destination = recorded
+        if meanwhile != .nothing { try await copy.destination.remove(path("to/file")) }
+        if meanwhile == .replaced {
+            // Not ours any more, so it is asked about and stays.
+            try await copy.destination.put(old, at: "to/file")
+            await #expect(throws: ConflictOutcome.self) { _ = try await next.run(chunkSize: chunk) }
+            #expect(try await copy.destination.content("to/file") == old)
+            return
+        }
+        let details = try await next.run(chunkSize: chunk)
+        #expect(details.verification == .passed)
+        #expect(details.step == .none)
+        #expect(recorded.calls(.openWrite).count == (meanwhile == .nothing ? 0 : 1))
+        #expect(try await copy.destination.content("to/file") == new)
+        #expect(next.control.bytesDone == UInt64(new.count))
+    }
+
+    /// It would remove its source for whatever has the name by then.
+    @Test func aPublishedMoveIsNotTakenForItsOwn() async throws {
+        var copy = try await Case(.readBack, to: Self.publishing)
+        copy.moves = true
+        copy.recorded.before = { if $0.operation == .openRead { throw VFSError.connectionLost } }
+        await #expect(throws: VFSError.connectionLost) { _ = try await copy.run() }
+        #expect(copy.setup.item.step == .none)
+        await #expect(throws: ConflictOutcome.self) { _ = try await copy.setup.again().run(chunkSize: chunk) }
+        #expect(try await copy.source.content("from/file") == new)
+    }
+
     // MARK: Mismatch
 
     /// How the wrong bytes are found.

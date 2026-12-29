@@ -90,6 +90,7 @@ struct Performing: Sendable {
     /// Another item of the folder has the same name but for the case. It is told whether the case counts.
     var collides: @Sendable (_ ignoringCase: Bool) -> Bool = { _ in false }
     var hasSkippedChildren = false
+    var hasFailedChildren = false
     var control = RunControl(speedLimit: nil)
     /// Runs before the details are recorded. An error means that they are not.
     var beforeSave: @Sendable (ItemDetails) async throws -> Void = { _ in }
@@ -115,7 +116,8 @@ struct Performing: Sendable {
             save: { [beforeSave, saved] details in
                 try await beforeSave(details)
                 saved.append(details)
-            }, rememberedChoices: remembered, collidesWithSibling: collides, hasSkippedChildren: hasSkippedChildren)
+            }, rememberedChoices: remembered, collidesWithSibling: collides, hasSkippedChildren: hasSkippedChildren,
+            hasFailedChildren: hasFailedChildren)
         return try await DataPath(chunkSize: chunkSize).perform(work)
     }
 

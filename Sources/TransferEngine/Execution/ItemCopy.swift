@@ -80,10 +80,10 @@ private struct Attempt {
     var isLink: Bool { work.item.item.kind == .symlink }
 
     mutating func run() async throws {
-        let wasReplacing = details.step == .replacing
+        let wasInterrupted = details.step == .replacing || details.step == .published
         if try await !isPublished() {
             try await copyOrRaiseConflict()
-        } else if wasReplacing {
+        } else if wasInterrupted {
             try await finishInterrupted()
         }
         if removesSource { try await removeSource() }
@@ -92,6 +92,12 @@ private struct Attempt {
     /// Whether an earlier run has given the new file its final name.
     private mutating func isPublished() async throws -> Bool {
         if details.step == .copied { return true }
+        if details.step == .published {
+            let isComplete = try await isPublishedFileComplete()
+            details.step = .none
+            if !isComplete { try await work.save(details) }
+            return isComplete
+        }
         guard details.step == .replacing else { return false }
         let isPublished = try await publication.settle()
         if isPublished {
@@ -239,10 +245,17 @@ private struct Attempt {
             }
         } else {
             var preserved = try await preservedAttributes(of: entry, for: capabilities)
-            if removesSource, replaces, !isTemporary { preserved.leaveNewDate() }
+            // The look at the source folder can be answered from the cache of a mount.
+            if removesSource, let existing, replaces,
+                !isTemporary || proofOfOneFolder != nil && existing.canBeSameFile(as: entry)
+            {
+                preserved.leaveNewDate()
+            }
             let copied = try await copyBytes(
                 of: entry, to: target, isTemporary, replaces, check, preserved, from: offset)
-            try await verify(target, isTemporary, copied, isResumed: offset != nil, capabilities)
+            if !isTemporary { try await notePublished() }
+            try await verify(target, mayRemove: !isTemporary, copied, isResumed: offset != nil, capabilities)
+            if !isTemporary { details.step = .none }
             attributes = preserved
         }
         if isTemporary { try await publish(over: existing, check) }
@@ -263,7 +276,7 @@ private struct Attempt {
     private mutating func finish(with attributes: PreservedAttributes) async {
         do {
             try await attributes.apply(
-                to: publication.final, on: destination, isCloned: details.wasServerSide, &details)
+                to: publication.final, on: destination, work, isServerSide: details.wasServerSide, &details)
         } catch {
             details.warn(ItemWarning.attributesDropped)
         }
@@ -271,11 +284,52 @@ private struct Attempt {
 
     /// The run that gave the file its final name ended before it had set the rest.
     private mutating func finishInterrupted() async throws {
+        do {
+            guard let entry = try await unchangedSource() else { return }
+            let capabilities = try await destination.capabilities(at: publication.directory)
+            await finish(with: try await preservedAttributes(of: entry, for: capabilities))
+        } catch {
+            if work.isEnded(by: error) { throw error }
+            details.warn(ItemWarning.attributesDropped)
+        }
+    }
+
+    /// Nil if it is not what was copied any more.
+    private func unchangedSource() async throws -> Entry? {
         guard let entry = try await source.entryIfPresent(at: from), entry.kind == .file,
             details.sourceSnapshot?.isSameVersion(as: Snapshot(entry)) == true
-        else { return }
+        else { return nil }
+        return entry
+    }
+
+    /// The next run then knows whose file it is. Not that of a move: something else of the same size can have taken its
+    /// place by then, and the source would be removed for that. So a move asks what to do with it.
+    private mutating func notePublished() async throws {
+        let wasPartial = details.isDirectPartial
+        details.isDirectPartial = false
+        if !removesSource {
+            details.step = .published
+            try await work.save(details)
+        } else if wasPartial {
+            // The check can fail before the next save, and a later upload is not ours.
+            try? await work.save(details)
+        }
+    }
+
+    /// The sink had published the file, and the run ended before it was verified. False if it has to be judged like any
+    /// other: it is not removed here, because it can be somebody else's by now.
+    private mutating func isPublishedFileComplete() async throws -> Bool {
         let capabilities = try await destination.capabilities(at: publication.directory)
-        await finish(with: try await preservedAttributes(of: entry, for: capabilities))
+        do {
+            try await verify(
+                publication.final, mayRemove: false, details.sourceSnapshot?.size, isResumed: false, capabilities)
+        } catch VFSError.notFound {
+            return false
+        } catch let error as VFSError where error.isMismatch {
+            return false
+        }
+        work.control.bytesDone = details.sourceSnapshot?.size ?? work.control.bytesDone
+        return true
     }
 
     private func resume(_ capabilities: Capabilities) -> Resume {
@@ -385,13 +439,10 @@ private struct Attempt {
                 // The last chunk boundary is past, and `finish` can publish.
                 try throwIfCancelled()
                 if !isTemporary { _ = try await isStillToBeReplaced(check) }
-                try await output.finish()
-                if isReading { await input.close() }
-                if details.isDirectPartial {
-                    details.isDirectPartial = false
-                    // The check of a move can fail before the next save, and a later upload is not ours.
-                    if removesSource { try? await work.save(details) }
+                do { try await output.finish() } catch let error as VFSError where error == .attributesNotSet {
+                    details.warn(ItemWarning.attributesDropped)
                 }
+                if isReading { await input.close() }
                 return count
             } catch {
                 await output.abort()
@@ -461,7 +512,7 @@ private struct Attempt {
 
     /// Of a move, and of a copy that went on from partial data, at least the size is checked. What differs is deleted.
     private mutating func verify(
-        _ target: VFSPath, _ isTemporary: Bool, _ copied: UInt64?, isResumed: Bool, _ capabilities: Capabilities
+        _ target: VFSPath, mayRemove: Bool, _ copied: UInt64?, isResumed: Bool, _ capabilities: Capabilities
     ) async throws {
         let asked = work.spec.verification
         let verification = Verification(
@@ -471,8 +522,14 @@ private struct Attempt {
             details.verification = try await verification.check(
                 asked == .none && (removesSource || isResumed) ? .size : asked, copied: copied,
                 isServerSide: details.wasServerSide, needsSize: removesSource)
-        } catch let error as VFSError where error.isMismatch && !isTemporary {
-            try await destination.removeIfPresent(target)
+        } catch let error as VFSError where error.isMismatch {
+            // The file system has copied what was there by then, which can be more than there was before.
+            if details.wasServerSide, !removesSource, try await unchangedSource() == nil {
+                details.verification = .downgraded(reason: Verification.Downgrade.sourceChanged.rawValue)
+                return
+            }
+            details.step = .none
+            if mayRemove { try await destination.removeIfPresent(target) }
             throw error
         }
     }

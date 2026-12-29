@@ -74,6 +74,48 @@ struct Unit_Transfer_Attributes {
         #expect(try await recorded.content("to/file") == content)
     }
 
+    /// The sink says that only they are missing.
+    @Test func aSinkThatCannotSetTheAttributesIsAWarning() async throws {
+        var (setup, recorded) = try await copy()
+        recorded.afterFinish = { throw VFSError.attributesNotSet }
+        setup.destination = recorded
+        #expect(try await setup.run().warnings == dropped)
+        #expect(try await recorded.content("to/file") == content)
+        #expect(recorded.calls(.openWrite).count == 1)
+    }
+
+    /// Not as on the Mac, where the copy has them already.
+    @Test(arguments: [false, true])
+    func aCopyThatTheServerMakesGetsThemAfterwards(canSetDate: Bool) async throws {
+        let memory = try await fromAndTo(far, capabilities { $0.setModified = canSetDate })
+        try await memory.put(content, at: "from/file")
+        try await memory.setAttributes(path("from/file"), AttributeChanges(permissions: 0o640))
+        let recorded = RecordingFileSystem(memory)
+        var setup = ItemCopySetup(
+            source: recorded, try path("from/file"), destination: recorded, try path("to/file"))
+        setup.asks = { $0.preservePermissions = true }
+        let modified = try await memory.stat(path("from/file"), followSymlinks: false).modified
+        let details = try await setup.run()
+        #expect(details.wasServerSide)
+        #expect(details.warnings == (canSetDate ? [] : dropped))
+        #expect(
+            recorded.changes == (canSetDate ? [AttributeChanges(modified: modified)] : [])
+                + [AttributeChanges(permissions: 0o640)])
+    }
+
+    /// The look for the temporary name is answered from a cache, so only the date can tell that both are one file.
+    @Test func aMoveThatMayReplaceItselfLeavesItsDate() async throws {
+        var (setup, recorded) = try await copy()
+        try await recorded.put(bytes(content.count, seed: 7), at: "to/file")
+        try await recorded.setAttributes(path("to/file"), AttributeChanges(modified: then))
+        setup.removesSource = true
+        setup.policy = .overwrite
+        #expect(try await setup.run().warnings == dropped)
+        #expect(recorded.options.last?.modified == nil)
+        #expect(recorded.changes.count == 1)
+        #expect(try await recorded.content("to/file") == content)
+    }
+
     // MARK: Permissions
 
     @Test(arguments: Self.ends, [false, true])
@@ -216,7 +258,104 @@ struct Unit_Transfer_Attributes {
         #expect(recorded.changes == [AttributeChanges(modified: then)])
     }
 
+    /// The new file is complete, so an error of this last step does not fail it.
+    @Test func aReplacementThatWasInterruptedNeedsNoAttributes() async throws {
+        var (setup, recorded) = try await copy(to: (far, capabilities { $0.atomicRename = false }))
+        try await recorded.put(content, at: "to/file")
+        var source = RecordingFileSystem(setup.source)
+        source.before = { if $0.operation == .stat { throw VFSError.permissionDenied($0.paths[0]) } }
+        setup.source = source
+        setup.policy = .overwrite
+        setup.details.step = .replacing
+        setup.details.tempName = setup.to.components.last?.partName
+        setup.details.sourceSnapshot = Snapshot(size: UInt64(content.count), modified: then, etag: nil)
+        #expect(try await setup.run().warnings == dropped)
+    }
+
     // MARK: Folders
+
+    /// `/from/a` of nobody may write to it, after its start.
+    private func startedFolder() async throws -> (Performing, InMemoryFileSystem, RecordingFileSystem) {
+        let source = try await folders(["a": then])
+        try await source.setAttributes(path("from/a"), AttributeChanges(permissions: 0o555))
+        try await source.setAttributes(path("from/a"), AttributeChanges(modified: then))
+        let recorded = RecordingFileSystem(try await fromAndTo())
+        var performing = try Performing(.copy, .directory, from: (source, "from/a"), to: (recorded, "to/a"))
+        performing.item.apply(try await performing.run())
+        return (performing, source, recorded)
+    }
+
+    /// What failed can then be copied again.
+    @Test func aFolderThatIsNotCompleteStaysWritable() async throws {
+        var (performing, _, recorded) = try await startedFolder()
+        performing.hasFailedChildren = true
+        #expect(try await performing.run(.finish).warnings == dropped)
+        #expect(recorded.changes == [AttributeChanges(modified: then)])
+    }
+
+    @Test func aFolderWhoseSourceIsAFileByNowKeepsItsMode() async throws {
+        let (performing, source, recorded) = try await startedFolder()
+        try await source.remove(path("from/a/file-a"))
+        try await source.remove(path("from/a"))
+        try await source.put(content, at: "from/a")
+        #expect(try await performing.run(.finish).warnings == dropped)
+        #expect(recorded.changes.isEmpty)
+    }
+
+    /// Only a lost connection or a stop ends the run: then the folder is finished again.
+    @Test(arguments: [VFSError.timedOut, .serverBusy, .connectionLost])
+    func aFolderDoesNotFailForItsDate(_ error: VFSError) async throws {
+        var (performing, _, recorded) = try await startedFolder()
+        recorded.before = { if $0.operation == .setAttributes { throw error } }
+        performing.destination = recorded
+        if error == .connectionLost {
+            await #expect(throws: error) { try await performing.run(.finish) }
+        } else {
+            #expect(try await performing.run(.finish).warnings == dropped)
+        }
+    }
+
+    /// Whether the folder is moved onto itself is then not known.
+    @Test(arguments: [
+        VFSError.nameInvalid(""), .unsupported(operation: "createDirectory"), .permissionDenied(.root),
+    ])
+    func aServerThatRefusesTheMarkerFolderStillMerges(_ error: VFSError) async throws {
+        let source = try await folders(["a": then])
+        var recorded = RecordingFileSystem(try await fromAndTo(far))
+        try await recorded.createDirectory(path("to/a"))
+        let folder = try path("to/a")
+        recorded.before = { if $0.operation == .createDirectory, $0.paths != [folder] { throw error } }
+        var performing = try Performing(.copy, .directory, from: (source, "from/a"), to: (recorded, "to/a"))
+        performing.item.removeSourceAfter = true
+        performing.policy = .overwrite
+        performing.remembered = [.directoryExists: .merge]
+        #expect(try await performing.run().step == .none)
+        #expect(recorded.calls(.createDirectory).count > 1)
+    }
+
+    /// `Foo` is made by the job and `foo` was there: on this server they are two folders.
+    @Test func aFolderOfAnotherSpellingKeepsItsOwn() async throws {
+        let source = try await fromAndTo()
+        for place in ["from/x", "from/x/Foo", "from/y", "from/y/foo"] {
+            try await source.createDirectory(path(place))
+        }
+        for name in 1...20 { try await source.put(content, at: "from/x/Foo/\(name)") }
+        try await source.put(content, at: "from/y/foo/1")
+        let recorded = RecordingFileSystem(try await fromAndTo(far))
+        try await recorded.createDirectory(path("to/foo"))
+        try await withDataPath(source, recorded) { test in
+            let sources = try ["from/x/Foo", "from/y/foo"].map { SourceRef(location: try .at($0)) }
+            let job = try await test.queue.submit(
+                JobSpec(
+                    operation: .copy(sources: sources, destinationDirectory: .at("to", on: far)),
+                    conflictPolicy: .overwrite))
+            if try await test.settled(job).contains(where: { $0.item.state == .needsDecision }) {
+                try await test.answer(try await test.conflicts(1)[0], .merge)
+            }
+            #expect(try await test.ended(job).job.state == .completed)
+        }
+        #expect(recorded.calls(.setAttributes).map(\.paths) == [[try path("to/Foo")]])
+    }
 
     /// `/from/<name>/...` with `/from/<name>/file` in it, all of them old.
     private func folders(_ dates: [String: Timestamp], _ id: FileSystemID = .local) async throws -> InMemoryFileSystem {
