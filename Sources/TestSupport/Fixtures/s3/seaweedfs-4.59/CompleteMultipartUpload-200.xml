@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Location>http://127.0.0.1:42201/cfm-s10/ops-seaweedfs-path-1798457293/multi%20part%2B%C3%A5%F0%9F%93%A6.bin</Location><Bucket>cfm-s10</Bucket><Key>ops-seaweedfs-path-1798457293/multi part+å📦.bin</Key><ETag>&#34;3f2231314298d8f4e5dd594868738133-4&#34;</ETag><ChecksumCRC64NVME>lT+fy/rj5Hg=</ChecksumCRC64NVME><ChecksumType>FULL_OBJECT</ChecksumType></CompleteMultipartUploadResult>

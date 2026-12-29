@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchBucket</Code><Message>The specified bucket does not exist</Message><Resource>/cfm-no-such-bucket</Resource><RequestId>18F5676462F683E600167841</RequestId><BucketName>cfm-no-such-bucket</BucketName></Error>

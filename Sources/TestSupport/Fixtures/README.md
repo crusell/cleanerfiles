@@ -5,7 +5,8 @@ Read through `Fixtures`. The subdirectories of `docs/testing.md` section 4.5 are
 - `listings/` (FTP)
 - `transcripts/`
 - `sftp/` (packet captures)
-- `sigv4/`
+- `sigv4/`: the test vectors of AWS for Signature Version 4, unmodified, with their licence (Apache-2.0); see its README.
+- `s3/<server>-<version>/`: S3 answers of SeaweedFS and Garage, captured by spike S10; see its README.
 - `webdav/<server>-<version>/`: replies of real servers, captured by spike S11 (December 2026). `<request>.headers` has the status line and the headers, `<request>.xml` the 207 document, `<request>.body` any other body. `depth0` and `depth1` are of one folder with 18 entries, the same on every server; `depth1-odd` has names that some servers change or leave out. Host names are replaced by `dav.example`; cookies and nonces are redacted.
 - `askpass/`
 - `archives/`: all made for this project.
