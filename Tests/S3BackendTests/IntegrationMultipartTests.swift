@@ -112,7 +112,9 @@ struct Integration_S3_Multipart {
             let file = try folder.appending("a +%é")
             let place = try #require(Place(file))
             var request = place.request("PUT")
-            request.headers = [("Content-Type", "text/x-test"), ("x-amz-meta-note", "kept")]
+            request.headers = [
+                ("Content-Type", "text/x-test"), ("x-amz-meta-note", "kept"), ("x-amz-tagging", "keep%20it=a%2Bb"),
+            ]
             request.body = content
             try await files.client.head(request)
 
@@ -124,6 +126,10 @@ struct Integration_S3_Multipart {
             let head = try await files.client.head(try #require(Place(copy)).request("HEAD"))
             #expect(head["Content-Type"] == "text/x-test")
             #expect(head["x-amz-meta-note"] == "kept")
+            // Garage has no tags.
+            let uploads = ObjectUploads(client: files.client, place: place)
+            let tags = try await uploads.tags(of: try #require(Place(copy)))
+            #expect(encodedQuery(tags) == (server.key == TestServer.s3Main.key ? "keep%20it=a%2Bb" : ""))
 
             let renamed = try folder.appending("renamed")
             try await files.rename(copy, to: renamed, overwrite: false)

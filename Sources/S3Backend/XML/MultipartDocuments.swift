@@ -12,6 +12,13 @@ package func resultETag(_ document: Data) throws -> String {
     try XMLTree(document, root: "CompleteMultipartUploadResult", "CopyObjectResult", "CopyPartResult").required("ETag")
 }
 
+/// The answer to `GetObjectTagging`.
+func objectTags(_ document: Data) throws -> [(name: String, value: Data)] {
+    try XMLTree(document, root: "Tagging").all("TagSet").flatMap { $0.all("Tag") }.map {
+        (try $0.required("Key"), Data(($0["Value"] ?? "").utf8))
+    }
+}
+
 /// The region in the answer to `GetBucketLocation`. Amazon leaves out that of its first region, and has an old name for
 /// another.
 func bucketRegion(_ document: Data) throws -> String {

@@ -91,22 +91,19 @@ struct ObjectUploads: Sendable {
 
     /// The parts that a write can go on from; nil if there are none.
     func continuable() async throws -> StoredParts? {
-        let newest = try await newest()
-        guard newest.count == 1 else { return nil }
-        return try await parts(of: newest[0])
+        guard let newest = try await newest() else { return nil }
+        return try await parts(of: newest)
     }
 
-    /// Aborts what `continuable` finds, and the uploads of which it cannot tell the newest. Any other can belong to
-    /// somebody else.
+    /// Aborts what `continuable` finds. Any other can belong to somebody else, and the engine cannot ask about it.
     func abortStale() async throws {
-        let newest = try await newest()
-        if newest.count == 1, try await parts(of: newest[0]) == nil { return }
+        guard let stored = try await continuable() else { return }
         // Keys that may not abort can still write.
-        for id in newest { _ = try await told { try await abort(id) } }
+        _ = try await told { try await abort(stored.uploadID) }
     }
 
-    /// The upload that was started last; more than one if they share the time.
-    private func newest() async throws -> [String] {
+    /// The upload that was started last; nil if there is none, or if more than one share the time.
+    private func newest() async throws -> String? {
         var uploads: [UploadListing.Upload] = []
         var marker: UploadListing.Marker?
         repeat {
@@ -118,7 +115,7 @@ struct ObjectUploads: Sendable {
                 request.query.append(("key-marker", marker.key))
                 if let id = marker.uploadID { request.query.append(("upload-id-marker", Data(id.utf8))) }
             }
-            guard let page = try await told({ try UploadListing(await client.document(request)) }) else { return [] }
+            guard let page = try await told({ try UploadListing(await client.document(request)) }) else { return nil }
             uploads += page.uploads.filter { $0.key == place.key }
             guard page.next != marker else { break }
             marker = page.next
@@ -126,8 +123,9 @@ struct ObjectUploads: Sendable {
         func time(_ upload: UploadListing.Upload) -> (Int64, Int32) {
             upload.initiated.map { ($0.seconds, $0.nanoseconds) } ?? (.min, 0)
         }
-        guard let last = uploads.map(time).max(by: <) else { return [] }
-        return uploads.filter { time($0) == last }.map(\.id)
+        guard let last = uploads.max(by: { time($0) < time($1) }), uploads.count(where: { time($0) == time(last) }) == 1
+        else { return nil }
+        return last.id
     }
 
     private func parts(of id: String) async throws -> StoredParts? {
@@ -166,7 +164,10 @@ struct ObjectUploads: Sendable {
         from source: Place, _ head: HTTPResponse, size: UInt64, partSize: UInt64,
         progress: (@Sendable (_ bytesDone: UInt64) -> Void)?, checkPath: () async throws -> Void
     ) async throws {
-        let id = try await create(head.describingHeaders)
+        // CopyObject takes them over by itself, and after a move there is no other place to find them.
+        let tags = try await tags(of: source)
+        let id = try await create(
+            head.describingHeaders + (tags.isEmpty ? [] : [("x-amz-tagging", encodedQuery(tags))]))
         do {
             var etags: [String] = []
             for start in stride(from: 0, to: size, by: UInt64.Stride(partSize)) {
@@ -184,6 +185,19 @@ struct ObjectUploads: Sendable {
             // Nobody continues it.
             abortInBackground(id)
             throw error
+        }
+    }
+
+    /// None if the store has no tags. That the keys may not read them is an error: there can be some.
+    func tags(of object: Place) async throws -> [(name: String, value: Data)] {
+        var request = object.request("GET")
+        request.query = [("tagging", Data())]
+        do { return try objectTags(await client.document(request)) } catch let refusal as S3Refusal
+            where [404, 405, 501].contains(refusal.status) || refusal.code == "NotImplemented"
+        {
+            return []
+        } catch VFSError.protocolViolation {
+            return []
         }
     }
 

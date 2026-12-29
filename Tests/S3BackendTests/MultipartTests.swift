@@ -354,16 +354,18 @@ struct Transcript_S3_Multipart {
         try await play(
             [
                 Self.oneUpload, Self.twoParts, Self.aborted("u%201", status(204)), Self.noFolder,
-                // Nobody can tell which is the newest. One is gone already.
+                // Nobody can tell which is the newest, so the engine has not asked about them.
                 Self.listed(Self.uploads(("f", "u 1", Self.late), ("f", "u2", Self.late), ("f", "u3", Self.early))),
-                Self.aborted("u%201", status(204)), Self.aborted("u2", refusal(404, "NoSuchUpload")), Self.noFolder,
+                Self.noFolder,
+                // It is gone already.
+                Self.oneUpload, Self.twoParts, Self.aborted("u%201", refusal(404, "NoSuchUpload")), Self.noFolder,
                 // It is not known to be ours.
                 Self.oneUpload, Exchange("GET /b/f?uploadId=u%201", Self.parts()), Self.noFolder,
                 // These keys may not abort, but they may write.
                 Self.oneUpload, Self.twoParts, Self.aborted("u%201", refusal(403, "AccessDenied")), Self.noFolder,
             ], sizes: Self.sizes
         ) { files async throws in
-            for _ in 1...4 {
+            for _ in 1...5 {
                 let sink = try await files.openWrite(Self.file, options: WriteOptions(mode: .truncate))
                 await sink.abort()
             }
@@ -389,9 +391,13 @@ struct Transcript_S3_Multipart {
     private static let head = Exchange(
         "HEAD /b/s",
         "S: HTTP/1.1 200 OK\nS: Content-Length: 11\nS: ETag: \"v1\"\nS: Content-Type: text/x\nS: X-Amz-Meta-A: 1\nS:\n")
-    private static let createdCopy = Exchange(
-        "POST /b/f?uploads=", headers: ["content-type: text/x", "x-amz-meta-a: 1"],
-        reply("<InitiateMultipartUploadResult><UploadId>u 1</UploadId></InitiateMultipartUploadResult>"))
+    private static func tags(_ answer: String) -> Exchange { Exchange("GET /b/s?tagging=", answer) }
+    private static let noTags = tags(reply("<Tagging><TagSet/></Tagging>"))
+    private static func createdCopy(_ headers: String...) -> Exchange {
+        Exchange(
+            "POST /b/f?uploads=", headers: ["content-type: text/x", "x-amz-meta-a: 1"] + headers,
+            reply("<InitiateMultipartUploadResult><UploadId>u 1</UploadId></InitiateMultipartUploadResult>"))
+    }
 
     private static func copied(_ number: Int, _ range: String, _ answer: String? = nil) -> Exchange {
         Exchange(
@@ -402,11 +408,38 @@ struct Transcript_S3_Multipart {
             ], answer ?? reply("<CopyPartResult><ETag>\"e\(number)\"</ETag></CopyPartResult>"))
     }
 
+    /// CopyObject keeps them, and a move removes the source.
+    @Test func aLargeCopyKeepsTheTags() async throws {
+        let tagged = Self.tags(
+            reply(
+                "<Tagging><TagSet><Tag><Key>keep it</Key><Value>a&amp;b</Value></Tag><Tag><Key>x</Key><Value/></Tag></TagSet></Tagging>"
+            ))
+        try await play(
+            [
+                Self.head, tagged, Self.createdCopy("x-amz-tagging: keep%20it=a%26b&x="), Self.copied(1, "0-3"),
+                Self.copied(2, "4-7"), Self.copied(3, "8-10"), Exchange("HEAD /b/f", status(404)), Self.noFolder,
+                Self.completed(3),
+            ], sizes: Self.sizes
+        ) { files async throws in
+            try await files.copyWithinFileSystem(path("b/s"), to: Self.file, progress: nil)
+        }
+    }
+
+    /// Nobody would hear that they are lost.
+    @Test func tagsThatMayNotBeReadFailALargeCopy() async throws {
+        try await play([Self.head, Self.tags(refusal(403, "AccessDenied"))], sizes: Self.sizes) { files async throws in
+            await #expect(throws: VFSError.permissionDenied(path("b/s"))) {
+                try await files.copyWithinFileSystem(path("b/s"), to: Self.file, progress: nil)
+            }
+        }
+    }
+
     @Test func aLargeObjectIsCopiedInRanges() async throws {
         let done = Recorder<UInt64>()
         try await play(
             [
-                Self.head, Self.createdCopy, Self.copied(1, "0-3"), Self.copied(2, "4-7"), Self.copied(3, "8-10"),
+                Self.head, Self.tags(refusal(501, "NotImplemented")), Self.createdCopy(), Self.copied(1, "0-3"),
+                Self.copied(2, "4-7"), Self.copied(3, "8-10"),
                 Exchange("HEAD /b/f", status(404)), Self.noFolder, Self.completed(3),
             ], sizes: Self.sizes
         ) { files async throws in
@@ -419,7 +452,8 @@ struct Transcript_S3_Multipart {
     @Test func aLargeCopyDoesNotReplaceWhatSomebodyMadeMeanwhile() async throws {
         try await play(
             Self.isNew + [
-                Self.head, Self.createdCopy, Self.copied(1, "0-3"), Self.copied(2, "4-7"), Self.copied(3, "8-10"),
+                Self.head, Self.noTags, Self.createdCopy(), Self.copied(1, "0-3"), Self.copied(2, "4-7"),
+                Self.copied(3, "8-10"),
                 Exchange("HEAD /b/f", status(200)), Self.aborted("u%201", status(204)),
             ], sizes: Self.sizes
         ) { files async throws in
@@ -432,7 +466,7 @@ struct Transcript_S3_Multipart {
     @Test func aFailedLargeCopyLeavesNoParts() async throws {
         try await play(
             [
-                Self.head, Self.createdCopy, Self.copied(1, "0-3"),
+                Self.head, Self.noTags, Self.createdCopy(), Self.copied(1, "0-3"),
                 Self.copied(2, "4-7", refusal(412, "PreconditionFailed")),
                 Exchange("DELETE /b/f?uploadId=u%201", status(204)),
             ], sizes: Self.sizes
