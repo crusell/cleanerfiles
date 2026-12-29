@@ -86,6 +86,64 @@ extension Unit_SFTP_FileIO {
         #expect(setup.server.violations == [])
     }
 
+    /// The mode that was asked for can be on the partial file already.
+    @Test func sinkRefusesToResumeAFileThatIsReadOnly() async throws {
+        let setup = try await Setup()
+        setup.server.put(target.sftpBytes, pattern(9), permissions: 0o444)
+        setup.refuse(.permissionDenied) { if case .open = $0 { true } else { false } }
+        await expect(.unsupported(operation: "resume")) {
+            try await setup.open(WriteOptions(mode: .resume(at: 9)))
+        }
+        #expect(setup.content == pattern(9))
+    }
+
+    /// Whoever opens takes `cancelled` for "there is no file" and forgets the name.
+    @Test func sinkWhoseCreationIsCancelledLeavesNoFile() async throws {
+        let setup = try await Setup()
+        setup.server.override = { if case .open = $0 { .hold } else { nil } }
+        let opening = Task { try await setup.open() }
+        try await waitUntil { setup.server.held.count == 1 }
+        opening.cancel()
+        await expect(.cancelled) { try await opening.valueInTime }
+        #expect(setup.content == Data())
+        setup.server.release(0)
+        try await waitUntil { setup.content == nil }
+        try await setup.expectClosed()
+        #expect(setup.kinds == ["OPEN", "CLOSE", "REMOVE"])
+    }
+
+    /// The file is that of somebody else.
+    @Test func sinkWhoseCreationIsCancelledAndRefusedRemovesNothing() async throws {
+        let setup = try await Setup()
+        setup.server.put(target.sftpBytes, pattern(9))
+        setup.server.override = { if case .open = $0 { .hold } else { nil } }
+        let opening = Task { try await setup.open() }
+        try await waitUntil { setup.server.held.count == 1 }
+        opening.cancel()
+        await expect(.cancelled) { try await opening.valueInTime }
+        setup.server.release(0)
+        try await waitUntil { await setup.session.pipeline.load.outstanding == 0 }
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(setup.content == pattern(9))
+        #expect(setup.kinds == ["OPEN"])
+    }
+
+    @Test func sinkWhoseCreationIsCancelledBeforeItIsSentSendsNothing() async throws {
+        let setup = try await Setup()
+        setup.channel.blockWrites()
+        let other = Task { try await setup.session.pipeline.request { .lstat(id: $0, path: []) } }
+        try await setup.channel.waitForBlockedWrite()
+        let opening = Task { try await setup.open() }
+        try await waitUntil { await setup.session.pipeline.load.outstanding == 2 }
+        opening.cancel()
+        await expect(.cancelled) { try await opening.valueInTime }
+        try await waitUntil { await setup.session.pipeline.load.outstanding == 1 }
+        setup.channel.unblockWrites()
+        _ = try await other.valueInTime
+        #expect(setup.kinds == ["another"])
+        #expect(setup.content == nil)
+    }
+
     @Test func sinkClosesTheHandleWhenOpeningIsCancelled() async throws {
         let setup = try await Setup()
         setup.server.put(target.sftpBytes, pattern(9))
@@ -788,7 +846,7 @@ extension Unit_SFTP_FileIO {
             ])
     }
 
-    @Test(arguments: ["fsync", "FSETSTAT", "CLOSE"])
+    @Test(arguments: ["fsync", "CLOSE"])
     func sinkFinishFailsWithEachOfItsSteps(_ step: String) async throws {
         let setup = try await Setup()
         setup.server.override = { request in
@@ -798,16 +856,45 @@ extension Unit_SFTP_FileIO {
         let sink = try await setup.open(WriteOptions(mode: .create, modified: time(5)))
         try await sink.write(pattern(10))
         await expect(failure) { try await sink.finish() }
-        #expect(setup.gaps.contains(target) == (step != "FSETSTAT"))
+        #expect(setup.gaps.contains(target))
         await expect(failure) { try await sink.finish() }
         await expect(failure) { try await sink.write(pattern(1)) }
         try await sink.abortInTime()
         try await waitUntil { setup.closes == 1 }
         #expect(setup.kinds.last == "CLOSE")
-        #expect(setup.gaps.contains(target) == (step != "FSETSTAT"))
+        #expect(setup.gaps.contains(target))
         // The double leaves a handle open whose CLOSE it refuses.
         #expect(setup.server.openHandles == (step == "CLOSE" ? 1 : 0))
         #expect(setup.server.violations == [])
+    }
+
+    /// Such as cloud storage behind SFTP.
+    @Test(arguments: [SFTPStatusCode.failure, .permissionDenied, .unsupported])
+    func sinkFinishClosesAFileWhoseAttributesAreRefused(_ code: SFTPStatusCode) async throws {
+        let setup = try await Setup()
+        setup.server.override = { request in
+            guard case .fsetstat(let id, _, _) = request else { return nil }
+            return .reply(.status(id: id, code: code, text: nil))
+        }
+        let sink = try await setup.open(WriteOptions(mode: .create, modified: time(5)))
+        try await sink.write(pattern(10))
+        await expect(.attributesNotSet) { try await sink.finish() }
+        #expect(setup.kinds.last == "CLOSE")
+        #expect(setup.content == pattern(10))
+        #expect(!setup.gaps.contains(target))
+        try await sink.abortInTime()
+        try await setup.expectClosed()
+    }
+
+    /// SFTP counts the seconds from 1970 to 2106.
+    @Test func sinkFinishSaysThatADateIsLost() async throws {
+        let setup = try await Setup()
+        let sink = try await setup.open(WriteOptions(mode: .create, modified: time(-1)))
+        try await sink.write(pattern(10))
+        await expect(.attributesNotSet) { try await sink.finish() }
+        #expect(!setup.kinds.contains("FSETSTAT"))
+        #expect(setup.content == pattern(10))
+        try await setup.expectClosed()
     }
 
     /// OpenSSH answers fsync only after the data is on the disk.

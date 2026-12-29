@@ -55,12 +55,13 @@ extension SFTPSession {
     ) async throws -> SFTPFileSink {
         precondition(window > 0)
         var attributes = SFTPAttributes(permissions: options.permissions.map { UInt32($0 & 0o777) })
+        var isDateLost = false
         if let modified = options.modified {
-            // WriteOptions: applied when the backend can.
             if let seconds = UInt32(exactly: modified.seconds) {
                 attributes.times = .init(accessed: seconds, modified: seconds)
             } else {
                 log.warning("SFTP cannot hold the modification time of an upload, so it is not set")
+                isDateLost = true
             }
         }
 
@@ -70,14 +71,19 @@ extension SFTPSession {
         let handle: [UInt8]
         switch options.mode {
         case .create:
-            handle = try await pipeline.openFile(path, [.write, .create, .exclusive], initial)
+            handle = try await pipeline.createFile(path, initial)
             gaps.opened(path, isNew: true)
         case .truncate:
             handle = try await pipeline.openFile(path, [.write, .create, .truncate], initial)
             gaps.opened(path, isNew: false)
         case .resume(let length):
             guard !gaps.contains(path) else { throw VFSError.unsupported(operation: "resume") }
-            handle = try await pipeline.openFile(path, .write)
+            do {
+                handle = try await pipeline.openFile(path, .write)
+            } catch VFSError.permissionDenied {
+                // `finish` may have made it read-only before the connection was lost.
+                throw VFSError.unsupported(operation: "resume")
+            }
             do {
                 guard try await pipeline.attributes(of: handle, path: path).size == length else {
                     throw VFSError.unsupported(operation: "resume")
@@ -90,7 +96,7 @@ extension SFTPSession {
         }
         let upload = SFTPUpload(session: self, path: path, handle: handle, offset: offset, window: window, gaps: gaps)
         return SFTPFileSink(
-            upload, attributes: attributes == SFTPAttributes() ? nil : attributes,
+            upload, attributes: attributes == SFTPAttributes() ? nil : attributes, isDateLost: isDateLost,
             syncs: syncsOnFinish && extensions.supported.contains(.fsync))
     }
 }
@@ -106,11 +112,14 @@ actor SFTPFileSink: ByteSink {
     private let upload: SFTPUpload
     /// To set on finish; nil if nothing was asked for.
     private let attributes: SFTPAttributes?
+    /// A date was asked for that SFTP cannot hold.
+    private let isDateLost: Bool
     private let syncs: Bool
 
-    fileprivate init(_ upload: SFTPUpload, attributes: SFTPAttributes?, syncs: Bool) {
+    fileprivate init(_ upload: SFTPUpload, attributes: SFTPAttributes?, isDateLost: Bool, syncs: Bool) {
         self.upload = upload
         self.attributes = attributes
+        self.isDateLost = isDateLost
         self.syncs = syncs
     }
 
@@ -145,9 +154,11 @@ actor SFTPFileSink: ByteSink {
         }
     }
 
-    /// The sink has ended also when this throws.
+    /// The sink has ended also when this throws. Attributes that the server refuses are only missing: the file is closed
+    /// like any other.
     func finish() async throws {
         let (handle, pipeline) = (upload.handle, upload.session.pipeline)
+        var isIncomplete = isDateLost
         do {
             try upload.startFinishing()
             while let oldest = upload.oldestPiece() { try await acknowledge(oldest, in: .finishing) }
@@ -161,7 +172,11 @@ actor SFTPFileSink: ByteSink {
                 let reply = try await upload.request {
                     .fsetstat(id: $0, handle: handle, attributes: attributes)
                 }
-                try await pipeline.checkStatus(reply, path: upload.path, operation: "FSETSTAT")
+                guard case .status(_, let code, _) = reply else {
+                    throw await pipeline.violation("SFTP reply of the wrong type to FSETSTAT")
+                }
+                // If the connection is lost, CLOSE finds out.
+                if code != .ok { isIncomplete = true }
             }
             let close = try upload.claimClose()
             await pipeline.start(close) { .close(id: $0, handle: handle) }
@@ -171,6 +186,7 @@ actor SFTPFileSink: ByteSink {
         } catch {
             throw await upload.failed(error, operation: "finish")
         }
+        if isIncomplete { throw VFSError.attributesNotSet }
     }
 
     /// Keeps what was written, because a paused transfer continues it with `.resume(at:)`.

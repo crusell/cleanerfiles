@@ -40,13 +40,47 @@ extension SFTPPipeline {
         _ path: VFSPath, _ flags: SFTPOpenFlags, _ attributes: SFTPAttributes = SFTPAttributes()
     ) async throws -> [UInt8] {
         let bytes = path.sftpBytes
-        switch try await request({ .open(id: $0, path: bytes, flags: flags, attributes: attributes) }) {
-        case .handle(_, let handle):
-            // The reply can arrive before the cancellation: then the handle is ours, and nobody else would close it.
-            guard !Task.isCancelled else {
-                closeFile(handle)
-                throw VFSError.cancelled
+        let reply = try await request { .open(id: $0, path: bytes, flags: flags, attributes: attributes) }
+        let handle = try await openedHandle(reply, path: path)
+        // The reply can arrive before the cancellation: then the handle is ours, and nobody else would close it.
+        guard !Task.isCancelled else {
+            closeFile(handle)
+            throw VFSError.cancelled
+        }
+        return handle
+    }
+
+    /// OPEN of a file that must not exist yet. When this throws `cancelled`, the caller takes it that there is no file, so
+    /// one that the server makes all the same is removed as soon as the reply says so.
+    nonisolated func createFile(_ path: VFSPath, _ attributes: SFTPAttributes) async throws -> [UInt8] {
+        guard !Task.isCancelled else { throw VFSError.cancelled }
+        let bytes = path.sftpBytes
+        let pending = SFTPPendingReply()
+        await start(pending) {
+            .open(id: $0, path: bytes, flags: [.write, .create, .exclusive], attributes: attributes)
+        }
+        let reply: SFTPReply
+        do {
+            reply = try await pending.value()
+        } catch VFSError.cancelled {
+            // A task of its own, because a cancelled task can send nothing.
+            Task {
+                await withdraw([pending])
+                guard let reply = try? await pending.value(),
+                    let handle = try? await openedHandle(reply, path: path)
+                else { return }
+                // Some servers do not remove an open file.
+                _ = try? await request { .close(id: $0, handle: handle) }
+                _ = try? await request { .remove(id: $0, path: bytes) }
             }
+            throw VFSError.cancelled
+        }
+        return try await openedHandle(reply, path: path)
+    }
+
+    private nonisolated func openedHandle(_ reply: SFTPReply, path: VFSPath) async throws -> [UInt8] {
+        switch reply {
+        case .handle(_, let handle):
             return handle
         case .status(_, let code, let text) where code != .ok:
             throw VFSError(code, text, path: path, operation: "OPEN")
