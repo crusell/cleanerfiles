@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>PreconditionFailed</Code><Message>At least one of the pre-conditions you specified did not hold</Message><Resource>/cfm-s10/cfm-err/x</Resource><RequestId>18F5676465002BAE1674BA6C</RequestId><Key>cfm-err/x</Key><BucketName>cfm-s10</BucketName></Error>

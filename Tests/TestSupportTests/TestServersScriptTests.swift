@@ -56,6 +56,7 @@ struct Unit_VFS_TestServersScript {
 
     @Test(arguments: [
         [], ["bogus"], ["up", "bogus"], ["up", "--native", "now"], ["status", "now"], ["record", "now"],
+        ["hosts", "now"],
     ])
     func wrongArgumentsPrintTheUsage(arguments: [String]) async throws {
         try await withCheckout { checkout in
@@ -72,6 +73,59 @@ struct Unit_VFS_TestServersScript {
             let result = try await checkout.run([command])
             #expect(result.status == 1)
             #expect(result.output.contains("Docker is not available"), "\(result.output)")
+        }
+    }
+
+    /// What the resolver answers for each of the two names of virtual-hosted S3, and whether that is enough.
+    struct Resolution: Sendable, CustomTestStringConvertible {
+        let testDescription: String
+        let service: [String]
+        let bucket: [String]
+        let isEnough: Bool
+    }
+
+    private static let loopback = ["127.0.0.1"]
+    private static let elsewhere = "192.0.2.1"  // TEST-NET-1 of RFC 5737
+
+    @Test(arguments: [
+        Resolution(testDescription: "both IPv4", service: loopback, bucket: loopback, isEnough: true),
+        Resolution(
+            testDescription: "both IPv4 and IPv6", service: ["127.0.0.1", "::1"], bucket: ["::1", "127.0.0.1"],
+            isEnough: true),
+        Resolution(testDescription: "neither", service: [], bucket: [], isEnough: false),
+        Resolution(testDescription: "service name only", service: loopback, bucket: [], isEnough: false),
+        Resolution(testDescription: "bucket name only", service: [], bucket: loopback, isEnough: false),
+        Resolution(
+            testDescription: "also another address", service: ["127.0.0.1", elsewhere], bucket: loopback,
+            isEnough: false),
+        Resolution(testDescription: "another address only", service: loopback, bucket: [elsewhere], isEnough: false),
+    ])
+    func hostsAsksForTheLinesUnlessBothNamesResolveHere(resolution: Resolution) async throws {
+        try await withCheckout { checkout in
+            // In place of the resolver: the script gives the name as the last argument.
+            let answer = { (addresses: [String]) in addresses.map { "echo '\($0)'; " }.joined() }
+            let stub = checkout.stubs.appending(path: "perl")
+            try checkout.write(
+                """
+                #!/bin/sh
+                for name; do :; done
+                case $name in
+                s3.localhost) \(answer(resolution.service));;
+                cfmtest.s3.localhost) \(answer(resolution.bucket));;
+                esac
+
+                """, to: stub)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+
+            let result = try await checkout.run(["hosts"])
+            let lines = result.output.split(separator: "\n")
+            for line in ["127.0.0.1 s3.localhost", "127.0.0.1 cfmtest.s3.localhost"] {
+                #expect(lines.contains(Substring(line)) == !resolution.isEnough, "\(result.output)")
+            }
+            #expect(result.status == (resolution.isEnough ? 0 : 1), "\(result.output)")
+            #expect(result.output.contains("no /etc/hosts lines are needed") == resolution.isEnough, "\(result.output)")
+            // It only prints: no command that would change the file.
+            for command in ["sudo", ">>", "tee "] { #expect(!result.output.contains(command), "\(result.output)") }
         }
     }
 
