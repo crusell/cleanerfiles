@@ -94,7 +94,7 @@ private struct Holder: Codable {
         death = .now
     }
 
-    /// Logs in, opens a channel, leaves the ids in the folder and calls `die`, which does not return.
+    /// Logs in, opens a channel, leaves the ids in the folder and calls `die`, which ends the process.
     static func run(_ root: String, _ route: Route, _ kind: Channel, die: () -> Void) async throws {
         let test = try SSHTestConnection(root: root)
         try await test.transport.connect(route.spec(), prompts: answering(try #require(TestEndpoints.password)))
@@ -113,6 +113,8 @@ private struct Holder: Codable {
             master: try #require(await test.transport.masterPID), client: try processID(of: channel))
         try JSONEncoder().encode(holder).write(to: URL(filePath: "\(root)/holder"))
         die()
+        // Another thread may take the signal. This one must not get to the end meanwhile, where the transport ends `ssh`.
+        try await Task.sleep(for: .seconds(60))
         withExtendedLifetime((test, channel)) {}
     }
 }
