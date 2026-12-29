@@ -31,9 +31,9 @@ public func withDeadline<T: Sendable>(
 }
 
 /// Asks again and again until the condition holds.
-public func waitUntil(_ condition: @escaping @Sendable () -> Bool) async throws {
+public func waitUntil(_ condition: @escaping @Sendable () async -> Bool) async throws {
     try await withDeadline(.seconds(30)) {
-        while !condition() {
+        while !(await condition()) {
             try await Task.sleep(for: .milliseconds(10))
         }
     }

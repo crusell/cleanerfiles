@@ -221,6 +221,21 @@ struct Unit_App_ColumnView {
         #expect(columns.view.columns.allSatisfy { $0.frame.height == columns.view.scrollView.contentSize.height })
     }
 
+    @Test("The folder that leads to the next column is in view, however long its own column is")
+    func selectedFolderInView() async throws {
+        let columns = try await Columns()
+        defer { columns.close() }
+        for number in 100..<300 {
+            try await columns.files.createDirectory(path("a", "c", "\(number)"))
+        }
+        columns.tab.navigate(to: Location(fileSystem: .local, path: path("a", "c", "299")))
+        await columns.wait { columns.view.columns.count == 4 && columns.selected[2] == ["299"] }
+        let table = columns.view.columns[2].list.table
+        await columns.wait { table.numberOfRows == 201 }
+        let row = try #require(table.selectedRowIndexes.first)
+        #expect(table.visibleRect.contains(table.rect(ofRow: row)))
+    }
+
     @Test("The divider changes the width of its column and moves the ones after it, down to a least width")
     func divider() async throws {
         let columns = try await Columns()
