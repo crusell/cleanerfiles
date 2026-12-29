@@ -343,6 +343,7 @@ struct Unit_Transfer_RecoveryJournal: SchedulerFixtures {
         + [TransferItem.Step.replacing, .published, .copied, .renamedToTemp].map {
             Left(state: .running, isRemote: true, tempName: .part, step: $0)
         }
+        + [false, true].map { Left(state: .running, isRemote: $0, step: .continuing, isMarked: $0) }
 
     @Test(arguments: End.allCases)
     private func dataIsNotTrustedAfterAnEndWithoutOrder(_ end: End) throws {

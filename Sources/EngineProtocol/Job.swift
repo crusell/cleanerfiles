@@ -114,10 +114,35 @@ public struct JobItem: Codable, Sendable, Equatable {
     public struct ItemConflict: Codable, Sendable, Equatable {
         public var kind: ConflictKind
         public var decision: ConflictDecision?  // nil until the user has chosen
+        public var canResume: Bool  // only for `partialExists`: whether `resume` is accepted
+        /// The answer to the other question of the item, as long as it counts: one is about what has the final name,
+        /// the other about partial data. Only the engine uses it.
+        public var earlier: Answer?
+        /// Only for `partialExists`: the question is about a file with the name that a replaced file gets for a moment,
+        /// and not about the partial data. Only the engine uses it.
+        public var isAboutOldFile: Bool
 
-        public init(kind: ConflictKind, decision: ConflictDecision?) {
+        public struct Answer: Codable, Sendable, Equatable {
+            public var kind: ConflictKind
+            public var decision: ConflictDecision
+            public var isAboutOldFile: Bool
+
+            public init(kind: ConflictKind, decision: ConflictDecision, isAboutOldFile: Bool = false) {
+                self.kind = kind
+                self.decision = decision
+                self.isAboutOldFile = isAboutOldFile
+            }
+        }
+
+        public init(
+            kind: ConflictKind, decision: ConflictDecision?, canResume: Bool = false, earlier: Answer? = nil,
+            isAboutOldFile: Bool = false
+        ) {
             self.kind = kind
             self.decision = decision
+            self.canResume = canResume
+            self.earlier = earlier
+            self.isAboutOldFile = isAboutOldFile
         }
     }
 
@@ -278,9 +303,11 @@ public struct Conflict: Codable, Sendable, Equatable {
     public var source: Entry?
     public var destination: Entry?  // nil when a remotely edited file is gone
     public var remaining: Int
+    public var canResume: Bool  // only for `partialExists`: whether `resume` is accepted
 
     public init(
-        jobID: JobID, itemID: JobItemID, kind: ConflictKind, source: Entry?, destination: Entry?, remaining: Int
+        jobID: JobID, itemID: JobItemID, kind: ConflictKind, source: Entry?, destination: Entry?, remaining: Int,
+        canResume: Bool = false
     ) {
         self.jobID = jobID
         self.itemID = itemID
@@ -288,6 +315,7 @@ public struct Conflict: Codable, Sendable, Equatable {
         self.source = source
         self.destination = destination
         self.remaining = remaining
+        self.canResume = canResume
     }
 }
 

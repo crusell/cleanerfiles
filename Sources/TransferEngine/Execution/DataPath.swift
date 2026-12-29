@@ -25,15 +25,10 @@ package struct DataPath: ItemPerformer {
     package func removeMany(
         _ items: [TransferItem], on fileSystem: any FileSystem
     ) async throws -> [JobItemID: VFSError] {
-        let failures = try await fileSystem.removeMany(items.compactMap { $0.item.source?.path })
+        // Not there is what was wanted, also after an interrupted call that had removed it.
+        let failures = try await fileSystem.removeManyIfPresent(items.compactMap { $0.item.source?.path })
         var failed: [JobItemID: VFSError] = [:]
-        for item in items {
-            switch item.item.source.flatMap({ failures[$0.path] }) {
-            // Not there is what was wanted, also after an interrupted call that had removed it.
-            case nil, .notFound?: break
-            case let error?: failed[item.item.id] = error
-            }
-        }
+        for item in items { failed[item.item.id] = item.item.source.flatMap { failures[$0.path] } }
         return failed
     }
 
@@ -439,9 +434,9 @@ private struct MoveByRename {
         guard (source.kind == .directory) == (work.item.item.kind == .directory) else { throw VFSError.sourceChanged }
         let check = ConflictCheck(work: work, destination: fileSystem, capabilities: capabilities, source: source)
         let isExchange = !capabilities.atomicRename && source.kind != .directory && existing.isFileOrLink
-        let names = isExchange ? [try exchange.old] : []
+        let old = isExchange ? try exchange.old : nil
 
-        switch try await check.resolution(onto: existing, needing: names, &details) {
+        switch try await check.resolution(onto: existing, needing: old, &details) {
         case .merge:
             details.conflict = JobItem.ItemConflict(kind: .directoryExists, decision: .merge)
             try await work.save(details)

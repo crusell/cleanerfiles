@@ -59,13 +59,16 @@ extension TransferItem {
         tempName != nil || isDirectPartial || step != .none && step != .madeFolder
     }
 
-    /// Or the user has agreed that what is there is replaced. That was not about what somebody else writes there later.
+    /// Or the user has agreed that what is there is replaced or continued. That was not about what somebody else
+    /// writes there later.
     var dependsOnDestination: Bool {
         if reliesOnDestination { return true }
-        return switch item.conflict?.decision {
-        case .replace, .replaceIfNewer, .replaceFolder, .startOver: true
-        case nil, .skip, .keepBoth, .merge, .resume, .stop: false
-        }
+        return item.conflict?.decisions.contains { decision in
+            switch decision {
+            case .replace, .replaceIfNewer, .replaceFolder, .startOver, .resume: true
+            case .skip, .keepBoth, .merge, .stop: false
+            }
+        } == true
     }
 
     /// Somebody else writes where the item has partial data, so from now on it is not its own. What the user has decided
@@ -77,7 +80,11 @@ extension TransferItem {
         distrustsPartialData = false
         step = .none
         var details = ItemDetails(self)
-        if item.state != .needsDecision { details.conflict = nil }
+        details.conflict = item.conflict.flatMap { conflict in
+            item.state == .needsDecision
+                ? JobItem.ItemConflict(kind: conflict.kind, decision: nil, isAboutOldFile: conflict.isAboutOldFile)
+                : nil
+        }
         apply(details)
         // Nothing is performed again, so this only says that a clean-up is owed.
         if item.state == .cancelled { wasInterrupted = false }

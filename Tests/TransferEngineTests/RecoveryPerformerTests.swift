@@ -353,11 +353,12 @@ struct Unit_Transfer_RecoveryPerformer {
     func aPartialFileThatTheRowDoesNotKnowIsAskedAbout(_ id: FileSystemID) async throws {
         let tree: Tree = [".file.cfmpart": .file(Data(new.prefix(2 * chunk)))]
         var transfer = try await Transfer(to: id, tree: tree)
-        #expect(try await raised { try await transfer.run() }.askedKind == .partialExists)
+        let question: ConflictOutcome = try await raised { try await transfer.run() }
+        #expect(question.askedKind == .partialExists)
+        // Its end can be missing or wrong, so nobody is offered to go on from it.
+        #expect(question.canResume == false)
         #expect(try await transfer.tree == tree)
         #expect(transfer.modes == [] && transfer.recorded.calls(.remove) == [])
-        // `M2-T27` adds Resume, which must not be offered for a marked item.
-        #expect(ConflictRules.decisions(for: .partialExists) == [.skip, .startOver, .stop])
 
         transfer.performing = transfer.performing.decided(.partialExists, .startOver)
         #expect(transfer.performing.item.distrustsPartialData)

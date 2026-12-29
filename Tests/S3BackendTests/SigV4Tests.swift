@@ -133,7 +133,7 @@ private func vectorNames() throws -> [String] {
         }
         let request = CanonicalRequest(
             method: vector.method, path: encodedPath(Data(vector.normalizedPath.utf8)),
-            query: encodedQuery(vector.query), headers: headers, bodyHash: bodyHash)
+            query: encodedQuery(vector.query.map { ($0.0, Data($0.1.utf8)) }), headers: headers, bodyHash: bodyHash)
         #expect(request.text == (try vector.expected("canonical-request")))
         #expect(scope.stringToSign(request) == (try vector.expected("string-to-sign")))
         let signer = RequestSigner(
@@ -147,7 +147,8 @@ private func vectorNames() throws -> [String] {
     /// From "Examples: Signature Calculations" in the S3 documentation, compared with the page on 2026-12-29, as are the
     /// next two tests.
     @Test func theDocumentedListRequestIsSigned() throws {
-        let headers = sign(exampleSigner(), query: encodedQuery([("prefix", "J"), ("max-keys", "2")]))
+        let headers = sign(
+            exampleSigner(), query: encodedQuery([("prefix", "J"), ("max-keys", "2")].map { ($0.0, Data($0.1.utf8)) }))
         #expect(
             try authorization(headers).hasSuffix(
                 "Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7"))
@@ -158,7 +159,8 @@ private func vectorNames() throws -> [String] {
     @Test(arguments: [0, 1000, -1000] as [Int64])
     func theDocumentedLifecycleRequestIsSignedInServerTime(_ offset: Int64) throws {
         let headers = sign(
-            exampleSigner(offset: offset), query: encodedQuery([("lifecycle", "")]), at: exampleTime - offset)
+            exampleSigner(offset: offset), query: encodedQuery([("lifecycle", "")].map { ($0.0, Data($0.1.utf8)) }),
+            at: exampleTime - offset)
         #expect(
             try authorization(headers).hasSuffix(
                 "Signature=fea454ca298b7da1c68078a5d1bdbfbbe0d65c699e0f91ac7a200a0136783543"))
@@ -205,7 +207,9 @@ private func vectorNames() throws -> [String] {
 
     @Test func aQueryIsEncodedAndSorted() {
         let items = [("prefix", "a b/+å"), ("delimiter", "/"), ("list-type", "2"), ("a", "2"), ("a", "1"), ("a-b", "")]
-        #expect(encodedQuery(items) == "a=1&a=2&a-b=&delimiter=%2F&list-type=2&prefix=a%20b%2F%2B%C3%A5")
+        #expect(
+            encodedQuery(items.map { ($0.0, Data($0.1.utf8)) })
+                == "a=1&a=2&a-b=&delimiter=%2F&list-type=2&prefix=a%20b%2F%2B%C3%A5")
     }
 
     @Test func theAmazonHeadersAreSignedAndOthersAreNot() throws {

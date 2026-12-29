@@ -497,7 +497,7 @@ struct Unit_Transfer_DataPathCopy {
         #expect(setup.saved.values.isEmpty)
     }
 
-    @Test(arguments: [ConflictPolicy.ask, .skip, .keepBoth, .overwriteIfNewer, .resume])
+    @Test(arguments: [ConflictPolicy.ask, .skip, .keepBoth, .overwriteIfNewer])
     func anExistingFileIsReplacedOnlyByOverwrite(policy: ConflictPolicy) async throws {
         var copy = try await Case(Way(replaces: true))
         copy.setup.policy = policy

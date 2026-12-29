@@ -81,7 +81,7 @@ services:
     <<: *sshd
     build: { context: ./images/sshd, target: base }
     environment: { <<: *user-environment, SSHD_CONF: main }
-    tmpfs: ["/home/test/full:size=16m"]
+    tmpfs: ["/home/test/full:size=16m,mode=1777"] # without the mode, a restart makes it 755
     cap_add: [NET_ADMIN] # for netem in the fault tier
 
   sshd-totp:

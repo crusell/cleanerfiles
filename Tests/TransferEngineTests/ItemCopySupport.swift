@@ -18,10 +18,13 @@ struct ItemCopySetup: Sendable {
     /// Changes what the job asks for.
     var asks: @Sendable (inout JobSpec) -> Void = { _ in }
     var quarantinesDownloads = true
+    var resumesAutomatically = true
     /// Those of the item when the run starts.
     var details: ItemDetails
     /// What the user chose for all conflicts of a kind.
     var remembered: [ConflictKind: ConflictDecision] = [:]
+    /// What ended the run before this one, if the queue has recorded it.
+    var lastError: VFSError?
     /// Another item of the folder has the same name but for the case.
     var collides = false
     var control = RunControl(speedLimit: nil)
@@ -44,7 +47,7 @@ struct ItemCopySetup: Sendable {
             to: Location(fileSystem: destination.id, path: to))
         item.removeSourceAfter = removesSource
         item.apply(saved.values.last ?? details)
-        return item
+        return lastError.map { item.failed(with: $0) } ?? item
     }
 
     func run(chunkSize: Int = ItemCopy.chunkSize) async throws -> ItemDetails {
@@ -58,7 +61,7 @@ struct ItemCopySetup: Sendable {
                 try await beforeSave(details)
                 saved.append(details)
             }, rememberedChoices: remembered, collidesWithSibling: { [collides] _ in collides },
-            quarantinesDownloads: quarantinesDownloads)
+            quarantinesDownloads: quarantinesDownloads, resumesAutomatically: resumesAutomatically)
         return try await ItemCopy(work, removesSource: removesSource, chunkSize: chunkSize).run()
     }
 
@@ -153,10 +156,12 @@ struct Performing: Sendable {
     }
 
     /// The same item after the user has answered.
-    func decided(_ kind: ConflictKind, _ decision: ConflictDecision?) -> Performing {
+    func decided(
+        _ kind: ConflictKind, _ decision: ConflictDecision?, isAboutOldFile: Bool = false
+    ) -> Performing {
         var next = again()
         var details = ItemDetails(next.item)
-        details.conflict = JobItem.ItemConflict(kind: kind, decision: decision)
+        details.conflict = JobItem.ItemConflict(kind: kind, decision: decision, isAboutOldFile: isAboutOldFile)
         next.item.apply(details)
         return next
     }
@@ -192,12 +197,25 @@ func raised<Success>(
 extension ConflictOutcome {
     /// The kind that the user is asked about.
     var askedKind: ConflictKind? {
-        if case .ask(let kind, _, _) = self { kind } else { nil }
+        if case .ask(let kind, _, _, _, _) = self { kind } else { nil }
+    }
+
+    /// Whether the user may choose to go on from what is there.
+    var offersResume: Bool {
+        if case .ask(_, _, _, let canResume, _) = self { canResume } else { false }
     }
 
     /// The name of what the user is asked about.
     var askedName: String? {
-        if case .ask(_, _, let destination) = self { destination?.name.display } else { nil }
+        if case .ask(_, _, let destination, _, _) = self { destination?.name.display } else { nil }
+    }
+
+    var canResume: Bool {
+        if case .ask(_, _, _, let canResume, _) = self { canResume } else { false }
+    }
+
+    var isAboutOldFile: Bool {
+        if case .ask(_, _, _, _, let isAboutOldFile) = self { isAboutOldFile } else { false }
     }
 }
 
@@ -233,9 +251,33 @@ func bytes(_ count: Int, seed: UInt64) -> Data {
     SeededContent(seed: seed).bytes(at: 0, count: count)
 }
 
+/// Where the data of an unfinished copy is kept.
+enum Partial: Sendable, CaseIterable {
+    case temporaryFile
+    /// The parts of an upload to a sink that publishes on finish.
+    case upload
+
+    var capabilities: Capabilities {
+        TransferEngineTests.capabilities { $0.sinkPublishesAtomically = self == .upload }
+    }
+
+    /// How much there is of `/to/file`. Nil if there is nothing.
+    func length(on destination: InMemoryFileSystem) async throws -> UInt64? {
+        switch self {
+        case .temporaryFile: try await destination.content("to/.file.cfmpart").map { UInt64($0.count) }
+        case .upload: try await destination.resumableWriteOffset(path("to/file"))
+        }
+    }
+}
+
 extension FileSystem {
     func put(_ data: Data, at text: String) async throws {
         try await writeFile(path(text), data, options: WriteOptions(mode: .truncate))
+    }
+
+    func put(_ data: Data, at text: String, _ modified: Timestamp) async throws {
+        try await put(data, at: text)
+        try await setAttributes(path(text), AttributeChanges(modified: modified))
     }
 
     /// Nil if nothing is there.

@@ -11,9 +11,10 @@ extension TransferQueue {
     package func resolveConflict(_ resolution: ConflictResolution) throws {
         let decision = resolution.decision
         guard let record = try activeJob(resolution.jobID), let item = record.items[resolution.itemID],
-            item.item.state == .needsDecision, let kind = item.item.conflict?.kind
+            item.item.state == .needsDecision, let conflict = item.item.conflict
         else { return }
-        guard ConflictRules.decisions(for: kind).contains(decision) else {
+        let kind = conflict.kind
+        guard conflict.accepts(decision) else {
             throw VFSError.unsupported(operation: "resolveConflict")
         }
         if decision == .stop { return try cancel(resolution.jobID) }
@@ -21,7 +22,11 @@ extension TransferQueue {
             var answered: Set = [item.item.id]
             if resolution.applyToAll {
                 change.job.rememberedChoices[kind] = decision
-                answered.formUnion(record.openConflicts[kind] ?? [])
+                // Those that cannot go on from their partial data still ask.
+                answered.formUnion(
+                    (record.openConflicts[kind] ?? []).filter {
+                        record.items[$0]?.item.conflict?.accepts(decision) == true
+                    })
             }
             for id in answered { try change.answer(id, with: decision) }
         }
@@ -63,6 +68,15 @@ extension TransferQueue {
         if let haltError { throw haltError }
         return active.values.contains { $0.madeFolders[folder]?.contains { $0 != id } == true }
     }
+
+    /// What `ItemWork.isWrittenByOther` answers. An item that was writing to the file knows it until somebody else claims
+    /// the name (`forgetPartialData`). In a job from the journal no other item does.
+    func isWritten(byOtherThan id: JobItemID, of job: JobID) throws -> Bool {
+        if let haltError { throw haltError }
+        guard let record = active[job], let item = record.items[id], let target = item.target else { return true }
+        if let writers = record.writers, writers[ClaimKey(target)] == nil { return false }
+        return item.step != .continuing
+    }
 }
 
 extension ConflictOutcome {
@@ -88,37 +102,45 @@ extension JobChange {
             try moveDescendants(of: id, from: item.target?.path.components.count ?? 0, to: path)
             try update(id) {
                 $0.resultPath = path
+                // The answer was for the temporary file of the other name.
+                $0.conflict = $0.conflict?.without(.partialExists)
                 $0.state = again
             }
-        case .ask(let kind, let source, let destination):
+        case .ask(let kind, let source, let destination, let canResume, let isAboutOldFile):
             guard isConnected else { return try update(id) { $0.state = .waitingForConnection } }
-            if let choice = job.rememberedChoices[kind] {
-                let answer = JobItem.ItemConflict(kind: kind, decision: choice)
-                // A performer that has this answer and asks all the same would go on asking for ever.
-                if item.item.conflict != answer {
-                    return try update(id) {
-                        $0.conflict = answer
-                        $0.state = again
-                    }
+            var conflict = JobItem.ItemConflict(
+                kind: kind, decision: nil, canResume: canResume, earlier: item.item.conflict?.answer(besides: kind),
+                isAboutOldFile: isAboutOldFile)
+            // A performer that has this answer and asks all the same would go on asking for ever.
+            if let choice = job.rememberedChoices[kind], conflict.accepts(choice),
+                item.item.conflict?.decision(for: kind) != choice
+            {
+                conflict.decision = choice
+                return try update(id) {
+                    $0.conflict = conflict
+                    $0.state = again
                 }
             }
             try update(id) {
-                $0.conflict = JobItem.ItemConflict(kind: kind, decision: nil)
+                $0.conflict = conflict
                 $0.state = .needsDecision
             }
             raised.append(
                 Conflict(
-                    jobID: job.job.id, itemID: id, kind: kind, source: source, destination: destination, remaining: 0))
+                    jobID: job.job.id, itemID: id, kind: kind, source: source, destination: destination, remaining: 0,
+                    canResume: canResume))
         }
     }
 
-    /// Of an item that waits for it. It starts again, or is skipped.
+    /// Of an item that waits for it. It starts again, or is skipped. One that has partial data starts again also to be
+    /// skipped, because only its performer can delete that.
     fileprivate mutating func answer(_ id: JobItemID, with decision: ConflictDecision) throws {
+        let isOver = decision == .skip && liveItem(id)?.hasPartialData != true
         try update(id) {
             $0.conflict?.decision = decision
-            if decision != .skip { $0.state = .pending }
+            if !isOver { $0.state = .pending }
         }
-        if decision == .skip { try skip(id) }
+        if isOver { try skip(id) }
     }
 
     /// Skips an item, and with it everything below it. What the lister has not found yet, it leaves out. Does nothing if

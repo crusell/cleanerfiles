@@ -190,24 +190,20 @@ struct Integration_SSH_Auth {
             let channel = try await test.transport.openExec("cat")
             let content = SeededContent(seed: 6)
             let sending = Task {
-                var digest = Digest(.sha256)
                 for offset in stride(from: 0, to: size, by: chunk) {
-                    let data = content.bytes(at: offset, count: chunk)
-                    digest.update(data)
-                    try await channel.write(data)
+                    try await channel.write(content.bytes(at: offset, count: chunk))
                 }
-                return digest.finalize()
             }
             defer { sending.cancel() }
-            var digest = Digest(.sha256)
             var received: UInt64 = 0
             while received < size {
                 let data = try #require(try await channel.read(upTo: chunk))
-                digest.update(data)
+                // Not by a digest: without CryptoKit it takes minutes in a debug build.
+                try #require(data == content.bytes(at: received, count: data.count))
                 received += UInt64(data.count)
             }
             #expect(received == size)
-            #expect(try await sending.value == digest.finalize())
+            try await sending.value
             #expect(await channel.close() == 0)
         }
     }

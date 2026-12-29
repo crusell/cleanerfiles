@@ -356,8 +356,10 @@ struct Unit_Transfer_ConflictsPerformer {
             try await copy.destination.put(foreign, at: "to/.file.\(suffix)")
             let first = try await raised { try await copy.run() }
             #expect(first.askedKind == .partialExists)
+            #expect(first.isAboutOldFile == (suffix == "cfmold"))
 
-            var next = copy.performing.decided(.partialExists, .startOver)
+            var next = copy.performing.decided(
+                .partialExists, .startOver, isAboutOldFile: first.isAboutOldFile)
             let second = try await raised { try await next.run() }
             #expect(second.askedKind == .fileExists)
             #expect(next.savedItem.item.conflict == nil)
@@ -918,6 +920,64 @@ struct Unit_Transfer_ConflictsPerformer {
         }
     }
 
+    /// SeaweedFS lists a folder that went with its last object.
+    @Test func aFolderThatIsOnlyListedDoesNotStopTheReplacement() async throws {
+        let (memory, recorded, prepared) = try await replacement(
+            .folderForFolder,
+            capabilities {
+                $0.trash = false
+                $0.bulkRemove = true
+            })
+        var performing = prepared
+        let sub = try path("to/x/sub")
+        var watching = recorded
+        // The link in "to/x", after that folder was listed and before "sub" is.
+        watching.before = { if $0.operation == .removeMany { try await memory.removeTree(sub) } }
+        (performing.source, performing.destination) = (watching, watching)
+        try await performing.run()
+        #expect(recorded.calls(.list).last?.paths == [sub])
+        #expect(try await memory.names(in: "to/x") == [])
+    }
+
+    /// 1,001 files and a link: two calls, and none for a folder.
+    @Test(arguments: [false, true])
+    func filesOfAReplacedFolderAreRemovedAtOnceWherePossible(fails: Bool) async throws {
+        let (memory, recorded, prepared) = try await replacement(
+            .folderForFolder,
+            capabilities {
+                $0.trash = false
+                $0.bulkRemove = true
+            })
+        let names = (0...ReadyItems.removalItems).map { "file\($0)" }
+        for name in names { try await memory.writeFile(path("to/x/\(name)"), Data()) }
+        var performing = prepared
+        let gone = try path("to/x/file7")
+        var watching = recorded
+        watching.before = { call in
+            guard call.operation == .removeMany, call.paths.contains(gone) else { return }
+            if fails {
+                await memory.deny(gone)
+            } else {
+                // Somebody else was faster.
+                try await memory.remove(gone)
+            }
+        }
+        (performing.source, performing.destination) = (watching, watching)
+        if fails {
+            await #expect(throws: VFSError.self) { try await performing.run() }
+            #expect(recorded.calls(.removeMany).count == 1)
+            #expect(try await memory.names(in: "to/x").contains("file7"))
+            #expect(try await memory.content("to/x/sub/file") == old)
+            return
+        }
+        try await performing.run()
+        let calls = recorded.calls(.removeMany).map(\.paths)
+        #expect(calls.map(\.count) == [1000, 2, 1])
+        #expect(try Set(calls.joined()) == Set((names + ["link", "sub/file"]).map { try path("to/x/\($0)") }))
+        #expect(try await memory.names(in: "to/x") == [])
+        #expect(try await memory.content("kept/file") == foreign)
+    }
+
     @Test(arguments: [Given.folderForFolder, .folderForFile, .folderForMovedFile])
     private func aTrashThatFailsRemovesNothing(_ given: Given) async throws {
         let (memory, recorded, prepared) = try await replacement(given, .inMemoryDefault)
@@ -932,7 +992,12 @@ struct Unit_Transfer_ConflictsPerformer {
 
     @Test(arguments: [false, true])
     func aRemovalStopsAtTheNextEntry(isMarkerRefused: Bool) async throws {
-        let (memory, recorded, prepared) = try await replacement(.folderForFolder, capabilities { $0.trash = false })
+        let (memory, recorded, prepared) = try await replacement(
+            .folderForFolder,
+            capabilities {
+                $0.trash = false
+                $0.bulkRemove = false
+            })
         var performing = prepared
         var stopping = recorded
         stopping.before = { [control = performing.control] call in

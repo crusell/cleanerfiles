@@ -4,6 +4,8 @@ import VFS
 /// What to do with an item whose name at the destination is taken.
 package enum ConflictAction: Sendable, Equatable {
     case ask, skip, skipUnclearDate, keepBoth, replace, merge, replaceFolder, startOver
+    /// Go on from what is there. Where that is not possible, it means `ask`.
+    case resume
 }
 
 /// The tables of transfers.md sections 9.1 to 9.5.
@@ -17,14 +19,14 @@ package enum ConflictRules {
         }
     }
 
-    /// What `resolveConflict` accepts. `resume` is in none of them until M2-T27 builds it.
+    /// What `resolveConflict` accepts. `resume` only if the conflict says so too.
     package static func decisions(for kind: ConflictKind) -> Set<ConflictDecision> {
         switch kind {
         case .fileExists: [.skip, .keepBoth, .replace, .replaceIfNewer, .stop]
         case .directoryExists: [.skip, .keepBoth, .merge, .replaceFolder, .stop]
         case .typeMismatch: [.skip, .keepBoth, .replace, .stop]
         case .caseCollision: [.skip, .keepBoth, .stop]
-        case .partialExists: [.skip, .startOver, .stop]
+        case .partialExists: [.skip, .startOver, .resume, .stop]
         case .remoteChanged: [.replace, .skip, .stop]
         }
     }
@@ -49,8 +51,9 @@ package enum ConflictRules {
             case .merge: .merge
             case .replaceFolder: .replaceFolder
             case .startOver: .startOver
-            // Stop cancels the job, so nothing is done to the item. `resume` is valid for no kind yet.
-            case .stop, .resume: .ask
+            case .resume: .resume
+            // Stop cancels the job, so nothing is done to the item.
+            case .stop: .ask
             }
         }
 
@@ -66,6 +69,7 @@ package enum ConflictRules {
             return switch (kind, policy) {
             case (.fileExists, .overwrite): .replace
             case (.fileExists, .overwriteIfNewer): replaceIfNewer(order)
+            case (.fileExists, .resume): .resume
             // Never `replaceFolder`, which only the user can choose.
             case (.directoryExists, .overwrite), (.directoryExists, .overwriteIfNewer): .merge
             default: .ask

@@ -40,11 +40,29 @@ struct ReplacedEntry: Sendable {
         if kind == .directory {
             // Read to its end first: a session with one channel cannot remove during a listing.
             var entries: [Entry] = []
-            for try await batch in fileSystem.list(path) { entries += batch }
+            do {
+                for try await batch in fileSystem.list(path) { entries += batch }
+            } catch VFSError.notFound {
+                // SeaweedFS goes on listing a folder that went with its last object.
+                return
+            }
+            if try await fileSystem.capabilities(at: path).bulkRemove {
+                let others = entries.filter { $0.kind != .directory }
+                entries.removeAll { $0.kind != .directory }
+                try await removeAtOnce(try others.map { try path.appending($0.name) })
+            }
             for entry in entries { try await remove(path.appending(entry.name), entry.kind) }
             try work.throwIfStopRequested()
         }
         try await fileSystem.removeIfPresent(path)
+    }
+
+    private func removeAtOnce(_ paths: [VFSPath]) async throws {
+        for start in stride(from: 0, to: paths.count, by: ReadyItems.removalItems) {
+            try work.throwIfStopRequested()
+            let part = Array(paths[start...].prefix(ReadyItems.removalItems))
+            if let error = try await fileSystem.removeManyIfPresent(part).values.first { throw error }
+        }
     }
 
     // MARK: The source in the folder

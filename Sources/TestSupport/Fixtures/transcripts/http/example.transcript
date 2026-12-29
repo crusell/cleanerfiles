@@ -1,0 +1,51 @@
+# http/example.transcript: the annotated example of an HTTP transcript (testing.md section 4.3).
+#
+# The steps, comments and options are those of ftp/example.transcript, without D: steps and {client}. A script is a
+# list of exchanges: a request (C:), then what the server does (S:). The client may open several connections, and each
+# request takes the next exchange, whichever connection it comes on. After the last one it must send nothing more.
+
+# The request line, then headers in any order, then an empty line. Headers that are not named here are ignored.
+# 'no <name>' means that the header must not be there.
+C: PUT /folder/hello%20there.txt HTTP/1.1
+C: Content-Length: 11
+C: X-Any: *
+C: no Authorization
+C:
+# The body, if the script names it. Several lines are joined with LF, and the last one has no line end. The coding of
+# a chunked body is removed first.
+C: first
+C: again
+# {length} becomes the number of bytes after the empty line. Each line has its CRLF.
+S: HTTP/1.1 201 Created
+S: Content-Length: {length}
+S:
+S: done
+
+C: GET /large HTTP/1.1
+C:
+S: HTTP/1.1 200 OK
+S: Content-Length: {length}
+S:
+# {bytes N} sends N bytes of seeded content, without a line end. As the first line of a body, C: {bytes N} reads that many
+# bytes from the client and leaves the rest where it is.
+S: {bytes 100000}
+# 'wait' goes on when the test calls proceed().
+S: wait
+S: end
+
+C: GET /broken HTTP/1.1
+C:
+S: HTTP/1.1 200 OK
+S: Content-Length: 1000
+S:
+S: only this
+# 'close' and 'abort' end this connection. More exchanges may follow on another.
+S: close
+
+C: GET /endless HTTP/1.1
+C:
+S: HTTP/1.1 200 OK
+S:
+S: {bytes 100000000}
+# Here the client must close the connection. It may do so in the middle of the bytes before.
+C: close

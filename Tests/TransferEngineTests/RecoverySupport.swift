@@ -279,7 +279,7 @@ struct ActionStep: Hashable, Sendable, CustomStringConvertible {
         switch step {
         case .none: nil
         case .replacing, .copied, .published: [.copy, .moveByRename]
-        case .madeFolder: [.copy]
+        case .madeFolder, .continuing: [.copy]
         // Only read: nothing writes it before batch rename (transfers.md section 20.3).
         case .renamedToTemp: [.rename]
         }

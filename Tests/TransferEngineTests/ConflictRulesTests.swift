@@ -15,13 +15,13 @@ private let allDecisions: [ConflictDecision] = [
     .skip, .replace, .replaceIfNewer, .keepBoth, .merge, .replaceFolder, .resume, .startOver, .stop,
 ]
 
-/// What `resolveConflict` accepts (section 9.2). Resume comes with M2-T14.
+/// What `resolveConflict` accepts (section 9.2).
 private let offered: [ConflictKind: Set<ConflictDecision>] = [
     .fileExists: [.skip, .keepBoth, .replace, .replaceIfNewer, .stop],
     .directoryExists: [.skip, .keepBoth, .merge, .replaceFolder, .stop],
     .typeMismatch: [.skip, .keepBoth, .replace, .stop],
     .caseCollision: [.skip, .keepBoth, .stop],
-    .partialExists: [.skip, .startOver, .stop],
+    .partialExists: [.skip, .startOver, .resume, .stop],
     .remoteChanged: [.replace, .skip, .stop],
 ]
 
@@ -66,7 +66,7 @@ private let fileRows: [PolicyRow] = [true, false].flatMap { top -> [PolicyRow] i
         PolicyRow(.fileExists, top, .overwrite, .replace),
         PolicyRow(.fileExists, top, .overwriteIfNewer, .replace, .skip, .skipUnclearDate),
         PolicyRow(.fileExists, top, .keepBoth, .keepBoth),
-        PolicyRow(.fileExists, top, .resume, .ask),
+        PolicyRow(.fileExists, top, .resume, .resume),
     ]
 }
 
@@ -100,7 +100,7 @@ private func action(
 /// to the item: it stays a question.
 private let chosen: [ConflictDecision: ConflictAction] = [
     .skip: .skip, .replace: .replace, .replaceIfNewer: .replace, .keepBoth: .keepBoth, .merge: .merge,
-    .replaceFolder: .replaceFolder, .startOver: .startOver, .stop: .ask,
+    .replaceFolder: .replaceFolder, .startOver: .startOver, .resume: .resume, .stop: .ask,
 ]
 
 @Suite(.tags(.unit))

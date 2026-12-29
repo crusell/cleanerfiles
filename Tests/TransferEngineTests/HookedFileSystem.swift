@@ -83,6 +83,7 @@ struct HookedFileSystem: FileSystem {
         try await wrapped.checksum(path, algorithm: algorithm)
     }
     func remove(_ path: VFSPath) async throws { try await wrapped.remove(path) }
+    func removeMany(_ paths: [VFSPath]) async throws -> [VFSPath: VFSError] { try await wrapped.removeMany(paths) }
     func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
         try await wrapped.rename(from, to: to, overwrite: overwrite)
         try await after(.rename, to)

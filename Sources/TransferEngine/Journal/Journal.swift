@@ -227,7 +227,8 @@ package final class Journal {
             ["id", "destination"],
             """
             FROM items WHERE job_id IN (SELECT id FROM jobs) AND state NOT IN (\(ended))
-            AND temp_name IS NOT NULL AND step = '\(TransferItem.Step.none.rawValue)'
+            AND (temp_name IS NOT NULL AND step = '\(TransferItem.Step.none.rawValue)'
+                OR step = '\(TransferItem.Step.continuing.rawValue)')
             """
         ) { row -> (id: JobItemID, destination: Location?) in
             (try row.integer("id"), try row.optional("destination", row.location))

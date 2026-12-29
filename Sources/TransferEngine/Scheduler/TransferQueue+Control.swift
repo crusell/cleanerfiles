@@ -99,6 +99,7 @@ extension TransferQueue {
         ledger.runningItems = settings.runningItems
         speedLimit.set(settings.speedLimit)
         quarantinesDownloads = settings.quarantinesDownloads
+        resumesAutomatically = settings.resumesInterruptedTransfers
         schedule()
     }
 

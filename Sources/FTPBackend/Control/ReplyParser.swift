@@ -25,6 +25,9 @@ package struct ReplyParser: NIOSingleStepByteToMessageDecoder {
 
     package init() {}
 
+    /// Whether a multi-line reply has begun and its last line is still to come.
+    var isInsideReply: Bool { unfinished != nil }
+
     /// The next reply, or nil if `buffer` does not hold all of it yet.
     package mutating func decode(buffer: inout ByteBuffer) throws -> Reply? {
         while let line = try buffer.readLine() {

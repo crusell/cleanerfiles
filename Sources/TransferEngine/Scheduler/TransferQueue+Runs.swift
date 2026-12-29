@@ -52,6 +52,8 @@ final class Run {
     var hasStalled = false
     /// Of the items that were performed. The journal gets them together when the run ends.
     var results: [JobItemID: Result] = [:]
+    /// The items that have saved details. A copy does so before it goes on or starts over.
+    var saved: Set<JobItemID> = []
     /// The item that `control` was last made ready for.
     var current: JobItemID?
     /// Of `control.streamedBytes`, what the meter of the job has.
@@ -300,9 +302,11 @@ extension TransferQueue {
                     isBeingFilled: { try await self.isBeingFilled($0, besides: id) },
                     isMadeByOther: { try await self.isMade($0, besides: id) },
                     willReplaceFolder: { try await self.willReplaceFolder($0, by: id) },
+                    isWrittenByOther: { try await self.isWritten(byOtherThan: id, of: job) },
                     hasSkippedChildren: run.phase == .finish && run.job.hasSkippedChildren(id),
                     hasFailedChildren: run.phase == .finish && run.job.hasFailedChildren(id),
-                    quarantinesDownloads: quarantinesDownloads)
+                    quarantinesDownloads: quarantinesDownloads,
+                    resumesAutomatically: resumesAutomatically || run.job.stoppedInOrder.contains(id))
                 do {
                     let details = try await performer.perform(work)
                     record(nil, details, for: item, of: run)
@@ -359,6 +363,10 @@ extension TransferQueue {
             throw haltError ?? CancellationError()
         }
         try change(record) { $0.save(details, of: id) }
+        runOfItem[id]?.saved.insert(id)
+        if details.step == .continuing, let target = record.items[id]?.target {
+            record.writers?[ClaimKey(target)] = id
+        }
     }
 
     /// Judged now: a stop that is requested later says nothing about this item. `isPerformed` is false if there was no
@@ -396,7 +404,18 @@ extension TransferQueue {
                 error.map { run.control.stop != nil || VFSError(recording: $0).isInterruption } ?? false
         }
         if outcome.isAttempt { count(&result, for: item, of: run) }
+        noteStop(of: item.item.id, in: run)
         run.results[item.item.id] = result
+    }
+
+    /// An item that did not get to its partial data in this run leaves it as it was, and so the reason too.
+    private func noteStop(of id: JobItemID, in run: Run) {
+        guard run.saved.contains(id) else { return }
+        if run.control.stop == .pause, !run.hasStalled {
+            run.job.stoppedInOrder.insert(id)
+        } else {
+            run.job.stoppedInOrder.remove(id)
+        }
     }
 
     /// The state of an item that has to be performed again.

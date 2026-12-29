@@ -343,9 +343,25 @@ private func singles() throws -> [RecoveryScenario] {
     return result
 }
 
+/// The policy `resume` goes on at the end of the file that has the name. A lost engine leaves it as it was or longer, and
+/// the next one asks where it cannot tell.
+private func continuing(_ publishing: Publishing, downloads: Bool) throws -> RecoveryScenario {
+    let (source, folder): (Spot, Spot) = downloads ? (.server("from/f"), .near("to")) : (.near("from/f"), .server("to"))
+    var scenario = RecoveryScenario(
+        name: "continue file \(downloads ? "down" : "up") \(publishing.rawValue)",
+        tree: [source: new, Spot(side: folder.side, path: "to/f"): .file(Data("new c".utf8))],
+        spec: JobSpec(operation: try operation([source], to: folder, moves: false), conflictPolicy: .resume),
+        answers: [.fileExists: .replace], steps: steps(.copy, .none, .continuing, .published))
+    if downloads { scenario.near = publishing.capabilities } else { scenario.server = publishing.capabilities }
+    return scenario
+}
+
 private func matrix() -> [RecoveryScenario] {
     do {
         var result = try singles()
+        for publishing in [Publishing.atomicRename, .plainRename] {
+            for downloads in [false, true] { result.append(try continuing(publishing, downloads: downloads)) }
+        }
         for moves in [false, true] {
             result += try transfers(new, moves: moves) + transfers(link, moves: moves)
             for taken in TakenFolder.allCases {

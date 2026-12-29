@@ -569,8 +569,10 @@ extension Conformance {
         let denied = context.subject.deniedFile
         let mixed = [removable[0], missing] + [denied].compactMap { $0 } + [removable[1]]
         let refused = try await fileSystem.removeMany(mixed)
+        // A server can count a missing path as removed (S3 DeleteObjects).
         try context.require(
-            refused.count == (denied == nil ? 1 : 2) && refused[missing]?.isNotFound == true
+            Set(refused.keys).isSubset(of: [missing, denied].compactMap { $0 })
+                && refused[missing]?.isNotFound != false
                 && denied.map { refused[$0]?.isPermissionDenied == true } != false,
             "removeMany with a missing and a denied path returned \(refused)")
         for path in removable {
