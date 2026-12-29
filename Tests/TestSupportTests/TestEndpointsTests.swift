@@ -48,7 +48,7 @@ struct Unit_VFS_TestEndpoints {
         let root = URL(filePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let script = try String(contentsOf: root.appending(path: "scripts/test-servers"), encoding: .utf8)
-        for server in [TestServer.sshMain, .sshBastion, .sshSwap, .sshNoSFTP, .sshDropbear] {
+        for server in [TestServer.sshMain, .sshBastion, .sshSwap, .sshNoSFTP, .sshDropbear, .ftpMain] {
             #expect(script.contains(" \(server.key)\n"), "\(server.name)")
         }
         #expect(TestEndpoints.sshSwap == TestEndpoints.current.value(for: "CFM_TEST_SSH_SWAP"))

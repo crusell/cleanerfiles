@@ -1,0 +1,128 @@
+# Source: scripts/test-servers record, sftpgo 2.8.0
+# Licence: MIT, as this project
+# Taken: 2026-12-29
+# SYST: UNIX Type: L8
+# FEAT: CLNT
+# FEAT: UTF8
+# FEAT: SIZE
+# FEAT: MDTM
+# FEAT: REST STREAM
+# FEAT: EPRT
+# FEAT: EPSV
+# FEAT: MLSD
+# FEAT: MLST
+# FEAT: MFMT
+# FEAT: AUTH TLS
+# FEAT: PBSZ
+# FEAT: PROT
+# FEAT: AVBL
+# Command: LIST
+-rw-r--r-- 1 ftp ftp            0 Jan  1  2020 size-0
+=> file	0	2020-01-01	-	size-0
+-rw-r--r-- 1 ftp ftp       262145 Jan  1  2020 size-262145
+=> file	262145	2020-01-01	-	size-262145
+-rw-r--r-- 1 ftp ftp            1 Jan  1  2020 size-1
+=> file	1	2020-01-01	-	size-1
+drwxr-xr-x 1 ftp ftp       135168 Jan  1  2020 many
+=> directory	-	2020-01-01	-	many
+-rw-r--r-- 1 ftp ftp      8388608 Jan  1  2020 size-8388608
+=> file	8388608	2020-01-01	-	size-8388608
+Lrwxrwxrwx 1 ftp ftp            6 Jan  1  2020 link-good
+=> skipped
+drwxr-xr-x 1 ftp ftp         4096 Jan  1  2020 empty
+=> directory	-	2020-01-01	-	empty
+-rw-r--r-- 1 ftp ftp       262143 Jan  1  2020 size-262143
+=> file	262143	2020-01-01	-	size-262143
+Lrwxrwxrwx 1 ftp ftp            7 Jan  1  2020 link-dangling
+=> skipped
+drwxr-xr-x 1 ftp ftp         4096 Jan  1  2020 names
+=> directory	-	2020-01-01	-	names
+Lrwxrwxrwx 1 ftp ftp            9 Jan  1  2020 link-loop
+=> skipped
+-rw-r--r-- 1 ftp ftp           16 Jan  1  2020 .hidden
+=> file	16	2020-01-01	-	.hidden
+-rw-r--r-- 1 ftp ftp       262144 Jan  1  2020 size-262144
+=> file	262144	2020-01-01	-	size-262144
+-rw-r--r-- 1 ftp ftp           16 Jan  1  2020 emoji-😀
+=> file	16	2020-01-01	-	emoji-😀
+-rw-r--r-- 1 ftp ftp           16 Jan  1  2020 double"quote
+=> file	16	2020-01-01	-	double"quote
+-rw-r--r-- 1 ftp ftp           16 Jan  1  2020 ampersand&
+=> file	16	2020-01-01	-	ampersand&
+-rw-r--r-- 1 ftp ftp           16 Jan  1  2020 percent%41
+=> file	16	2020-01-01	-	percent%41
+-rw-r--r-- 1 ftp ftp           16 Jan  1  2020 plus+
+=> file	16	2020-01-01	-	plus+
+-rw-r--r-- 1 ftp ftp           16 Jan  1  2020 question?
+=> file	16	2020-01-01	-	question?
+-rw-r--r-- 1 ftp ftp           16 Jan  1  2020 composed-é
+=> file	16	2020-01-01	-	composed-é
+-rw-r--r-- 1 ftp ftp           16 Jan  1  2020 -dash
+=> file	16	2020-01-01	-	-dash
+-rw-r--r-- 1 ftp ftp           16 Jan  1  2020 hash#
+=> file	16	2020-01-01	-	hash#
+-rw-r--r-- 1 ftp ftp           16 Jan  1  2020 nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn
+=> file	16	2020-01-01	-	nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn
+-rw-r--r-- 1 ftp ftp           16 Jan  1  2020 with some spaces
+=> file	16	2020-01-01	-	with some spaces
+-rw-r--r-- 1 ftp ftp           16 Jan  1  2020 .dot
+=> file	16	2020-01-01	-	.dot
+-rw-r--r-- 1 ftp ftp           16 Jan  1  2020 single'quote
+=> file	16	2020-01-01	-	single'quote
+-rw-r--r-- 1 ftp ftp           16 Jan  1  2020 decomposed-é
+=> file	16	2020-01-01	-	decomposed-é
+# Command: MLSD
+Type=file;Size=0;Modify=20200101000000; size-0
+=> file	0	2020-01-01 00:00:00Z	-	size-0
+Type=file;Size=262145;Modify=20200101000000; size-262145
+=> file	262145	2020-01-01 00:00:00Z	-	size-262145
+Type=file;Size=1;Modify=20200101000000; size-1
+=> file	1	2020-01-01 00:00:00Z	-	size-1
+Type=dir;Size=135168;Modify=20200101000000; many
+=> directory	-	2020-01-01 00:00:00Z	-	many
+Type=file;Size=8388608;Modify=20200101000000; size-8388608
+=> file	8388608	2020-01-01 00:00:00Z	-	size-8388608
+Type=file;Size=6;Modify=20200101000000; link-good
+=> file	6	2020-01-01 00:00:00Z	-	link-good
+Type=dir;Size=4096;Modify=20200101000000; empty
+=> directory	-	2020-01-01 00:00:00Z	-	empty
+Type=file;Size=262143;Modify=20200101000000; size-262143
+=> file	262143	2020-01-01 00:00:00Z	-	size-262143
+Type=file;Size=7;Modify=20200101000000; link-dangling
+=> file	7	2020-01-01 00:00:00Z	-	link-dangling
+Type=dir;Size=4096;Modify=20200101000000; names
+=> directory	-	2020-01-01 00:00:00Z	-	names
+Type=file;Size=9;Modify=20200101000000; link-loop
+=> file	9	2020-01-01 00:00:00Z	-	link-loop
+Type=file;Size=16;Modify=20200101000000; .hidden
+=> file	16	2020-01-01 00:00:00Z	-	.hidden
+Type=file;Size=262144;Modify=20200101000000; size-262144
+=> file	262144	2020-01-01 00:00:00Z	-	size-262144
+Type=file;Size=16;Modify=20200101000000; emoji-😀
+=> file	16	2020-01-01 00:00:00Z	-	emoji-😀
+Type=file;Size=16;Modify=20200101000000; double"quote
+=> file	16	2020-01-01 00:00:00Z	-	double"quote
+Type=file;Size=16;Modify=20200101000000; ampersand&
+=> file	16	2020-01-01 00:00:00Z	-	ampersand&
+Type=file;Size=16;Modify=20200101000000; percent%41
+=> file	16	2020-01-01 00:00:00Z	-	percent%41
+Type=file;Size=16;Modify=20200101000000; plus+
+=> file	16	2020-01-01 00:00:00Z	-	plus+
+Type=file;Size=16;Modify=20200101000000; question?
+=> file	16	2020-01-01 00:00:00Z	-	question?
+Type=file;Size=16;Modify=20200101000000; composed-é
+=> file	16	2020-01-01 00:00:00Z	-	composed-é
+Type=file;Size=16;Modify=20200101000000; -dash
+=> file	16	2020-01-01 00:00:00Z	-	-dash
+Type=file;Size=16;Modify=20200101000000; hash#
+=> file	16	2020-01-01 00:00:00Z	-	hash#
+Type=file;Size=16;Modify=20200101000000; nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn
+=> file	16	2020-01-01 00:00:00Z	-	nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn
+Type=file;Size=16;Modify=20200101000000; with some spaces
+=> file	16	2020-01-01 00:00:00Z	-	with some spaces
+Type=file;Size=16;Modify=20200101000000; .dot
+=> file	16	2020-01-01 00:00:00Z	-	.dot
+Type=file;Size=16;Modify=20200101000000; single'quote
+=> file	16	2020-01-01 00:00:00Z	-	single'quote
+Type=file;Size=16;Modify=20200101000000; decomposed-é
+=> file	16	2020-01-01 00:00:00Z	-	decomposed-é
