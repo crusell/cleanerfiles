@@ -1,0 +1,21 @@
+{
+  "common": {
+    "max_per_host_connections": 0,
+    "defender": { "enabled": false }
+  },
+  "sftpd": {
+    "bindings": [{ "port": 2022, "address": "127.0.0.1" }],
+    "password_authentication": true,
+    "keyboard_interactive_authentication": true
+  },
+  "data_provider": {
+    "driver": "sqlite",
+    "name": "sftpgo.db",
+    "create_default_admin": true
+  },
+  "httpd": {
+    "bindings": [
+      { "port": 8087, "address": "127.0.0.1", "enable_web_admin": false, "enable_web_client": false, "enable_rest_api": true }
+    ]
+  }
+}

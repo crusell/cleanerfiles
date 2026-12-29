@@ -35,7 +35,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Copying local files and Move to Trash (no interface yet) | Done |
 | Watching local folders for changes, and the list of mounted volumes with eject (no interface yet) | Done |
 | FTP and FTPS: TLS, reading server replies and folder listings (no connection yet) | Done |
-| SSH: arguments and settings for `ssh`, and the channel for its password questions, which are told apart exactly (no connection yet) | Done |
+| SSH: logging in through the system's `ssh`, also through a jump host, and opening channels (not connected to the app yet) | Done |
 | SFTP: reading and writing the protocol's packets, including the OpenSSH extensions (no connection yet) | Done |
 | Sidebar, and windows that come back after a restart | Next |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
@@ -64,6 +64,7 @@ open -n build/CleanerFiles.app --args -leftFolder ~/Documents -rightFolder ~/Dow
 | `scripts/make-large-folder <new directory> <count>` | Creates a folder with that many empty files, to try the file list |
 | `swift test` | Runs the tests that need no server |
 | `scripts/test-servers up` | Starts the test servers in containers (Docker Engine 25 or later); see [Test servers](Tests/Servers/README.md) |
+| `scripts/test-fault` | Runs the fault tests against those servers and repeats a failed test once |
 | `scripts/lint` | Checks the formatting |
 
 `bundle.sh` signs with the identity `Apple Development`. Set `CODESIGN_IDENTITY` to use another one, or to `-` to sign ad hoc. All commands are in [Testing](docs/testing.md).

@@ -92,6 +92,7 @@ Rules:
 4. **XPC carries control messages and small payloads only** (listings in batches, progress, errors). Bulk bytes for Quick Look and remote editing are written by the engine into a cache directory that the app reads (section 8).
 5. **Engine lifetime**: `CleanerFilesEngine.xpc` is a bundled XPC service whose life follows the app's. The engine exits by itself when its last session has been gone for 2 seconds. It does not exit at once, because launchd holds the relaunch of a service that ended early (section 5.1), so an engine that exits between two sessions would make the second one wait. The app therefore refuses to quit silently while transfers are active: it asks, and offers "Quit when transfers finish". A launch agent that outlives the app is deferred ([ADR 0001](adr/0001-process-model-xpc-engine.md)).
 6. **Crash isolation**: if the engine crashes, the app shows panes as disconnected, makes a new session on the next request, which relaunches the engine, and the transfer queue resumes from its journal (see [transfers.md](transfers.md)). Recovery takes at most 2 s when the crashed engine had run for at least 10 s; otherwise it can take about 11 s, and the UI shows a waiting state (section 5.1).
+7. **Open files**: the engine raises its soft limit of open files to 10,240 when it starts, because launchd sets 256 and every channel of an SSH connection takes seven descriptors.
 
 ## 3. Modules
 

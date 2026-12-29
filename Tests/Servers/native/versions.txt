@@ -1,0 +1,11 @@
+# The programs of `scripts/test-servers up --native`, for macOS on arm64: the versions that compose.yaml pins.
+#
+# url:     the darwin-arm64 file on the release page of the project, a bare binary or a .tar.xz or .tar.gz archive
+#          an archive must hold exactly one executable file with the name in the first column
+# sha256:  the SHA-256 of that file as it is downloaded, so of the archive and not of the program in it
+#
+# MISSING: nobody has downloaded and checked these files yet. Until both columns are filled in, the script stops here.
+#
+# name version url sha256
+toxiproxy 2.13.0 MISSING MISSING
+sftpgo v2.8.0 MISSING MISSING

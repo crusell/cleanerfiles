@@ -1,5 +1,6 @@
 import Foundation
 import TestSupport
+import VFS
 
 @testable import SSHTransport
 
@@ -33,6 +34,7 @@ let askpassTool: URL = {
     return products.appending(path: "cfm-askpass")
 }()
 
+/// Runs a program that no `AskpassServer` has admitted.
 func tool(
     _ arguments: [String], _ environment: [String: String], program: URL = askpassTool
 ) async throws -> ToolRun {
@@ -50,10 +52,27 @@ func tool(
     }
 }
 
+/// Runs a program as the `ssh` of the attempt that `server` belongs to. Its group replaces the one admitted before, so a
+/// server can have only one such run at a time.
+func tool(
+    _ arguments: [String], _ environment: [String: String], askedOf server: AskpassServer, program: URL = askpassTool
+) async throws -> ToolRun {
+    var started: ChildProcess?
+    try server.admitGroup(\.self) { () throws(VFSError) in
+        let child = try ChildProcess([program.path] + arguments, environment: environment, input: .null)
+        started = child
+        return child.pid
+    }
+    let child = started!
+    var output = Data()
+    while let more = try await child.read(upTo: 64 << 10) { output += more }
+    return ToolRun(status: await child.waitForExit().status, output: output)
+}
+
 func askpassEnvironment(_ server: AskpassServer) -> [String: String] {
     ["CFM_ASKPASS_SOCKET": server.socketPath, "CFM_ASKPASS_TOKEN": server.token]
 }
 
 func askpass(_ prompt: String, _ server: AskpassServer, program: URL = askpassTool) async throws -> ToolRun {
-    try await tool([prompt], askpassEnvironment(server), program: program)
+    try await tool([prompt], askpassEnvironment(server), askedOf: server, program: program)
 }

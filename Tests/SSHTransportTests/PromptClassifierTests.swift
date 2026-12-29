@@ -330,12 +330,14 @@ struct RecordedPrompt: CustomTestStringConvertible, Sendable {
                     .ssh(
                         host: "files", port: 2222, authentication: .key, keyPath: key
                     ))
-                let target = try read(ssh.resolve())
-                #expect(target.user == "from-config")
-                #expect(target.name == "files.example.com")
-                #expect(target.keyPaths == [key])
-                #expect(target.jumpHosts == ["jump", "root@second:2200"])
-                #expect(!target.hasUnknownProxy)
+                for channel in SSHMasterChannel.allCases {
+                    let target = try read(ssh.resolve(channel))
+                    #expect(target.user == "from-config")
+                    #expect(target.name == "files.example.com")
+                    #expect(target.keyPaths == [key])
+                    #expect(target.jumpHosts == ["jump", "root@second:2200"])
+                    #expect(!target.hasUnknownProxy)
+                }
 
                 let jump = try read(ssh.resolve(jumpHost: "jump"))
                 #expect(jump.user == "ops")
@@ -347,12 +349,16 @@ struct RecordedPrompt: CustomTestStringConvertible, Sendable {
                 #expect(second.user == "root")
                 #expect(second.name == "second")
 
-                let pinned = try read(Unit_SSH_Arguments.prepare(probe, .ssh(host: "pinned", user: "bob")).resolve())
-                #expect(pinned.user == "bob")
-                #expect(pinned.keyPaths.contains("/only/without/session"))
-                #expect(pinned.name == "pinned.name")
-                #expect(pinned.jumpHosts.isEmpty)
-                #expect(pinned.hasUnknownProxy)
+                let pinnedHost = try Unit_SSH_Arguments.prepare(probe, .ssh(host: "pinned", user: "bob"))
+                for channel in SSHMasterChannel.allCases {
+                    let pinned = try read(pinnedHost.resolve(channel))
+                    #expect(pinned.user == "bob")
+                    // The master has a session, so a `Match sessiontype none` is not for it.
+                    #expect(!pinned.keyPaths.contains("/only/without/session"))
+                    #expect(pinned.name == "pinned.name")
+                    #expect(pinned.jumpHosts.isEmpty)
+                    #expect(pinned.hasUnknownProxy)
+                }
             }
         }
     #endif
