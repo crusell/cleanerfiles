@@ -4,8 +4,7 @@ import TestSupport
 import Testing
 import VFS
 
-/// Stands in for the line that M7-T09 settles: it has the two characters that a login shell can eat.
-private let fixed = #"CFM \ ! quoting"#
+private let fixed = ShellCommand.probeString
 private let noShell = VFSError.unsupported(operation: "POSIX shell")
 private let noSCP = VFSError.unsupported(operation: "scp on server")
 
@@ -27,8 +26,8 @@ struct Unit_SCP_ServerProbe {
     }
 
     @Test(arguments: [
-        #"CFM  ! quoting"#, #"CFM \  quoting"#, #"CFM \\ ! quoting"#, #"CFM \ \! quoting"#,
-        #"CFM \ ! quoting "#, #" CFM \ ! quoting"#, "",
+        fixed.replacing(#"\"#, with: ""), fixed.replacing(#"\\"#, with: #"\"#), fixed.replacing("!", with: ""),
+        fixed.replacing("!", with: #"\!"#), fixed.replacing("'", with: ""), fixed + " ", " " + fixed, "",
     ])
     func aChangedFixedStringMeansNoPOSIXShell(line: String) {
         #expect(throws: noShell) { try probe(transcript(echo: line)) }

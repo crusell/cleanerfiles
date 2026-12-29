@@ -312,7 +312,7 @@ private let arrow = Array(" -> ".utf8)
 
 func isDigit(_ byte: UInt8) -> Bool { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte) }
 
-private func isOctalDigit(_ byte: UInt8) -> Bool { (UInt8(ascii: "0")...UInt8(ascii: "7")).contains(byte) }
+func isOctalDigit(_ byte: UInt8) -> Bool { (UInt8(ascii: "0")...UInt8(ascii: "7")).contains(byte) }
 
 private func isLetter(_ byte: UInt8) -> Bool {
     (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(byte | 0x20)
@@ -325,6 +325,6 @@ private func isID(_ text: ArraySlice<UInt8>) -> Bool {
 }
 
 /// nil for anything but digits, and for a number that is too large.
-private func decimal(_ digits: ArraySlice<UInt8>) -> UInt64? {
+func decimal(_ digits: some Collection<UInt8>) -> UInt64? {
     digits.allSatisfy(isDigit) ? UInt64(String(decoding: digits, as: UTF8.self)) : nil
 }

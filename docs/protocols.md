@@ -415,14 +415,14 @@ File bytes travel with the old `scp` (rcp) protocol over an exec channel; everyt
 After the ControlMaster is up (section 3.3) the backend runs one probe command on an exec channel:
 
 ```
-sh -c 'LC_ALL=C; export LC_ALL; TZ=UTC0; export TZ; echo CFM-PROBE-1; printf "%s\n" <fixed string with \ and !>; command -v scp;
-  ls -lan --time-style=+%s --quoting-style=c / >/dev/null 2>&1; echo gnu=$?;
-  ls -lan -B -D %s / >/dev/null 2>&1; echo bsd=$?;
-  ls -lan --full-time / >/dev/null 2>&1; echo busybox=$?;
-  df -Pk / >/dev/null 2>&1; echo df=$?; pwd'
+sh -c 'LC_ALL=C; export LC_ALL; TZ=UTC0; export TZ; echo CFM-PROBE-1; printf "%s\n" 'CFM \ \\ ! \! '\'' \'\'' quoting'; command -v scp;
+  ls -lan --time-style=+%s --quoting-style=c -- / >/dev/null 2>&1; echo gnu=$?;
+  ls -lan -B -D %s -- / >/dev/null 2>&1; echo bsd=$?;
+  ls -lan --full-time -- / >/dev/null 2>&1; echo busybox=$?;
+  df -Pk -- / >/dev/null 2>&1; echo df=$?; pwd'
 ```
 
-- If the output does not contain the line `CFM-PROBE-1` and then the fixed string with its backslash and `!` unchanged, the server has no usable POSIX shell: fail with `unsupported(operation: "POSIX shell")`. The exact form of the fixed string is settled with the quoting function in roadmap task `M7-T09`, by a test under bash, dash, ash, fish and tcsh; until then it is a parameter of `ServerProbe`. Probe output of more than 64 KiB, a missing or malformed status line, and a home folder that is empty, relative or has an unusable component fail with `protocolViolation`.
+- If the output does not contain the line `CFM-PROBE-1` and then the fixed string with its backslash and `!` unchanged, the server has no usable POSIX shell: fail with `unsupported(operation: "POSIX shell")`. The fixed string is `CFM \ \\ ! \! ' \' quoting` (`ShellCommand.probeString`), shown in the script above before the second quoting layer. `Unit_SCP_Quoting` checks it under sh, bash, dash, zsh and tcsh, and under fish where it is installed. Probe output of more than 64 KiB, a missing or malformed status line, and a home folder that is empty, relative or has an unusable component fail with `protocolViolation`.
 - If `command -v scp` printed nothing, fail with `unsupported(operation: "scp on server")`.
 - The first of `gnu`, `bsd` and `busybox` that is 0 selects the listing variant of section 5.5. The order matters: GNU `ls` accepts `-D` with another meaning. If none is 0, the plain variant is used. `df=0` enables `freeSpace`. The `pwd` line is the home folder.
 
@@ -433,10 +433,10 @@ Every later command is sent as `sh -c '<script>'`, where the script starts with 
 - *Inner layer*, read by `sh`: every path is written inside single quotes with each `'` replaced by `'\''`.
 - *Outer layer*, read by the user's login shell: the whole script is written inside single quotes, with each of the characters `'`, `\` and `!` closed out of the quotes and written with a backslash: `'\''`, `'\\'`, `'\!'`.
 - `--` is given once, before the first operand (`chmod -- 600 <path>`, not `chmod 600 -- <path>`), and never inside `[ ]`. Paths are always absolute.
-- A path containing a NUL or a newline is rejected with `nameInvalid` before any command is built.
-- A final command longer than 9,000 bytes, counted after both layers, is refused with `nameInvalid`: Dropbear closes the whole connection on a longer one. A `'` in a path takes 16 bytes and a `\` takes 4.
+- A path or link target containing a control character (0x00 to 0x1F or 0x7F) is rejected with `nameInvalid` before any command is built, and so is an empty link target.
+- A final command longer than 9,000 bytes, counted after both layers, is refused with `nameInvalid`: Dropbear closes the whole connection on a longer one. A `'` in a path takes 16 bytes, and a `\` or a `!` takes 4.
 
-Every script, the probe included, prints a line holding a random 128-bit marker before the command's output and another after it, and the parser reads only what lies between the two, so text printed by shell start-up files cannot be taken for output ([security.md](security.md) sections 4.2 and 4.5). The first marker is also printed on standard error, so that start-up noise is not taken for the error text, and before `scp -t` and `scp -f`, whose first byte it would otherwise spoil. The command lines in this section leave out the `--` and the marker lines. Each operation is one exec channel; a session runs one at a time.
+Every script, the probe included, prints a line holding a random 128-bit marker before the command's output and another after it, and the parser reads only what lies between the two, so text printed by shell start-up files cannot be taken for output ([security.md](security.md) sections 4.2 and 4.5). The first marker is also printed on standard error, so that start-up noise is not taken for the error text, and before `scp -t` and `scp -f`, whose first byte it would otherwise spoil. The command runs in a subshell, so that the second marker follows also when the script calls `exit`, and its exit status is passed on. `scp -t` and `scp -f` have only the first marker, because their output is a protocol that marks its own end. The command lines in this section leave out the `--` and the marker lines. Each operation is one exec channel; a session runs one at a time.
 
 ### 5.3 Operation mapping
 
@@ -445,11 +445,11 @@ Every script, the probe included, prints a line holding a random 128-bit marker 
 | `list` | The `ls` command of the variant (section 5.5) on `<dir>/`; emitted in batches of 1,000. |
 | `stat` | The same command with `-d` on `<path>`, with `-L` added when `followSymlinks`. If `-L` still reports a link, the link is dangling (BSD and macOS `ls`): `notFound`. |
 | `openRead` | Exec `scp -f <path>` and speak the source side of the scp protocol (section 5.4). `offset` must be 0. |
-| `openWrite` | Exec `scp -t <path>` (with `-p` when `modified` is set). Requires `expectedSize`; without it, `unsupported(operation: "upload of unknown size")`. The script first checks that `<path>` is not a folder (`[ -d <path> ]` gives `isADirectory`), because `scp -t` would write into it and report success. `.create` also runs `[ -e <path> ] || [ -L <path> ]` and throws `alreadyExists` if true. `.resume` is `unsupported(operation: "resume")`. `permissions` go into the `C` record; the server applies its umask to them without `-p`, and an existing file keeps its mode. An existing link is followed: its target is overwritten. An upload that breaks off leaves a partial file. |
+| `openWrite` | Exec `scp -t <path>` (with `-p` only when `permissions` are asked for: with it scp gives an existing file the mode of the `C` record, which would make a private file readable for everybody; `modified` goes into the `T` record, which needs no `-p`). Requires `expectedSize`; without it, `unsupported(operation: "upload of unknown size")`. The script first checks that `<path>` is not a folder (`[ -d <path> ]` gives `isADirectory`), because `scp -t` would write into it and report success. `.create` also runs `[ -e <path> ] || [ -L <path> ]` and throws `alreadyExists` if true. `.resume` is `unsupported(operation: "resume")`. `permissions` go into the `C` record; the server applies its umask to those of a new file, and an existing file keeps its mode unless `permissions` are asked for. An existing link is followed: its target is overwritten. An upload that breaks off leaves a partial file. The guards print `Is a directory` with status 21 and `File exists` with status 17 on standard error, before scp starts. |
 | `createDirectory` | `mkdir <path>` |
-| `remove` | `if [ -d <path> ] && [ ! -L <path> ]; then rmdir <path>; else rm -f <path>; fi` |
+| `remove` | `if [ -d <path> ] && [ ! -L <path> ]; then rmdir <path>; else rm -f <path>; fi`. A missing path is no error, because of `rm -f`. |
 | `rename` | `if [ -d <to> ]; then echo "File exists" >&2; exit 17; fi; mv -f <from> <to>`. The guard also stops at a link to a folder, because `mv -f` would move the file into that folder. With `overwrite: false` the guard is `[ -e <to> ] || [ -L <to> ]`. |
-| `setAttributes` | `chmod <octal> <path>`; `touch -t <CCYYMMDDhhmm.SS> <path>`. Owner and group are `unsupported`: they are read-only in v1 (architecture section 4.3). |
+| `setAttributes` | `chmod <octal> <path>`; `touch -c -t <CCYYMMDDhhmm.SS> <path>`, after a check that the path exists: plain `touch` would create it. A time outside the years 1 to 9999 is `unsupported`. Only the bits 07777 of the mode are sent. Owner and group are `unsupported`: they are read-only in v1 (architecture section 4.3). |
 | `freeSpace` | `df -Pk <path>`: fourth column of the second line, times 1,024. |
 | `makeName` | Local: UTF-8 bytes of the NFC form, checked as in section 2.6; a name containing a newline is `nameInvalid` (section 5.4). No command. |
 | `createSymlink` | `if [ -e <path> ] || [ -L <path> ]; then echo "File exists" >&2; exit 17; fi; ln -s <target> <path>`. The target is quoted like a path. |
@@ -461,7 +461,9 @@ Confirmed by spike S12 against the `scp` of Dropbear, OpenSSH and macOS. An ackn
 
 Download (`scp -f`): the client sends `0x00`; the server sends `C<mode> <size> <name>\n` (preceded by `T<mtime> 0 <atime> 0\n` when `-p` is used); the client sends `0x00`; the server sends exactly `<size>` bytes and then `0x00`; the client sends `0x00`.
 
-Upload (`scp -t`): the server sends `0x00`; the client sends `T<mtime> 0 <atime> 0\n` if `-p` and waits for `0x00`; the client sends `C0644 <size> <name>\n` and waits for `0x00`; the client sends `<size>` bytes and `0x00` and waits for `0x00`. The name in the record is the constant `f`; the server ignores it because the target is a file path. An empty file still has its `0x00` after the acknowledgement. A name containing a newline is `nameInvalid` in both directions: Dropbear's `scp -f` cannot send one, and OpenSSH writes it as `\^J`.
+Upload (`scp -t`): the server sends `0x00`; the client sends `T<mtime> 0 <atime> 0\n` if a time is to be set and waits for `0x00`; the client sends `C0644 <size> <name>\n` and waits for `0x00`; the client sends `<size>` bytes and `0x00` and waits for `0x00`. The name in the record is the constant `f`; the server ignores it because the target is a file path. An empty file still has its `0x00` after the acknowledgement. A name containing a newline is `nameInvalid` in both directions: Dropbear's `scp -f` cannot send one, and OpenSSH writes it as `\^J`.
+
+Limits: 64 KiB of text before the start marker, and 8 KiB per record or error text, else `protocolViolation`. A download gives exactly the announced number of bytes, and reports its end only after the server's last status byte. A record that does not fit the state, or a number that does not fit in 64 bits (a time: 63 bits), is `protocolViolation`. More or fewer bytes than announced in an upload, or two overlapping calls, are `other(domain: "scp", code: 0)`. A modification time before 1970 is not sent.
 
 ### 5.5 Listing variants and parser
 
@@ -494,11 +496,13 @@ Capabilities: section 10. Errors are classified from the exit status and the fir
 | `No space left on device` | `insufficientSpace` |
 | `Disk quota exceeded`, `Quota exceeded` | `quotaExceeded` |
 | `Read-only file system` | `readOnly` |
-| exit status 127, `not found` | `unsupported(operation: <command name>)` |
+| nothing in particular, but the exit status is 127 (the text `not found` alone does not count, because it can be about a file) | `unsupported(operation: <command name>)` |
 | scp acknowledgement `0x01` or `0x02` | the same table applied to its text |
 | anything else | `other(domain: "scp", code: <exit status>, message: first line)` |
 
-Timestamps: the GNU, BSD and BusyBox variants give precision `.second`. The plain variant gives `.minute` for the `HH:MM` form and `.day` for the year form; when the year is missing it is the latest year that does not put the date more than one day in the future, which is wrong for a BSD `ls`, where such a date can lie up to six months ahead. `zoneKnown` is true in every variant, because the script sets `TZ`. After an upload with `-p` the modification time is exact on the server even though the listing shows it coarsely.
+If the line has the text of several rows, the last one in the line counts, because a path stands before the message. An acknowledgement that fits no row gives `other` with code 1 or 2, the type of the record. Only the text after the start marker on standard error is used, or all of it if the marker is missing.
+
+Timestamps: the GNU, BSD and BusyBox variants give precision `.second`. The plain variant gives `.minute` for the `HH:MM` form and `.day` for the year form; when the year is missing it is the latest year that does not put the date more than one day in the future, which is wrong for a BSD `ls`, where such a date can lie up to six months ahead. `zoneKnown` is true in every variant, because the script sets `TZ`. After an upload with a `T` record the modification time is exact on the server even though the listing shows it coarsely.
 
 ### 5.7 Options and out of scope
 
