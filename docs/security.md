@@ -273,7 +273,7 @@ Secrets cross XPC only inside the reply to `needCredential`. In engine code a se
 
 ### 5.6 The askpass channel
 
-The engine creates one **runtime directory** at start: a directory with a random name and mode 0700 inside the per-user temporary directory that `confstr(_CS_DARWIN_USER_TEMP_DIR)` returns. Short file names inside it keep socket paths under the 104-byte limit of a Unix socket address. It holds askpass sockets and control sockets. The engine removes it on exit and removes stale ones from earlier runs at start. The name is `cfm-<process id>-<6 random characters>`: short, because a ControlPath may be at most 86 bytes. Stale ones are directories with such a name that belong to this user and whose process is no longer running, such as that of an engine that launchd killed together with its client.
+The engine creates one **runtime directory** at start: a directory with a random name and mode 0700 inside the per-user temporary directory that `confstr(_CS_DARWIN_USER_TEMP_DIR)` returns. Short file names inside it keep socket paths under the 104-byte limit of a Unix socket address. It holds askpass sockets, control sockets, the generated `-F` files and the scratch files of Connect Once. The engine removes it on exit and removes stale ones from earlier runs at start. The name is `cfm-<process id>-<6 random characters>`: short, because a ControlPath may be at most 86 bytes. Stale ones are directories with such a name that belong to this user and whose process is no longer running, such as that of an engine that launchd killed together with its client.
 
 For each SSH connection attempt the engine:
 
@@ -313,34 +313,43 @@ A server can put any text into a keyboard-interactive prompt, so the engine must
 
 | Option | Value | Reason |
 |---|---|---|
-| `UserKnownHostsFile` | the app-owned file, then `~/.ssh/known_hosts` | ssh adds new keys to the first file and reads both. |
+| `UserKnownHostsFile` | for Connect Once a scratch file, then the app-owned file, then `~/.ssh/known_hosts` | ssh adds new keys to the first file and reads all. |
+| `GlobalKnownHostsFile` | `/etc/ssh/ssh_known_hosts` | The user's config must not name another file whose keys the app never shows. |
+| `KnownHostsCommand` | `none` | No keys from a command. |
+| `VerifyHostKeyDNS` | `no` | No trust from DNS records. |
+| `NoHostAuthenticationForLocalhost` and, on macOS only, `NoHostAuthenticationForProxyCommand` | `no` | No connection without a check of the key. Only Apple's ssh knows the second one, and an option that ssh does not know makes it refuse the whole file. |
+| `CheckHostIP` | `no` | With `yes`, ssh also saves the key for the address of the host, which the app did not show. |
 | `StrictHostKeyChecking` | `ask` | Unknown keys go to askpass; changed keys are refused by ssh without a prompt (confirmed by S1). |
 | `FingerprintHash` | `sha256` | One fingerprint format everywhere. |
 | `UpdateHostKeys` | `no` | ssh must not add keys the user did not see. |
 | `HashKnownHosts` | `no` | "Manage Known Hosts" must be able to list hosts. |
 | `ControlPersist` | `no` | No session outlives the engine's supervision. |
 
-A user whose config sets a custom `UserKnownHostsFile` will find it ignored (section 18, item 7). Open since S1: the user's `GlobalKnownHostsFile`, `KnownHostsCommand` and `VerifyHostKeyDNS` survive our options. A key in the user's `GlobalKnownHostsFile` is trusted without a prompt; the other two were not tested. Roadmap task `M3-T07` decides whether to force them.
+A user whose config sets a custom `UserKnownHostsFile` will find it ignored (section 18, item 7). The same goes for the options from `GlobalKnownHostsFile` to `CheckHostIP` in the table, which `M3-T07` decided to force: a key is trusted only by the user's answer or from a file that the app names. A user who distributes keys in another way is asked once per host. Tests show that a user's `GlobalKnownHostsFile`, `KnownHostsCommand` and both `NoHostAuthentication` options would otherwise let ssh connect without a question; for `VerifyHostKeyDNS` and `CheckHostIP` only the output of `ssh -G` was checked.
 
-If ssh cannot write the app-owned file it connects anyway and prints `Failed to add the host to the list of known hosts`. The engine treats that line as a warning and tells the user that the key was not saved.
+If ssh cannot write the app-owned file it connects anyway and prints `Failed to add the host to the list of known hosts`. That line is a warning. The engine does not read it: it looks in the file after the login, and if a key that the user trusted is not there, it tells the user that the key was not saved. An `ssh` that a `ProxyCommand` runs has files of its own, so a key that it asked about counts as not saved.
 
 ### 6.2 First contact
 
-1. ssh asks through askpass. The engine parses host, key type and fingerprint from the prompt. If any is missing it answers "no" and the connection fails with `hostKeyRejected` (fail closed).
+1. ssh asks through askpass. The engine parses host, key type and fingerprint from the prompt. If any is missing it answers "no" and the connection fails with `hostKeyRejected` (fail closed). The port of an alias comes from `ssh -G`.
 2. The engine sends `confirmHostKey(fingerprint, state: unknown)`. The app shows the sheet from design-spec section 11.1 with address and port, key type and the selectable SHA-256 fingerprint. If the connection was started in the background, the pane shows a banner with a Review button instead.
 3. Buttons and what they do:
 
 | Button | Key | Effect |
 |---|---|---|
 | **Trust and Connect** | Return (default) | The engine answers askpass with the fingerprint text the user was shown. ssh accepts a fingerprint as an answer only if it matches the offered key, so approval is bound to what was displayed. ssh appends the key to the app-owned file; the engine records the date. |
-| **Connect Once** | none | The engine answers "no", then reconnects at once with a new, empty scratch file placed first in `UserKnownHostsFile`. In that second attempt it approves the prompt automatically only if the fingerprint equals the one the user approved; otherwise the flow restarts at step 1. The scratch file is deleted when the ControlMaster exits. Nothing is saved. |
+| **Connect Once** | none | The engine answers "no", then reconnects at once with a new, empty scratch file placed first in `UserKnownHostsFile`. In that second attempt it approves the prompt automatically only if the fingerprint equals the one the user approved; otherwise the flow restarts at step 1. The scratch file is deleted when the ControlMaster exits. Nothing is saved. If the question may come from an `ssh` that the user's `ProxyCommand` runs, Connect Once refuses the key: that `ssh` does not get our scratch file and would save the key for good. |
 | **Cancel** | Esc | The engine answers "no". Nothing is saved. |
+
+A decision holds for the later attempts of the same connect call, for the same host and fingerprint only. If one connect call has both a key to trust and one for Connect Once, the trusted key is copied from the scratch file to the app-owned file.
 
 **Decision on the default button.** "Trust and Connect" is the default. Reasons: saving the key is the only thing that makes a later substitution detectable, so the safest outcome for the following years is that the key gets saved; most users cannot verify a fingerprint, and a stricter default (no default button, or a typed confirmation) adds friction without adding verification and trains people to click through, which weakens the changed-key warning that matters more; "Connect Once" as a default would leave every later connection as exposed as the first. The remaining risk is an accidental Return typed while the sheet appears. To remove it, **the sheet ignores all button activation, keyboard and mouse, for 0.75 seconds after it appears**, and it is never raised for a background connection. The same guard applies to the changed-key sheet and the certificate sheet.
 
 ### 6.3 Changed key
 
 With `StrictHostKeyChecking=ask`, ssh exits without prompting when the offered key differs from a known one. The engine recognises this from ssh's error output (run with `LC_ALL=C`), reads the offered fingerprint and the file and line of the old key from it, and sends `confirmHostKey(fingerprint, state: changed)`. Spike S1 found all of these in the output. A key marked `@revoked` gives a different text, `REVOKED HOST KEY DETECTED`, and is always `hostKeyRejected`. If the output cannot be parsed, the connection fails with `hostKeyRejected` and no option to replace anything.
+
+The text is only a claim, because a server on the way can print it. The engine reads it only when every host-key question of the attempt was approved. It asks the user only when the host is the target or a resolved jump host, the file is one that we named, and, for the app-owned file, the line in it holds another key of that host and type. A hashed or pattern line in the app-owned file gives `hostKeyRejected` without a question. A changed key is asked about once per host and connect call.
 
 The sheet (design-spec section 11.2) says that Cleaner did not connect, and shows the trusted key with the date it was trusted and the offered key.
 
@@ -353,6 +362,8 @@ The sheet (design-spec section 11.2) says that Cleaner did not connect, and show
 **Decision:** no keyboard default leads towards replacement at either step; Return is always the safe choice. There is no "Connect Once" for a changed key.
 
 On "Replace and Connect" the engine removes the old entry for that host from the app-owned file (the equivalent of `ssh-keygen -R`), then reconnects and approves the first-contact prompt automatically only if its fingerprint equals the one the user confirmed. If the old key is in `~/.ssh/known_hosts` or the system file, "Replace Trusted Key…" is not offered; the sheet names the file and line and tells the user to correct it themselves, because we never write to those files.
+
+Whole lines that name the host are removed, for every key type, so other names on the same line lose their trust too; hashed, pattern and `@` marker lines stay, unlike with `ssh-keygen -R`. The file decides what happens next: if it holds the confirmed key, the old lines stay away even if the login fails; if not, they come back with their dates. If the file cannot be written, the connection fails and nothing is replaced. ssh names the last file with a conflict, so with an old key in both files Replace ends in `hostKeyRejected` and the app's entry comes back.
 
 "Forget" in the connection editor and in "Manage Known Hosts" removes entries from the app-owned file only. "Manage Known Hosts…" is a button in the Connections tab of Settings that opens a sheet with a table of host, key type, fingerprint and date trusted ([ui.md](ui.md) section 9.11). The app never reads or edits the file itself: the table is filled by the engine request `listKnownHosts` and Forget sends `forgetKnownHost(entry)` (architecture.md section 5). `listKnownHosts` returns the entries of the app-owned file only, each with host pattern, key type, SHA-256 fingerprint and the trust date from the sidecar file; entries of `~/.ssh/known_hosts` are not listed. All edits of that file are made by the engine in one actor. ssh may append to the file at the same moment; if an append is lost the user is asked to trust that key again, which is the safe direction.
 
@@ -706,7 +717,7 @@ None of these is open any more. The product owner decided all eleven on 2026-12-
 4. **Touch ID gate.** An optional setting that requires user presence before a stored secret is used after the Mac has been idle would reduce the stolen-unlocked-Mac risk. Decided: not in v1.
 5. **ControlMaster socket exposure.** OpenSSH's `ControlMaster=ask` confirms each new session through askpass, which would let the engine refuse sessions it did not start. Decided: its cost is measured in S1, and roadmap task `M9-T07` records the outcome. S1 measured 2 to 41 ms more per session; `ask` needs `-M` given twice and prompts once per session, with the hint `confirm`. Until then `ControlMaster` is used as section 4.3 describes.
 6. **Sandboxing the archive parser.** libarchive is C code that parses hostile files inside the unsandboxed engine. Moving it into a small sandboxed helper would contain a parser bug. Decided: not in v1.
-7. **Custom `UserKnownHostsFile` in the user's config** is ignored because we force the option. Decided: it stays ignored in v1; reading that value as a third trusted source is deferred, and roadmap task `M9-T07` records this in the review document.
+7. **Custom `UserKnownHostsFile` in the user's config** is ignored because we force the option, and so are `GlobalKnownHostsFile`, `KnownHostsCommand` and `VerifyHostKeyDNS` (`M3-T07`). Decided: it stays ignored in v1; reading that value as a third trusted source is deferred, and roadmap task `M9-T07` records this in the review document.
 8. **AWS profiles.** Reading `~/.aws/credentials` by profile name, in the way key files are referenced. Decided: not in v1.
 9. **Deleting a synchronizable secret when sync is turned off** removes it from the user's other Macs. Decided as designed in section 12.1: the record is removed without a tombstone, the other Macs keep the connection as a local, unsynced one, and each asks for the secret once.
 10. **Quick Look and remote resources.** Whether an HTML preview can make network requests. Decided: roadmap task `M9-T07` checks it on macOS 27 and records the result.
@@ -721,7 +732,7 @@ These were not settled by the approved decisions; the safer simple option was ch
 1. First-contact default button is **Trust and Connect**, with a 0.75 s input guard on all trust sheets; on a changed key, Return and Esc disconnect and no key equivalent leads to replacement (sections 6.2, 6.3).
 2. "Trust and Connect" answers ssh with the displayed fingerprint, not "yes". "Connect Once" is a refused first attempt followed by a reconnect with a scratch known-hosts file.
 3. A changed key found in `~/.ssh/known_hosts` cannot be replaced from the app.
-4. `UpdateHostKeys=no` and `HashKnownHosts=no` are forced; the terminal runs with `BatchMode=yes`, `StrictHostKeyChecking=yes` and `ProxyCommand=/usr/bin/false`.
+4. `UpdateHostKeys=no`, `HashKnownHosts=no` and the options of section 6.1 that keep ssh from trusting a key that the app has not shown are forced; the terminal runs with `BatchMode=yes`, `StrictHostKeyChecking=yes` and `ProxyCommand=/usr/bin/false`.
 5. All Keychain items are generic password items in the data protection keychain, local or synchronizable; internet password items are not used.
 6. Key passphrases are keyed by key file path and are never synchronizable.
 7. Every stored secret is bound to its endpoint, and a change arriving through CloudKit does not rebind it.

@@ -130,6 +130,7 @@ flowchart TD
   EngineService --> TransferEngine
   EngineService --> SyncEngine
   EngineService --> InMemoryFS
+  EngineService --> SSHTransport
   InMemoryFS --> VFS
   TestSupport --> InMemoryFS
   EngineService --> SFTPBackend & SCPBackend & FTPBackend & S3Backend & WebDAVBackend & ArchiveBackend & LocalFS

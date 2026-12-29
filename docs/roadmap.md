@@ -1,6 +1,6 @@
 # CleanerFiles: Implementation Roadmap
 
-Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T20` (one manual check of `M1-T12`, gap 18, and those of `M1-T16` to `M1-T20` open), `M3-T01`, `M3-T02` (its first criterion, the native servers, waits for a download that needs the product owner's agreement), `M3-T03`, `M3-T04`, `M3-T05`, `M3-T06` (its live server tests have not run on Linux), `M3-T09`, `M3-T12`, `M3-T13` and `M3-T14` (not yet built on Linux); `M7-T01` to `M7-T03`; `M2-T01` to `M2-T05`, `M2-T09` to `M2-T14`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there, last checked with `M1-T16`. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
+Status: approved plan, 2026-12-28. Done: `M1-T01` to `M1-T20` (one manual check of `M1-T12`, gap 18, and those of `M1-T16` to `M1-T20` open), `M3-T01`, `M3-T02` (its first criterion, the native servers, waits for a download that needs the product owner's agreement), `M3-T03`, `M3-T04`, `M3-T05`, `M3-T06` (its live server tests have not run on Linux), `M3-T07`, `M3-T09`, `M3-T12`, `M3-T13` and `M3-T14` (`M3-T07` and `M3-T14` not yet built on Linux); `M7-T01` to `M7-T03`; `M2-T01` to `M2-T05`, `M2-T09` to `M2-T14`, `M5-T01`, `M5-T02`, `M5-T03` and `M5-T05`; `M2-T06` to `M2-T08`. The whole package builds on Linux arm64 (Swift 6.4.2) and `swift test` passes there, last checked with `M1-T16`. Spikes S1 to S5 and S8 to S14 have results (milestone 0); one criterion of S4 is open.
 Audience: an engineer or agent who implements one task per working session and has seen no other project material.
 
 This document slices the approved design into tasks. [architecture.md](architecture.md) is the contract. Where this roadmap or any other document disagrees with architecture.md, architecture.md wins and the disagreement is recorded in section 9, "Gaps found while slicing".
@@ -1107,12 +1107,13 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M3-T06, M2-T04.
 - **Read first**: `security.md` sections 6.1, 6.2, 6.3 and 19 (decisions 1 to 4); ADR 0017; `architecture.md` section 8; `testing.md` section 8.2 (F14).
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Integration_SSH_HostKey'` passes: first contact raises `confirmHostKey` with state "unknown" and the SHA-256 fingerprint; "trust" appends the key to the app-owned file and connects; "connect once" connects and leaves the file unchanged; "cancel" gives `hostKeyRejected` and no authentication attempt reaches the server (checked in the `sshd` log through the compose helper).
-  - [ ] Through the `ssh-swap` proxy, a second connection after the upstream is switched raises `confirmHostKey` with state "changed"; refusal gives `hostKeyRejected`; replacing the key works only for a key in the app-owned file.
-  - [ ] `swift test --filter 'Unit_SSH_KnownHosts'` passes: the file is created with mode 0600 in a 0700 directory; concurrent edits are serialised; Forget removes entries from the app-owned file only; `~/.ssh/known_hosts` is never written; `listKnownHosts` returns host, key type, SHA-256 fingerprint and trust date for each entry of the app-owned file and nothing from `~/.ssh/known_hosts`.
-  - [ ] Decided and tested here (open since spike S1): whether `GlobalKnownHostsFile`, `KnownHostsCommand` and `VerifyHostKeyDNS` are forced. Today a key in a global file that the user's config names is trusted without a question. `security.md` section 6.1 and ADR 0017 are updated with the answer.
-  - [ ] A known-hosts file that cannot be written gives a notice that the key was not saved; ssh itself connects and only prints a warning.
-  - [ ] A failed integration or fault test attaches the toxiproxy state and the last 200 lines of the server's log (`testing.md` section 17).
+  - [x] `swift test --filter 'Integration_SSH_HostKey'` passes: first contact raises `confirmHostKey` with state "unknown" and the SHA-256 fingerprint; "trust" appends the key to the app-owned file and connects; "connect once" connects and leaves the file unchanged; "cancel" gives `hostKeyRejected` and no authentication attempt reaches the server (checked in the `sshd` log through the compose helper).
+  - [x] Through the `ssh-swap` proxy, a second connection after the upstream is switched raises `confirmHostKey` with state "changed"; refusal gives `hostKeyRejected`; replacing the key works only for a key in the app-owned file.
+  - [x] `swift test --filter 'Unit_SSH_KnownHosts'` passes: the file is created with mode 0600 in a 0700 directory; concurrent edits are serialised; Forget removes entries from the app-owned file only; `~/.ssh/known_hosts` is never written; `listKnownHosts` returns host, key type, SHA-256 fingerprint and trust date for each entry of the app-owned file and nothing from `~/.ssh/known_hosts`.
+  - [x] Decided and tested here (was open since spike S1): whether `GlobalKnownHostsFile`, `KnownHostsCommand` and `VerifyHostKeyDNS` are forced. All are. `security.md` section 6.1 and ADR 0017 are updated with the answer.
+  - [x] A known-hosts file that cannot be written gives a notice that the key was not saved; ssh itself connects and only prints a warning.
+  - [x] A failed integration or fault test attaches the toxiproxy state and the last 200 lines of the server's log (`testing.md` section 17).
+- **Still open**: nothing has been built or run on Linux; its `ssh` can print the changed-key text in another form. Before a release, check that the `ssh` of macOS 27.0 knows `NoHostAuthenticationForProxyCommand`: with an option that it does not know it refuses the whole file. A chain of jump hosts still has `ConnectTimeout 20` in the middle.
 - **Out of scope**: The sheets (`M3-T11`); the "Manage Known Hosts" table (`M4-T12`).
 
 #### M3-T08: `Credentials`: Keychain wrapper with endpoint binding
@@ -1151,6 +1152,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Integration_SSH_Pool'` passes against `sshd-main`: four transfer sessions share one ControlMaster (one authentication in the `sshd` log); killing the ControlMaster moves the connection to `reconnecting` and back to `connected`.
   - [ ] `disconnect` closes every session and child process within 1 s.
 - **Note from `M2-T13`**: Fill `SessionStatus.canRemoveMany` from `Capabilities.bulkRemove` and from nothing else. For each file the engine asks `capabilities(at:)` once and looks up the final name, the source and the temporary name one after the other. Measure target P3 with a real delay; then answer capabilities from memory and make those calls at the same time.
+- **Note from `M3-T07`**: Pass `engine.knownHosts` to `SSHTransportSettings(knownHosts:)` and implement `confirmHostKey` and `hostKeyNotSaved` of `SSHPromptHandler`. Give `connectionNotice` a kind for a key that could not be saved, so that the app has its own text for it. `hostKeyNotSaved` is called before the state becomes `connected`, and a notice goes away when the state changes (`ui.md` section 8), so send it after that change.
 - **Out of scope**: SFTP itself (the pool is tested with a fake backend and with raw exec channels).
 
 #### M3-T11: Credential and host-key prompts end to end
@@ -1164,6 +1166,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_TrustPrompts'` passes: the first-use default is Trust and Connect; on a changed key Return and Esc disconnect and no key equivalent replaces the key; buttons are inactive for 0.75 s after the sheet appears (injected clock); server-supplied prompt text is shown as quoted plain text.
   - [ ] A background-origin request raises no sheet and sets the banner; Review starts a foreground attempt.
   - [ ] Journey 6: `Unit_App_CredentialPrompts` and `Unit_App_TrustPrompts` (above) are the unit-level checks. Manual step after `scripts/test-servers up --native`: open Connect to Server, enter the SFTPGo address and user from `Tests/Servers/.env.generated`, expected: the first-use host-key sheet appears with the server's fingerprint; choose Trust and Connect and enter the password from the same file, expected: the pane reaches "connected" (and shows the remote listing once `M3-T16` is done).
+- **Note from `M3-T07`**: Connect Once can end in `hostKeyRejected` for a host that a `ProxyCommand` of the user reaches with an `ssh` of its own (`security.md` section 6.2).
 - **Out of scope**: Certificate sheets (`M5-T10`); S3 key and archive password sheets (`M6-T14`, `M7-T05`).
 
 #### M3-T12: SFTP codec: packet framing and version 3 packet types
@@ -1528,6 +1531,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_App_Settings'` passes: every setting of DS 18.1 that `ui.md` section 14 keeps has a typed key with the documented default; the removed "keep local copies for" setting does not exist; settings the "Secure defaults" table of `security.md` section 15 marks as not changeable are shown read-only or absent; a change is observed by its consumer without relaunch (one test per consumer listed above, using fakes); a change of any field of `EngineSettings` sends one `updateSettings` with all of them. `swift test --filter 'Unit_App_KnownHosts'` passes with a fake engine: opening the sheet sends `listKnownHosts`; Forget sends one `forgetKnownHost(entry)` per selected row and reloads.
   - [ ] Manual check: Settings (⌘,) shows the tabs of DS 18.1; changing "When a file exists" to Skip makes the next conflicting copy skip without a sheet; Settings, Connections, Manage Known Hosts… lists `127.0.0.1` with port 2201 after an SFTP connection to the native server of `scripts/test-servers up --native` was trusted, and Forget removes the row; the next connection shows the host-key sheet again.
+- **Note from `M3-T07`**: The engine answers `listKnownHosts` and `forgetKnownHost(entry)` already.
 - **Out of scope**: The Shortcuts tab's recording UI (`M4-T13`); onboarding (`M9-T01`).
 
 #### M4-T13: Shortcut presets and customisation
