@@ -255,7 +255,10 @@ extension TransferQueue {
                     rememberedChoices: run.job.job.rememberedChoices,
                     collidesWithSibling: { try await self.collidesWithSibling(id, of: job, ignoringCase: $0) },
                     isBeingFilled: { try await self.isBeingFilled($0, besides: id) },
-                    hasSkippedChildren: run.phase == .finish && run.job.hasSkippedChildren(id))
+                    isMadeByOther: { try await self.isMade($0, besides: id) },
+                    hasSkippedChildren: run.phase == .finish && run.job.hasSkippedChildren(id),
+                    hasFailedChildren: run.phase == .finish && run.job.hasFailedChildren(id),
+                    quarantinesDownloads: quarantinesDownloads)
                 do {
                     let details = try await performer.perform(work)
                     record(nil, details, for: item, of: run)

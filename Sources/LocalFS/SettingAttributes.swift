@@ -154,13 +154,8 @@ private func timespecOf(_ time: Timestamp) -> timespec {
     }
 
     private func writeTags(_ tags: [String], to url: URL, of path: VFSPath) throws {
-        var url = url
         var values = URLResourceValues()
         values.tagNames = tags
-        do {
-            try url.setResourceValues(values)
-        } catch {
-            throw vfsError(error as NSError, path)
-        }
+        try setResourceValues(values, of: url, path)
     }
 #endif

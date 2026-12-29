@@ -14,6 +14,8 @@ package actor TransferQueue: ExpansionOwner {
     let clock: EngineClock
     let performer: any ItemPerformer
     let speedLimit: SpeedLimit
+    /// The setting. A fetch to the cache does not ask it.
+    var quarantinesDownloads: Bool
     private let onJobChange: @Sendable (Job) -> Void
     private let onConflict: @Sendable (Conflict) -> Void
     let log = Log(.transferEngine)
@@ -47,6 +49,7 @@ package actor TransferQueue: ExpansionOwner {
         self.onConflict = onConflict
         speedLimit = SpeedLimit(bytesPerSecond: settings.speedLimit, clock: clock)
         ledger = SlotLedger(runningItems: settings.runningItems)
+        quarantinesDownloads = settings.quarantinesDownloads
     }
 
     // MARK: Commands
@@ -153,6 +156,7 @@ package actor TransferQueue: ExpansionOwner {
             }
             if item.item.state == .pending { record.pendingItems += 1 }
             if item.item.state == .needsDecision { record.openConflict(of: item) }
+            if item.item.state == .awaitingChildren { record.noteFolder(of: item) }
             affected.append(id)
             if item.item.state == .awaitingChildren { affected += record.children[id] ?? [] }
             if item.item.state.isTerminal {
@@ -339,6 +343,9 @@ final class ActiveJob {
     private var outcomes: [JobItemID: ChildOutcome] = [:]
     /// By the directory they are in; nil is for the top level. Only where a collision was asked about.
     var siblingNames: [JobItemID?: SiblingNames] = [:]
+    /// The items that have not ended and whose `step` is `madeFolder`, by that folder. Not by its `ClaimKey`, which
+    /// takes two names for one where a server may tell them apart: then the other folder can have been there before.
+    private(set) var madeFolders: [Location: Set<JobItemID>] = [:]
     /// What each item has in `TransferQueue.claims`.
     var claimed: [JobItemID: [ClaimKey]] = [:]
     /// Nil if the items were submitted with the job.
@@ -385,11 +392,20 @@ final class ActiveJob {
         order.ended(item)
         outcomes[item.item.id] = nil
         siblingNames[item.item.id] = nil
+        if item.item.kind == .directory, let folder = item.target {
+            madeFolders[folder]?.remove(item.item.id)
+            if madeFolders[folder]?.isEmpty == true { madeFolders[folder] = nil }
+        }
         liveItems -= 1
         if let parent = item.parentItemID {
             children[parent]?.remove(item.item.id)
             if children[parent]?.isEmpty == true { children[parent] = nil }
         }
+    }
+
+    fileprivate func noteFolder(of item: TransferItem) {
+        guard item.step == .madeFolder, let folder = item.target else { return }
+        madeFolders[folder, default: []].insert(item.item.id)
     }
 
     // MARK: Conflicts
@@ -439,6 +455,10 @@ final class ActiveJob {
     /// Some children of the directory, or of those below it, were skipped and none has failed.
     func hasSkippedChildren(_ directory: JobItemID) -> Bool {
         outcomes[directory] == .skipped
+    }
+
+    func hasFailedChildren(_ directory: JobItemID) -> Bool {
+        outcomes[directory] == .failed
     }
 }
 
@@ -530,7 +550,7 @@ struct JobChange {
 
 extension VFSError {
     /// Says nothing about the file: a stop, or an error of the connection.
-    var isInterruption: Bool { isRetryable || concernsConnection }
+    package var isInterruption: Bool { isRetryable || concernsConnection }
 
     /// While a file system is not connected, such an error says nothing about the item or the directory.
     var canMeanLostConnection: Bool { isInterruption && self != .cancelled }

@@ -173,11 +173,18 @@ final class FileSink: ByteSink {
             try state.withLock { state in
                 let descriptor = try state.openDescriptor(for: "finish")
                 state.descriptor = -1
+                #if canImport(Darwin)
+                    let mark = Result { if options.isDownload { try setQuarantine(descriptor, path) } }
+                #else
+                    let mark = Result<Void, any Error>.success(())
+                #endif
                 let attributes = Result { try applyAttributes(to: descriptor) }
                 let closed = Result { try check(close(descriptor), path) }
                 access?.release()
-                try attributes.get()
+                try mark.get()
                 try closed.get()
+                // Last, because it says that everything else is done.
+                if case .failure = attributes { throw VFSError.attributesNotSet }
             }
         }
     }

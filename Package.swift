@@ -14,10 +14,10 @@ let peerSettings: [SwiftSetting] =
     Context.environment["CFM_ADHOC_PEERS"] == "1"
     ? [.define("CFM_ADHOC_PEERS", .when(configuration: .debug))] : []
 
-/// A library module and its test target. Every module except `Diagnostics` itself may import `Diagnostics`.
+/// A library module and its test target, which can need more than the module does. Every module except `Diagnostics` itself may import `Diagnostics`.
 func module(
-    _ name: String, _ dependencies: [Target.Dependency] = [], resources: [Resource]? = nil,
-    settings: [SwiftSetting] = []
+    _ name: String, _ dependencies: [Target.Dependency] = [], tests: [Target.Dependency] = [],
+    resources: [Resource]? = nil, settings: [SwiftSetting] = []
 ) -> [Target] {
     let diagnostics: [Target.Dependency] = name == "Diagnostics" ? [] : ["Diagnostics"]
     return [
@@ -26,7 +26,7 @@ func module(
             swiftSettings: swiftSettings + settings),
         .testTarget(
             name: "\(name)Tests",
-            dependencies: name == "TestSupport" ? ["TestSupport"] : [.byName(name: name), "TestSupport"],
+            dependencies: (name == "TestSupport" ? ["TestSupport"] : [.byName(name: name), "TestSupport"]) + tests,
             swiftSettings: swiftSettings),
     ]
 }
@@ -63,7 +63,8 @@ let nio: [Target.Dependency] = [
 var targets: [Target] = [
     module("VFS"),
     module("Diagnostics"),
-    module("LocalFS", ["VFS"]),
+    // TransferEngine, to see on a disk what it asks for.
+    module("LocalFS", ["VFS"], tests: ["TransferEngine"]),
     module("SSHTransport", ["VFS"]),
     module("SFTPBackend", ["SSHTransport"]),
     module("SCPBackend", ["SSHTransport"]),
