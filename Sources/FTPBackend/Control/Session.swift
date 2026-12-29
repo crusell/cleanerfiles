@@ -12,6 +12,18 @@ struct FTPTimeLimits: Sendable {
     /// Of one command.
     var reply: Duration = .seconds(30)
     var keepAlive: Duration = .seconds(30)
+    /// Of each wait for the server on a data connection.
+    var dataStall: Duration = .seconds(60)
+    /// Of the final reply to a transfer that was given up.
+    var abort: Duration = .seconds(10)
+}
+
+/// Who opens a data connection: the option `ftp.mode` of protocols.md section 6.9.
+enum FTPDataMode: Sendable {
+    /// The client.
+    case passive
+    /// The server.
+    case active
 }
 
 /// One control connection that has logged in (protocols.md section 6.2). It sends one command at a time and `NOOP`
@@ -27,13 +39,19 @@ actor FTPSession {
     /// The login folder, as the server names it. nil if it does not tell.
     nonisolated let home: [UInt8]?
 
-    private let connection: ControlConnection
-    private let limits: FTPTimeLimits
-    private let clock: any Clock<Duration>
+    let connection: ControlConnection
+    let limits: FTPTimeLimits
+    let clock: any Clock<Duration>
+    /// The data connections must use TLS as well.
+    let isSecure: Bool
+    let mode: FTPDataMode
+    let keepsAliveDuringTransfers: Bool
     /// Kept until `disconnect`, because a new control connection has to log in again.
     private var password: Secret?
 
     private var isOpen = true
+    /// The server has refused `EPSV`, which is not sent again then.
+    var refusesEPSV = false
     private var isBusy = false
     private var lastID = 0
     /// The commands that wait for their turn.
@@ -41,13 +59,16 @@ actor FTPSession {
     private var keepAlive: Task<Void, Never>?
 
     private init(
-        connection: ControlConnection, agreed: Agreed, password: Secret?, limits: FTPTimeLimits,
-        clock: any Clock<Duration>
+        connection: ControlConnection, agreed: Agreed, isSecure: Bool, mode: FTPDataMode,
+        keepsAliveDuringTransfers: Bool, password: Secret?, limits: FTPTimeLimits, clock: any Clock<Duration>
     ) {
         self.connection = connection
         features = agreed.features
         system = agreed.system
         home = agreed.home
+        self.isSecure = isSecure
+        self.mode = mode
+        self.keepsAliveDuringTransfers = keepsAliveDuringTransfers
         self.password = password
         self.limits = limits
         self.clock = clock
@@ -68,19 +89,28 @@ actor FTPSession {
     /// Sends one command and returns the reply, whatever its code. An argument with a line break is `nameInvalid`, and
     /// nothing is sent.
     func command(_ name: String, _ argument: [UInt8]) async throws -> Reply {
-        guard let line = CommandLine(name, argument) else {
-            throw VFSError.nameInvalid(String(decoding: argument, as: UTF8.self))
-        }
-        return try await command(line)
+        try await command(Self.line(name, argument))
     }
 
     func command(_ line: CommandLine) async throws -> Reply {
         try await takeTurn()
         defer { endTurn() }
+        return try await exchange { try await connection.send(line) }
+    }
+
+    static func line(_ name: String, _ argument: [UInt8]?) throws -> CommandLine {
+        guard let line = CommandLine(name, argument) else {
+            throw VFSError.nameInvalid(String(decoding: argument ?? [], as: UTF8.self))
+        }
+        return line
+    }
+
+    /// Sends a command and waits for the reply to it in `body`. The caller has the turn.
+    func exchange<T: Sendable>(_ body: () async throws -> T) async throws -> T {
         // The turn can come before `leaveQueue`. Nothing has been sent, so the connection stays.
         guard !Task.isCancelled else { throw VFSError.cancelled }
         do {
-            return try await connection.limited(to: limits.reply, by: clock) { try await connection.send(line) }
+            return try await connection.limited(to: limits.reply, by: clock, body)
         } catch {
             isOpen = false
             throw error
@@ -97,7 +127,7 @@ actor FTPSession {
 
     // MARK: - Turns
 
-    private func takeTurn() async throws {
+    func takeTurn() async throws {
         lastID += 1
         let id = lastID
         try await withTaskCancellationHandler {
@@ -122,7 +152,13 @@ actor FTPSession {
         queue.remove(at: index).turn.resume(throwing: VFSError.cancelled)
     }
 
-    private func endTurn() {
+    /// Gives the turn back after a transfer.
+    func endTransfer(isLost: Bool) {
+        if isLost { isOpen = false }
+        endTurn()
+    }
+
+    func endTurn() {
         guard queue.isEmpty else { return queue.removeFirst().turn.resume() }
         isBusy = false
         startKeepAlive()
@@ -157,10 +193,12 @@ extension FTPSession {
 
     /// Connects and logs in to the host and port of `spec` with its protocol. `needCredential` is asked once, when the
     /// server wants a password, and never for an anonymous login. `makeTLSContext` is called only for FTPS; its context
-    /// decides which certificates are accepted. Throws only `VFSError`, and then the connection is closed.
+    /// decides which certificates are accepted. `mode` and `keepsAliveDuringTransfers` are options of protocols.md
+    /// section 6.9. Throws only `VFSError`, and then the connection is closed.
     static func connect(
-        to spec: ConnectionSpec, anonymously: Bool = false,
-        makeTLSContext: @Sendable () throws -> NIOSSLContext, needCredential: NeedCredential,
+        to spec: ConnectionSpec, anonymously: Bool = false, mode: FTPDataMode = .passive,
+        keepsAliveDuringTransfers: Bool = true, makeTLSContext: @Sendable () throws -> NIOSSLContext,
+        needCredential: NeedCredential,
         limits: FTPTimeLimits = FTPTimeLimits(), clock: any Clock<Duration> = SuspendingClock()
     ) async throws -> FTPSession {
         guard let user = anonymously ? "anonymous" : spec.user, !user.isEmpty else {
@@ -217,7 +255,8 @@ extension FTPSession {
                 }
             }
             let session = FTPSession(
-                connection: connection, agreed: agreed, password: password, limits: limits, clock: clock)
+                connection: connection, agreed: agreed, isSecure: spec.protocol != .ftp, mode: mode,
+                keepsAliveDuringTransfers: keepsAliveDuringTransfers, password: password, limits: limits, clock: clock)
             await session.startKeepAlive()
             return session
         } catch {

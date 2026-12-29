@@ -1,0 +1,229 @@
+import NIOCore
+import NIOPosix
+import VFS
+
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#endif
+
+/// The socket of a data connection. It is used on one event loop only.
+///
+/// The first error ends the connection, and every later call fails with that error.
+final class DataHandler: ChannelInboundHandler {
+    typealias InboundIn = ByteBuffer
+    typealias OutboundOut = ByteBuffer
+
+    private static let pieceSize = 64 * 1024
+
+    private let direction: DataConnection.Direction
+    private let loop: any EventLoop
+    private(set) var error: VFSError?
+
+    private var listener: (any Channel)?
+    private var context: ChannelHandlerContext?
+    private var opening: EventLoopPromise<Void>?
+    private var isOpen = false
+
+    /// Download: what has arrived and was not asked for yet. While the server has not closed the connection this is at
+    /// most one piece. When it has, NIO reads all that the kernel still holds, whether it was asked to or not; the
+    /// receive buffer of the kernel is the limit then.
+    private(set) var held = CircularBuffer<ByteBuffer>()
+    private var reader: EventLoopPromise<ByteBuffer?>?
+    /// Download: the server has closed the connection in order.
+    private(set) var isAtEnd = false
+    /// Upload: `finish()` has closed the connection.
+    private var isFinished = false
+
+    init(_ direction: DataConnection.Direction, loop: any EventLoop) {
+        self.direction = direction
+        self.loop = loop
+    }
+
+    // MARK: - Opening
+
+    func connect(to address: SocketAddress) -> EventLoopFuture<Void> {
+        if let error { return loop.makeFailedFuture(error) }
+        let handler = NIOLoopBound(self, eventLoop: loop)
+        ClientBootstrap(group: loop)
+            .connectTimeout(.hours(1))
+            .channelInitializer { channel in
+                channel.eventLoop.makeCompletedFuture { try handler.value.install(in: channel) }
+            }
+            .connect(to: address)
+            .whenFailure { handler.value.fail(Self.networkError($0)) }
+        return opened()
+    }
+
+    func listen(on address: SocketAddress, for peer: SocketAddress) -> EventLoopFuture<Int> {
+        if let error { return loop.makeFailedFuture(error) }
+        var address = address
+        address.port = 0
+        let handler = NIOLoopBound(self, eventLoop: loop)
+        return ServerBootstrap(group: loop)
+            .childChannelInitializer { channel in
+                channel.eventLoop.makeCompletedFuture {
+                    // The error closes this connection only; the listener goes on.
+                    guard let caller = channel.remoteAddress?.ipAddress, caller == peer.ipAddress else {
+                        throw VFSError.connectionLost
+                    }
+                    try handler.value.install(in: channel)
+                }
+            }
+            .bind(to: address)
+            .assumeIsolated()
+            .flatMapThrowing { try self.startListening($0) }
+            .flatMapErrorThrowing { throw self.fail(Self.networkError($0)) }
+            .nonisolated()
+    }
+
+    private func startListening(_ channel: any Channel) throws -> Int {
+        guard error == nil, let port = channel.localAddress?.port else {
+            channel.close(promise: nil)
+            throw VFSError.connectionLost
+        }
+        listener = channel
+        return port
+    }
+
+    /// For both modes. The channel is not active yet, so nothing is read before this handler is in place.
+    private func install(in channel: any Channel) throws {
+        if let error { throw error }
+        // Two connections can wait when the listener looks. The error closes the second one only.
+        guard context == nil else { throw VFSError.connectionLost }
+        let options = channel.syncOptions
+        // Tells an orderly end from every other way in which a connection closes.
+        try options?.setOption(.allowRemoteHalfClosure, value: true)
+        // On an upload, so that a server that closes the connection is noticed.
+        try options?.setOption(.autoRead, value: direction == .upload)
+        try options?.setOption(.maxMessagesPerRead, value: 1)
+        try options?.setOption(.recvAllocator, value: FixedSizeRecvByteBufferAllocator(capacity: Self.pieceSize))
+        try channel.pipeline.syncOperations.addHandler(self)
+    }
+
+    func opened() -> EventLoopFuture<Void> {
+        if let error { return loop.makeFailedFuture(error) }
+        if isOpen { return loop.makeSucceededVoidFuture() }
+        let opening = opening ?? loop.makePromise()
+        self.opening = opening
+        return opening.futureResult
+    }
+
+    // MARK: - Transfer
+
+    func read() -> EventLoopFuture<ByteBuffer?> {
+        // Before the error: these bytes arrived before it.
+        if let piece = held.popFirst() { return loop.makeSucceededFuture(piece) }
+        if let error { return loop.makeFailedFuture(error) }
+        if isAtEnd { return loop.makeSucceededFuture(nil) }
+        let reader = loop.makePromise(of: ByteBuffer?.self)
+        self.reader = reader
+        context?.read()
+        return reader.futureResult
+    }
+
+    func write(_ bytes: ByteBuffer) -> EventLoopFuture<Void> {
+        if let error { return loop.makeFailedFuture(error) }
+        guard let context else { return loop.makeFailedFuture(VFSError.connectionLost) }
+        let written = loop.makePromise(of: Void.self)
+        context.writeAndFlush(wrapOutboundOut(bytes), promise: written)
+        return written.futureResult
+            .assumeIsolated()
+            .flatMapErrorThrowing { throw self.fail(Self.networkError($0)) }
+            .nonisolated()
+    }
+
+    func finish() -> EventLoopFuture<Void> {
+        if isFinished { return loop.makeSucceededVoidFuture() }
+        // Succeeds after every write before it.
+        return write(ByteBuffer())
+            .assumeIsolated()
+            .flatMapThrowing {
+                self.isFinished = true
+                self.context?.close(promise: nil)
+            }
+            .nonisolated()
+    }
+
+    func end(_ error: VFSError) {
+        held.removeAll()
+        isAtEnd = false
+        fail(error)
+    }
+
+    /// Closes everything. Returns the error that stays, which is the first one.
+    @discardableResult
+    private func fail(_ error: VFSError) -> VFSError {
+        if let first = self.error { return first }
+        guard !isAtEnd, !isFinished else { return error }
+        self.error = error
+        listener?.close(promise: nil)
+        listener = nil
+        context?.close(promise: nil)
+        opening?.fail(error)
+        opening = nil
+        reader?.fail(error)
+        reader = nil
+        return error
+    }
+
+    // MARK: - Events of the channel
+
+    func handlerAdded(context: ChannelHandlerContext) {
+        self.context = context
+    }
+
+    func handlerRemoved(context: ChannelHandlerContext) {
+        self.context = nil
+    }
+
+    func channelActive(context: ChannelHandlerContext) {
+        listener?.close(promise: nil)
+        listener = nil
+        isOpen = true
+        opening?.succeed()
+        opening = nil
+    }
+
+    func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+        guard direction == .download, error == nil else { return }
+        let piece = unwrapInboundIn(data)
+        if let reader {
+            self.reader = nil
+            reader.succeed(piece)
+        } else {
+            held.append(piece)
+        }
+    }
+
+    func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
+        guard case ChannelEvent.inputClosed = event else { return context.fireUserInboundEventTriggered(event) }
+        guard direction == .download, error == nil else {
+            fail(.connectionLost)
+            return
+        }
+        isAtEnd = true
+        context.close(promise: nil)
+        reader?.succeed(nil)
+        reader = nil
+    }
+
+    func channelInactive(context: ChannelHandlerContext) {
+        fail(.connectionLost)
+    }
+
+    func errorCaught(context: ChannelHandlerContext, error: any Error) {
+        fail(Self.networkError(error))
+    }
+
+    // MARK: - Errors
+
+    private static func networkError(_ error: any Error) -> VFSError {
+        switch (error as? IOError)?.errnoCode {
+        case ECONNREFUSED: .connectionRefused
+        case ETIMEDOUT: .timedOut
+        default: .connectionLost
+        }
+    }
+}
