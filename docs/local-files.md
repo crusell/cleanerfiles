@@ -100,19 +100,19 @@ Sorting is done in `AppCore`, off the main actor, and is the same for local and 
 
 ## 4. File system events
 
-The app keeps one FSEvents stream for each distinct local directory that is visible in a pane. Background tabs have no stream; they refresh when they become visible.
+The app keeps one FSEvents stream for the local directory that each visible pane shows; two panes in the same folder have one each. `PaneFolder` in `AppCore` owns it, together with the refresh rules below. Background tabs have no stream; they refresh when they become visible.
 
 - The stream is created for the directory's path with `FSEventStreamSetDispatchQueue` (the run-loop variant is deprecated), with the flags for watching the root and for no deferral, and **without** per-file events: the app needs to know only that the watched directory changed. Events for deeper directories are ignored by comparing the event path with the watched path.
 - **Coalescing**: the stream's latency is 0.25 s, but FSEvents makes many calls in a burst whatever the latency is, so `DirectoryWatcher` also joins changes itself: the first is delivered at once, later ones at most every 0.25 s. While its consumer is busy only the strongest change waits (root changed, then full listing, then changed). On a change the app schedules one refresh. A refresh is an incremental new listing compared with the current one by file id and name, so rows are inserted, removed and updated in place. At most one refresh runs at a time; the next starts no sooner than 0.25 s, or twice the duration of the previous refresh, whichever is longer, after the previous one finished. A folder that changes constantly therefore costs at most half of one core's listing time.
 - Events flagged "must scan subdirectories", "user dropped" or "kernel dropped" cause a full new listing. This applies when the flagged path is the watched directory or a parent of it.
-- A "root changed" event means the directory was moved, renamed or deleted. The pane follows a rename when the tab's bookmark still resolves (section 10); otherwise it goes to the nearest existing parent and says so in the status bar. It is the last change of a watcher, whose stream then ends.
+- A "root changed" event means the directory was moved, renamed or deleted. The pane follows a rename when the bookmark that it made beside the listing (`FolderBookmark`) still resolves (section 10), and then shows the resolved path; a folder that was moved to the Trash counts as deleted; otherwise it goes to the nearest existing parent and says so in the status bar. It is the last change of a watcher, whose stream then ends.
 - An unmount gives no "root changed": measured on macOS 27.2 with an ordinary detach of a disk image, a watcher on the mount point gets only an ordinary change and a watcher on a folder in the volume gets nothing. The app therefore stops the watchers of a volume when the volume leaves the volume list (section 12).
 
 **Fallback refresh.** FSEvents does not report changes made by other computers on network volumes, and may be absent on some volume formats. The following always apply as well:
 
 1. A pane refreshes after every job that touched its directory (the engine's `jobStateChanged` events carry the changed directories, [transfers.md](transfers.md) section 12).
 2. A pane refreshes when its window becomes key if the last listing is older than 5 s.
-3. For directories on volumes that are not local (`volumeIsLocalKey` is false), a visible pane refreshes every 10 s while the app is active. `DirectoryWatcher` reports this 10 s change itself; the app stops the watcher while it is inactive.
+3. For directories on volumes that are not local (`volumeIsLocalKey` is false), a visible pane refreshes every 10 s while the app is active. `DirectoryWatcher` reports this 10 s change itself; the app stops the watcher while it is inactive. When the app becomes active again, that watcher starts again and the folder is refreshed. A folder with an ordinary FSEvents watcher is not refreshed on activation, because its watcher went on; item 2 still applies to the key window.
 4. View › Reload (⌘R) always performs a full listing.
 
 ## 5. Copy, move, trash and delete
@@ -137,15 +137,15 @@ A local-to-local file copy is a clone, or a byte copy with `fcopyfile(3)`, from 
 2. The source is opened without following a link and must be a regular file; a folder gives `isADirectory`, anything else `unsupported`. `fclonefileat` with `CLONE_NOFOLLOW` and `CLONE_ACL` is tried first, relative to the opened target directory. If it fails for any reason except an existing target, the target is created with `O_EXCL`, and `fcopyfile` copies data, extended attributes, ACL and `stat` information with `COPYFILE_DATA_SPARSE`. No call uses a path once both parent directories are open. The engine walks trees itself, so every file gets its own conflict check and progress.
 3. During a byte copy a status callback reports the bytes through the `progress` closure of `copyWithinFileSystem`. The holes of a sparse file are not counted, so the last value can be far below the size. On task cancellation the copy stops. On pause the `progress` call blocks until the job is resumed or cancelled, so a paused local copy continues from the same byte; the caller must release the blocked call when it cancels, because only then does the copy stop.
 4. **A clone never calls `progress`.** An empty file does not either, so the absence of a call does not prove a clone. The engine reports the item as complete when the call returns.
-5. `LocalFS` removes the user-immutable and append-only flags from the copy, because a locked file cannot be renamed, and the engine locks it after the rename. The other BSD flags are kept where the volume knows them. `LocalFS` sets the creation date itself when it differs from the source; a volume that cannot store it does not make the copy fail.
+5. `LocalFS` removes the user-immutable and append-only flags from the copy, because a locked file cannot be renamed. Locking it after the rename is `M2-T16`; until then the copy is unlocked. The other BSD flags are kept where the volume knows them. `LocalFS` sets the creation date itself when it differs from the source; a volume that cannot store it does not make the copy fail.
 6. Set-user-ID and set-group-ID bits are cleared on every copy. A clone drops them anyway; clearing them always makes cloned and normal copies behave the same.
 7. A local-to-local copy is not resumable across an engine restart; it starts again from zero. Copies between a local volume and a remote server stream and resume ([transfers.md](transfers.md) sections 6.1 and 7).
 8. A copy that fails or is cancelled removes its unfinished file. `LocalFS` compares device and inode first: when another program has put its own item in that place, the item is neither changed nor removed, and a copy that would otherwise have succeeded fails with `notFound` for the target. An error from closing the copy fails it too, because a network volume can report a full disk only then.
-9. Open: an access-control entry that denies delete is copied with the file and then prevents the rename from the temporary name, so such a file cannot be copied yet. Roadmap task `M2-T13` decides what to do.
+9. An access-control entry that denies delete is copied with the file and prevents the rename from the temporary name, so the item fails with `permissionDenied` and the source is untouched. The temporary file stays, recorded in the journal; the same entry may also prevent its removal.
 
 What a local copy preserves: content, modification date, creation date, permissions, owner and group where the user may set them, BSD flags, extended attributes (which include Finder tags, the quarantine attribute and resource forks) and ACLs. On a byte copy the quarantine attribute stays, but the system writes a new time and no program name into it. exFAT keeps no ACL and no mode.
 
-Directories are created by the engine item by item; a directory's own attributes, extended attributes and ACL are copied after its children are written. No operation does this yet (roadmap task `M2-T13`).
+Directories are created by the engine item by item; a directory's own metadata is copied after its children are written. Its date and mode come with `M2-T16`. Its extended attributes (with Finder tags), ACL and creation date need a new `FileSystem` operation (architecture section 4.3); until then a move across volumes loses them.
 
 Duplicate (in the same folder) is a copy whose new name is `name copy.ext`, then `name copy 2.ext`.
 
@@ -155,7 +155,7 @@ A **clone** is an APFS copy that shares the data blocks with the original until 
 
 - A clone is possible only when source and destination are on the same APFS volume. `LocalFS` does not test this up front; it always tries `fclonefileat` first and copies the bytes when that fails.
 - Cloning is used for every local copy where it works, including Duplicate. There is no setting to turn it off.
-- Because a clone shares blocks, the free-space check before a copy ([transfers.md](transfers.md) section 6.1) is skipped when the volume supports cloning (`volumeSupportsFileCloningKey`) and both paths are on that volume.
+- The engine checks free space only when it streams ([transfers.md](transfers.md) section 6.1), so never for `copyWithinFileSystem`: a clone needs no space. A byte copy that finds the volume full fails with `insufficientSpace`.
 - The engine reports cloned bytes as done at once and leaves them out of the speed figure.
 
 ### 5.4 Move
@@ -187,7 +187,7 @@ Delete Immediately (⌥⌘⌫) is a separate command and always asks for confirm
 
 | Case | Behaviour |
 |---|---|
-| Locked file (user-immutable flag) as copy source | Copied; the copy is locked too. `LocalFS` leaves it unlocked so that it can be renamed, and the engine locks it after the rename (5.2 step 5). |
+| Locked file (user-immutable flag) as copy source | Copied; the copy is locked too. `LocalFS` leaves it unlocked so that it can be renamed; locking it after the rename is `M2-T16`, and until then the copy is unlocked (5.2 step 5). |
 | Locked file as move, rename, trash or delete target | Fails with `permissionDenied`, reason "locked". No automatic unlocking. |
 | System-immutable flag, files protected by System Integrity Protection | Fail with `permissionDenied`. Shown with a lock badge; no action offered. |
 | ACL or mode denies the operation | `permissionDenied`. The message names the item; the inspector shows the permissions. |
@@ -200,8 +200,8 @@ Delete Immediately (⌥⌘⌫) is a separate command and always asks for confirm
 | FAT and exFAT volumes | No owners, groups or modes: errors from setting them are ignored and the inspector shows permissions as not applicable. Names are case-insensitive; the characters `\ / : * ? " < > \|` are rejected by the volume and surface as `nameInvalid`. FAT stores times in 2 s steps and in local time, which the comparison rules allow for ([transfers.md](transfers.md) sections 9.7 and 18.5). A file of 4 GiB or more cannot be written to FAT32: the engine checks the size before starting and fails the item with the reason "too large for this volume's format". |
 | Case-insensitive volume, names differing only by case | The second name is a conflict, never a silent overwrite ([transfers.md](transfers.md) section 9.5). |
 | Read-only volumes, disk images | `readOnly`. Commands that write are disabled when the volume reports itself read-only. |
-| Source and destination are the same file (a move onto itself through a link, for example) | Detected by device and file id before starting; the item is `skipped`. This includes two hard links of one file: the engine has to detect them before it offers Replace, because `LocalFS.rename` answers `alreadyExists` for them also with `overwrite`. |
-| Copying a directory into itself or a descendant | Detected before expansion by comparing resolved paths; the job is refused with `nameInvalid`. `LocalFS.rename` gives the same error. |
+| Source and destination are the same file (a move onto itself through a link, for example) | Detected by device and file id before starting; the item is `skipped`. This comes with `M2-T15`; until then a move, and a copy onto the same path, fail with `alreadyExists` ([transfers.md](transfers.md) section 6). This includes two hard links of one file: the engine has to detect them before it offers Replace, because `LocalFS.rename` answers `alreadyExists` for them also with `overwrite`. |
+| Copying a directory into itself or a descendant | Detected before the directory is listed, by comparing resolved paths; that source fails with `nameInvalid`, and the other sources go on ([transfers.md](transfers.md) section 3). `LocalFS.rename` gives the same error. |
 | Path of 1,024 bytes or more | The system does not take it. Operations that need the whole path (list, `stat`, `capabilities`, `openRead`, and any change whose parent folder's path is too long) fail with `nameInvalid`. Creating or removing an item works as long as the path of its parent folder is short enough. |
 | Destination volume disappears during a job | Items fail with `notFound`, `connectionLost` or `other` (on macOS 27.2 a running copy fails with `other`, POSIX code 5); the job ends "completed with errors". Temporary files stay on the volume and are found again by the resume rules if the volume returns. |
 
@@ -318,7 +318,7 @@ On macOS 27, access to the data containers and group containers of apps from oth
 - The list (`VolumeList` in `LocalFS`) updates on the DiskArbitration notifications for mount, unmount and rename, within 1 s. `NSWorkspace` has the same notifications but is AppKit, which the engine does not load. For network volumes this is **[unverified]** until `M3-T26`, also that a server that does not answer does not hold up the list for the other volumes. Capacity is read again when the status bar or inspector shows it, at most every 10 s.
 - `LocalFS` uses the per-volume facts (case sensitivity, cloning, Trash) for its own decisions. `capabilities(at:)` is asked per path (architecture section 4.3), so `LocalFS` answers with the facts of the volume that holds the path: `caseSensitive` from the volume's case-sensitivity flag, `trash` false on a read-only volume, true on a writable local volume (the system makes the Trash folder on first use; when this prediction is wrong, `trash` throws `unsupported`), and on a writable network volume true only when the system finds a Trash folder (asking never creates one), `posixPermissions` and `symlinks` from the volume format (false on FAT and exFAT), `readOnly` from the volume's read-only flag, `freeSpace` true, `copyWithinFileSystem` true (cloning is decided per copy, section 5.3), `atomicRename` true, `sinkPublishesAtomically` false, `bulkRemove` false, `resumeRead` and `resumeWrite` true, `setModifiedOnWrite` and `setModified` true, `checksums` all five algorithms, `maxConcurrentOperations` 8, `limited` false. Callers cache the answer per volume.
 - **Eject** is offered for ejectable and network volumes. Before ejecting, the app (1) checks the queue: if any job that is not finished touches the volume, it asks "Cancel N transfers and eject?"; (2) stops its event streams on the volume and moves panes and tabs that show the volume to the home folder; (3) calls `VolumeList.eject`, which uses `FileManager.unmountVolume(at:options:)` with all partitions, eject and no system dialog. If the volume is in use it throws `VFSError.other` with the domain `POSIX` and the code `EBUSY`; an alert says so and offers Try Again. Eject of an SMB share is **[unverified]** until `M3-T26`. Force eject is not offered.
-- When a volume disappears without an eject, panes on it go to the home folder with a status bar note, and jobs follow section 5.8.
+- When a volume disappears without an eject, panes on it go to the home folder with a status bar note, and jobs follow section 5.8. A volume that is renamed gets another mount point, so its old one disappears from the list. A pane on it goes to the same folder below the new mount point, without a note, when the list has a new volume with the same UUID (measured on macOS 27.2 with an APFS disk image: one update of the list, with the UUID kept). A volume without a UUID counts as gone. A volume list without the root volume moves no pane. A hidden volume is not in the list, so a pane on one stays where it is and shows what the next listing says.
 
 ### 12.1 SMB shares
 
@@ -326,7 +326,7 @@ The app mounts an SMB share through the system framework NetFS and then treats i
 
 **Opening an SMB connection:**
 
-1. The app looks for a mounted volume whose remount address (`volumeURLForRemountingKey`) has the same host, port and share, ignoring case, and the same user if the connection names one. If there is one, go to step 4. This lookup runs only when the connection has a share name.
+1. The app looks for a mounted volume whose remount address (`volumeURLForRemountingKey`) has the same host, port and share, ignoring case, and the same user if the connection names one (also ignoring case, and `DOMAIN;user` equals `DOMAIN\user`). It leaves out volumes that another user of the Mac has mounted, and mounts of a folder inside the share. If there is one, go to step 4. This lookup runs only when the connection has a share name.
 2. Otherwise it calls `NetFSMountURLAsync` off the main actor with `smb://host[:port]/share` and the user name, if any, as a separate argument. The share name is percent-encoded. The mount point is left to the system, and no password is passed.
 3. macOS asks for the password if it needs one. If the connection has no share name, macOS shows its share picker. If the user picks several shares, the pane opens the first one returned; the others appear in the sidebar.
 4. The pane navigates to the initial folder inside the mount point. If that folder does not exist, it opens the top of the share and says so in the status bar. Without a share name the initial folder is ignored.
@@ -345,12 +345,11 @@ While macOS mounts, the pane shows Connecting and keeps its previous location. C
 | `EAUTH`; -5045, -5046 (password must change), -5999 (account restricted), -5997 (no common sign-in method), -6004 (guest not supported) | `authenticationFailed(reason:)` |
 | `EACCES`, `EPERM` | `permissionDenied` |
 | `ENOENT`; -5998, -6003 (no shares available) | `notFound` |
-| An unknown host name (code to be measured) | `hostNotFound` |
-| `EHOSTUNREACH`, `EHOSTDOWN`, `ENETUNREACH` | `other(domain: "network", …)`, as for the remote protocols |
+| `EHOSTUNREACH`, `EHOSTDOWN`, `ENETUNREACH` | `other(domain: "network", …)`, as for the remote protocols. An unknown host name arrives as `EHOSTUNREACH` too, so there is no `hostNotFound` (measured, macOS 27.2.1). |
 | `ECONNREFUSED` | `connectionRefused` |
 | `ETIMEDOUT` | `timedOut` |
 | -5996 (no common protocol version) | `unsupported(operation:)` |
-| `EEXIST` | The lookup of step 1 runs again; if it finds no volume, `alreadyExists` |
+| `EEXIST` | The returned mount point is used. If there is none, the lookup of step 1 runs again; if it finds no volume, `alreadyExists` |
 | anything else | `other(domain: "NetFS", …)` |
 
 **Not in v1:** Bonjour browsing of servers, NFS and AFP, mount options, and a terminal for SMB connections.
@@ -407,7 +406,7 @@ Approved by the product owner on 2026-12-28.
 2. Names are shown as stored: no localised folder names, no hiding of extensions in `LocalFS`.
 3. FSEvents streams are per directory without per-file events; coalescing at 0.25 s; network volumes are polled every 10 s while the app is active.
 4. Local copies always go through a `.cfmpart` name and a rename, also when cloning, so one rule covers every copy and `COPYFILE_EXCL` is always satisfied.
-5. `LocalFS` sets the creation date and leaves the copy unlocked before the rename; the engine applies the lock after it (changed with `M2-T07`). Set-user-ID and set-group-ID bits are always cleared.
+5. `LocalFS` sets the creation date and leaves the copy unlocked before the rename; the engine applies the lock after it (changed with `M2-T07`; the lock comes with `M2-T16`). Set-user-ID and set-group-ID bits are always cleared.
 6. Pausing a local copy blocks in the `progress` call; a local copy does not resume after an engine restart.
 7. A cross-volume rename is reported as `VFSError.unsupported`, which the engine takes as the signal for copy, verify, delete.
 8. Locked items are never unlocked automatically; the operation fails with a clear reason.

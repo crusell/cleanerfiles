@@ -42,6 +42,10 @@ struct Unit_App_Commands {
         try await shownNames(changes) { $0.state == .loaded }
     }
 
+    private func entry(_ text: String) -> Entry {
+        Entry(name: name(text), kind: .file, isHidden: false, backendSpecific: [:])
+    }
+
     // MARK: - The table
 
     @Test("Every item of ui.md section 3.1 has a command")
@@ -128,6 +132,79 @@ struct Unit_App_Commands {
         #expect(names == ["folder", "file", "new"])
     }
 
+    @Test("Cancel leaves a folder that is being read for the one before it, in either direction of the history, once")
+    func cancel() async throws {
+        let files = ListingFileSystem(InMemoryFileSystem(), batches: [[], []])
+        func read() { tab.listing.list(tab.location.path, on: files) }
+        let (first, second) = (tab.location, try location("x"))
+        read()
+        window.perform(.cancel)
+        #expect(tab.location == first, "There is no folder before it")
+
+        window.perform(.go(second))
+        #expect(window.state(of: .cancel) == .enabled, "Also when the reading has not begun, which can take time")
+        window.perform(.cancel)
+        #expect(tab.location == first)
+        window.perform(.forward)
+        read()
+        window.perform(.cancel)
+        #expect(tab.location == first)
+        #expect(tab.history.forward.map(\.location) == [second])
+        read()
+        window.perform(.cancel)
+        #expect(tab.location == first, "Not back to the folder that was cancelled")
+        #expect(window.state(of: .cancel) == .disabled(.nothingToCancel))
+
+        window.perform(.forward)
+        window.perform(.back)
+        read()
+        window.perform(.cancel)
+        #expect(tab.location == second, "Back was the way here")
+        window.perform(.back)
+        window.perform(.forward)
+        read()
+        window.perform(.cancel)
+        #expect(tab.location == first, "Forward was the way here")
+    }
+
+    @Test("Cancel leaves a folder of which only a part has been read, but not a complete one")
+    func cancelPartial() async throws {
+        let first = tab.location
+        window.perform(.go(try location("x")))
+        let files = ListingFileSystem(InMemoryFileSystem(), batches: [[entry("one")], [entry("two")]])
+        let changes = tab.listing.changes
+        tab.listing.list(tab.location.path, on: files)
+        files.release()
+        try await shownNames(changes) { $0.state == .partial(count: 1) }
+        window.perform(.cancel)
+        #expect(tab.location == first)
+
+        window.perform(.go(try location("a", "b")))
+        try await list()
+        window.perform(.cancel)
+        #expect(tab.listing.state == .loaded, "It was complete")
+    }
+
+    // MARK: - Selection
+
+    @Test("Select All and the focus row work on the rows that are shown")
+    func selection() async throws {
+        try await list()
+        window.perform(.selectAll)
+        #expect(tab.selection == Selection(names: [name("folder"), name("file")], anchor: name("folder")))
+
+        tab.selection = Selection()
+        window.perform(.toggleFocusRow)
+        #expect(tab.selection == Selection())
+        window.perform(.moveFocusRowUp)
+        #expect(tab.selection == Selection(focusRow: name("file")))
+        window.perform(.moveFocusRowUp)
+        #expect(tab.selection == Selection(focusRow: name("folder")))
+        window.perform(.moveFocusRowDown)
+        window.perform(.toggleFocusRow)
+        #expect(tab.selection == Selection(names: [name("file")], anchor: name("file"), focusRow: name("file")))
+    }
+
     // MARK: - Tabs and views
 
     @Test("New Tab opens the same folder in the active pane, and Close Tab closes the selected tab")
@@ -172,6 +249,18 @@ struct Unit_App_Commands {
         tab.sort = SortDescriptor(key: .size, ascending: false)
         window.perform(.sortBy(.name))
         #expect(tab.sort == SortDescriptor(key: .name, ascending: false))
+    }
+
+    @Test("Show Tab Bar is switched on and off, and has a check mark while it is on")
+    func tabBar() {
+        #expect(!window.showsTabBar)
+        #expect(window.state(of: .showTabBar) == .enabled)
+        window.perform(.showTabBar)
+        #expect(window.showsTabBar)
+        #expect(window.state(of: .showTabBar) == CommandState(isChecked: true))
+        window.perform(.showTabBar)
+        #expect(!window.showsTabBar)
+        #expect(window.state(of: .showTabBar) == .enabled)
     }
 
     // MARK: - Hidden files
@@ -248,7 +337,8 @@ struct Unit_App_Commands {
         let works: Set<String> = [
             "Open", "Back", "Forward", "Enclosing Folder", "Switch Pane", "Reload", "New Tab", "Close Tab", "as Icons",
             "as List", "as Columns", "Sort By items", "Show Hidden Files", "Recent Folders", "Single Pane",
-            "Pane Layout: Side by Side, Stacked", "Density items",
+            "Pane Layout: Side by Side, Stacked", "Density items", "Tab Bar",
+            "Select All", "Move Focus Row Up", "Down", "Toggle Focus Row", "Cancel loading or a long operation",
         ]
         for (item, commands) in CommandRow.commands where !works.contains(item) {
             for command in commands {

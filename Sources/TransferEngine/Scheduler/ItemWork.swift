@@ -1,3 +1,4 @@
+import EngineProtocol
 import Foundation
 import VFS
 
@@ -99,6 +100,27 @@ package final class RunControl: Sendable {
     }
 }
 
+/// The fields of an item that its performer decides. Always saved as a whole.
+package struct ItemDetails: Sendable, Equatable {
+    package var tempName: FileName?
+    package var step: TransferItem.Step
+    package var sourceSnapshot: Snapshot?
+    package var resultPath: VFSPath?
+    package var wasServerSide: Bool
+    package var previousAttributes: AttributeChanges?
+    package var warnings: [String]
+
+    package init(_ item: TransferItem) {
+        tempName = item.tempName
+        step = item.step
+        sourceSnapshot = item.sourceSnapshot
+        resultPath = item.item.resultPath
+        wasServerSide = item.item.wasServerSide
+        previousAttributes = item.item.previousAttributes
+        warnings = item.item.warnings
+    }
+}
+
 /// One phase of one item, with what is needed to perform it.
 package struct ItemWork: Sendable {
     /// `finish` is for a directory whose children are all terminal.
@@ -106,21 +128,55 @@ package struct ItemWork: Sendable {
 
     package let item: TransferItem
     package let phase: Phase
+    package let spec: JobSpec
     package let source: (any FileSystem)?
     package let destination: (any FileSystem)?
     package let control: RunControl
+    /// The journal has the details when this returns: call it before acting on them. Throws CancellationError if the
+    /// item has ended, and the error of the queue if it has halted; then do not act.
+    package let save: @Sendable (ItemDetails) async throws -> Void
 
     package init(
-        item: TransferItem, phase: Phase, source: (any FileSystem)?, destination: (any FileSystem)?,
-        control: RunControl
+        item: TransferItem, phase: Phase, spec: JobSpec, source: (any FileSystem)?, destination: (any FileSystem)?,
+        control: RunControl, save: @escaping @Sendable (ItemDetails) async throws -> Void
     ) {
         self.item = item
         self.phase = phase
+        self.spec = spec
         self.source = source
         self.destination = destination
         self.control = control
+        self.save = save
     }
 }
 
-/// Performs one phase of one item (M2-T13). Returns when it is done; throws the error it fails with.
-package typealias PerformItem = @Sendable (ItemWork) async throws -> Void
+extension ItemWork {
+    var requiredSource: (fileSystem: any FileSystem, path: VFSPath) {
+        get throws { try Self.required(source, item.item.source) }
+    }
+
+    var requiredDestination: (fileSystem: any FileSystem, path: VFSPath) {
+        get throws { try Self.required(destination, item.item.destination) }
+    }
+
+    private static func required(
+        _ fileSystem: (any FileSystem)?, _ location: Location?
+    ) throws -> (fileSystem: any FileSystem, path: VFSPath) {
+        guard let fileSystem, let location else { throw VFSError.itemIncomplete }
+        return (fileSystem, location.path)
+    }
+}
+
+/// Thrown by `perform` for a directory that cannot be renamed and has to be copied and removed item by item.
+package struct NeedsExpansion: Error {}
+
+package protocol ItemPerformer: Sendable {
+    /// Performs one phase of one item. The result is saved together with the end of the item. Throws the error the
+    /// item fails with. If a stop is requested it only stops: it never deletes partial data because of a stop.
+    func perform(_ work: ItemWork) async throws -> ItemDetails
+    /// Removes files and links of one file system in one call. Returns those that failed. If it throws, that is the
+    /// error of all of them.
+    func removeMany(_ items: [TransferItem], on fileSystem: any FileSystem) async throws -> [JobItemID: VFSError]
+    /// Deletes what a cancelled item has left at its destination.
+    func discard(_ item: TransferItem, on destination: any FileSystem) async throws
+}

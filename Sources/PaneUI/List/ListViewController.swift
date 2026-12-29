@@ -17,8 +17,8 @@ public final class ListViewController: NSViewController {
     private static let scrollPause = Duration.milliseconds(100)
 
     let tab: TabModel
-    private let window: WindowModel
-    package let table: NSTableView
+    let window: WindowModel
+    package let table: FileTable
     /// Its document view is set once and never replaced (ui.md section 1.3).
     package let scrollView = NSScrollView()
     let dataSource: ListingDataSource
@@ -41,6 +41,7 @@ public final class ListViewController: NSViewController {
     private(set) var isChangingTable = false
     /// The selection of the model that the table has last been given or has itself made.
     var shownSelection = Selection()
+    var typeSelect = TypeSelect()
     /// The row to scroll to as soon as it has arrived.
     private var pendingAnchor: FileName?
 
@@ -52,10 +53,10 @@ public final class ListViewController: NSViewController {
     private var settling: Task<Void, Never>?
 
     public convenience init(tab: TabModel, window: WindowModel) {
-        self.init(tab: tab, window: window, table: NSTableView(), icons: LocalIcons())
+        self.init(tab: tab, window: window, table: FileTable(), icons: LocalIcons())
     }
 
-    package init(tab: TabModel, window: WindowModel, table: NSTableView, icons: LocalIcons) {
+    package init(tab: TabModel, window: WindowModel, table: FileTable, icons: LocalIcons) {
         self.tab = tab
         self.window = window
         self.table = table
@@ -109,7 +110,9 @@ public final class ListViewController: NSViewController {
             self, selector: #selector(didScroll), name: NSView.boundsDidChangeNotification,
             object: scrollView.contentView)
         showSettings()
+        connectKeyboard()
         observeSelection()
+        observeActivePane()
         takeBaseline()
     }
 
@@ -141,21 +144,12 @@ public final class ListViewController: NSViewController {
         isChangingTable = wasChanging
     }
 
-    /// Calls `onChange` once, in the same step as the next change of what `read` reads and before it takes effect.
-    func track(_ read: () -> Void, onChange: @escaping @MainActor (ListViewController) -> Void) {
-        withObservationTracking(read) { [weak self] in
-            MainActor.assumeIsolated {
-                if let self { onChange(self) }
-            }
-        }
-    }
-
     // MARK: - Following the listing
 
-    /// Every navigation changes the history, also one to the same location, and does so before it stops the listing.
+    /// Every navigation raises `visit`, also one to the same location, and does so before it stops the listing.
     private func observeNavigation() {
-        track {
-            _ = tab.history
+        track(for: self) {
+            _ = tab.visit
         } onChange: { controller in
             controller.isStale = true
             Task { [weak controller] in controller?.takeBaseline() }
@@ -167,6 +161,7 @@ public final class ListViewController: NSViewController {
         following?.cancel()
         generation += 1
         isStale = false
+        typeSelect = TypeSelect()
         observeNavigation()
         icons.removeAll()
 
@@ -313,6 +308,12 @@ public final class ListViewController: NSViewController {
         if isComplete { pendingAnchor = nil }
     }
 
+    /// For a key that has moved the selection or the focus row: what it shows must not be scrolled away later.
+    func dropPendingAnchor() {
+        pendingAnchor = nil
+        recordScrollAnchor()
+    }
+
     /// Keeps the anchor of a folder that is not that far yet.
     private func recordScrollAnchor() {
         guard pendingAnchor == nil else { return }
@@ -383,7 +384,7 @@ public final class ListViewController: NSViewController {
     // MARK: - Settings
 
     private func observeSettings() {
-        track {
+        track(for: self) {
             _ = tab.sort
             _ = tab.columns
             _ = window.density
@@ -492,10 +493,19 @@ extension ListViewController: NSTableViewDelegate {
         return cell
     }
 
+    public func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let identifier = NSUserInterfaceItemIdentifier("row")
+        if let reused = table.makeView(withIdentifier: identifier, owner: nil) as? ListRowView { return reused }
+        let rowView = ListRowView()
+        rowView.identifier = identifier
+        return rowView
+    }
+
     /// Called for reused row views too.
     public func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
         guard dataSource.rows.order.indices.contains(row) else { return }
         rowView.setAccessibilityIdentifier("pane.list.row." + dataSource.entry(at: row).name.display)
+        (rowView as? ListRowView)?.isFocusRow = dataSource.entry(at: row).name == shownFocusRow
     }
 
     public func tableViewColumnDidMove(_ notification: Notification) {

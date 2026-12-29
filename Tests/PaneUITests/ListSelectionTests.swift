@@ -76,28 +76,9 @@ private final class Clicks {
         let down = event(.leftMouseDown, rows[0])
         let following = rows.dropFirst().map { event(.leftMouseDragged, $0) } + [event(.leftMouseUp, rows.last!)]
         pane.controller.modifierFlags = { flags }
-        // Posting an event stops the run loop that is running. If that is the one of the test runner, the process ends
-        // at its next pass, with exit code 0 and cut-off output. So the click gets a run loop of its own.
-        CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue) {
-            MainActor.assumeIsolated {
-                // mouseDown waits for the mouseUp in a loop that no time limit of Swift Testing can end. This window
-                // is open for that long only, so that the watchdog ends a hang after its 30 s.
-                let empty = NSViewController()
-                empty.view = NSView()
-                let watched = OffscreenWindow(showing: empty, deadline: .seconds(30))
-                defer { watched.close() }
-                for event in following {
-                    NSApplication.shared.postEvent(event, atStart: false)
-                }
-                table.mouseDown(with: down)
-            }
-        }
-        while CFRunLoopRunInMode(.defaultMode, 0.05, false) == .stopped {}
+        PaneUITests.click(following: following) { table.mouseDown(with: down) }
     }
 }
-
-/// Not 0, which a stopped run loop gives, nor the watchdog's 3.
-private let finished: Int32 = 42
 
 /// Takes these steps in a list of a to j, and ends the process.
 @MainActor
@@ -194,6 +175,24 @@ struct Unit_App_ListSelection {
                 clicks.click("c", .command, selects: "ac", anchor: "c")
                 clicks.click("c", .command, selects: "a", anchor: "a")
                 clicks.click("e", .shift, selects: "abcde", anchor: "a")
+            }
+        }
+    }
+
+    @Test("A click clears the focus row, also on the only selected row, and ⌘-click leaves it")
+    func clickClearsFocusRow() async {
+        await #expect(processExitsWith: .exitCode(finished)) {
+            await inList { clicks in
+                clicks.click("a", selects: "a", anchor: "a")
+                clicks.pane.model.perform(.moveFocusRowDown)
+                clicks.send(.command, to: "d")
+                #expect(clicks.pane.tab.selection.focusRow == name("b"))
+                clicks.send([], to: "f")
+                clicks.send([], to: "a")
+                clicks.pane.model.perform(.moveFocusRowDown)
+                #expect(clicks.pane.tab.selection.focusRow != nil)
+                clicks.send([], to: "a")
+                #expect(clicks.pane.tab.selection == Selection(names: [name("a")], anchor: name("a")))
             }
         }
     }

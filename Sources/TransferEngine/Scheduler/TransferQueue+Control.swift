@@ -29,9 +29,8 @@ extension TransferQueue {
         schedule()
     }
 
-    /// The performers of running items delete their partial data after this, in tasks that are cancelled already. Until
-    /// such a task has returned, the destination of its item stays claimed. Nobody is called yet for an item without a
-    /// task, such as a paused one, that has partial data (M2-T13).
+    /// The performers of running items only stop after this, and what the items have left at their destinations is
+    /// deleted after that (`startCleanUp`). Until then those destinations stay claimed.
     package func cancel(_ id: JobID) throws {
         guard let record = try activeJob(id), !record.job.job.state.isTerminal else { return }
         // This also stops the runs, when the journal has it.
@@ -114,7 +113,8 @@ extension TransferQueue {
         return nil
     }
 
-    private func change(_ record: ActiveJob, _ body: (inout JobChange) throws -> Void) throws {
+    /// Throws if the queue halts, or has halted before.
+    func change(_ record: ActiveJob, _ body: (inout JobChange) throws -> Void) throws {
         if !commit(record, body), let haltError { throw haltError }
     }
 }

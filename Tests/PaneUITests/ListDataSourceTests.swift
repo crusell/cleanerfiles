@@ -14,6 +14,10 @@ func name(_ display: String) -> FileName {
     FileName(raw: Data(display.utf8))
 }
 
+func path(_ components: String...) -> VFSPath {
+    try! VFSPath(components: components.map(name))
+}
+
 private func names(_ displays: [String]) -> Set<FileName> {
     Set(displays.map(name))
 }
@@ -39,7 +43,7 @@ extension ListingRows {
     fileprivate var displays: [String] { names.map(\.display) }
 }
 
-final class CountingTable: NSTableView {
+final class CountingTable: FileTable {
     private(set) var reloads = 0
 
     override func reloadData() {

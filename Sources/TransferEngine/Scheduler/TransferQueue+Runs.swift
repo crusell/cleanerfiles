@@ -10,6 +10,10 @@ final class Run {
         var state: JobItem.State
         var error: VFSError?
         var bytesDone: UInt64
+        /// Nil if the performer returned none. What it saved last then stays.
+        var details: ItemDetails?
+        /// A directory that cannot be renamed. It is copied and removed item by item instead.
+        var needsExpansion = false
     }
 
     /// Increases in the order in which runs start.
@@ -19,6 +23,8 @@ final class Run {
     var items: [TransferItem]
     let phase: ItemWork.Phase
     let lane: Lane
+    /// All items are files and links that one call of `removeMany` deletes.
+    let removesMany: Bool
     let control: RunControl
     var task: Task<Void, Never>?
     /// Cancels `task` if the performer does not react to a pause.
@@ -28,12 +34,16 @@ final class Run {
     /// The performer blocks in the middle of its item, and the run has given its slots back.
     var isHeld = false
 
-    init(id: ID, job: ActiveJob, items: [TransferItem], phase: ItemWork.Phase, lane: Lane, control: RunControl) {
+    init(
+        id: ID, job: ActiveJob, items: [TransferItem], phase: ItemWork.Phase, lane: Lane, removesMany: Bool,
+        control: RunControl
+    ) {
         self.id = id
         self.job = job
         self.items = items
         self.phase = phase
         self.lane = lane
+        self.removesMany = removesMany
         self.control = control
     }
 
@@ -53,6 +63,7 @@ extension TransferQueue {
     /// Starts everything that can start now (transfers.md section 4.2). Called after every event.
     func schedule() {
         guard haltError == nil else { return }
+        for record in active.values { startCleanUp(of: record) }
         let waiting = active.values.filter {
             let state = $0.job.job.state
             return state != .paused && !state.isTerminal && (!$0.ready.isEmpty || !$0.runs.isEmpty)
@@ -78,20 +89,25 @@ extension TransferQueue {
             }
             while ledger.hasGlobalSlot(for: priority) {
                 let taken = record.ready.take(
-                    from: { isOpen($0, reserved: reserved) }, claim: { claimDestination(of: $0, in: record) })
+                    from: { isOpen($0, reserved: reserved) }, removesMany: canRemoveMany,
+                    claim: { claimDestination(of: $0, in: record) })
                 guard let taken else { break }
-                if !taken.isEmpty { guard start(taken, of: record) else { return false } }
+                if !taken.ids.isEmpty { guard start(taken, of: record) else { return false } }
             }
         }
         return true
     }
 
     private func isOpen(_ lane: Lane, reserved: [FileSystemID: Int]) -> Bool {
-        lane.fileSystems.allSatisfy { id in
-            let status = sessions.status(of: id)
-            let limit = status.transferSlots.map { $0 - reserved[id, default: 0] }
-            return status.isConnected && ledger.hasTransferSlot(on: id, limit: limit)
-        }
+        isConnected(lane.fileSystems)
+            && lane.transferFileSystems.allSatisfy { id in
+                let limit = sessions.status(of: id).transferSlots.map { $0 - reserved[id, default: 0] }
+                return ledger.hasTransferSlot(on: id, limit: limit)
+            }
+    }
+
+    private func canRemoveMany(_ lane: Lane) -> Bool {
+        lane.source.map { sessions.status(of: $0).canRemoveMany } ?? false
     }
 
     func isConnected(_ fileSystems: Set<FileSystemID>) -> Bool {
@@ -126,9 +142,10 @@ extension TransferQueue {
         for lane in records.flatMap(\.ready.lanes) where isConnected(lane.fileSystems) {
             // Without those that make way already.
             let staying = runs.filter { !$0.isHeld && $0.control.stop == nil }.sorted { $0.id > $1.id }
-            let free = lane.fileSystems.reduce(into: [FileSystemID: Int]()) { free, id in
+            let free = lane.transferFileSystems.reduce(into: [FileSystemID: Int]()) { free, id in
                 guard let slots = sessions.status(of: id).transferSlots else { return }
-                free[id] = slots - reserved[id, default: 0] - staying.count { $0.lane.fileSystems.contains(id) }
+                let used = staying.count { $0.lane.transferFileSystems.contains(id) }
+                free[id] = slots - reserved[id, default: 0] - used
             }
             // Below zero after the limit of a connection was lowered: one stop would not free a slot.
             guard free.values.allSatisfy({ $0 >= 0 }) else { continue }
@@ -136,10 +153,10 @@ extension TransferQueue {
             if !full.isEmpty {
                 let candidates = staying.filter { $0.priority != .interactive && canResume($0) }
                 let stopped: [Run]
-                if let one = candidates.first(where: { full.isSubset(of: $0.lane.fileSystems) }) {
+                if let one = candidates.first(where: { full.isSubset(of: $0.lane.transferFileSystems) }) {
                     stopped = [one]
                 } else {
-                    stopped = full.compactMap { id in candidates.first { $0.lane.fileSystems.contains(id) } }
+                    stopped = full.compactMap { id in candidates.first { $0.lane.transferFileSystems.contains(id) } }
                     guard stopped.count == full.count else { continue }
                 }
                 for run in stopped { pause(run) }
@@ -156,7 +173,8 @@ extension TransferQueue {
     }
 
     /// False if the queue has halted.
-    private func start(_ ids: [JobItemID], of record: ActiveJob) -> Bool {
+    private func start(_ batch: ReadyItems.Batch, of record: ActiveJob) -> Bool {
+        let ids = batch.ids
         let isFinish = record.items[ids[0]]?.item.state == .awaitingChildren
         let isSaved = commit(record) { change in
             try change.startJob(at: clock.date())
@@ -174,8 +192,9 @@ extension TransferQueue {
         // A held run takes its slots back without asking for those of a connection, so only a local one may hold.
         let control = RunControl(speedLimit: isLocal ? nil : speedLimit, onHold: isLocal ? onHold : nil)
         let run = Run(
-            id: id, job: record, items: items, phase: isFinish ? .finish : .start, lane: lane, control: control)
-        ledger.take(run.priority, on: lane.fileSystems)
+            id: id, job: record, items: items, phase: isFinish ? .finish : .start, lane: lane,
+            removesMany: batch.removesMany, control: control)
+        ledger.take(run.priority, on: lane.transferFileSystems)
         record.runs.append(run)
         for id in ids { runOfItem[id] = run }
         run.task = Task { await self.work(on: run) }
@@ -186,22 +205,34 @@ extension TransferQueue {
 
     /// The task of a run.
     private func work(on run: Run) async {
-        var opened: [FileSystemID: TransferSession] = [:]
+        var fileSystems: [FileSystemID: any FileSystem] = [:]
+        var opened: [TransferSession] = []
         do {
-            for fileSystem in [run.lane.source, run.lane.destination].compactMap(\.self)
-            where opened[fileSystem] == nil && run.control.stop == nil {
-                opened[fileSystem] = try await sessions.openTransferSession(fileSystem)
+            for id in [run.lane.source, run.lane.destination].compactMap(\.self)
+            where fileSystems[id] == nil && run.control.stop == nil {
+                if run.lane.usesBrowseSession {
+                    fileSystems[id] = try await sessions.browseSession(id)
+                } else {
+                    let session = try await sessions.openTransferSession(id)
+                    opened.append(session)
+                    fileSystems[id] = session.fileSystem
+                }
             }
-            for item in run.items {
+            let source = run.lane.source.flatMap { fileSystems[$0] }
+            let destination = run.lane.destination.flatMap { fileSystems[$0] }
+            if run.removesMany { await removeItems(of: run, on: source) }
+            for item in run.items where !run.removesMany {
                 // The other items have left a run that was held.
                 if run.control.stop != nil || run.control.hasHeld { break }
                 run.control.bytesDone = item.item.bytesDone
+                let (id, job) = (item.item.id, item.item.jobID)
                 let work = ItemWork(
-                    item: item, phase: run.phase, source: run.lane.source.flatMap { opened[$0]?.fileSystem },
-                    destination: run.lane.destination.flatMap { opened[$0]?.fileSystem }, control: run.control)
+                    item: item, phase: run.phase, spec: run.job.job.job.spec, source: source,
+                    destination: destination, control: run.control,
+                    save: { try await self.save($0, of: id, in: job) })
                 do {
-                    try await perform(work)
-                    record(nil, for: item, of: run)
+                    let details = try await performer.perform(work)
+                    record(nil, details, for: item, of: run)
                 } catch {
                     record(error, for: item, of: run)
                 }
@@ -213,17 +244,59 @@ extension TransferQueue {
             run.control.bytesDone = run.items[0].item.bytesDone
             record(error, for: run.items[0], of: run)
         }
-        for session in opened.values { await session.close() }
+        for session in opened { await session.close() }
         ended(run)
     }
 
+    /// Performs a run that `removesMany`. After an earlier stop there may be no session, and nothing is done.
+    private func removeItems(of run: Run, on fileSystem: (any FileSystem)?) async {
+        guard run.control.stop == nil, let fileSystem else { return }
+        let result: Result<[JobItemID: VFSError], any Error>
+        do {
+            result = .success(try await performer.removeMany(run.items, on: fileSystem))
+        } catch {
+            result = .failure(error)
+        }
+        for item in run.items {
+            run.control.bytesDone = item.item.bytesDone
+            switch result {
+            case .success(let failed): record(failed[item.item.id], for: item, of: run)
+            case .failure(let error): record(error, for: item, of: run)
+            }
+        }
+    }
+
+    /// The journal first, then memory. Throws if the item has ended or the queue has halted. Only of a cancelled item
+    /// that is still to be cleaned up are the details saved all the same.
+    private func save(_ details: ItemDetails, of id: JobItemID, in job: JobID) throws {
+        if let haltError { throw haltError }
+        guard let record = active[job] else { throw CancellationError() }
+        guard record.items[id]?.item.state.isTerminal == false else {
+            saveLeftover(details, of: id, in: record)
+            throw haltError ?? CancellationError()
+        }
+        try change(record) { $0.save(details, of: id) }
+    }
+
     /// Judged now: a stop that is requested later says nothing about this item.
-    private func record(_ error: (any Error)?, for item: TransferItem, of run: Run) {
+    private func record(
+        _ error: (any Error)?, _ details: ItemDetails? = nil, for item: TransferItem, of run: Run
+    ) {
+        var error = error
+        if error is NeedsExpansion {
+            if item.item.kind != .directory || item.item.action != .moveByRename || run.job.expansion == nil {
+                error = VFSError.unsupported(operation: "rename")
+            } else if run.control.stop == nil {  // after a stop the rename is tried again
+                run.results[item.item.id] = Run.Result(
+                    state: .pending, error: nil, bytesDone: run.control.bytesDone, needsExpansion: true)
+                return
+            }
+        }
         let outcome = Self.outcome(
             of: error, stop: run.control.stop, phase: run.phase, isExpanded: item.isExpanded,
             isConnected: isConnected(run.lane.fileSystems))
         run.results[item.item.id] = Run.Result(
-            state: outcome.state, error: outcome.error, bytesDone: run.control.bytesDone)
+            state: outcome.state, error: outcome.error, bytesDone: run.control.bytesDone, details: details)
     }
 
     /// The state of an item whose performer has returned, or has thrown `error`. `isConnected` is for all the file
@@ -251,8 +324,10 @@ extension TransferQueue {
     private func ended(_ run: Run) {
         run.pauseLimit?.cancel()
         run.job.runs.removeAll { $0 === run }
-        if !run.isHeld { ledger.release(run.priority, on: run.lane.fileSystems) }
+        if !run.isHeld { ledger.release(run.priority, on: run.lane.transferFileSystems) }
         save(run, leaving: run.items)
+        // A directory of the run can be to list.
+        startLister(of: run.job)
         dropIfEnded(run.job)
         schedule()
     }
@@ -268,9 +343,11 @@ extension TransferQueue {
                     run.results[item.item.id]
                     ?? Run.Result(state: Self.unperformed(run.phase), error: nil, bytesDone: item.item.bytesDone)
                 try change.settle(item.item.id, result, isConnected: isConnected)
+                if result.needsExpansion { try change.copyInstead(item.item.id) }
             }
         }
         for item in leaving {
+            settleLeftover(item.item.id, after: run)
             releaseClaim(of: item, in: run.job)
             // A directory whose finish was interrupted has not changed.
             offer(item.item.id, of: run.job)
@@ -309,7 +386,7 @@ extension TransferQueue {
         }
         run.pauseLimit?.cancel()
         run.isHeld = true
-        ledger.release(run.priority, on: run.lane.fileSystems)
+        ledger.release(run.priority, on: run.lane.transferFileSystems)
         run.results[current.item.id] = Run.Result(
             state: Self.unperformed(run.phase), error: nil, bytesDone: run.control.bytesDone)
         save(run, leaving: run.items.filter { $0.item.id != current.item.id })
@@ -325,7 +402,7 @@ extension TransferQueue {
             if run.phase == .start { try change.update(run.items[0].item.id) { $0.state = .running } }
         }
         guard isSaved else { return false }
-        ledger.take(run.priority, on: run.lane.fileSystems)
+        ledger.take(run.priority, on: run.lane.transferFileSystems)
         run.isHeld = false
         run.control.resume()
         return true
@@ -333,34 +410,36 @@ extension TransferQueue {
 
     // MARK: Destinations
 
-    /// Two items never write to one destination at the same time (transfers.md section 4.1). An item that starts again
-    /// has its claim already. If this is false, the item is parked until the destination is free.
+    /// Two items never write to one destination, or to its temporary names, at the same time (transfers.md section
+    /// 4.1). An item that starts again has its claims already. If this is false, the item is parked until the location
+    /// that it lacks is free.
     private func claimDestination(of id: JobItemID, in record: ActiveJob) -> Bool {
-        guard let destination = record.items[id]?.item.destination else { return true }
-        guard let claim = claims[destination] else {
-            claims[destination] = Claim(owner: id)
-            return true
+        let locations = record.items[id]?.writtenLocations ?? []
+        // All of them or none.
+        if let taken = locations.first(where: { claims[$0].map { $0.owner != id } ?? false }) {
+            claims[taken]?.parked[id] = record.job.job.id
+            return false
         }
-        if claim.owner == id { return true }
-        claims[destination]?.parked[id] = record.job.job.id
-        return false
+        for location in locations where claims[location] == nil { claims[location] = Claim(owner: id) }
+        return true
     }
 
-    /// Call when an item has ended and when a run has ended. The claim stays until both are true, because a stopped
-    /// task can still be deleting its temporary file, whose name comes from the destination.
+    /// Call when an item has ended, when a run has ended and when a clean-up has ended. The claim stays until all of
+    /// them are true: a stopped task can still write to its temporary file, whose name comes from the destination, and
+    /// what a cancelled item has left there is deleted only after that.
     ///
     /// A directory that waits for its children writes nothing, and claims its destination again to be finished. If it
     /// kept the claim, a second directory for the same destination could wait for it while its own children leave the
     /// lister no room to list the first.
     func releaseClaim(of item: TransferItem, in record: ActiveJob) {
         let id = item.item.id
-        guard let destination = item.item.destination, let claim = claims[destination], claim.owner == id,
-            runOfItem[id] == nil
+        guard let destination = item.item.destination, claims[destination]?.owner == id, runOfItem[id] == nil,
+            record.leftovers[id] == nil
         else { return }
         if let state = record.items[id]?.item.state, !state.isTerminal, state != .awaitingChildren { return }
-        claims[destination] = nil
+        let freed = item.writtenLocations.compactMap { claims.removeValue(forKey: $0) }
         // In the order of their ids, which is the cheap way to insert them.
-        for (parked, job) in claim.parked.sorted(by: { $0.key < $1.key }) {
+        for (parked, job) in freed.flatMap(\.parked).sorted(by: { $0.key < $1.key }) {
             if let record = active[job] { offer(parked, of: record) }
         }
     }
@@ -378,6 +457,7 @@ extension JobChange {
         // The connection came back while the run was ending.
         if state == .waitingForConnection, isConnected { state = .pending }
         if state == .pending, job.job.state == .paused { state = .paused }
+        if let details = result.details { save(details, of: id) }
         try update(id) {
             $0.bytesDone = result.bytesDone
             if state != .failed { $0.state = state }

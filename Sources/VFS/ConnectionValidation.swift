@@ -2,7 +2,7 @@ import Foundation
 
 public enum ConnectionField: String, CaseIterable, Sendable {
     case name, host, port, user, initialPath, maxTransferSessions, options, localFolder
-    case authentication, privateKeyPath, agentSocketPath, jumpHost
+    case authentication, privateKeyPath, agentSocketPath, jumpHost, share
 }
 
 extension ConnectionSpec {
@@ -29,15 +29,20 @@ extension ConnectionSpec {
         case .port:
             port != 0
         case .user:
-            user.map { $0.isUser(ssh: `protocol` == .sftp || `protocol` == .scp) } ?? true
+            user.map { user in
+                // Names of Windows accounts can have spaces inside.
+                let user =
+                    `protocol` == .smb && user.first != " " && user.last != " " ? user.filter { $0 != " " } : user
+                return user.isUser(ssh: `protocol` == .sftp || `protocol` == .scp)
+            } ?? true
         case .initialPath:
             initialPath.map(\.isRemotePath) ?? true
         case .maxTransferSessions:
             (1...8).contains(maxTransferSessions)
         case .options:
             switch (`protocol`, options) {
-            case (.sftp, .sftp), (.scp, .scp): true
-            case (.sftp, _), (.scp, _): false
+            case (.sftp, .sftp), (.scp, .scp), (.smb, .smb): true
+            case (.sftp, _), (.scp, _), (.smb, _): false
             case (_, .none): true
             default: false
             }
@@ -51,6 +56,8 @@ extension ConnectionSpec {
             options.ssh.map { $0.agentSocketPath.isEmpty || $0.agentSocketPath.isSSHFilePath } ?? true
         case .jumpHost:
             options.ssh.map { $0.jumpHost.isEmpty || $0.jumpHost.isJumpHost } ?? true
+        case .share:
+            if case .smb(let smb) = options { smb.share.isEmpty || smb.share.isShareName } else { true }
         }
     }
 }
@@ -131,6 +138,11 @@ extension String {
     package var isAbsoluteSSHPath: Bool {
         utf8.first == UInt8(ascii: "/") && !hasControlCharacter
             && !zip(utf8, utf8.dropFirst()).contains { $0 == UInt8(ascii: "$") && $1 == UInt8(ascii: "{") }
+    }
+
+    /// One component of the path in an `smb://` address.
+    fileprivate var isShareName: Bool {
+        !utf8.contains(UInt8(ascii: "/")) && !hasControlCharacter && self != "." && self != ".."
     }
 
     /// Never an ssh option, so spaces, quotes and "%" are accepted.
