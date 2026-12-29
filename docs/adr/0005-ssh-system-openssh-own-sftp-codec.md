@@ -122,6 +122,18 @@ Open: a real LAN, small files with latency, packet loss, and the signed engine.
 
 On macOS the behaviour measured in S1 and S8 holds in `SSHProcessTransport`: no `ssh` is left within 1 s after `SIGKILL` of the process that holds a connection, a jump host's included, and a master kept alive by `sleep 60` ends with `ssh -O exit`. Linux was not run.
 
+## Result of M3-T15
+
+File data is read and written through our codec with pipelining ([protocols.md](../protocols.md) sections 4.2 and 4.3). Decided here:
+
+- A refused `WRITE` is repaired before the error is thrown: the file is cut at the start of the first refused `WRITE`, or removed. Where that is not possible, the path is kept in `SFTPGapRecord`, in the memory of the engine, and `.resume(at:)` is refused, so the item starts from zero.
+- `abort` waits at most 500 ms and keeps the session. The clean-up goes on in the background, waits for the replies and sends `CLOSE`, without changing the file.
+- `fsync@openssh.com` has 120 s instead of 30 s.
+
+Rejected: ending the session when the clean-up of an abort takes longer than 500 ms (it would end the session's other transfers); waiting for every reply in `abort` (a cancellation returns within 1 s); a mark in the journal now (`ByteSink` cannot tell the engine, and recovery, `M2-T18`, is not built).
+
+Open: the record ends with the engine process (roadmap risk R25).
+
 ## Sources
 
 All checked 2026-12-27 in [research/ssh.md](../research/ssh.md) and [research/platform.md](../research/platform.md).

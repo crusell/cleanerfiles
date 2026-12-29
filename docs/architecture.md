@@ -320,7 +320,9 @@ public protocol ByteSource: Sendable {   // pull model, engine controls chunk si
 public protocol ByteSink: Sendable {
     func write(_ data: Data) async throws
     func finish() async throws           // commits; for S3 completes the multipart upload
-    func abort() async                   // discards; leaves resumable state if the backend can
+    func abort() async                   // discards; leaves resumable state if the backend can.
+                                         // After an error, also `cancelled`, the caller calls it before it uses the
+                                         // path again: until it returns, the sink may still cut or remove the file
 }
 
 public struct WriteOptions: Equatable, Codable, Sendable {
@@ -546,10 +548,10 @@ The engine's `Info.plist` carries an App Transport Security exception allowing p
 ## 9. Concurrency and performance rules
 
 - `PaneUI`, `AppUI`, `TerminalUI` and the observable model classes of `AppCore` are `@MainActor`. Value types and protocols in `AppCore` that carry no UI state of their own are nonisolated and `Sendable`, so that they can be compared, and used for sorting, off the main actor. Nothing on the main actor performs file or network I/O.
-- Each backend session is an `actor`. In SFTP the actor is `SFTPPipeline`, which owns all changing state of a session; `SFTPSession` is the immutable value with what was agreed at its start (extensions, limits, home folder) and holds the pipeline. The queue actor starts one task for each run (one item, or one batch of small files) and one lister task for each job that is being expanded. It keeps these tasks and cancels them itself; they are not child tasks. Cancellation is Swift task cancellation end to end and must reach the socket or child process within 1 s, except while a copy is being published ([transfers.md](transfers.md) section 5). The queue deletes the partial data of a cancelled item afterwards, over the browse session, and keeps the destination claimed until then.
+- Each backend session is an `actor`. In SFTP the actor is `SFTPPipeline`, which owns all changing state of a session; `SFTPSession` is the immutable value with what was agreed at its start (extensions, limits, home folder) and holds the pipeline. Each open file is an actor for one handle, `SFTPFileSource` or `SFTPFileSink`. The clean-up of a sink runs in a task that outlives the sink and is not cancelled with its caller, because a cancelled task can send nothing. `SFTPGapRecord` outlives the sessions of a connection. The queue actor starts one task for each run (one item, or one batch of small files) and one lister task for each job that is being expanded. It keeps these tasks and cancels them itself; they are not child tasks. Cancellation is Swift task cancellation end to end and must reach the socket or child process within 1 s, except while a copy is being published ([transfers.md](transfers.md) section 5). The queue deletes the partial data of a cancelled item afterwards, over the browse session, and keeps the destination claimed until then.
 - Listings are streamed in batches; a 100,000-entry local folder must show its first rows within 100 ms and finish within 2 s on an internal SSD; sorting happens off the main actor.
 - Progress events are coalesced in the engine (10 Hz per job). The app adds them up for the whole queue.
-- No unbounded buffers: `ByteSource` to `ByteSink` copy uses a fixed chunk (default 256 KiB, backend may ask for another) with back-pressure from `write`.
+- No unbounded buffers: `ByteSource` to `ByteSink` copy uses a fixed chunk (256 KiB; a backend may ask for another once the contract has a field for it, section 4.3) with back-pressure from `write`.
 
 ## 10. Logging and diagnostics
 
