@@ -80,12 +80,19 @@ private struct Attempt {
     var proofOfOneFolder: VFSPath?
     /// The file with the final name that the policy `resume` goes on from. It stays the user's: nothing deletes it.
     var continued: Entry?
-    /// What there is of the item's own data is from this run, or was decided about in it.
-    var hasJudgedOwnData = false
-    /// Nothing is written yet to the partial file of somebody else that the item goes on from.
-    var hasOnlyTakenOver = false
-    /// The question is about the item's own data, which waits for the answer too.
-    var asksAboutOwnData = false
+    var ownData = OwnData.unjudged
+
+    /// What the item has written, as far as this run knows.
+    enum OwnData {
+        /// It can be from an earlier run.
+        case unjudged
+        /// It is from this run, or was decided about in it.
+        case judged
+        /// It is the partial file of somebody else, and nothing is written to it yet.
+        case takenOver
+        /// The question is about it, so it waits for the answer too.
+        case askedAbout
+    }
 
     var isLink: Bool { work.item.item.kind == .symlink }
 
@@ -168,11 +175,11 @@ private struct Attempt {
             do { try await copyAndVerify() } catch VFSError.alreadyExists where hasLookedFree {
                 try await copyAndVerify()
             }
-        } catch let outcome as ConflictOutcome where !asksAboutOwnData {
+        } catch let outcome as ConflictOutcome where ownData != .askedAbout {
             // The item can end with this, or go on under another name.
             try await startOver()
             throw outcome
-        } catch let error as VFSError where error.meansDiskFull && !isExchanging && !hasOnlyTakenOver {
+        } catch let error as VFSError where error.meansDiskFull && !isExchanging && ownData != .takenOver {
             // The item loses its claim when it has failed, and its data would fill the disk. If this fails, the journal
             // still says what is there.
             try? await startOver()
@@ -206,8 +213,7 @@ private struct Attempt {
         // The final name itself is opened, and that would follow a link. An upload there stays, since nothing is written.
         let isRefused = publishes && (isLink || existing.kind == .symlink)
         let resolution = try await check.resolution(
-            onto: existing, needing: names, resumable: mayTakeOver(capabilities) ? publication.temporary : nil,
-            upload: isRefused ? nil : resume(capabilities), &details)
+            onto: existing, needing: names, upload: isRefused ? nil : resume(capabilities), &details)
         guard publishes else { return resolution }
         if isRefused { throw VFSError.alreadyExists(publication.final) }
         if resolution == .remove {
@@ -247,22 +253,29 @@ private struct Attempt {
         if isLink, !capabilities.symlinks { throw ConflictOutcome.skip(warning: ItemWarning.symlinkSkipped) }
         let existing = try await destination.entryIfPresent(at: publication.final)
         hasLookedFree = existing == nil
-        if existing == nil, details.conflict != nil {
-            let before = details
+        if existing == nil {
+            let before = details.conflict
             details.dropDecision()
             // A question about partial data keeps what the journal has.
-            if details != before { try await work.save(details) }
+            if details.conflict != before { try await work.save(details) }
         }
 
         let entry = try await source.stat(from, followSymlinks: false)
         // Opening a link would read its target.
         guard (entry.kind == .symlink) == isLink else { throw VFSError.sourceChanged }
-        let check = ConflictCheck(work: work, destination: destination, capabilities: capabilities, source: entry)
+        let check = ConflictCheck(
+            work: work, destination: destination, capabilities: capabilities, source: entry,
+            resumable: mayTakeOver(capabilities) ? publication.temporary : nil)
         resolution = nil
-        var offset: UInt64?
-        if let existing { offset = try await check.offset(continuing: existing, details) }
-        continued = offset == nil ? nil : existing
-        if let existing, continued == nil { resolution = try await judge(existing, check) }
+        continued = nil
+        if let existing {
+            if try await check.canContinue(existing, details) {
+                continued = existing
+            } else {
+                resolution = try await judge(existing, check)
+            }
+        }
+        var offset = continued?.size
         let replaces = if case .replace = resolution { true } else { continued != nil }
         // A link appears at once and complete, so it needs a temporary name only to replace something.
         let isTemporary = isLink ? resolution != nil : !capabilities.sinkPublishesAtomically && continued == nil
@@ -317,8 +330,7 @@ private struct Attempt {
             let copied = try await copyBytes(
                 of: entry, to: target, isTemporary, replaces, check, preserved, from: offset)
             if !isTemporary { try await notePublished() }
-            try await verify(
-                target, mayRemove: !isTemporary && continued == nil, copied, isResumed: offset != nil, capabilities)
+            try await verify(target, mayRemove: !isTemporary, copied, isResumed: offset != nil, capabilities)
             if !isTemporary { details.step = .none }
             attributes = preserved
         }
@@ -402,34 +414,36 @@ private struct Attempt {
     /// Where the item goes on: in its own partial data, or in a file that the user lets it take over. Nil if it is to
     /// start over. Asks if the user has to decide, and uses the answer up (transfers.md section 7.2).
     private mutating func offsetInPartialData(_ snapshot: Snapshot, _ check: ConflictCheck) async throws -> UInt64? {
-        let resume = resume(check.capabilities)
-        if details.tempName == nil, mayTakeOver(check.capabilities),
-            try await check.partialToTakeOver(at: publication.temporary, details) != nil
-        {
+        if details.tempName == nil, let partial = try await check.partialToTakeOver(details) {
             details.tempName = publication.tempName
             details.sourceSnapshot = snapshot
-            hasOnlyTakenOver = true
+            details.dropDecision(about: .partialExists)
+            ownData = .takenOver
+            return partial.size
         }
-        defer { hasJudgedOwnData = true }
+        let isJudged = ownData != .unjudged
+        if !isJudged { ownData = .judged }
         guard details.tempName != nil || details.isDirectPartial else { return nil }
-        var offset = try await resume.offset(details, snapshot, of: source, at: from)
+        let resume = resume(check.capabilities)
+        let own = try await resume.continuable(details, snapshot, of: source, at: from)
+        var offset = own?.size
         var partial: Entry?
-        if hasJudgedOwnData {
+        if isJudged {
             // There is nothing to ask about what this run has made.
         } else if offset == nil {
             if work.spec.conflictPolicy == .ask { partial = try await resume.outdated(details, snapshot) }
         } else if !work.resumesAutomatically || details.conflict?.decision(for: .partialExists) != nil {
-            partial = try await resume.ownPartial(details)
+            partial = own
         }
         if let partial {
             do {
                 if try check.startsOver(from: partial, canResume: offset != nil, details) { offset = nil }
             } catch {
-                if case ConflictOutcome.ask = error { asksAboutOwnData = true }
+                if case ConflictOutcome.ask = error { ownData = .askedAbout }
                 throw error
             }
         }
-        details.dropPartialDecision()
+        details.dropDecision(about: .partialExists)
         return offset
     }
 
@@ -497,6 +511,7 @@ private struct Attempt {
                 }
                 // It cannot go on from there after all. That is no failed attempt (protocols.md section 2.8).
                 try await startOver(capabilities)
+                ownData = .judged
             }
         }
         return try await stream(entry, to: target, isTemporary, replaces, check, attributes, from: nil)
@@ -533,7 +548,7 @@ private struct Attempt {
             if offset != nil {
                 // Not with `create`: if this fails, the partial data is still there and still ours.
                 output = try await destination.openWrite(target, options: options)
-                hasOnlyTakenOver = false
+                ownData = .judged
             } else {
                 output = try await create(isTemporary, check, upload: resume(capabilities)) {
                     try await destination.openWrite(target, options: options)
@@ -594,14 +609,13 @@ private struct Attempt {
         if isTemporary {
             // The call finds it too. But if the item is cancelled meanwhile, the name cannot be forgotten any more, and
             // `discard` would delete the file.
-            try await check.clear(
-                publication.temporary, mayResume: mayTakeOver(check.capabilities), &details)
-            details.dropPartialDecision()
+            try await check.clear(publication.temporary, &details)
+            details.dropDecision(about: .partialExists)
             details.tempName = publication.tempName
         } else if let upload {
             // Here too the look comes before the save.
             try await check.clear(upload, &details)
-            details.dropPartialDecision()
+            details.dropDecision(about: .partialExists)
             details.isDirectPartial = upload.keepsUpload
         }
         try await work.save(details)
@@ -615,8 +629,7 @@ private struct Attempt {
                 if isTemporary, case VFSError.alreadyExists = error {
                     // Somebody has made one since the look, and nothing of ours is there.
                     hasLookedFree = true
-                    try await check.clear(
-                        publication.temporary, mayResume: mayTakeOver(check.capabilities), &details)
+                    try await check.clear(publication.temporary, &details)
                 }
             }
             throw error
@@ -652,9 +665,12 @@ private struct Attempt {
                 return
             }
             details.step = .none
-            if mayRemove { try await destination.removeIfPresent(target) }
-            // The next run would otherwise look at the file again, and take the answer about it for an older one.
-            if continued != nil { try await work.save(details) }
+            if continued != nil {
+                // The next run would otherwise look at the file again, and take the answer about it for an older one.
+                try await work.save(details)
+            } else if mayRemove {
+                try await destination.removeIfPresent(target)
+            }
             throw error
         }
     }

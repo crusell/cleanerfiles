@@ -10,18 +10,18 @@ struct Resume: Sendable {
     /// The parts of an interrupted upload are kept for the final name, and take the place of a temporary file.
     var keepsUpload: Bool { capabilities.sinkPublishesAtomically && capabilities.resumeWrite }
 
-    /// Where the item goes on. Nil if it has to start over. `details` are those of its earlier run, and `current` is
+    /// The data at whose end the item goes on. Nil if it has to start over. `details` are those of its earlier run, and `current` is
     /// its source as it is now.
-    func offset(
+    func continuable(
         _ details: ItemDetails, _ current: Snapshot, of source: any FileSystem, at from: VFSPath
-    ) async throws -> UInt64? {
+    ) async throws -> Entry? {
         // First what needs no call.
         guard capabilities.resumeWrite, details.sourceSnapshot?.isSameVersion(as: current) == true,
-            let length = try await ownPartial(details)?.size,
-            let offset = Self.offset(length: length, earlier: details.sourceSnapshot, current: current),
+            let partial = try await ownPartial(details), let length = partial.size,
+            Self.offset(length: length, earlier: details.sourceSnapshot, current: current) != nil,
             try await source.capabilities(at: from.parent ?? from).resumeRead
         else { return nil }
-        return offset
+        return partial
     }
 
     /// The length is not compared with the bytes that were counted: a chunk can be written in part, a server can hold
@@ -42,7 +42,7 @@ struct Resume: Sendable {
     }
 
     /// What there is of what the item itself has written.
-    func ownPartial(_ details: ItemDetails) async throws -> Entry? {
+    private func ownPartial(_ details: ItemDetails) async throws -> Entry? {
         if capabilities.sinkPublishesAtomically {
             guard details.isDirectPartial, let name = publication.final.components.last else { return nil }
             return try await publication.fileSystem.resumableWriteOffset(publication.final)

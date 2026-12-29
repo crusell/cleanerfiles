@@ -384,14 +384,14 @@ extension TransferQueue {
         var result = Run.Result(
             state: outcome.state, error: outcome.error, bytesDone: run.control.bytesDone, details: details)
         if outcome.isAttempt { count(&result, for: item, of: run) }
-        noteStop(of: item.item.id, in: run, hasEnded: error == nil)
+        noteStop(of: item.item.id, in: run)
         run.results[item.item.id] = result
     }
 
     /// An item that did not get to its partial data in this run leaves it as it was, and so the reason too.
-    private func noteStop(of id: JobItemID, in run: Run, hasEnded: Bool) {
-        guard hasEnded || run.saved.contains(id) else { return }
-        if !hasEnded, run.control.stop == .pause, !run.hasStalled {
+    private func noteStop(of id: JobItemID, in run: Run) {
+        guard run.saved.contains(id) else { return }
+        if run.control.stop == .pause, !run.hasStalled {
             run.job.stoppedInOrder.insert(id)
         } else {
             run.job.stoppedInOrder.remove(id)

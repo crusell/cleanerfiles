@@ -14,7 +14,7 @@ extension TransferQueue {
             item.item.state == .needsDecision, let conflict = item.item.conflict
         else { return }
         let kind = conflict.kind
-        guard ConflictRules.decisions(for: kind).contains(decision), conflict.accepts(decision) else {
+        guard conflict.accepts(decision) else {
             throw VFSError.unsupported(operation: "resolveConflict")
         }
         if decision == .stop { return try cancel(resolution.jobID) }
@@ -133,7 +133,7 @@ extension JobChange {
     /// Of an item that waits for it. It starts again, or is skipped. One that has partial data starts again also to be
     /// skipped, because only its performer can delete that.
     fileprivate mutating func answer(_ id: JobItemID, with decision: ConflictDecision) throws {
-        let isOver = decision == .skip && liveItem(id)?.hasCopiedPart != true
+        let isOver = decision == .skip && liveItem(id)?.hasPartialData != true
         try update(id) {
             $0.conflict?.decision = decision
             if !isOver { $0.state = .pending }
@@ -161,9 +161,4 @@ extension JobChange {
             try moveDescendants(of: child, from: depth, to: target)
         }
     }
-}
-
-extension TransferItem {
-    /// It has written a part of its copy, or all of it.
-    fileprivate var hasCopiedPart: Bool { tempName != nil || isDirectPartial }
 }

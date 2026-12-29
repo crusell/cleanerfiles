@@ -18,24 +18,6 @@ private let longAgo = Timestamp(seconds: 981_173_106, nanoseconds: 0, precision:
 private let later = Timestamp(seconds: 981_173_206, nanoseconds: 0, precision: .nanosecond, zoneKnown: true)
 private let partName = "to/.file.cfmpart"
 
-/// Where the data of an unfinished copy is kept.
-private enum Partial: Sendable, CaseIterable {
-    case temporaryFile
-    /// The parts of an upload to a sink that publishes on finish.
-    case upload
-
-    var capabilities: Capabilities {
-        TransferEngineTests.capabilities { $0.sinkPublishesAtomically = self == .upload }
-    }
-}
-
-extension InMemoryFileSystem {
-    fileprivate func put(_ data: Data, at text: String, _ modified: Timestamp) async throws {
-        try await put(data, at: text)
-        try await setAttributes(path(text), AttributeChanges(modified: modified))
-    }
-}
-
 /// A copy of `/from/file` to `/to/file`.
 private struct Case: Sendable {
     let source: InMemoryFileSystem
@@ -52,14 +34,7 @@ private struct Case: Sendable {
             source: source, try path("from/file"), destination: destination, try path("to/file"))
     }
 
-    var length: UInt64? {
-        get async throws {
-            switch partial {
-            case .temporaryFile: try await destination.content(partName).map { UInt64($0.count) }
-            case .upload: try await destination.resumableWriteOffset(path("to/file"))
-            }
-        }
-    }
+    var length: UInt64? { get async throws { try await partial.length(on: destination) } }
 
     /// A run that loses the connection after some bytes, and the next one.
     mutating func interrupt(afterBytes count: Int = 2 * chunk) async throws {
@@ -72,8 +47,12 @@ private struct Case: Sendable {
     }
 
     /// What a run opens at the destination, and how.
-    mutating func record() -> RecordingFileSystem {
-        let recorded = RecordingFileSystem(destination)
+    @discardableResult
+    mutating func record(
+        _ before: @escaping @Sendable (RecordingFileSystem.Call) async throws -> Void = { _ in }
+    ) -> RecordingFileSystem {
+        var recorded = RecordingFileSystem(destination)
+        recorded.before = before
         setup.destination = recorded
         return recorded
     }
@@ -343,9 +322,9 @@ struct Unit_Transfer_ConflictsResume: SchedulerFixtures {
         var copy = try await Case()
         copy.setup.policy = .resume
         try await copy.destination.put(start, at: "to/file")
-        var recorded = RecordingFileSystem(copy.destination)
-        recorded.before = { if $0.operation == .openWrite { throw VFSError.unsupported(operation: "resume") } }
-        copy.setup.destination = recorded
+        let recorded = copy.record {
+            if $0.operation == .openWrite { throw VFSError.unsupported(operation: "resume") }
+        }
         #expect(try await copy.conflict().askedKind == .fileExists)
         #expect(recorded.calls(.openWrite).count == 1)
         #expect(try await copy.destination.content("to/file") == start)
@@ -470,11 +449,9 @@ struct Unit_Transfer_ConflictsResume: SchedulerFixtures {
         copy.setup.resumesAutomatically = false
         copy.setup.policy = .overwrite
         let once = Once()
-        var recorded = RecordingFileSystem(copy.destination)
-        recorded.before = { [destination = copy.destination] call in
+        copy.record { [destination = copy.destination] call in
             if call.operation == .rename, once.first() { try await destination.put(old, at: "to/file") }
         }
-        copy.setup.destination = recorded
         try await copy.run()
         try await copy.checkResult()
     }
@@ -499,9 +476,7 @@ struct Unit_Transfer_ConflictsResume: SchedulerFixtures {
         var copy = try await Case()
         try await copy.destination.put(start, at: partName)
         copy = try copy.answered(try await copy.conflict(), .resume)
-        var recorded = RecordingFileSystem(copy.destination)
-        recorded.before = { if $0.operation == .openWrite { throw VFSError.insufficientSpace } }
-        copy.setup.destination = recorded
+        copy.record { if $0.operation == .openWrite { throw VFSError.insufficientSpace } }
         let first = copy
         await #expect(throws: VFSError.insufficientSpace) { try await first.run() }
         #expect(try await copy.destination.content(partName) == start)
@@ -509,6 +484,23 @@ struct Unit_Transfer_ConflictsResume: SchedulerFixtures {
         copy.setup.destination = copy.destination
         try await copy.run()
         try await copy.checkResult()
+    }
+
+    /// The server refused to go on from that file, so what fills the disk is the item's own.
+    @Test func aFullDiskKeepsNothingOfWhatStartedOver() async throws {
+        var copy = try await Case()
+        try await copy.destination.put(start, at: partName)
+        copy = try copy.answered(try await copy.conflict(), .resume)
+        var refusing = RecordingFileSystem(
+            FaultyFileSystem(copy.destination, faults: [.failWrite(afterBytes: 20, with: .insufficientSpace)]))
+        refusing.before = {
+            if $0.mode == .resume(at: UInt64(start.count)) { throw VFSError.unsupported(operation: "resume") }
+        }
+        copy.setup.destination = refusing
+        let first = copy
+        await #expect(throws: VFSError.insufficientSpace) { try await first.run() }
+        #expect(refusing.calls(.openWrite).count == 2)
+        #expect(try await copy.destination.names(in: "to") == [])
     }
 
     @Test func anItemForgetsBothAnswersWhenAnotherWritesThere() throws {

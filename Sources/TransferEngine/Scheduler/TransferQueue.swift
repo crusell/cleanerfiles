@@ -478,7 +478,9 @@ final class ActiveJob {
         deadlines[item.item.id] = nil
         reached[item.item.id] = nil
         stoppedInOrder.remove(item.item.id)
-        if job.job.spec.conflictPolicy == .resume, item.item.state != .skipped, let target = item.target {
+        if job.job.spec.conflictPolicy == .resume, item.item.kind != .directory,
+            [.done, .failed].contains(item.item.state), let target = item.target
+        {
             writers?[ClaimKey(target)] = item.item.id
         }
         if item.item.kind == .directory, let folder = item.target {

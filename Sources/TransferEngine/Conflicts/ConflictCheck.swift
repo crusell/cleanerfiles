@@ -17,6 +17,8 @@ struct ConflictCheck: Sendable {
     /// Of the folder that the item writes into.
     let capabilities: Capabilities
     let source: Entry
+    /// The temporary name, if the item could go on from a file that somebody else has left there.
+    var resumable: VFSPath? = nil
 
     /// What to do with `existing`, which has the name that the item is to get. `conflict` is the item's, as it is now:
     /// a decision counts only for the kind that it was made for.
@@ -28,7 +30,7 @@ struct ConflictCheck: Sendable {
         let kind = ConflictRules.kind(of: work.item.item.kind, onto: existing.kind, collides: collides)
         let action = { action(for: kind, conflict, $0) }
         switch action(TimeOrder(of: source.modified, comparedTo: existing.modified)) {
-        // Nothing starts over or goes on here: that is for partial files, and `offset(continuing:)`.
+        // Nothing starts over or goes on here: that is for partial files, and `canContinue`.
         case .ask, .startOver, .resume: throw ConflictOutcome.ask(kind, source: source, destination: existing)
         case .skip: throw ConflictOutcome.skip(warning: nil)
         case .skipUnclearDate: throw ConflictOutcome.skip(warning: ItemWarning.dateUnclear)
@@ -41,9 +43,9 @@ struct ConflictCheck: Sendable {
         }
     }
 
-    /// Where the policy `resume` goes on: at the end of `existing`, which nobody says is a part of the source. Nil if it
-    /// is to be judged like any other. A move is, because it would remove the only file that is known to be whole.
-    func offset(continuing existing: Entry, _ details: ItemDetails) async throws -> UInt64? {
+    /// Whether the policy `resume` goes on at the end of `existing`, which nobody says is a part of the source. If not, it
+    /// is judged like any other. A move is, because it would remove the only file that is known to be whole.
+    func canContinue(_ existing: Entry, _ details: ItemDetails) async throws -> Bool {
         let item = work.item
         guard action(for: .fileExists, details.conflict, .undetermined) == .resume, item.item.action == .copy,
             !item.removeSourceAfter, item.item.resultPath == nil, source.kind == .file, existing.kind == .file,
@@ -52,8 +54,8 @@ struct ConflictCheck: Sendable {
             // Otherwise an earlier run can have written the first part of another version.
             isSourceUnchanged(details), try await !work.isWrittenByOther(),
             try await !work.collidesWithSibling(!capabilities.caseSensitive), try await canReadOn()
-        else { return nil }
-        return length
+        else { return false }
+        return true
     }
 
     /// The snapshot of a first run is that of the lister, which can know the date less exactly than `stat`, or not.
@@ -62,8 +64,7 @@ struct ConflictCheck: Sendable {
         let current = Snapshot(source)
         if work.isRepeat || work.item.item.bytesDone > 0 { return earlier.isSameVersion(as: current) }
         guard earlier.size == current.size else { return false }
-        guard let before = earlier.modified, let now = current.modified else { return true }
-        return [.equal, .undetermined].contains(now.order(comparedTo: before))
+        return [.equal, .undetermined].contains(TimeOrder(of: current.modified, comparedTo: earlier.modified))
     }
 
     /// Whether the item can go on from a partial file that it has not written (transfers.md section 7.2).
@@ -71,8 +72,7 @@ struct ConflictCheck: Sendable {
         let current = Snapshot(source)
         guard capabilities.resumeWrite, partial.kind == .file, let length = partial.size,
             Resume.offset(length: length, earlier: current, current: current) != nil,
-            let written = partial.modified, let modified = source.modified,
-            written.order(comparedTo: modified) == .newer
+            TimeOrder(of: partial.modified, comparedTo: source.modified) == .newer
         else { return false }
         return try await canReadOn()
     }
@@ -82,9 +82,10 @@ struct ConflictCheck: Sendable {
         return try await origin.capabilities(at: from.parent ?? from).resumeRead
     }
 
-    /// The partial file of somebody else at `path`, if the user has chosen to go on from it and that is possible.
-    func partialToTakeOver(at path: VFSPath, _ details: ItemDetails) async throws -> Entry? {
-        guard partialAction(details) == .resume, let partial = try await destination.entryIfPresent(at: path),
+    /// The partial file of somebody else, if the user has chosen to go on from it and that is possible.
+    func partialToTakeOver(_ details: ItemDetails) async throws -> Entry? {
+        guard let resumable, partialAction(details) == .resume,
+            let partial = try await destination.entryIfPresent(at: resumable),
             try await canResume(partial)
         else { return nil }
         return partial
@@ -92,9 +93,9 @@ struct ConflictCheck: Sendable {
 
     /// The same as `resolution(onto:_:)` for a file or link that needs the temporary `names` to take the place of
     /// `existing`. What has one of them is asked about before `existing` is. An item that is skipped or gets another name
-    /// does not need them. `resumable` is the one of them from which the item could go on.
+    /// does not need them.
     func resolution(
-        onto existing: Entry, needing names: [VFSPath], resumable: VFSPath? = nil, upload: Resume? = nil,
+        onto existing: Entry, needing names: [VFSPath], upload: Resume? = nil,
         _ details: inout ItemDetails
     ) async throws -> Resolution {
         let answer: Result<Resolution, any Error>
@@ -104,7 +105,7 @@ struct ConflictCheck: Sendable {
             guard case .ask = outcome else { throw outcome }
             answer = .failure(outcome)
         }
-        for name in names { try await clear(name, mayResume: name == resumable, &details) }
+        for name in names { try await clear(name, &details) }
         if let upload { try await clear(upload, &details) }
         return try answer.get()
     }
@@ -117,16 +118,16 @@ struct ConflictCheck: Sendable {
         // It has no date, so nothing shows that it is a part of the source as it is now.
         _ = try startsOver(from: .unfinishedUpload(name, size), canResume: false, details)
         try await upload.dropUpload()
-        details.dropPartialDecision()
+        details.dropDecision(about: .partialExists)
         try await work.save(details)
     }
 
     /// Looks for a partial file of somebody else at `path`, which is a temporary name. Returns when the name is free:
     /// only the user can decide to remove such a file. It also returns if the user wants to go on from it, and then the
     /// file stays for `partialToTakeOver`.
-    func clear(_ path: VFSPath, mayResume: Bool, _ details: inout ItemDetails) async throws {
+    func clear(_ path: VFSPath, _ details: inout ItemDetails) async throws {
         guard let partial = try await destination.entryIfPresent(at: path) else { return }
-        let canResume = mayResume ? try await canResume(partial) : false
+        let canResume = path == resumable ? try await canResume(partial) : false
         guard try startsOver(from: partial, canResume: canResume, details) else { return }
         try await remove(partial, at: path, about: .partialExists, &details)
     }
@@ -152,7 +153,7 @@ struct ConflictCheck: Sendable {
         _ entry: Entry, at path: VFSPath, about kind: ConflictKind = .fileExists, _ details: inout ItemDetails
     ) async throws {
         try await ReplacedEntry(work: work, fileSystem: destination, path: path, kind: entry.kind).remove()
-        if kind == .partialExists { details.dropPartialDecision() } else { details.dropDecision() }
+        details.dropDecision(about: kind)
         try await work.save(details)
     }
 

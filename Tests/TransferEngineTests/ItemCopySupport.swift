@@ -231,9 +231,33 @@ func bytes(_ count: Int, seed: UInt64) -> Data {
     SeededContent(seed: seed).bytes(at: 0, count: count)
 }
 
+/// Where the data of an unfinished copy is kept.
+enum Partial: Sendable, CaseIterable {
+    case temporaryFile
+    /// The parts of an upload to a sink that publishes on finish.
+    case upload
+
+    var capabilities: Capabilities {
+        TransferEngineTests.capabilities { $0.sinkPublishesAtomically = self == .upload }
+    }
+
+    /// How much there is of `/to/file`. Nil if there is nothing.
+    func length(on destination: InMemoryFileSystem) async throws -> UInt64? {
+        switch self {
+        case .temporaryFile: try await destination.content("to/.file.cfmpart").map { UInt64($0.count) }
+        case .upload: try await destination.resumableWriteOffset(path("to/file"))
+        }
+    }
+}
+
 extension FileSystem {
     func put(_ data: Data, at text: String) async throws {
         try await writeFile(path(text), data, options: WriteOptions(mode: .truncate))
+    }
+
+    func put(_ data: Data, at text: String, _ modified: Timestamp) async throws {
+        try await put(data, at: text)
+        try await setAttributes(path(text), AttributeChanges(modified: modified))
     }
 
     /// Nil if nothing is there.
