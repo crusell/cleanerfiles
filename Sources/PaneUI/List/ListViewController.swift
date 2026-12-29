@@ -308,6 +308,12 @@ public final class ListViewController: NSViewController {
         if isComplete { pendingAnchor = nil }
     }
 
+    /// For a key that has moved the selection or the focus row: what it shows must not be scrolled away later.
+    func dropPendingAnchor() {
+        pendingAnchor = nil
+        recordScrollAnchor()
+    }
+
     /// Keeps the anchor of a folder that is not that far yet.
     private func recordScrollAnchor() {
         guard pendingAnchor == nil else { return }

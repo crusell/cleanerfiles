@@ -170,6 +170,29 @@ struct Unit_App_PaneKeyboard {
         #expect(pane.table.rows(in: pane.table.visibleRect).contains(100))
     }
 
+    @Test(
+        "A row chosen by a key stays in view when the row of the old scroll position arrives", arguments: ["m", "down"])
+    func keyDropsPendingAnchor(key: String) async {
+        let pane = TestPane()
+        defer { pane.close() }
+        pane.tab.scrollAnchor = name("m250")
+        let batches = [(100..<200).map { file("m\($0)") }, (200..<400).map { file("m\($0)") }]
+        pane.tab.navigate(to: location("elsewhere"))
+        await updated()
+        pane.tab.goBack()
+        let source = ListingFileSystem(InMemoryFileSystem(), batches: batches)
+        pane.tab.listing.list(pane.tab.location.path, on: source)
+        await pane.apply { source.release() }
+        #expect(pane.tab.scrollAnchor == name("m250"))
+        pane.window.makeFirstResponder(pane.table)
+        pane.press(key == "down" ? .down : .text(key))
+        #expect(pane.selected == ["m100"])
+        await pane.apply { source.release() }
+        #expect(pane.table.numberOfRows == 300)
+        #expect(pane.isAtTop)
+        #expect(pane.tab.scrollAnchor == nil)
+    }
+
     @Test("⌘A selects every row, also when a menu sends the action")
     func selectAll() async {
         let pane = await pane("abc")
