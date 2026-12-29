@@ -10,7 +10,9 @@ extension WindowModel {
         case .open:
             if let folder = tab.selectedFolder { tab.navigate(to: folder) } else { onOpen?() }
         case .quickLook: onQuickLook?()
-        case .find: onFind?()
+        case .find:
+            // The user can take the field out of the toolbar.
+            if onFind?() != true { perform(.filterInPane) }
         case .filterInPane:
             tab.openFilter()
             onFilterInPane?()

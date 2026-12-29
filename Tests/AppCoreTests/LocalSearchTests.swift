@@ -99,6 +99,25 @@ struct LocalDisk_Local_Search {
         ticker.cancel()
     }
 
+    /// Spotlight gives the real path of the folder, whatever the pane calls it.
+    @Test func theRulesHoldForAFolderBehindASymbolicLink() async throws {
+        let folder = try await folder(
+            "real/", "real/P.app/", "real/P.app/note", "real/.h/", "real/.h/note", "real/note")
+        try await DiskFileSystem().createSymlink(at: folder.appending("note link"), target: "real")
+        let real = try folder.appending("real")
+        let found = try ["P.app/note", ".h/note", "note"].map {
+            try DiskFileSystem.path(DiskFileSystem.filePath(real) + "/" + $0)
+        }
+        let search = LocalSearch(fileSystem: LocalFS()) { _ in
+            AsyncStream {
+                $0.yield(found + [real])
+                $0.finish()
+            }
+        }
+        let request = SearchRequest(.name("note", below: try folder.appending("note link")), includesHidden: false)
+        #expect(await SearchResult(search.events(for: request)).paths == [DiskFileSystem.filePath(real) + "/note"])
+    }
+
     @Test func aPackageOfTheIndexIsAPackage() async throws {
         let app = try await folder("Note.app/").appending("Note.app")
         let search = LocalSearch(fileSystem: LocalFS()) { _ in

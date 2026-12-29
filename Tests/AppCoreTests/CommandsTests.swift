@@ -190,7 +190,10 @@ struct Unit_App_Commands {
     @Test("Find needs a folder on this Mac and says so elsewhere; Filter in Pane works everywhere")
     func find() throws {
         let finds = Recorder<Void>()
-        window.onFind = { finds.append(()) }
+        window.onFind = {
+            finds.append(())
+            return true
+        }
         #expect(window.state(of: .find) == .enabled)
         window.perform(.find)
         #expect(finds.values.count == 1)
@@ -207,6 +210,13 @@ struct Unit_App_Commands {
 
         window.perform(.switchPane)
         #expect(window.state(of: .find) == .enabled, "Of the active pane")
+    }
+
+    @Test("Find without a search field in the toolbar opens the filter", arguments: [true, false])
+    func findWithoutAField(wasThere: Bool) {
+        if wasThere { window.onFind = { false } }
+        window.perform(.find)
+        #expect(tab.filter == "")
     }
 
     @Test("Filter in Pane opens an empty filter, and keeps the text of one that is open")

@@ -79,8 +79,10 @@ struct ToolbarSearchField: View {
             window.onFind = { [weak model] in
                 // Not the field of the customisation sheet, nor one that has been taken out of the toolbar.
                 let fields = model?.views.allObjects.compactMap { $0 as? SearchField } ?? []
+                guard let field = fields.first(where: { $0.window?.isSheet == false }) else { return false }
                 // Also selects the text.
-                fields.first { $0.window?.isSheet == false }?.selectText(nil)
+                field.selectText(nil)
+                return true
             }
             return field
         }

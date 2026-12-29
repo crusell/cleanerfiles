@@ -2,7 +2,7 @@
 
 ## Search a folder and everything in it
 
-Choose **Edit › Find** and type a part of a name in the search field of the toolbar. The search starts when you pause, or at once when you press Return. It looks in the folder of the active pane and in all folders below it.
+Choose **Edit › Find** and type a part of a name in the search field of the toolbar. The search starts when you pause, or at once when you press Return. It looks in the folder of the active pane and in all folders below it. If you have taken the search field out of the toolbar, **Find** opens the filter instead.
 
 The results take the place of the file list. A Path column says where each item is. What you do with a result happens to the item itself, in its own folder.
 

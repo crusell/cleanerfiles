@@ -51,8 +51,8 @@ public final class WindowModel {
     @ObservationIgnored public var onFocusFileView: (() -> Void)?
     /// Lets the user type a folder for the active pane.
     @ObservationIgnored public var onGoToFolder: (() -> Void)?
-    /// Moves the focus to the search field of the toolbar.
-    @ObservationIgnored public var onFind: (() -> Void)?
+    /// Moves the focus to the search field of the toolbar. False when the field is not there.
+    @ObservationIgnored public var onFind: (() -> Bool)?
     /// Moves the focus to the filter field of the active pane.
     @ObservationIgnored public var onFilterInPane: (() -> Void)?
     /// Shows or hides the preview of what is selected in the active pane.

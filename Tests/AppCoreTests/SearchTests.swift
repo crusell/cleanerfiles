@@ -245,6 +245,19 @@ struct Unit_App_Search {
                 == SearchResult(["/a/deep/a2"]))
     }
 
+    /// It is the same folder as those at the root.
+    @Test func theDataVolumeIsNotReadTwice() async throws {
+        let files = try await files(
+            "/a/", "/System/", "/System/Volumes/", "/System/Volumes/Data/", "/System/Volumes/Data/a/")
+        func result(below folder: String) async throws -> SearchResult {
+            await SearchResult(search(files, try Index([], ends: true)).events(for: try named("a", below: folder)))
+        }
+        #expect(try await result(below: "/") == SearchResult(["/a", "/System/Volumes/Data"]))
+        #expect(
+            try await result(below: "/System/Volumes")
+                == SearchResult(["/System/Volumes/Data", "/System/Volumes/Data/a"]))
+    }
+
     @Test func aFolderThatCannotBeReadIsSkipped() async throws {
         let files = try await files("/f/", "/f/a1", "/g/", "/g/a2")
         try await files.deny(DiskFileSystem.path("/f"))

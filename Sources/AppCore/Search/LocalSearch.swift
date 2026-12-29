@@ -1,4 +1,5 @@
 import Foundation
+import LocalFS
 import Synchronization
 import VFS
 
@@ -77,13 +78,16 @@ package struct LocalSearch: Sendable {
     /// Reads to the end also after a cancellation, because only asking for the next batch then stops the query.
     private func readIndex(_ request: SearchRequest, _ delivery: Delivery) async {
         var closed: [VFSPath: Bool] = [:]
+        // The index gives the real path of the folder, without symbolic links and in the letter case that is stored.
+        var roots: [VFSPath] = []
+        if case .name(_, let folder) = request.subject { roots = [folder, resolved(folder)] }
         for await paths in indexed(request) where !paths.isEmpty && delivery.trustIndex() {
             // In parts, because a batch of the index can be long and each item is asked about.
             for start in stride(from: 0, to: paths.count, by: 100) {
                 var found: [FoundItem] = []
                 for path in paths[start..<min(start + 100, paths.count)] where !Task.isCancelled {
                     // What has vanished or cannot be read is left out.
-                    guard await isReachable(path, for: request, &closed),
+                    guard await isReachable(path, below: roots, request, &closed),
                         let entry = try? await fileSystem.stat(path, followSymlinks: false),
                         request.includesHidden || !entry.isHidden
                     else { continue }
@@ -96,13 +100,11 @@ package struct LocalSearch: Sendable {
 
     /// Whether the enumeration would get to the item too: it is below the folder, and not in a package or, unless they
     /// are shown, in a hidden folder. A tag is searched for everywhere, also in the hidden folder of the volumes.
+    /// `roots`: the paths of the folder; none for a tag.
     private func isReachable(
-        _ path: VFSPath, for request: SearchRequest, _ closed: inout [VFSPath: Bool]
+        _ path: VFSPath, below roots: [VFSPath], _ request: SearchRequest, _ closed: inout [VFSPath: Bool]
     ) async -> Bool {
-        // The index can give another path to the folder than the one asked for, through a symbolic link.
-        guard case .name(_, let root) = request.subject, path.components.starts(with: root.components) else {
-            return true
-        }
+        guard let root = roots.first(where: { path.components.starts(with: $0.components) }) else { return true }
         guard path.components.count > root.components.count else { return false }
         var folder = root
         for name in path.components[root.components.count...].dropLast() {
@@ -138,7 +140,9 @@ package struct LocalSearch: Sendable {
                             found.append(FoundItem(path: try folder.appending(entry.name), entry: entry))
                         }
                         if entry.kind == .directory, !entry.isPackage {
-                            folders.append(try folder.appending(entry.name))
+                            let next = try folder.appending(entry.name)
+                            // From the root, what is on the data volume is reached by its ordinary path already.
+                            if root != .root || next.typed != "/System/Volumes/Data" { folders.append(next) }
                         }
                     }
                     delivery.send(found)
