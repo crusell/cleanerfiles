@@ -60,7 +60,7 @@ public final class TabModel {
         }
     }
     /// Whether the keyboard is at the parent row. Never stored, and no part of `selection`, which holds names.
-    package var isAtParentRow = false
+    package private(set) var isAtParentRow = false
     /// The name of the top visible row.
     public var scrollAnchor: FileName?
     /// What the file system allows in this folder. nil until whoever lists the folder has set it.
@@ -182,7 +182,7 @@ public final class TabModel {
         isAtParentRow = true
     }
 
-    private func leaveParentRow() {
+    package func leaveParentRow() {
         if isAtParentRow { isAtParentRow = false }
     }
 

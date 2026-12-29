@@ -201,7 +201,7 @@ extension IconViewController: NSCollectionViewDataSource, NSCollectionViewDelega
         _ collectionView: NSCollectionView, willDisplay item: NSCollectionViewItem,
         forRepresentedObjectAt indexPath: IndexPath
     ) {
-        guard (0..<dataSource.rowCount).contains(indexPath.item), let item = item as? IconItem else { return }
+        guard dataSource.allRows.contains(indexPath.item), let item = item as? IconItem else { return }
         configure(item, at: indexPath.item)
     }
 
@@ -221,7 +221,7 @@ extension IconViewController: NSCollectionViewDataSource, NSCollectionViewDelega
 
     private func withoutParentRow(_ indexPaths: Set<IndexPath>) -> Set<IndexPath> {
         guard dataSource.hasParentRow else { return indexPaths }
-        return indexPaths.filter { !dataSource.isParentRow($0.item) }
+        return indexPaths.subtracting([IndexPath(item: ListingDataSource.parentRow, section: 0)])
     }
 
     /// These come from the frame that the mouse draws, and from VoiceOver.

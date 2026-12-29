@@ -101,7 +101,7 @@ public class FileViewController: NSViewController, FileView {
         connectKeyboard()
         observeSelection()
         observeActivePane()
-        observeParentRow()
+        if folder === tab { observeParentRow() }
         takeBaseline()
     }
 
@@ -138,13 +138,13 @@ public class FileViewController: NSViewController, FileView {
 
     /// What VoiceOver reads for the parent row.
     var parentRowText: String {
-        let name = tab.location.path.parent?.components.last?.display ?? "/"
+        let name = tab.location.path.parent?.name ?? "/"
         return String(
             localized: "pane.parentRow.accessibility", defaultValue: "Enclosing folder, \(name)", bundle: .module)
     }
 
     func rewriteItem(of name: FileName) {
-        rewriteItems { !dataSource.isParentRow($0) && dataSource.entry(at: $0).name == name }
+        rewriteItems { dataSource.listedEntry(at: $0)?.name == name }
     }
 
     /// Asks for the icons of the visible rows. Nothing is read from a server for them (ui.md section 6). Without a window
@@ -430,8 +430,7 @@ public class FileViewController: NSViewController, FileView {
     private func recordScrollAnchor() {
         guard pendingAnchor == nil, isLaidOut else { return }
         // A view that still shows the parent row counts as one at its top.
-        let first = top > 0.5 ? shownRows.first : nil
-        let anchor = first.flatMap { dataSource.isParentRow($0) ? nil : dataSource.entry(at: $0).name }
+        let anchor = top > 0.5 ? shownRows.first.flatMap(dataSource.listedEntry)?.name : nil
         if folder.scrollAnchor != anchor {
             folder.scrollAnchor = anchor
         }

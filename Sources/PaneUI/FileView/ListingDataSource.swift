@@ -44,6 +44,8 @@ package final class ListingDataSource {
     /// What the view shows.
     package var rowCount: Int { rows.order.count + firstEntry }
 
+    var allRows: Range<Int> { 0..<rowCount }
+
     /// The rows that are entries.
     var entryRows: Range<Int> { firstEntry..<rowCount }
 
@@ -61,6 +63,9 @@ package final class ListingDataSource {
     package func entry(at row: Int) -> Entry {
         rows.entries[Int(rows.order[row - firstEntry])]
     }
+
+    /// nil for the parent row.
+    func listedEntry(at row: Int) -> Entry? { isParentRow(row) ? nil : entry(at: row) }
 
     /// Not for the parent row. Reads `rows` once, which matters for 100,000 of them.
     func names(ofRows viewRows: IndexSet) -> Set<FileName> {

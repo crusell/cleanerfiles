@@ -19,7 +19,7 @@ extension FileViewController {
     private func keyDown(_ event: NSEvent) -> Bool {
         let chord = KeyChord(event)
         if isReturnAtParentRow(event) {
-            tab.goToEnclosingFolder()
+            perform(.open)
         } else if !isTypedSpace(event), let command = chord.flatMap(KeyBindingTable.cleaner.command) {
             typeSelect = TypeSelect()
             if command == .cancel { content.cancelOperation(nil) } else { perform(command) }
@@ -110,7 +110,7 @@ extension FileViewController {
                 return true
             }
             if tab.isAtParentRow, !event.modifierFlags.contains(.command) {
-                tab.isAtParentRow = false
+                tab.leaveParentRow()
                 showFocusRow()
             }
         }

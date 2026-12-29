@@ -616,10 +616,10 @@ struct Unit_App_ParentRow {
             #expect(pane.rings.isEmpty)
             pane.press(key)
             pane.expectAtParentRow()
-            pane.tab.isAtParentRow = false
+            pane.tab.leaveParentRow()
             await updated()
             #expect(pane.rings.isEmpty)
-            pane.tab.isAtParentRow = true
+            pane.tab.goToParentRow()
             await updated()
             pane.expectAtParentRow()
         }

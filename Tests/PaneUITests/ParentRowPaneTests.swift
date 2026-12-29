@@ -55,16 +55,14 @@ private func location(_ components: String...) -> Location {
         }
         let files = ListingFileSystem(base)
         self.files = files
-        services = FolderServices(
-            fileSystem: { $0 == .local ? files : nil },
-            watch: { _ in FolderWatch(changes: AsyncStream { $0.finish() }, polls: false) { .unchanged } },
-            volumes: { AsyncStream { $0.finish() } }, isPrivacyDenial: { _ in false }, homeFolder: .root,
-            search: { _ in
-                AsyncStream { events in
-                    if let event = try? found(["a/x"]) { events.yield(event) }
-                    events.finish()
-                }
-            })
+        var services = quietServices(files)
+        services.search = { _ in
+            AsyncStream { events in
+                if let event = try? found(["a/x"]) { events.yield(event) }
+                events.finish()
+            }
+        }
+        self.services = services
         defaults = try #require(UserDefaults(suiteName: suite))
         main = MainWindows(arguments: [], services: services, defaults: defaults) { _ in }
     }

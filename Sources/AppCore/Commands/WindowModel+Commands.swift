@@ -89,10 +89,10 @@ extension WindowModel {
         let step = inLine ? 1 : tab.lineLength
         // The parent row takes the first place of the first line.
         let before = hasParentRow(tab) ? 1 : 0
-        if before == 1 {
+        if before > 0 {
             if tab.isAtParentRow {
                 // Only down leaves it, for the item right below.
-                guard direction == .down, let name = names.dropFirst(step - 1).first else { return nil }
+                guard direction == .down, let name = itemBelowParentRow(names, by: step) else { return nil }
                 tab.selection.select(name)
                 return name
             }
@@ -115,7 +115,11 @@ extension WindowModel {
     ) -> Bool {
         if names.isEmpty { return true }
         guard direction == .up, selected.count == 1, let name = selected.first else { return false }
-        return name == names.first || name == names.dropFirst(step - 1).first
+        return name == names.first || name == itemBelowParentRow(names, by: step)
+    }
+
+    private func itemBelowParentRow(_ names: some RandomAccessCollection<FileName>, by step: Int) -> FileName? {
+        names.dropFirst(step - 1).first
     }
 
     /// ⌥ with an arrow key. It never reaches the parent row.

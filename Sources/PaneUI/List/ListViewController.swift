@@ -78,11 +78,6 @@ public final class ListViewController: FileViewController {
 
     // MARK: - Cells
 
-    /// nil for the parent row.
-    private func entry(at row: Int) -> Entry? {
-        dataSource.isParentRow(row) ? nil : dataSource.entry(at: row)
-    }
-
     /// Reads only the entry and the caches (ui.md section 2.6). Without an entry it is a cell of the parent row.
     private func configure(_ cell: ListCellView, for field: ColumnSpec.Field, with entry: Entry?) {
         let isName = field == .name
@@ -106,8 +101,8 @@ public final class ListViewController: FileViewController {
     /// Updates the cells that exist, which are a few more than the visible ones.
     override func rewriteItems(_ isIncluded: (Int) -> Bool = { _ in true }) {
         table.enumerateAvailableRowViews { rowView, row in
-            guard (0..<dataSource.rowCount).contains(row), isIncluded(row) else { return }
-            let entry = entry(at: row)
+            guard dataSource.allRows.contains(row), isIncluded(row) else { return }
+            let entry = dataSource.listedEntry(at: row)
             for (index, column) in table.tableColumns.enumerated() {
                 if let field = (column as? ListTableColumn)?.field,
                     let cell = rowView.view(atColumn: index) as? ListCellView
@@ -265,7 +260,7 @@ extension ListViewController: NSTableViewDelegate {
             cell = ListCellView()
             cell.identifier = column.identifier
         }
-        configure(cell, for: column.field, with: entry(at: row))
+        configure(cell, for: column.field, with: dataSource.listedEntry(at: row))
         return cell
     }
 
@@ -279,9 +274,9 @@ extension ListViewController: NSTableViewDelegate {
 
     /// Called for reused row views too.
     public func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
-        guard (0..<dataSource.rowCount).contains(row) else { return }
+        guard dataSource.allRows.contains(row) else { return }
         rowView.setAccessibilityIdentifier(
-            entry(at: row).map { "pane.list.row." + $0.name.display } ?? "pane.list.parentRow")
+            dataSource.listedEntry(at: row).map { "pane.list.row." + $0.name.display } ?? "pane.list.parentRow")
         (rowView as? ListRowView)?.isFocusRow = isFocusRow(row)
     }
 
