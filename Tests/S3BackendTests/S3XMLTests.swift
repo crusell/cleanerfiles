@@ -274,9 +274,12 @@ private func violation(_ reason: String) -> VFSError { .protocolViolation(detail
         let fill = { (count: Int) in listing(String(repeating: "<a/>", count: count)) }
         // The root is the first.
         #expect(try ObjectListing(fill(XMLTree.maximumElements - 1)).objects.isEmpty)
-        #expect(throws: violation("S3 document with too many elements")) {
+        #expect(throws: violation("XML with too many elements")) {
             try ObjectListing(fill(XMLTree.maximumElements))
         }
+        // The limit of a text is not for the indentation of a long list.
+        let indented = listing(String(repeating: "\n        " + object("a"), count: 10_000))
+        #expect(try ObjectListing(indented).objects.count == 10_000)
         let nested = { (depth: Int) in
             listing(String(repeating: "<a>", count: depth - 1) + String(repeating: "</a>", count: depth - 1))
         }
@@ -286,10 +289,10 @@ private func violation(_ reason: String) -> VFSError { .protocolViolation(detail
         #expect(try ObjectListing(long(65_536)).objects.first?.key.count == 65_536)
         #expect(throws: violation("XML with a text that is too long")) { try ObjectListing(long(65_537)) }
         #expect(throws: violation("XML that is too long")) {
-            try ObjectListing(listing("<!--\(String(repeating: "x", count: XMLSource.maximumSize))-->"))
+            try ObjectListing(listing("<!--\(String(repeating: "x", count: XMLTree.maximumSize))-->"))
         }
         #expect(throws: violation("XML that is too long")) {
-            try ObjectListing(Data(String(repeating: " ", count: XMLSource.maximumSize + 1).utf8))
+            try ObjectListing(Data(String(repeating: " ", count: XMLTree.maximumSize + 1).utf8))
         }
     }
 

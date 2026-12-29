@@ -29,9 +29,10 @@ package struct ObjectListing {
         nextToken = root["IsTruncated"] == "true" ? try root.required("NextContinuationToken") : nil
     }
 
-    /// The entries of the folder whose key is `prefix`, which ends in "/" or is empty, and the number of keys that no
-    /// path can hold or that are not in that folder. An object "a" beside a folder "a/" is one of them: two entries cannot
-    /// have the same name, and without the folder everything in it would be missing. The two can be on different pages. For a page that was asked for with the delimiter "/".
+    /// The entries of the folder whose key is `prefix`, which ends in "/" or is empty, from a page that was asked for
+    /// with the delimiter "/", and the number of keys that were left out: no path can hold them or they are not in that
+    /// folder. An object "a" beside a folder "a/" is left out too, because two entries cannot have the same name and
+    /// without the folder everything in it would be missing. The two can be on different pages.
     package func entries(in prefix: Data) -> (entries: [Entry], unsafeNames: Int) {
         var entries: [Entry] = []
         var unsafeNames = 0
