@@ -225,6 +225,50 @@ struct Unit_FTP_DataConnection {
         try await connection.finish()
     }
 
+    /// One write that a slow server takes bit by bit is not a stall.
+    @Test func aWriteThatGoesOnShowsThatItMoves() async throws {
+        let (connection, server) = try await open(.upload)
+        let writing = Task { try await connection.write(ByteBuffer(repeating: 7, count: 64 << 20)) }
+        _ = try await onDedicatedThread { try server.read(deadline: .now + .seconds(5)) }
+        // Until the kernel takes no more.
+        while await connection.hasMoved() { try await Task.sleep(for: .milliseconds(300)) }
+        try await onDedicatedThread {
+            var left = 8 << 20
+            while left > 0 { left -= try server.read(upTo: left, deadline: .now + .seconds(5)).count }
+        }
+        try await waitUntil { await connection.hasMoved() }
+        connection.end(.cancelled)
+        await #expect(throws: VFSError.cancelled) { try await writing.value }
+    }
+
+    @Test func aLimitStartsAgainWhileBytesMove() async throws {
+        let clock = ManualClock()
+        let looks = Mutex(0)
+        let (ended, end) = AsyncStream.makeStream(of: VFSError.self)
+        let waiting = Task {
+            try await withLimit(
+                .seconds(60), by: clock,
+                unless: {
+                    looks.withLock {
+                        $0 += 1
+                        return $0 < 3
+                    }
+                },
+                ending: {
+                    end.yield($0)
+                    end.finish()
+                },
+                { for await error in ended { throw error } })
+        }
+        for look in 1...3 {
+            await clock.waitForSleeper()
+            #expect(looks.withLock { $0 } == look - 1)
+            clock.advance(by: .seconds(60))
+        }
+        await #expect(throws: VFSError.timedOut) { try await waiting.value }
+        #expect(looks.withLock { $0 } == 3)
+    }
+
     @Test func whatTheServerSendsDuringAnUploadIsDropped() async throws {
         let (connection, server) = try await open(.upload)
         try await onDedicatedThread {

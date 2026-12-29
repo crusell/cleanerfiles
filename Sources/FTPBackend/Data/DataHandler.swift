@@ -32,6 +32,8 @@ final class DataHandler: ChannelInboundHandler {
     private var reader: EventLoopPromise<ByteBuffer?>?
     /// Download: the server has closed the connection in order.
     private(set) var isAtEnd = false
+    /// Upload: what the kernel had not taken at the last look.
+    private var unsent = 0
     /// Upload: `finish()` has closed the connection.
     private var isFinished = false
 
@@ -126,10 +128,19 @@ final class DataHandler: ChannelInboundHandler {
         guard let context else { return loop.makeFailedFuture(VFSError.connectionLost) }
         let written = loop.makePromise(of: Void.self)
         context.writeAndFlush(wrapOutboundOut(bytes), promise: written)
+        // After the part that the kernel took at once.
+        _ = hasMoved()
         return written.futureResult
             .assumeIsolated()
             .flatMapErrorThrowing { throw self.fail(Self.networkError($0)) }
             .nonisolated()
+    }
+
+    /// Upload: whether the kernel has taken bytes since the last call or the last write.
+    func hasMoved() -> Bool {
+        let before = unsent
+        unsent = (try? context?.channel.syncOptions?.getOption(.bufferedWritableBytes)) ?? 0
+        return unsent < before
     }
 
     func finish() -> EventLoopFuture<Void> {

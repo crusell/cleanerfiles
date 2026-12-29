@@ -77,23 +77,26 @@ struct ControlConnection: Sendable {
 }
 
 /// Calls `end` with `timedOut` when `limit` runs out and with `cancelled` when the task is cancelled. It must make
-/// every wait in `body` fail.
+/// every wait in `body` fail. When `limit` runs out and `isMoving` is true, it starts again.
 func withLimit<T: Sendable>(
     _ limit: Duration, by clock: any Clock<Duration>, isolation: isolated (any Actor)? = #isolation,
+    unless isMoving: @escaping @Sendable () async -> Bool = { false },
     ending end: @escaping @Sendable (VFSError) -> Void, _ body: () async throws -> T
 ) async throws -> T {
     var remaining = limit
-    return try await withLimit(&remaining, by: clock, ending: end, body)
+    return try await withLimit(&remaining, by: clock, unless: isMoving, ending: end, body)
 }
 
 /// Takes the time that `body` needs off `remaining`.
 func withLimit<T: Sendable, C: Clock<Duration>>(
     _ remaining: inout Duration, by clock: C, isolation: isolated (any Actor)? = #isolation,
+    unless isMoving: @escaping @Sendable () async -> Bool = { false },
     ending end: @escaping @Sendable (VFSError) -> Void, _ body: () async throws -> T
 ) async throws -> T {
     let start = clock.now
     let timer = Task { [remaining] in
-        try await clock.sleep(for: remaining)
+        repeat { try await clock.sleep(for: remaining) } while await isMoving()
+        try Task.checkCancellation()
         end(.timedOut)
     }
     defer {

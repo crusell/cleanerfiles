@@ -136,7 +136,8 @@ private struct Transfer {
     }
 
     func write(_ bytes: ByteBuffer) async throws {
-        try await waitForData { try await data.write(bytes) }
+        // A slow connection can need longer than the limit for one piece.
+        try await waitForData(unless: { await data.hasMoved() }) { try await data.write(bytes) }
     }
 
     /// Closes the data connection of an upload after the last flush.
@@ -172,11 +173,15 @@ private struct Transfer {
     }
 
     /// Runs `body`, which waits for the server on the data connection, for as long as `limit`, or else the limit of a
-    /// data stall.
-    private func waitForData<T: Sendable>(_ limit: Duration? = nil, _ body: () async throws -> T) async throws -> T {
+    /// data stall. `isMoving` as for `withLimit`.
+    private func waitForData<T: Sendable>(
+        _ limit: Duration? = nil, unless isMoving: @escaping @Sendable () async -> Bool = { false },
+        _ body: () async throws -> T
+    ) async throws -> T {
         do {
             return try await withLimit(
-                limit ?? session.limits.dataStall, by: session.clock, ending: { [data] in data.end($0) }, body)
+                limit ?? session.limits.dataStall, by: session.clock, unless: isMoving,
+                ending: { [data] in data.end($0) }, body)
         } catch {
             let error = vfsError(error)
             abandon(error)

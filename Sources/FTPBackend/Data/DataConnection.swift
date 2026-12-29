@@ -41,6 +41,11 @@ struct DataConnection: Sendable {
         try await loop.flatSubmit { [handler] in handler.value.write(bytes) }.get()
     }
 
+    /// Upload: whether the kernel has taken bytes since the last call or the last write.
+    func hasMoved() async -> Bool {
+        (try? await loop.submit { [handler] in handler.value.hasMoved() }.get()) ?? false
+    }
+
     /// Upload: closes the connection in order after every write was flushed.
     func finish() async throws {
         try await loop.flatSubmit { [handler] in handler.value.finish() }.get()
