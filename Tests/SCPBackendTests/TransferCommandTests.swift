@@ -55,7 +55,7 @@ private func expectUpload(
     to path: VFSPath, overwrite: Bool, throws expected: VFSError, in shell: LocalShell, isNoisy: Bool,
     sourceLocation: SourceLocation = #_sourceLocation
 ) async throws {
-    let command = try ShellCommand.upload(to: path, overwrite: overwrite, preservingTime: false)
+    let command = try ShellCommand.upload(to: path, overwrite: overwrite, settingPermissions: false)
     let channel = try await server(running: command, in: shell, isNoisy: isNoisy)
     let header = try SCPUploadHeader(WriteOptions(mode: overwrite ? .truncate : .create, expectedSize: 1))
     await #expect(throws: expected, sourceLocation: sourceLocation) {

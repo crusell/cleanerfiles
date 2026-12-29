@@ -127,7 +127,7 @@ struct Unit_SCP_Quoting {
             #expect(marker.count == 32 && marker.allSatisfy { "0123456789abcdef".utf8.contains($0) })
         }
         #expect(try ShellCommand.download(.root).endMarker == nil)
-        #expect(try ShellCommand.upload(to: .root, overwrite: true, preservingTime: true).endMarker == nil)
+        #expect(try ShellCommand.upload(to: .root, overwrite: true, settingPermissions: true).endMarker == nil)
     }
 
     @Test func theRootHasOneSlash() async throws {
@@ -143,8 +143,12 @@ struct Unit_SCP_Quoting {
             (253_402_300_799, "999912312359.59"),
         ] as [(Int64, String)])
     func aTimeIsWrittenInUTC(seconds: Int64, text: String) async throws {
+        let shell = try LocalShell()
+        let path = try path(in: shell, hostileFile)
+        try Data().write(to: shell.home.appending(path: hostileFile))
         try await expect(
-            .setModified(seconds, of: path("f")), prints: words("touch -t \(text) -- /f"), in: LocalShell())
+            .setModified(seconds, of: path), prints: words("touch -c -t \(text) --") + [bytes(path)], in: shell)
+        #expect(!shell.isPwned)
     }
 
     @Test(arguments: [.min, -62_135_596_801, 253_402_300_800, .max] as [Int64])
@@ -154,6 +158,18 @@ struct Unit_SCP_Quoting {
         } throws: { error in
             if case .unsupported = error as? VFSError { true } else { false }
         }
+    }
+
+    /// `touch` would make the file.
+    @Test func aTimeIsNotSetOnAMissingPath() async throws {
+        let shell = try LocalShell()
+        let path = try path(in: shell, hostileNames)
+        let command = try ShellCommand.setModified(0, of: path)
+        let result = try await shell.run(command.bytes)
+        #expect(result.stdout == lines(command.startMarker, command.endMarker))
+        let text = SCPFailure.text(ofStandardError: result.stderr, after: command.startMarker)
+        #expect(SCPFailure.error(text, status: result.status, path: path, command: "touch") == .notFound(path))
+        #expect(!shell.isPwned)
     }
 
     @Test(
@@ -170,7 +186,7 @@ struct Unit_SCP_Quoting {
     func anUploadStopsAtAFolder(name: String, overwrite: Bool) async throws {
         let shell = try entries()
         let command = try ShellCommand.upload(
-            to: path(in: shell, name), overwrite: overwrite, preservingTime: false)
+            to: path(in: shell, name), overwrite: overwrite, settingPermissions: false)
         let result = try await shell.run(command.bytes)
         #expect(result.status == 21)
         #expect(result.stdout == command.startMarker + Data("\n".utf8))
@@ -181,13 +197,13 @@ struct Unit_SCP_Quoting {
     func anUploadOverwritesOnlyWhenAsked(name: String) async throws {
         let shell = try entries()
         let path = try path(in: shell, name)
-        let refused = try ShellCommand.upload(to: path, overwrite: false, preservingTime: false)
+        let refused = try ShellCommand.upload(to: path, overwrite: false, settingPermissions: false)
         let result = try await shell.run(refused.bytes)
         #expect(result.status == 17)
         #expect(result.stdout == refused.startMarker + Data("\n".utf8))
         #expect(result.stderr == refused.startMarker + Data("\nFile exists\n".utf8))
         try await expect(
-            .upload(to: path, overwrite: true, preservingTime: false),
+            .upload(to: path, overwrite: true, settingPermissions: false),
             prints: words("scp -t --") + [bytes(path)], in: shell)
     }
 
@@ -368,6 +384,9 @@ private let hostileNames: [FileName] =
         "{a,b}", "$HOME", "$?", "~", "#a", "=a", "%s", "^a^b", "(a)", "é", "\u{85}",
     ].map(name) + [FileName(raw: Data([0x61, 0xFF, 0xE9, 0x80])), FileName(raw: Data([0xC3]))]
 
+/// One name that a file system takes.
+private let hostileFile = #"-$(: >pwned)`: >pwned`; '"\! é"#
+
 private func keepsHostileNames(_ login: Login, _ locale: String) async throws {
     let shell = try LocalShell()
     // Each is once the last of a path, where a quotation mark follows it, and all are together in one path.
@@ -432,7 +451,7 @@ struct Sample: Sendable, CustomTestStringConvertible {
         }
     }
 
-    /// Every command of a path that need not exist. The recovery pass has its own tests.
+    /// Every command of a path that need not exist. The recovery pass and the time have their own tests.
     static let all: [Sample] = [
         Sample("ls -lan --time-style=+%s --quoting-style=c -- P/") { try .list($0, as: .gnu) },
         Sample("ls -lan -B -D %s -- P/") { try .list($0, as: .bsd) },
@@ -446,14 +465,13 @@ struct Sample: Sendable, CustomTestStringConvertible {
         Sample("ls -lan -d -- P") { try .stat($0, as: .plain, followSymlinks: false) },
         Sample("ls -lan --full-time -d -L -- P") { try .stat($0, as: .busybox, followSymlinks: true) },
         Sample("scp -f -- P") { try .download($0) },
-        Sample("scp -t -- P") { try .upload(to: $0, overwrite: true, preservingTime: false) },
-        Sample("scp -t -p -- P") { try .upload(to: $0, overwrite: false, preservingTime: true) },
+        Sample("scp -t -- P") { try .upload(to: $0, overwrite: true, settingPermissions: false) },
+        Sample("scp -t -p -- P") { try .upload(to: $0, overwrite: false, settingPermissions: true) },
         Sample("mkdir -- P") { try .createDirectory($0) },
         Sample("rm -f -- P") { try .remove($0) },
         Sample("mv -f -- P P2") { try .rename($0, to: sibling($0), overwrite: false) },
         Sample("mv -f -- P P2") { try .rename($0, to: sibling($0), overwrite: true) },
         Sample("chmod -- 640 P") { try .setPermissions(0o640, of: $0) },
-        Sample("touch -t 202311142213.20 -- P") { try .setModified(1_700_000_000, of: $0) },
         Sample("df -Pk -- P") { try .freeSpace(at: $0) },
         Sample("ln -s -- -$(:>pwned)'\\! P") { try .createSymlink(at: $0, target: #"-$(:>pwned)'\!"#) },
     ]
@@ -540,8 +558,7 @@ private func link(_ name: String, to target: String, in folder: URL) throws {
 /// A folder with a hostile name of its own, and an `ls` and a `readlink` that print what BusyBox prints for its entries.
 private func busyBoxFolder(inner: Login = .sh) throws -> (shell: LocalShell, folder: VFSPath) {
     let shell = try LocalShell(inner: inner)
-    let hostile = #"-$(: >pwned)`: >pwned`; '"\! é"#
-    let folder = shell.home.appending(path: hostile)
+    let folder = shell.home.appending(path: hostileFile)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
     for name in ["-n?", "café", "plain", ".h?", "..h?"] { try Data().write(to: folder.appending(path: name)) }
     try link("link", to: "plain", in: folder)
@@ -568,5 +585,5 @@ private func busyBoxFolder(inner: Login = .sh) throws -> (shell: LocalShell, fol
         dangling) printf '%s\n' 'no\ne';;
         esac
         """#)
-    return (shell, try path(in: shell, hostile))
+    return (shell, try path(in: shell, hostileFile))
 }

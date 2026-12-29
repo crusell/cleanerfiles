@@ -83,12 +83,14 @@ extension ShellCommand {
         try ShellCommand("scp -f -- \(ShellOperand(path))", hasEndMarker: false)
     }
 
-    /// `scp -t` would write into a folder and report success.
-    package static func upload(to path: VFSPath, overwrite: Bool, preservingTime: Bool) throws -> ShellCommand {
+    /// `scp -t` would write into a folder and report success. `settingPermissions` is for permissions that were asked
+    /// for: with `-p` scp gives an existing file the mode of the C record, so a private one would become readable for
+    /// everybody. A T record needs no `-p`.
+    package static func upload(to path: VFSPath, overwrite: Bool, settingPermissions: Bool) throws -> ShellCommand {
         let path = try ShellOperand(path)
         let isFolder: ShellScript = #"if [ -d \#(path) ]; then echo "Is a directory" >&2; exit 21; fi; "#
         let exists: ShellScript = overwrite ? "" : unlessExists(path)
-        let options: ShellScript = preservingTime ? "-t -p" : "-t"
+        let options: ShellScript = settingPermissions ? "-t -p" : "-t"
         return try ShellCommand("\(isFolder)\(exists)scp \(options) -- \(path)", hasEndMarker: false)
     }
 
@@ -116,12 +118,17 @@ extension ShellCommand {
         return try ShellCommand("chmod -- \(octal) \(ShellOperand(path))")
     }
 
-    /// `seconds` since 1970.
+    /// `seconds` since 1970. Without the check and `-c`, `touch` would make a file that is not there.
     package static func setModified(_ seconds: Int64, of path: VFSPath) throws -> ShellCommand {
         guard let time = touchTime(seconds) else {
             throw VFSError.unsupported(operation: "modification time outside the years 1 to 9999")
         }
-        return try ShellCommand("touch -t \(ShellOperand(own: time)) -- \(ShellOperand(path))")
+        let path = try ShellOperand(path)
+        return try ShellCommand(
+            #"""
+            if [ ! -e \#(path) ]; then echo "No such file or directory" >&2; exit 1; fi; \#
+            touch -c -t \#(ShellOperand(own: time)) -- \#(path)
+            """#)
     }
 
     package static func freeSpace(at path: VFSPath) throws -> ShellCommand {
