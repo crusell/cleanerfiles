@@ -354,7 +354,8 @@ struct Unit_App_Commands {
     @Test("Commands that nothing carries out yet are disabled with a reason, and do nothing")
     func notYet() throws {
         let works: Set<String> = [
-            "Open", "Back", "Forward", "Enclosing Folder", "Switch Pane", "Reload", "New Tab", "Close Tab", "as List",
+            "Open", "Quick Look", "Back", "Forward", "Enclosing Folder", "Switch Pane", "Reload", "New Tab",
+            "Close Tab", "as List",
             "New Window", "Close Window", "Show Sidebar", "Sort By items", "Show Hidden Files", "Recent Folders",
             "Single Pane",
             "Pane Layout: Side by Side, Stacked", "Density items", "Tab Bar",

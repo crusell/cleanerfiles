@@ -65,6 +65,10 @@ final class PaneAreaViewController: NSSplitViewController {
         activePane.focusFileView()
     }
 
+    func toggleQuickLook() {
+        activePane.toggleQuickLook()
+    }
+
     func goToFolder() {
         activePane.goToFolder()
     }
