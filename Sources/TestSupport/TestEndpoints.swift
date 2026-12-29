@@ -10,6 +10,7 @@ public struct TestServer: Sendable {
 extension TestServer {
     public static let sshMain = TestServer(name: "sshMain", key: "CFM_TEST_SSH_MAIN")
     public static let sshBastion = TestServer(name: "sshBastion", key: "CFM_TEST_SSH_BASTION")
+    public static let sshSFTPGo = TestServer(name: "sshSFTPGo", key: "CFM_TEST_SSH_SFTPGO")
 }
 
 /// Where the test servers are: each key from the environment, else from `.env.generated`.
