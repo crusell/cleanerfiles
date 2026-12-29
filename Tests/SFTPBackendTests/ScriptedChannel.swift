@@ -120,11 +120,10 @@ final class ScriptedChannel: SSHChannel {
                     result = .failure(.connectionLost)
                 } else if let error = state.writeError {
                     result = .failure(error)
-                } else if let allowed = state.allowedWrites {
-                    guard allowed > 0 else { return nil }
-                    state.allowedWrites = allowed - 1
-                    result = .success(state.receive(data))
+                } else if state.allowedWrites == 0 {
+                    return nil
                 } else {
+                    state.allowedWrites? -= 1
                     result = .success(state.receive(data))
                 }
                 state.pendingWrites -= 1
@@ -234,6 +233,12 @@ extension ScriptedChannel.State {
         output.append(reply.encoded())
         if let id = reply.id { unanswered[id] = nil }
     }
+}
+
+func expect<T>(
+    _ error: VFSError, sourceLocation: SourceLocation = #_sourceLocation, from body: () async throws -> T
+) async {
+    await #expect(throws: error, sourceLocation: sourceLocation) { _ = try await body() }
 }
 
 extension Task where Failure == any Error {

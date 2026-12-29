@@ -31,7 +31,6 @@ public struct TestEndpoints: Sendable {
 
     public static var sshMain: String? { current.value(for: TestServer.sshMain.key) }
     public static var sshBastion: String? { current.value(for: TestServer.sshBastion.key) }
-    public static var sshSFTPGo: String? { current.value(for: TestServer.sshSFTPGo.key) }
     /// The account of the test servers, and the directory with its keys.
     public static var user: String? { current.value(for: "CFM_TEST_USER") }
     public static var password: String? { current.value(for: "CFM_TEST_PASSWORD") }

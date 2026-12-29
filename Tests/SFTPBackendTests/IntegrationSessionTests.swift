@@ -59,9 +59,7 @@ struct Integration_SFTP_Session {
             let written = (0..<64).map { _ in Task { try await stat() } }
             try await waitUntil { gate.writes == before + 64 }
             let waiting = (0..<136).map { _ in Task { try await stat() } }
-            try await withDeadline(.seconds(30)) {
-                while await pipeline.load.waiting < 136 { try await Task.sleep(for: .milliseconds(10)) }
-            }
+            try await waitUntil { await pipeline.load.waiting == 136 }
             #expect(await pipeline.load.outstanding == 64)
 
             // Those that wait first: a slot that a written one gives up would let one of them be sent.

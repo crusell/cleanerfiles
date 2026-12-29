@@ -239,8 +239,6 @@ extension Unit_SFTP_Session {
     }
 }
 
-private func bytes(_ text: String) -> [UInt8] { Array(text.utf8) }
-
 private func limitsReply(_ id: UInt32, read: UInt64, write: UInt64) -> SFTPReply {
     .extendedReply(
         id: id, body: SFTPLimits(packetLength: 0, readLength: read, writeLength: write, openHandles: 0).body)
@@ -292,12 +290,6 @@ private func opening(
     return task
 }
 
-private func expect<T>(
-    _ error: VFSError, sourceLocation: SourceLocation = #_sourceLocation, from body: () async throws -> T
-) async {
-    await #expect(throws: error, sourceLocation: sourceLocation) { _ = try await body() }
-}
-
 /// The establishment fails, and the channel is closed by then.
 private func expectFailure(
     _ error: VFSError, of server: Server, sourceLocation: SourceLocation = #_sourceLocation
@@ -314,8 +306,5 @@ private func expectViolation(
         _ = try await open(server, on: channel)
     }
     #expect(channel.closeCount == 1, sourceLocation: sourceLocation)
-    guard case .protocolViolation = error else {
-        Issue.record("Not a protocol violation: \(String(describing: error))", sourceLocation: sourceLocation)
-        return
-    }
+    #expect(isProtocolViolation(error), sourceLocation: sourceLocation)
 }

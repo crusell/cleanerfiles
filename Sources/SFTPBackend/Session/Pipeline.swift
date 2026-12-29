@@ -33,7 +33,7 @@ actor SFTPPipeline {
     private let time: @Sendable () -> Duration
 
     /// Of the next call, if no other call has it. Not private, for tests.
-    var nextID: UInt32
+    var nextID: UInt32 = 0
     private var calls = CallTable()
     /// Calls that wait for the window, and then those that wait for the writer, each in the order of the calls.
     private var waiting: [UInt32?] = []
@@ -54,15 +54,13 @@ actor SFTPPipeline {
     private var closing: Task<Void, Never>?
 
     init<C: Clock<Duration>>(
-        channel: any SSHChannel, timeLimits: SFTPTimeLimits = SFTPTimeLimits(), clock: C = ContinuousClock(),
-        firstID: UInt32 = 0
+        channel: any SSHChannel, timeLimits: SFTPTimeLimits = SFTPTimeLimits(), clock: C = ContinuousClock()
     ) {
         self.channel = channel
         self.timeLimits = timeLimits
         self.clock = clock
         let start = clock.now
         time = { start.duration(to: clock.now) }
-        nextID = firstID
     }
 
     /// The tasks hold the pipeline weakly. Cancelling the reader ends the `ssh`.
@@ -74,7 +72,7 @@ actor SFTPPipeline {
 
     /// For tests.
     var load: (waiting: Int, outstanding: Int, payload: Int, discarded: Int) {
-        (calls.waiting, calls.outstanding, calls.payload, calls.discarded)
+        (waiting.count, calls.outstanding, calls.payload, calls.discarded)
     }
 
     // MARK: Requests
@@ -106,8 +104,6 @@ actor SFTPPipeline {
     /// handle in it is closed here. But a reply that arrives before the cancellation is returned, a HANDLE included:
     /// then the caller has to close it, and not in its own task, because a cancelled task can send no CLOSE.
     func request(_ make: @Sendable (UInt32) -> SFTPRequest) async throws -> SFTPReply {
-        if let failure { throw failure }
-        if Task.isCancelled { throw VFSError.cancelled }
         let id = takeID()
         return try await reply(to: make(id), id: id)
     }
@@ -208,7 +204,7 @@ actor SFTPPipeline {
         writer = nil
         writeStart = nil
         // A server without SFTP closes its input before its output, and then the reader finds out what happened.
-        if calls[nil] == nil { end(with: error) }
+        if !awaitsVersion { end(with: error) }
     }
 
     // MARK: Reader
@@ -237,7 +233,7 @@ actor SFTPPipeline {
         calls[reply.id] = nil
         if let continuation = call.continuation {
             continuation.resume(returning: reply)
-        } else if call.opensHandle, case .handle(_, let handle) = reply {
+        } else if case .handle(_, let handle) = reply {
             // Nobody else knows the handle, and it would stay open as long as the session. The CLOSE takes the place of
             // the cancelled call, so it waits for no window.
             let id = takeID()
@@ -248,9 +244,12 @@ actor SFTPPipeline {
         }
     }
 
+    /// INIT is the only call without an id, and VERSION takes it out of the table.
+    private var awaitsVersion: Bool { calls[nil] != nil }
+
     private func receivedEndOfFile() {
         // Before VERSION it means that the server has no SFTP: the channel throws if the connection itself was lost.
-        end(with: calls[nil] == nil ? .connectionLost : .unsupported(operation: "sftp subsystem"))
+        end(with: awaitsVersion ? .unsupported(operation: "sftp subsystem") : .connectionLost)
     }
 
     // MARK: Time-outs
@@ -292,7 +291,8 @@ actor SFTPPipeline {
     }
 
     private func stopTimerIfIdle() {
-        guard calls.written == 0, writeStart == nil else { return }
+        // What is in the window or to be discarded was written, unless it is still in the queue.
+        guard calls.outstanding + calls.discarded == queue.count, writeStart == nil else { return }
         timer?.task.cancel()
         timer = nil
     }
@@ -340,7 +340,7 @@ private struct Call {
         case written(at: Duration)
     }
 
-    /// nil once it was given to the channel, so that the data of a WRITE is not kept until the reply.
+    /// nil once it was given to the channel, so that the table does not keep the data of a WRITE.
     var request: SFTPRequest?
     /// nil if the reply is to be discarded. It is resumed only after the call has left the table or lost it.
     var continuation: CheckedContinuation<SFTPReply, any Error>?
@@ -348,16 +348,14 @@ private struct Call {
     let payload: Int
     /// READ and WRITE.
     let isData: Bool
-    let opensHandle: Bool
 
     init(_ request: SFTPRequest, _ continuation: CheckedContinuation<SFTPReply, any Error>?) {
         self.request = request
         self.continuation = continuation
         payload = request.payload
         switch request {
-        case .read, .write: (isData, opensHandle) = (true, false)
-        case .open, .opendir: (isData, opensHandle) = (false, true)
-        default: (isData, opensHandle) = (false, false)
+        case .read, .write: isData = true
+        default: isData = false
         }
     }
 }
@@ -365,14 +363,11 @@ private struct Call {
 /// Every call that has not ended, by the id on the wire. INIT has none, and nor has the VERSION that answers it.
 private struct CallTable {
     private var calls: [UInt32?: Call] = [:]
-    private(set) var waiting = 0
     /// In the window, with their payload.
     private(set) var outstanding = 0
     private(set) var payload = 0
     /// Without a caller. They are outside the window.
     private(set) var discarded = 0
-    /// Of both kinds.
-    private(set) var written = 0
 
     var all: some Collection<Call> { calls.values }
 
@@ -387,13 +382,7 @@ private struct CallTable {
 
     private mutating func count(_ call: Call?, _ sign: Int) {
         guard let call else { return }
-        switch call.stage {
-        case .waiting:
-            waiting += sign
-            return
-        case .queued: break
-        case .written: written += sign
-        }
+        if case .waiting = call.stage { return }
         if call.continuation == nil {
             discarded += sign
         } else {

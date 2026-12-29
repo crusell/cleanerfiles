@@ -40,7 +40,7 @@ struct Unit_SFTP_Pipeline {
         let pipeline = SFTPPipeline(channel: channel, clock: clock)
         let handshake = Task { try await pipeline.handshake() }
         // The clock of INIT starts with its write, and still runs after the write has failed.
-        await waitForTimer(clock, channel)
+        try await waitForTimer(clock, channel)
         channel.end()
         await expect(noSFTP) { try await handshake.valueInTime }
         try await expectEnded(pipeline, channel, with: noSFTP)
@@ -52,7 +52,7 @@ struct Unit_SFTP_Pipeline {
         let clock = ManualClock()
         let pipeline = SFTPPipeline(channel: channel, clock: clock)
         let handshake = Task { try await pipeline.handshake() }
-        await waitForTimer(clock, channel)
+        try await waitForTimer(clock, channel)
         clock.advance(by: .seconds(30))
         await expect(.timedOut) { try await handshake.valueInTime }
         try await expectEnded(pipeline, channel, with: .timedOut)
@@ -78,7 +78,7 @@ struct Unit_SFTP_Pipeline {
         try await session.channel.waitForRequests(2)
         session.channel.send(status)
         #expect(try await call.task.valueInTime == status)
-        await session.expectUsable()
+        try await session.expectUsable()
     }
 
     @Test func severalRepliesInOneChunkAndOneReplyInSeveral() async throws {
@@ -92,11 +92,12 @@ struct Unit_SFTP_Pipeline {
         #expect(try await calls[1].size == 2)
         for byte in last.dropFirst(3) { session.channel.send(bytes: Data([byte])) }
         #expect(try await calls[2].size == 3)
-        await session.expectUsable()
+        try await session.expectUsable()
     }
 
     @Test func idsWrapAndSkipThoseInUse() async throws {
-        let session = try await Session(firstID: .max)
+        let session = try await Session()
+        await session.pipeline.useNextID(.max)
         let calls = [await session.lstat(1), await session.lstat(2), await session.lstat(3)]
         #expect(calls.map(\.id) == [.max, 0, 1])
         // As after 4 billion requests, the first three of which are still in use.
@@ -115,7 +116,7 @@ struct Unit_SFTP_Pipeline {
         let tasks = (0..<200).map { number in
             Task { try await session.pipeline.request { .lstat(id: $0, path: bytes("\(number)")) } }
         }
-        await until { await session.pipeline.load.waiting + session.pipeline.load.outstanding == 200 }
+        try await waitUntil { await session.pipeline.load.waiting + session.pipeline.load.outstanding == 200 }
         #expect(await session.pipeline.load == (136, 64, 0, 0))
 
         for index in 0..<200 {
@@ -150,7 +151,7 @@ struct Unit_SFTP_Pipeline {
                 }
             }
         }
-        await until { await session.pipeline.load.waiting + session.pipeline.load.outstanding == 40 }
+        try await waitUntil { await session.pipeline.load.waiting + session.pipeline.load.outstanding == 40 }
         #expect(await session.pipeline.load == (8, 32, 8 << 20, 0))
 
         for index in 0..<40 {
@@ -187,7 +188,7 @@ struct Unit_SFTP_Pipeline {
         let session = try await Session()
         let call = await session.lstat(1)
         try await session.channel.waitForRequests(2)
-        await waitForTimer(session.clock, session.channel)
+        try await waitForTimer(session.clock, session.channel)
         session.clock.advance(by: .seconds(30) - .milliseconds(1))
         #expect(session.clock.sleeperCount == 1)
         #expect(await session.pipeline.load == (0, 1, 0, 0))
@@ -200,12 +201,12 @@ struct Unit_SFTP_Pipeline {
         let session = try await Session()
         let call = await session.lstat(1)
         try await session.channel.waitForRequests(2)
-        await waitForTimer(session.clock, session.channel)
+        try await waitForTimer(session.clock, session.channel)
         session.channel.send(answer(call.id, 1))
         #expect(try await call.size == 1)
-        await until { session.clock.sleeperCount == 0 }
+        try await waitUntil { session.clock.sleeperCount == 0 }
         session.clock.advance(by: .seconds(3600))
-        await session.expectUsable()
+        try await session.expectUsable()
     }
 
     /// Of the window: 32 READs, for which 60 s are allowed, fill it.
@@ -215,7 +216,7 @@ struct Unit_SFTP_Pipeline {
         for number in 0..<33 { calls.append(await session.read(number)) }
         calls.append(await session.lstat(33))
         try await session.channel.waitForRequests(33)
-        await waitForTimer(session.clock, session.channel)
+        try await waitForTimer(session.clock, session.channel)
         session.clock.advance(by: .seconds(50))
         #expect(await session.pipeline.load == (2, 32, 8 << 20, 0))
         for number in 0..<34 {
@@ -224,7 +225,7 @@ struct Unit_SFTP_Pipeline {
             session.channel.send(answer(calls[number].id, number))
             #expect(try await calls[number].size == number)
         }
-        await session.expectUsable()
+        try await session.expectUsable()
     }
 
     @Test func aBlockedWriteTimesOut() async throws {
@@ -232,7 +233,7 @@ struct Unit_SFTP_Pipeline {
         session.channel.blockWrites()
         let call = await session.lstat(1)
         try await session.channel.waitForBlockedWrite()
-        await waitForTimer(session.clock, session.channel)
+        try await waitForTimer(session.clock, session.channel)
         session.clock.advance(by: .seconds(30))
         await expect(.timedOut) { try await call.task.valueInTime }
         try await session.expectEnded(with: .timedOut)
@@ -248,9 +249,9 @@ struct Unit_SFTP_Pipeline {
         let queued = await session.lstat(2)
         session.channel.send(answer(answered.id, 1))
         #expect(try await answered.size == 1)
-        await waitForTimer(session.clock, session.channel)
+        try await waitForTimer(session.clock, session.channel)
         session.clock.advance(by: .seconds(30))
-        await waitForTimer(session.clock, session.channel)
+        try await waitForTimer(session.clock, session.channel)
         #expect(await session.pipeline.load == (0, 1, 0, 0))
         session.clock.advance(by: .seconds(30))
         await expect(.timedOut) { try await queued.task.valueInTime }
@@ -264,22 +265,22 @@ struct Unit_SFTP_Pipeline {
         let control = await session.lstat(10)
         try await session.channel.waitForRequests(12)
         for (number, call) in reads.enumerated() {
-            await waitForTimer(session.clock, session.channel)
+            try await waitForTimer(session.clock, session.channel)
             session.clock.advance(by: .seconds(25))
             session.channel.send(answer(call.id, number))
             #expect(try await call.size == number)
         }
         // A part of a packet is progress too. The reply before it, in the same chunk, shows that it was read.
-        await waitForTimer(session.clock, session.channel)
+        try await waitForTimer(session.clock, session.channel)
         session.clock.advance(by: .seconds(25))
         let last = await session.lstat(11)
         try await session.channel.waitForRequests(13)
         session.channel.send(bytes: answer(last.id, 11).encoded() + answer(control.id, 10).encoded().prefix(5))
         #expect(try await last.size == 11)
 
-        await waitForTimer(session.clock, session.channel)
+        try await waitForTimer(session.clock, session.channel)
         session.clock.advance(by: .seconds(30) - .milliseconds(1))
-        await waitForTimer(session.clock, session.channel)
+        try await waitForTimer(session.clock, session.channel)
         #expect(await session.pipeline.load == (0, 1, 0, 0))
         session.clock.advance(by: .milliseconds(1))
         await expect(.timedOut) { try await control.task.valueInTime }
@@ -294,16 +295,16 @@ struct Unit_SFTP_Pipeline {
         let first = await session.write(2)
         try await session.channel.waitForBlockedWrite()
         let second = await session.write(3)
-        await waitForTimer(session.clock, session.channel)
+        try await waitForTimer(session.clock, session.channel)
         session.clock.advance(by: .seconds(40))
         // The first write completes now, 40 s after the READ. The second does not.
         session.channel.blockWrites(after: 1)
         try await session.channel.waitForRequests(3)
         try await session.channel.waitForBlockedWrite()
 
-        await waitForTimer(session.clock, session.channel)
+        try await waitForTimer(session.clock, session.channel)
         session.clock.advance(by: .seconds(60) - .milliseconds(1))
-        await waitForTimer(session.clock, session.channel)
+        try await waitForTimer(session.clock, session.channel)
         #expect(await session.pipeline.load == (0, 3, 3 * 256 << 10, 0))
         session.clock.advance(by: .milliseconds(1))
         for call in [read, first, second] { await expect(.timedOut) { try await call.task.valueInTime } }
@@ -319,7 +320,7 @@ struct Unit_SFTP_Pipeline {
             return try await session.pipeline.request { .lstat(id: $0, path: []) }
         }
         await expect(.cancelled) { try await task.valueInTime }
-        await session.expectUsable()
+        try await session.expectUsable()
         #expect(session.channel.requests.count == 2)
     }
 
@@ -336,7 +337,7 @@ struct Unit_SFTP_Pipeline {
         session.channel.send(answer(calls[65].id, 65))
         #expect(try await calls[65].size == 65)
         #expect(!session.channel.requests.contains { $0.id == calls[64].id })
-        await session.expectUsable()
+        try await session.expectUsable()
     }
 
     @Test func cancellationWhileQueued() async throws {
@@ -356,7 +357,7 @@ struct Unit_SFTP_Pipeline {
         session.channel.send(answer(last.id, 3))
         #expect(try await first.size == 1)
         #expect(try await last.size == 3)
-        await session.expectUsable()
+        try await session.expectUsable()
     }
 
     @Test func cancellationAfterTheWriteFreesTheSlot() async throws {
@@ -370,7 +371,7 @@ struct Unit_SFTP_Pipeline {
         try await session.channel.waitForRequests(66)
         for number in 0..<65 { session.channel.send(answer(calls[number].id, number)) }
         for number in 1..<65 { #expect(try await calls[number].size == number) }
-        await session.expectUsable()
+        try await session.expectUsable()
     }
 
     /// `write` must not run in the task of the caller, or the cancellation would end the channel.
@@ -386,14 +387,14 @@ struct Unit_SFTP_Pipeline {
         session.channel.unblockWrites()
         try await session.channel.waitForRequests(2)
         session.channel.send(answer(call.id, 1))
-        await session.expectUsable()
+        try await session.expectUsable()
     }
 
     @Test func aCancelledRequestThatIsNeverAnsweredTimesOut() async throws {
         let session = try await Session()
         let call = await session.lstat(1)
         try await session.channel.waitForRequests(2)
-        await waitForTimer(session.clock, session.channel)
+        try await waitForTimer(session.clock, session.channel)
         call.task.cancel()
         await expect(.cancelled) { try await call.task.valueInTime }
         session.clock.advance(by: .seconds(30))
@@ -415,7 +416,7 @@ struct Unit_SFTP_Pipeline {
         #expect(id != call.id)
         #expect(await session.pipeline.load == (0, 0, 0, 1))
         session.channel.send(.status(id: id, code: .failure, text: nil))
-        await session.expectUsable()
+        try await session.expectUsable()
         #expect(session.channel.requests.count == 4)
     }
 
@@ -427,7 +428,7 @@ struct Unit_SFTP_Pipeline {
         await expect(.cancelled) { try await call.task.valueInTime }
         session.channel.send(.handle(id: call.id, handle: [7]))
         try await session.channel.waitForRequests(3)
-        await waitForTimer(session.clock, session.channel)
+        try await waitForTimer(session.clock, session.channel)
         session.clock.advance(by: .seconds(30))
         try await session.expectEnded(with: .timedOut)
     }
@@ -456,7 +457,7 @@ struct Unit_SFTP_Pipeline {
         for id in closes.dropFirst() { session.channel.send(.status(id: id, code: .ok, text: nil)) }
         session.channel.send(answer(waiting.id, 1))
         #expect(try await waiting.size == 1)
-        await session.expectUsable()
+        try await session.expectUsable()
     }
 
     /// A window that is cancelled when 63 replies are already discarded comes on top of them.
@@ -474,14 +475,14 @@ struct Unit_SFTP_Pipeline {
         let waiting = await session.lstat(1)
         #expect(await session.pipeline.load == (1, 0, 0, 127))
         for call in cancelled[..<63] { session.channel.send(answer(call.id, 0)) }
-        await until { await session.pipeline.load.discarded == 64 }
+        try await waitUntil { await session.pipeline.load.discarded == 64 }
         #expect(await session.pipeline.load == (1, 0, 0, 64))
         session.channel.send(answer(cancelled[63].id, 0))
         #expect(try await session.channel.waitForRequests(129)[128].id == waiting.id)
         for call in cancelled[64...] { session.channel.send(answer(call.id, 0)) }
         session.channel.send(answer(waiting.id, 1))
         #expect(try await waiting.size == 1)
-        await session.expectUsable()
+        try await session.expectUsable()
     }
 
     /// The caller then has to close the handle, so nothing else may.
@@ -491,10 +492,10 @@ struct Unit_SFTP_Pipeline {
         try await session.channel.waitForRequests(2)
         let handle = SFTPReply.handle(id: call.id, handle: [7])
         session.channel.send(handle)
-        await until { await session.pipeline.load == (0, 0, 0, 0) }
+        try await waitUntil { await session.pipeline.load == (0, 0, 0, 0) }
         call.task.cancel()
         #expect(try await call.task.valueInTime == handle)
-        await session.expectUsable()
+        try await session.expectUsable()
         #expect(session.channel.requests.count == 3)
     }
 
@@ -558,10 +559,7 @@ struct Unit_SFTP_Pipeline {
         }
         for call in calls {
             let error = await #expect(throws: VFSError.self) { try await call.task.valueInTime }
-            guard case .protocolViolation = error else {
-                Issue.record("Not a protocol violation")
-                return
-            }
+            #expect(isProtocolViolation(error))
         }
         try await session.channel.waitForEnd()
         await session.pipeline.close()
@@ -589,7 +587,7 @@ struct Unit_SFTP_Pipeline {
         #expect(session.channel.closeCount == 1)
         for call in calls { await expect(.connectionLost) { try await call.task.valueInTime } }
         try await session.expectEnded(with: .connectionLost)
-        await until { session.clock.sleeperCount == 0 }
+        try await waitUntil { session.clock.sleeperCount == 0 }
     }
 
     /// Also while its writer and its timer wait.
@@ -608,7 +606,7 @@ struct Unit_SFTP_Pipeline {
         #expect(!channel.hasEnded)
         pipeline = nil
         try await channel.waitForEnd()
-        await until { clock.sleeperCount == 0 }
+        try await waitUntil { clock.sleeperCount == 0 }
     }
 }
 
@@ -616,27 +614,14 @@ struct Unit_SFTP_Pipeline {
 
 private let noSFTP = VFSError.unsupported(operation: "sftp subsystem")
 
-private func bytes(_ text: String) -> [UInt8] { Array(text.utf8) }
-
 /// A reply that carries a number.
 private func answer(_ id: UInt32, _ number: Int) -> SFTPReply {
     .attributes(id: id, attributes: SFTPAttributes(size: UInt64(number)))
 }
 
-/// Only for what no event tells.
-private func until(_ condition: () async -> Bool) async {
-    while !Task.isCancelled, !(await condition()) { await Task.yield() }
-}
-
 /// Returns once the timer of the pipeline runs, or the session has ended, so that a test fails and does not hang.
-private func waitForTimer(_ clock: ManualClock, _ channel: ScriptedChannel) async {
-    await until { clock.sleeperCount > 0 || channel.hasEnded }
-}
-
-private func expect<T>(
-    _ error: VFSError, sourceLocation: SourceLocation = #_sourceLocation, from body: () async throws -> T
-) async {
-    await #expect(throws: error, sourceLocation: sourceLocation) { _ = try await body() }
+private func waitForTimer(_ clock: ManualClock, _ channel: ScriptedChannel) async throws {
+    try await waitUntil { clock.sleeperCount > 0 || channel.hasEnded }
 }
 
 /// The failure closed the channel, once, and later requests fail in the same way.
@@ -673,8 +658,8 @@ private struct Session {
     let clock = ManualClock()
     let pipeline: SFTPPipeline
 
-    init(firstID: UInt32 = 0) async throws {
-        pipeline = SFTPPipeline(channel: channel, clock: clock, firstID: firstID)
+    init() async throws {
+        pipeline = SFTPPipeline(channel: channel, clock: clock)
         _ = try await pipeline.handshake()
     }
 
@@ -715,8 +700,8 @@ private struct Session {
     }
 
     /// Nothing is left of the calls so far, and a request is answered.
-    func expectUsable(sourceLocation: SourceLocation = #_sourceLocation) async {
-        await until { await pipeline.load == (0, 0, 0, 0) }
+    func expectUsable(sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        try await waitUntil { await pipeline.load == (0, 0, 0, 0) }
         channel.answer { $0.id.map { answer($0, 4711) } }
         let call = await lstat(0)
         #expect(await (try? call.size) == 4711, sourceLocation: sourceLocation)
