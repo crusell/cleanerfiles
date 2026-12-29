@@ -116,14 +116,14 @@ struct Unit_SSH_HostResolution {
             let start = ContinuousClock.now
             await #expect(throws: VFSError.cancelled) { try await resolution.value }
             #expect(ContinuousClock.now - start < .seconds(2))
-            try await expectGone(pids)
+            await expectGone(pids)
         }
     }
 
     @Test(.timeLimit(.minutes(1))) func aTargetThatHangsTimesOut() async throws {
         try await withHome(hangingConfig("target")) { home in
             await #expect(throws: VFSError.timedOut) { try await home.resolve(timeout: .seconds(1)) }
-            try await expectGone(try await home.processIDs())
+            await expectGone(try await home.processIDs())
         }
     }
 
@@ -132,7 +132,7 @@ struct Unit_SSH_HostResolution {
             let resolution = try await home.resolve(timeout: .seconds(1))
             #expect(resolution.target.jumpHosts == ["jump"])
             #expect(resolution.jumpHosts.isEmpty)
-            try await expectGone(try await home.processIDs())
+            await expectGone(try await home.processIDs())
         }
     }
 
@@ -195,12 +195,6 @@ private struct TemporaryHome: Sendable {
     }
 }
 
-/// A process that is not ours is gone as soon as its new parent has reaped it.
-private func expectGone(_ pids: [pid_t]) async throws {
-    for pid in pids {
-        for _ in 0..<200 where !(kill(pid, 0) == -1 && errno == ESRCH) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(kill(pid, 0) == -1 && errno == ESRCH, "process \(pid) is still there")
-    }
+private func expectGone(_ pids: [pid_t]) async {
+    for pid in pids { #expect(await hasEnded(pid, by: .now + .seconds(2)), "process \(pid) is still there") }
 }

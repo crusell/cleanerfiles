@@ -47,7 +47,7 @@
 
             let ssh = try ChildProcess(["/bin/sleep", "60"], environment: [:], input: .null, output: .null)
             defer { ssh.terminate() }
-            try server.admitGroup { ssh.pid }
+            try server.admitGroup(\.self) { ssh.pid }
             #expect(try await tool(["password: "], askpassEnvironment(server), program: bundled) == .refused)
             #expect(prompts.values.isEmpty)
 

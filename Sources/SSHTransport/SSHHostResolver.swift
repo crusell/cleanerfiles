@@ -52,10 +52,7 @@ private func sshOutput(
     _ arguments: [String], environment: [String: String], timeout: Duration
 ) async throws(VFSError) -> String {
     let child = try ChildProcess(arguments, environment: environment, input: .null)
-    let timer = Task {
-        try await Task.sleep(for: timeout)
-        child.terminate()
-    }
+    let timer = child.terminate(after: timeout)
     defer { timer.cancel() }
 
     var output = Data()

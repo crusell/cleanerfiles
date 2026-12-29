@@ -33,7 +33,7 @@ struct Unit_SSH_ChildProcess {
         child.terminate()
         #expect(try await end(of: child) == .init(status: 255, signal: SIGTERM))
         #expect(child.exit == .init(status: 255, signal: SIGTERM))
-        #expect(isGone(child.pid))
+        #expect(hasEnded(child.pid))
     }
 
     @Test func aChildThatIgnoresSigtermIsKilled() async throws {
@@ -41,30 +41,30 @@ struct Unit_SSH_ChildProcess {
         #expect(try await line(from: child) == "ready")
         child.terminate()
         #expect(try await end(of: child) == .init(status: 255, signal: SIGKILL))
-        #expect(isGone(child.pid))
+        #expect(hasEnded(child.pid))
     }
 
     @Test func aGrandchildEndsWithTerminate() async throws {
         let child = try shell("sleep 60 & echo $!; wait")
         let grandchild = try await processID(from: child)
-        #expect(!isGone(grandchild))
+        #expect(!hasEnded(grandchild))
         child.terminate()
-        try await expectGone(grandchild)
+        #expect(await hasEnded(grandchild, by: .now + .seconds(1)))
     }
 
     @Test func aGrandchildEndsWhenTheLeaderHasEndedByItself() async throws {
         let child = try shell("sleep 60 & echo $!")
         let grandchild = try await processID(from: child)
         #expect(try await end(of: child) == .init(status: 0, signal: nil))
-        try await expectGone(grandchild)
+        #expect(await hasEnded(grandchild, by: .now + .seconds(1)))
     }
 
     @Test func droppingTheLastReferenceEndsTheChild() async throws {
         var child: ChildProcess? = try ChildProcess(["/bin/sleep", "60"], environment: [:])
         let pid = try #require(child?.pid)
-        #expect(!isGone(pid))
+        #expect(!hasEnded(pid))
         child = nil
-        try await expectGone(pid)
+        #expect(await hasEnded(pid, by: .now + .seconds(1)))
     }
 
     /// The reaper counts on this: until `waitpid`, no other process can get the id of the leader or of its group.
@@ -99,7 +99,7 @@ struct Unit_SSH_ChildProcess {
         let child = try ChildProcess(["/bin/sleep", "60"], environment: [:])
         let exit = try await withDeadline(.seconds(1)) { await child.close() }
         #expect(exit == .init(status: 255, signal: SIGTERM))
-        #expect(isGone(child.pid))
+        #expect(hasEnded(child.pid))
     }
 
     @Test func closeGivesTheStatusOfAChildThatEndsWithItsInput() async throws {
@@ -236,7 +236,7 @@ struct Unit_SSH_ChildProcess {
                 await #expect(throws: cancelTheRead ? VFSError.connectionLost : .cancelled) { try await write.value }
             }
             #expect(try await end(of: child).signal == SIGTERM)
-            #expect(!isGone(holder))
+            #expect(!hasEnded(holder))
         }
     }
 
@@ -265,7 +265,7 @@ struct Unit_SSH_ChildProcess {
             #expect(await child.waitForExit() == .init(status: 5, signal: nil))
         }
         #expect(child.errorOutput == Data("problem\n".utf8))
-        #expect(!isGone(holder))
+        #expect(!hasEnded(holder))
     }
 
     @Test func aCancelledWaitForTheEndStillWaits() async throws {
@@ -386,14 +386,6 @@ private func line(from child: ChildProcess) async throws -> String {
 private func processID(from child: ChildProcess) async throws -> pid_t {
     let line = try await line(from: child)
     return try #require(pid_t(line))
-}
-
-private func isGone(_ pid: pid_t) -> Bool { kill(pid, 0) == -1 && errno == ESRCH }
-
-private func expectGone(_ pid: pid_t) async throws {
-    try await withDeadline(.seconds(1)) {
-        while !isGone(pid) { try await Task.sleep(for: .milliseconds(10)) }
-    }
 }
 
 private func openDescriptors() -> Int { (0..<min(getdtablesize(), 10240)).count { fcntl($0, F_GETFD) != -1 } }

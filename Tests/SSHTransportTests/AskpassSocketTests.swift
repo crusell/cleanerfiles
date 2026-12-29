@@ -180,7 +180,7 @@ struct Unit_Security_AskpassSocket {
         try await withServer(answer: "s3cret") { server, prompts async throws in
             let ssh = try ChildProcess(["/bin/sleep", "60"], environment: [:], input: .null, output: .null)
             defer { ssh.terminate() }
-            try server.admitGroup { ssh.pid }
+            try server.admitGroup(\.self) { ssh.pid }
             #expect(try await tool(["password: "], askpassEnvironment(server)) == .refused)
             #expect(prompts.values.isEmpty)
 
@@ -215,7 +215,7 @@ struct Unit_Security_AskpassSocket {
         try await withServer(answer: "x") { server, prompts async throws in
             let client = try await onDedicatedThread {
                 var early: Client?
-                try server.admitGroup {
+                try server.admitGroup(\.self) {
                     early = try? Client(server, isAdmitted: false)
                     early?.ask(server.token)
                     // A refusal would end the connection, and so wake this.
@@ -236,7 +236,7 @@ struct Unit_Security_AskpassSocket {
         try await withServer(answer: "x") { server, prompts async throws in
             #expect(try await reply(to: Client(server), of: server) == Data("x".utf8))
             #expect(throws: VFSError.connectionLost) {
-                try server.admitGroup { () throws(VFSError) in throw .connectionLost }
+                try server.admitGroup(\.self) { () throws(VFSError) in throw .connectionLost }
             }
             #expect(try await reply(to: Client(server, isAdmitted: false), of: server) == nil)
             #expect(prompts.values.count == 1)
@@ -369,7 +369,7 @@ private struct Client {
 
     /// `isAdmitted` makes this process a member of the group that the server answers.
     init(_ server: AskpassServer, isAdmitted: Bool = true) throws {
-        if isAdmitted { try server.admitGroup { getpgrp() } }
+        if isAdmitted { try server.admitGroup(\.self) { getpgrp() } }
         let socket = try #require(AskpassSocket.make())
         self.socket = socket
         #expect(AskpassSocket.withAddress(server.socketPath) { connect(socket.descriptor, $0, $1) } == 0)

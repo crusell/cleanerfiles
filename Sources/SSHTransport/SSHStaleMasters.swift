@@ -28,11 +28,8 @@ public enum SSHStaleMasters {
         do throws(VFSError) {
             let child = try ChildProcess(
                 SSHInvocation.control("exit", controlPath: controlPath),
-                environment: ["HOME": home, "PATH": "/usr/bin:/bin", "LC_ALL": "C"], input: .null, output: .null)
-            let timer = Task {
-                try await Task.sleep(for: .seconds(2))
-                child.terminate()
-            }
+                environment: SSHEnvironment.base(homeDirectory: home), input: .null, output: .null)
+            let timer = child.terminate(after: .seconds(2))
             defer { timer.cancel() }
             let exit = await child.waitForExit()
             if exit.status != 0 {

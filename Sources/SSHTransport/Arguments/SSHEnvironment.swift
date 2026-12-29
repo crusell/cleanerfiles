@@ -17,18 +17,19 @@ public struct SSHEnvironment: Sendable {
         // The token is a secret, so the error names the variable instead.
         guard !askpassToken.utf8.contains(0) else { throw .nameInvalid("CFM_ASKPASS_TOKEN") }
 
-        var variables = [
-            "HOME": homeDirectory,
-            "USER": userName,
-            "LOGNAME": userName,
-            "PATH": "/usr/bin:/bin",
-            "LC_ALL": "C",
-            "SSH_ASKPASS": askpassPath,
-            "SSH_ASKPASS_REQUIRE": "force",
-            "CFM_ASKPASS_SOCKET": askpassSocket,
-            "CFM_ASKPASS_TOKEN": askpassToken,
-        ]
+        var variables = Self.base(homeDirectory: homeDirectory)
+        variables["USER"] = userName
+        variables["LOGNAME"] = userName
+        variables["SSH_ASKPASS"] = askpassPath
+        variables["SSH_ASKPASS_REQUIRE"] = "force"
+        variables["CFM_ASKPASS_SOCKET"] = askpassSocket
+        variables["CFM_ASKPASS_TOKEN"] = askpassToken
         variables["SSH_AUTH_SOCK"] = authSocket
         self.variables = variables
+    }
+
+    /// Enough for an `ssh` that only talks to a master (`-O`).
+    static func base(homeDirectory: String) -> [String: String] {
+        ["HOME": homeDirectory, "PATH": "/usr/bin:/bin", "LC_ALL": "C"]
     }
 }

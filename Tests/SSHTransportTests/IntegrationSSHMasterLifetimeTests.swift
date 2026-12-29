@@ -61,17 +61,17 @@ struct Integration_SSH_MasterLifetime {
     /// Ends what a failed test has left, and removes the folder.
     private func withRoot(_ body: (String) async throws -> Void) async throws {
         let root = SSHTestConnection.newRoot()
-        defer { try? FileManager.default.removeItem(atPath: root) }
-        let result: Result<Void, any Error>
-        do { result = .success(try await body(root)) } catch { result = .failure(error) }
-        if let holder = try? Holder(root) {
+        try await withCleanup {
+            try await body(root)
+        } cleanup: {
+            defer { try? FileManager.default.removeItem(atPath: root) }
+            guard let holder = try? Holder(root) else { return }
             // Only while the recorded id still belongs to an `ssh` of this test.
             for process in try await runningProcesses(under: root)
             where [holder.master, holder.client].contains(process.group) {
                 kill(process.pid, SIGKILL)
             }
         }
-        try result.get()
     }
 }
 

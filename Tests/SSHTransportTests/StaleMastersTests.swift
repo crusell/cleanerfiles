@@ -40,10 +40,7 @@ struct Unit_SSH_StaleMasters {
             // `ssh` greets the master as soon as it is connected.
             var byte: UInt8 = 0
             #expect(read(connection.descriptor, &byte, 1) == 1)
-            #if canImport(Darwin)
-                let pid = try #require(connection.peer)
-                #expect(kill(pid, 0) == -1 && errno == ESRCH, "ssh \(pid) is still there")
-            #endif
+            #expect(hasEnded(connection.peer), "ssh \(connection.peer) is still there")
         }
         var other = pollfd(fd: askpass, events: Int16(POLLIN), revents: 0)
         #expect(poll(&other, 1, 0) == 0, "somebody connected to the askpass socket")
@@ -68,17 +65,10 @@ struct Unit_SSH_StaleMasters {
 }
 
 /// Accepts, and takes the id of the peer while it is still connected.
-private func connection(to listener: Int32) throws -> (descriptor: Int32, peer: pid_t?) {
+private func connection(to listener: Int32) throws -> (descriptor: Int32, peer: pid_t) {
     var waiting = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
     try #require(poll(&waiting, 1, 5000) == 1, "nobody connected")
     let descriptor = accept(listener, nil, nil)
     try #require(descriptor >= 0)
-    #if canImport(Darwin)
-        var peer: pid_t = 0
-        var size = socklen_t(MemoryLayout<pid_t>.size)
-        try #require(getsockopt(descriptor, SOL_LOCAL, LOCAL_PEERPID, &peer, &size) == 0)
-        return (descriptor, peer)
-    #else
-        return (descriptor, nil)
-    #endif
+    return (descriptor, try #require(AskpassSocket(descriptor).peerProcessID))
 }

@@ -118,8 +118,9 @@ public actor SSHProcessTransport: SSHChannelProvider {
         case .success(let connection) where isCurrent && !Task.isCancelled:
             state = .connected(connection)
         case .success(let connection):
-            if isCurrent { state = .disconnecting(Task { await connection.end() }) }
-            await connection.end()
+            let ending = Task { await connection.end() }
+            if isCurrent { state = .disconnecting(ending) }
+            await ending.value
             throw VFSError.cancelled
         case .failure(let error):
             if isCurrent { state = .idle }
@@ -210,15 +211,11 @@ public actor SSHProcessTransport: SSHChannelProvider {
         defer { askpass.close() }
         let masterEnvironment = try settings.environment(
             askpassSocket: askpass.socketPath, askpassToken: askpass.token)
-        var started: ChildProcess?
-        try askpass.admitGroup { () throws(VFSError) in
+        let master = try askpass.admitGroup(\.pid) { () throws(VFSError) in
             // Nothing is ever written to the pipe. The master ends when it closes, so also when the engine dies.
-            let child = try ChildProcess(
+            try ChildProcess(
                 invocation.controlMaster(channel), environment: masterEnvironment, input: .pipe, output: .null)
-            started = child
-            return child.pid
         }
-        guard let master = started else { throw .connectionLost }  // not reached: `admitGroup` has thrown
         loginMaster = master
         defer { loginMaster = nil }
         var check: ChildProcess?
@@ -288,8 +285,9 @@ final class SSHConnection: Sendable {
     let master: ChildProcess
     private let paths: SSHRuntimePaths
     private let environment: [String: String]
-    /// Standard error of the login, such as the server's banner: no reason for a later loss.
-    private let loginOutput: Data
+    /// The length of standard error at the end of the login. What came before, such as the server's banner, is no reason
+    /// for a later loss.
+    private let loginOutputLength: Int
     private let state = Mutex(State())
 
     fileprivate init(
@@ -299,7 +297,7 @@ final class SSHConnection: Sendable {
         self.paths = paths
         self.master = master
         self.environment = environment
-        loginOutput = master.errorOutput
+        loginOutputLength = master.errorOutputLength
         Task { await watch() }
     }
 
@@ -307,8 +305,7 @@ final class SSHConnection: Sendable {
     var loss: VFSError? {
         guard let exit = master.exit else { return nil }
         if isEnding { return .connectionLost }
-        var output = master.errorOutput
-        if output.starts(with: loginOutput) { output = Data(output.dropFirst(loginOutput.count)) }
+        let output = master.errorOutput.suffix(master.errorOutputLength - loginOutputLength)
         return SSHFailure.error(standardError: output, status: exit.status, source: .master)
     }
 

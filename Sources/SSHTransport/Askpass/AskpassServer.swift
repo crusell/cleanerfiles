@@ -82,12 +82,17 @@ public final class AskpassServer: Sendable {
 
     deinit { close() }
 
-    /// Runs `launch`, which starts the `ssh` of this attempt and returns its process id, the id of its group too. Only
+    /// Runs `launch`, which starts the `ssh` of this attempt. Its `id` is the id of its group too. Only
     /// members of that group are answered. A question that comes while `launch` runs waits for its end.
-    func admitGroup(startedBy launch: () throws(VFSError) -> pid_t) throws(VFSError) {
+    @discardableResult
+    func admitGroup<Process: Sendable>(
+        _ id: (Process) -> pid_t, startedBy launch: () throws(VFSError) -> Process
+    ) throws(VFSError) -> Process {
         try group.withLock { (group) throws(VFSError) in
             group = nil
-            group = try launch()
+            let process = try launch()
+            group = id(process)
+            return process
         }
     }
 

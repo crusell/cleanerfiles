@@ -39,28 +39,21 @@ final class ChildProcess: Sendable {
         var theirs: [Int32] = []
         defer { for descriptor in theirs { Foundation.close(descriptor) } }
         do throws(VFSError) {
-            var inputEnd: PipeEnd.Descriptors?
-            if input == .pipe {
+            func end(_ stream: Stream, childReads: Bool) throws(VFSError) -> PipeEnd.Descriptors? {
+                guard stream == .pipe else {
+                    theirs.append(try openNull())
+                    return nil
+                }
                 let pipe = try makePipe()
-                theirs.append(pipe.reader)
-                ours.append(pipe.writer)
+                theirs.append(childReads ? pipe.reader : pipe.writer)
+                let data = childReads ? pipe.writer : pipe.reader
+                ours.append(data)
                 let wake = try makePipe()
                 ours += [wake.reader, wake.writer]
-                inputEnd = .init(data: pipe.writer, wake: wake)
-            } else {
-                theirs.append(try openNull())
+                return .init(data: data, wake: wake)
             }
-            var outputEnd: PipeEnd.Descriptors?
-            if output == .pipe {
-                let pipe = try makePipe()
-                theirs.append(pipe.writer)
-                ours.append(pipe.reader)
-                let wake = try makePipe()
-                ours += [wake.reader, wake.writer]
-                outputEnd = .init(data: pipe.reader, wake: wake)
-            } else {
-                theirs.append(try openNull())
-            }
+            let inputEnd = try end(input, childReads: true)
+            let outputEnd = try end(output, childReads: false)
             let error = try makePipe()
             theirs.append(error.writer)
             ours.append(error.reader)
@@ -101,6 +94,9 @@ final class ChildProcess: Sendable {
     /// The last 16 KiB of standard error. Complete once `exit` is set.
     var errorOutput: Data { supervisor.errors.tail }
 
+    /// Of all of standard error so far, not only of the end that is kept.
+    var errorOutputLength: Int { supervisor.errors.length }
+
     var exit: Exit? { supervisor.exit }
 
     /// Waits for the end of the child even when the task is cancelled: use `terminate()` to bring it about.
@@ -109,6 +105,14 @@ final class ChildProcess: Sendable {
     /// SIGTERM to the process group, SIGKILL after 500 ms. Returns at once; more calls do nothing. Calls of `read` and
     /// `write` that wait return at once, whoever holds the pipes.
     func terminate() { supervisor.terminate() }
+
+    /// Cancel the task when the child has ended in time. It succeeds only when the time was up.
+    func terminate(after limit: Duration) -> Task<Void, any Error> {
+        Task {
+            try await Task.sleep(for: limit)
+            terminate()
+        }
+    }
 
     /// Closes standard input, gives the child 500 ms to end, then `terminate()`. Returns when it has ended, also when
     /// the task is cancelled. Calls of `read` and `write` that wait return at once, so read what is wanted before.
@@ -359,7 +363,7 @@ private final class ErrorTail: Sendable {
 
     private let descriptor: Int32
     private let source: Source
-    private let kept = Mutex(Data())
+    private let kept = Mutex((tail: Data(), length: 0))
 
     init(_ descriptor: Int32, queue: DispatchQueue) {
         self.descriptor = descriptor
@@ -371,7 +375,8 @@ private final class ErrorTail: Sendable {
         source.activate()
     }
 
-    var tail: Data { kept.withLock { $0 } }
+    var tail: Data { kept.withLock { $0.tail } }
+    var length: Int { kept.withLock { $0.length } }
 
     /// Call it on the queue when the child has ended. Takes what is in the pipe and does not wait for end of file,
     /// because another process may hold the pipe, and may go on writing.
@@ -392,7 +397,10 @@ private final class ErrorTail: Sendable {
             let count = Foundation.read(descriptor, buffer.baseAddress, buffer.count)
             if count == 0 { source.source.cancel() }
             guard count > 0 else { return 0 }
-            kept.withLock { $0 = Data(($0 + buffer.prefix(count)).suffix(Self.limit)) }
+            kept.withLock { kept in
+                kept.tail = Data((kept.tail + buffer.prefix(count)).suffix(Self.limit))
+                kept.length += count
+            }
             return count
         }
     }

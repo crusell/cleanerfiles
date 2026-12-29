@@ -58,7 +58,7 @@ func tool(
     _ arguments: [String], _ environment: [String: String], askedOf server: AskpassServer, program: URL = askpassTool
 ) async throws -> ToolRun {
     var started: ChildProcess?
-    try server.admitGroup { () throws(VFSError) in
+    try server.admitGroup(\.self) { () throws(VFSError) in
         let child = try ChildProcess([program.path] + arguments, environment: environment, input: .null)
         started = child
         return child.pid
