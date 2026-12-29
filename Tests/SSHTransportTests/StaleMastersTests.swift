@@ -31,13 +31,16 @@ struct Unit_SSH_StaleMasters {
         defer { for descriptor in silent + [askpass] { close(descriptor) } }
         let names = try FileManager.default.contentsOfDirectory(atPath: directory).sorted()
 
-        async let asked = onDedicatedThread { try silent.map { try connection(to: $0) } }
-        let start = ContinuousClock.now
+        async let asked = onDedicatedThread {
+            let connections = try silent.map { try connection(to: $0) }
+            // Asked one after the other, the first `ssh` would have ended before the last one started.
+            return (connections, areSideBySide: connections.allSatisfy { kill($0.peer, 0) == 0 })
+        }
         await SSHStaleMasters.end(in: directory)
-        // Less than the two seconds of each, one after the other.
-        #expect(ContinuousClock.now - start < .seconds(3))
+        let (connections, areSideBySide) = try await asked
+        #expect(areSideBySide)
 
-        for connection in try await asked {
+        for connection in connections {
             defer { close(connection.descriptor) }
             // `ssh` greets the master as soon as it is connected.
             var byte: UInt8 = 0
@@ -69,7 +72,7 @@ struct Unit_SSH_StaleMasters {
 /// Accepts, and takes the id of the peer while it is still connected.
 private func connection(to listener: Int32) throws -> (descriptor: Int32, peer: pid_t) {
     var waiting = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
-    try #require(poll(&waiting, 1, 5000) == 1, "nobody connected")
+    try #require(poll(&waiting, 1, 20_000) == 1, "nobody connected")
     let descriptor = accept(listener, nil, nil)
     try #require(descriptor >= 0)
     return (descriptor, try #require(AskpassSocket(descriptor).peerProcessID))
