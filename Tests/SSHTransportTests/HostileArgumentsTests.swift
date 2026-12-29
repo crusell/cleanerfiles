@@ -40,7 +40,7 @@ extension Unit_SSH_Arguments {
             var rest = arguments.dropFirst()
             while let argument = rest.popFirst() {
                 switch argument {
-                case "-M", "-N", "-T", "-s", "-tt":
+                case "-M", "-T", "-s", "-tt":
                     options.append(argument)
                 case "-S", "-F", "-p", "-l", "-J":
                     let value = rest.popFirst()
@@ -128,7 +128,9 @@ extension Unit_SSH_Arguments {
     @Test(arguments: Hostile.acceptedUsers + ["DOMAIN\\user", "user@domain", "first.last"])
     func acceptedUsersAreOnlyTheArgumentOfTheLoginOption(user: String) throws {
         let ssh = try Self.invocation(.ssh(host: "h", user: user))
-        #expect(ssh.controlMaster() == Self.master(["-l", user], host: "h"))
+        for channel in SSHMasterChannel.allCases {
+            #expect(ssh.controlMaster(channel) == Self.master(["-l", user], host: "h", channel: channel))
+        }
         #expect(ssh.terminal().suffix(4) == ["-l", user, "--", "h"])
         #expect(ssh.terminal().filter { $0.contains(user) }.count == 1)
         for channel in [try ssh.subsystem("sftp"), try ssh.exec("true")] {
@@ -137,7 +139,7 @@ extension Unit_SSH_Arguments {
         #if os(macOS)
             try SSHGProbe.run { probe in
                 let ssh = try Self.prepareWatched(probe, .ssh(host: "h", user: user))
-                #expect(try probe.read(ssh.controlMaster()).options["user"] == [user])
+                #expect(try probe.read(ssh.controlMaster(.sftp)).options["user"] == [user])
             }
         #endif
     }
@@ -184,21 +186,24 @@ extension Unit_SSH_Arguments {
                 ConnectionSpec.ssh(host: "h", authentication: .key, keyPath: path, agentSocketPath: path)
             }
             let ssh = try Self.invocation(target(path))
-            let line = try CommandLine(ssh.controlMaster())
-            #expect(
-                line.settings.map(\.key) == [
-                    "IdentityAgent", "IdentityFile", "IdentitiesOnly", "PubkeyAuthentication",
-                    "PreferredAuthentications",
-                ])
-            #expect(line.values("IdentityAgent").map(Self.readBack) == [[full]])
-            #expect(line.values("IdentityFile").map(Self.readBack) == [[full]])
-            #expect(line.operands == ["h"])
-
-            // Nothing else depends on the path, and no element that begins with "-" does.
             let plain = try Self.invocation(target("/k/id"))
-            let plainMaster = plain.controlMaster()
-            #expect(ssh.controlMaster().count == plainMaster.count)
-            #expect(ssh.controlMaster().filter { $0.hasPrefix("-") } == plainMaster.filter { $0.hasPrefix("-") })
+            let settings = [
+                "RemoteCommand", "StdinNull", "IdentityAgent", "IdentityFile", "IdentitiesOnly",
+                "PubkeyAuthentication", "PreferredAuthentications",
+            ]
+            for channel in SSHMasterChannel.allCases {
+                let line = try CommandLine(ssh.controlMaster(channel))
+                #expect(line.settings.map(\.key) == settings + (channel == .cat ? ["SessionType"] : []))
+                #expect(line.values("IdentityAgent").map(Self.readBack) == [[full]])
+                #expect(line.values("IdentityFile").map(Self.readBack) == [[full]])
+                #expect(line.operands == ["h", channel == .cat ? "cat" : "sftp"])
+
+                // Nothing else depends on the path, and no element that begins with "-" does.
+                let master = ssh.controlMaster(channel)
+                let plainMaster = plain.controlMaster(channel)
+                #expect(master.count == plainMaster.count)
+                #expect(master.filter { $0.hasPrefix("-") } == plainMaster.filter { $0.hasPrefix("-") })
+            }
             #expect(ssh.terminal() == plain.terminal())
             #expect(try ssh.exec("true") == plain.exec("true"))
             #expect(try ssh.subsystem("sftp") == plain.subsystem("sftp"))
@@ -218,7 +223,7 @@ extension Unit_SSH_Arguments {
                 continue
             }
             let ssh = try Self.invocation(target, home: path)
-            #expect(ssh.controlMaster() == ordinary.controlMaster())
+            #expect(ssh.controlMaster(.sftp) == ordinary.controlMaster(.sftp))
             #expect(ssh.terminal() == ordinary.terminal())
 
             let contents = try ssh.configFile(knownHostsFile: path).contents
@@ -271,7 +276,7 @@ extension Unit_SSH_Arguments {
                         let target = ConnectionSpec.ssh(
                             host: "target.example.com", authentication: .key, keyPath: path, agentSocketPath: path)
                         let ssh = try Self.prepareWatched(probe, target, knownHosts: path)
-                        let result = try probe.read(ssh.controlMaster())
+                        let result = try probe.read(ssh.controlMaster(.sftp))
                         Self.expectWatchedOptions(result, proxyCommand: nil)
                         #expect(result.options["identityfile"] == [path.replacing("%", with: "%%")])
                         #expect(result.options["identityagent"] == [path])

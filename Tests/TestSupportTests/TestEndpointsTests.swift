@@ -44,6 +44,21 @@ struct Unit_VFS_TestEndpoints {
         #expect(TestEndpoints.current.envFile.path == root.path + "/Tests/Servers/.env.generated")
     }
 
+    @Test func theKeysAreThoseThatTheScriptWrites() throws {
+        let root = URL(filePath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let script = try String(contentsOf: root.appending(path: "scripts/test-servers"), encoding: .utf8)
+        for server in [TestServer.sshMain, .sshBastion] {
+            #expect(script.contains(" \(server.key)\n"), "\(server.name)")
+        }
+        #expect(TestEndpoints.user == TestEndpoints.current.value(for: "CFM_TEST_USER"))
+        #expect(TestEndpoints.password == TestEndpoints.current.value(for: "CFM_TEST_PASSWORD"))
+        #expect(TestEndpoints.keyDirectory == TestEndpoints.current.value(for: "CFM_TEST_KEY_DIR"))
+        for key in ["CFM_TEST_USER", "CFM_TEST_PASSWORD", "CFM_TEST_KEY_DIR"] {
+            #expect(script.contains("echo \"\(key)="), "\(key)")
+        }
+    }
+
     @Test func requiresIsMetWhenTheKeyHasAValue() async throws {
         let endpoints = TestEndpoints(environment: [key: "127.0.0.1:2201"], envFile: missing)
         let trait: ConditionTrait = .requires(.sshMain, endpoints: endpoints)

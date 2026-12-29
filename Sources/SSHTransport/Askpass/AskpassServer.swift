@@ -35,6 +35,9 @@ public final class AskpassServer: Sendable {
     private let listener: Listener
     // @unchecked: a source may be used from any thread, but Dispatch on Linux does not declare it.
     private struct Listener: @unchecked Sendable { let source: any DispatchSourceRead }
+    /// The process group that may ask; nil when nobody may. Locked while `ssh` is started, so that an early question
+    /// waits, on its own thread.
+    private let group = Mutex<pid_t?>(nil)
     /// The open connections; nil after `close()`.
     private let connections = Mutex<[Int32: AskpassSocket]?>([:])
 
@@ -79,7 +82,22 @@ public final class AskpassServer: Sendable {
 
     deinit { close() }
 
-    /// Ends every open question and removes the socket. The token is worthless afterwards.
+    /// Runs `launch`, which starts the `ssh` of this attempt. Its `id` is the id of its group too. Only
+    /// members of that group are answered. A question that comes while `launch` runs waits for its end.
+    @discardableResult
+    func admitGroup<Process: Sendable>(
+        _ id: (Process) -> pid_t, startedBy launch: () throws(VFSError) -> Process
+    ) throws(VFSError) -> Process {
+        try group.withLock { (group) throws(VFSError) in
+            group = nil
+            let process = try launch()
+            group = id(process)
+            return process
+        }
+    }
+
+    /// Ends every open question and removes the socket. The token is worthless afterwards. Call it before `ssh` is reaped,
+    /// or right after: from then on the id of its group can be given to processes that have nothing to do with it.
     public func close() {
         let open = connections.withLock { connections in
             defer { connections = nil }
@@ -122,6 +140,14 @@ public final class AskpassServer: Sendable {
     }
 
     private func authenticatedPrompt(_ socket: AskpassSocket) -> AskpassPrompt? {
+        // The group before the signature. Both go by the process id of the peer, which can be given to another process
+        // once the peer has ended: the kernel makes the audit token when it is asked for, not at `connect`. In this
+        // order the process that has the id at the end must be `cfm-askpass`. In the other one, a `cfm-askpass` that a
+        // stranger ran could end and leave its id to any program in the group.
+        guard isInGroup(socket) else {
+            log.warning("Refused an askpass request: the program was not started by the ssh of this attempt")
+            return nil
+        }
         guard peerCheck.accepts(socket.descriptor) else {
             log.warning("Refused an askpass request: the program is not cfm-askpass")
             return nil
@@ -135,6 +161,11 @@ public final class AskpassServer: Sendable {
             return nil
         }
         return request.prompt
+    }
+
+    private func isInGroup(_ socket: AskpassSocket) -> Bool {
+        guard let group = group.withLock({ $0 }), let peer = socket.peerProcessID else { return false }
+        return getpgid(peer) == group
     }
 
     /// Not inlined and not async, so that the secret is released, and so erased, before the connection ends.
