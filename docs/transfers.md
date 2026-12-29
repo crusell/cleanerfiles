@@ -716,16 +716,21 @@ struct SyncPlan {
 
 struct SyncPlanEntry {
     var index: Int
-    var relativePath: [FileName]
-    var kind: Kind
+    var relativePath: [FileName]             // below the left root, or the right one for what exists only there
+    var rightPath: [FileName]?               // below the right root, if a name on the way has other bytes there
+    var kind: Entry.Kind                     // of the left item if there is one
     var left: Entry?, right: Entry?          // snapshots taken during comparison
+    var contents: Contents?                  // items and bytes in a directory that exists on one side only
     var difference: Difference               // identical, leftOnly, rightOnly, leftNewer, rightNewer,
                                              // differentUndetermined, typeMismatch, caseCollision, unreadable
     var action: Action                       // copyToRight, copyToLeft, deleteLeft, deleteRight, skip
-    var reason: String                       // short code the UI turns into text
+    var reason: String                       // short code the UI turns into text; empty for none
+    var error: VFSError?                     // why it is unreadable
     var isConflict: Bool                     // conflicts default to action skip
 }
 ```
+
+Identical items are entries too, with the action skip; a plan is "empty" when it has no others. `counts.error` is the number of unreadable entries, and `counts.conflict` that of the other conflicts.
 
 Saved presets are `SyncSpec` values with a name, stored by `ConnectionStore` (architecture section 8). Running a preset always goes through comparison and preview.
 
@@ -734,12 +739,17 @@ Saved presets are `SyncSpec` values with a name, stored by `ConnectionStore` (ar
 1. Both roots are checked with `stat`. A root that is missing or not a directory is an error shown in the setup step.
 2. The engine walks both trees together, breadth-first. For each pair of directories it lists the left and the right directory concurrently, then matches their entries by name.
 3. **Matching names**: first by identical raw bytes. If either side is case-insensitive, remaining entries are matched by case-folded name. Remaining entries whose names both decode as UTF-8 are matched by NFC-normalised name, because one side may store decomposed characters. If two entries on one side match the same entry on the other, all of them become `caseCollision` conflicts.
+   - A pair whose names differ by case is a `caseCollision` too, also when it is a pair of directories, and is not compared further. So are several names on one side that a case-insensitive other side could not hold side by side, even if it has none of them.
+   - Several forms of a name that both sides have with the same bytes are ordinary pairs.
+   - Only the directories that are compared are checked for this, not what is inside a directory that exists on one side only.
 4. A matched pair of directories is queued for the next level. A directory present on one side only is not listed pair-wise; it becomes one entry with a summary of its contents (item count and bytes, from a one-sided listing) and one action that applies to everything in it.
 5. A matched pair of files is classified by `compareBy`:
    - `sizeAndModified`: different sizes mean different; equal sizes and equal times (section 9.7) mean identical; equal sizes with different times mean different, with the direction given by the newer side.
    - `sizeOnly`: equal sizes mean identical.
+   - An unknown size is not equal to any other. `checksum` then hashes the files.
    - `checksum`: different sizes mean different without hashing; equal sizes are hashed on both sides with a common algorithm. This option is available only when both file systems share an algorithm in `Capabilities.checksums`. Checksums say that files differ, not which is newer; direction still comes from the times.
-6. A file opposite a directory, or a symbolic link opposite anything that is not an identical link, is a `typeMismatch`.
+6. A file opposite a directory, or a symbolic link opposite anything that is not an identical link, is a `typeMismatch`. The target of a link that the listing does not give is asked for with `stat`. Two items that are neither files, directories nor links count as identical, because nothing in them could be copied.
+   - A directory that cannot be listed, or that lists a name which is not a path component, is `unreadable`, and so is a directory on one side only if any part of it is. An error of the connection ends the comparison until step 9 is built (`M4-T03`).
 7. Each entry gets its default action from the mode:
 
 | Difference | One-way (source → destination) | Two-way | Mirror |
