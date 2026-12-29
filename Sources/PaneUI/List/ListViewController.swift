@@ -5,19 +5,31 @@ import UniformTypeIdentifiers
 import VFS
 import os
 
-/// The list view of one tab (ui.md sections 2.3 to 2.6). It serves that tab for life.
+/// The file view of one tab: the list or the columns.
+@MainActor
+package protocol FileView: NSViewController {
+    var tab: TabModel { get }
+    /// The table of the tab's folder, which has the focus when the file view has it.
+    var table: FileTable { get }
+}
+
+/// The list view of one tab (ui.md sections 2.3 to 2.6), or one column of its column view. It serves that tab, or that
+/// column, for life.
 ///
 /// It takes the rows of the listing once, as a baseline, and then applies every update of the listing in order. A
 /// navigation makes the baseline stale: what is still queued belongs to the old folder and is dropped, and a new
 /// baseline is taken.
 @MainActor
-public final class ListViewController: NSViewController {
+public final class ListViewController: NSViewController, FileView {
     private static let signposter = OSSignposter(subsystem: "org.crusell.cleanerfiles", category: "PaneUI")
     /// Without a scroll event for this long, scrolling has settled.
     private static let scrollPause = Duration.milliseconds(100)
 
-    let tab: TabModel
+    package let tab: TabModel
     let window: WindowModel
+    /// Whose rows and selection it shows: the tab, or one of its columns.
+    let folder: any ShownFolder
+    private let isColumn: Bool
     package let table: FileTable
     /// Its document view is set once and never replaced (ui.md section 1.3).
     package let scrollView = NSScrollView()
@@ -30,6 +42,14 @@ public final class ListViewController: NSViewController {
     package var didMeasure: (@MainActor (_ interval: StaticString, Duration) -> Void)?
     /// Replaced by tests, which must not depend on the keys that somebody holds down.
     var modifierFlags: () -> NSEvent.ModifierFlags = { NSEvent.modifierFlags }
+
+    /// Called with every baseline and after every update.
+    var onRowsChange: (() -> Void)?
+    /// → (true) and ←, which the list itself does not use.
+    var onSideways: ((_ isForward: Bool) -> Void)?
+    /// Called before the table deals with a click, and before a selection made in another way in a column that is not
+    /// the active one.
+    var onUse: (() -> Void)?
 
     /// Raised with every baseline, so that an update for an older one is recognised.
     private(set) var generation = 0
@@ -44,6 +64,9 @@ public final class ListViewController: NSViewController {
     var typeSelect = TypeSelect()
     /// The row to scroll to as soon as it has arrived.
     private var pendingAnchor: FileName?
+    /// While a column before that of the tab's folder is read for the first time: the folder that leads to the next column
+    /// has to be in view.
+    private var keepsSelectionInView = false
 
     private var metrics: ListMetrics
     private let text = ListText()
@@ -56,12 +79,17 @@ public final class ListViewController: NSViewController {
         self.init(tab: tab, window: window, table: FileTable(), icons: LocalIcons())
     }
 
-    package init(tab: TabModel, window: WindowModel, table: FileTable, icons: LocalIcons) {
+    /// Shows the tab, unless a column of it is given.
+    package init(
+        tab: TabModel, window: WindowModel, table: FileTable, icons: LocalIcons, column: FolderColumn? = nil
+    ) {
         self.tab = tab
+        folder = column ?? tab
+        isColumn = column != nil
         self.window = window
         self.table = table
         self.icons = icons
-        dataSource = ListingDataSource(listing: tab.listing)
+        dataSource = ListingDataSource(listing: folder.listing)
         metrics = ListMetrics(density: window.density, textSize: window.listTextSize)
         super.init(nibName: nil, bundle: nil)
     }
@@ -83,13 +111,14 @@ public final class ListViewController: NSViewController {
         table.rowSizeStyle = .custom
         table.usesAutomaticRowHeights = false
         table.rowHeight = metrics.rowHeight
-        table.usesAlternatingRowBackgroundColors = true
+        table.usesAlternatingRowBackgroundColors = !isColumn
         table.allowsMultipleSelection = true
         table.allowsEmptySelection = true
         table.allowsTypeSelect = false
         // A width in the tab's columns is one that the user has chosen.
-        table.columnAutoresizingStyle = .noColumnAutoresizing
-        table.setAccessibilityIdentifier("pane.list")
+        table.columnAutoresizingStyle = isColumn ? .firstColumnOnlyAutoresizingStyle : .noColumnAutoresizing
+        table.setAccessibilityIdentifier(isColumn ? "pane.column" : "pane.list")
+        if isColumn { table.headerView = nil }
         table.dataSource = self
         table.delegate = self
         let menu = NSMenu()
@@ -98,7 +127,7 @@ public final class ListViewController: NSViewController {
 
         scrollView.documentView = table
         scrollView.hasVerticalScroller = true
-        scrollView.hasHorizontalScroller = true
+        scrollView.hasHorizontalScroller = !isColumn
         scrollView.autohidesScrollers = true
         scrollView.contentView.postsBoundsChangedNotifications = true
         view = scrollView
@@ -118,6 +147,7 @@ public final class ListViewController: NSViewController {
 
     public override func viewDidLayout() {
         super.viewDidLayout()
+        if isColumn { table.sizeToFit() }
         loadIcons()
     }
 
@@ -149,7 +179,7 @@ public final class ListViewController: NSViewController {
     /// Every navigation raises `visit`, also one to the same location, and does so before it stops the listing.
     private func observeNavigation() {
         track(for: self) {
-            _ = tab.visit
+            _ = folder.visit
         } onChange: { controller in
             controller.isStale = true
             Task { [weak controller] in controller?.takeBaseline() }
@@ -165,9 +195,10 @@ public final class ListViewController: NSViewController {
         observeNavigation()
         icons.removeAll()
 
-        let listing = tab.listing
+        let listing = folder.listing
         let updates = listing.changes
-        pendingAnchor = tab.scrollAnchor
+        pendingAnchor = folder.scrollAnchor
+        keepsSelectionInView = !folder.isActive && pendingAnchor == nil
         changeTable {
             show(listing.rows)
             reload()
@@ -249,8 +280,13 @@ public final class ListViewController: NSViewController {
             dropUnlistedNames()
         }
         scrollToPendingAnchor(isComplete: isComplete)
+        if keepsSelectionInView, let row = table.selectedRowIndexes.first {
+            changeTable { table.scrollRowToVisible(row) }
+        }
+        if isComplete { keepsSelectionInView = false }
         recordScrollAnchor()
         loadIcons()
+        onRowsChange?()
     }
 
     // MARK: - Scroll position
@@ -318,8 +354,8 @@ public final class ListViewController: NSViewController {
     private func recordScrollAnchor() {
         guard pendingAnchor == nil else { return }
         let anchor = topRows().first?.name
-        if tab.scrollAnchor != anchor {
-            tab.scrollAnchor = anchor
+        if folder.scrollAnchor != anchor {
+            folder.scrollAnchor = anchor
         }
     }
 
@@ -328,6 +364,7 @@ public final class ListViewController: NSViewController {
         // AppKit moves the clip view to its top itself when the header is laid out.
         if top > 0.5 {
             pendingAnchor = nil
+            keepsSelectionInView = false
         }
         recordScrollAnchor()
         settling?.cancel()
@@ -350,7 +387,8 @@ public final class ListViewController: NSViewController {
             ListCellView.Content(
                 text: field == .kind ? kinds.text(for: entry) : text.text(for: field, of: entry),
                 icon: isName ? icons.cached(for: entry) ?? typeIcons.icon(for: kinds.type(for: entry)) : nil,
-                isName: isName, isDimmed: isName && entry.isHidden, alignment: field.alignment),
+                isName: isName, isDimmed: isName && entry.isHidden, alignment: field.alignment,
+                hasChevron: isColumn && entry.isFolder),
             metrics: metrics)
     }
 
@@ -371,12 +409,12 @@ public final class ListViewController: NSViewController {
 
     /// Asks for the icons of the visible rows.
     private func loadIcons() {
-        guard tab.location.fileSystem == .local, !isStale else { return }
+        guard folder.location.fileSystem == .local, !isStale else { return }
         let visible = rows(in: table.visibleRect).map(dataSource.entry)
         let drawing = LocalIcons.Drawing(
             size: metrics.iconSize, scale: view.window?.backingScaleFactor ?? 1,
             appearance: table.effectiveAppearance.name)
-        icons.load(visible, in: tab.location.path, for: drawing) { [weak self] name in
+        icons.load(visible, in: folder.location.path, for: drawing) { [weak self] name in
             self?.rewriteCells { self?.dataSource.entry(at: $0).name == name }
         }
     }
@@ -435,6 +473,10 @@ public final class ListViewController: NSViewController {
     }
 
     private func showColumns() {
+        if isColumn {
+            if table.tableColumns.isEmpty { table.addTableColumn(ListTableColumn(.name)) }
+            return
+        }
         let identifiers = Set(tab.columns.map(\.field.identifier))
         for column in table.tableColumns where !identifiers.contains(column.identifier) {
             table.removeTableColumn(column)
@@ -516,7 +558,7 @@ extension ListViewController: NSTableViewDelegate {
     }
 
     public func tableViewColumnDidResize(_ notification: Notification) {
-        guard !isChangingTable, let column = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
+        guard !isChangingTable, !isColumn, let column = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
             let index = tab.columns.firstIndex(where: { $0.field.identifier == column.identifier })
         else { return }
         tab.columns[index].width = Double(column.width)

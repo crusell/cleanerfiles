@@ -4,7 +4,7 @@ import VFS
 
 extension Entry {
     /// A directory that is shown as a folder: packages count as files (local-files.md section 3).
-    var isFolder: Bool { kind == .directory && !isPackage }
+    package var isFolder: Bool { kind == .directory && !isPackage }
 }
 
 /// The system's localised type description of an entry, for the Kind column and for sorting by it. Asks the system once

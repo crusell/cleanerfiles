@@ -113,6 +113,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Path" } }
       }
     },
+    "pane.preview.created" : {
+      "comment" : "Line of the preview column. The argument is a date, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Created: %@" } }
+      }
+    },
+    "pane.preview.modified" : {
+      "comment" : "Line of the preview column. The argument is a date, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Modified: %@" } }
+      }
+    },
     "pane.status.accessNeeded" : {
       "comment" : "Status bar when macOS does not let the app read the folder.",
       "extractionState" : "manual",

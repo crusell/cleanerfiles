@@ -108,8 +108,12 @@ final class Unit_App_QuickLookItems {
         await wait { self.paths(items) == ["/"] }
     }
 
-    @Test("The arrow keys of the panel select the next item, those of Quick Look are taken, and the others are its own")
-    func keys() async throws {
+    @Test(
+        "The arrow keys of the panel select the next item, those of Quick Look are taken, and the others are its own",
+        arguments: fileViewModes)
+    func keys(mode: ViewMode) async throws {
+        tab.viewMode = mode
+        await wait { self.pane.fileViewController is ColumnViewController == (mode == .columns) }
         select("x")
         let items = items()
         #expect(items.previewPanel(nil, handle: TestKey.down.event(in: window)))

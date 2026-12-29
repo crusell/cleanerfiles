@@ -27,17 +27,24 @@ package final class ListCellView: NSTableCellView {
         package var isName: Bool
         package var isDimmed: Bool
         package var alignment: NSTextAlignment
+        /// At the end of the cell, for a folder in column view.
+        package var hasChevron: Bool
 
-        package init(text: String, icon: NSImage?, isName: Bool, isDimmed: Bool, alignment: NSTextAlignment) {
+        package init(
+            text: String, icon: NSImage?, isName: Bool, isDimmed: Bool, alignment: NSTextAlignment,
+            hasChevron: Bool = false
+        ) {
             self.text = text
             self.icon = icon
             self.isName = isName
             self.isDimmed = isDimmed
             self.alignment = alignment
+            self.hasChevron = hasChevron
         }
     }
 
     private static let iconGap: CGFloat = 4
+    private static let chevronWidth: CGFloat = 10
 
     package private(set) var content: Content?
     private var metrics: ListMetrics?
@@ -76,6 +83,10 @@ package final class ListCellView: NSTableCellView {
             textRect.origin.x += size + Self.iconGap
             textRect.size.width -= size + Self.iconGap
         }
+        if content.hasChevron {
+            textRect.size.width -= Self.chevronWidth + Self.iconGap
+            drawChevron()
+        }
         let lineHeight = font.lineHeight
         textRect.origin.y = (bounds.height - lineHeight) / 2
         textRect.size.height = lineHeight
@@ -92,6 +103,21 @@ package final class ListCellView: NSTableCellView {
 
         if content.isDimmed { context.endTransparencyLayer() }
         context.restoreGState()
+    }
+
+    private func drawChevron() {
+        let height = Self.chevronWidth * 0.8
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: bounds.maxX - Self.chevronWidth * 0.7, y: bounds.midY - height / 2))
+        path.line(to: NSPoint(x: bounds.maxX - Self.chevronWidth * 0.3, y: bounds.midY))
+        path.line(to: NSPoint(x: bounds.maxX - Self.chevronWidth * 0.7, y: bounds.midY + height / 2))
+        path.lineWidth = 1.5
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        let color: NSColor =
+            backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : .tertiaryLabelColor
+        color.setStroke()
+        path.stroke()
     }
 
     package override func isAccessibilityElement() -> Bool { true }
