@@ -58,12 +58,12 @@ extension TransferItem {
         tempName != nil || isDirectPartial || step != .none && step != .madeFolder
     }
 
-    /// Or the user has agreed that what is there is replaced. That was not about what somebody else writes there later.
+    /// Or the user has agreed that what is there is replaced or continued. That was not about what somebody else writes there later.
     var dependsOnDestination: Bool {
         if reliesOnDestination { return true }
         return switch item.conflict?.decision {
-        case .replace, .replaceIfNewer, .replaceFolder, .startOver: true
-        case nil, .skip, .keepBoth, .merge, .resume, .stop: false
+        case .replace, .replaceIfNewer, .replaceFolder, .startOver, .resume: true
+        case nil, .skip, .keepBoth, .merge, .stop: false
         }
     }
 

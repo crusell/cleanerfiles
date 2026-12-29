@@ -78,6 +78,10 @@ private struct Attempt {
     var isExchanging = false
     /// Where the source folder shows our temporary file if it is the destination folder too. Nil if that is no proof.
     var proofOfOneFolder: VFSPath?
+    /// The file with the final name that the policy `resume` goes on from. It stays the user's: nothing deletes it.
+    var continued: Entry?
+    /// The question is about the item's own data, which waits for the answer too.
+    var asksAboutOwnData = false
 
     var isLink: Bool { work.item.item.kind == .symlink }
 
@@ -155,10 +159,12 @@ private struct Attempt {
     /// taken before.
     private mutating func copyOrRaiseConflict() async throws {
         do {
+            // Also if the partial data is gone by now.
+            if details.conflict?.decision(for: .partialExists) == .skip { throw ConflictOutcome.skip(warning: nil) }
             do { try await copyAndVerify() } catch VFSError.alreadyExists where hasLookedFree {
                 try await copyAndVerify()
             }
-        } catch let outcome as ConflictOutcome {
+        } catch let outcome as ConflictOutcome where !asksAboutOwnData {
             // The item can end with this, or go on under another name.
             try await startOver()
             throw outcome
@@ -195,7 +201,8 @@ private struct Attempt {
         // The final name itself is opened, and that would follow a link. An upload there stays, since nothing is written.
         let isRefused = publishes && (isLink || existing.kind == .symlink)
         let resolution = try await check.resolution(
-            onto: existing, needing: names, upload: isRefused ? nil : resume(capabilities), &details)
+            onto: existing, needing: names, resumable: mayTakeOver(capabilities) ? publication.temporary : nil,
+            upload: isRefused ? nil : resume(capabilities), &details)
         guard publishes else { return resolution }
         if isRefused { throw VFSError.alreadyExists(publication.final) }
         if resolution == .remove {
@@ -242,20 +249,22 @@ private struct Attempt {
         guard (entry.kind == .symlink) == isLink else { throw VFSError.sourceChanged }
         let check = ConflictCheck(work: work, destination: destination, capabilities: capabilities, source: entry)
         resolution = nil
-        if let existing { resolution = try await judge(existing, check) }
-        let replaces = if case .replace = resolution { true } else { false }
+        var offset: UInt64?
+        if let existing { offset = try await check.offset(continuing: existing, details) }
+        continued = offset == nil ? nil : existing
+        if let existing, continued == nil { resolution = try await judge(existing, check) }
+        let replaces = if case .replace = resolution { true } else { continued != nil }
         // A link appears at once and complete, so it needs a temporary name only to replace something.
-        let isTemporary = isLink ? resolution != nil : !capabilities.sinkPublishesAtomically
+        let isTemporary = isLink ? resolution != nil : !capabilities.sinkPublishesAtomically && continued == nil
         let target = isTemporary ? publication.temporary : publication.final
 
         let snapshot = Snapshot(entry)
-        var offset: UInt64?
-        if !isLink, !copiesWithin(isTemporary, replaces, capabilities) {
-            offset = try await resume(capabilities).offset(details, snapshot, of: source, at: from)
+        if continued == nil, !isLink, !copiesWithin(isTemporary, replaces, capabilities) {
+            offset = try await offsetInPartialData(snapshot, check)
         }
         // What the source folder shows before this run makes its temporary file proves nothing, so the look comes before.
         proofOfOneFolder = nil
-        if replaces, !capabilities.sinkPublishesAtomically, check.canBeOneName(from, publication.final),
+        if replaces, isTemporary, check.canBeOneName(from, publication.final),
             let shown = try from.parent?.appending(publication.tempName)
         {
             // The partial file of an earlier run can be what shows there.
@@ -266,7 +275,7 @@ private struct Attempt {
                 isShown = try await source.entryIfPresent(at: shown) != nil
             }
             if !isShown { proofOfOneFolder = shown }
-        } else if offset == nil {
+        } else if offset == nil || continued != nil {
             try await startOver(capabilities)
         }
         // Not the one from discovery: this describes the bytes that are copied now. And not before the data of an
@@ -298,7 +307,8 @@ private struct Attempt {
             let copied = try await copyBytes(
                 of: entry, to: target, isTemporary, replaces, check, preserved, from: offset)
             if !isTemporary { try await notePublished() }
-            try await verify(target, mayRemove: !isTemporary, copied, isResumed: offset != nil, capabilities)
+            try await verify(
+                target, mayRemove: !isTemporary && continued == nil, copied, isResumed: offset != nil, capabilities)
             if !isTemporary { details.step = .none }
             attributes = preserved
         }
@@ -379,6 +389,41 @@ private struct Attempt {
         return true
     }
 
+    /// Where the item goes on: in its own partial data, or in a file that the user lets it take over. Nil if it is to
+    /// start over. Asks if the user has to decide, and uses the answer up (transfers.md section 7.2).
+    private mutating func offsetInPartialData(_ snapshot: Snapshot, _ check: ConflictCheck) async throws -> UInt64? {
+        let resume = resume(check.capabilities)
+        if details.tempName == nil, mayTakeOver(check.capabilities),
+            try await check.partialToTakeOver(at: publication.temporary, details) != nil
+        {
+            details.tempName = publication.tempName
+            details.sourceSnapshot = snapshot
+        }
+        guard details.tempName != nil || details.isDirectPartial else { return nil }
+        var offset = try await resume.offset(details, snapshot, of: source, at: from)
+        var partial: Entry?
+        if offset == nil {
+            if work.spec.conflictPolicy == .ask { partial = try await resume.outdated(details, snapshot) }
+        } else if !work.resumesAutomatically || details.conflict?.decision(for: .partialExists) != nil {
+            partial = try await resume.ownPartial(details)
+        }
+        if let partial {
+            do {
+                if try check.startsOver(from: partial, canResume: offset != nil, details) { offset = nil }
+            } catch {
+                if case ConflictOutcome.ask = error { asksAboutOwnData = true }
+                throw error
+            }
+        }
+        details.dropPartialDecision()
+        return offset
+    }
+
+    /// Whether the item could go on from a temporary file that somebody else has left.
+    private func mayTakeOver(_ capabilities: Capabilities) -> Bool {
+        !isLink && !capabilities.sinkPublishesAtomically && !copiesWithin(true, true, capabilities)
+    }
+
     private func resume(_ capabilities: Capabilities) -> Resume {
         Resume(publication: publication, capabilities: capabilities)
     }
@@ -433,6 +478,9 @@ private struct Attempt {
             do {
                 return try await stream(entry, to: target, isTemporary, replaces, check, attributes, from: offset)
             } catch VFSError.unsupported {
+                if let continued {
+                    throw ConflictOutcome.ask(.fileExists, source: entry, destination: continued)
+                }
                 // It cannot go on from there after all. That is no failed attempt (protocols.md section 2.8).
                 try await startOver(capabilities)
             }
@@ -531,7 +579,8 @@ private struct Attempt {
         if isTemporary {
             // The call finds it too. But if the item is cancelled meanwhile, the name cannot be forgotten any more, and
             // `discard` would delete the file.
-            try await check.clear(publication.temporary, &details)
+            try await check.clear(
+                publication.temporary, mayResume: mayTakeOver(check.capabilities), &details)
             details.tempName = publication.tempName
         } else if let upload {
             // Here too the look comes before the save.
@@ -549,7 +598,8 @@ private struct Attempt {
                 if isTemporary, case VFSError.alreadyExists = error {
                     // Somebody has made one since the look, and nothing of ours is there.
                     hasLookedFree = true
-                    try await check.clear(publication.temporary, &details)
+                    try await check.clear(
+                        publication.temporary, mayResume: mayTakeOver(check.capabilities), &details)
                 }
             }
             throw error

@@ -17,7 +17,7 @@ struct Resume: Sendable {
     ) async throws -> UInt64? {
         // First what needs no call.
         guard capabilities.resumeWrite, details.sourceSnapshot?.isSameVersion(as: current) == true,
-            let length = try await ownLength(details),
+            let length = try await ownPartial(details)?.size,
             let offset = Self.offset(length: length, earlier: details.sourceSnapshot, current: current),
             try await source.capabilities(at: from.parent ?? from).resumeRead
         else { return nil }
@@ -32,17 +32,27 @@ struct Resume: Sendable {
         return length
     }
 
-    /// How much there is of what the item itself has written.
-    private func ownLength(_ details: ItemDetails) async throws -> UInt64? {
+    /// What makes the item start over although it could go on: its source is not known to be what it was. Nil if that is
+    /// not so, or if there is no data.
+    func outdated(_ details: ItemDetails, _ current: Snapshot) async throws -> Entry? {
+        guard capabilities.resumeWrite, details.sourceSnapshot?.isSameVersion(as: current) == false,
+            let partial = try await ownPartial(details), partial.size != 0
+        else { return nil }
+        return partial
+    }
+
+    /// What there is of what the item itself has written.
+    func ownPartial(_ details: ItemDetails) async throws -> Entry? {
         if capabilities.sinkPublishesAtomically {
-            guard details.isDirectPartial else { return nil }
+            guard details.isDirectPartial, let name = publication.final.components.last else { return nil }
             return try await publication.fileSystem.resumableWriteOffset(publication.final)
+                .map { .unfinishedUpload(name, $0) }
         }
         guard details.tempName == publication.tempName,
             let partial = try await publication.fileSystem.entryIfPresent(at: publication.temporary),
             partial.kind == .file
         else { return nil }
-        return partial.size
+        return partial
     }
 
     /// How much an unfinished upload to the final name has. Nil if there is none.

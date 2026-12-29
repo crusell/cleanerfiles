@@ -50,6 +50,8 @@ final class Run {
     var hasStalled = false
     /// Of the items that were performed. The journal gets them together when the run ends.
     var results: [JobItemID: Result] = [:]
+    /// The items that have saved details. A copy does so before it goes on or starts over.
+    var saved: Set<JobItemID> = []
     /// The item that `control` was last made ready for.
     var current: JobItemID?
     /// Of `control.streamedBytes`, what the meter of the job has.
@@ -291,7 +293,8 @@ extension TransferQueue {
                     isMadeByOther: { try await self.isMade($0, besides: id) },
                     hasSkippedChildren: run.phase == .finish && run.job.hasSkippedChildren(id),
                     hasFailedChildren: run.phase == .finish && run.job.hasFailedChildren(id),
-                    quarantinesDownloads: quarantinesDownloads)
+                    quarantinesDownloads: quarantinesDownloads,
+                    resumesAutomatically: resumesAutomatically || run.job.stoppedInOrder.contains(id))
                 do {
                     let details = try await performer.perform(work)
                     record(nil, details, for: item, of: run)
@@ -348,6 +351,7 @@ extension TransferQueue {
             throw haltError ?? CancellationError()
         }
         try change(record) { $0.save(details, of: id) }
+        runOfItem[id]?.saved.insert(id)
     }
 
     /// Judged now: a stop that is requested later says nothing about this item. `isPerformed` is false if there was no
@@ -379,7 +383,17 @@ extension TransferQueue {
         var result = Run.Result(
             state: outcome.state, error: outcome.error, bytesDone: run.control.bytesDone, details: details)
         if outcome.isAttempt { count(&result, for: item, of: run) }
+        noteStop(of: item.item.id, in: run, hasEnded: error == nil)
         run.results[item.item.id] = result
+    }
+
+    /// A stop before the item got to its partial data does not answer for the failure that left it.
+    private func noteStop(of id: JobItemID, in run: Run, hasEnded: Bool) {
+        if hasEnded || run.control.stop != .pause || run.hasStalled {
+            run.job.stoppedInOrder.remove(id)
+        } else if run.saved.contains(id) {
+            run.job.stoppedInOrder.insert(id)
+        }
     }
 
     /// The state of an item that has to be performed again.

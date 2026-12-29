@@ -69,7 +69,9 @@ enum Samples {
                     runningItems: [.init(name: name, bytesDone: 1, size: 2, state: .running)])),
             .jobStateChanged(jobStateChange),
             .conflictRaised(
-                Conflict(jobID: id, itemID: 7, kind: .fileExists, source: entry, destination: entry, remaining: 2)),
+                Conflict(
+                    jobID: id, itemID: 7, kind: .partialExists, source: entry, destination: entry, remaining: 2,
+                    canResume: true)),
             .logLine(logLine), .connectionNotice(ConnectionNotice(connection: id, text: "Touch your security key")),
             .requestCancelled(id), .measureTreeProgress(MeasureTreeProgress(requestID: id, size: treeSize)),
             .syncCompareProgress(SyncCompareProgress(requestID: id, itemsCompared: 3, currentPath: path)),
@@ -217,7 +219,9 @@ enum Samples {
     private static let jobItem = JobItem(
         id: 7, jobID: id, kind: .file, action: .copy, source: location, destination: connectionLocation, size: 10,
         bytesDone: 5, state: .needsDecision, lastError: .other(domain: "ftp", code: 550, message: "failed"),
-        conflict: .init(kind: .fileExists, decision: .replace), resultPath: path, resultSnapshot: snapshot,
+        conflict: .init(
+            kind: .partialExists, decision: .resume, canResume: true,
+            earlier: .init(kind: .fileExists, decision: .replace)), resultPath: path, resultSnapshot: snapshot,
         wasServerSide: false,
         verification: .downgraded(reason: "size only"), warnings: ["attributesDropped"],
         previousAttributes: attributeChanges)

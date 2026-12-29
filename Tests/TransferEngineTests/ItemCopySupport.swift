@@ -18,6 +18,7 @@ struct ItemCopySetup: Sendable {
     /// Changes what the job asks for.
     var asks: @Sendable (inout JobSpec) -> Void = { _ in }
     var quarantinesDownloads = true
+    var resumesAutomatically = true
     /// Those of the item when the run starts.
     var details: ItemDetails
     /// What the user chose for all conflicts of a kind.
@@ -58,7 +59,7 @@ struct ItemCopySetup: Sendable {
                 try await beforeSave(details)
                 saved.append(details)
             }, rememberedChoices: remembered, collidesWithSibling: { [collides] _ in collides },
-            quarantinesDownloads: quarantinesDownloads)
+            quarantinesDownloads: quarantinesDownloads, resumesAutomatically: resumesAutomatically)
         return try await ItemCopy(work, removesSource: removesSource, chunkSize: chunkSize).run()
     }
 
@@ -182,12 +183,17 @@ func raised<Success>(
 extension ConflictOutcome {
     /// The kind that the user is asked about.
     var askedKind: ConflictKind? {
-        if case .ask(let kind, _, _) = self { kind } else { nil }
+        if case .ask(let kind, _, _, _) = self { kind } else { nil }
+    }
+
+    /// Whether the user may choose to go on from what is there.
+    var offersResume: Bool {
+        if case .ask(_, _, _, let canResume) = self { canResume } else { false }
     }
 
     /// The name of what the user is asked about.
     var askedName: String? {
-        if case .ask(_, _, let destination) = self { destination?.name.display } else { nil }
+        if case .ask(_, _, let destination, _) = self { destination?.name.display } else { nil }
     }
 }
 

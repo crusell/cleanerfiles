@@ -272,6 +272,8 @@ struct Unit_Transfer_Resume {
         _ partial: Partial, stated: (size: UInt64?, modified: Timestamp?)
     ) async throws {
         var copy = try await Case(partial)
+        // `ask` would ask.
+        copy.setup.policy = .overwrite
         copy.recordedSource.stated = { _, entry in
             Entry(
                 name: entry.name, kind: .file, size: stated.size, modified: stated.modified, isHidden: false,
@@ -478,6 +480,7 @@ struct Unit_Transfer_Resume {
         copy.checkStreams()
 
         copy.setup = copy.setup.again()
+        copy.setup.policy = .overwrite
         copy.recordedSource = RecordingFileSystem(copy.source)
         copy.recordedDestination = RecordingFileSystem(copy.destination)
         try await copy.checkResult(try await copy.run(), changed)
