@@ -50,8 +50,10 @@ package struct DataPath: ItemPerformer {
         case .moveByRename:
             return try await move(work)
         case .rename:
-            let (source, from) = try work.requiredSource
-            try await source.rename(from, to: try work.requiredDestination.path, overwrite: false)
+            if try await !work.hasRenamed(&details) {
+                let (source, from) = try work.requiredSource
+                try await source.rename(from, to: try work.requiredDestination.path, overwrite: false)
+            }
             details.wasServerSide = true
         case .delete:
             // A directory goes when its children are gone.
@@ -64,13 +66,18 @@ package struct DataPath: ItemPerformer {
             guard try await source.capabilities(at: path.parent ?? path).trash else {
                 throw VFSError.unsupported(operation: "trash")
             }
-            details.resultPath = try await source.trash(path)
+            do { details.resultPath = try await source.trash(path) } catch VFSError.notFound(let missing)
+                where work.isRepeat
+            {
+                // The earlier run has done it. Where the item is now is not known.
+                if try await source.entryIfPresent(at: path) != nil { throw VFSError.notFound(missing) }
+            }
         case .makeDirectory:
             let (destination, path) = try work.requiredDestination
             _ = try await capabilities(forCreating: path, on: destination)
-            try await destination.createDirectory(path)
+            try await unlessMade(work, { $0.kind == .directory }, { try await destination.createDirectory(path) })
         case .createFile:
-            try await createFile(work)
+            try await unlessMade(work, { $0.kind == .file && $0.size == 0 }, { try await createFile(work) })
         case .createSymlink:
             try await createSymlink(work)
         case .setAttributes:
@@ -123,6 +130,10 @@ package struct DataPath: ItemPerformer {
                 return details
             } catch VFSError.alreadyExists {
                 if let existing = try await destination.entryIfPresent(at: path) {
+                    if try await isOwn(existing, at: path, on: destination, work) {
+                        details.step = .madeFolder
+                        return details
+                    }
                     let check = ConflictCheck(
                         work: work, destination: destination, capabilities: capabilities,
                         source: try await source.stat(from, followSymlinks: false))
@@ -143,6 +154,32 @@ package struct DataPath: ItemPerformer {
                     details.dropDecision()
                     try await work.save(details)
                 }
+            }
+        }
+    }
+
+    /// Whether an earlier run of the item has made the folder `existing`. Then it goes on without a question: each child
+    /// is judged by itself. If the answer was lost, keep both would take one more number and leave an empty folder, so
+    /// an empty one under the name that it chose is used.
+    private func isOwn(
+        _ existing: Entry, at path: VFSPath, on destination: any FileSystem, _ work: ItemWork
+    ) async throws -> Bool {
+        guard existing.kind == .directory else { return false }
+        if work.item.step == .madeFolder { return true }
+        guard work.isRepeat, work.item.item.resultPath != nil else { return false }
+        for try await batch in destination.list(path) where !batch.isEmpty { return false }
+        return true
+    }
+
+    /// Runs `create`. In a repeat it is no error that the name is taken if what has it `isSame` as what was to be made
+    /// (transfers.md section 14.3).
+    private func unlessMade(
+        _ work: ItemWork, _ isSame: (Entry) -> Bool, _ create: () async throws -> Void
+    ) async throws {
+        do { try await create() } catch VFSError.alreadyExists(let taken) where work.isRepeat {
+            let (destination, path) = try work.requiredDestination
+            guard let existing = try await destination.entryIfPresent(at: path), isSame(existing) else {
+                throw VFSError.alreadyExists(taken)
             }
         }
     }
@@ -171,7 +208,9 @@ package struct DataPath: ItemPerformer {
         guard try await capabilities(forCreating: path, on: destination).symlinks else {
             throw VFSError.unsupported(operation: "createSymlink")
         }
-        try await destination.createSymlink(at: path, target: link.target)
+        try await unlessMade(
+            work, { $0.kind == .symlink && $0.symlinkTarget == link.target },
+            { try await destination.createSymlink(at: path, target: link.target) })
     }
 
     private func setAttributes(_ work: ItemWork) async throws -> ItemDetails {
@@ -275,6 +314,42 @@ package struct DataPath: ItemPerformer {
     }
 }
 
+extension ItemWork {
+    /// An earlier run ended with an interruption. What it asked for last may have been done all the same.
+    var isRepeat: Bool { item.item.lastError?.isInterruption == true }
+
+    /// Call before the first rename of the source. True if an earlier run has done it and only the answer was lost: the
+    /// source is gone, and what has the new name is what the source was. Otherwise the journal has what the source was
+    /// when this returns, so that a repeat can tell.
+    fileprivate func hasRenamed(_ details: inout ItemDetails) async throws -> Bool {
+        // The expansion has saved it. Only a repeat has to look, which costs a round trip.
+        if !isRepeat, details.sourceSnapshot?.modified != nil { return false }
+        let (fileSystem, from) = try requiredSource
+        let source: Entry?
+        do { source = try await fileSystem.entryIfPresent(at: from) } catch {
+            if control.stop != nil || VFSError.isInterruption(error) { throw error }
+            // The rename may be possible all the same.
+            return false
+        }
+        if let source {
+            let snapshot = Snapshot(source)
+            if details.sourceSnapshot != snapshot {
+                details.sourceSnapshot = snapshot
+                try await save(details)
+            }
+            return false
+        }
+        guard isRepeat, let snapshot = details.sourceSnapshot, snapshot.modified != nil,
+            let renamed = try await fileSystem.entryIfPresent(at: try requiredDestination.path)
+        else { return false }
+        // The items of a batch rename do not know what they rename. A folder has no size, and so differs from a file.
+        guard item.item.action == .rename || renamed.kind.rawValue == item.item.kind.rawValue,
+            renamed.size != nil || renamed.kind == .directory
+        else { return false }
+        return Snapshot(renamed) == Snapshot(size: snapshot.size, modified: snapshot.modified, etag: nil)
+    }
+}
+
 /// A move within one file system, without a copy (transfers.md section 6.5).
 private struct MoveByRename {
     private enum Answer {
@@ -297,6 +372,10 @@ private struct MoveByRename {
                 return true
             }
             try await forgetStep()
+        }
+        if try await work.hasRenamed(&details) {
+            end()
+            return true
         }
         // What takes the name after a look at it, or after a removal, is judged once more.
         var attemptsLeft = 2

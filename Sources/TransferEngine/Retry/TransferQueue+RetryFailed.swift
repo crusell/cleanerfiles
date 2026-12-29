@@ -1,0 +1,52 @@
+import EngineProtocol
+import VFS
+
+/// Retry failed items (transfers.md section 13).
+extension TransferQueue {
+    /// Puts a job that ended with failures back at its old place in the queue. Only its failed items are performed
+    /// again, with all their attempts, and what the lister could not list is listed. Does nothing for any other job.
+    package func retryFailed(_ id: JobID) throws {
+        if let haltError { throw haltError }
+        guard let job = try journal.job(id) else { throw JournalError.unknownJob(id) }
+        guard job.job.state == .failed || job.job.state == .completedWithErrors else { return }
+
+        let ended = try journal.itemsOfSummary(of: id)
+        let isMissingSources = try isMissingSources(job)
+
+        // Its lister may not have returned yet. Then nothing of the job may be made twice.
+        let record = active[id] ?? makeRecord(of: job)
+        active[id] = record
+        record.tally = OutcomeTally(ended)
+        record.expansionFailed = false
+        // Also if there was nothing to do.
+        defer { dropIfEnded(record) }
+        var failed = Self.retriable(ended.filter { $0.item.state == .failed })
+        // Those of the lister that it could not look at. Not even their kind is known.
+        let isListed = Expansion.sourceCount(of: job.job.spec.operation) > 0
+        let unseen = failed.filter { isListed && $0.parentItemID == nil && $0.sourceSnapshot == nil }
+        let unseenIDs = Set(unseen.map(\.item.id))
+        failed.removeAll { unseenIDs.contains($0.item.id) }
+        try bringBack(failed, to: record) { change in
+            try change.job.move(to: .queued, at: clock.date())
+            for item in unseen { change.lookAgain(at: item) }
+            if isMissingSources { change.reopenExpansion() }
+        }
+        schedule()
+    }
+
+    /// Without the folders that would be put into themselves, and what is in them. Only the lister finds that out, when
+    /// it first looks at a source. Performed all the same, such a folder would be copied into its own copy, perhaps
+    /// again and again. A folder whose name the server refused has the same error, and would be refused again.
+    /// `failed` are in the order of their ids, so a folder comes before its children.
+    private static func retriable(_ failed: [TransferItem]) -> [TransferItem] {
+        var refused: Set<JobItemID> = []
+        return failed.filter { item in
+            var isRefused = item.parentItemID.map(refused.contains) ?? false
+            if item.parentItemID == nil, item.item.kind == .directory, case .nameInvalid? = item.item.lastError {
+                isRefused = true
+            }
+            if isRefused { refused.insert(item.item.id) }
+            return !isRefused
+        }
+    }
+}

@@ -312,6 +312,7 @@ struct Unit_Transfer_SchedulerItems: SchedulerFixtures {
             try await test.items(of: job) { $0.allSatisfy { $0.item.state == .waitingForConnection } }
             sessions.setStatus(of: far, canRemoveMany: true)
             await test.queue.sessionsChanged()
+            await test.passBackOff()
             #expect(try await test.end(of: job).state == .completed)
             #expect(performer.now.removals.map(\.items.count) == [3, 3])
         }

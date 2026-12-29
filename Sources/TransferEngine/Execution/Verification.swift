@@ -82,6 +82,9 @@ struct Verification: Sendable {
     /// Chunk by chunk, although the two sides can return chunks of different lengths.
     private func areSame(_ original: any ByteSource, _ copy: any ByteSource) async throws -> Bool {
         var (first, second) = (Data(), Data())
+        // A side that stops answering is a stall. Each `willWrite` is the sign of life; nothing is moved.
+        control.isStreaming = true
+        defer { control.isStreaming = false }
         while true {
             if first.isEmpty { first = try await original.read(upTo: chunkSize) ?? Data() }
             if second.isEmpty { second = try await copy.read(upTo: chunkSize) ?? Data() }

@@ -24,7 +24,8 @@ package struct DirectoryOrder: Sendable {
 
     package init() {}
 
-    /// Items as expansion hands them over. One that is terminal already does not hold its parent open.
+    /// Items as expansion hands them over, or failed ones that are performed again: a directory among them is listed
+    /// again. One that is terminal already does not hold its parent open.
     package mutating func add(_ items: [TransferItem]) {
         for item in items where !item.item.state.isTerminal {
             if item.isExpanded { unlisted.insert(item.item.id) }

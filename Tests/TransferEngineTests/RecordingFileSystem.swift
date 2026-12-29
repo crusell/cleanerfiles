@@ -45,6 +45,8 @@ struct RecordingFileSystem: FileSystem {
     var trashed: @Sendable (VFSPath?) -> VFSPath? = { $0 }
     /// `copyWithinFileSystem` first reports these from a thread of its own, as `copyfile` does.
     var reports: [UInt64] = []
+    /// Without it `copyWithinFileSystem` says nothing while it copies, as a clone does.
+    var reportsProgress = true
     /// What `freeSpace` says instead.
     var freeSpace: UInt64?
 
@@ -154,7 +156,7 @@ struct RecordingFileSystem: FileSystem {
             }
             try Task.checkCancellation()
         }
-        try await wrapped.copyWithinFileSystem(from, to: to, progress: progress)
+        try await wrapped.copyWithinFileSystem(from, to: to, progress: reportsProgress ? progress : nil)
     }
 
     func checksum(_ path: VFSPath, algorithm: ChecksumAlgorithm) async throws -> Data {

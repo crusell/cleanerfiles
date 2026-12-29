@@ -187,15 +187,16 @@ stateDiagram-v2
     verifying --> done: check passed, rename to final name done
     running --> done: no verification needed
     running --> awaitingChildren: directory created (copy)
+    running --> pending: connection lost and already back, starts after its back-off
     running --> pending: stopped to make way for an interactive item, or stopped by a pause that was resumed before the item had ended, or a directory rename that became copy and remove
     awaitingChildren --> done: all children terminal, directory finalised
+    awaitingChildren --> awaitingChildren: finalising was interrupted, tried again after the back-off
     awaitingChildren --> failed: a child failed and the directory cannot be finalised
     running --> paused: job paused
     paused --> pending: job resumed
     running --> waitingForConnection: connection lost or reconnecting
     waitingForConnection --> pending: connection is connected again
     running --> retryWait: retryable error, attempts left
-    verifying --> retryWait: verification mismatch, first time
     retryWait --> pending: back-off delay elapsed
     running --> failed: non-retryable error or attempts exhausted
     verifying --> failed: verification mismatch, second time
@@ -216,6 +217,8 @@ stateDiagram-v2
     cancelled --> [*]
 ```
 
+`verifying` appears only in `jobProgress`: the journal keeps `running` while an item is checked, and the repeat after a mismatch is part of the run (section 10). `lastError` is saved with every interruption, stays while the item waits, and is cleared when the item is done.
+
 "Finalised" for a directory means: for a copy, its modification time, permissions and lock are applied after the children are written (writing children changes the directory's modification time); for a delete or a cross-file-system move, the now-empty directory is removed. A directory whose child failed is not removed and is reported as failed with the reason "not empty because N items failed".
 
 A directory that was there before the job keeps its own modification time and permissions. If several items have one destination directory, each applies those of its own source, so the last one decides. Permissions or a lock that would end the right to write are not applied while another item fills the directory or if a child has failed, and give the warning `attributesDropped`. If the first item has ended before the second is allowed to merge, for example because the user has not answered yet, the directory counts as one that was there before; if it is read-only by then, the second fails.
@@ -232,12 +235,12 @@ Recursive operations are not part of `FileSystem` (architecture section 4.3); th
 6. `itemsTotal` and `bytesTotal` grow as items are discovered. `totalsAreEstimates` is true until the last directory is listed. While it is true the UI shows "at least N items" and no time-left figure.
 7. Entries are never followed through symbolic links to directories (section 9.6), so expansion cannot loop.
 8. Exclusions apply only to sync jobs (section 18.4). Ordinary copies copy everything, including hidden files and `.DS_Store`.
-9. A directory that cannot be listed becomes a `failed` item with the listing error; its siblings continue. The children that were already saved keep their rows, but those that have not ended fail with the error of the directory. A child that is already done stays done, also if its batch has not ended yet. Errors that say nothing about the directory (`connectionLost`, `timedOut`, `serverBusy`, `authenticationFailed`, `hostKeyRejected`, `certificateRejected`, `hostNotFound`, `connectionRefused`, `cancelled`) end the lister instead, and it can run again from the journal. Any other error that ends the lister is final for the job's expansion.
+9. A directory that cannot be listed becomes a `failed` item with the listing error; its siblings continue. The children that were already saved keep their rows, but those that have not ended fail with the error of the directory. A child that is already done stays done, also if its batch has not ended yet. Errors that say nothing about the directory (`connectionLost`, `timedOut`, `serverBusy`, `authenticationFailed`, `hostKeyRejected`, `certificateRejected`, `hostNotFound`, `connectionRefused`, `cancelled`) end the lister instead, and it can run again from the journal. The lister has the 5 attempts and the back-off of section 8, also for connection-level errors while the connection is reported as connected; it counts anew after each saved listing, and without a connection it waits and uses no attempt. Any other error, and the last attempt, is final for the job's expansion: all directories that are not listed yet fail in one write.
 10. If a directory is skipped, cancelled or failed while it is being listed, no more children are added and it counts as listed. Its known subdirectories are still listed unless they are ended too, so whoever ends a directory also ends its known descendants. The queue does this in the same transaction in which it records the end of the directory.
 
 Order of execution within a job is discovery order, with two constraints: a child item does not start until its parent directory item has created the destination directory, and a directory is finalised only after all of its children are terminal. In a delete, a child does not wait for its parent: the directory is `awaitingChildren` from the start, and is removed when it is listed and all its children are terminal. If it stayed `pending`, more than 10,000 directories would stop the lister for good.
 
-`trash`, same-file-system `move` without a merge, and `renameBatch` do not expand: they act on the named entries only. Three later cases reopen expansion: Retry of a directory whose listing failed (`M2-T17`), the rename of a directory that falls back to copy and remove, and a move that merges (section 9.4). Such a rename makes the item a copy with `removeSourceAfter`, sets `expansionComplete` back to false and adds the directory to `pending_dirs` at depth 0, in one transaction. If a stop was requested, the rename is tried again instead. When keep-both gives a directory a new name, the destinations of its children follow it. Below a folder that waits for a decision nothing is listed.
+`trash`, same-file-system `move` without a merge, and `renameBatch` do not expand: they act on the named entries only. Four later cases reopen expansion: Retry of a directory whose listing failed, the resume of a job in which a listed directory found the disk full, the rename of a directory that falls back to copy and remove, and a move that merges (section 9.4). Such a rename makes the item a copy with `removeSourceAfter`, sets `expansionComplete` back to false and adds the directory to `pending_dirs` at depth 0, in one transaction. If a stop was requested, the rename is tried again instead. When keep-both gives a directory a new name, the destinations of its children follow it. Below a folder that waits for a decision nothing is listed.
 
 ## 4. Scheduling and concurrency
 
@@ -280,7 +283,7 @@ One global limit in bytes per second, default off, part of `EngineSettings` (sec
 | Command | Effect on running items | Effect on partial data | Afterwards |
 |---|---|---|---|
 | Pause job | Each stops at the next chunk boundary, within 1 s. The sink is ended with `abort()`, which leaves resumable state where the backend can. If the item does not react within 1 s, its task is cancelled; its partial data is kept all the same. | Kept. | Items `paused`, job `paused`. Slots are released. |
-| Resume job | n/a | Validated and continued under the rules of section 7. | Job `queued`, items `pending`. |
+| Resume job | n/a | Validated and continued under the rules of section 7. | Job `queued`, items `pending`. Items that failed with `insufficientSpace` or `quotaExceeded`, and the children that failed with their directory, become `pending` too, with `attempts` 0, whatever the reason of the pause was. |
 | Cancel job | Stopped within 1 s through task cancellation (architecture section 9). | Deleted: temporary files are removed and S3 multipart uploads that the item started are aborted, best effort. | Items that were already `done` stay done; nothing is rolled back. Job `cancelled`. |
 | Pause All, Resume All | The same for every job that is not terminal. | | |
 | Remove terminal jobs from the queue (`removeJobs([JobID])`): one job, or all of them with Clear Completed | n/a | Partial data of its failed items is deleted, best effort. | Jobs and items leave the journal. A job that is not terminal is not removed; it must be cancelled first. |
@@ -356,7 +359,7 @@ A directory item creates the destination directory with `createDirectory`. If it
 
 1. Source and destination on the same file system: one `rename(from, to, overwrite: false)` per top-level source after the conflict check. A directory moves as a whole, without expansion, unless it merges into an existing directory; then it is expanded and its children are renamed one by one. The first rename never overwrites. If the name is taken, section 9 decides: Replace uses a rename that overwrites where `atomicRename` is true, and otherwise the exchange through `.cfmold`. Before a file replaces a folder, the engine finds out whether a rename between the two directories is possible, by renaming an empty marker folder (section 3), because macOS reports an existing name before it reports another volume. If it is not possible, the file is copied, and the folder goes only after the copy is complete.
 2. If the backend reports that a rename is impossible between these two paths (a local move across volumes, [local-files.md](local-files.md) section 5.4), or the file systems differ: **copy, verify, delete**. Of the errors of a rename, only `unsupported` leads to this. The item is copied as in sections 6.1 to 6.3, verified at level `size` or higher even if the job asked for `none`, its `step` becomes `copied`, and only then is the source removed. A source file or link is removed only if its size and date are unchanged and the copy has the same kind, the right size and, for a link, the same target. Source directories are removed after all their children, only if every child succeeded and only if they are still directories; if that took the destination folder too, it is created again. If both sides turn out to be one folder, each file whose name exists there is skipped with `sameFile`, or fails with `alreadyExists` where `sinkPublishesAtomically` is true, and stays, and so do the folders that hold them (section 6.3). A top-level folder that merges into itself in this way is found out before its first child moves, with a marker (section 3), and is skipped with `sameFile`. If the marker cannot be made, that is not known, and the folder merges.
-3. If removing the source fails, the item is `failed` with the reason "copied, but the original could not be removed" and the warning `sourceNotRemoved`; the destination is kept. The same holds if the source has changed.
+3. If removing the source fails, the item is `failed` with the reason "copied, but the original could not be removed" and the warning `sourceNotRemoved`; the destination is kept. The same holds if the source has changed. If the copy is gone or is another file by then, or the source has changed, `step` goes back to `none` and an earlier decision of the user is dropped: both files stay, and the next Retry copies anew and asks again.
 
 ### 6.6 Delete and trash
 
@@ -393,6 +396,8 @@ The engine does not look at the backend type. It reads `Capabilities.resumeRead`
 
 ### 7.2 Validation before resuming
 
+Partial data is deleted or continued only while it is the item's own. A failed item, or an item of a paused job that this engine has not loaded yet, forgets its temporary name, its `step` and its earlier decision as soon as another item claims the same destination, one above it or one below it. This also holds for a failed item without partial data whose decision was `replace`, `replaceIfNewer`, `replaceFolder` or `startOver`. The next run then judges what it finds as a conflict. If this cannot be saved, the queue halts. A file that a program outside the queue puts under the temporary name cannot be told apart, unless its kind or length rules it out.
+
 A partial file is continued only if all of these hold:
 
 1. The journal has an item for this source and destination with a recorded `sourceSnapshot` and `tempName`. For an upload, `isDirectPartial` takes the place of `tempName`.
@@ -413,22 +418,22 @@ If check 2 fails the source changed: the partial data is discarded and the item 
 | `VFSError` | Class | Engine reaction |
 |---|---|---|
 | `connectionLost`, `timedOut`, `serverBusy` | Retryable (`isRetryable`) | Retry with back-off, below. |
-| `insufficientSpace`, `quotaExceeded` | Not retryable | The item fails and the job is paused with reason `destinationFull`. Resuming the job retries the item. |
-| `authenticationFailed`, `hostKeyRejected`, `certificateRejected`, `hostNotFound`, `connectionRefused` | Connection-level | The item goes to `waitingForConnection`. The pool and the app resolve the connection (for `hostNotFound` and `connectionRefused` through the pool's reconnect back-off, [protocols.md](protocols.md)); no attempt is consumed. |
+| `insufficientSpace`, `quotaExceeded` | Not retryable | The item fails and the job is paused with reason `destinationFull`, in one write; a job that the user has paused keeps its reason. The item's partial data is deleted, because it would keep the disk full, except in the middle of a replacement that is not atomic. Resuming the job retries the item from zero. |
+| `authenticationFailed`, `hostKeyRejected`, `certificateRejected`, `hostNotFound`, `connectionRefused` | Connection-level | While the connection is not connected, the item goes to `waitingForConnection`. The pool and the app resolve the connection (for `hostNotFound` and `connectionRefused` through the pool's reconnect back-off, [protocols.md](protocols.md)); no attempt is consumed. While the connection is reported as connected, such an error is retried with back-off like a retryable one, and the item fails after its last attempt. |
 | `cancelled` | n/a | The item becomes `cancelled`, or `paused` if the cause was a pause. |
 | Everything else (`notFound`, `permissionDenied`, `alreadyExists`, `nameInvalid`, `readOnly`, `unsupported`, `protocolViolation`, `other`, …) | Not retryable | The item fails at once. |
 
 Numbers:
 
-- **Attempts**: at most 5 per item, counting the first.
+- **Attempts**: at most 5 per item, counting the first. An attempt counts when it fails; a stop never counts.
 - **Back-off** before attempt *n* (n = 2 to 5): 1 s × 2^(n−2), that is 1 s, 2 s, 4 s and 8 s, each multiplied by a random factor between 0.75 and 1.25. The cap is 30 s (reached only if the number of attempts is raised in a later version).
-- **Counter reset**: when an attempt moved at least 8 MiB of new bytes before failing, `attempts` is set back to 1. A long transfer over an unreliable link therefore keeps going as long as it makes progress.
-- **Stall watchdog**: an item that has moved no byte for 120 s is cancelled by the engine and treated as `timedOut`. Per-protocol timeouts shorter than this are in [protocols.md](protocols.md).
+- **Counter reset**: when an attempt moved at least 8 MiB of new bytes before failing, `attempts` is set back to 1. A long transfer over an unreliable link therefore keeps going as long as it makes progress. New bytes are those beyond the furthest point that an earlier attempt reached; that point is kept in memory only.
+- **Stall watchdog**: an item that has moved no byte for 120 s is cancelled by the engine and treated as `timedOut`. It watches the reading and writing of chunks, including a read-back. A hold, the speed limit, a copy made by the file system, a checksum, finishing and publishing are not watched; they rely on the timeouts of the backends. Per-protocol timeouts shorter than this are in [protocols.md](protocols.md).
 - **Resume on retry**: a retry continues from the partial data under the rules of section 7; otherwise it restarts from zero.
 
 Interplay with the pool. The pool owns reconnection and its own back-off (architecture section 6). The engine only observes the connection state:
 
-- While a connection is `reconnecting` or `disconnected`, items that need it wait in `waitingForConnection` and release their slots. Waiting does not consume attempts and has no time limit; the UI shows "Waiting for connection".
+- While a connection is `reconnecting` or `disconnected`, items that need it wait in `waitingForConnection` and release their slots. Waiting does not consume attempts and has no time limit, but an attempt that was running and ended with `connectionLost`, `timedOut` or `serverBusy` has used one, also when the connection is gone by then; the UI shows "Waiting for connection".
 - When the state returns to `connected`, the items go back to `pending`. An item that had failed with `connectionLost` has used one attempt and waits its back-off delay first.
 - The engine never opens or re-authenticates connections itself.
 
@@ -451,7 +456,7 @@ A decision for one conflict is one of: skip, replace, replace if newer, keep bot
 
 **Keep both** names the incoming item `name 2.ext`, then `name 3.ext`, up to 9,999. The extension is the text after the last dot, except that `.tar.gz`, `.tar.bz2`, `.tar.xz` and `.tar.zst` count as one extension. The chosen name is recorded in `resultPath`. A name that would exceed 255 bytes loses the end of the part before the number.
 
-A decision of the user is for what has the name. As soon as the engine finds the name free, or has removed what was to be given up, the decision is used up: what appears there later is a conflict again. A choice for all conflicts of a kind and the overwrite policies go on counting. The journal does not keep the entries of a question, so an answer also covers a file that took the place of the shown one before the engine looked again.
+A decision of the user is for what has the name. As soon as the engine finds the name free, or has removed what was to be given up, the decision is used up: what appears there later is a conflict again. It is also used up when the copy that it allowed was published and is no longer there or is another file, and when another item has written where this one had partial data. A choice for all conflicts of a kind and the overwrite policies go on counting. The journal does not keep the entries of a question, so an answer also covers a file that took the place of the shown one before the engine looked again.
 
 While items wait for a decision the rest of the job and the rest of the queue continue. Open decisions are stored in the journal and are raised again after an engine restart or an app relaunch.
 
@@ -520,7 +525,7 @@ Rules:
 - For destinations that use a temporary name, verification runs on the temporary file, before the rename. For S3 it runs after `finish()`.
 - If no common algorithm exists, or a backend answers `unsupported` for this file, `checksum` is downgraded to `size` for that item. In v1 only FTP servers and the local file system advertise checksums ([protocols.md](protocols.md) capability matrix), so in practice `checksum` verifies FTP transfers and downgrades elsewhere; `readBack` works on every backend. The item records `downgraded(reason)` and the job summary counts such items; the job is not marked as having errors.
 - FTP checksums are used only when the server's `FEAT` reply lists `HASH` or one of the `X*` commands ([research/ftp-s3-webdav-archives.md](research/ftp-s3-webdav-archives.md) A4).
-- **Mismatch**: the written data is deleted (the temporary file, or the S3 object), the item is transferred once more from zero, within the same run and without a delay. (The state machine of section 2.5 shows this as `retryWait`; the states `verifying` and `retryWait` are not used before `M2-T17`.) A second mismatch makes the item `failed` with the reason "verification failed"; nothing is left under the final name by that attempt.
+- **Mismatch**: the written data is deleted (the temporary file, or the S3 object), the item is transferred once more from zero, within the same run and without a delay. A second mismatch makes the item `failed` with the reason "verification failed"; nothing is left under the final name by that attempt.
 - **FTP uploads** are also checked by the backend: after every `STOR`, whatever the level, it compares the remote size with the bytes sent before `finish()` returns, because a server can answer `226` for a truncated file ([protocols.md](protocols.md) section 6.4). A difference is `connectionLost` and follows the retry and resume rules of sections 7 and 8.
 - **Size not readable**: if the server offers no way to read the size of the written file, the `size` check cannot run. The item becomes `done` with `downgraded(reason)` and is counted in the job summary. A move does not delete its source in that case: the copy stays and the item fails with the reason "size could not be checked".
 - A cross-file-system move never deletes its source without a passed verification of at least `size`.
@@ -567,7 +572,7 @@ Events are defined in architecture section 5; this section says what they carry.
 
 | Event | When | Content |
 |---|---|---|
-| `jobStateChanged` | Every job state change, and when `expansionComplete` or `pendingDecisions` changes | Job id, state, pause reason, counters; the directories whose contents the job changed since its previous event, so panes showing them can refresh. While a job runs, this list is also sent at most once per second. |
+| `jobStateChanged` | Every job state change, and when `expansionComplete` or `pendingDecisions` changes | Job id, state, pause reason, counters; the directories whose contents the job changed since its previous event, so panes showing them can refresh. While a job runs, this list is also sent at most once per second. Such an event is never dropped or reordered. After the terminal one no `jobProgress` follows; it has the final counters. |
 | `jobProgress` | At most 10 per second per job, only while something changed | Job id; `bytesDone`, `bytesTotal`, `itemsDone`, `itemsTotal`, `totalsAreEstimates`; speed; time left; the running items (at most 5) each with name, `bytesDone`, `size` and state |
 | `conflictRaised` | An item enters `needsDecision` | Job id, item id, kind, both entries (source and destination `Entry`), remaining-conflict count |
 | `logLine` | Warnings and errors | Date, level, module and the line as literal text plus classed `LogValue`s, never rendered text ([security.md](security.md) section 11.2) |
@@ -579,20 +584,20 @@ Item rows beneath a job row are not pushed. The app asks for them page by page w
 
 Throughput:
 
-- The engine counts bytes written per job in buckets of 250 ms.
+- The engine counts bytes written per job in buckets of 250 ms, also bytes that are sent again after an interruption.
 - **Speed** is the sum of the buckets of the last 5 s divided by 5 s (or by the elapsed time, during the first 5 s).
 - **Time left** is the remaining bytes divided by the average speed of the last 20 s. It is not reported while `totalsAreEstimates` is true, during the first 3 s of a job, or when the speed is zero.
-- Bytes of server-side copies and clones count as done at once and are left out of the speed.
+- Bytes of server-side copies and clones count as done at once and are left out of the speed. A copy by the file system that reports its bytes while it copies (a local copy to another volume) counts for the speed.
 - An item in `verifying` reports no byte progress; the UI shows "Verifying…".
 
-`XPCSession` sustains these rates: spike S13 sent 10 events per second for each of 20 and 50 jobs without loss. It gives no backpressure, however, so the engine coalesces events before it sends them.
+`XPCSession` sustains these rates: spike S13 sent 10 events per second for each of 20 and 50 jobs without loss. It gives no backpressure, however, so the engine coalesces events before it sends them (`Sources/TransferEngine/Progress/`).
 
 ## 13. Error reporting
 
 - A failed item never stops its job. The job continues with the other items and ends as `completedWithErrors` (or `failed` if nothing succeeded).
 - Every failed item keeps its `lastError` (a `VFSError`) in the journal. User-facing text is built in `AppCore` from the case (architecture section 4.5).
-- The job's terminal `jobStateChanged` event carries a summary, and so does the `Job` itself from then on, so that `listJobs` returns it after a restart: counts of done, skipped, failed and warned items; the five most frequent error cases with counts; the list of warning codes.
-- **Retry failed items** (`completedWithErrors` or `failed` job; the app sends `retryFailed(JobID)`): every `failed` item returns to `pending` with `attempts` 0, directory items that failed because of a child are re-evaluated, and the job returns to `queued`. Partial data is reused under section 7.
+- The job's terminal `jobStateChanged` event carries a summary, and so does the `Job` itself from then on, so that `listJobs` returns it after a restart: counts of done, skipped, failed and warned items; the five most frequent error cases with counts, equal counts in the order of the cases, and `other` grouped by domain and code; the list of warning codes. A cancelled job has a summary too. If the lister ended with an error that no item has, the summary carries it.
+- **Retry failed items** (`completedWithErrors` or `failed` job; the app sends `retryFailed(JobID)`): every `failed` item returns to `pending` with `attempts` 0, directory items that failed because of a child are re-evaluated, and the job returns to `queued`. Partial data is reused under section 7. Directories whose listing failed and sources that never became items are listed again. A source that the lister could not look at (its `stat` failed) is looked at again and gets a new item with a new id, because nothing was known of it, not even that it is a folder. A top-level folder that was refused with `nameInvalid` is not retried. A copied folder that ended as `done` although a child failed is not finalised again, so its date changes when Retry adds the child.
 - Errors that concern the whole queue (journal replaced, journal unavailable, cache unavailable) are reported with the event `queueProblem`; the UI shows the banner described in design-spec section 12.2.
 
 ## 14. Journal
@@ -631,15 +636,16 @@ If `clean_shutdown` is 0, the previous engine did not shut down in order. Then:
 1. Every item in `running`, `verifying`, `retryWait`, `paused` or `waitingForConnection` is set to `pending` and flagged as interrupted. `awaitingChildren` and `needsDecision` are kept.
 2. Every job that was `running` or `waitingForConnection` is set to `queued`. If "Resume interrupted transfers automatically" (part of `EngineSettings`, so it arrives with `hello`) is off, it is set to `paused` with reason `restoredPaused` instead. Jobs that were `paused` stay paused.
 3. Expansion continues from `pending_dirs`.
-4. A cancelled item that still has a `tempName` or `isDirectPartial` is owed a clean-up. Recovery first claims its destination and the temporary names, then discards, because a later item may use the same temporary name. When an interrupted item is next scheduled, the engine first finds out what actually happened, because the journal may be one step behind reality:
+4. A cancelled item that still has a `tempName` or `isDirectPartial` is owed a clean-up. Recovery first claims its destination and the temporary names, then discards, because a later item may use the same temporary name. When an interrupted item is next scheduled, the engine first finds out what actually happened, because the journal may be one step behind reality. The same checks apply when an item is repeated after an interruption without a restart, also if the interrupted run had not reached the server:
 
 | Interrupted action | Check | Outcome |
 |---|---|---|
 | Copy, data phase | Section 7.2, including its rule for a restarted Mac | Resume or restart |
+| Copy (not a move), temporary file gone | The file under the final name: size, and date if the copy sets one | It is the copy: done. Where no date can be compared, it counts as the copy only if nothing allowed the item to replace a file (a decision, a choice for all, an overwrite policy); otherwise it may be the old file, and the copy starts again. |
 | Copy, `step` = `replacing` | Which of final name, `.cfmold` and `.cfmpart` exist | Settled as in section 6.3: the publishing is confirmed, or the old file is put back and the copy goes on under the rules of section 7 |
 | Copy, `step` = `published` | The object under the final name | Verified as after the copy. If it is missing it is copied again; if it differs it stays, and is judged as a conflict. A move does not get this step, because it would remove its source for whatever has the name by then: it judges its own object as a conflict |
 | Copy for a move, `step` = `copied` | The source is unchanged and the destination is its copy (section 6.5) | Remove the source |
-| Rename, same-file-system move | `stat` both names | Source gone and destination present: done. Source present and destination absent: run it. Both present: conflict check as for a new item. |
+| Rename, same-file-system move | `stat` both names; the snapshot of the source is saved before the first rename, usually by the expansion | Source gone and destination present with the saved kind, size and date: done. If the server gives no size or date the item fails with `notFound`, although the rename may have succeeded. Source present and destination absent: run it. Both present: conflict check as for a new item. |
 | Rename batch, `step` = `renamedToTemp` | `stat` the temporary name | Continue to the final name (section 20.3) |
 | Delete | `stat` the target | `notFound`: done. Otherwise run it. |
 | Trash | `stat` the source | `notFound`: done, with unknown `resultPath` (such an item cannot be undone). Otherwise run it. |
@@ -648,7 +654,7 @@ If `clean_shutdown` is 0, the previous engine did not shut down in order. Then:
 | Create symbolic link | `stat` the path without following links | Exists as a link with the same target text: done. Otherwise run it. |
 | Set attributes | none | Run it again; applying the same values twice is harmless. `previousAttributes` recorded before the interruption is kept. |
 
-5. Items in `needsDecision` raise `conflictRaised` again once the app is connected.
+5. Items in `needsDecision` raise `conflictRaised` again once the app is connected. In a paused job they do so when the job is resumed: its items in `needsDecision` and `waitingForConnection` then become `pending` like the others.
 6. Remote jobs wait in `waitingForConnection` until the pool has a session; the pool obtains credentials through the app as usual.
 
 The same procedure runs after a clean shutdown; step 1 then finds nothing in `running`. Spike S13 exercised it with a cut-down journal; `M2-T18` tests the real one.
@@ -997,7 +1003,7 @@ These were not settled by the approved decisions; the simplest option was chosen
 1. Priority classes are derived from the operation; the UI cannot set them. The interactive class has one reserved slot and may pre-empt a resumable item on its connection.
 2. A small file is at most 256 KiB; a batch is at most 64 items or 16 MiB.
 3. Expansion back-pressure: the lister stops at 10,000 pending items and continues below 5,000.
-4. Retry numbers: 5 attempts; 1, 2, 4, 8 s with ±25% jitter; counter reset after 8 MiB of progress; 120 s stall watchdog. Waiting for a connection consumes no attempts.
+4. Retry numbers: 5 attempts, counting the first; 1, 2, 4, 8 s with ±25% jitter; counter reset after 8 MiB of progress; 120 s stall watchdog. Waiting for a connection consumes no attempts.
 5. `insufficientSpace` and `quotaExceeded` pause the job instead of failing every remaining item.
 6. Where rename is not atomic, an existing destination is replaced through a `.cfmold` name and not by delete-then-rename.
 7. Direct mode (writing to the final name) is a per-connection option the user must accept; the engine never falls back to it silently.

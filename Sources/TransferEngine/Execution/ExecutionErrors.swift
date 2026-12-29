@@ -23,6 +23,12 @@ extension VFSError {
     /// The written data is not what was read. It is written once more.
     var isMismatch: Bool { self == .copyHasWrongSize || self == .copyDiffers }
 
+    /// Of the check before a move removes its source: the source has changed, or its copy is gone or has another size.
+    var meansNoCopy: Bool {
+        if case .notFound = self { return true }
+        return self == .sourceChanged || self == .copyHasWrongSize
+    }
+
     private static func execution(_ code: Int, _ message: String) -> VFSError {
         .other(domain: executionDomain, code: code, message: message)
     }
