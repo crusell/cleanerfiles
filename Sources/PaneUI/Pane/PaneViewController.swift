@@ -112,6 +112,7 @@ public final class PaneViewController: NSViewController {
             self, selector: #selector(windowDidBecomeKey), name: NSWindow.didBecomeKeyNotification, object: nil)
         folder.isAppActive = NSApplication.shared.isActive
         observe()
+        observeActivePane()
     }
 
     private func pin(_ view: NSView, to other: NSView, top: CGFloat = 0) {
@@ -230,6 +231,24 @@ public final class PaneViewController: NSViewController {
 
     private func firstResponderChanged() {
         if isInContainer(view.window?.firstResponder) { activate() }
+    }
+
+    /// The keyboard follows the active pane from file view to file view, and stays where it is when it is elsewhere.
+    private func observeActivePane() {
+        track(for: self) {
+            _ = folder.window.activePane
+        } onChange: { controller in
+            Task { [weak controller] in
+                guard let controller else { return }
+                controller.observeActivePane()
+                let focused = controller.view.window?.firstResponder
+                if controller.folder.window.activePane == controller.folder.side, focused is FileTable,
+                    !controller.isInContainer(focused)
+                {
+                    controller.focusFileView()
+                }
+            }
+        }
     }
 
     private func focusFileView() {

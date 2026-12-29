@@ -11,13 +11,7 @@ struct NameKey: Equatable, Sendable {
     private let bytes: [UInt8]
 
     init(_ text: String) {
-        var text = text
-        if !text.utf8.allSatisfy({ $0 < 0x80 }) {
-            text = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-            if text.unicodeScalars.contains(where: { Self.baseLetters[$0] != nil }) {
-                text = text.unicodeScalars.reduce(into: "") { $0 += Self.baseLetters[$1] ?? String($1) }
-            }
-        }
+        var text = text.utf8.allSatisfy { $0 < 0x80 } ? text : Self.folded(text)
         let bytes = text.withUTF8(Self.encode)
         var prefix: UInt64 = 0
         for index in 0..<8 {
@@ -25,6 +19,13 @@ struct NameKey: Equatable, Sendable {
         }
         self.prefix = prefix
         self.bytes = bytes
+    }
+
+    /// Without case and diacritics.
+    fileprivate static func folded(_ text: String) -> String {
+        let text = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        guard text.unicodeScalars.contains(where: { baseLetters[$0] != nil }) else { return text }
+        return text.unicodeScalars.reduce(into: "") { $0 += baseLetters[$1] ?? String($1) }
     }
 
     /// Negative, zero or positive, as `memcmp`.
@@ -93,5 +94,30 @@ struct NameKey: Equatable, Sendable {
 
     private static func isDigit(_ byte: UInt8) -> Bool {
         byte >= UInt8(ascii: "0") && byte <= UInt8(ascii: "9")
+    }
+}
+
+/// The start of a name, folded as in `NameKey`. The keys themselves do not serve: they hold a number by its value, so
+/// that the key of "1" does not start the key of "10".
+struct NamePrefix {
+    private let folded: String
+
+    init(_ text: String) {
+        folded = NameKey.folded(text)
+    }
+
+    /// Folds only a name that is not ASCII up to where the comparison ends, because folding is slow.
+    func matches(_ name: String) -> Bool {
+        var rest = name.utf8.makeIterator()
+        for wanted in folded.utf8 {
+            guard let byte = rest.next() else { return false }
+            guard byte < 0x80 else {
+                // No character folds to nothing, so more of them are not needed.
+                return NameKey.folded(String(name.prefix(folded.count))).hasPrefix(folded)
+            }
+            let isUpperCase = byte >= UInt8(ascii: "A") && byte <= UInt8(ascii: "Z")
+            if (isUpperCase ? byte | 0x20 : byte) != wanted { return false }
+        }
+        return true
     }
 }

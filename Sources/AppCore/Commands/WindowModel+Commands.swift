@@ -13,6 +13,11 @@ extension WindowModel {
         case .enclosingFolder: tab.goToEnclosingFolder()
         case .go(let location): tab.navigate(to: location)
         case .reload: tab.listing.reload()
+        case .cancel: tab.cancelLoading()
+        case .selectAll: tab.selection.selectAll(in: tab.listing.rows.orderedNames)
+        case .moveFocusRowUp: tab.selection.moveFocusRow(.up, in: tab.listing.rows.orderedNames)
+        case .moveFocusRowDown: tab.selection.moveFocusRow(.down, in: tab.listing.rows.orderedNames)
+        case .toggleFocusRow: tab.selection.toggleFocusRow(in: tab.listing.rows.orderedNames)
         case .switchPane: switchPane()
         case .newTab: pane(activePane).addTab(TabModel(location: tab.location))
         case .closeTab: closeTab(at: pane(activePane).selectedTab, in: activePane)
@@ -33,7 +38,8 @@ extension WindowModel {
         }
         if isReadOnly { return .disabled(.readOnly) }
         switch command {
-        case .reload, .switchPane, .newTab, .closeTab, .go:
+        case .reload, .switchPane, .newTab, .closeTab, .go, .cancel, .selectAll, .moveFocusRowUp, .moveFocusRowDown,
+            .toggleFocusRow:
             return .enabled
         case .setViewMode(let mode):
             return CommandState(isChecked: tab.viewMode == mode)

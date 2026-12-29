@@ -56,6 +56,47 @@ public struct Selection: Equatable, Sendable {
         focusRow = nil
     }
 
+    /// Selects the row next to the selection, as an arrow key does. Returns it, or `nil` for an empty list.
+    @discardableResult
+    public mutating func move(_ direction: Direction, in order: some RandomAccessCollection<FileName>) -> FileName? {
+        guard let (target, _) = row(next: direction, in: order) else { return nil }
+        select(target)
+        return target
+    }
+
+    /// Extends by one row, as ⇧ with an arrow key does. Returns the row it extends to, or `nil` for an empty list.
+    @discardableResult
+    public mutating func extend(_ direction: Direction, in order: some RandomAccessCollection<FileName>) -> FileName? {
+        guard let (target, isNextToSelection) = row(next: direction, in: order) else { return nil }
+        // Without a selected row, `extend(to:in:)` would start at the first one.
+        if isNextToSelection { extend(to: target, in: order) } else { select(target) }
+        return target
+    }
+
+    /// The row one step from the end of the run holding the anchor that is not the anchor, because that end is the one
+    /// that moved last. It stops at both ends of the list. With no row selected it is the first row (down) or the last (up).
+    private func row<Order: RandomAccessCollection<FileName>>(
+        next direction: Direction, in order: Order
+    ) -> (name: FileName, isNextToSelection: Bool)? {
+        guard let first = order.first, let last = order.last else { return nil }
+        let down = direction == .down
+        let isSelected = { [names] in names.contains($0) }
+        let listedAnchor = anchor.flatMap { isSelected($0) ? order.firstIndex(of: $0) : nil }
+        guard let start = listedAnchor ?? order.lastIndex(where: isSelected) else {
+            return (down ? first : last, false)
+        }
+        let rowsAbove = order[..<start].reversed().prefix(while: isSelected).count
+        let rowsBelow = order[start...].prefix(while: isSelected).count - 1
+        let end = rowsAbove == 0 || (down && rowsBelow > 0) ? rowsBelow : -rowsAbove
+        let limit = down ? order.index(before: order.endIndex) : order.startIndex
+        return (order[order.index(start, offsetBy: end + (down ? 1 : -1), limitedBy: limit) ?? limit], true)
+    }
+
+    /// The first row becomes the anchor.
+    public mutating func selectAll(in order: some RandomAccessCollection<FileName>) {
+        self = Selection(names: Set(order), anchor: order.first)
+    }
+
     /// An unused or unlisted focus row starts one row beyond the edge of the selection.
     public mutating func moveFocusRow(_ direction: Direction, in order: some RandomAccessCollection<FileName>) {
         guard let first = order.first, let last = order.last else { return }
@@ -71,8 +112,9 @@ public struct Selection: Equatable, Sendable {
         focusRow = order[order.index(start, offsetBy: down ? 1 : -1, limitedBy: limit) ?? limit]
     }
 
+    /// Does nothing when the focus row is unused or not listed.
     public mutating func toggleFocusRow(in order: some RandomAccessCollection<FileName>) {
-        if let focusRow {
+        if let focusRow, order.contains(focusRow) {
             toggle(focusRow, in: order)
         }
     }

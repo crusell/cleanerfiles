@@ -43,7 +43,7 @@ extension ListingRows {
     fileprivate var displays: [String] { names.map(\.display) }
 }
 
-final class CountingTable: NSTableView {
+final class CountingTable: FileTable {
     private(set) var reloads = 0
 
     override func reloadData() {
