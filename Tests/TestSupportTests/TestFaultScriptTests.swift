@@ -20,10 +20,12 @@ struct Unit_VFS_TestFaultScript {
     }
 
     /// Call n replays n.out, n.xml and n.status, and adds its arguments to the file `calls`.
-    private static let standIn = """
-        #!/bin/sh
-        cd "$(dirname "$0")"
-        echo "$CFM_TEST_FAULT $*" >> calls
+    /// `printenv` sees only what the script exports, as `swift` does.
+    private static func standIn(in folder: URL) -> String {
+        """
+        swift() (
+        cd '\(folder.path)'
+        echo "$(printenv CFM_TEST_FAULT) $*" >> calls
         n=$(($(wc -l < calls)))
         cat "$n.out"
         while [ $# -gt 0 ]; do
@@ -31,33 +33,34 @@ struct Unit_VFS_TestFaultScript {
             shift
         done
         exit "$(cat "$n.status")"
+        )
 
         """
+    }
 
     /// Runs a copy of the script, which takes the folder above its own as the package root.
     private func run(_ recorded: [Call], arguments: [String] = []) async throws -> Run {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent("test-fault-\(UUID().uuidString)")
         let scripts = root.appendingPathComponent("scripts")
-        let bin = root.appendingPathComponent("bin")
+        let recordings = root.appendingPathComponent("recordings")
         try files.createDirectory(at: scripts, withIntermediateDirectories: true)
-        try files.createDirectory(at: bin, withIntermediateDirectories: true)
+        try files.createDirectory(at: recordings, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: root) }
         let script = scripts.appendingPathComponent("test-fault")
         try files.copyItem(at: packageRoot.appending(path: "scripts/test-fault"), to: script)
-        let swift = bin.appendingPathComponent("swift")
-        try Self.standIn.write(to: swift, atomically: true, encoding: .utf8)
-        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: swift.path)
+        let standIns = root.appendingPathComponent("stand-ins")
+        try Self.standIn(in: recordings).write(to: standIns, atomically: true, encoding: .utf8)
         for (index, call) in recorded.enumerated() {
-            let base = bin.appendingPathComponent("\(index + 1)")
+            let base = recordings.appendingPathComponent("\(index + 1)")
             try call.output.write(to: base.appendingPathExtension("out"), atomically: true, encoding: .utf8)
             try call.report?.write(to: base.appendingPathExtension("xml"), atomically: true, encoding: .utf8)
             try "\(call.status)".write(to: base.appendingPathExtension("status"), atomically: true, encoding: .utf8)
         }
 
         let (status, output) = try await runScript(
-            script, arguments, stubs: bin, environment: ["CFM_TEST_FAULT": nil])
-        let calls = (try? String(contentsOf: bin.appendingPathComponent("calls"), encoding: .utf8)) ?? ""
+            script, arguments, standIns: standIns, environment: ["CFM_TEST_FAULT": nil])
+        let calls = (try? String(contentsOf: recordings.appendingPathComponent("calls"), encoding: .utf8)) ?? ""
         return Run(
             status: status, output: output,
             calls: calls.split(separator: "\n").map(String.init))

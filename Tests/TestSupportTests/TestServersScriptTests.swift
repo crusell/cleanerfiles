@@ -12,7 +12,7 @@ struct Unit_VFS_TestServersScript {
         var environmentFile: URL { servers.appending(path: ".env.generated") }
         var native: URL { servers.appending(path: ".generated/native") }
         var programs: URL { servers.appending(path: ".generated/bin") }
-        var stubs: URL { root.appending(path: "stubs") }
+        var standIns: URL { root.appending(path: "stand-ins") }
         var curlMarker: URL { root.appending(path: "curl-was-called") }
 
         func write(_ text: String, to file: URL) throws {
@@ -21,10 +21,16 @@ struct Unit_VFS_TestServersScript {
             try Data(text.utf8).write(to: file)
         }
 
+        /// Replaces a program by shell commands.
+        func replace(_ program: String, by commands: String) throws {
+            let earlier = (try? String(contentsOf: standIns, encoding: .utf8)) ?? ""
+            try write("\(earlier)\(program)() (\n\(commands)\n)\n", to: standIns)
+        }
+
         func run(_ arguments: [String]) async throws -> (status: Int32, output: String) {
             // No Docker answers here, so no test can reach a real one.
             try await runScript(
-                root.appending(path: "scripts/test-servers"), arguments, stubs: stubs,
+                root.appending(path: "scripts/test-servers"), arguments, standIns: standIns,
                 environment: ["DOCKER_HOST": "unix:///nonexistent/docker.sock"])
         }
     }
@@ -48,9 +54,7 @@ struct Unit_VFS_TestServersScript {
         where name != ".generated" && name != ".env.generated" {
             try manager.copyItem(at: servers.appending(path: name), to: checkout.servers.appending(path: name))
         }
-        let stub = checkout.stubs.appending(path: "curl")
-        try checkout.write("#!/bin/sh\n: >'\(checkout.curlMarker.path)'\nexit 1\n", to: stub)
-        try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+        try checkout.replace("curl", by: ": >'\(checkout.curlMarker.path)'; exit 1")
 
         try await body(checkout)
         #expect(!exists(checkout.curlMarker), "the script called curl")
@@ -106,18 +110,15 @@ struct Unit_VFS_TestServersScript {
         try await withCheckout { checkout in
             // In place of the resolver: the script gives the name as the last argument.
             let answer = { (addresses: [String]) in addresses.map { "echo '\($0)'; " }.joined() }
-            let stub = checkout.stubs.appending(path: "perl")
-            try checkout.write(
-                """
-                #!/bin/sh
-                for name; do :; done
-                case $name in
-                s3.localhost) \(answer(resolution.service));;
-                cfmtest.s3.localhost) \(answer(resolution.bucket));;
-                esac
-
-                """, to: stub)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+            try checkout.replace(
+                "perl",
+                by: """
+                    for name; do :; done
+                    case $name in
+                    s3.localhost) \(answer(resolution.service));;
+                    cfmtest.s3.localhost) \(answer(resolution.bucket));;
+                    esac
+                    """)
 
             let result = try await checkout.run(["hosts"])
             let lines = result.output.split(separator: "\n")
