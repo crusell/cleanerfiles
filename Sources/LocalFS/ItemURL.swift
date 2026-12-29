@@ -37,8 +37,28 @@
         guard let status = try? item.status(), allowingSymlink || status.st_mode & S_IFMT != S_IFLNK else {
             return false
         }
+        return leads(path, to: status)
+    }
+
+    /// The same for an opened file.
+    func leads(_ path: VFSPath, to descriptor: Int32) -> Bool {
+        var status = stat()
+        return fstat(descriptor, &status) == 0 && leads(path, to: status)
+    }
+
+    private func leads(_ path: VFSPath, to status: stat) -> Bool {
         var found = stat()
         guard withFilePath(path, { lstat($0, &found) }) == 0 else { return false }
         return isSameItem(found, status)
+    }
+
+    /// `path` is for errors.
+    func setResourceValues(_ values: URLResourceValues, of url: URL, _ path: VFSPath) throws {
+        var url = url
+        do {
+            try url.setResourceValues(values)
+        } catch {
+            throw vfsError(error as NSError, path)
+        }
     }
 #endif

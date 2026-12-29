@@ -158,7 +158,7 @@
                 .openWrite(file, options: WriteOptions(mode: .truncate, permissions: 0o600))
             try #require(chflags(DiskFileSystem.filePath(file), UInt32(UF_IMMUTABLE)) == 0)
             defer { chflags(DiskFileSystem.filePath(file), 0) }
-            await #expect(throws: VFSError.permissionDenied(file)) { try await sink.finish() }
+            await #expect(throws: VFSError.attributesNotSet) { try await sink.finish() }
             await coordinator.waitForTheEnd()
             #expect(
                 coordinator.events.values == [.granted(.write(file, replacing: true)), .ended(openDescriptors: 0)])

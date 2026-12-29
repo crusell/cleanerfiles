@@ -649,7 +649,7 @@
         try #require(result == 0, "\(name): \(errno)")
     }
 
-    private func attribute(_ name: String, of path: VFSPath) -> Data? {
+    func attribute(_ name: String, of path: VFSPath) -> Data? {
         let file = DiskFileSystem.filePath(path)
         let size = getxattr(file, name, nil, 0, 0, XATTR_NOFOLLOW)
         guard size >= 0 else { return nil }

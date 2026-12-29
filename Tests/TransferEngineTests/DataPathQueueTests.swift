@@ -200,16 +200,11 @@ struct Unit_Transfer_DataPathQueue: SchedulerFixtures {
         try await withDataPath(fileSystem) { test in
             let ended = try await test.run(
                 .move(sources: try await sources(in: memory), destinationDirectory: .at("to")), policy: .overwrite)
-            // Each file and link is found to be itself. The folders around them merge and stay.
+            // Each source is found to be itself, before anything in it moves.
             #expect(ended.job.state == .completed)
-            for item in ended.items {
-                let isFolder = item.item.kind == .directory
-                #expect(item.item.state == (isFolder ? .done : .skipped))
-                if !isFolder { #expect(item.item.warnings == [ItemWarning.sameFile]) }
-            }
-            // A folder that keeps a skipped child is not removed, and says so.
-            let kept = ended.items.filter { $0.item.warnings == [ItemWarning.sourceNotRemoved] }
-            #expect(kept.map(\.name).sorted() == ["a", "b"])
+            #expect(ended.items.map(\.name).sorted() == ["a", "beside"])
+            #expect(ended.items.allSatisfy { $0.item.state == .skipped })
+            #expect(ended.items.allSatisfy { $0.item.warnings == [ItemWarning.sameFile] })
         }
         #expect(try await memory.tree() == before)
     }

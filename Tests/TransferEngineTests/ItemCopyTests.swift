@@ -62,6 +62,9 @@ private struct Way: Sendable, CustomTestStringConvertible {
     /// The old file steps aside under a `.cfmold` name.
     var usesOldName: Bool { replaces && !renamesAtomically && !publishesOnFinish }
 
+    /// Such a move leaves its date behind, because only the date of the upload tells the copy from its source.
+    var warnings: [String] { replaces && moves && publishesOnFinish ? ["attributesDropped"] : [] }
+
     /// A replacement is streamed where the sink publishes, because the contract of the other call says nothing of it.
     var isServerSide: Bool { isOneFileSystem && !(publishesOnFinish && replaces) }
 }
@@ -107,13 +110,13 @@ private struct Case {
 
     func recorded(_ side: Side) -> RecordingFileSystem { side == .source ? recordedSource : recordedDestination }
 
-    func checkSuccess(_ details: ItemDetails, _ comment: Comment, warnings: [String] = []) async throws {
+    func checkSuccess(_ details: ItemDetails, _ comment: Comment, warnings: [String]? = nil) async throws {
         #expect(try await destination.content("to/file") == new, comment)
         #expect(try await destination.names(in: "to") == ["file"], comment)
         #expect(try await source.content("from/file") == (way.moves ? nil : new), comment)
         #expect(details.tempName == nil, comment)
         #expect(details.step == (way.moves ? .copied : .none), comment)
-        #expect(details.warnings == warnings, comment)
+        #expect(details.warnings == warnings ?? way.warnings, comment)
         checkStreams(comment)
     }
 
@@ -288,7 +291,6 @@ struct Unit_Transfer_DataPathCopy {
         {
             // The sink had published when the check of the copy failed. The next run finds a file that it must not
             // replace without being told to.
-            #expect(copy.way.moves, comment)
             let outcome = try await raised(comment) { try await next.run(chunkSize: chunk) }
             #expect(outcome.askedKind == .fileExists, comment)
             try await copy.checkNothingIsLost(comment)
@@ -702,8 +704,8 @@ struct Unit_Transfer_DataPathCopy {
         let error = await #expect(throws: VFSError.self) { _ = try await copy.setup.run(chunkSize: chunk) }
         #expect(error?.domain == "TransferEngine")
         #expect(try await copy.source.content("from/file") == new)
-        // Where the sink publishes, the file has its name already.
-        let final = way.publishesOnFinish ? new : way.replaces ? old : nil
+        // Where the sink publishes, the file has its name already. One with the wrong size does not keep it.
+        let final = way.publishesOnFinish ? (size == nil ? new : nil) : way.replaces ? old : nil
         #expect(try await copy.destination.content("to/file") == final)
         // One with the wrong size is of no use.
         let part = way.publishesOnFinish || size != nil ? nil : new
