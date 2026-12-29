@@ -12,7 +12,7 @@ struct Unit_VFS_TestServersScript {
         var environmentFile: URL { servers.appending(path: ".env.generated") }
         var native: URL { servers.appending(path: ".generated/native") }
         var programs: URL { servers.appending(path: ".generated/bin") }
-        var stubs: URL { root.appending(path: "stubs") }
+        var standIns: URL { root.appending(path: "stand-ins") }
         var curlMarker: URL { root.appending(path: "curl-was-called") }
 
         func write(_ text: String, to file: URL) throws {
@@ -24,7 +24,7 @@ struct Unit_VFS_TestServersScript {
         func run(_ arguments: [String]) async throws -> (status: Int32, output: String) {
             // No Docker answers here, so no test can reach a real one.
             try await runScript(
-                root.appending(path: "scripts/test-servers"), arguments, stubs: stubs,
+                root.appending(path: "scripts/test-servers"), arguments, standIns: standIns,
                 environment: ["DOCKER_HOST": "unix:///nonexistent/docker.sock"])
         }
     }
@@ -48,9 +48,7 @@ struct Unit_VFS_TestServersScript {
         where name != ".generated" && name != ".env.generated" {
             try manager.copyItem(at: servers.appending(path: name), to: checkout.servers.appending(path: name))
         }
-        let stub = checkout.stubs.appending(path: "curl")
-        try checkout.write("#!/bin/sh\n: >'\(checkout.curlMarker.path)'\nexit 1\n", to: stub)
-        try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+        try checkout.write("curl() { : >'\(checkout.curlMarker.path)'; return 1; }\n", to: checkout.standIns)
 
         try await body(checkout)
         #expect(!exists(checkout.curlMarker), "the script called curl")
