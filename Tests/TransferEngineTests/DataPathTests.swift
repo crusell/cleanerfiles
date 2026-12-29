@@ -29,37 +29,6 @@ extension InMemoryFileSystem {
     }
 }
 
-/// One item with its file systems, performed directly.
-private struct Performing: Sendable {
-    var item: TransferItem
-    var source: (any FileSystem)?
-    var destination: (any FileSystem)?
-    /// Only the operations on single entries read the spec.
-    var operation = JobSpec.Operation.delete(targets: [])
-    let control = RunControl(speedLimit: nil)
-    let saved = Recorder<ItemDetails>()
-
-    init(
-        _ action: JobItem.Action, _ kind: JobItem.Kind = .file, from: (any FileSystem, String)? = nil,
-        to: (any FileSystem, String)? = nil, size: UInt64 = 0
-    ) throws {
-        let location = { (end: (any FileSystem, String)?) in
-            try end.map { Location(fileSystem: $0.0.id, path: try path($0.1)) }
-        }
-        item = runningItem(action, kind, from: try location(from), to: try location(to), size: size)
-        source = from?.0
-        destination = to?.0
-    }
-
-    @discardableResult
-    func run(_ phase: ItemWork.Phase = .start) async throws -> ItemDetails {
-        let work = ItemWork(
-            item: item, phase: phase, spec: JobSpec(operation: operation), source: source, destination: destination,
-            control: control, save: { [saved] in saved.append($0) })
-        return try await DataPath().perform(work)
-    }
-}
-
 /// A file system whose `rename` of `from` says that it is not possible, as between two volumes.
 private func withoutRename(of from: String, _ wrapped: InMemoryFileSystem) throws -> RecordingFileSystem {
     let from = try path(from)
@@ -158,7 +127,9 @@ struct Unit_Transfer_DataPath {
         try await destination.createDirectory(path("to/folder"))
         try await destination.put(old, at: "to/folder/kept")
         let recorded = RecordingFileSystem(destination)
-        try await Performing(.copy, .directory, from: (source, "from"), to: (recorded, "to/folder")).run()
+        var performing = try Performing(.copy, .directory, from: (source, "from"), to: (recorded, "to/folder"))
+        performing.policy = .overwrite
+        try await performing.run()
         #expect(try await destination.content("to/folder/kept") == old)
         #expect(recorded.calls.map(\.operation) == [.capabilities, .createDirectory, .stat])
     }
@@ -175,7 +146,7 @@ struct Unit_Transfer_DataPath {
         }
         let before = try await destination.stat(path("to/folder"), followSymlinks: false)
         let performing = try Performing(.copy, .directory, from: (source, "from"), to: (destination, "to/folder"))
-        await #expect(throws: VFSError.alreadyExists(try path("to/folder"))) { try await performing.run() }
+        #expect(try await raised { try await performing.run() }.askedKind == .typeMismatch)
         #expect(try await destination.stat(path("to/folder"), followSymlinks: false) == before)
     }
 
@@ -183,7 +154,7 @@ struct Unit_Transfer_DataPath {
         let fileSystem = RecordingFileSystem(try await fromAndTo())
         var performing = try Performing(.copy, .directory, from: (fileSystem, "from"), to: (fileSystem, "from"))
         performing.item.removeSourceAfter = true
-        await #expect(throws: VFSError.alreadyExists(try path("from"))) { try await performing.run() }
+        #expect(try await raised { try await performing.run() } == .skip(warning: "sameFile"))
         #expect(fileSystem.calls == [])
     }
 
@@ -230,6 +201,7 @@ struct Unit_Transfer_DataPath {
         let other = RecordingFileSystem(memory, id: far)
         try await memory.createDirectory(path("from/empty"))
         var performing = try Performing(.copy, .directory, from: (memory, "from/empty"), to: (other, "from/empty"))
+        performing.policy = .overwrite
         performing.item.removeSourceAfter = true
         try await performing.run()
         try await performing.run(.finish)
@@ -297,23 +269,35 @@ struct Unit_Transfer_DataPath {
         #expect(try await !memory.exists("to/from"))
     }
 
-    @Test(arguments: [false, true])
-    func noOtherErrorOfARenameLeadsToACopy(targetExists: Bool) async throws {
+    @Test func aTakenNameIsAskedAboutAndNotCopied() async throws {
+        let memory = try await fromAndTo()
+        try await memory.put(new, at: "from/entry")
+        try await memory.put(old, at: "to/entry")
+        let fileSystem = RecordingFileSystem(memory)
+        let performing = try Performing(.moveByRename, from: (fileSystem, "from/entry"), to: (fileSystem, "to/entry"))
+        let outcome = try await raised { try await performing.run() }
+        #expect(
+            outcome
+                == .ask(
+                    .fileExists, source: try await memory.stat(path("from/entry"), followSymlinks: false),
+                    destination: try await memory.stat(path("to/entry"), followSymlinks: false)))
+        #expect(fileSystem.calls.map(\.operation) == [.rename, .stat, .capabilities, .stat])
+        #expect(performing.saved.values == [])
+        #expect(try await memory.content("from/entry") == new)
+        #expect(try await memory.content("to/entry") == old)
+    }
+
+    @Test func noOtherErrorOfARenameLeadsToACopy() async throws {
         let memory = try await fromAndTo()
         try await memory.put(new, at: "from/entry")
         var fileSystem = RecordingFileSystem(memory)
-        var expected = VFSError.permissionDenied(try path("from/entry"))
-        if targetExists {
-            try await memory.put(old, at: "to/entry")
-            expected = .alreadyExists(try path("to/entry"))
-        } else {
-            fileSystem.before = { [expected] in if $0.operation == .rename { throw expected } }
-        }
+        let expected = VFSError.permissionDenied(try path("from/entry"))
+        fileSystem.before = { if $0.operation == .rename { throw expected } }
         let performing = try Performing(.moveByRename, from: (fileSystem, "from/entry"), to: (fileSystem, "to/entry"))
         await #expect(throws: expected) { try await performing.run() }
         #expect(fileSystem.calls.map(\.operation) == [.rename])
         #expect(try await memory.content("from/entry") == new)
-        #expect(try await memory.content("to/entry") == (targetExists ? old : nil))
+        #expect(try await memory.content("to/entry") == nil)
     }
 
     @Test(arguments: [TransferItem.Step.copied, .none])

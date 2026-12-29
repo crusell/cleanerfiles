@@ -109,6 +109,7 @@ package struct ItemDetails: Sendable, Equatable {
     package var wasServerSide: Bool
     package var previousAttributes: AttributeChanges?
     package var warnings: [String]
+    package var conflict: JobItem.ItemConflict?
 
     package init(_ item: TransferItem) {
         tempName = item.tempName
@@ -118,6 +119,7 @@ package struct ItemDetails: Sendable, Equatable {
         wasServerSide = item.item.wasServerSide
         previousAttributes = item.item.previousAttributes
         warnings = item.item.warnings
+        conflict = item.item.conflict
     }
 }
 
@@ -135,10 +137,21 @@ package struct ItemWork: Sendable {
     /// The journal has the details when this returns: call it before acting on them. Throws CancellationError if the
     /// item has ended, and the error of the queue if it has halted; then do not act.
     package let save: @Sendable (ItemDetails) async throws -> Void
+    /// What the user chose to apply to all conflicts of a kind in this job.
+    package let rememberedChoices: [ConflictKind: ConflictDecision]
+    /// Whether another item of the same folder has put, or puts first, a name there that differs only in Unicode form
+    /// or, if `ignoringCase`, in case.
+    package let collidesWithSibling: @Sendable (_ ignoringCase: Bool) async throws -> Bool
+    /// For `finish`: some children were skipped and none has failed, so the source folder of a move is not empty and
+    /// stays.
+    package let hasSkippedChildren: Bool
 
     package init(
         item: TransferItem, phase: Phase, spec: JobSpec, source: (any FileSystem)?, destination: (any FileSystem)?,
-        control: RunControl, save: @escaping @Sendable (ItemDetails) async throws -> Void
+        control: RunControl, save: @escaping @Sendable (ItemDetails) async throws -> Void,
+        rememberedChoices: [ConflictKind: ConflictDecision] = [:],
+        collidesWithSibling: @escaping @Sendable (_ ignoringCase: Bool) async throws -> Bool = { _ in false },
+        hasSkippedChildren: Bool = false
     ) {
         self.item = item
         self.phase = phase
@@ -147,6 +160,9 @@ package struct ItemWork: Sendable {
         self.destination = destination
         self.control = control
         self.save = save
+        self.rememberedChoices = rememberedChoices
+        self.collidesWithSibling = collidesWithSibling
+        self.hasSkippedChildren = hasSkippedChildren
     }
 }
 
@@ -156,7 +172,7 @@ extension ItemWork {
     }
 
     var requiredDestination: (fileSystem: any FileSystem, path: VFSPath) {
-        get throws { try Self.required(destination, item.item.destination) }
+        get throws { try Self.required(destination, item.target) }
     }
 
     private static func required(
@@ -173,6 +189,7 @@ package struct NeedsExpansion: Error {}
 package protocol ItemPerformer: Sendable {
     /// Performs one phase of one item. The result is saved together with the end of the item. Throws the error the
     /// item fails with. If a stop is requested it only stops: it never deletes partial data because of a stop.
+    /// In the phase `start` it may also throw `ConflictOutcome`, which is not a failure.
     func perform(_ work: ItemWork) async throws -> ItemDetails
     /// Removes files and links of one file system in one call. Returns those that failed. If it throws, that is the
     /// error of all of them.

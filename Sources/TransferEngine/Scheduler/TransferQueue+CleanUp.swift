@@ -32,7 +32,7 @@ extension TransferQueue {
 
     /// If the connection is lost, the item stays a leftover.
     private func discard(_ item: TransferItem, of record: ActiveJob) async {
-        guard let destination = item.item.destination else { return release(item, of: record) }
+        guard let destination = item.target else { return release(item, of: record) }
         do {
             let fileSystem = try await sessions.browseSession(destination.fileSystem)
             guard haltError == nil else { return }
@@ -52,8 +52,10 @@ extension TransferQueue {
     /// `run` has nothing more to do with the item.
     func settleLeftover(_ id: JobItemID, after run: Run) {
         guard let item = run.job.leftovers[id] else { return }
-        // Without a result it was not performed in this run, but perhaps in an earlier one.
-        let isNothingLeft = run.results[id].map { $0.state == .done } ?? !item.hasPartialData
+        // Without a result it was not performed in this run, but perhaps in an earlier one. One that has found its name
+        // taken has said what is left.
+        let result = run.results[id].flatMap { $0.conflict == nil ? $0 : nil }
+        let isNothingLeft = result.map { $0.state == .done } ?? !item.hasPartialData
         if isNothingLeft { settle(item, of: run.job) }
     }
 
@@ -92,7 +94,7 @@ extension TransferQueue {
 
     private func release(_ item: TransferItem, of record: ActiveJob) {
         record.leftovers[item.item.id] = nil
-        releaseClaim(of: item, in: record)
+        releaseClaim(of: item.item.id, in: record)
     }
 }
 

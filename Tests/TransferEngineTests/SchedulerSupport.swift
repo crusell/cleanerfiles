@@ -391,6 +391,8 @@ struct TestQueue: Sendable {
     let time: ManualClock
     /// Every call of `onJobChange`.
     let changes: Watched<[Job]>
+    /// Every call of `onConflict`.
+    let conflicts: Watched<[Conflict]>
     /// How often the queue has written to the journal.
     let writes: Watched<Int>
 
@@ -431,6 +433,20 @@ struct TestQueue: Sendable {
         try await queue.jobs().first { $0.id == job }?.state
     }
 
+    /// Returns when the queue has asked `count` questions in all.
+    @discardableResult
+    func conflicts(_ count: Int, sourceLocation: SourceLocation = #_sourceLocation) async throws -> [Conflict] {
+        await conflicts.wait { $0.count >= count }
+        try #require(conflicts.value.count >= count, "not enough questions", sourceLocation: sourceLocation)
+        return conflicts.value
+    }
+
+    func answer(_ conflict: Conflict, _ decision: ConflictDecision, applyToAll: Bool = false) async throws {
+        try await queue.resolveConflict(
+            ConflictResolution(
+                jobID: conflict.jobID, itemID: conflict.itemID, decision: decision, applyToAll: applyToAll))
+    }
+
     /// The state of a file system has changed, and the queue is told.
     func setConnected(_ isConnected: Bool, _ fileSystem: FileSystemID, slots: Int? = 4) async {
         sessions.setStatus(of: fileSystem, isConnected: isConnected, slots: slots)
@@ -460,21 +476,28 @@ func withQueue(
     settings.speedLimit = speedLimit
     let time = ManualClock()
     let changes = Watched<[Job]>([])
+    let conflicts = Watched<[Conflict]>([])
     let writes = Watched(0)
     journal.afterWrite = { writes.update { $0 += 1 } }
     let queue = TransferQueue(
         journal: journal, sessions: sessions, settings: settings, clock: time.engineClock,
         performer: itemPerformer ?? performer,
-        onJobChange: { job in changes.update { $0.append(job) } })
+        onJobChange: { job in changes.update { $0.append(job) } },
+        onConflict: { conflict in conflicts.update { $0.append(conflict) } })
     try await body(
         TestQueue(
-            queue: queue, sessions: sessions, performer: performer, time: time, changes: changes, writes: writes))
+            queue: queue, sessions: sessions, performer: performer, time: time, changes: changes,
+            conflicts: conflicts, writes: writes))
 }
 
 extension TransferQueue {
     /// What the journal says, in the order of the ids.
     func items(of job: JobID) throws -> [TransferItem] {
         try journal.items(of: job)
+    }
+
+    func rememberedChoices(of job: JobID) throws -> [ConflictKind: ConflictDecision]? {
+        try journal.jobs().first { $0.job.id == job }?.rememberedChoices
     }
 
     /// The names of the items of a job that the journal has in `state`.
@@ -573,6 +596,25 @@ extension FileName {
     var details = ItemDetails(work.item)
     details.tempName = .part
     try await work.save(details)
+}
+
+/// What is there and what comes, in the questions of a `FakePerformer`.
+let incoming = Entry(name: FileName(raw: Data("incoming".utf8)), kind: .file, isHidden: false, backendSpecific: [:])
+let existing = Entry(name: FileName(raw: Data("existing".utf8)), kind: .file, isHidden: false, backendSpecific: [:])
+
+/// Throws what a performer does whose item finds its name taken: a question without an answer, and what follows from
+/// the answer. Does nothing if the item goes on.
+func findNameTaken(_ kind: ConflictKind = .fileExists, _ work: ItemWork) throws {
+    let answer = work.item.item.conflict.flatMap { $0.kind == kind ? $0.decision : nil }
+    switch answer ?? work.rememberedChoices[kind] {
+    case nil: throw ConflictOutcome.ask(kind, source: incoming, destination: existing)
+    case .skip: throw ConflictOutcome.skip(warning: nil)
+    case .keepBoth where work.item.item.resultPath == nil:
+        guard let path = work.item.item.destination?.path, let directory = path.parent, let name = path.components.last
+        else { return }
+        throw ConflictOutcome.rename(to: try directory.appending(name.numbered(2)))
+    default: break
+    }
 }
 
 extension TransferItem {

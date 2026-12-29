@@ -15,6 +15,9 @@ private func name(_ number: Int) -> String {
     String(String(number + 100_000).dropFirst())
 }
 
+/// The destination of `copyJob`. Nothing is there, and nothing writes to it.
+private let away = InMemoryFileSystem(id: far)
+
 private func copyJob(_ sources: [Location]) throws -> TransferJob {
     newJob(.copy(sources: sources.map { SourceRef(location: $0) }, destinationDirectory: try there("in")))
 }
@@ -242,7 +245,7 @@ struct Unit_Transfer_Expansion {
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
                 journalIn: directory, job: newJob(.delete(targets: [try here("top"), try here("top link")])),
-                fileSystem: provider(source))
+                fileSystem: provider(source, away))
             try await consumer.run()
             #expect(await consumer.items.count == 6)
             #expect(
@@ -254,14 +257,15 @@ struct Unit_Transfer_Expansion {
         }
     }
 
-    @Test func aJobWithoutLinksDoesNotWaitForItsDestination() async throws {
-        let source = try await memory([TreeNode("top", .directory(files(3)))])
+    /// A folder needs it, because a second route could lead from the destination into the source.
+    @Test func aJobOfFilesDoesNotWaitForItsDestination() async throws {
+        let source = try await memory(files(3))
         try await withJournalDirectory { directory in
             // The provider has no destination, so asking for it would fail.
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source))
+                journalIn: directory, job: copyJob((0..<3).map { try here(name($0)) }), fileSystem: provider(source))
             try await consumer.run()
-            #expect(await consumer.items.count == 4)
+            #expect(await consumer.items.count == 3)
         }
     }
 
@@ -271,7 +275,7 @@ struct Unit_Transfer_Expansion {
         let source = try await memory([TreeNode("top", .directory(files(16_500)))])
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source))
+                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source, away))
             let run = await consumer.start()
             defer { run.cancel() }
 
@@ -301,7 +305,7 @@ struct Unit_Transfer_Expansion {
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
                 journalIn: directory, job: copyJob((0..<10_600).map { try here(name($0)) }),
-                fileSystem: provider(source))
+                fileSystem: provider(source, away))
             let run = await consumer.start()
             defer { run.cancel() }
             try #require(await consumer.listerWaits(1))
@@ -319,7 +323,7 @@ struct Unit_Transfer_Expansion {
         let source = try await memory([TreeNode("top", .directory(files(10_600)))])
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source))
+                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source, away))
             let run = await consumer.start()
             try #require(await consumer.listerWaits(1))
             run.cancel()
@@ -339,7 +343,8 @@ struct Unit_Transfer_Expansion {
             beforeCapabilities: { log.append("capabilities \($0.components[0].display)") })
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob((0..<4).map { try here(name($0)) }), fileSystem: provider(source),
+                journalIn: directory, job: copyJob((0..<4).map { try here(name($0)) }),
+                fileSystem: provider(source, away),
                 onHandOver: { _, handOver in
                     log.append("items \(handOver.items.compactMap(\.item.source?.path.components[0].display))")
                 })
@@ -362,7 +367,7 @@ struct Unit_Transfer_Expansion {
             })
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source),
+                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source, away),
                 onHandOver: { _, handOver in
                     if handOver.items.contains(where: { $0.parentItemID != nil }) { arrival.yield() }
                 })
@@ -378,7 +383,7 @@ struct Unit_Transfer_Expansion {
         try await TreeBuilder.build([TreeNode("top", .directory(files(1_700)))], in: .root, on: source)
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source))
+                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source, away))
             try await consumer.run()
             let expected = listBatchSize == 10 ? [1, 10, 500, 500, 500, 190, 0] : [1, 500, 500, 500, 200, 0]
             #expect(await consumer.handOvers.map(\.items.count) == expected)
@@ -391,7 +396,7 @@ struct Unit_Transfer_Expansion {
         let source = try await memory([TreeNode("top", .directory(TreeBuilder.random(seed: 9)))])
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source))
+                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source, away))
             try await consumer.run()
             let counters = await consumer.handOvers.map(\.job.job.counters)
             #expect(counters.count > 2)
@@ -413,7 +418,7 @@ struct Unit_Transfer_Expansion {
         let source = try await memory([TreeNode("top", .directory(files(3) + [TreeNode("sub", .directory([]))]))])
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source),
+                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source, away),
                 onHandOver: { consumer, handOver in
                     do {
                         try consumer.checkAgreement()
@@ -434,7 +439,7 @@ struct Unit_Transfer_Expansion {
         let job = try copyJob([here(name(0))])
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: job, isKnown: false, fileSystem: provider(source))
+                journalIn: directory, job: job, isKnown: false, fileSystem: provider(source, away))
             await #expect(throws: JournalError.unknownJob(job.job.id)) { try await consumer.run() }
             #expect(await consumer.handOvers.isEmpty)
         }
@@ -452,7 +457,8 @@ struct Unit_Transfer_Expansion {
             wrapped: tree.view(capabilities: capabilities), beforeStat: { _ in await gate.pass() })
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob((0..<40).map { try here(name($0)) }), fileSystem: provider(source))
+                journalIn: directory, job: copyJob((0..<40).map { try here(name($0)) }),
+                fileSystem: provider(source, away))
             let run = await consumer.start()
             defer { run.cancel() }
             try await gate.answer(40, window: window)
@@ -477,7 +483,7 @@ struct Unit_Transfer_Expansion {
         let sources = [name(0), "missing", name(1), name(2), name(3)]
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob(sources.map { try here($0) }), fileSystem: provider(source))
+                journalIn: directory, job: copyJob(sources.map { try here($0) }), fileSystem: provider(source, away))
             let run = await consumer.start()
             defer { run.cancel() }
             try await gate.answer(5, window: 1)
@@ -497,7 +503,8 @@ struct Unit_Transfer_Expansion {
             wrapped: try await memory(files(4)), beforeCapabilities: { _ in if once.first() { throw error } })
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob((0..<4).map { try here(name($0)) }), fileSystem: provider(source))
+                journalIn: directory, job: copyJob((0..<4).map { try here(name($0)) }),
+                fileSystem: provider(source, away))
             await #expect(throws: error) { try await consumer.run() }
             #expect(await consumer.sourcePaths == [try path(name(0))])
             #expect(await !consumer.job.job.counters.expansionComplete)
@@ -515,7 +522,7 @@ struct Unit_Transfer_Expansion {
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
                 journalIn: directory, job: copyJob((0..<count).map { try here(name($0)) }),
-                fileSystem: provider(source))
+                fileSystem: provider(source, away))
             try await consumer.run()
             #expect(await consumer.items.count == count)
             #expect(asked.values.isEmpty)
@@ -548,7 +555,8 @@ struct Unit_Transfer_Expansion {
         let source = HookedFileSystem(wrapped: try await memory(files(40)), beforeStat: { _ in await gate.pass() })
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob((0..<40).map { try here(name($0)) }), fileSystem: provider(source))
+                journalIn: directory, job: copyJob((0..<40).map { try here(name($0)) }),
+                fileSystem: provider(source, away))
             let run = await consumer.start()
             defer { run.cancel() }
             var calls = gate.calls.makeAsyncIterator()
@@ -574,7 +582,7 @@ struct Unit_Transfer_Expansion {
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
                 journalIn: directory, job: copyJob([here("missing")] + (0..<4).map { try here(name($0)) }),
-                fileSystem: provider(source))
+                fileSystem: provider(source, away))
             try await consumer.run()
             let items = await consumer.all
             #expect(items.map(\.item.state) == [.failed, .pending, .failed, .failed, .pending])
@@ -599,7 +607,7 @@ struct Unit_Transfer_Expansion {
         let sources = [try here(name(0)), try here(""), try here(name(1))]
         let job = isCopy ? try copyJob(sources) : newJob(.delete(targets: sources))
         try await withJournalDirectory { directory in
-            let consumer = try ExpansionConsumer(journalIn: directory, job: job, fileSystem: provider(source))
+            let consumer = try ExpansionConsumer(journalIn: directory, job: job, fileSystem: provider(source, away))
             try await consumer.run()
             let items = await consumer.all
             #expect(items.map(\.item.state) == [.pending, .failed, .pending])
@@ -620,7 +628,7 @@ struct Unit_Transfer_Expansion {
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
                 journalIn: directory, job: copyJob((0..<1_200).map { try here(name($0)) }),
-                fileSystem: provider(source))
+                fileSystem: provider(source, away))
             await #expect(throws: error) { try await consumer.run() }
             let first = await consumer.sourcePaths
             #expect(first == Array(paths.prefix(index < 501 ? 1 : 501)))
@@ -647,7 +655,7 @@ struct Unit_Transfer_Expansion {
             })
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source))
+                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source, away))
             try await consumer.run()
             let failed = await consumer.all.filter { $0.item.state == .failed }
             #expect(failed.map(\.item.source) == [try here("top/gone")])
@@ -668,7 +676,7 @@ struct Unit_Transfer_Expansion {
             })
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source))
+                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source, away))
             try await consumer.run()
             #expect(try await consumer.item("top").item.state == .failed)
             // The other 200 were found too, but not saved.
@@ -691,7 +699,7 @@ struct Unit_Transfer_Expansion {
             })
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source))
+                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source, away))
             try await consumer.run()
             #expect(await consumer.sourcePaths == (try ["top", "top/a", "top/b"].map(path)))
             #expect(try await consumer.item("top/a").item.lastError == .nameInvalid("../bad"))
@@ -700,10 +708,10 @@ struct Unit_Transfer_Expansion {
         }
     }
 
+    /// Except `needsDecision`: then the directory is left as it is.
     @Test(
         arguments: [
-            [], [.running], [.running, .awaitingChildren], [.running, .verifying], [.needsDecision],
-            [.running, .paused],
+            [], [.running], [.running, .awaitingChildren], [.running, .verifying], [.running, .paused],
             [.running, .waitingForConnection], [.running, .retryWait],
         ] as [[JobItem.State]])
     func aDirectoryFailsFromEveryStateThatItCanBeIn(states: [JobItem.State]) async throws {
@@ -714,7 +722,7 @@ struct Unit_Transfer_Expansion {
             })
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source),
+                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source, away),
                 onHandOver: { consumer, handOver in
                     guard let top = handOver.items.first, top.isExpanded, top.item.state == .pending else { return }
                     #expect(throws: Never.self) { try consumer.move(top.item.id, through: states) }
@@ -740,7 +748,7 @@ struct Unit_Transfer_Expansion {
             beforeBatch: { path, _ in listed.append(path) })
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob([here("a"), here("b")]), fileSystem: provider(source),
+                journalIn: directory, job: copyJob([here("a"), here("b")]), fileSystem: provider(source, away),
                 onHandOver: { consumer, handOver in
                     guard let first = handOver.items.first, first.item.source?.path == (try? path("a")) else { return }
                     #expect(throws: Never.self) { try consumer.move(first.item.id, through: [state]) }
@@ -761,7 +769,7 @@ struct Unit_Transfer_Expansion {
             })
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source),
+                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source, away),
                 onHandOver: { consumer, handOver in
                     guard let parent = handOver.items.first?.parentItemID else { return }
                     #expect(throws: Never.self) { try consumer.move(parent, through: [.skipped]) }
@@ -779,7 +787,7 @@ struct Unit_Transfer_Expansion {
             [TreeNode("a", .directory(files(1_700))), TreeNode("b", .directory(files(1)))], in: .root, on: source)
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob([here("a"), here("b")]), fileSystem: provider(source),
+                journalIn: directory, job: copyJob([here("a"), here("b")]), fileSystem: provider(source, away),
                 onHandOver: { consumer, handOver in
                     guard let parent = handOver.items.first?.parentItemID,
                         consumer.currentItem(parent).item.source?.path == (try? path("a"))
@@ -799,7 +807,7 @@ struct Unit_Transfer_Expansion {
         let source = try await memory([TreeNode("top", .directory(files(3)))])
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source),
+                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source, away),
                 onHandOver: { consumer, handOver in
                     guard let top = handOver.items.first, top.isExpanded else { return }
                     #expect(throws: Never.self) { try consumer.move(top.item.id, through: [.running, .done]) }
@@ -817,7 +825,7 @@ struct Unit_Transfer_Expansion {
             beforeBatch: { path, _ in throw VFSError.permissionDenied(path) })
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source),
+                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source, away),
                 onHandOver: { consumer, handOver in
                     guard let top = handOver.items.first else { return }
                     #expect(throws: Never.self) { try consumer.move(top.item.id, through: [.running, .done]) }
@@ -849,7 +857,7 @@ struct Unit_Transfer_Expansion {
         let expected = try await walk(.root, on: tree).map(\.path)
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob([here("top"), here("zeta")]), fileSystem: provider(source))
+                journalIn: directory, job: copyJob([here("top"), here("zeta")]), fileSystem: provider(source, away))
             await #expect(throws: error) { try await consumer.run() }
             #expect(await consumer.items.count == 502)
             #expect(await consumer.all.allSatisfy { $0.item.state == .pending })
@@ -869,7 +877,7 @@ struct Unit_Transfer_Expansion {
         let job = try copyJob([here("top")])
         try await withJournalDirectory { directory in
             let first = try ExpansionConsumer(
-                journalIn: directory, job: job, fileSystem: provider(source),
+                journalIn: directory, job: job, fileSystem: provider(source, away),
                 onHandOver: { consumer, handOver in
                     if handOver.items.count == 500 { consumer.cancel() }
                 })
@@ -878,7 +886,7 @@ struct Unit_Transfer_Expansion {
             #expect(await first.items.count == 501)
             try await first.checkAgreement()
 
-            let second = try ExpansionConsumer(journalIn: directory, job: job, fileSystem: provider(source))
+            let second = try ExpansionConsumer(journalIn: directory, job: job, fileSystem: provider(source, away))
             #expect(await second.items.count == 501)
             try await second.run()
             #expect(await second.sourcePaths == expected)
@@ -890,7 +898,7 @@ struct Unit_Transfer_Expansion {
         let source = try await memory([TreeNode("top", .directory(files(3)))])
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
-                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source),
+                journalIn: directory, job: copyJob([here("top")]), fileSystem: provider(source, away),
                 onHandOver: { consumer, _ in consumer.cancel() })
             let run = await consumer.start()
             await #expect(throws: CancellationError.self) { try await run.value }
@@ -953,7 +961,7 @@ struct Unit_Transfer_Expansion {
                 ? .move(sources: targets.map { SourceRef(location: $0) }, destinationDirectory: try here("in"))
                 : .trash(targets: targets))
         try await withJournalDirectory { directory in
-            let consumer = try ExpansionConsumer(journalIn: directory, job: job, fileSystem: provider(source))
+            let consumer = try ExpansionConsumer(journalIn: directory, job: job, fileSystem: provider(source, away))
             try await consumer.run()
             let items = await consumer.all
             #expect(items.map(\.item.source) == targets)
@@ -967,7 +975,7 @@ struct Unit_Transfer_Expansion {
         let source = try await memory([TreeNode("a", .directory(files(3)))])
         let job = newJob(.move(sources: [SourceRef(location: try here("a"))], destinationDirectory: try there("in")))
         try await withJournalDirectory { directory in
-            let consumer = try ExpansionConsumer(journalIn: directory, job: job, fileSystem: provider(source))
+            let consumer = try ExpansionConsumer(journalIn: directory, job: job, fileSystem: provider(source, away))
             try await consumer.run()
             #expect(await consumer.items.count == 4)
             #expect(await consumer.all.allSatisfy { $0.item.action == .copy && $0.removeSourceAfter })
@@ -983,7 +991,7 @@ struct Unit_Transfer_Expansion {
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
                 journalIn: directory, job: newJob(.delete(targets: targets)), mode: .eager,
-                fileSystem: provider(source))
+                fileSystem: provider(source, away))
             try await consumer.run()
             let finished = await consumer.finished
             #expect(await finished.count == consumer.items.count)
@@ -1005,7 +1013,7 @@ struct Unit_Transfer_Expansion {
         try await withJournalDirectory { directory in
             let consumer = try ExpansionConsumer(
                 journalIn: directory, job: newJob(.delete(targets: [try here("top")])), mode: mode,
-                fileSystem: provider(source))
+                fileSystem: provider(source, away))
             try await consumer.run()
             #expect(await consumer.finished.count == 10_601)
             #expect(await consumer.finished.last?.item.source == (try here("top")))

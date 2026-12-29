@@ -24,13 +24,15 @@ extension FileName {
 }
 
 extension TransferItem {
-    /// Where nobody else may write while the item does: its destination and, for a copy, the temporary names beside it.
-    /// A file with such a name can be an item too.
+    /// Where nobody else may write while the item does: its target and, for a copy, the temporary names beside it. A
+    /// file with such a name can be an item too.
     var writtenLocations: [Location] {
-        guard let destination = item.destination else { return [] }
-        guard isCopyOfOneEntry, let directory = destination.path.parent, let name = destination.path.components.last
-        else { return [destination] }
+        guard let target else { return [] }
+        guard isCopyOfOneEntry, let directory = target.path.parent, let name = target.path.components.last
+        else { return [target] }
         let beside = [name.partName, name.oldName].compactMap { try? directory.appending($0) }
-        return [destination] + beside.map { Location(fileSystem: destination.fileSystem, path: $0) }
+        return [target] + beside.map { Location(fileSystem: target.fileSystem, path: $0) }
     }
+
+    var claimKeys: [ClaimKey] { writtenLocations.map(ClaimKey.init) }
 }
