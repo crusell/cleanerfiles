@@ -7,28 +7,40 @@ import VFS
 
 extension FTPSession {
     /// `argument` nil sends the command alone, such as LIST. A line break in it is `nameInvalid`, and nothing is sent.
-    func download(_ command: String, _ argument: [UInt8]? = nil) async throws -> any ByteSource {
-        DownloadSource(try await transfer(.download, command, argument))
+    /// `preparations` are sent right before the command, in the same turn. The transfer fails with the error of one that
+    /// is refused.
+    func download(
+        _ command: String, _ argument: [UInt8]? = nil, after preparations: [FTPCommand] = []
+    ) async throws -> any ByteSource {
+        DownloadSource(try await transfer(.download, command, argument, preparations))
     }
 
-    /// `argument` as for `download`.
-    func upload(_ command: String, _ argument: [UInt8]? = nil) async throws -> any ByteSink {
-        UploadSink(try await transfer(.upload, command, argument))
+    /// The arguments as for `download`.
+    func upload(
+        _ command: String, _ argument: [UInt8]? = nil, after preparations: [FTPCommand] = []
+    ) async throws -> any ByteSink {
+        UploadSink(try await transfer(.upload, command, argument, preparations))
     }
 
     private func transfer(
-        _ direction: DataConnection.Direction, _ command: String, _ argument: [UInt8]?
+        _ direction: DataConnection.Direction, _ command: String, _ argument: [UInt8]?,
+        _ preparations: [FTPCommand]
     ) async throws -> Transfer {
         // A data connection in clear text would break `PROT P`. M5-T08 replaces this with TLS.
         guard !isSecure else { throw VFSError.unsupported(operation: "FTPS data connections") }
         let line = try Self.line(command, argument)
+        let before = try preparations.map { ($0, try $0.line) }
         try await takeTurn()
         let transfer: Transfer
         var opened: DataConnection?
         do {
             let data = try await mode == .passive ? openPassively(direction) : listenActively(direction)
             opened = data
-            let (first, last) = try await exchange { try await connection.start(line) }
+            if let (reply, index) = try await exchange(before), reply.code >= 400, !preparations[index].canBeRefused {
+                throw reply.refusal(of: preparations[index].name)
+            }
+            // The server can keep the offset of a `REST` for the next transfer.
+            let (first, last) = try await exchange(isPrepared: !before.isEmpty) { try await connection.start(line) }
             guard first.code < 300 else { throw first.refusal(of: command) }
             transfer = Transfer(session: self, data: data, last: last, command: command)
             observe(last, of: data, direction, command: command)

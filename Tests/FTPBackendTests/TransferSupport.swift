@@ -68,8 +68,19 @@ func playTransfer(
     return try await server.finish()
 }
 
+/// For a text without "." and "..".
+func path(_ text: String) -> VFSPath {
+    try! VFSPath(components: text.split(separator: "/").map { FileName(raw: Data($0.utf8)) })
+}
+
 func expectInStep(_ session: FTPSession) async throws {
     #expect(try await session.command(CommandLine("PWD")).code == 257)
+}
+
+func expect(
+    _ error: VFSError, _ location: SourceLocation = #_sourceLocation, _ body: () async throws -> Void
+) async {
+    await #expect(throws: error, sourceLocation: location) { try await body() }
 }
 
 func readAll(_ source: any ByteSource) async throws -> [UInt8] {

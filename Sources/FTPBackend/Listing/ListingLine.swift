@@ -23,8 +23,8 @@ struct ListingLine {
 // MARK: MLSD
 
 extension ListingLine {
-    /// `fact=value;fact=value; name` (RFC 3659 section 7).
-    static func facts(_ line: ArraySlice<UInt8>) -> Content? {
+    /// `fact=value;fact=value; name` (RFC 3659 section 7). With `keepsFolder` the listed folder itself is an entry too.
+    static func facts(_ line: ArraySlice<UInt8>, keepsFolder: Bool = false) -> Content? {
         // Without facts, the line is a space and the name.
         if line.first == UInt8(ascii: " ") { return .entry(ListingLine(name: line.dropFirst())) }
         // The target of a link can hold a space.
@@ -42,7 +42,9 @@ extension ListingLine {
                 switch parts.first.map({ String(decoding: $0, as: UTF8.self).lowercased() }) {
                 case "file": result.kind = .file
                 case "dir": result.kind = .directory
-                case "cdir", "pdir": isListedFolder = true
+                case "cdir", "pdir":
+                    result.kind = .directory
+                    isListedFolder = true
                 case "os.unix=slink", "os.unix=symlink":
                     result.kind = .symlink
                     result.target = parts.dropFirst().first
@@ -57,11 +59,11 @@ extension ListingLine {
             default: break
             }
         }
-        return isListedFolder ? .other : .entry(result)
+        return isListedFolder && !keepsFolder ? .other : .entry(result)
     }
 
     /// `YYYYMMDDHHMMSS`, with a fraction that is not used.
-    private static func utc(_ value: ArraySlice<UInt8>) -> Timestamp? {
+    static func utc(_ value: ArraySlice<UInt8>) -> Timestamp? {
         let parts = value.split(separator: UInt8(ascii: "."), maxSplits: 1, omittingEmptySubsequences: false)
         guard let digits = parts.first, digits.count == 14, parts.dropFirst().allSatisfy({ $0.allSatisfy(isDigit) })
         else { return nil }

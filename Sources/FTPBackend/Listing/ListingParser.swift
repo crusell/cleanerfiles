@@ -13,7 +13,8 @@ package struct ListingParser {
     package private(set) var skippedLines = 0
     /// Entries that were dropped because their name could lead out of the folder.
     package private(set) var unsafeNames = 0
-    private var readLines = 0
+    /// Lines that parse, also those that give no entry, such as the listed folder itself.
+    private(set) var readLines = 0
     private var allLines = 0
 
     private let command: Command
@@ -72,11 +73,24 @@ package struct ListingParser {
         if line.kind == .directory, line.name.elementsEqual(".".utf8) || line.name.elementsEqual("..".utf8) {
             return nil
         }
-        let name = FileName(raw: Data(line.name), display: decoded(line.name))
+        let name = FileName(raw: Data(line.name), display: Self.decoded(line.name, encoding))
         guard name.isPathComponent else {
             unsafeNames += 1
             return nil
         }
+        return Self.entry(line, named: name, encoding)
+    }
+
+    /// The entry in the one line of a reply to `MLST`, which can start with a space and name the whole path. nil for a line
+    /// that is none.
+    static func entry(mlst line: [UInt8], named name: FileName, _ encoding: String.Encoding) -> Entry? {
+        let line = line.drop { $0 == UInt8(ascii: " ") }
+        guard case .entry(let facts)? = ListingLine.facts(line, keepsFolder: true) else { return nil }
+        return entry(facts, named: name, encoding)
+    }
+
+    private static func entry(_ line: ListingLine, named name: FileName, _ encoding: String.Encoding) -> Entry {
+        let decoded = { (bytes: ArraySlice<UInt8>) in Self.decoded(bytes, encoding) }
         return Entry(
             name: name, kind: line.kind, size: line.kind == .directory ? nil : line.size, modified: line.modified,
             created: line.created,
@@ -84,10 +98,10 @@ package struct ListingParser {
                 POSIXPermissions(mode: $0 & 0o7777, owner: line.owner.map(decoded), group: line.group.map(decoded))
             },
             symlinkTarget: line.target.flatMap { $0.isEmpty ? nil : decoded($0) },
-            isHidden: line.name.first == UInt8(ascii: "."), backendSpecific: [:])
+            isHidden: name.raw.first == UInt8(ascii: "."), backendSpecific: [:])
     }
 
-    private func decoded(_ bytes: ArraySlice<UInt8>) -> String {
+    static func decoded(_ bytes: some Collection<UInt8>, _ encoding: String.Encoding) -> String {
         String(bytes: bytes, encoding: encoding) ?? String(decoding: bytes, as: UTF8.self)
     }
 }
