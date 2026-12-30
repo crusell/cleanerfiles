@@ -33,6 +33,23 @@ actor FTPUpload: ByteSink {
     var leavesGap: Bool { get async { await content.leavesGap } }
 }
 
+/// `failure` gives the error of a refusal that comes after the first reply.
+struct FTPDownload: ByteSource {
+    private let content: any ByteSource
+    private let failure: @Sendable (any Error) async -> VFSError
+
+    init(_ content: any ByteSource, failure: @escaping @Sendable (any Error) async -> VFSError) {
+        self.content = content
+        self.failure = failure
+    }
+
+    func read(upTo count: Int) async throws -> Data? {
+        do { return try await content.read(upTo: count) } catch { throw await failure(error) }
+    }
+
+    func close() async { await content.close() }
+}
+
 /// What is behind the end of a file.
 struct NoBytes: ByteSource {
     func read(upTo count: Int) -> Data? { nil }

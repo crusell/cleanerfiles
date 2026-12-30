@@ -13,19 +13,28 @@ final class FTPFileSystem: FileSystem {
     private let encoding: String.Encoding
     private let options: FTPOptions
     private let hasMLST: Bool
+    /// `MLSD` in place of `LIST`. `MLST` in the features stands for both (RFC 3659 section 7.8).
+    private let hasMLSD: Bool
     private let isSFTPGo: Bool
     private let isWindows: Bool
     /// `LIST -a` in place of `LIST`.
     private let listsAll: Mutex<Bool>
     private let log: Log
+    private let temporaryName: @Sendable () -> String
 
-    init(id: FileSystemID, session: FTPSession, options: FTPOptions = FTPOptions(), log: Log = Log(.ftpBackend)) {
+    /// `temporaryName` gives a new name for a file that is moved aside.
+    init(
+        id: FileSystemID, session: FTPSession, options: FTPOptions = FTPOptions(), log: Log = Log(.ftpBackend),
+        temporaryName: @escaping @Sendable () -> String = { ".cfm-\(UUID().uuidString)" }
+    ) {
+        self.temporaryName = temporaryName
         self.id = id
         self.session = session
         self.options = options
         self.log = log
         encoding = session.features.supports("UTF8") ? .utf8 : options.encoding.encoding
-        hasMLST = session.features.supports("MLST") || session.features.supports("MLSD")
+        hasMLST = session.features.supports("MLST")
+        hasMLSD = hasMLST || session.features.supports("MLSD")
         isSFTPGo = session.greeting.lowercased().contains("sftpgo")
         isWindows = session.system?.lowercased().contains("windows_nt") == true
         listsAll = Mutex(options.listCommand != .list)
@@ -57,20 +66,21 @@ final class FTPFileSystem: FileSystem {
             throw VFSError.nameInvalid(display)
         }
         let name = FileName(raw: raw, display: ListingParser.decoded(raw, encoding))
-        guard name.isPathComponent, !raw.contains(where: isRefused) else { throw VFSError.nameInvalid(display) }
+        guard name.isPathComponent, !isRefused(name) else { throw VFSError.nameInvalid(display) }
         return name
     }
 
-    /// SFTPGo and Windows take a backslash for a slash, so `a\b` would be the file `b` in `a`.
-    private func isRefused(_ byte: UInt8) -> Bool {
-        byte == UInt8(ascii: "\r") || byte == UInt8(ascii: "\n")
-            || (isSFTPGo || isWindows) && byte == UInt8(ascii: "\\")
+    /// SFTPGo and Windows take a backslash for a slash, so `a\b` would be the file `b` in `a`. The byte alone does not tell,
+    /// because it is also the second one of characters such as `表` in Shift_JIS.
+    private func isRefused(_ name: FileName) -> Bool {
+        name.raw.contains(UInt8(ascii: "\r")) || name.raw.contains(UInt8(ascii: "\n"))
+            || (isSFTPGo || isWindows) && ListingParser.decoded(name.raw, encoding).contains("\\")
     }
 
     /// The path as the server gets it. Every argument with a path comes from here, so a name that is refused is never sent.
     /// The byte 0xFF goes out once: vsftpd and SFTPGo would take two of them for two, and ProFTPD takes one for one.
     private func bytes(_ path: VFSPath) throws -> [UInt8] {
-        if let name = path.components.first(where: { $0.raw.contains(where: isRefused) }) {
+        if let name = path.components.first(where: isRefused) {
             throw VFSError.nameInvalid(name.display)
         }
         guard path != .root else { return Array("/".utf8) }
@@ -111,9 +121,33 @@ final class FTPFileSystem: FileSystem {
     }
 
     private func list(_ directory: VFSPath, _ yield: ([Entry]) -> Void) async throws {
-        let source = try await openListing(directory)
-        var parser = ListingParser(
-            hasMLST ? .mlsd : .list, encoding: encoding, timeZone: options.serverTimeZone, now: Date())
+        let path = try bytes(directory)
+        if hasMLSD { return try await list(.mlsd, yield) { try await session.download("MLSD", path) } }
+        // A path with a space would not work as an argument of `LIST`.
+        let folder = [FTPCommand("CWD", path)]
+        if listsAll.withLock({ $0 }) {
+            var isStarted = false
+            do {
+                return try await list(.list) { batch in
+                    isStarted = true
+                    yield(batch)
+                } from: {
+                    try await session.download("LIST -a", after: folder)
+                }
+            } catch let error as VFSError
+                where options.listCommand == .automatic && error.isPermanentRefusal && !isStarted
+            {}
+        }
+        try await list(.list, yield) { try await session.download("LIST", after: folder) }
+        // Not if the folder was the reason.
+        listsAll.withLock { $0 = false }
+    }
+
+    private func list(
+        _ command: ListingParser.Command, _ yield: ([Entry]) -> Void, from open: () async throws -> any ByteSource
+    ) async throws {
+        let source = try await open()
+        var parser = ListingParser(command, encoding: encoding, timeZone: options.serverTimeZone, now: Date())
         do {
             var batch: [Entry] = []
             while let piece = try await source.read(upTo: 64 << 10) {
@@ -138,22 +172,6 @@ final class FTPFileSystem: FileSystem {
         }
     }
 
-    private func openListing(_ directory: VFSPath) async throws -> any ByteSource {
-        let path = try bytes(directory)
-        if hasMLST { return try await session.download("MLSD", path) }
-        // A path with a space would not work as an argument of `LIST`.
-        let folder = [FTPCommand("CWD", path)]
-        if listsAll.withLock({ $0 }) {
-            do { return try await session.download("LIST -a", after: folder) } catch let error as VFSError
-                where options.listCommand == .automatic && error.isPermanentRefusal
-            {}
-        }
-        let source = try await session.download("LIST", after: folder)
-        // Not if the folder was the reason.
-        listsAll.withLock { $0 = false }
-        return source
-    }
-
     func stat(_ path: VFSPath, followSymlinks: Bool) async throws -> Entry {
         try await reporting(.look, path) {
             guard let entry = try await entry(path) else { throw VFSError.notFound(path) }
@@ -162,7 +180,8 @@ final class FTPFileSystem: FileSystem {
             if try await ask("CWD", path) != nil {
                 return Entry(name: entry.name, kind: .directory, isHidden: entry.isHidden, backendSpecific: [:])
             }
-            guard let size = try await size(path) else { throw VFSError.notFound(path) }
+            let size = try await size(path)
+            guard size != nil || !session.features.supports("SIZE") else { throw VFSError.notFound(path) }
             return Entry(
                 name: entry.name, kind: .file, size: size, modified: try await modified(path),
                 isHidden: entry.isHidden, backendSpecific: [:])
@@ -200,6 +219,16 @@ final class FTPFileSystem: FileSystem {
             case let error: throw error
             }
         }
+        if found == nil, name.raw.first == UInt8(ascii: "."), !hasMLSD, !listsAll.withLock({ $0 }) {
+            // `LIST` leaves these names out.
+            if try await ask("CWD", path) != nil {
+                return Entry(name: name, kind: .directory, isHidden: true, backendSpecific: [:])
+            }
+            guard let size = try await size(path) else { return nil }
+            return Entry(
+                name: name, kind: .file, size: size, modified: try await modified(path), isHidden: true,
+                backendSpecific: [:])
+        }
         guard let entry = found, entry.kind == .file else { return found }
         let size = try await size(path)
         return Entry(
@@ -208,7 +237,8 @@ final class FTPFileSystem: FileSystem {
             created: entry.created, permissions: entry.permissions, isHidden: entry.isHidden, backendSpecific: [:])
     }
 
-    /// What there is, nil if there is nothing. Unlike `entry` it lists the folder only if there is no other way.
+    /// What there is, nil if there is nothing. Unlike `entry` it lists the folder only if there is no other way, and so
+    /// takes a link that leads nowhere for nothing.
     private func kind(_ path: VFSPath) async throws -> Entry.Kind? {
         guard !hasMLST, session.features.supports("SIZE") else { return try await entry(path)?.kind }
         if try await size(path) != nil { return .file }
@@ -235,7 +265,9 @@ final class FTPFileSystem: FileSystem {
         guard offset == 0 || hasREST else { throw VFSError.unsupported(operation: "resume") }
         return try await reporting(.read, path) {
             do {
-                return try await session.download("RETR", bytes(path), after: offset > 0 ? [Self.rest(offset)] : [])
+                return FTPDownload(
+                    try await session.download("RETR", bytes(path), after: offset > 0 ? [Self.rest(offset)] : [])
+                ) { [self] in await failure($0, .read, at: path) }
             } catch VFSError.other("ftp", 554, _) where offset > 0 {
                 // ProFTPD refuses to start at the end.
                 guard let size = try await remoteSize(path), size <= offset else {
@@ -292,7 +324,11 @@ final class FTPFileSystem: FileSystem {
     /// nil if the server does not tell it.
     private func remoteSize(_ path: VFSPath) async throws -> UInt64? {
         do {
-            return !hasMLST && session.features.supports("SIZE") ? try await size(path) : try await entry(path)?.size
+            // The size of a link is that of its text.
+            if hasMLST, let entry = try await entry(path), entry.kind == .file, let size = entry.size { return size }
+            if hasMLST || session.features.supports("SIZE") { return try await size(path) }
+            guard let entry = try await entry(path), entry.kind == .file else { return nil }
+            return entry.size
         } catch let error as VFSError where !error.endsSession { return nil }
     }
 
@@ -352,19 +388,41 @@ final class FTPFileSystem: FileSystem {
             }
             throw overwrite ? VFSError.isADirectory(to) : .alreadyExists(to)
         }
-        var (reply, index) = try await session.send(commands)
-        // The server may not replace a file. A server can take both spellings for one file and not say so, and then this
-        // would remove the source.
-        if index == 1, reply.code >= 500, target != nil, !isSpelling,
-            meaning((reply.code, reply.text), to) != .permissionDenied
-        {
-            guard try await kind(from) != .directory else { throw VFSError.notADirectory(to) }
-            _ = try await reporting(.look, to) { try await send("DELE", to) }
-            (reply, index) = try await session.send(commands)
-        }
+        let (reply, index) = try await session.send(commands)
         guard reply.code >= 400 else { return }
         let refusal = reply.refusal(of: commands[index].name)
-        throw index == 0 ? await failure(refusal, .look, at: from) : await failure(refusal, .create, at: to)
+        guard index == 1 else { throw await failure(refusal, .look, at: from) }
+        // The server may not replace a file. Two spellings can be one file on a server that does not say so.
+        if target != nil, !isSpelling, let (code, text) = refusal.ftpRefusal,
+            [nil, .alreadyExists].contains(meaning((code, text), to))
+        {
+            switch try await reporting(.look, from, { try await kind(from) }) {
+            case nil: throw VFSError.notFound(from)
+            case .directory: throw VFSError.notADirectory(to)
+            default: break
+            }
+            if try await replace(to, commands) { return }
+        }
+        throw await failure(refusal, target == nil ? .create : .write, at: to)
+    }
+
+    /// Moves the file at `path` aside, sends the commands of a rename to its name, and removes it. If the rename is refused
+    /// for another reason than the file, the file goes back. False if nothing has changed.
+    private func replace(_ path: VFSPath, _ commands: [FTPCommand]) async throws -> Bool {
+        guard let parent = path.parent else { return false }
+        let aside = try parent.appending(FileName(raw: Data(temporaryName().utf8)))
+        func move(_ from: VFSPath, _ to: VFSPath) async throws -> Bool {
+            try await session.send([FTPCommand("RNFR", bytes(from)), FTPCommand("RNTO", bytes(to))]).reply.code < 400
+        }
+        guard try await move(path, aside) else { return false }
+        guard try await session.send(commands).reply.code < 400 else {
+            if try await !move(aside, path) {
+                log.error("A file that was to be replaced stays under a temporary name")
+            }
+            return false
+        }
+        if try await ask("DELE", aside) == nil { log.warning("A replaced file stays under a temporary name") }
+        return true
     }
 
     private func isSpelling(_ path: VFSPath, of other: VFSPath) -> Bool {

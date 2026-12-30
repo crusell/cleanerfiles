@@ -49,6 +49,20 @@ struct Unit_FTP_Mapping {
         }
     }
 
+    /// Some servers take `-a` for the name of a file and find that out after the first reply.
+    @Test func aLateRefusalOfTheOption() async throws {
+        let refused = "C: LIST -a\nS: 150 Go\nD: close\nS: 550 No such file\n"
+        try await play(
+            old,
+            passive + "C: CWD /d\nS: 250 OK\n" + refused + listing("d", "LIST", [line("a b", 5)])
+                + listing("d", "LIST", [])
+        ) { files in
+            let entries = try await files.entries(path("d"))
+            #expect(entries.count == 1)
+            _ = try await files.entries(path("d"))
+        }
+    }
+
     @Test(arguments: [(FTPOptions.ListCommand.listAll, "LIST -a"), (.list, "LIST")])
     func theListCommandOfTheUser(_ option: FTPOptions.ListCommand, _ command: String) async throws {
         var options = FTPOptions()
@@ -154,7 +168,51 @@ struct Unit_FTP_Mapping {
         }
     }
 
+    /// The size is not known then, but the file is there.
+    @Test func statOfALinkWithoutSIZE() async throws {
+        let folder = listing("d", "LIST -a", ["lrwxrwxrwx 1 u g 1 Jan  1  2020 a b -> x"])
+        try await play([], folder + "C: CWD /d/a b\nS: 550 No") { files in
+            let target = try await files.stat(file, followSymlinks: true)
+            #expect(target.kind == .file)
+            #expect(target.size == nil)
+        }
+    }
+
+    /// `LIST` leaves out the names with a dot, such as the temporary names of the transfer engine.
+    @Test func statOfAHiddenName() async throws {
+        var options = FTPOptions()
+        options.listCommand = .list
+        let folder = listing("d", "LIST", [])
+        try await play(
+            old,
+            folder + "C: CWD /d/.x\nS: 550 No\nC: SIZE /d/.x\nS: 213 7\nC: MDTM /d/.x\nS: 550 No\n" + folder
+                + "C: CWD /d/.x\nS: 250 OK\n" + folder + "C: CWD /d/.x\nS: 550 No\nC: SIZE /d/.x\nS: 550 No",
+            options: options
+        ) { files in
+            let hidden = path("d/.x")
+            #expect(try await files.stat(hidden, followSymlinks: true).size == 7)
+            let folder = try await files.stat(hidden, followSymlinks: true)
+            #expect(folder.kind == .directory)
+            await expect(.notFound(hidden)) { _ = try await files.stat(hidden, followSymlinks: true) }
+        }
+    }
+
+    /// `MLSD` alone in the features does not promise `MLST`.
+    @Test func statWithMLSDAlone() async throws {
+        try await play(["MLSD"], facts(of: "d", ["type=file;size=5; a b"])) { files in
+            let entry = try await files.stat(file, followSymlinks: true)
+            #expect(entry.size == 5)
+        }
+    }
+
     // MARK: - Reading
+
+    @Test func aLateRefusalOfADownload() async throws {
+        let refused = passive + "C: RETR /d/a b\nS: 150 Go\nD: close\n"
+        try await play(old, refused + "S: 550 Permission denied") { files in
+            await expect(.permissionDenied(file)) { _ = try await files.readAll(file) }
+        }
+    }
 
     @Test func read() async throws {
         let retrieve = "C: RETR /d/a b\nS: 150 Go\nD: hello\nD: close\nS: 226 Done\n"
@@ -305,6 +363,22 @@ struct Unit_FTP_Mapping {
         }
     }
 
+    @Test func theSizeOfALinkIsNotThatOfTheFile() async throws {
+        let folder = listing("d", "LIST -a", ["lrwxrwxrwx 1 u g 1 Jan  1  2020 a b -> x"])
+        try await play([], store() + folder) { files in
+            try await files.writeFile(file, hello, options: truncate)
+        }
+    }
+
+    @Test func theSizeWithoutTheFact() async throws {
+        try await play(
+            [facts, "SIZE"], store() + "C: MLST /d/a b\nS: 250-Listing\nS:  type=file; a b\nS: 250 End\n" + size(4)
+        ) {
+            files in
+            await expect(.connectionLost) { try await files.writeFile(file, hello, options: truncate) }
+        }
+    }
+
     // MARK: - Changing
 
     @Test func createDirectory() async throws {
@@ -365,14 +439,42 @@ struct Unit_FTP_Mapping {
         }
     }
 
+    private let source = "C: SIZE /d/a b\nS: 213 1\n"
+    private let aside = "C: RNFR /d/c\nS: 350 Go on\nC: RNTO /d/.aside\n"
+    private let back = "C: RNFR /d/.aside\nS: 350 Go on\nC: RNTO /d/c\n"
+
+    /// A server that does not replace a file by itself: the old one goes aside first.
     @Test func renameOverAFile() async throws {
+        let refused = target + move + "S: 553 Exists\n" + source + aside + "S: 250 Done\n" + move + "S: 250 Done\n"
         try await play(
             old,
-            target + move + "S: 250 Done\n" + target + move + "S: 553 Exists\nC: SIZE /d/a b\nS: 213 1\n"
-                + "C: DELE /d/c\nS: 250 Done\n" + move + "S: 250 Done"
+            target + move + "S: 250 Done\n" + refused + "C: DELE /d/.aside\nS: 250 Done\n" + refused
+                + "C: DELE /d/.aside\nS: 550 No"
         ) { files in
-            try await files.rename(file, to: path("d/c"), overwrite: true)
-            try await files.rename(file, to: path("d/c"), overwrite: true)
+            for _ in 1...3 { try await files.rename(file, to: path("d/c"), overwrite: true) }
+        }
+    }
+
+    /// Whatever the reason of the refusal is, the old file stays.
+    @Test func aRefusedRenameOverAFile() async throws {
+        let refused = target + move + "S: 550 Failed\n" + source
+        let look = listing("d", "LIST -a", [line("c", 1)]) + "C: SIZE /d/c\nS: 213 1\nC: MDTM /d/c\nS: 550 No\n"
+        try await play(
+            old,
+            refused + aside + "S: 550 Failed\n" + look
+                + refused + aside + "S: 250 Done\n" + move + "S: 550 Failed\n" + back + "S: 250 Done\n" + look
+                + target + move + "S: 502 No\n" + target + move + "S: 553 Permission denied\n"
+                + target + move + "S: 552 Full\n" + target + move
+                + "S: 550 No such file\n" + target + move + "S: 550 Failed\nC: SIZE /d/a b\nS: 550 No\n"
+                + "C: CWD /d/a b\nS: 550 No"
+        ) { files in
+            let target = path("d/c")
+            for error in [
+                VFSError.permissionDenied(target), .permissionDenied(target), .unsupported(operation: "RNTO"),
+                .permissionDenied(target), .quotaExceeded, .notFound(target), .notFound(file),
+            ] {
+                await expect(error) { try await files.rename(file, to: target, overwrite: true) }
+            }
         }
     }
 
@@ -382,14 +484,13 @@ struct Unit_FTP_Mapping {
         try await play(
             old,
             target + "C: RNFR /d/a b\nS: 550 Not found\n" + target + move + "S: 553 Exists\nC: SIZE /d/a b\n"
-                + isDirectory + target + move + "S: 553 Permission denied\n"
+                + isDirectory
                 + "C: SIZE /d/c\nS: 550 No\nC: CWD /d/c\nS: 250 OK\nC: SIZE /d/a b\nS: 213 1\n"
                 + isAbsent + "C: RNFR /d/a b\nS: 550 Not found"
         ) { files in
             let target = path("d/c")
             await expect(.notFound(file)) { try await files.rename(file, to: target, overwrite: true) }
             await expect(.notADirectory(target)) { try await files.rename(file, to: target, overwrite: true) }
-            await expect(.permissionDenied(target)) { try await files.rename(file, to: target, overwrite: true) }
             await expect(.isADirectory(target)) { try await files.rename(file, to: target, overwrite: true) }
             await expect(.notFound(file)) { try await files.rename(file, to: target, overwrite: true) }
         }
@@ -551,6 +652,14 @@ struct Unit_FTP_Mapping {
             let error = VFSError.nameInvalid("a\\b")
             #expect(throws: error) { try files.makeName("a\\b") }
             await expect(error) { try await files.remove(path("a\\b")) }
+        }
+        // Its second byte is that of the backslash.
+        var options = FTPOptions()
+        options.encoding = .shiftJIS
+        try await play([], "", system: "Windows_NT", options: options) { files in
+            let name = try files.makeName("表")
+            #expect(Array(name.raw) == [0x95, 0x5C])
+            #expect(throws: VFSError.nameInvalid("a\\")) { try files.makeName("a\\") }
         }
     }
 
@@ -718,7 +827,8 @@ private func play(
         """
     let server = try TranscriptServer(Transcript(name: "inline", text: login + script))
     let files = FTPFileSystem(
-        id: .connection(UUID()), session: try await transferSession(port: server.port), options: options)
+        id: .connection(UUID()), session: try await transferSession(port: server.port), options: options,
+        temporaryName: { ".aside" })
     do { try await body(files) } catch { Issue.record(error) }
     await files.disconnect()
     try await server.finish()
