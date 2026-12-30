@@ -11,10 +11,10 @@ extension TransferQueue {
     /// Does nothing if there is nothing to clean up now. `schedule` calls this after every event, so what waits for a
     /// run or a connection is not missed.
     func startCleanUp(of record: ActiveJob) {
-        guard record.cleanUp == nil, nextLeftover(of: record) != nil else { return }
-        // Only a halt cancels this task, and it takes no slot.
+        guard !isEnding, record.cleanUp == nil, nextLeftover(of: record) != nil else { return }
+        // Only the end of the queue cancels this task, and it takes no slot.
         record.cleanUp = Task {
-            while let item = self.nextLeftover(of: record) {
+            while !self.isEnding, let item = self.nextLeftover(of: record) {
                 record.beingCleanedUp = item
                 await self.discard(item, of: record)
                 record.beingCleanedUp = nil

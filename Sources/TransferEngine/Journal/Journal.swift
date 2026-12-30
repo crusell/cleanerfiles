@@ -107,9 +107,10 @@ package final class Journal {
 
     /// Opens the journal in `directory`. One that is damaged, or that a newer engine has written, gets another name,
     /// `setAside`, and an empty one takes its place. Any other error is thrown, because the file may be good.
+    /// `onSetAside` gets the new name before the empty one is made, which can fail.
     package static func openOrReplace(
         directory: URL, engineBuild: String, systemBootedAt: Date?, resumesInterruptedTransfers: Bool,
-        now: @escaping () -> Date, openingHook: OpeningHook = { _, _ in }
+        now: @escaping () -> Date, onSetAside: (URL) -> Void = { _ in }, openingHook: OpeningHook = { _, _ in }
     ) throws -> (journal: Journal, setAside: URL?) {
         func open() throws -> Journal {
             try Journal(
@@ -120,6 +121,7 @@ package final class Journal {
             return (try open(), nil)
         } catch let error where meansDamage(error) {
             let setAside = try setAside(in: directory, at: now())
+            onSetAside(setAside)
             return (try open(), setAside)
         }
     }
@@ -272,7 +274,7 @@ package final class Journal {
     }
 
     /// Renames the closed journal with the files that belong to it, and returns its new place. Overwrites nothing.
-    private static func setAside(in directory: URL, at date: Date) throws -> URL {
+    static func setAside(in directory: URL, at date: Date) throws -> URL {
         let files = FileManager.default
         let time = date.formatted(Date.ISO8601FormatStyle(dateSeparator: .omitted, timeSeparator: .omitted))
         let endings = ["", "-wal", "-shm"]
@@ -429,6 +431,13 @@ package final class Journal {
         ) { try $0.uuid("id") }
     }
 
+    /// The jobs in state `completed` that ended before `limit`.
+    package func completedJobs(endedBefore limit: Date) throws -> [JobID] {
+        try select(
+            ["id"], "FROM jobs WHERE state = '\(JobState.completed.rawValue)' AND finished_at < ?", [Value(limit)]
+        ) { try $0.uuid("id") }
+    }
+
     /// Removes jobs with everything that belongs to them.
     package func remove(_ jobs: [JobID]) throws {
         try write {
@@ -472,6 +481,15 @@ package final class Journal {
     /// The items of a job, in discovery order.
     package func items(of job: JobID) throws -> [TransferItem] {
         try select(Self.itemColumns, "FROM items WHERE job_id = ? ORDER BY id", [Value(job)], read: Self.item)
+    }
+
+    /// At most `limit` of them, after the first `offset`.
+    package func items(of job: JobID, offset: Int, limit: Int) throws -> [TransferItem] {
+        // The index has the ids of the job, but not in order. So only ids are sorted, and no other row is read.
+        try select(
+            Self.itemColumns,
+            "FROM items WHERE id IN (SELECT id FROM items WHERE job_id = ? ORDER BY id LIMIT ? OFFSET ?) ORDER BY id",
+            [Value(job), Value(limit), Value(offset)], read: Self.item)
     }
 
     /// Those of them that are in one of `states`.

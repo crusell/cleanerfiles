@@ -276,6 +276,119 @@ struct Unit_Transfer_RecoveryHalt: SchedulerFixtures {
         }
     }
 
+    /// The file is no database, and the disk refuses a new one. A later start finds nothing left to report.
+    @Test func theOldPathIsReportedAlsoWithoutANewJournal() async throws {
+        try await withJournalDirectory { directory in
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let damaged = Data(repeating: 0x5A, count: 10_000)
+            try damaged.write(to: directory.appendingPathComponent(Journal.fileName))
+            let events = Watched<[Reported]>([])
+            let openings = Watched(0)
+            await #expect(throws: diskFull) {
+                _ = try await openQueue(
+                    in: directory, sessions: FakeSessions(), events: events,
+                    openingHook: { [diskFull] stage, _ in
+                        guard stage == .connected else { return }
+                        openings.update { $0 += 1 }
+                        if openings.value == 2 { throw diskFull }
+                    })
+            }
+            #expect(events.problems.count == 2)
+            #expect(events.problems.last == .journalUnavailable(.insufficientSpace))
+            let old = try #require(events.problems.first?.oldJournal)
+            #expect(try Data(contentsOf: URL(fileURLWithPath: old)) == damaged)
+
+            let next = try await openQueue(in: directory, sessions: FakeSessions())
+            #expect(next.problems.isEmpty)
+            let id = try await next.queue.submit(spec(), items: files(1))
+            #expect(try await next.end(of: id).state == .completed)
+            await next.queue.loseEngine()
+        }
+    }
+
+    enum Unreadable: String, CaseIterable, Sendable {
+        case job = "UPDATE job_specs SET spec = x'00'"
+        case item = "UPDATE items SET source = x'00'"
+    }
+
+    /// Leaves a job with a row that the opening of the journal does not read, only the restore. Returns its rows.
+    private func leaveUnreadableRow(_ row: Unreadable, in directory: URL) async throws -> [[Database.Value]] {
+        let first = try await openQueue(
+            in: directory, sessions: FakeSessions(), performer: FakePerformer(holds: true), runningItems: 1)
+        let id = try await first.queue.submit(spec(), items: files(2))
+        try await first.queue.pause(id)
+        await first.queue.loseEngine()
+        let path = directory.appendingPathComponent(Journal.fileName).path
+        let database = try Database(path: path)
+        try database.execute(row.rawValue)
+        database.close()
+        return try rows(of: path)
+    }
+
+    private func rows(of journal: String) throws -> [[Database.Value]] {
+        let database = try Database(path: journal)
+        defer { database.close() }
+        return try database.run("SELECT job_id, spec FROM job_specs")
+            + database.run("SELECT id, job_id, source, destination FROM items ORDER BY id")
+    }
+
+    @Test(arguments: Unreadable.allCases)
+    func aJournalWithARowThatCannotBeReadIsReplaced(_ row: Unreadable) async throws {
+        try await withJournalDirectory { directory in
+            let left = try await leaveUnreadableRow(row, in: directory)
+
+            let second = try await openQueue(in: directory, sessions: FakeSessions())
+            #expect(second.problems.count == 1)
+            let old = try #require(second.problems.first?.oldJournal)
+            #expect(old.hasSuffix("/journal-corrupt-20010101T000000Z.sqlite"))
+            #expect(left.count == 3)
+            #expect(try rows(of: old) == left)
+            #expect(try await second.queue.jobs().isEmpty)
+            let id = try await second.queue.submit(spec(), items: files(1))
+            #expect(try await second.end(of: id).state == .completed)
+            await second.queue.loseEngine()
+
+            let third = try await openQueue(in: directory, sessions: FakeSessions())
+            #expect(third.problems.isEmpty)
+            #expect(try await third.queue.jobs().map(\.id) == [id])
+            await third.queue.loseEngine()
+        }
+    }
+
+    @Test func anUnreadableJournalWithoutANewOneIsReportedToo() async throws {
+        try await withJournalDirectory { directory in
+            let left = try await leaveUnreadableRow(.item, in: directory)
+            let file = directory.appendingPathComponent(Journal.fileName)
+            let problems = Watched<[QueueProblem]>([])
+            await #expect(throws: DatabaseError.self) {
+                _ = try await TransferQueue.open(
+                    directory: directory, engineBuild: "1", systemBootedAt: .distantPast, sessions: FakeSessions(),
+                    settings: EngineSettings(), clock: ManualClock().engineClock, performer: FakePerformer(),
+                    onEvent: { event in
+                        guard case .queueProblem(let problem) = event else { return }
+                        problems.update { $0.append(problem) }
+                        // Something is in the way of the new journal.
+                        if problem.oldJournal != nil {
+                            try? FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+                        }
+                    })
+            }
+            #expect(problems.value.count == 2)
+            guard case .journalUnavailable(.other(domain: "SQLite", _, message: ""))? = problems.value.last else {
+                Issue.record("\(problems.value)")
+                return
+            }
+            let old = try #require(problems.value.first?.oldJournal)
+            #expect(try rows(of: old) == left)
+
+            try FileManager.default.removeItem(at: file)
+            let next = try await openQueue(in: directory, sessions: FakeSessions())
+            #expect(next.problems.isEmpty)
+            #expect(try await next.queue.jobs().isEmpty)
+            await next.queue.loseEngine()
+        }
+    }
+
     /// The opening went well, and the first write after it did not. Nothing stays open.
     @Test func aRestoreThatFailsIsReportedOnceAndCanBeRepeated() async throws {
         try await withJournalDirectory { directory in
@@ -307,12 +420,21 @@ struct Unit_Transfer_RecoveryHalt: SchedulerFixtures {
                 Issue.record("\(events.problems)")
                 return
             }
+            #expect(
+                try FileManager.default.contentsOfDirectory(atPath: directory.path).allSatisfy {
+                    !$0.contains("corrupt")
+                })
             try setRefusal(false)
             let second = try await openQueue(in: directory, sessions: FakeSessions())
             #expect(try await second.state(of: id) == .running)
             await second.queue.loseEngine()
         }
     }
+}
+
+extension QueueProblem {
+    /// The path, if the journal was replaced.
+    fileprivate var oldJournal: String? { if case .journalReplaced(let path) = self { path } else { nil } }
 }
 
 extension TransferQueue {

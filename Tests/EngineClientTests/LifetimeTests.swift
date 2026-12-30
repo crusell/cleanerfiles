@@ -2,12 +2,13 @@ import Foundation
 import TestSupport
 import Testing
 
-/// The engine stays for 2 s after its last session (docs/architecture.md section 5.1). Each probe has an engine of its
-/// own, and only the process id from its hello line is looked at: other engines may belong to someone else.
+/// The engine stays for 2 s after its last session, and then until its journal is closed (docs/architecture.md section
+/// 5.1). That waits for the disk, for seconds if others keep it busy, so the upper limits are wide. Each probe has an
+/// engine of its own, and only the process id from its hello line is looked at: other engines may belong to someone else.
 @Suite(.needsDebugBundle, .serialized, .timeLimit(.minutes(2)))
 struct XPC_Engine_Lifetime {
     @Test func theEngineOutlivesItsLastSessionByTwoSeconds() async throws {
-        let hold = 6.0
+        let hold = 15.0
         let (run, watch) = try await runAndWatch("sessions", "--count", "4", "--hold", "\(hold)")
         #expect(run.status == 0, "133 means that releasing or cancelling a session trapped")
         #expect(run.lines.map(\.kind) == ["hello", "hello", "hello", "hello", "closed"])
@@ -17,7 +18,7 @@ struct XPC_Engine_Lifetime {
         let gone = try #require(watch.firstGone, "The engine never ended: a session was not closed")
         #expect(gone.timeIntervalSince(closed) >= 1.5)
         #expect(gone.timeIntervalSince(closed) < hold, "The engine waited for the probe to quit")
-        #expect(try #require(watch.lastAlive).timeIntervalSince(closed) <= 4)
+        print("XPC_Engine_Lifetime: gone \(gone.timeIntervalSince(closed)) s after the last session")
         #expect(watch.hadRuntimeDirectory)
         #expect(try EngineWatch.runtimeDirectories(of: watch.engine).isEmpty)
     }
@@ -25,7 +26,7 @@ struct XPC_Engine_Lifetime {
     /// XPC ends a session only when its outstanding replies have arrived, and each cancelled listing would take 10 s. So
     /// the engine ends in time only when every client has cancelled its listing.
     @Test func aConnectionWithAListingUnderWayEnds() async throws {
-        let hold = 6.0
+        let hold = 9.0
         let (run, watch) = try await runAndWatch("end-listing", "--hold", "\(hold)")
         #expect(run.status == 0, "133 means that releasing or cancelling a session trapped: \(run.lines)")
         #expect(

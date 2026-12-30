@@ -7,7 +7,7 @@
 
     /// `EngineClient` and `RemoteFileSystem` in the probe against the real engine and its debug connection
     /// (docs/testing.md section 12).
-    @Suite(.needsDebugBundle, .timeLimit(.minutes(2)))
+    @Suite(.needsDebugBundle, .timeLimit(.minutes(10)))
     struct XPC_Engine_RoundTrip {
         @Test func aHundredThousandEntriesArriveInOrder() async throws {
             let run = try await ProbeRun.run(["list", "--files", "100000"], in: #require(DebugBundle.url))
@@ -96,6 +96,35 @@
                         if case VFSError.nameInvalid = error { true } else { false }
                     }
                 }
+            }
+        }
+
+        @Test func aSubmittedCopyIsIdentical() async throws {
+            try await TransferTrees.withFolder { folder in
+                let source = folder.appending(path: "source")
+                let destination = folder.appending(path: "destination")
+                try await onDedicatedThread {
+                    let names = source.path + "/nested/deeper/names"
+                    for path in [
+                        source.path, source.path + "/empty folder", source.path + "/nested",
+                        source.path + "/nested/deeper", names, destination.path,
+                    ] { try TransferTrees.makeFolder(path) }
+                    let content = SeededContent(seed: 4)
+                    try TransferTrees.write(Data(), to: source.path + "/empty")
+                    try TransferTrees.write(content.bytes(at: 0, count: 5 << 20 | 1), to: source.path + "/nested/large")
+                    for (index, name) in SeedTree.specialNames.enumerated() {
+                        try TransferTrees.write(
+                            content.bytes(at: UInt64(index) * 100, count: 100), to: "\(names)/\(name.display)")
+                    }
+                }
+                let run = try await TransferGate.shared.run(
+                    ["submit", "--source", source.path, "--destination", destination.path],
+                    in: #require(DebugBundle.url))
+                #expect(run.status == 0, "\(run.lines)")
+                #expect(run.lines("finished").map(\.state) == ["completed"], "\(run.lines)")
+                #expect(run.lines("jobStateChanged").last?.state == "completed", "\(run.lines)")
+                let copy = destination.appending(path: "source")
+                #expect(try await onDedicatedThread { try TransferTrees.differences(source, copy) } == [])
             }
         }
 

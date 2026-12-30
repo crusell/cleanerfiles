@@ -22,7 +22,9 @@ final class SessionOwner: Sendable {
     ) {
         self.engine = engine
         self.requirement = requirement
-        idleExit = IdleExit(grace: grace, onIdle: onIdle)
+        idleExit = IdleExit(
+            grace: grace, isWorking: { [jobs = engine.jobs] in await jobs.isWorking() },
+            beginShutdown: { [jobs = engine.jobs] in jobs.beginShutdown() }, onIdle: onIdle)
     }
 
     func accept(_ request: XPCListener.IncomingSessionRequest) -> XPCListener.IncomingSessionRequest.Decision {
