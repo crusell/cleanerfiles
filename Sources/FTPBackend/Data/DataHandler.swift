@@ -22,6 +22,8 @@ final class DataHandler: ChannelInboundHandler {
     private(set) var context: ChannelHandlerContext?
     private let connecting: EventLoopPromise<Void>
     private let opening: EventLoopPromise<Void>
+    /// `opening` has succeeded.
+    private var isOpen = false
     private(set) var state = DataConnection.State()
 
     /// Download: what has arrived and was not asked for yet. While the server has not closed the connection this is at
@@ -32,6 +34,10 @@ final class DataHandler: ChannelInboundHandler {
     private var reader: EventLoopPromise<ByteBuffer?>?
     /// Download: the server has closed the connection in order.
     private(set) var isAtEnd = false
+    /// The server has begun its part of the TLS handshake.
+    fileprivate var hasServerHello = false
+    /// What ends the connection when the TLS handshake that is under way has ended.
+    private(set) var errorAfterHandshake: VFSError?
     /// Upload: what the kernel had not taken at the last look.
     private var unsent = 0
     /// Upload: `finish()` has closed the connection.
@@ -105,7 +111,7 @@ final class DataHandler: ChannelInboundHandler {
         try options?.setOption(.maxMessagesPerRead, value: 1)
         try options?.setOption(.recvAllocator, value: FixedSizeRecvByteBufferAllocator(capacity: Self.pieceSize))
         // In front, so that no byte passes without TLS. In active mode the client is still the TLS client.
-        if let tls { try channel.pipeline.syncOperations.addHandler(tls.dataHandler()) }
+        if let tls { try channel.pipeline.syncOperations.addHandlers(ServerHello(self), tls.dataHandler()) }
         try channel.pipeline.syncOperations.addHandler(self)
     }
 
@@ -113,6 +119,20 @@ final class DataHandler: ChannelInboundHandler {
         // The connection can have been opened before the error.
         if let error { return loop.makeFailedFuture(error) }
         return opening.futureResult
+    }
+
+    /// Succeeds when no TLS handshake is under way: at once if the server has not begun it, or else when it has ended in
+    /// whatever way.
+    func handshakeEnded() -> EventLoopFuture<Void> {
+        guard hasServerHello, error == nil else { return loop.makeSucceededVoidFuture() }
+        return opening.futureResult.recover { _ in }
+    }
+
+    /// `end`, but not before the certificate is known if the server has begun its part of the handshake. No byte of the
+    /// file passes in between.
+    func endAfterHandshake(_ error: VFSError) {
+        guard hasServerHello, !isOpen, self.error == nil else { return end(error) }
+        errorAfterHandshake = error
     }
 
     // MARK: - Transfer
@@ -176,6 +196,8 @@ final class DataHandler: ChannelInboundHandler {
     private func fail(_ error: VFSError) -> VFSError {
         if let first = self.error { return first }
         guard !isAtEnd, !isFinished else { return error }
+        // It came before the time ran out.
+        let error = error == .timedOut ? errorAfterHandshake ?? error : error
         self.error = error
         listener?.close(promise: nil)
         listener = nil
@@ -203,6 +225,7 @@ final class DataHandler: ChannelInboundHandler {
         state.isConnected = true
         connecting.succeed()
         if tls == nil {
+            isOpen = true
             opening.succeed()
         } else if direction == .download {
             // Without autoRead nobody else asks for the answer to the handshake.
@@ -241,6 +264,8 @@ final class DataHandler: ChannelInboundHandler {
         do {
             let handler = try context.pipeline.syncOperations.handler(type: NIOSSLClientHandler.self)
             try tls?.checkDataConnection(handler)
+            if let errorAfterHandshake { return end(errorAfterHandshake) }
+            isOpen = true
             opening.succeed()
         } catch {
             fail(dataError(error))
@@ -253,7 +278,24 @@ final class DataHandler: ChannelInboundHandler {
 
     func errorCaught(context: ChannelHandlerContext, error: any Error) {
         // Even if it is not the first error.
-        if isAlertFromServer(error) { state.hasAlert = true }
-        fail(dataError(error))
+        // After the reply it says nothing about the TLS session.
+        if errorAfterHandshake == nil, isAlertFromServer(error) { state.hasAlert = true }
+        let error = dataError(error)
+        // Only a rejected certificate says more than what came before the end of the handshake.
+        if case .certificateRejected = error { fail(error) } else { fail(errorAfterHandshake ?? error) }
+    }
+}
+
+/// In front of the TLS handler, which does not tell when the server begins the handshake.
+private final class ServerHello: ChannelInboundHandler {
+    typealias InboundIn = ByteBuffer
+
+    private let handler: DataHandler
+
+    init(_ handler: DataHandler) { self.handler = handler }
+
+    func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+        handler.hasServerHello = true
+        context.fireChannelRead(data)
     }
 }

@@ -2,7 +2,7 @@
 
 If something with the same name is already at the destination, CleanerFiles asks what to do. The question appears as a sheet on the window that started the transfer. It shows both items, with their sizes and dates where they are known. The other items of the transfer go on while you decide.
 
-On a disk that does not tell capital and small letters apart, the item that is there can be spelled differently from the name in the sheet. After **Replace** it can keep that spelling.
+On a disk that does not tell capital and small letters apart, the item that is there can be spelled differently from the name in the sheet. After **Replace** it has the spelling of your item.
 
 ## Your choices
 
