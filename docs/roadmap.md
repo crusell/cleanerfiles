@@ -2017,7 +2017,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] The SFTPGo subject also passes with `scripts/test-servers up --native` on macOS.
 - **Out of scope**: Fault behaviour (`M6-T13`).
 - **Settled**: what each server does differently is declared in its subject, with the reasons in `testing.md` section 4.2. `ConformanceSubject` got `refusedNames`, because SFTPGo takes a backslash for a slash.
-- **Open**: `Integration_Transfer_FTPToWebDAV` waits for the `FileSystem` of `FTPBackend` (`M5-T09`), and the native SFTPGo for a download that nobody has allowed yet.
+- **Transfer between servers**: `Integration_Transfer_FTPToWebDAV` copies with the transfer queue over plain FTP and HTTP. It compares names, kinds and content; `httpd` does not keep dates.
+- **Open**: the native SFTPGo for a download that nobody has allowed yet.
 - **Limit**: Apache closes the connection without an answer when it is to list a folder that the user may not read. That is `connectionLost`, which is retryable, so a caller that retries does it in vain.
 
 #### M6-T13: Fault tier for WebDAV and HTTP error transcripts
