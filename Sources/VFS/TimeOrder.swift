@@ -1,5 +1,3 @@
-import VFS
-
 /// How two modification times stand to each other (transfers.md section 9.7).
 package enum TimeOrder: Sendable, Equatable {
     case older, equal, newer, undetermined

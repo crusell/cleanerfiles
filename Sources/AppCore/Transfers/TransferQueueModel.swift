@@ -56,16 +56,21 @@ import VFS
     /// What came of a job that no reply has had yet.
     private struct Unknown {
         var change: JobStateChange?
-        var questions: [Question] = []
+        var questions = OpenQuestions()
     }
     @ObservationIgnored private var unknown: [JobID: Unknown] = [:]
 
-    private struct Question {
-        let item: JobItemID
-        let kind: ConflictKind
-    }
-    /// The open ones of each row, the newest last.
-    @ObservationIgnored private var questions: [JobID: [Question]] = [:]
+    // MARK: Questions
+
+    /// The open ones of the rows. A job without one is not in it.
+    private var questions: [JobID: OpenQuestions] = [:]
+    @ObservationIgnored private var arrivals = 0
+
+    // MARK: Submits
+
+    /// Those with a window that are under way.
+    private var submits = 0
+    private var origins: [JobID: WindowID] = [:]
 
     // MARK: listJobs
 
@@ -120,6 +125,34 @@ import VFS
     public var pausedCount: Int { order.count - lists.active.count - finishedCount }
     /// Whatever the end was.
     public var finishedCount: Int { lists.failed.count + lists.done.count }
+
+    /// Every open question of a job that the model knows, in the order of arrival. A newer one for the same item takes
+    /// the place of the old one.
+    var openQuestions: [Conflict] {
+        questions.values.flatMap(\.list).sorted { $0.number < $1.number }.map(\.conflict)
+    }
+
+    /// The jobs with an open question. The order is not defined.
+    var askingJobs: Dictionary<JobID, OpenQuestions>.Keys { questions.keys }
+
+    /// The oldest open question of the job, or the one of `item` if that is open.
+    func openQuestion(of job: JobID, preferring item: JobItemID?) -> OpenQuestion? {
+        guard let open = questions[job] else { return nil }
+        return item.flatMap { open[$0] } ?? open.list.first
+    }
+
+    /// How many other open questions `applyToAll` would answer: same job and kind, never one about an old file. 0 for a
+    /// question about an old file.
+    public func remaining(besides conflict: Conflict) -> Int {
+        questions[conflict.jobID]?.count(alike: conflict) ?? 0
+    }
+
+    /// The window that submitted the job in this run of the app. Recorded when `submit` returns.
+    public func origin(of job: JobID) -> WindowID? { origins[job] }
+
+    /// A submit with a window is under way, so the origin of a job without one may still become known. Observers are
+    /// told when it becomes false, also if the submit failed.
+    public var isSubmitting: Bool { submits > 0 }
 
     /// Every job that waits for an answer.
     var jobsNeedingDecision: [JobID] { lists.needsDecision }
@@ -182,15 +215,22 @@ import VFS
             return receiveUnknown(id) { unknown in
                 if let known = unknown.change, change.revision <= known.revision { return }
                 unknown.change = change
+                if change.counters.pendingDecisions == 0 || change.state.isTerminal {
+                    unknown.questions = OpenQuestions()
+                }
+                unknown.questions.removeAll { $0.isAnswered(by: change.rememberedChoices) }
             }
         }
         if let known = revisions[id], change.revision <= known { return false }
         revisions[id] = change.revision
         eventMarks[id] = sentRequests
-        if change.counters.pendingDecisions == 0 || change.state.isTerminal { questions[id] = nil }
+        if change.counters.pendingDecisions == 0 || change.state.isTerminal { dropQuestions(of: id) }
+        if !change.rememberedChoices.isEmpty {
+            removeQuestions(of: id) { $0.isAnswered(by: change.rememberedChoices) }
+        }
         update(id) { row in
             apply(change, to: &row)
-            row.question = questions[id]?.last?.kind
+            row.question = newestKind(of: id)
         }
         if change.state.isTerminal { reloadItems(of: id) }
         return true
@@ -221,19 +261,36 @@ import VFS
 
     private func receive(_ conflict: Conflict) -> Bool {
         let id = conflict.jobID
-        let question = Question(item: conflict.itemID, kind: conflict.kind)
+        arrivals += 1
+        let question = OpenQuestion(conflict: conflict, number: arrivals, mark: sentRequests)
         guard let row = rows[id] else {
-            return receiveUnknown(id) { Self.add(question, to: &$0.questions) }
+            return receiveUnknown(id) { $0.questions.add(question) }
         }
         guard !row.job.state.isTerminal else { return false }
-        Self.add(question, to: &questions[id, default: []])
-        update(id) { $0.question = question.kind }
+        questions[id, default: OpenQuestions()].add(question)
+        update(id) { $0.question = newestKind(of: id) }
         return true
     }
 
-    private static func add(_ question: Question, to questions: inout [Question]) {
-        questions.removeAll { $0.item == question.item }
-        questions.append(question)
+    private func newestKind(of id: JobID) -> ConflictKind? { questions[id]?.list.last?.conflict.kind }
+
+    private func removeQuestions(of id: JobID, where isRemoved: (OpenQuestion) -> Bool) {
+        questions[id]?.removeAll(where: isRemoved)
+        if questions[id]?.list.isEmpty == true { questions[id] = nil }
+    }
+
+    /// The row is not touched.
+    private func dropQuestions(of id: JobID) {
+        // Without the check observers would be told of a change that is none.
+        if questions[id] != nil { questions[id] = nil }
+    }
+
+    /// The engine has forgotten that it has asked. It asks again in a new session.
+    private func dropAllQuestions() {
+        let asked = Array(questions.keys)
+        guard !asked.isEmpty else { return }
+        questions = [:]
+        for id in asked { update(id) { $0.question = nil } }
     }
 
     /// Keeps what came until a reply says what the job is, and asks for one. False if the job is known after all.
@@ -290,6 +347,7 @@ import VFS
             session += 1
             revisions = [:]
             unknown = [:]
+            dropAllQuestions()
             // `hello` opens a halted queue again, and reports it if that fails.
             problems.removeAll(where: \.isJournalUnavailable)
         case .running:
@@ -322,6 +380,7 @@ import VFS
 
     private func loseEngine() {
         isWaitingForEngine = true
+        dropAllQuestions()
         for id in order where rows[id]?.progress != nil { rows[id]?.progress = nil }
         recount()
         notifyUnfinished()
@@ -408,19 +467,41 @@ import VFS
         var newRows: [JobID: TransferJob] = [:]
         var changed: Set<JobID> = []
         var ended: [JobID] = []
+        /// Of the jobs that no longer ask: the questions that came before this mark go.
+        var answered: [JobID: Int] = [:]
         for job in jobs {
             gone.remove(job.id)
             let early = unknown.removeValue(forKey: job.id)
             guard job.spec.showInQueue else {
                 newHidden.insert(job.id)
+                origins[job.id] = nil
                 continue
             }
             let old = rows[job.id]
-            let row = merge(job, into: old, early)
+            let row = merge(job, into: old, early?.change)
+            for question in early?.questions.list ?? [] {
+                questions[job.id, default: OpenQuestions()].add(question)
+                changed.insert(job.id)
+            }
+            // A question that came after the request had been sent may not be counted in the reply.
+            if row.job.state.isTerminal {
+                answered[job.id] = .max
+            } else if !row.needsDecision {
+                answered[job.id] = request
+            }
             newOrder.append(job.id)
             newRows[job.id] = row
-            if !row.isSame(as: old) { changed.insert(job.id) }
-            if row.job.state.isTerminal, old?.job.state.isTerminal == false { ended.append(job.id) }
+        }
+        for (id, mark) in answered where questions[id]?.list.contains(where: { $0.mark < mark }) == true {
+            changed.insert(id)
+            removeQuestions(of: id) { $0.mark < mark }
+        }
+        for id in newOrder {
+            newRows[id]?.question = newestKind(of: id)
+            guard let row = newRows[id] else { continue }
+            let old = rows[id]
+            if !row.isSame(as: old) { changed.insert(id) }
+            if row.job.state.isTerminal, old?.job.state.isTerminal == false { ended.append(id) }
         }
         // A job that the reply lacks has been removed, unless something came of it after the request had been sent. Only
         // the next reply can tell then.
@@ -447,7 +528,7 @@ import VFS
         for id in ended { reloadItems(of: id) }
     }
 
-    private func merge(_ job: Job, into old: TransferJob?, _ early: Unknown?) -> TransferJob {
+    private func merge(_ job: Job, into old: TransferJob?, _ early: JobStateChange?) -> TransferJob {
         var row = TransferJob(job)
         row.progress = old?.progress
         if let old, let known = revisions[job.id], known > job.revision {
@@ -458,12 +539,9 @@ import VFS
             row.job.finishedAt = old.job.finishedAt
             row.job.revision = known
         }
-        if let change = early?.change, change.revision > job.revision { apply(change, to: &row) }
-        if let early { questions[job.id] = early.questions }
+        if let early, early.revision > job.revision { apply(early, to: &row) }
         revisions[job.id] = row.job.revision
         if row.job.state != .running { row.progress = nil }
-        if !row.needsDecision { questions[job.id] = nil }
-        row.question = questions[job.id]?.last?.kind
         return row
     }
 
@@ -474,7 +552,8 @@ import VFS
         unknown[id] = nil
         revisions[id] = nil
         eventMarks[id] = nil
-        questions[id] = nil
+        origins[id] = nil
+        dropQuestions(of: id)
         forgetItems(of: id)
     }
 
@@ -529,15 +608,58 @@ import VFS
 
     /// The row comes with the first event of the job or with the next reply. After `cancelled` the engine may have
     /// accepted the job all the same.
-    @discardableResult public func submit(_ spec: JobSpec) async throws -> JobID {
+    @discardableResult public func submit(_ spec: JobSpec, from window: WindowID? = nil) async throws -> JobID {
+        if window != nil { submits += 1 }
         do {
             guard case .jobID(let id) = try await engine.send(.submit(spec)) else { throw Self.wrongReply }
             if rows[id] == nil, !hidden.contains(id), !gone.contains(id) { ask(.other) }
+            if let window {
+                if !hidden.contains(id) { origins[id] = window }
+                submitted([id])
+            }
             return id
         } catch {
+            if window != nil { submitted([]) }
             failed("submit", Self.vfsError(error), .other)
             throw error
         }
+    }
+
+    private func submitted(_ jobs: Set<JobID>) {
+        submits -= 1
+        if !isSubmitting { notify(.jobs(jobs)) }
+    }
+
+    /// Does nothing if the question is out of date, that is, not equal to the open one of that item.
+    public func resolve(_ conflict: Conflict, with decision: ConflictDecision, applyToAll: Bool) async {
+        let id = conflict.jobID
+        guard questions[id]?[conflict.itemID]?.conflict == conflict else { return }
+        let applyToAll = applyToAll && decision != .stop && !conflict.isAboutOldFile
+        // What the engine answers with it (transfers.md section 9.3).
+        let isAnswered = { (question: OpenQuestion) in
+            decision == .stop || question.conflict.itemID == conflict.itemID
+                || applyToAll && question.isAlike(conflict) && question.accepts(decision)
+        }
+        let taken = questions[id]?.list.filter(isAnswered) ?? []
+        removeQuestions(of: id, where: isAnswered)
+        update(id) { $0.question = newestKind(of: id) }
+
+        let resolution = ConflictResolution(
+            jobID: id, itemID: conflict.itemID, decision: decision, applyToAll: applyToAll)
+        let session = session
+        let errors = await perform("resolveConflict", [.resolveConflict(resolution)])
+        // Without a session the engine asks again in the next one.
+        guard let error = errors.first, error != .connectionLost, error != .cancelled, !Self.isJobGone(error),
+            session == self.session, !isWaitingForEngine, rows[id]?.needsDecision == true
+        else { return }
+        for var question in taken where questions[id]?[question.conflict.itemID] == nil {
+            // The partial data has turned out not to be what the item can go on from.
+            if case .unsupported = error, decision == .resume, question.conflict.itemID == conflict.itemID {
+                question.conflict.canResume = false
+            }
+            questions[id, default: OpenQuestions()].add(question)
+        }
+        update(id) { $0.question = newestKind(of: id) }
     }
 
     public func pause(_ ids: [JobID]) async { await perform("pause", ids.map(Request.pause)) }

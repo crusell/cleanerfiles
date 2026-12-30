@@ -7,7 +7,7 @@ public struct TransferJob: Identifiable, Equatable, Sendable {
     public internal(set) var job: Job
     /// Only while the job is running.
     public internal(set) var progress: JobProgress?
-    /// The newest open one.
+    /// Of the open question that came last.
     public internal(set) var question: ConflictKind?
 
     init(_ job: Job) {

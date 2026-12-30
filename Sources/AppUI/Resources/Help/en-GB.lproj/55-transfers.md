@@ -10,7 +10,7 @@ Every copy is a *transfer*. Transfers run one beside another or wait their turn,
 
 For now this works between two folders on this Mac, which includes connected disks.
 
-If an item with the same name is already at the destination, CleanerFiles does not replace it. The row of the transfer says that it needs a decision, and the rest of the transfer goes on. This version cannot yet ask you what to do, so the item is not copied. To get rid of the transfer, select its row and press ⌫ to cancel it.
+If an item with the same name is already at the destination, CleanerFiles does not replace it without asking. A sheet asks what to do, and the rest of the transfer goes on meanwhile. If you close the sheet without an answer, the row of the transfer says that it needs a decision, and **Resolve…** in that row brings the question back. The page "When an item already exists" explains the choices.
 
 ## Watch the transfers
 
@@ -38,16 +38,18 @@ If the connection drops, the other side does not answer in time or is too busy, 
 
 A failed item does not stop the rest of the transfer. When it has ended, press **Retry** at the end of its row to try only the items that failed.
 
+If the connection drops or the transfer service stops while a question is open, the sheet closes without an answer. The question comes back when the transfer can go on.
+
 A full disk pauses the whole transfer, and its row says that the destination is full. Make room, then resume the transfer. The file that it was on is copied again from the start.
 
 If CleanerFiles cannot start a copy, the transfer panel opens. If it says that the list of transfers could not be read, that the transfer queue is not available, or that the transfer service has stopped, choose **Try Again** in the panel.
 
 ## Quit while transfers are active
 
-When you quit while a transfer is running or waiting its turn, CleanerFiles asks what to do:
+When you quit while a transfer is running, waiting its turn or waiting for your decision, CleanerFiles asks what to do:
 
-- **Quit When Transfers Finish** hides the windows and quits when nothing is active any more. Click the icon in the Dock to see the windows again. They also come back when a transfer needs a decision, or when there is a problem with the list of transfers. If you quit again while CleanerFiles waits, it asks again.
-- **Quit Now** pauses the running transfers and quits. A file that was half copied may start again from the beginning.
+- **Quit When Transfers Finish** hides the windows and quits when nothing is active any more. Click the icon in the Dock to see the windows again. A transfer that waits for your decision is not finished. The windows come back when a transfer needs a decision, or when there is a problem with the list of transfers. If you quit again while CleanerFiles waits, it asks again.
+- **Quit Now** pauses the running transfers and quits. A file that was half copied may start again from the beginning. A question that you have not answered is asked again the next time.
 - **Cancel** keeps CleanerFiles open and the transfers running.
 
 Paused and failed transfers do not hold up the quit, and there is no question for them.

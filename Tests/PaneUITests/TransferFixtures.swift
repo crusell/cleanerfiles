@@ -80,6 +80,10 @@ enum TransferFixtures {
             totalsAreEstimates: false, bytesPerSecond: speed, secondsLeft: 5, runningItems: [])
     }
 
+    static func conflict(_ job: JobID, item: JobItemID = 1) -> Conflict {
+        Conflict(jobID: job, itemID: item, kind: .fileExists, source: nil, destination: nil, remaining: 0)
+    }
+
     static func item(
         _ id: JobItemID, of job: JobID, _ name: String, _ state: JobItem.State, error: VFSError? = nil,
         warnings: [String] = []

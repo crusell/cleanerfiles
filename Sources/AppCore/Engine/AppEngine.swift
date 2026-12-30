@@ -8,6 +8,8 @@ import VFS
 @MainActor public final class AppEngine {
     public let transfers: TransferQueueModel
     public let jobs: JobEngine
+    public let prompts: PromptQueue
+    public let conflicts: ConflictModel
     private let router: EngineEventRouter
     private let updates: AsyncStream<EngineUpdate>
     private var reading: Task<Void, Never>?
@@ -34,6 +36,8 @@ import VFS
         self.updates = updates
         transfers = TransferQueueModel(engine: jobs)
         transfers.onDirectoriesChanged = directoriesChanged
+        prompts = PromptQueue()
+        conflicts = ConflictModel(transfers: transfers, prompts: prompts)
         router = EngineEventRouter(connections: ConnectionStates(), listings: listings)
         router.jobs = transfers
     }

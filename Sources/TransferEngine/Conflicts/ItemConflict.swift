@@ -8,6 +8,9 @@ extension JobItem.ItemConflict {
         ConflictRules.decisions(for: kind).contains(decision) && (decision != .resume || canResume)
     }
 
+    /// Whether a choice for all conflicts of the kind decides this one. An old file is never meant by it.
+    func acceptsForAll(_ choice: ConflictDecision) -> Bool { !isAboutOldFile && accepts(choice) }
+
     /// What the user has decided, if it was for this kind.
     func decision(for kind: ConflictKind) -> ConflictDecision? {
         kind == self.kind ? decision : kind == earlier?.kind ? earlier?.decision : nil

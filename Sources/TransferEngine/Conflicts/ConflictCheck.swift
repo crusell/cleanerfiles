@@ -149,7 +149,9 @@ struct ConflictCheck: Sendable {
     }
 
     private func partialAction(_ details: ItemDetails, isOldFile: Bool) -> ConflictAction {
-        action(for: .partialExists, details.conflict?.partialDecision(aboutOldFile: isOldFile), .undetermined)
+        action(
+            for: .partialExists, details.conflict?.partialDecision(aboutOldFile: isOldFile), .undetermined,
+            isAboutOldFile: isOldFile)
     }
 
     /// Removes what was decided to be given up. The decision is used up with that, and the journal says so before
@@ -203,11 +205,13 @@ struct ConflictCheck: Sendable {
     }
 
     private func action(
-        for kind: ConflictKind, _ decision: ConflictDecision?, _ order: TimeOrder
+        for kind: ConflictKind, _ decision: ConflictDecision?, _ order: TimeOrder, isAboutOldFile: Bool = false
     ) -> ConflictAction {
         ConflictRules.action(
             for: kind, policy: work.spec.conflictPolicy, decision: decision,
-            remembered: work.rememberedChoices[kind], isTopLevel: work.item.parentItemID == nil, order: order)
+            // A choice for all is never about an old file.
+            remembered: isAboutOldFile ? nil : work.rememberedChoices[kind], isTopLevel: work.item.parentItemID == nil,
+            order: order)
     }
 
     /// The first free name. The numbers count from the name that the item had first.

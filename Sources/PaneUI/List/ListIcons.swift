@@ -217,18 +217,29 @@ package final class LocalIcons {
         }
     }
 
-    /// Made by Core Foundation from the bytes, because a name need not be valid UTF-8 and `URL` would replace such
-    /// bytes, and so name another item.
     private static func fileURL(_ entry: Entry, in directory: VFSPath) -> URL? {
         // The name of a result of a search is its path.
-        var path = Data()
-        for component in entry.name.resultPath?.components ?? directory.components + [entry.name] {
-            path.append(UInt8(ascii: "/"))
-            path.append(component.raw)
-        }
-        return path.withUnsafeBytes { bytes in
-            CFURLCreateFromFileSystemRepresentation(
-                nil, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, entry.kind == .directory) as URL?
-        }
+        PaneUI.fileURL(
+            entry.name.resultPath?.components ?? directory.components + [entry.name],
+            isDirectory: entry.kind == .directory)
+    }
+}
+
+extension VFSPath {
+    /// Of the item with this path on this Mac.
+    package func fileURL(isDirectory: Bool) -> URL? { PaneUI.fileURL(components, isDirectory: isDirectory) }
+}
+
+/// Made by Core Foundation from the bytes, because a name need not be valid UTF-8 and `URL` would replace such bytes, and
+/// so name another item.
+private func fileURL(_ components: [FileName], isDirectory: Bool) -> URL? {
+    var path = Data()
+    for component in components {
+        path.append(UInt8(ascii: "/"))
+        path.append(component.raw)
+    }
+    return path.withUnsafeBytes { bytes in
+        CFURLCreateFromFileSystemRepresentation(
+            nil, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, isDirectory) as URL?
     }
 }

@@ -42,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         arguments: CommandLine.arguments,
         // The first one is "None".
         tags: Array(NSWorkspace.shared.fileLabels.dropFirst()),
-        defaults: .standard, transfers: engine.transfers
+        defaults: .standard, transfers: engine.transfers, prompts: engine.prompts, conflicts: engine.conflicts
     ) { url in
         // Tells the user itself when no app can open the file.
         NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
@@ -50,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var quitGate: QuitGate = QuitGate(transfers: engine.transfers, engine: engine.jobs)
     private var quitPrompt: QuitPrompt?
     private var dockProgress: DockProgress?
+    private var promptAttention: PromptAttention?
     /// Ordered out while the app waits to quit, front to back.
     private var hiddenWindows: [NSWindow] = []
     private var keyMonitor: Any?
@@ -75,6 +76,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         quitGate.onHideWindows = { [weak self] in self?.hideWindows() }
         quitGate.onBringForward = { [weak self] in self?.showWindows() }
+        quitGate.onEnding = { [prompts = engine.prompts] in prompts.cancelAll() }
+        promptAttention = PromptAttention(conflicts: engine.conflicts)
         quitPrompt = QuitPrompt(gate: quitGate)
         dockProgress = DockProgress(transfers: engine.transfers)
         engine.start()

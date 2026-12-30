@@ -328,9 +328,11 @@ public protocol ByteSink: Sendable {
                                          // VFSError.attributesNotSet if all but the date or mode is done
     func abort() async                   // discards; leaves resumable state if the backend can.
                                          // After an error, also `cancelled`, the caller calls it before it uses the
-                                         // path again: until it returns, the sink may still cut or remove the file
+                                         // path again: until it returns, the sink may still cut or remove the file.
+                                         // A local sink has synced what it keeps when this returns
     var leavesGap: Bool { get async }    // asked after abort; true if what was left must not be continued although its
-                                         // length looks right. Default false; a sink that wraps another must pass it on
+                                         // length looks right, also because a local sink could not sync it.
+                                         // Default false; a sink that wraps another must pass it on
     var uploadID: String? { get async }  // names what the sink would leave for .resume(at:), where the backend needs a
                                          // name for it (S3); nil while there is nothing. Asked after opening, after a
                                          // write and after abort. Never logged. Default nil; a wrapper must pass it on

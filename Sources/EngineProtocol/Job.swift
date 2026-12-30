@@ -213,12 +213,16 @@ public struct JobStateChange: Codable, Sendable, Equatable {
     public var counters: JobCounters
     public var changedDirectories: [Location]  // since the previous event, so panes can refresh
     public var summary: JobSummary?  // on the terminal event
+    /// The answers for all conflicts of a kind so far. They have also answered each open question of the kind that
+    /// accepts them and was raised before this event with another `Conflict.rememberedChoice`.
+    public var rememberedChoices: [ConflictKind: ConflictDecision]
     /// The number of state changes that this engine process has sent, with this one; see `Job.revision`.
     public var revision: UInt64
 
     public init(
         jobID: JobID, state: JobState, pauseReason: JobPauseReason?, counters: JobCounters,
-        changedDirectories: [Location], summary: JobSummary?, revision: UInt64 = 0
+        changedDirectories: [Location], summary: JobSummary?,
+        rememberedChoices: [ConflictKind: ConflictDecision] = [:], revision: UInt64 = 0
     ) {
         self.jobID = jobID
         self.state = state
@@ -226,6 +230,7 @@ public struct JobStateChange: Codable, Sendable, Equatable {
         self.counters = counters
         self.changedDirectories = changedDirectories
         self.summary = summary
+        self.rememberedChoices = rememberedChoices
         self.revision = revision
     }
 }
@@ -312,10 +317,18 @@ public struct Conflict: Codable, Sendable, Equatable {
     public var destination: Entry?  // nil when a remotely edited file is gone
     public var remaining: Int
     public var canResume: Bool  // only for `partialExists`: whether `resume` is accepted
+    public var sourceLocation: Location?
+    public var destinationLocation: Location?  // the final name, never the temporary one
+    /// Only for `partialExists`: the question is about a file with the name that a replaced file gets for a moment, as
+    /// in `JobItem.ItemConflict`.
+    public var isAboutOldFile: Bool
+    /// The answer for all conflicts of the kind that the engine had when it asked.
+    public var rememberedChoice: ConflictDecision?
 
     public init(
         jobID: JobID, itemID: JobItemID, kind: ConflictKind, source: Entry?, destination: Entry?, remaining: Int,
-        canResume: Bool = false
+        canResume: Bool = false, sourceLocation: Location? = nil, destinationLocation: Location? = nil,
+        isAboutOldFile: Bool = false, rememberedChoice: ConflictDecision? = nil
     ) {
         self.jobID = jobID
         self.itemID = itemID
@@ -324,6 +337,10 @@ public struct Conflict: Codable, Sendable, Equatable {
         self.destination = destination
         self.remaining = remaining
         self.canResume = canResume
+        self.sourceLocation = sourceLocation
+        self.destinationLocation = destinationLocation
+        self.isAboutOldFile = isAboutOldFile
+        self.rememberedChoice = rememberedChoice
     }
 }
 

@@ -70,7 +70,8 @@ struct Unit_Transfer_ConflictsQueue: SchedulerFixtures {
                 conflict
                     == Conflict(
                         jobID: job, itemID: items[1].item.id, kind: .fileExists, source: incoming,
-                        destination: existing, remaining: 0))
+                        destination: existing, remaining: 0, sourceLocation: items[1].item.source,
+                        destinationLocation: items[1].item.destination))
             let now = try #require(try await test.queue.jobs().first { $0.id == job })
             #expect(now.state == .running)
             #expect(now.counters.pendingDecisions == 1)
@@ -211,6 +212,32 @@ struct Unit_Transfer_ConflictsQueue: SchedulerFixtures {
             try await test.items(of: job) { items in items.count { $0.item.state == .done } == 2 }
             try await test.queue.cancel(job)
             #expect(await isEmpty(test))
+        }
+    }
+
+    // MARK: What a question says
+
+    @Test func aQuestionSaysWhereBothAreAlsoBelowAFolder() async throws {
+        let memory = try await fromAndTo()
+        for root in ["from", "to"] {
+            try await memory.createDirectory(try path(root + "/folder"))
+            try await memory.put(Data(root.utf8), at: root + "/folder/file")
+        }
+        try await withDataPath(memory) { test in
+            let folder = try Location.at("to")
+            let job = try await test.queue.submit(
+                JobSpec(
+                    operation: .copy(
+                        sources: [SourceRef(location: try .at("from/folder"))], destinationDirectory: folder)))
+            let first = try await test.conflicts(1)[0]
+            #expect(first.sourceLocation == (try .at("from/folder")))
+            #expect(first.destinationLocation == (try .at("to/folder")))
+            try await test.answer(first, .merge)
+            let nested = try await test.conflicts(2)[1]
+            #expect(nested.sourceLocation == (try .at("from/folder/file")))
+            #expect(nested.destinationLocation == (try .at("to/folder/file")))
+            #expect(!nested.isAboutOldFile)
+            try await test.queue.cancel(job)
         }
     }
 
