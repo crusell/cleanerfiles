@@ -278,7 +278,8 @@ final class DataHandler: ChannelInboundHandler {
 
     func errorCaught(context: ChannelHandlerContext, error: any Error) {
         // Even if it is not the first error.
-        if isAlertFromServer(error) { state.hasAlert = true }
+        // After the reply it says nothing about the TLS session.
+        if errorAfterHandshake == nil, isAlertFromServer(error) { state.hasAlert = true }
         fail(dataError(error))
     }
 }

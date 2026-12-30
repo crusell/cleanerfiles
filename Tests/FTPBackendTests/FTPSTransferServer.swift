@@ -28,6 +28,8 @@ final class FTPSTransferServer: Sendable {
         var answersBeforeHandshakeEnds: TimeAmount? = nil
         /// Ends that time at once when it is set.
         var endsHandshake: Flag? = nil
+        /// Then sends a fatal alert in place of the end.
+        var endsHandshakeWithAlert = false
         /// After the handshake the server does nothing until this is set.
         var waitsFor: Flag? = nil
         /// `RETR` and `LIST`.
@@ -335,7 +337,7 @@ final class FTPSTransferServer: Sendable {
             else { return finish(answer) }
             end.transfer = DataEnd.Transfer(answer: answer, isUpload: isUpload, control: self)
             handler.beforeEnd = answer.answersBeforeHandshakeEnds.map { delay in
-                (delay, answer.endsHandshake, { end.answerLast() })
+                (delay, answer.endsHandshake, answer.endsHandshakeWithAlert, { end.answerLast() })
             }
             handler.open(answer.handshake, answer.usesOtherCertificate ? server.otherContext : tls, gate)
         }
@@ -373,7 +375,7 @@ final class FTPSTransferServer: Sendable {
         private var held = ByteBuffer()
         private var isChecked = false
         /// Runs once, when the client's last part of the handshake has come. That part waits a little longer.
-        var beforeEnd: (delay: TimeAmount, isOver: Flag?, run: () -> Void)?
+        var beforeEnd: (delay: TimeAmount, isOver: Flag?, alerts: Bool, run: () -> Void)?
         private var holdsEnd = false
 
         init(server: FTPSTransferServer, opened: EventLoopPromise<any Channel>?) {
@@ -405,7 +407,7 @@ final class FTPSTransferServer: Sendable {
                 holdsEnd = true
                 server.state.withLock { $0.stoppedHandshakes += 1 }
                 beforeEnd.run()
-                endHandshake(context, at: .now() + beforeEnd.delay, or: beforeEnd.isOver)
+                endHandshake(context, at: .now() + beforeEnd.delay, or: beforeEnd.isOver, alerts: beforeEnd.alerts)
             } else if handshake == .complete, !holdsEnd {
                 return context.fireChannelRead(data)
             }
@@ -413,14 +415,17 @@ final class FTPSTransferServer: Sendable {
             if handshake == .alert { alert(context.channel) }
         }
 
-        private func endHandshake(_ context: ChannelHandlerContext, at time: NIODeadline, or isOver: Flag?) {
+        private func endHandshake(
+            _ context: ChannelHandlerContext, at time: NIODeadline, or isOver: Flag?, alerts: Bool
+        ) {
             guard context.channel.isActive else { return }
             guard isOver?.isSet == true || time <= .now() else {
                 context.eventLoop.assumeIsolated().scheduleTask(in: .milliseconds(1)) {
-                    self.endHandshake(context, at: time, or: isOver)
+                    self.endHandshake(context, at: time, or: isOver, alerts: alerts)
                 }
                 return
             }
+            if alerts { return alert(context.channel) }
             holdsEnd = false
             context.fireChannelRead(wrapInboundOut(held))
             context.fireChannelReadComplete()

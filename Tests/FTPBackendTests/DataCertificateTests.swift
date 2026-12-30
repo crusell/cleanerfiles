@@ -73,6 +73,43 @@ struct Unit_FTP_DataCertificate {
         }
     }
 
+    /// The reply says that the file is complete, although no byte of it was sent.
+    @Test(arguments: SecureWay.tls12.filter(\.isUpload), ["150 Go on", nil])
+    func aSuccessDuringTheHandshakeDoesNotHideTheCertificate(way: SecureWay, first: String?) async throws {
+        let server = try FTPSTransferServer(version: way.version) { _, _ in
+            .init(first: first, usesOtherCertificate: true, answersBeforeHandshakeEnds: .milliseconds(50))
+        }
+        try await server.run { server in
+            try await withSecureSession(server, mode: way.mode) { session in
+                await #expect(throws: Self.rejected) { try await way.transfer(session, [1]) }
+            }
+            #expect(server.commands.count == 1)
+        }
+    }
+
+    /// Only an alert before the reply, or a reply that says so, tells of a refused session.
+    @Test(arguments: SecureWay.tls12, ["150 Go on", nil])
+    func anAlertAfterARefusalDoesNotRepeatTheTransfer(way: SecureWay, first: String?) async throws {
+        let endsHandshake = Flag()
+        let server = try FTPSTransferServer(version: way.version) { _, _ in
+            .init(
+                first: first, usesOtherCertificate: true, answersBeforeHandshakeEnds: .hours(1),
+                endsHandshake: endsHandshake, endsHandshakeWithAlert: true, last: "550 No")
+        }
+        try await server.run { server in
+            try await withSecureSession(server, mode: way.mode) { session in
+                let transfer = Task { try await way.transfer(session, [1]) }
+                while await !session.hasRefusalAfterHandshake() { try await Task.sleep(for: .milliseconds(1)) }
+                endsHandshake.set()
+                await #expect(throws: VFSError.other(domain: "ftp", code: 550, message: "No")) {
+                    try await transfer.value
+                }
+                try await expectInStep(session)
+            }
+            #expect(server.commands.count == 1)
+        }
+    }
+
     /// The wait for the end of the handshake has the limit of a connection.
     @Test(arguments: SecureWay.tls12, ["150 Go on", nil])
     func aHandshakeThatDoesNotEndDoesNotHoldTheRefusal(way: SecureWay, first: String?) async throws {

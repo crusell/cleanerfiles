@@ -88,6 +88,7 @@ extension FTPSession {
             let error = vfsError(error)
             // The reply can come before the certificate, but after a timeout that has had its time.
             if error != .cancelled, error != .timedOut {
+                opened.endAfterHandshake(error)
                 try? await withLimit(
                     limits.connect, by: clock, ending: { opened.end($0) }, { await opened.handshakeEnded() })
             }
@@ -196,7 +197,7 @@ extension FTPSession {
             case .success(let reply) where reply.code >= 300: data.endAfterHandshake(reply.refusal(of: request.command))
             // Does nothing if the upload has closed the data connection. If not, the file cannot be complete.
             // At once, because the upload could otherwise still end in order.
-            case .success: if request.direction == .upload { data.end(.connectionLost) }
+            case .success: if request.direction == .upload { data.endAfterHandshake(.connectionLost) }
             case .failure(let error): data.endAfterHandshake(vfsError(error))
             }
             let isLost = if case .failure = result { true } else { false }
