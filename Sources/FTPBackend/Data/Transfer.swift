@@ -41,7 +41,8 @@ extension FTPSession {
 
     /// Throws `RefusedSession` or a `VFSError`. In both cases this attempt gives its own turn back.
     fileprivate func start(_ request: TransferRequest) async throws -> Transfer {
-        try await takeTurn()
+        let id = try await takeTurn()
+        defer { openingData[id] = nil }
         let transfer: Transfer
         var opened: DataConnection?
         var refusal: Reply?
@@ -51,6 +52,7 @@ extension FTPSession {
             // Before the first command: without its TLS an FTPS session sends nothing.
             let data = DataConnection(request.direction, on: connection.loop, tls: try dataTLS())
             opened = data
+            openingData[id] = data
             switch mode {
             case .passive: try await connectPassively(data)
             case .active: try await listenActively(data)
@@ -75,14 +77,24 @@ extension FTPSession {
             observe(last, on: connection, of: data, request)
         } catch {
             // `observe` has not been called.
-            var error = error
-            if let opened {
-                error = await failure(vfsError(error), reply: refusal, of: request, on: connection, opened)
-                opened.end(.connectionLost)
-                if mode == .passive { hasLeftConnection = true }
+            guard let opened else {
+                endTurn()
+                throw error
             }
+            if mode == .passive { hasLeftConnection = true }
+            // Before the wait for a handshake, which the next command does not need.
+            let connection = connection
             endTurn()
-            throw error
+            let error = vfsError(error)
+            // The reply can come before the certificate, but after a timeout that has had its time.
+            if error != .cancelled, error != .timedOut {
+                opened.endAfterHandshake(error)
+                try? await withLimit(
+                    limits.connect, by: clock, ending: { opened.end($0) }, { await opened.handshakeEnded() })
+            }
+            let final = await failure(error, reply: refusal, of: request, on: connection, opened)
+            opened.end(.connectionLost)
+            throw final
         }
         // The server can dial before or after its first reply, and it answers the TLS handshake only after the command.
         // From here on the final reply gives the turn back.
@@ -180,15 +192,15 @@ extension FTPSession {
         }
         last.whenComplete { [weak self] result in
             keepAlive.cancel()
-            // In the next turn of the loop: the certificate that the server gets refused for can have come together with
-            // the reply, and its error must be the first one.
-            let endData = { @Sendable (error: VFSError) in data.loop.execute { data.end(error) } }
+            // A certificate that is rejected must give the first error, and the two connections have no common order. In the
+            // next turn of the loop, because the server's part of the handshake can have come together with the reply.
+            let end = { @Sendable (error: VFSError) in data.loop.execute { data.endAfterHandshake(error) } }
             switch result {
-            case .success(let reply) where reply.code >= 300: endData(reply.refusal(of: request.command))
+            case .success(let reply) where reply.code >= 300: end(reply.refusal(of: request.command))
             // Does nothing if the upload has closed the data connection. If not, the file cannot be complete.
             // At once, because the upload could otherwise still end in order.
-            case .success: if request.direction == .upload { data.end(.connectionLost) }
-            case .failure(let error): endData(vfsError(error))
+            case .success: if request.direction == .upload { data.endAfterHandshake(.connectionLost) }
+            case .failure(let error): end(vfsError(error))
             }
             let isLost = if case .failure = result { true } else { false }
             Task { await self?.endTransfer(isLost: isLost) }
