@@ -10,24 +10,33 @@ final class ChunkedUpload: Sendable {
     private static let mostChunks: UInt64 = 10_000
 
     /// So large that `mostChunks` are enough.
-    static func chunkSize(for size: UInt64) -> UInt64 { max(32 << 20, (size + mostChunks - 1) / mostChunks) }
+    static func chunkSize(for size: UInt64) -> UInt64 {
+        // A server can state any size, so nothing is added to it.
+        max(32 << 20, size / mostChunks + (size % mostChunks == 0 ? 0 : 1))
+    }
 
-    private static let pause = Duration.seconds(1)
+    /// How many questions in a row may fail. A server that puts a large file together can be too busy to answer.
+    static let mostFailures = 30
 
     private let files: WebDAVClient
     private let target: VFSPath
     /// Of the folder for the chunks.
     private let client: WebDAVClient
     private let size: UInt64
+    /// Between two questions whether the server has finished.
+    private let pause: Duration
     /// The `MOVE` has failed, and the server may have made the file all the same.
     private let mayBeThere = Mutex(false)
 
     /// `uploads` is the folder for the uploads of the user, and `name` one that nothing in it has.
-    init(_ client: WebDAVClient, to target: VFSPath, size: UInt64, uploads: VFSPath, name: String) throws {
+    init(
+        _ client: WebDAVClient, to target: VFSPath, size: UInt64, uploads: VFSPath, name: String, pause: Duration
+    ) throws {
         files = client
         self.target = target
         self.client = client.at(try uploads.appending(name))
         self.size = size
+        self.pause = pause
     }
 
     /// Returns when the server has the file, with the answer if there was one. `mayOverwrite` is asked at the end, and
@@ -37,9 +46,13 @@ final class ChunkedUpload: Sendable {
     ) async throws -> HTTPResponse? {
         try await client.perform(request("MKCOL", .root, isFolder: true))
         let chunkSize = Self.chunkSize(for: size)
-        for (index, start) in stride(from: 0, to: size, by: UInt64.Stride(chunkSize)).enumerated() {
-            let length = min(chunkSize, size - start)
-            var chunk = request("PUT", try VFSPath.root.appending(String(format: "%05d", index + 1)))
+        var left = size
+        var number = 0
+        while left > 0 {
+            let length = min(chunkSize, left)
+            left -= length
+            number += 1
+            var chunk = request("PUT", try VFSPath.root.appending(String(format: "%05d", number)))
             chunk.replyTimeout = WebDAVFileSystem.replyTimeout(for: length)
             chunk.body = .stream(Chunk(of: content, length: length), length: length)
             try await client.perform(chunk)
@@ -61,20 +74,31 @@ final class ChunkedUpload: Sendable {
         }
     }
 
-    /// Whether the server makes the file although its answer was lost, as behind a proxy that does not wait so long. It
-    /// removes the folder at the end.
+    /// Whether the server makes the file although its answer was lost, as behind a proxy that does not wait so long.
     private func isMade() async throws -> Bool {
         let end = ContinuousClock.now + WebDAVFileSystem.replyTimeout(for: size)
-        while ContinuousClock.now < end {
-            try await Task.sleep(for: Self.pause)
-            do { _ = try await client.properties(["resourcetype"], of: .root, isFolder: true) } catch let refusal
-                as WebDAVRefusal where refusal.status == 404
-            {
-                let found = try? await files.properties(WebDAVClient.listed, of: target).requested
-                return found?.isCollection == false && found?.size == size
-            } catch { return false }
+        var failures = 0
+        while ContinuousClock.now < end, failures < Self.mostFailures {
+            // Also ends the loop if the upload is cancelled.
+            try await Task.sleep(for: pause)
+            do {
+                if let isMade = try await look() { return isMade }
+                failures = 0
+            } catch { failures += 1 }
         }
         return false
+    }
+
+    /// nil while the server has the folder, which it removes at the end.
+    private func look() async throws -> Bool? {
+        do {
+            _ = try await client.properties(["resourcetype"], of: .root, isFolder: true)
+            return nil
+        } catch let refusal as WebDAVRefusal where refusal.status == 404 {}
+        do {
+            let found = try await files.properties(WebDAVClient.listed, of: target).requested
+            return !found.isCollection && found.size == size
+        } catch let refusal as WebDAVRefusal where refusal.status == 404 { return false }
     }
 
     /// Removes the chunks. Returns whether the server may have made the file of them before.

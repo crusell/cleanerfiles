@@ -4,8 +4,9 @@ import VFS
 
 /// Hands what is written to the request that sends it. The server has the file when `finish` returns.
 final class WebDAVUpload: ByteSink {
-    /// Thrown by `send` if the server has refused the file and has no part of it.
-    struct NothingMade: Error { let error: VFSError }
+    /// Thrown by `send` if `abort` must leave what is there: the server has refused the file and has no part of it, or
+    /// it has all of the file and only something beside the content is missing.
+    struct NothingToRemove: Error { let error: VFSError }
 
     private let content = UploadContent()
     private let request: Task<Void, any Error>
@@ -39,8 +40,7 @@ final class WebDAVUpload: ByteSink {
 
     func abort() async {
         request.cancel()
-        // What is there after `NothingMade` is not ours.
-        guard case .failure(let error) = await request.result, !(error is NothingMade), let removeRemains else {
+        guard case .failure(let error) = await request.result, !(error is NothingToRemove), let removeRemains else {
             return
         }
         // Also if the task of the caller is cancelled.
@@ -49,7 +49,7 @@ final class WebDAVUpload: ByteSink {
 
     private func answer() async throws {
         try await withTaskCancellationHandler {
-            do { try await request.value } catch let refusal as NothingMade { throw refusal.error }
+            do { try await request.value } catch let end as NothingToRemove { throw end.error }
         } onCancel: {
             request.cancel()
         }

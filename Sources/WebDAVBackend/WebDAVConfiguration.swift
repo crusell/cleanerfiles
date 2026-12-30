@@ -14,7 +14,7 @@ struct WebDAVConfiguration: Sendable {
 }
 
 /// The addresses of the files below the root.
-struct WebDAVAddress: Sendable {
+struct WebDAVAddress: Sendable, Equatable {
     /// Without brackets around an IPv6 address.
     let host: String
     /// Scheme, host and port.

@@ -67,7 +67,7 @@ func play(
         let client = try WebDAVClient(configuration(port: port, root: root)) { secret("password") }
         let files = WebDAVFileSystem(
             id: .local, client: client, profile: profile, hasFreeSpace: true, refusesBackslash: refusesBackslash,
-            uploadName: { "new" })
+            uploadName: { "new" }, uploadPause: .milliseconds(1))
         defer { files.disconnect() }
         try await body(files)
     }
