@@ -97,14 +97,10 @@ struct CloudStore {
     }
 
     static func local(_ server: TestServer, keepsVersions: Bool) throws -> CloudStore {
-        let address = try #require(TestEndpoints.current.value(for: server.key))
-        let port = try #require(address.split(separator: ":").last)
-        let configuration = S3Configuration(
-            endpoint: try #require(URL(string: "http://127.0.0.1:\(port)")),
-            accessKeyID: try #require(TestEndpoints.s3AccessKey))
         let secretKey = Secret(bytes: try #require(TestEndpoints.s3SecretKey).utf8)
         return CloudStore(
-            configuration, bucket: "cfmtest", secretKey: secretKey, keepsVersions: keepsVersions, isOwnBucket: false)
+            try localConfiguration(server), bucket: "cfmtest", secretKey: secretKey, keepsVersions: keepsVersions,
+            isOwnBucket: false)
     }
 
     /// Everything that the tests write is in a folder of this name and a UUID.

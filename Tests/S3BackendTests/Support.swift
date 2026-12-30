@@ -138,9 +138,7 @@ func inParallel<Item: Sendable>(_ items: [Item], _ body: @escaping @Sendable (It
     }
 }
 
-func connect(
-    _ server: TestServer, _ addressing: Addressing = .pathStyle, secret: String? = nil, sizes: PartSizes = PartSizes()
-) async throws -> S3FileSystem {
+func localConfiguration(_ server: TestServer, _ addressing: Addressing = .pathStyle) throws -> S3Configuration {
     let address = try #require(TestEndpoints.current.value(for: server.key))
     let port = try #require(address.split(separator: ":").last)
     let host = addressing == .pathStyle ? "127.0.0.1" : "s3.localhost"
@@ -148,6 +146,13 @@ func connect(
         endpoint: try #require(URL(string: "http://\(host):\(port)")),
         accessKeyID: try #require(TestEndpoints.s3AccessKey))
     configuration.usesPathStyle = addressing == .pathStyle
+    return configuration
+}
+
+func connect(
+    _ server: TestServer, _ addressing: Addressing = .pathStyle, secret: String? = nil, sizes: PartSizes = PartSizes()
+) async throws -> S3FileSystem {
+    let configuration = try localConfiguration(server, addressing)
     let key = try secret ?? #require(TestEndpoints.s3SecretKey)
     return try await S3FileSystem.connect(configuration, id: .connection(UUID()), sizes: sizes) { _ in
         Secret(bytes: Array(key.utf8))

@@ -24,13 +24,14 @@ enum CloudRecording {
         func replace(_ pattern: String, _ replacement: String) {
             text = text.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
         }
-        for element in [
-            "ID", "DisplayName", "RequestId", "HostId", "AWSAccessKeyId", "SignatureProvided", "StringToSign",
-            "StringToSignBytes", "CanonicalRequest", "CanonicalRequestBytes", "UploadId", "NextContinuationToken",
-            "ContinuationToken", "Token-0",
-        ] {
-            replace("<\(element)>[^<]*</\(element)>", "<\(element)>REDACTED</\(element)>")
-        }
+        // Only what is known to say nothing of an account is kept, so that a new element is not let through.
+        let kept = [
+            "Bucket", "ChecksumAlgorithm", "ChecksumCRC64NVME", "ChecksumType", "Code", "Delimiter", "ETag",
+            "EncodingType", "Endpoint", "IsTruncated", "Key", "KeyCount", "LastModified", "Location", "MaxKeys",
+            "MaxParts", "Message", "Name", "NextPartNumberMarker", "PartNumber", "PartNumberMarker", "Prefix", "Region",
+            "Size", "StorageClass",
+        ].joined(separator: "|")
+        replace("<(?!(?:\(kept))[ >])([\\w.-]+)([^>]*)>[^<]*</\\1>", "<$1$2>REDACTED</$1>")
         replace("<Location>(https?)://[^/<]*", "<Location>$1://s3.example")
         replace("<Endpoint>[^<]*", "<Endpoint>s3.example")
         replace("arn:aws[^\\s<]*", "REDACTED")
@@ -131,33 +132,20 @@ struct CloudRecorder {
         return document
     }
 
-    /// `S3Client` keeps the document of an error to itself.
+    /// As the app sends it, but the document of an error is returned too.
     private func send(
         _ request: S3Request, region: String? = nil, secretKey: Secret? = nil
     ) async throws -> (status: Int, body: Data) {
-        let region = region ?? store.configuration.region
-        let address = try S3Address(store.configuration, bucket: request.bucket, key: request.key, region: region)
-        let query = encodedQuery(request.query)
-        let signer = RequestSigner(
-            accessKeyID: store.configuration.accessKeyID, secretKey: secretKey ?? store.secretKey,
-            sessionToken: store.sessionToken)
-        let added = signer.headers(
-            method: request.method, path: address.path, query: query,
-            headers: request.headers + [("host", address.host)],
-            bodyHash: hexadecimal(Digest.of(request.body ?? Data(), .sha256)), region: region,
-            now: Timestamp(
-                seconds: Int64(Date().timeIntervalSince1970), nanoseconds: 0, precision: .second, zoneKnown: true))
-        let text = "\(address.scheme)://\(address.host)\(address.path)" + (query.isEmpty ? "" : "?\(query)")
-        var message = HTTPRequest(
-            request.method, try #require(URL(string: text, encodingInvalidCharacters: false)),
-            headers: Dictionary((request.headers + added).map { ($0.name, $0.value) }) { _, last in last },
-            body: request.body.map { .data($0) })
-        message.followsRedirects = false
-        // As `S3Client` does.
-        if request.method == "POST", request.body != nil { message.headers["Content-Type"] = "application/xml" }
-        let response = try await transport.send(message)
-        var body = Data()
-        while let part = try await response.body.read(upTo: 64 << 10) { body += part }
+        let client = S3Client(
+            store.configuration,
+            signer: RequestSigner(
+                accessKeyID: store.configuration.accessKeyID, secretKey: secretKey ?? store.secretKey,
+                sessionToken: store.sessionToken),
+            transport: transport)
+        let response = try await client.exchange(
+            request, hash: hexadecimal(Digest.of(request.body ?? Data(), .sha256)),
+            region: region ?? store.configuration.region, clockOffset: 0)
+        let body = try await client.contents(of: response, upTo: XMLTree.maximumSize)
         return (response.status, body)
     }
 }

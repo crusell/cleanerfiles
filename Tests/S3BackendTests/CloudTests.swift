@@ -191,6 +191,12 @@ struct Unit_S3_CloudBuckets {
         #expect(text == expected)
     }
 
+    @Test func anUnknownElementIsRedacted() throws {
+        let document = "<New a=\"b\">c0ffee</New><Keys><Key>a</Key></Keys><Token-0>t</Token-0>"
+        let text = try CloudRecording.redacted(document, name: "any", bucket: "mine", secrets: [])
+        #expect(text == "<New a=\"b\">REDACTED</New><Keys><Key>a</Key></Keys><Token-0>REDACTED</Token-0>")
+    }
+
     /// The end of a UUID can look like the number of an account.
     @Test func theFolderOfTheTestsIsNoAccount() throws {
         let document = "<Key>cfm-cloud-313DA1DA-AD32-42DC-9781-123456789012/a</Key>"
@@ -208,7 +214,7 @@ struct Unit_S3_CloudBuckets {
         #expect(isHidden)
     }
 
-    @Test(arguments: ["<New>KEYID</New>", "<New>xSECRETx</New>", "<New>123456789012</New>"])
+    @Test(arguments: ["<Message>KEYID</Message>", "<Key>xSECRETx</Key>", "<Message>123456789012</Message>"])
     func aRecordingThatStillHoldsASecretIsRefused(document: String) {
         #expect(throws: CloudRecording.Refused(name: "any")) {
             try CloudRecording.redacted(document, name: "any", bucket: "mine", secrets: ["KEYID", "SECRET"])

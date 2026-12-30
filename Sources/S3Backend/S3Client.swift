@@ -169,7 +169,8 @@ final class S3Client: Sendable {
 
     // MARK: - One exchange
 
-    private func exchange(
+    /// Sends the request once, and corrects nothing.
+    func exchange(
         _ request: S3Request, hash: String, region: String, clockOffset: Int64
     ) async throws -> HTTPResponse {
         let address = try S3Address(configuration, bucket: request.bucket, key: request.key, region: region)
@@ -212,7 +213,7 @@ final class S3Client: Sendable {
         }
     }
 
-    private func contents(of response: HTTPResponse, upTo limit: Int) async throws -> Data {
+    func contents(of response: HTTPResponse, upTo limit: Int) async throws -> Data {
         var data = Data()
         while let part = try await response.body.read(upTo: 64 << 10) {
             data += part
