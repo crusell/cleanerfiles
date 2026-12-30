@@ -479,6 +479,45 @@ struct Unit_SFTP_Mapping {
         #expect(setup.warnings == [])
     }
 
+    /// As OpenSSH answers when the folders are on two disks. The engine copies after `unsupported` only.
+    @Test(arguments: [Set<SFTPExtension>(), all], [false, true])
+    func aRefusedMoveToAnotherFolderIsUnsupported(_ extensions: Set<SFTPExtension>, overwrite: Bool) async throws {
+        let setup = try await MappingSetup(extensions: extensions)
+        let (operation, moved) = (overwrite && !extensions.isEmpty ? "posix-rename" : "RENAME", path("/folder/moved"))
+        setup.server.put(bytes("/source"), Data([1]))
+        setup.server.putFolder(bytes("/folder"))
+        setup.refuse("\(operation) /source /folder/moved", .failure)
+        await expect(.unsupported(operation: operation)) {
+            try await setup.fileSystem.rename(source, to: moved, overwrite: overwrite)
+        }
+        if overwrite {
+            setup.server.put(bytes("/folder/moved"), Data([2]))
+            await expect(.unsupported(operation: operation)) {
+                try await setup.fileSystem.rename(source, to: moved, overwrite: true)
+            }
+            #expect(setup.server.content(bytes("/folder/moved")) == Data([2]))
+        }
+        #expect(setup.server.content(bytes("/source")) == Data([1]))
+        // Every other answer keeps its meaning, and so does this one within a folder.
+        setup.refuse("\(operation) /source /folder/moved", .permissionDenied)
+        await expect(.permissionDenied(source)) {
+            try await setup.fileSystem.rename(source, to: moved, overwrite: overwrite)
+        }
+        setup.refuse("\(operation) /source /target", .failure)
+        await expect(failure) { try await setup.fileSystem.rename(source, to: target, overwrite: overwrite) }
+    }
+
+    @Test func aFolderInTheWayOfPosixRenameIsNamed() async throws {
+        let setup = try await MappingSetup(extensions: all)
+        setup.server.put(bytes("/source"), Data([1]))
+        setup.server.putFolder(bytes("/folder"))
+        setup.server.putFolder(bytes("/folder/inner"))
+        setup.refuse("posix-rename", .failure)
+        await expect(.isADirectory(path("/folder/inner"))) {
+            try await setup.fileSystem.rename(source, to: path("/folder/inner"), overwrite: true)
+        }
+    }
+
     @Test(arguments: [false, true]) func renameThatFailsHalfwayKeepsBothFiles(isCancelled: Bool) async throws {
         let setup = try await MappingSetup()
         setup.putSourceAndTarget()
@@ -630,15 +669,55 @@ struct Unit_SFTP_Mapping {
         let setup = try await MappingSetup(extensions: all)
         setup.server.put(bytes("/source"), Data([1, 2, 3]))
         try await setup.fileSystem.copyWithinFileSystem(source, to: target, progress: nil)
-        try await setup.expectWire(["OPEN /source r", "OPEN /target wcx", "copy-data", "CLOSE", "CLOSE"])
-        let copy = setup.requests.compactMap { request -> SFTPExtendedRequest? in
-            guard case .extended(_, let name, let body) = request else { return nil }
-            return try? SFTPExtendedRequest(name: name, body: body)
-        }
-        #expect(
-            copy == [.copyData(from: [0, 0, 0, 0], offset: 0, length: 0, to: [0, 0, 0, 1], targetOffset: 0)])
+        try await setup.expectWire(["OPEN /source r", "FSTAT", "OPEN /target wcx", "copy-data", "CLOSE", "CLOSE"])
+        #expect(setup.copies == [copyData(at: 0, length: 0)])
         #expect(setup.server.content(bytes("/target")) == Data([1, 2, 3]))
         #expect(setup.server.openHandles == 0)
+    }
+
+    /// The setup copies 4 bytes with one request.
+    @Test(arguments: [(0, []), (4, []), (5, [4]), (8, [4]), (9, [4, 8])] as [(Int, [UInt64])])
+    func aLongCopyIsMadeInPieces(_ count: Int, _ ends: [UInt64]) async throws {
+        let setup = try await MappingSetup(extensions: all)
+        let content = Data((0..<UInt8(count)))
+        setup.server.put(bytes("/source"), content)
+        let progress = Recorder<UInt64>()
+        try await setup.fileSystem.copyWithinFileSystem(source, to: target) { progress.append($0) }
+        #expect(setup.server.content(bytes("/target")) == content)
+        #expect(
+            setup.copies == ends.map { copyData(at: $0 - 4, length: 4) } + [copyData(at: ends.last ?? 0, length: 0)])
+        #expect(progress.values == ends + [UInt64(count)])
+    }
+
+    /// Each piece has the whole limit.
+    @Test func allPiecesTogetherMayTakeLongerThanTheLimit() async throws {
+        let clock = ManualClock()
+        let setup = try await MappingSetup(extensions: all, clock: clock)
+        setup.server.put(bytes("/source"), Data(count: 9))
+        setup.server.override = { wire($0) == "copy-data" ? .hold : nil }
+        let task = Task { try await setup.fileSystem.copyWithinFileSystem(source, to: target, progress: nil) }
+        for piece in 1...3 {
+            try await waitUntil {
+                setup.copies.count == piece && setup.server.held.count == 1 && clock.sleeperCount > 0
+            }
+            clock.advance(by: .seconds(100))
+            setup.server.release(0)
+        }
+        try await task.valueInTime
+        #expect(setup.server.content(bytes("/target")) == Data(count: 9))
+    }
+
+    @Test func aSourceThatIsCutDuringTheCopyFailsIt() async throws {
+        let setup = try await MappingSetup(extensions: all)
+        setup.server.put(bytes("/source"), Data(count: 9))
+        setup.server.override = { request in
+            guard case .fstat(let id, _) = request else { return nil }
+            return .reply(.attributes(id: id, attributes: SFTPAttributes(size: 20)))
+        }
+        await #expect(throws: VFSError.self) {
+            try await setup.fileSystem.copyWithinFileSystem(source, to: target, progress: nil)
+        }
+        #expect(setup.server.paths == ["/source"])
     }
 
     @Test func copyNeedsTheExtensionAndASource() async throws {
@@ -900,6 +979,11 @@ private let target = path("/target")
 private let failure = VFSError.other(domain: "sftp", code: 4, message: "")
 private let tooLong = VFSError.protocolViolation(detail: "SFTP listing with too many entries")
 
+/// From the first handle of the server to the second.
+private func copyData(at offset: UInt64, length: UInt64) -> SFTPExtendedRequest {
+    .copyData(from: [0, 0, 0, 0], offset: offset, length: length, to: [0, 0, 0, 1], targetOffset: offset)
+}
+
 private func time(_ seconds: Int64) -> Timestamp {
     Timestamp(seconds: seconds, nanoseconds: 0, precision: .second, zoneKnown: true)
 }
@@ -996,11 +1080,20 @@ struct MappingSetup: Sendable {
         first = channel.requests.count
         fileSystem = SFTPFileSystem(
             id: .connection(UUID()), session: session, options: options, gaps: gaps,
-            log: Log(.sftpBackend, sink: { [lines] in lines.append($0) }), temporaryName: { "aside" })
+            log: Log(.sftpBackend, sink: { [lines] in lines.append($0) }), copyLength: 4,
+            temporaryName: { "aside" })
     }
 
     var requests: [SFTPRequest] { Array(channel.requests.dropFirst(first)) }
     var wire: [String] { requests.map(SFTPBackendTests.wire) }
+    var copies: [SFTPExtendedRequest] {
+        requests.compactMap { request in
+            guard case .extended(_, let name, let body) = request,
+                case .copyData? = try? SFTPExtendedRequest(name: name, body: body)
+            else { return nil }
+            return try? SFTPExtendedRequest(name: name, body: body)
+        }
+    }
     var warnings: [String] {
         lines.values.filter { $0.level == .warning }.map { line in
             line.segments.map { segment in

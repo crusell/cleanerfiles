@@ -288,13 +288,17 @@ extension ScriptedFileServer.State {
                 guard paths[from] != nil else { return status(.noSuchFile) }
                 move(from, to)
                 return ok
-            case .copyData(let source, _, _, let target, _):
+            case .copyData(let source, let offset, let length, let target, let targetOffset):
                 guard let source = file(source, connection, "copy-data"),
                     let target = file(target, connection, "copy-data")
                 else { return status(.failure) }
-                let content = files[source, default: .init()].content
-                write(to: target) { $0.content = content }
-                return ok
+                let rest = Data(files[source, default: .init()].content.dropFirst(Int(offset)))
+                let content = length == 0 ? rest : Data(rest.prefix(Int(length)))
+                write(to: target) { file in
+                    if file.content.count < Int(targetOffset) { file.resize(to: Int(targetOffset)) }
+                    file.content = file.content.prefix(Int(targetOffset)) + content
+                }
+                return content.count < length ? status(.endOfFile) : ok
             case .statvfs:
                 let statistics = SFTPFileSystemStatistics(
                     blockSize: 4096, fragmentSize: 4096, blocks: 1 << 20, freeBlocks: 1 << 19,

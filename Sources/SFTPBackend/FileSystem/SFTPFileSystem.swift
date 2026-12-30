@@ -12,6 +12,9 @@ package final class SFTPFileSystem: FileSystem {
     let session: SFTPSession
     let log: Log
     let temporaryName: @Sendable () -> String
+    /// A server answers `copy-data` only when it has copied all that was asked for, so this has to be done within the
+    /// limit of a slow reply.
+    private let copyLength: UInt64
     private let options: SFTPOptions
 
     var pipeline: SFTPPipeline { session.pipeline }
@@ -25,10 +28,11 @@ package final class SFTPFileSystem: FileSystem {
         return SFTPFileSystem(id: id, session: session, options: options, gaps: gaps)
     }
 
-    /// `temporaryName` gives a new name for a file that is moved aside.
+    /// `temporaryName` gives a new name for a file that is moved aside. `copyLength` is the most that one `copy-data`
+    /// copies.
     init(
         id: FileSystemID, session: SFTPSession, options: SFTPOptions = SFTPOptions(),
-        gaps: SFTPGapRecord = SFTPGapRecord(), log: Log = Log(.sftpBackend),
+        gaps: SFTPGapRecord = SFTPGapRecord(), log: Log = Log(.sftpBackend), copyLength: UInt64 = 64 << 20,
         temporaryName: @escaping @Sendable () -> String = { ".cfm-\(UUID().uuidString)" }
     ) {
         self.id = id
@@ -36,6 +40,7 @@ package final class SFTPFileSystem: FileSystem {
         self.session = session
         self.options = options
         self.log = log
+        self.copyLength = copyLength
         self.temporaryName = temporaryName
     }
 
@@ -213,14 +218,15 @@ package final class SFTPFileSystem: FileSystem {
         }
     }
 
-    /// The copy is a new file: `to` must not exist. As with a streamed copy, the server decides its permissions. No
-    /// progress is reported, because the server tells none.
+    /// The copy is a new file: `to` must not exist. As with a streamed copy, the server decides its permissions.
+    /// Progress is reported after each piece.
     package func copyWithinFileSystem(
         _ from: VFSPath, to: VFSPath, progress: (@Sendable (_ bytesDone: UInt64) -> Void)?
     ) async throws {
         guard supports(.copyData) else { throw VFSError.unsupported(operation: "copyWithinFileSystem") }
         let source = try await explaining(from) { try await pipeline.openFile(from, .read) }
         defer { pipeline.closeFile(source) }
+        let size = try await pipeline.attributes(of: source, path: from).size ?? 0
         let target = try await explaining(to, isNew: true) { try await pipeline.createFile(to, SFTPAttributes()) }
         gaps.opened(to, isNew: true)
 
@@ -233,8 +239,15 @@ package final class SFTPFileSystem: FileSystem {
             await pipeline.start(close) { .close(id: $0, handle: target) }
         }
         do {
-            let copy = SFTPExtendedRequest.copyData(from: source, offset: 0, length: 0, to: target, targetOffset: 0)
-            try await pipeline.change(to, "copy-data", isSlow: true) { copy.request(id: $0) }
+            var done: UInt64 = 0
+            while size - done > copyLength {
+                try await copyData(from: source, to: target, at: done, length: copyLength, path: to)
+                done += copyLength
+                progress?(done)
+            }
+            // To the end of the file, wherever that is by now.
+            try await copyData(from: source, to: target, at: done, length: 0, path: to)
+            progress?(size)
             await startClose()
             try await pipeline.checkStatus(try await close.value(), path: to, operation: "CLOSE")
         } catch {
@@ -246,5 +259,14 @@ package final class SFTPFileSystem: FileSystem {
             _ = try? await removal.value()
             throw error
         }
+    }
+
+    /// The same place in both files. Length 0 is all that follows.
+    private func copyData(
+        from source: [UInt8], to target: [UInt8], at offset: UInt64, length: UInt64, path: VFSPath
+    ) async throws {
+        let copy = SFTPExtendedRequest.copyData(
+            from: source, offset: offset, length: length, to: target, targetOffset: offset)
+        try await pipeline.change(path, "copy-data", isSlow: true) { copy.request(id: $0) }
     }
 }

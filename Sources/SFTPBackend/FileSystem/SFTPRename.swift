@@ -11,8 +11,13 @@ extension SFTPFileSystem {
         if !overwrite {
             guard try await existing(to) == nil else { throw VFSError.alreadyExists(to) }
         } else if supports(.posixRename) {
-            let request = SFTPExtendedRequest.posixRename(from: from.sftpBytes, to: to.sftpBytes)
-            return try await pipeline.change(from, "posix-rename") { request.request(id: $0) }
+            guard let refusal = try await move(from, to, replacing: true) else { return }
+            if case .unsupported = refusal, case .success(let old) = try await pipeline.look(to),
+                old.kind == .directory
+            {
+                throw VFSError.isADirectory(to)
+            }
+            throw refusal
         }
         guard let refusal = try await move(from, to) else { return }
         // The server may not replace a file. LSTAT says whether that is the reason.
@@ -25,14 +30,24 @@ extension SFTPFileSystem {
         try await replace(to, with: from, after: refusal)
     }
 
-    /// RENAME. Returns what the server says when it refuses; throws only when the session has ended or the caller is
-    /// cancelled.
-    private func move(_ from: VFSPath, _ to: VFSPath) async throws -> VFSError? {
+    /// RENAME, or with `replacing` posix-rename. Returns what the server says when it refuses; throws only when the
+    /// session has ended or the caller is cancelled.
+    ///
+    /// OpenSSH answers FAILURE when the two folders are on different disks, and nothing tells that from other reasons.
+    /// Between two folders it is `unsupported`, so that the caller copies: that works, or fails with the real reason.
+    private func move(_ from: VFSPath, _ to: VFSPath, replacing: Bool = false) async throws -> VFSError? {
         let (source, target) = (from.sftpBytes, to.sftpBytes)
-        switch try await pipeline.request({ .rename(id: $0, from: source, to: target) }) {
+        let operation = replacing ? "posix-rename" : "RENAME"
+        let reply = try await pipeline.request {
+            replacing
+                ? SFTPExtendedRequest.posixRename(from: source, to: target).request(id: $0)
+                : .rename(id: $0, from: source, to: target)
+        }
+        switch reply {
         case .status(_, .ok, _): return nil
-        case .status(_, let code, let text): return VFSError(code, text, path: from, operation: "RENAME")
-        default: throw await pipeline.violation("SFTP reply of the wrong type to RENAME")
+        case .status(_, .failure, _) where from.parent != to.parent: return .unsupported(operation: operation)
+        case .status(_, let code, let text): return VFSError(code, text, path: from, operation: operation)
+        default: throw await pipeline.violation("SFTP reply of the wrong type to \(operation)")
         }
     }
 
