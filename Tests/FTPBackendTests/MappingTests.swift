@@ -49,17 +49,53 @@ struct Unit_FTP_Mapping {
         }
     }
 
-    /// Some servers take `-a` for the name of a file and find that out after the first reply.
-    @Test func aLateRefusalOfTheOption() async throws {
-        let refused = "C: LIST -a\nS: 150 Go\nD: close\nS: 550 No such file\n"
+    /// Others look for a file of that name and report success. A folder that is empty in both ways proves nothing.
+    @Test func anEmptyAnswerToTheOption() async throws {
+        let nothing = listing("d", "LIST -a", []) + listing("d", "LIST", [])
         try await play(
             old,
-            passive + "C: CWD /d\nS: 250 OK\n" + refused + listing("d", "LIST", [line("a b", 5)])
-                + listing("d", "LIST", [])
-        ) { files in
-            let entries = try await files.entries(path("d"))
-            #expect(entries.count == 1)
-            _ = try await files.entries(path("d"))
+            nothing + listing("d", "LIST -a", []) + listing("d", "LIST", [line("a b", 5)]) + listing("d", "LIST", [])
+        ) { files async throws in
+            #expect(try await files.entries(path("d")).isEmpty)
+            #expect(try await files.entries(path("d")).map(\.name.display) == ["a b"])
+            #expect(try await files.entries(path("d")).isEmpty)
+        }
+    }
+
+    /// The server knows the option, so the names with a dot must not be left out from then on.
+    @Test func aListingThatFailsKeepsTheOption() async throws {
+        let broken =
+            passive + "C: CWD /d\nS: 250 OK\nC: LIST -a\nS: 150 Go\nD: \(line(".x", 5))\nD: close\n"
+            + "S[delay=1000]: 551 Failed\n"
+        try await play(old, broken + listing("d", "LIST -a", [line(".x", 5)])) { files async throws in
+            await expect(.other(domain: "ftp", code: 551, message: "Failed")) { _ = try await files.entries(path("d")) }
+            #expect(try await files.entries(path("d")).count == 1)
+        }
+    }
+
+    /// The error can have overtaken the lines, so it does not prove that the server does not know the option.
+    @Test func aListingThatFailsWithoutLinesKeepsTheOption() async throws {
+        let broken = passive + "C: CWD /d\nS: 250 OK\nC: LIST -a\nS: 150 Go\nD: close\nS: 551 Failed\n"
+        try await play(
+            old, broken + listing("d", "LIST", [line("a", 5)]) + listing("d", "LIST -a", [line(".x", 5)])
+        ) { files async throws in
+            #expect(try await files.entries(path("d")).map(\.name.display) == ["a"])
+            #expect(try await files.entries(path("d")).map(\.name.display) == [".x"])
+        }
+    }
+
+    /// Some servers take `-a` for the name of a file, and say so before or after the first reply, or not at all. The
+    /// names that `LIST` then leaves out count as unknown and not as absent, also while `-a` stays.
+    @Test(arguments: [
+        "S: 502 No\n", "S: 150 Go\nD: close\nS: 550 No such file\n", "S: 150 Go\nD: close\nS: 226 Done\n",
+    ])
+    func aHiddenFileAfterAnAnswerWithoutLines(_ answer: String) async throws {
+        try await play(
+            old,
+            passive + "C: CWD /d\nS: 250 OK\nC: LIST -a\n" + answer + listing("d", "LIST", [])
+                + "C: CWD /d/.x\nS: 550 No\nC: SIZE /d/.x\nS: 213 5\nC: MDTM /d/.x\nS: 550 No\n"
+        ) { files async throws in
+            #expect(try await files.stat(path("d/.x"), followSymlinks: true).size == 5)
         }
     }
 
@@ -420,6 +456,21 @@ struct Unit_FTP_Mapping {
 
     // MARK: - Changing
 
+    /// Without `SIZE` and `LIST -a`, a file such as `.htaccess` would be overwritten.
+    @Test func createOverAHiddenFileWithoutSIZE() async throws {
+        var options = FTPOptions()
+        options.listCommand = .list
+        let look = listing("d", "LIST", []) + "C: CWD /d/.x\nS: 550 No\nC: RNFR /d/.x\n"
+        try await play([], look + "S: 350 Go on\n" + look + "S: 550 No\n" + look + "S: 502 No", options: options) {
+            files in
+            let hidden = path("d/.x")
+            await expect(.alreadyExists(hidden)) { try await files.writeFile(hidden, hello) }
+            for _ in 1...2 {
+                await expect(.notFound(hidden)) { _ = try await files.stat(hidden, followSymlinks: true) }
+            }
+        }
+    }
+
     @Test func createDirectory() async throws {
         let absent = "C: SIZE /d/a b\nS: 550 No\nC: CWD /d/a b\nS: 550 No\n"
         try await play(
@@ -491,6 +542,17 @@ struct Unit_FTP_Mapping {
                 + "C: DELE /d/.aside\nS: 550 No"
         ) { files in
             for _ in 1...3 { try await files.rename(file, to: path("d/c"), overwrite: true) }
+        }
+    }
+
+    /// The old file would stay under the other name.
+    @Test func aCancelledRenameOverAFile() async throws {
+        let done = aside + "S: 250 Done\n" + move + "S: 250 Done\nC: DELE /d/.aside\nS: 250 Done"
+        try await play(
+            old, target + move + "S: 553 Exists\n" + source + done,
+            temporaryName: cancelAndName
+        ) { files in
+            try await Task { try await files.rename(file, to: path("d/c"), overwrite: true) }.value
         }
     }
 
@@ -818,6 +880,12 @@ struct Unit_FTP_Mapping {
 // MARK: - Helpers
 
 private let hello = Data("hello".utf8)
+
+@Sendable private func cancelAndName() -> String {
+    withUnsafeCurrentTask { $0?.cancel() }
+    return ".aside"
+}
+
 private let truncate = WriteOptions(mode: .truncate)
 
 private func store(allocates: Bool = false) -> String {
@@ -845,7 +913,8 @@ private func data(_ lines: [String]) -> String { lines.map { "D: \($0)\n" }.join
 /// Logs in to a server with these features and plays `script` to its end. `facts` goes behind the first feature.
 private func play(
     _ features: [String], _ script: String, system: String = "UNIX Type: L8", greeting: String = "Ready",
-    facts: String = "", options: FTPOptions = FTPOptions(), _ body: (FTPFileSystem) async throws -> Void
+    facts: String = "", options: FTPOptions = FTPOptions(),
+    temporaryName: @escaping @Sendable () -> String = { ".aside" }, _ body: (FTPFileSystem) async throws -> Void
 ) async throws {
     let listed = (features.prefix(1).map { $0 + facts } + features.dropFirst()).map { "S:  \($0)\n" }.joined()
     let agreed = features.isEmpty ? "S: 502 Unknown command\n" : "S: 211-Features\n\(listed)S: 211 End\n"
@@ -864,7 +933,8 @@ private func play(
         S: 257 "/"
 
         """
-    try await playFiles(Transcript(name: "inline", text: login + script), options: options, body)
+    try await playFiles(
+        Transcript(name: "inline", text: login + script), options: options, temporaryName: temporaryName, body)
 }
 
 private func expectUnsupported(

@@ -120,31 +120,49 @@ final class FTPFileSystem: FileSystem {
         }
     }
 
-    private func list(_ directory: VFSPath, _ yield: ([Entry]) -> Void) async throws {
+    /// True if names with a dot can be missing, because they come from plain `LIST`.
+    @discardableResult
+    private func list(_ directory: VFSPath, _ yield: ([Entry]) -> Void) async throws -> Bool {
         let path = try bytes(directory)
-        if hasMLSD { return try await list(.mlsd, yield) { try await session.download("MLSD", path) } }
+        if hasMLSD {
+            try await list(.mlsd, yield) { try await session.download("MLSD", path) }
+            return false
+        }
         // A path with a space would not work as an argument of `LIST`.
         let folder = [FTPCommand("CWD", path)]
         if listsAll.withLock({ $0 }) {
-            var isStarted = false
+            let isAutomatic = options.listCommand == .automatic
+            // The server knows the option once it has sent a line.
+            var hasLines = false
+            var hasStarted = false
             do {
-                return try await list(.list) { batch in
-                    isStarted = true
-                    yield(batch)
-                } from: {
-                    try await session.download("LIST -a", after: folder)
-                }
-            } catch let error as VFSError
-                where options.listCommand == .automatic && error.isPermanentRefusal && !isStarted
-            {}
+                try await list(
+                    .list, yield, onLines: { hasLines = true },
+                    from: {
+                        let source = try await session.download("LIST -a", after: folder)
+                        hasStarted = true
+                        return source
+                    })
+                // Not even `.`: the server can have looked for a file named `-a`, or the folder is empty.
+                guard isAutomatic, !hasLines else { return false }
+            } catch let error as VFSError where isAutomatic && error.isPermanentRefusal && !hasLines {
+                try await list(.list, yield) { try await session.download("LIST", after: folder) }
+                // Not if the folder was the reason. An error after the start can have overtaken the lines.
+                if !hasStarted { listsAll.withLock { $0 = false } }
+                return true
+            }
         }
-        try await list(.list, yield) { try await session.download("LIST", after: folder) }
-        // Not if the folder was the reason.
-        listsAll.withLock { $0 = false }
+        var hasLines = false
+        try await list(
+            .list, yield, onLines: { hasLines = true },
+            from: { try await session.download("LIST", after: folder) })
+        if hasLines { listsAll.withLock { $0 = false } }
+        return true
     }
 
     private func list(
-        _ command: ListingParser.Command, _ yield: ([Entry]) -> Void, from open: () async throws -> any ByteSource
+        _ command: ListingParser.Command, _ yield: ([Entry]) -> Void, onLines: () -> Void = {},
+        from open: () async throws -> any ByteSource
     ) async throws {
         let source = try await open()
         var parser = ListingParser(command, encoding: encoding, timeZone: options.serverTimeZone, now: Date())
@@ -152,12 +170,14 @@ final class FTPFileSystem: FileSystem {
             var batch: [Entry] = []
             while let piece = try await source.read(upTo: 64 << 10) {
                 batch += try parser.parse(.init(bytes: piece))
+                if parser.readLines > 0 { onLines() }
                 while batch.count >= Self.batchSize {
                     yield(Array(batch.prefix(Self.batchSize)))
                     batch.removeFirst(Self.batchSize)
                 }
             }
             batch += try parser.finish()
+            if parser.readLines > 0 { onLines() }
             if !batch.isEmpty { yield(batch) }
         } catch {
             await source.close()
@@ -210,8 +230,9 @@ final class FTPFileSystem: FileSystem {
             }
         }
         var found: Entry?
+        let canLackHidden: Bool
         do {
-            try await list(parent) { batch in found = found ?? batch.first { $0.name == name } }
+            canLackHidden = try await list(parent) { batch in found = found ?? batch.first { $0.name == name } }
         } catch {
             switch await failure(error, .list, at: parent) {
             case .notFound, .notADirectory: return nil
@@ -219,12 +240,15 @@ final class FTPFileSystem: FileSystem {
             case let error: throw error
             }
         }
-        if found == nil, name.raw.first == UInt8(ascii: "."), !hasMLSD, !listsAll.withLock({ $0 }) {
-            // `LIST` leaves these names out.
+        if found == nil, name.raw.first == UInt8(ascii: "."), canLackHidden {
             if try await ask("CWD", path) != nil {
                 return Entry(name: name, kind: .directory, isHidden: true, backendSpecific: [:])
             }
-            guard let size = try await size(path) else { return nil }
+            let size = try await size(path)
+            if size == nil {
+                // Without `SIZE`, only the first half of a rename tells whether a file is there.
+                guard !session.features.supports("SIZE"), try await canRename(path) else { return nil }
+            }
             return Entry(
                 name: name, kind: .file, size: size, modified: try await modified(path), isHidden: true,
                 backendSpecific: [:])
@@ -235,6 +259,13 @@ final class FTPFileSystem: FileSystem {
             name: entry.name, kind: .file, size: size ?? entry.size,
             modified: try await modified(path) ?? entry.modified,
             created: entry.created, permissions: entry.permissions, isHidden: entry.isHidden, backendSpecific: [:])
+    }
+
+    /// Changes nothing, because no `RNTO` follows.
+    private func canRename(_ path: VFSPath) async throws -> Bool {
+        do { return try await ask("RNFR", path) != nil } catch let error as VFSError where !error.endsSession {
+            return false
+        }
     }
 
     /// What there is, nil if there is nothing. Unlike `entry` it lists the folder only if there is no other way, and so
@@ -415,22 +446,32 @@ final class FTPFileSystem: FileSystem {
     }
 
     /// Moves the file at `path` aside, sends the commands of a rename to its name, and removes it. If the rename is refused
-    /// for another reason than the file, the file goes back. False if nothing has changed.
+    /// for another reason than the file, the file goes back. False if nothing has changed. All of this is a task of its
+    /// own, which the cancellation of the caller does not reach: it would leave the file under the new name.
     private func replace(_ path: VFSPath, _ commands: [FTPCommand]) async throws -> Bool {
         guard let parent = path.parent else { return false }
         let aside = try parent.appending(FileName(raw: Data(temporaryName().utf8)))
-        func move(_ from: VFSPath, _ to: VFSPath) async throws -> Bool {
+        @Sendable func move(_ from: VFSPath, _ to: VFSPath) async throws -> Bool {
             try await session.send([FTPCommand("RNFR", bytes(from)), FTPCommand("RNTO", bytes(to))]).reply.code < 400
         }
-        guard try await move(path, aside) else { return false }
-        guard try await session.send(commands).reply.code < 400 else {
-            if try await !move(aside, path) {
-                log.error("A file that was to be replaced stays under a temporary name")
+        return try await Task {
+            guard try await move(path, aside) else { return false }
+            do {
+                guard try await session.send(commands).reply.code < 400 else {
+                    if try await !move(aside, path) {
+                        log.error("A file that was to be replaced stays under a temporary name")
+                    }
+                    return false
+                }
+                if try await ask("DELE", aside) == nil {
+                    log.warning("A replaced file stays under a temporary name")
+                }
+                return true
+            } catch {
+                log.error("The connection ended while a file was replaced. The old one can be under a temporary name")
+                throw error
             }
-            return false
-        }
-        if try await ask("DELE", aside) == nil { log.warning("A replaced file stays under a temporary name") }
-        return true
+        }.value
     }
 
     private func isSpelling(_ path: VFSPath, of other: VFSPath) -> Bool {

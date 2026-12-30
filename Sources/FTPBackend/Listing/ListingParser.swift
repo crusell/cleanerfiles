@@ -13,7 +13,8 @@ package struct ListingParser {
     package private(set) var skippedLines = 0
     /// Entries that were dropped because their name could lead out of the folder.
     package private(set) var unsafeNames = 0
-    private var readLines = 0
+    /// Lines that parse, also those that give no entry, such as the listed folder itself.
+    private(set) var readLines = 0
     private var allLines = 0
 
     private let command: Command

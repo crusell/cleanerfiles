@@ -75,12 +75,12 @@ func playTransfer(
 @discardableResult
 func playFiles(
     _ transcript: Transcript, mode: FTPDataMode = .passive, options: FTPOptions = FTPOptions(),
-    _ body: (FTPFileSystem) async throws -> Void
+    temporaryName: @escaping @Sendable () -> String = { ".aside" }, _ body: (FTPFileSystem) async throws -> Void
 ) async throws -> [UInt8] {
     let server = try TranscriptServer(transcript)
     let files = FTPFileSystem(
         id: .connection(UUID()), session: try await transferSession(port: server.port, mode: mode), options: options,
-        temporaryName: { ".aside" })
+        temporaryName: temporaryName)
     do { try await body(files) } catch { Issue.record(error) }
     await files.disconnect()
     return try await server.finish()
