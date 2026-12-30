@@ -4,7 +4,8 @@ import VFS
 
 /// `ControlHandler` for code outside its event loop.
 struct ControlConnection: Sendable {
-    private let loop: any EventLoop
+    /// The loop of the control connection. Its data connections run on it too.
+    let loop: any EventLoop
     private let handler: NIOLoopBoundBox<ControlHandler>
 
     init() {
@@ -26,6 +27,24 @@ struct ControlConnection: Sendable {
 
     func send(_ line: CommandLine) async throws -> Reply {
         try await loop.flatSubmit { [handler] in handler.value.send(line.bytes) }.get()
+    }
+
+    /// Both ends of the socket. Fails with the error that ended the connection.
+    func addresses() async throws -> (local: SocketAddress, peer: SocketAddress) {
+        try await loop.flatSubmit { [handler] in handler.value.addresses() }.get()
+    }
+
+    /// Sends a command that starts a transfer. `first` is the first reply, a preliminary one (`1xx`) included. `last` is
+    /// the final reply; if `first` is already final it is the same one. `last` fails with the error that ends the
+    /// connection.
+    func start(_ line: CommandLine) async throws -> (first: Reply, last: EventLoopFuture<Reply>) {
+        try await loop.flatSubmit { [handler] in handler.value.start(line.bytes) }.get()
+    }
+
+    /// Sends `NOOP` if a transfer is running (its `1xx` has come and its final reply has not) and fewer than two are
+    /// unanswered.
+    func sendKeepAlive() {
+        loop.execute { [handler] in handler.value.sendKeepAlive() }
     }
 
     /// The user has logged in: from now on a `421` means that the connection is lost.
@@ -52,20 +71,42 @@ struct ControlConnection: Sendable {
         to remaining: inout Duration, by clock: C, isolation: isolated (any Actor)? = #isolation,
         _ body: () async throws -> T
     ) async throws -> T {
-        let start = clock.now
-        let timer = Task { [remaining] in
-            try await clock.sleep(for: remaining)
-            end(.timedOut)
-        }
-        defer {
-            timer.cancel()
-            remaining -= start.duration(to: clock.now)
-        }
-        do {
-            return try await withTaskCancellationHandler(operation: body, onCancel: { end(.connectionLost) })
-        } catch {
-            throw Task.isCancelled ? VFSError.cancelled : error
-        }
+        try await withLimit(
+            &remaining, by: clock, ending: { end($0 == .cancelled ? .connectionLost : $0) }, body)
+    }
+}
+
+/// Calls `end` with `timedOut` when `limit` runs out and with `cancelled` when the task is cancelled. It must make
+/// every wait in `body` fail. When `limit` runs out and `isMoving` is true, it starts again.
+func withLimit<T: Sendable>(
+    _ limit: Duration, by clock: any Clock<Duration>, isolation: isolated (any Actor)? = #isolation,
+    unless isMoving: @escaping @Sendable () async -> Bool = { false },
+    ending end: @escaping @Sendable (VFSError) -> Void, _ body: () async throws -> T
+) async throws -> T {
+    var remaining = limit
+    return try await withLimit(&remaining, by: clock, unless: isMoving, ending: end, body)
+}
+
+/// Takes the time that `body` needs off `remaining`.
+func withLimit<T: Sendable, C: Clock<Duration>>(
+    _ remaining: inout Duration, by clock: C, isolation: isolated (any Actor)? = #isolation,
+    unless isMoving: @escaping @Sendable () async -> Bool = { false },
+    ending end: @escaping @Sendable (VFSError) -> Void, _ body: () async throws -> T
+) async throws -> T {
+    let start = clock.now
+    let timer = Task { [remaining] in
+        repeat { try await clock.sleep(for: remaining) } while await isMoving()
+        try Task.checkCancellation()
+        end(.timedOut)
+    }
+    defer {
+        timer.cancel()
+        remaining -= start.duration(to: clock.now)
+    }
+    do {
+        return try await withTaskCancellationHandler(operation: body, onCancel: { end(.cancelled) })
+    } catch {
+        throw Task.isCancelled ? VFSError.cancelled : error
     }
 }
 
@@ -78,10 +119,14 @@ struct CommandLine: Sendable {
     }
 
     /// nil if the argument has a line break, which would start a second command.
-    init?(_ command: String, _ argument: some Collection<UInt8>) {
-        guard !argument.contains(where: { $0 == UInt8(ascii: "\r") || $0 == UInt8(ascii: "\n") }) else { return nil }
-        var bytes = ByteBuffer(string: command + " ")
-        bytes.writeBytes(argument)
+    init?(_ command: String, _ argument: (some Collection<UInt8>)?) {
+        var bytes = ByteBuffer(string: command)
+        if let argument {
+            let lineBreak = [UInt8(ascii: "\r"), UInt8(ascii: "\n")]
+            guard !argument.contains(where: lineBreak.contains) else { return nil }
+            bytes.writeString(" ")
+            bytes.writeBytes(argument)
+        }
         bytes.writeString("\r\n")
         self.bytes = bytes
     }

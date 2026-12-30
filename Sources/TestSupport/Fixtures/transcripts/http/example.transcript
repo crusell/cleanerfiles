@@ -1,6 +1,6 @@
 # http/example.transcript: the annotated example of an HTTP transcript (testing.md section 4.3).
 #
-# The steps, comments and options are those of ftp/example.transcript, without D: steps and {client}. A script is a
+# The steps, comments and options are those of ftp/example.transcript, without D: and R: steps and {client}. A script is a
 # list of exchanges: a request (C:), then what the server does (S:). The client may open several connections, and each
 # request takes the next exchange, whichever connection it comes on. After the last one it must send nothing more.
 
