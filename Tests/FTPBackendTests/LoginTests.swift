@@ -459,6 +459,7 @@ struct Unit_FTP_ControlTLS {
                 _ = try await logIn(.ftpsExplicit, to: tls)
             }
             #expect(!server.lines.contains { $0.text != "AUTH TLS" })
+            // The only connection by name in this target. Somebody else can have the port on `::1`, but rarely.
             let session = try await logIn(.ftpsExplicit, to: tls, host: "localhost")
             await session.disconnect()
         }
