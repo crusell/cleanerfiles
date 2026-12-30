@@ -72,10 +72,23 @@ extension TransferQueue {
         }
     }
 
-    /// Whether one of the jobs has ended but still has something to be done, so that `removeJobs` leaves it out.
-    package func isCleaningUp(anyOf ids: [JobID]) -> Bool {
-        ids.contains { active[$0]?.job.job.state.isTerminal == true }
+    /// Removes the jobs like `removeJobs`, and waits for those that have ended but are still being cleaned up. One whose
+    /// clean-up waits for a connection is not waited for, and stays. After a halt this throws when the task that it waits
+    /// for has returned, which one that ignores its cancellation may never do.
+    package func removeJobsAfterCleanUp(_ ids: [JobID]) async throws {
+        let ended = ids.filter { isLeftOut($0) }
+        try await removeJobs(ids)
+        for id in ended {
+            // Each task takes itself away before it ends, and what comes after it has started by then.
+            while isLeftOut(id), let task = active[id]?.task { await task.value }
+            try await removeJobs([id])
+            // Nothing is cleaned up any more. The next queue does that.
+            if isEnding, isLeftOut(id) { throw QueueHasShutDown() }
+        }
     }
+
+    /// The job has ended, but something of it is still to be done, so `removeJobs` leaves it out.
+    private func isLeftOut(_ id: JobID) -> Bool { active[id]?.job.job.state.isTerminal == true }
 
     /// Removes the jobs in state `completed` that ended before `limit` and that the queue has nothing left to do for.
     /// The others can have failed items, which Retry needs with their partial data.

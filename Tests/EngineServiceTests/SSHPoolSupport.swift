@@ -200,3 +200,29 @@ func withSSHPool(_ test: SSHPoolHarness, _ body: (SSHPoolHarness) async throws -
     }
     try await test.tearDown()
 }
+
+extension LoopbackSSHServer {
+    /// Makes a folder for a client of this server below `root`, with a home and a known_hosts file that has its key.
+    func makeClientFolder() throws -> String {
+        let folder = "\(root)/c"
+        for name in ["", "/home", "/home/.ssh", "/run"] {
+            try FileManager.default.createDirectory(
+                atPath: folder + name, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        }
+        let key = try String(contentsOfFile: "\(root)/host_key.pub", encoding: .utf8)
+        try "[\(host)]:\(port) \(key)".write(toFile: "\(folder)/known_hosts", atomically: true, encoding: .utf8)
+        return folder
+    }
+
+    /// With the key that has no passphrase.
+    func spec() -> ConnectionSpec {
+        var spec = ConnectionSpec(name: "n", protocol: .sftp, host: host)
+        spec.port = port
+        spec.user = user
+        var options = SFTPOptions()
+        options.ssh.authentication = .key
+        options.ssh.privateKeyPath = plainKeyPath
+        spec.options = .sftp(options)
+        return spec
+    }
+}
