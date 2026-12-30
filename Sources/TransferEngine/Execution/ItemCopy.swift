@@ -41,13 +41,16 @@ package struct ItemCopy: Sendable {
         if item.step == .renamedToTemp { return }
         if item.isInterruptedExchange, let source = item.item.source?.path {
             let exchange = try Publication(of: final, on: destination, incoming: source)
-            if try await exchange.settle(moveOf: item) { try await destination.removeIfPresent(exchange.old) }
+            // Not on the weak proof: then the old file stays.
+            if try await exchange.settle(moveOf: item) == .moved {
+                try await destination.removeIfPresent(exchange.old, isDirectory: false)
+            }
             return
         }
         let publication = try Publication(of: final, on: destination)
         let capabilities = try await destination.capabilities(at: publication.directory)
         if item.isDirectPartial {
-            try await Resume(publication: publication, capabilities: capabilities).dropUpload()
+            try await Resume(publication: publication, capabilities: capabilities).dropUpload(item.uploadID)
         }
         if capabilities.sinkPublishesAtomically { return }
         if item.step == .replacing, try await publication.settle() {
@@ -55,11 +58,11 @@ package struct ItemCopy: Sendable {
             let isDoubtful = item.distrustsPartialData && destination.id == .local
             let isTakenBack = try await isDoubtful ? publication.takeBack() : false
             if !isTakenBack {
-                try await destination.removeIfPresent(publication.old)
+                try await destination.removeIfPresent(publication.old, isDirectory: false)
             }
         }
         if let tempName = item.tempName {
-            try await destination.removeIfPresent(publication.directory.appending(tempName))
+            try await destination.removeIfPresent(publication.directory.appending(tempName), isDirectory: false)
         }
     }
 }
@@ -135,22 +138,39 @@ private struct Attempt {
             return false
         }
         if details.step == .published {
-            if removesSource, try await destination.entryIfPresent(at: publication.temporary) != nil {
-                // The move ended before its rename, so the final name is as it was.
+            let capabilities = try await destination.capabilities(at: publication.directory)
+            let publishes = capabilities.sinkPublishesAtomically
+            // `finish` takes the parts, and the rename of a move the temporary file.
+            let unpublished =
+                if publishes {
+                    try await resume(capabilities).ownPartial(details)
+                } else if removesSource {
+                    try await destination.entryIfPresent(at: publication.temporary)
+                } else { Entry?.none }
+            if unpublished != nil {
+                // The final name is as it was.
                 details.step = .none
                 try await work.save(details)
                 return false
             }
-            let isComplete = try await removesSource ? isMoveRenamed() : isPublishedFileComplete()
+            let isComplete =
+                if publishes, removesSource || mayReplaceFile && !details.wasServerSide {
+                    // The object can be that of somebody else, or the old one. The copy by a server replaces nothing.
+                    try await isPublishedFileSame()
+                } else {
+                    try await removesSource ? isMoveRenamed() : isPublishedFileComplete()
+                }
             details.step = .none
             if isComplete {
                 details.tempName = nil
-                details.isDirectPartial = false
+                details.forgetUpload()
             } else if isDoubtful {
                 giveUpDamaged()
             } else {
-                // The decision was about the file that this one has replaced.
-                details.dropDecision()
+                // The decision was about the file that this one has replaced. A sink that publishes may not have replaced
+                // it yet, unless its upload is gone: then `finish` was done, or the store has dropped the upload for that
+                // of somebody else. Where `finish` has answered, the decision is gone already.
+                if !publishes || details.uploadID != nil { details.dropDecision() }
                 try await work.save(details)
             }
             return isComplete
@@ -323,14 +343,13 @@ private struct Attempt {
         let publishes = capabilities.sinkPublishesAtomically
         let needsOld = !publishes && !capabilities.atomicRename && existing.isFileOrLink
         let needsTemporary = !publishes && details.tempName == nil
-        // The final name itself is opened, and that would follow a link. An upload there stays, since nothing is written.
+        // The final name itself is opened, and that would follow a link.
         let isRefused = publishes && (isLink || existing.kind == .symlink)
         let resolution: ConflictCheck.Resolution
         do {
             resolution = try await check.resolution(
                 onto: existing, needing: needsOld ? publication.old : nil,
-                temporary: needsTemporary ? publication.temporary : nil,
-                upload: isRefused ? nil : resume(capabilities), &details)
+                temporary: needsTemporary ? publication.temporary : nil, &details)
         } catch let outcome as ConflictOutcome where isDamaged && existing.kind == .file {
             // Otherwise the next run would find it out again and drop the answer.
             try await work.save(details)
@@ -511,31 +530,22 @@ private struct Attempt {
         return entry
     }
 
-    /// The next run then knows whose file it is. Not that of a move: nothing tells its file from another one of the same
-    /// size, as a temporary file that is gone does, and the source would be removed for that. So a move asks what to do
-    /// with it.
+    /// The file has its final name, and the next run then knows whose it is. The upload is gone, and a later one is not
+    /// ours. A decision to replace has been carried out: it was about the file that is gone.
     private mutating func notePublished() async throws {
-        let wasPartial = details.isDirectPartial
-        details.isDirectPartial = false
-        if details.step == .published, !wasPartial { return }
-        if !removesSource {
-            details.step = .published
-            try await work.save(details)
-        } else if wasPartial {
-            // The check can fail before the next save, and a later upload is not ours.
-            try? await work.save(details)
-        }
+        let before = details
+        details.step = .published
+        details.forgetUpload()
+        // The answer to go on at the end of a file counts until that file is verified.
+        if continued == nil { details.dropDecision() }
+        if details != before { try await work.save(details) }
     }
 
     /// The sink was publishing the file, or had, and the run ended before it was verified. So the file has to be there
     /// with its size, whatever the job asks to be verified. False if it has to be judged like any other: it is not
     /// removed here, because it can be somebody else's by now.
     private mutating func isPublishedFileComplete() async throws -> Bool {
-        if isDoubtful {
-            guard try await hasContentOfSource() else { return false }
-            details.verification = work.spec.verification == .none ? .notRun : .passed
-            return true
-        }
+        if isDoubtful { return try await isPublishedFileSame() }
         guard let published = try await destination.entryIfPresent(at: publication.final), published.kind == .file
         else { return false }
         if let size = published.size, let expected = details.sourceSnapshot?.size, size != expected { return false }
@@ -548,6 +558,13 @@ private struct Attempt {
         } catch let error as VFSError where error.isMismatch {
             return false
         }
+        return true
+    }
+
+    /// This compares more than any verification does.
+    private mutating func isPublishedFileSame() async throws -> Bool {
+        guard try await hasContentOfSource() else { return false }
+        details.verification = work.spec.verification == .none && !removesSource ? .notRun : .passed
         return true
     }
 
@@ -601,8 +618,8 @@ private struct Attempt {
         if details.isDirectPartial {
             let capabilities =
                 if let known { known } else { try await destination.capabilities(at: publication.directory) }
-            try await resume(capabilities).dropUpload()
-            details.isDirectPartial = false
+            try await resume(capabilities).dropUpload(details.uploadID)
+            details.forgetUpload()
             details.distrustsPartialData = false
             try await work.save(details)
         }
@@ -622,19 +639,28 @@ private struct Attempt {
         let capabilities = check.capabilities
         if copiesWithin(isTemporary, replaces, capabilities) {
             let (destination, from, control) = (self.destination, self.from, work.control)
+            let copy: @Sendable () async throws -> Void = {
+                try await destination.copyWithinFileSystem(from, to: target) { bytes in
+                    control.didCopy(upTo: bytes)
+                    control.holdWhilePaused()
+                }
+            }
             do {
-                try await create(isTemporary, check) {
-                    try await destination.copyWithinFileSystem(from, to: target) { bytes in
-                        control.didCopy(upTo: bytes)
-                        control.holdWhilePaused()
-                    }
+                if isTemporary {
+                    try await create(isTemporary, check, copy)
+                    details.wasServerSide = true
+                } else {
+                    // The copy has the final name at once, so the journal has all of this before.
+                    details.wasServerSide = true
+                    details.distrustsPartialData = false
+                    try await work.journalled(.published, &details) { _ in try await copy() }
                 }
                 // Only now: a clone reports nothing, and the holes of a sparse file are not counted.
                 control.bytesDone = entry.size ?? control.bytesDone
-                details.wasServerSide = true
                 return entry.size
             } catch VFSError.unsupported {
                 control.bytesDone = 0
+                details.wasServerSide = false
             }
         }
         // The run has one session for both sides, and a file cannot be read and written on it at the same time.
@@ -673,9 +699,12 @@ private struct Attempt {
         {
             throw VFSError.insufficientSpace
         }
+        let keepsUpload = resume(capabilities).keepsUpload
         let mode = offset.map { .resume(at: $0) } ?? (replaces && !isTemporary ? .truncate : WriteOptions.Mode.create)
         let options = attributes.adding(
-            to: WriteOptions(mode: mode, expectedSize: entry.size, isDownload: work.isDownload))
+            to: WriteOptions(
+                mode: mode, expectedSize: entry.size, isDownload: work.isDownload,
+                uploadID: offset == nil ? nil : details.uploadID))
         let destination = self.destination
         if offset != nil {
             details.distrustsPartialData = false
@@ -701,11 +730,12 @@ private struct Attempt {
                     throw VFSError.unsupported(operation: "resume")
                 }
             } else {
-                output = try await create(isTemporary, check, upload: resume(capabilities)) {
+                output = try await create(isTemporary, check, keepsUpload: keepsUpload) {
                     try await destination.openWrite(target, options: options)
                 }
             }
             do {
+                try await noteUpload(of: output)
                 if ownData == .takenOver {
                     // From here on it is the item's own.
                     ownData = .judged
@@ -716,7 +746,9 @@ private struct Attempt {
                 let count =
                     try await start
                     + TransferEngine.copyBytes(
-                        from: input, to: output, chunkSize: chunkSize, control: work.control)
+                        from: input, to: output, chunkSize: chunkSize, control: work.control,
+                        sinkHasOwnLimits: keepsUpload,
+                        afterWrite: { try await noteUpload(of: output) })
                 work.control.isStreaming = false
                 if offset != nil {
                     // A connection that does one thing at a time cannot answer while the file is open.
@@ -728,10 +760,10 @@ private struct Attempt {
                 try throwIfCancelled()
                 if !isTemporary { _ = try await isStillToBeReplaced(check) }
                 let hasAttributes =
-                    if isTemporary || replaces || removesSource {
+                    if isTemporary || continued != nil {
                         try await Self.finish(output)
                     } else {
-                        try await work.journalled(.published, &details) { _ in try await Self.finish(output) }
+                        try await finishJournalled(output, attributes)
                     }
                 if !hasAttributes { details.warn(ItemWarning.attributesDropped) }
                 if isReading { await input.close() }
@@ -739,10 +771,7 @@ private struct Attempt {
             } catch {
                 work.control.isStreaming = false
                 await output.abort()
-                if await output.leavesGap {
-                    details.distrustsPartialData = true
-                    try? await work.save(details)
-                }
+                await noteLeft(by: output)
                 throw error
             }
         } catch {
@@ -750,6 +779,32 @@ private struct Attempt {
             if isReading { await input.close() }
             throw error
         }
+    }
+
+    /// Without the id nobody could go on with the upload or drop it, so the journal has it before the next byte is sent.
+    private mutating func noteUpload(of output: any ByteSink) async throws {
+        guard details.isDirectPartial, details.uploadID == nil, let id = await output.uploadID else { return }
+        var known = details
+        known.uploadID = id
+        try await work.save(known)
+        details = known
+    }
+
+    /// What an aborted sink has kept. After `finish` the id stays: that its upload is gone tells the next run something.
+    private mutating func noteLeft(by output: any ByteSink) async {
+        let before = details
+        if await output.leavesGap { details.distrustsPartialData = true }
+        if details.isDirectPartial, details.step != .published { details.uploadID = await output.uploadID }
+        if details != before { try? await work.save(details) }
+    }
+
+    /// `finish` gives the file its final name. The journal has that before, because the answer can be lost.
+    private mutating func finishJournalled(
+        _ output: any ByteSink, _ attributes: PreservedAttributes
+    ) async throws -> Bool {
+        // The next run does not know what a move has replaced, and so not that the date was to stay new.
+        if attributes.isIncomplete { details.warn(ItemWarning.attributesDropped) }
+        return try await work.journalled(.published, &details) { _ in try await Self.finish(output) }
     }
 
     /// False if the file is complete, but without its date or its permissions.
@@ -777,7 +832,7 @@ private struct Attempt {
     /// if the file was not made: then one with that name belongs to somebody else. The same for an upload whose parts
     /// are kept.
     private mutating func create<Created: Sendable>(
-        _ isTemporary: Bool, _ check: ConflictCheck, upload: Resume? = nil,
+        _ isTemporary: Bool, _ check: ConflictCheck, keepsUpload: Bool = false,
         _ call: @Sendable () async throws -> Created
     ) async throws -> Created {
         if details.step == .continuing { details.step = .none }
@@ -790,11 +845,9 @@ private struct Attempt {
             try await check.clear(publication.temporary, &details)
             details.dropDecision(about: .partialExists)
             details.tempName = publication.tempName
-        } else if let upload {
-            // Here too the look comes before the save.
-            try await check.clear(upload, &details)
+        } else if keepsUpload {
             details.dropDecision(about: .partialExists)
-            details.isDirectPartial = upload.keepsUpload
+            details.isDirectPartial = true
         }
         // What was in doubt is gone by now, and what follows is new.
         details.distrustsPartialData = false
@@ -804,7 +857,7 @@ private struct Attempt {
         } catch {
             if isTemporary || details.isDirectPartial {
                 details.tempName = nil
-                details.isDirectPartial = false
+                details.forgetUpload()
                 try? await work.save(details)
                 if isTemporary, case VFSError.alreadyExists = error {
                     // Somebody has made one since the look, and nothing of ours is there.
@@ -819,7 +872,7 @@ private struct Attempt {
     /// Removes the temporary file that this item has made, in this run or an earlier one.
     private mutating func removeOwnTemporary() async throws {
         guard let tempName = details.tempName else { return }
-        try await destination.removeIfPresent(publication.directory.appending(tempName))
+        try await destination.removeIfPresent(publication.directory.appending(tempName), isDirectory: false)
         details.tempName = nil
         details.distrustsPartialData = false
         try await work.save(details)
@@ -854,7 +907,7 @@ private struct Attempt {
                 details.distrustsPartialData = true
                 try await work.save(details)
             } else if mayRemove {
-                try await destination.removeIfPresent(target)
+                try await destination.removeIfPresent(target, isDirectory: false)
             }
             throw error
         }
@@ -928,7 +981,7 @@ private struct Attempt {
                     throw error
                 }
                 try throwIfCancelled()
-                try await source.removeIfPresent(from)
+                try await source.removeIfPresent(from, isDirectory: false)
             }
         } catch {
             let isStopped = work.control.stop != nil || VFSError.isInterruption(error)
@@ -960,6 +1013,14 @@ private struct Attempt {
         // The sizes of links differ between servers. Without a size at the source, the copy was checked against the
         // number of bytes when it was made.
         guard isLink || snapshot.size == nil || copy.size == snapshot.size else { throw VFSError.copyHasWrongSize }
+    }
+}
+
+extension ItemDetails {
+    /// It is finished or dropped, or was never started. The next one for the name can be anybody's.
+    fileprivate mutating func forgetUpload() {
+        isDirectPartial = false
+        uploadID = nil
     }
 }
 

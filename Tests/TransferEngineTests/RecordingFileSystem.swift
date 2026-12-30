@@ -16,6 +16,8 @@ struct RecordingFileSystem: FileSystem {
         var overwrite: Bool?
         /// Of `openRead`.
         var offset: UInt64?
+        /// Of `remove`; nil in the form that names no kind.
+        var isDirectory: Bool?
     }
 
     private final class Log: Sendable {
@@ -131,6 +133,11 @@ struct RecordingFileSystem: FileSystem {
         try await wrapped.remove(path)
     }
 
+    func remove(_ path: VFSPath, isDirectory: Bool) async throws {
+        try await enter(Call(operation: .remove, paths: [path], isDirectory: isDirectory))
+        try await wrapped.remove(path, isDirectory: isDirectory)
+    }
+
     func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
         try await enter(.rename, from, to, overwrite: overwrite)
         try await wrapped.rename(from, to: to, overwrite: overwrite)
@@ -181,9 +188,9 @@ struct RecordingFileSystem: FileSystem {
         return try await wrapped.removeMany(paths)
     }
 
-    func resumableWriteOffset(_ path: VFSPath) async throws -> UInt64? {
+    func resumableWriteOffset(_ path: VFSPath, uploadID: String) async throws -> UInt64? {
         try await enter(.resumableWriteOffset, path)
-        return try await wrapped.resumableWriteOffset(path)
+        return try await wrapped.resumableWriteOffset(path, uploadID: uploadID)
     }
 
     func createSymlink(at path: VFSPath, target: String) async throws {
@@ -235,6 +242,7 @@ struct RecordingFileSystem: FileSystem {
         }
 
         var leavesGap: Bool { get async { await sink?.leavesGap ?? false } }
+        var uploadID: String? { get async { await sink?.uploadID } }
 
         private func ended() {
             if isOpen { fileSystem.log.openStreams.withLock { $0 -= 1 } }

@@ -64,7 +64,8 @@ final class S3FileSystem: FileSystem {
             caseSensitive: true, resumeRead: true, resumeWrite: true, atomicRename: false,
             sinkPublishesAtomically: true, bulkRemove: true, copyWithinFileSystem: true, checksums: [],
             setModifiedOnWrite: false, setModified: false, posixPermissions: false, symlinks: false, trash: false,
-            freeSpace: false, maxConcurrentOperations: 4, readOnly: false, limited: false)
+            // The entries of the root are buckets, which are neither made nor removed.
+            freeSpace: false, maxConcurrentOperations: 4, readOnly: path == .root, limited: false)
     }
 
     func makeName(_ display: String) throws -> FileName {
@@ -170,10 +171,11 @@ final class S3FileSystem: FileSystem {
                 _ = try await page(place, most: 1)
                 return .folder(name)
             }
-            guard let object = try await object(place) else {
-                guard try await isFolder(place) else { throw VFSError.notFound(path) }
-                return .folder(name)
-            }
+            let object = try await object(place)
+            // A folder takes the name from an object beside it, as in a listing. Or a job on the folder that is shown
+            // would take the object that is not.
+            if try await isFolder(place) { return .folder(name) }
+            guard let object else { throw VFSError.notFound(path) }
             var details: [String: String] = [:]
             details["etag"] = object["ETag"]
             // The header is left out for this class; a listing names it.
@@ -219,19 +221,25 @@ final class S3FileSystem: FileSystem {
     func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
         let place = try object(at: path)
         let partSize = try sizes.part(for: options.expectedSize)
+        // Which of the uploads of a key is the caller's own cannot be told without its id.
+        if case .resume = options.mode, options.uploadID == nil { throw VFSError.unsupported(operation: "resume") }
         let uploads = ObjectUploads(client: client, place: place)
-        let stored = try await reporting(path, "write") { () -> StoredParts? in
+        let (stored, created) = try await reporting(path, "write") { () -> (StoredParts?, String?) in
             // First, because the upload is to go also if the object cannot be made.
-            if options.mode == .truncate { try await uploads.abortStale() }
+            if options.mode == .truncate, let id = options.uploadID { try await uploads.giveUp(id) }
             try await checkFree(place, path, options.mode)
-            guard case .resume(let offset) = options.mode else { return nil }
-            guard let stored = try await uploads.continuable(), stored.byteCount == offset,
-                stored.canHold(options.expectedSize)
-            else { throw VFSError.unsupported(operation: "resume") }
-            return stored
+            if case .resume(let offset) = options.mode {
+                guard let id = options.uploadID, let stored = try await uploads.parts(of: id),
+                    stored.byteCount == offset, stored.canHold(options.expectedSize)
+                else { throw VFSError.unsupported(operation: "resume") }
+                return (stored, nil)
+            }
+            // At once if it is sure to be needed, so that the caller can save the id before the first byte is sent.
+            guard let size = options.expectedSize, size > partSize else { return (nil, nil) }
+            return (nil, try await uploads.create())
         }
         return S3ObjectSink(
-            uploads, path, partSize: partSize, expectedSize: options.expectedSize, continuing: stored
+            uploads, path, partSize: partSize, expectedSize: options.expectedSize, created: created, continuing: stored
         ) { [self] in try await checkFree(place, path, options.mode) }
     }
 
@@ -243,10 +251,10 @@ final class S3FileSystem: FileSystem {
         if try await isFolder(place) { throw VFSError.isADirectory(path) }
     }
 
-    func resumableWriteOffset(_ path: VFSPath) async throws -> UInt64? {
+    func resumableWriteOffset(_ path: VFSPath, uploadID: String) async throws -> UInt64? {
         guard let place = Place(path), !place.key.isEmpty else { return nil }
         return try await reporting(path, "resume") {
-            try await ObjectUploads(client: client, place: place).continuable()?.byteCount
+            try await ObjectUploads(client: client, place: place).parts(of: uploadID)?.byteCount
         }
     }
 
@@ -284,6 +292,12 @@ final class S3FileSystem: FileSystem {
             if !overwrite, try await object(target) != nil { throw VFSError.alreadyExists(to) }
             if try await isFolder(target) {
                 throw overwrite ? VFSError.isADirectory(to) : VFSError.alreadyExists(to)
+            }
+        }
+        // Before the copy: an object of the name of a folder is in no listing, and would be moved in its place.
+        if let place = Place(from), !place.key.isEmpty {
+            try await reporting(from, "rename") {
+                if try await isFolder(place) { throw VFSError.unsupported(operation: "rename folder") }
             }
         }
         let source = try await copy(from, to: to, overwrite ? .truncate : .create, "rename folder")
@@ -338,22 +352,43 @@ final class S3FileSystem: FileSystem {
     // MARK: - Removing
 
     func remove(_ path: VFSPath) async throws {
+        let place = try removable(path)
+        try await reporting(path, "remove") {
+            // The folder first: an object of the same name is in no listing, so nobody has asked for its removal.
+            if try await removeFolder(place, path) { return }
+            try await removeObject(place, path)
+        }
+    }
+
+    func remove(_ path: VFSPath, isDirectory: Bool) async throws {
+        let place = try removable(path)
+        try await reporting(path, "remove") {
+            guard isDirectory else { return try await removeObject(place, path) }
+            guard try await removeFolder(place, path) else { throw VFSError.notFound(path) }
+        }
+    }
+
+    private func removable(_ path: VFSPath) throws -> Place {
         guard let place = Place(path), !place.key.isEmpty else {
             throw VFSError.unsupported(operation: "remove bucket")
         }
-        try await reporting(path, "remove") {
-            // The folder first: an object of the same name is in no listing, so nobody has asked for its removal.
-            let page = try await firstKeys(place, most: 2)
-            if page.isEmpty {
-                guard try await object(place) != nil else { throw VFSError.notFound(path) }
-                try await client.head(place.request("DELETE"))
-                return
-            }
-            guard page.objects.map(\.key) == [place.prefix], page.commonPrefixes.isEmpty, page.nextToken == nil else {
-                throw VFSError.directoryNotEmpty(path)
-            }
-            try await client.head(place.marker.request("DELETE"))
+        return place
+    }
+
+    private func removeObject(_ place: Place, _ path: VFSPath) async throws {
+        guard try await object(place) != nil else { throw VFSError.notFound(path) }
+        try await client.head(place.request("DELETE"))
+    }
+
+    /// Removes a folder that has nothing in it but its marker. False if there is no folder.
+    private func removeFolder(_ place: Place, _ path: VFSPath) async throws -> Bool {
+        let page = try await firstKeys(place, most: 2)
+        if page.isEmpty { return false }
+        guard page.objects.map(\.key) == [place.prefix], page.commonPrefixes.isEmpty, page.nextToken == nil else {
+            throw VFSError.directoryNotEmpty(path)
         }
+        try await client.head(place.marker.request("DELETE"))
+        return true
     }
 
     func removeMany(_ paths: [VFSPath]) async throws -> [VFSPath: VFSError] {

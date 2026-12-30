@@ -76,7 +76,11 @@
             try await fileSystem.copyWithinFileSystem(file, to: copy, progress: nil)
             _ = try await fileSystem.checksum(copy, algorithm: .sha256)
             _ = try await fileSystem.freeSpace(at: .root)
-            _ = try await fileSystem.resumableWriteOffset(copy)
+            _ = try await fileSystem.resumableWriteOffset(copy, uploadID: "id")
+            // The strict tree in memory refuses the wrong kind; the default would remove the file.
+            await #expect(throws: VFSError.notADirectory(copy)) {
+                try await fileSystem.remove(copy, isDirectory: true)
+            }
             _ = try await fileSystem.trash(copy)
             try await fileSystem.createSymlink(at: copy, target: "nowhere")
             #expect(try await fileSystem.removeMany([copy]) == [:])

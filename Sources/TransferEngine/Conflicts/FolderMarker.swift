@@ -59,7 +59,7 @@ enum FolderMarker {
             let entry = try? await fileSystem.entryIfPresent(at: marker), entry.kind == .directory,
             (try? await isEmpty(marker, on: fileSystem)) == true
         else { return }
-        try? await fileSystem.removeIfPresent(marker)
+        try? await fileSystem.removeIfPresent(marker, isDirectory: true)
     }
 
     private static func isEmpty(_ folder: VFSPath, on fileSystem: any FileSystem) async throws -> Bool {
@@ -108,7 +108,7 @@ enum FolderMarker {
     ) async throws {
         do {
             // In a task of its own, which a cancel of this one does not reach.
-            try await Task { try await fileSystem.removeIfPresent(marker) }.value
+            try await Task { try await fileSystem.removeIfPresent(marker, isDirectory: true) }.value
         } catch {
             let recorded = VFSError(recording: error)
             if recorded.isInterruption { throw error }

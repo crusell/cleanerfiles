@@ -93,6 +93,12 @@ public struct FaultyFileSystem: FileSystem {
         try await wrapped.remove(path)
     }
 
+    /// Counted as `remove`, like the other form.
+    public func remove(_ path: VFSPath, isDirectory: Bool) async throws {
+        try await enter(.remove)
+        try await wrapped.remove(path, isDirectory: isDirectory)
+    }
+
     public func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
         try await enter(.rename)
         try await wrapped.rename(from, to: to, overwrite: overwrite)
@@ -130,9 +136,9 @@ public struct FaultyFileSystem: FileSystem {
         return try await wrapped.removeMany(paths)
     }
 
-    public func resumableWriteOffset(_ path: VFSPath) async throws -> UInt64? {
+    public func resumableWriteOffset(_ path: VFSPath, uploadID: String) async throws -> UInt64? {
         try await enter(.resumableWriteOffset)
-        return try await wrapped.resumableWriteOffset(path)
+        return try await wrapped.resumableWriteOffset(path, uploadID: uploadID)
     }
 
     public func createSymlink(at path: VFSPath, target: String) async throws {
@@ -280,6 +286,7 @@ public struct FaultyFileSystem: FileSystem {
         }
 
         var leavesGap: Bool { get async { await wrapped.leavesGap } }
+        var uploadID: String? { get async { await wrapped.uploadID } }
 
         private func runHooks() async {
             for hook in progress.reachedHooks() {

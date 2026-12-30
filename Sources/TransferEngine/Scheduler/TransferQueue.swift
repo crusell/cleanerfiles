@@ -42,6 +42,11 @@ package actor TransferQueue: ExpansionOwner {
     private var lastPosition: Int?
     /// What halted the queue.
     private(set) var haltError: (any Error)?
+    /// Set while `open` restores the jobs: it can still replace a journal with a row that cannot be read, so `halt` does
+    /// not report that one.
+    var replacesUnreadableJournal = false
+    /// Set from the first call of `endInOrder` on.
+    var ending: Task<Bool, Never>?
 
     /// Those whose task has not returned yet.
     var runs: [Run] { active.values.flatMap(\.runs) }
@@ -122,9 +127,23 @@ package actor TransferQueue: ExpansionOwner {
         return record
     }
 
-    /// Every job in the journal, in queue order. Works also when the queue has halted.
+    /// Every job in the journal, in queue order. Works also when the queue has halted, but not after `endInOrder`.
     package func jobs() throws -> [Job] {
-        try journal.jobs().map(\.job)
+        if let haltError = haltError as? QueueHasShutDown { throw haltError }
+        return try journal.jobs().map(\.job)
+    }
+
+    /// Items of the job in discovery order, 200 to a page, the first page is 0. Throws `JournalError.unknownJob`. Works
+    /// when `jobs` does.
+    package func items(of id: JobID, page: Int) throws -> JobItemPage {
+        if let haltError = haltError as? QueueHasShutDown { throw haltError }
+        guard try journal.contains(id) else { throw JournalError.unknownJob(id) }
+        let size = 200
+        // The page comes from another process.
+        let (offset, overflows) = page.multipliedReportingOverflow(by: size)
+        guard page >= 0, !overflows else { return JobItemPage(items: [], hasMore: false) }
+        let items = try journal.items(of: id, offset: offset, limit: size + 1)
+        return JobItemPage(items: items.prefix(size).map(\.item), hasMore: items.count > size)
     }
 
     // MARK: Changing
@@ -264,10 +283,18 @@ package actor TransferQueue: ExpansionOwner {
 
     func halt(_ error: any Error) {
         guard haltError == nil else { return }
-        haltError = error
-        journal.refusal = error
         let text = Self.isOwn(error) ? "\(error)" : Self.typeName(of: error)
         log.error("The transfer queue has halted: \(.public(text))")
+        stopEverything(with: error)
+        if replacesUnreadableJournal, case JournalError.unreadable = error { return }
+        // Whoever ends the queue learns it from the result of `endInOrder`.
+        if !isEnding { onEvent?(.queueProblem(.journalUnavailable(Journal.problem(for: error)))) }
+    }
+
+    /// From now on every command throws `error`, nothing starts and nothing is saved.
+    func stopEverything(with error: any Error) {
+        haltError = error
+        journal.refusal = error
         for run in runs { stop(run) }
         for record in active.values {
             record.lister?.cancel()
@@ -276,7 +303,6 @@ package actor TransferQueue: ExpansionOwner {
         }
         setRetryTimer()
         stopSamplingIfIdle()
-        onEvent?(.queueProblem(.journalUnavailable(Journal.problem(for: error))))
     }
 
     /// The text of an unknown error can come from a server.
@@ -328,7 +354,7 @@ package actor TransferQueue: ExpansionOwner {
     func startLister(of record: ActiveJob) {
         let job = record.job.job
         // A sweep would take the marker of this lister away.
-        guard haltError == nil, record.lister == nil, record.markerSweep == nil, !record.listerWaits,
+        guard haltError == nil, !isEnding, record.lister == nil, record.markerSweep == nil, !record.listerWaits,
             let expansion = record.expansion, !expansion.waitsForDecision, job.state != .paused, !job.state.isTerminal,
             !job.counters.expansionComplete
         else { return }

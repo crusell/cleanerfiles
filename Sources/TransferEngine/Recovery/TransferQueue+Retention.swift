@@ -8,7 +8,7 @@ extension TransferQueue {
 
     /// Call when the queue starts, and when a job has left `active`, with the time of its end.
     func applyRetention(after finishedAt: Date? = nil) {
-        guard haltError == nil else { return }
+        guard haltError == nil, !isEnding else { return }
         do {
             let now = clock.date()
             let due = try journal.dueRetention(at: now, after: finishedAt)
@@ -60,6 +60,8 @@ extension TransferQueue {
         for (record, left) in zip(records, owing.map(\.left)) {
             while let task = record.cleanUp { await task.value }
             if let haltError { throw haltError }
+            // The clean-up was cut short. The next queue still finds in the rows what is left.
+            if isEnding, !record.leftovers.isEmpty { throw QueueHasShutDown() }
             // Those without a connection.
             for id in record.leftovers.keys { dropClaim(of: id, in: record) }
             record.leftovers = [:]
@@ -68,6 +70,18 @@ extension TransferQueue {
             active[record.job.job.id] = nil
             schedule()
         }
+    }
+
+    /// Whether one of the jobs has ended but still has something to be done, so that `removeJobs` leaves it out.
+    package func isCleaningUp(anyOf ids: [JobID]) -> Bool {
+        ids.contains { active[$0]?.job.job.state.isTerminal == true }
+    }
+
+    /// Removes the jobs in state `completed` that ended before `limit` and that the queue has nothing left to do for.
+    /// The others can have failed items, which Retry needs with their partial data.
+    package func removeCompleted(endedBefore limit: Date) throws {
+        if let haltError { throw haltError }
+        try removeRows(of: journal.completedJobs(endedBefore: limit).filter { active[$0] == nil })
     }
 
     private func removeRows(of jobs: [JobID]) throws {

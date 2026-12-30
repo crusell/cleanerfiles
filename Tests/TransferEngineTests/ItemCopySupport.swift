@@ -181,7 +181,7 @@ extension TransferItem {
         return TransferItem(
             item: item, parentItemID: parentItemID, tempName: tempName, sourceSnapshot: sourceSnapshot, step: step,
             attempts: attempts, removeSourceAfter: removeSourceAfter, isDirectPartial: isDirectPartial,
-            wasInterrupted: wasInterrupted, distrustsPartialData: distrustsPartialData)
+            uploadID: uploadID, wasInterrupted: wasInterrupted, distrustsPartialData: distrustsPartialData)
     }
 }
 
@@ -278,6 +278,14 @@ extension FileSystem {
     func put(_ data: Data, at text: String, _ modified: Timestamp) async throws {
         try await put(data, at: text)
         try await setAttributes(path(text), AttributeChanges(modified: modified))
+    }
+
+    /// The unfinished upload that another client leaves for `text`. Returns its id.
+    func leaveUpload(_ data: Data, at text: String, mode: WriteOptions.Mode = .truncate) async throws -> String {
+        let sink = try await openWrite(path(text), options: WriteOptions(mode: mode))
+        try await sink.write(data)
+        await sink.abort()
+        return try #require(await sink.uploadID)
     }
 
     /// Nil if nothing is there.

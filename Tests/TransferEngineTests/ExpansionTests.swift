@@ -241,7 +241,8 @@ struct Unit_Transfer_Expansion {
                     $0.item.state == ($0.item.kind == .directory ? .awaitingChildren : .pending)
                         && $0.item.action == .delete && $0.item.destination == nil
                 })
-            #expect(asked.values.isEmpty)
+            // Only whether the folder itself can go, which is asked of the folder that holds it.
+            #expect(asked.values == [.root])
         }
     }
 
@@ -1006,6 +1007,164 @@ struct Unit_Transfer_Expansion {
             #expect(await consumer.finished.count == 10_601)
             #expect(await consumer.finished.last?.item.source == (try here("top")))
             #expect(await !consumer.listerWaits(1))
+            try await consumer.checkComplete()
+        }
+    }
+
+    // MARK: A folder that cannot go itself
+
+    private static let bucketTree = [
+        TreeNode(
+            "bucket",
+            .directory([
+                TreeNode("file", .file(size: 3, seed: 1)),
+                TreeNode("folder", .directory([TreeNode("inner", .file(size: 4, seed: 2))])),
+            ]))
+    ]
+
+    /// Such a folder is copied, with the warning that the original stays, like a file beside it.
+    @Test func aMoveFromAWhollyReadOnlyFileSystemIsExpandedAsBefore() async throws {
+        let source = try await memory(Self.bucketTree).view(capabilities: capabilities { $0.readOnly = true })
+        let job = newJob(
+            .move(sources: [SourceRef(location: try here("bucket"))], destinationDirectory: try there("in")))
+        try await withJournalDirectory { directory in
+            let consumer = try ExpansionConsumer(journalIn: directory, job: job, fileSystem: provider(source, away))
+            try await consumer.run()
+            let items = await consumer.all
+            let expected = try ["bucket", "bucket/file", "bucket/folder", "bucket/folder/inner"].map(path)
+            #expect(items.compactMap(\.item.source?.path) == expected)
+            #expect(items.allSatisfy { $0.item.action == .copy && $0.removeSourceAfter })
+            #expect(items.allSatisfy { $0.item.state == .pending && $0.sourceSnapshot != nil })
+            try await consumer.checkComplete()
+        }
+    }
+
+    /// Like the root of an S3 connection: a folder in it is a bucket, which cannot be removed although what is in it can.
+    private func bucketed() async throws -> InMemoryFileSystem {
+        let fileSystem = InMemoryFileSystem(capabilitiesAt: { path in
+            capabilities { $0.readOnly = path.components.isEmpty }
+        })
+        try await TreeBuilder.build(
+            Self.bucketTree + [
+                TreeNode("other", .directory([TreeNode("folder", .directory(files(1)))])),
+                TreeNode("loose", .file(size: 1, seed: 1)),
+            ], in: .root, on: fileSystem.view(capabilities: .inMemoryDefault))
+        return fileSystem
+    }
+
+    enum Removal: CaseIterable { case delete, moveToAnotherFileSystem, moveWithinItsOwn }
+
+    @Test(arguments: Removal.allCases)
+    func aFolderThatCannotGoItselfIsRefusedBeforeItIsListed(_ removal: Removal) async throws {
+        let bucketed = try await bucketed()
+        let before = try await walk(.root, on: bucketed).map(\.path)
+        let listed = Recorder<VFSPath>()
+        let source = HookedFileSystem(wrapped: bucketed, beforeBatch: { path, _ in listed.append(path) })
+        let bucket = try here("bucket")
+        let sources = [SourceRef(location: bucket)]
+        let operation: JobSpec.Operation =
+            switch removal {
+            case .delete: .delete(targets: [bucket])
+            case .moveToAnotherFileSystem: .move(sources: sources, destinationDirectory: try there("in"))
+            case .moveWithinItsOwn: .move(sources: sources, destinationDirectory: try here("other"))
+            }
+        try await withJournalDirectory { directory in
+            let consumer = try ExpansionConsumer(
+                journalIn: directory, job: newJob(operation), fileSystem: provider(source, away))
+            try await consumer.run()
+            let items = await consumer.all
+            #expect(items.map(\.item.source) == [bucket])
+            #expect(items.map(\.item.state) == [.failed])
+            #expect(items.map(\.item.lastError) == [.readOnly])
+            #expect(items.map(\.item.kind) == [.directory])
+            // So that Retry looks at it again, and does not take it for one that only has to be listed.
+            #expect(items.map(\.sourceSnapshot) == [nil])
+            try await consumer.checkComplete()
+        }
+        #expect(listed.values == [])
+        #expect(try await walk(.root, on: bucketed).map(\.path) == before)
+    }
+
+    @Test func aRefusedSourceDoesNotStopTheOthers() async throws {
+        let source = try await bucketed()
+        let job = newJob(.delete(targets: [try here("bucket"), try here("other/folder"), try here("loose")]))
+        try await withJournalDirectory { directory in
+            let consumer = try ExpansionConsumer(journalIn: directory, job: job, fileSystem: provider(source, away))
+            try await consumer.run()
+            let paths = try ["bucket", "other/folder", "loose", "other/folder/\(name(0))"].map(path)
+            #expect(await consumer.sourcePaths == paths)
+            #expect(await consumer.all.map(\.item.state) == [.failed, .awaitingChildren, .pending, .pending])
+            try await consumer.checkComplete()
+        }
+    }
+
+    /// A copy removes nothing, and a folder below a bucket goes like any other.
+    @Test(arguments: [true, false])
+    func onlyTheFolderThatStaysIsRefused(isCopy: Bool) async throws {
+        let source = try await bucketed()
+        let job = try isCopy ? copyJob([here("bucket")]) : newJob(.delete(targets: [here("bucket/folder")]))
+        try await withJournalDirectory { directory in
+            let consumer = try ExpansionConsumer(journalIn: directory, job: job, fileSystem: provider(source, away))
+            try await consumer.run()
+            #expect(await consumer.items.count == (isCopy ? 4 : 2))
+            #expect(await consumer.all.allSatisfy { $0.item.state != .failed })
+            try await consumer.checkComplete()
+        }
+    }
+
+    /// The source was looked at, but it is not known whether it can go.
+    @Test func aFolderWhoseCapabilitiesFailIsNotListed() async throws {
+        let listed = Recorder<VFSPath>()
+        let bucket = try path("bucket")
+        let source = HookedFileSystem(
+            wrapped: try await bucketed(),
+            beforeCapabilities: { path in
+                if path == bucket { throw VFSError.permissionDenied(path) }
+            },
+            beforeBatch: { path, _ in listed.append(path) })
+        try await withJournalDirectory { directory in
+            let consumer = try ExpansionConsumer(
+                journalIn: directory, job: newJob(.delete(targets: [try here("bucket")])),
+                fileSystem: provider(source, away))
+            try await consumer.run()
+            #expect(await consumer.all.map(\.item.lastError) == [.permissionDenied(bucket)])
+            #expect(await consumer.all.map(\.sourceSnapshot) == [nil])
+            try await consumer.checkComplete()
+        }
+        #expect(listed.values == [])
+    }
+
+    // MARK: A folder that is gone when it is listed
+
+    /// Gone before the first batch, or after it. A delete has nothing left to do with what it has not seen; a copy
+    /// has not got it, and says so.
+    @Test(arguments: [0, 1], [true, false])
+    func aFolderThatIsGoneWhenItIsListed(batch: Int, isDelete: Bool) async throws {
+        let tree = try await memory([TreeNode("top", .directory([TreeNode("gone", .directory(files(700)))]))])
+        let gone = try path("top/gone")
+        let source = HookedFileSystem(
+            wrapped: tree,
+            beforeBatch: { path, number in
+                guard path == gone, number == batch else { return }
+                try await tree.removeTree(gone)
+                throw VFSError.notFound(gone)
+            })
+        let job = try isDelete ? newJob(.delete(targets: [here("top")])) : copyJob([here("top")])
+        try await withJournalDirectory { directory in
+            let consumer = try ExpansionConsumer(
+                journalIn: directory, job: job, mode: isDelete ? .eager : .idle,
+                fileSystem: provider(source, away))
+            try await consumer.run()
+            // The first batch of children was saved.
+            #expect(await consumer.items.count == (batch == 0 ? 2 : 502))
+            let failed = await consumer.all.filter { $0.item.state == .failed }
+            if isDelete {
+                #expect(failed == [])
+                #expect(await consumer.finished.count == consumer.items.count)
+            } else {
+                #expect(try await consumer.item("top/gone").item.lastError == .notFound(gone))
+                #expect(try await consumer.item("top/gone").item.state == .failed)
+            }
             try await consumer.checkComplete()
         }
     }

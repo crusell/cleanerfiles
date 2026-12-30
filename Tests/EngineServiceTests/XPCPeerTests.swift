@@ -9,7 +9,7 @@ import XPC
 @testable import EngineService
 
 /// The real XPC types over an anonymous listener: the client and the engine are both this process.
-@Suite(.tags(.unit), .timeLimit(.minutes(1)))
+@Suite(.tags(.unit), .engineFixture, .timeLimit(.minutes(1)))
 struct Unit_Engine_XPCPeer {
     #if DEBUG
         @Test func theDebugConnectionIsServed() async throws {
@@ -147,8 +147,7 @@ struct Unit_Engine_XPCPeer {
         }
     }
 
-    private let hello = Hello(
-        sshAuthSock: nil, supportDirectory: "/sent/support", cacheDirectory: "/sent/cache", settings: EngineSettings())
+    private let hello = EngineFixture.current!.hello()
 
     /// Ends in the time limit of the suite when the condition does not come true.
     private func until(_ condition: () -> Bool) async throws {
@@ -164,7 +163,7 @@ private struct Envelope<Body: Encodable>: Encodable {
 private final class Host: Sendable {
     static let grace = Duration.milliseconds(200)
 
-    let engine = Engine()
+    let engine = EngineFixture.current!.makeEngine()
     let owner: SessionOwner
     let accepted = Recorder<Bool>()
     let idleCalls = Recorder<Bool>()

@@ -15,7 +15,7 @@ public struct Capabilities: Equatable, Codable, Sendable {
     public var trash: Bool
     public var freeSpace: Bool
     public var maxConcurrentOperations: Int  // per connection; the pool multiplies connections
-    public var readOnly: Bool
+    public var readOnly: Bool  // can differ by folder, also on a remote file system (FileSystem.capabilities)
     public var limited: Bool  // legacy SCP mode: UI shows a "limited" badge
 
     public init(

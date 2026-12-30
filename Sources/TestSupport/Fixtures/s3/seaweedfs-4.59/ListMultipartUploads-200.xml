@@ -1,2 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<ListMultipartUploadsResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Bucket>cfmtest</Bucket><Delimiter></Delimiter><EncodingType>url</EncodingType><IsTruncated>false</IsTruncated><KeyMarker></KeyMarker><MaxUploads>10000</MaxUploads><Prefix>record-dd4fe498/</Prefix><UploadIdMarker></UploadIdMarker><Upload><Initiated>2026-12-29T10:04:38Z</Initiated><Key>record-dd4fe498/multi+part%2B%C3%A5.bin</Key><UploadId>cdbf9cf7838fbb3c73eebe19a56a588e74d7ebe7_01a2c14250cf752dbbf8135da705b364</UploadId></Upload></ListMultipartUploadsResult>

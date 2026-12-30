@@ -7,13 +7,15 @@ import VFS
 
 @testable import EngineService
 
-@Suite(.tags(.unit), .timeLimit(.minutes(1)))
+@Suite(.tags(.unit), .engineFixture, .timeLimit(.minutes(1)))
 struct Unit_Engine_Routing {
     private let transport = TransportDouble()
-    private let engine = Engine()
+    private let engine = EngineFixture.current!.makeEngine()
     private let session: EngineSession
+    private let hello: Hello
 
     init() {
+        hello = EngineFixture.current!.hello()
         session = engine.makeSession(transport: transport)
     }
 
@@ -47,13 +49,13 @@ struct Unit_Engine_Routing {
     }
 
     @Test func helloIsAnsweredWithTheProcessID() async throws {
-        #expect(await ask(.hello(Self.hello)) == .hello(HelloReply(processID: getpid())))
+        #expect(await ask(.hello(hello)) == .hello(HelloReply(processID: getpid())))
     }
 
     /// The engine must take these values from `hello` and never from the environment it inherited.
     @Test func theEngineKnowsOnlyTheValuesOfHello() async throws {
         let inherited = ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"]
-        var hello = Self.hello
+        var hello = hello
         hello.sshAuthSock = (inherited ?? "") + "/sent-with-hello"
 
         #expect(engine.hello == nil)
@@ -73,7 +75,7 @@ struct Unit_Engine_Routing {
 
         #expect(await ask(.updateSettings(settings)) == .done)
 
-        var expected = Self.hello
+        var expected = hello
         expected.settings = settings
         #expect(engine.hello == expected)
     }
@@ -252,8 +254,9 @@ struct Unit_Engine_Routing {
         let spec = ConnectionSpec(protocol: .sftp, host: "files.example.com")
 
         #expect(await ask(.connect(spec, certificatePin: nil)) == .failure(.unsupported(operation: "connect")))
-        #expect(await ask(.listJobs) == .failure(.unsupported(operation: "listJobs")))
-        #expect(await ask(.measureTree(root(.local))) == .failure(.unsupported(operation: "measureTree")))
+        #expect(
+            await ask(.syncPlanPage(SyncPlanID(), page: 0)) == .failure(.unsupported(operation: "syncPlanPage")))
+        #expect(await ask(.recentLog(limit: 1)) == .failure(.unsupported(operation: "recentLog")))
     }
 
     @Test func makeNameReachesTheBackend() async throws {
@@ -296,7 +299,7 @@ struct Unit_Engine_Routing {
         @Test func disconnectLeavesTheQuestionsOfOtherConnectionsAlone() async throws {
             let app = AppDouble()
             let session = EngineSession(engine: engine, transport: app)
-            _ = await ask(.hello(Self.hello), on: session)
+            _ = await ask(.hello(hello), on: session)
             let kept = DebugConnection.spec(DebugConnection.Setup(prompts: [.credential]))
             let dropped = DebugConnection.spec(DebugConnection.Setup(prompts: [.credential]))
             async let keptReply = ask(.connect(kept, certificatePin: nil), on: session)
@@ -371,10 +374,6 @@ struct Unit_Engine_Routing {
 
     // MARK: helpers
 
-    private static let hello = Hello(
-        sshAuthSock: "/sent/agent.sock", supportDirectory: "/sent/support", cacheDirectory: "/sent/cache",
-        settings: EngineSettings())
-
     fileprivate static func entries(_ count: Int) -> [Entry] {
         (0..<count).map {
             Entry(name: FileName(raw: Data("file \($0)".utf8)), kind: .file, isHidden: false, backendSpecific: [:])
@@ -386,7 +385,7 @@ struct Unit_Engine_Routing {
     }
 
     private func sayHello() async {
-        _ = await ask(.hello(Self.hello))
+        _ = await ask(.hello(hello))
     }
 
     /// The continuation traps when the engine replies twice.

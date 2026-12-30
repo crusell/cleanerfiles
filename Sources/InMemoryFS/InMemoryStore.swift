@@ -61,6 +61,12 @@ actor InMemoryStore {
         var path: VFSPath  // the stored spelling, with no symlinks in the parents
     }
 
+    /// Whole parts of an interrupted write, for sinks that publish atomically.
+    private struct Upload {
+        var path: VFSPath
+        var data: Data
+    }
+
     private struct SinkState {
         var path: VFSPath
         var options: WriteOptions
@@ -76,8 +82,11 @@ actor InMemoryStore {
     private var denied: Set<VFSPath> = []
     private var sinks: [Int: SinkState] = [:]
     private var nextSink = 0
-    /// Whole parts of interrupted writes, for sinks that publish atomically.
-    private var keptParts: [VFSPath: Data] = [:]
+    /// By the number that is their id. A higher number is a newer upload.
+    private var uploads: [Int: Upload] = [:]
+    private var nextUpload = 0
+    /// The upload of each sink that has one, also after `abort` while its parts are kept.
+    private var sinkUploads: [Int: Int] = [:]
 
     init(precision: Timestamp.Precision, partSize: Int) {
         self.precision = precision
@@ -244,21 +253,29 @@ actor InMemoryStore {
             resolved = try resolve(path, followLast: true, capabilities)
         }
         try permit(resolved, path)
+        // First, as on S3: the upload goes also if a directory has taken the name.
+        if options.mode == .truncate, let number = options.uploadID.flatMap({ upload($0, of: resolved.path) }) {
+            uploads[number] = nil
+        }
         if resolved.node?.kind == .directory { throw VFSError.isADirectory(path) }
         guard let parent = resolved.parent else { throw VFSError.isADirectory(path) }
 
         var state = SinkState(path: resolved.path, options: options, capabilities: capabilities)
+        var continued: Int?
         switch options.mode {
         case .create:
             if resolved.node != nil { throw VFSError.alreadyExists(path) }
-            keptParts[resolved.path] = nil
-        case .truncate:
-            keptParts[resolved.path] = nil
+            // Every upload is left alone, except by a view that cannot resume writes: such a server keeps none.
+            if !capabilities.resumeWrite { uploads = uploads.filter { $0.value.path != resolved.path } }
+        case .truncate: break
         case .resume(let offset):
             let current: Data
             if capabilities.sinkPublishesAtomically {
-                // As on S3 (`protocols.md` section 7.4): a finished file cannot be continued.
-                guard let kept = keptParts[resolved.path] else { throw VFSError.unsupported(operation: "resume") }
+                // As on S3 (`protocols.md` section 7.4): a finished file cannot be continued, nor an upload without its id.
+                continued = options.uploadID.flatMap { upload($0, of: resolved.path) }
+                guard let kept = continued.flatMap({ uploads[$0] })?.data else {
+                    throw VFSError.unsupported(operation: "resume")
+                }
                 current = kept
             } else {
                 guard let node = resolved.node else { throw VFSError.notFound(path) }
@@ -279,7 +296,34 @@ actor InMemoryStore {
         }
         nextSink += 1
         sinks[nextSink] = state
+        if let continued {
+            sinkUploads[nextSink] = continued
+        } else if let size = options.expectedSize, size > partSize {
+            nameUpload(of: nextSink)
+        }
         return nextSink
+    }
+
+    /// Gives the sink an upload, if it is one that keeps parts.
+    private func nameUpload(of handle: Int) {
+        guard let capabilities = sinks[handle]?.capabilities, capabilities.sinkPublishesAtomically,
+            capabilities.resumeWrite
+        else { return }
+        nextUpload += 1
+        sinkUploads[handle] = nextUpload
+    }
+
+    /// The number of the kept upload `id`, if it is one of `path`.
+    private func upload(_ id: String, of path: VFSPath) -> Int? {
+        Int(id).flatMap { uploads[$0]?.path == path ? $0 : nil }
+    }
+
+    private func newestUpload(of path: VFSPath) -> Int? {
+        uploads.filter { $0.value.path == path }.keys.max()
+    }
+
+    func uploadID(_ handle: Int) -> String? {
+        sinkUploads[handle].map(String.init)
     }
 
     func write(_ handle: Int, _ data: Data) throws {
@@ -289,6 +333,7 @@ actor InMemoryStore {
             node.data.append(data)
         } else {
             sinks[handle]?.buffer.append(data)
+            if sinkUploads[handle] == nil, (sinks[handle]?.buffer.count ?? 0) >= partSize { nameUpload(of: handle) }
         }
     }
 
@@ -304,7 +349,7 @@ actor InMemoryStore {
             node = resolved.node ?? newNode(resolved.name, .file)
             if resolved.node == nil { resolved.parent?.add(node) }
             node.data = state.buffer
-            keptParts[state.path] = nil
+            if let number = sinkUploads.removeValue(forKey: handle) { uploads[number] = nil }
         }
         node.modified = Self.now(precision)
         if state.capabilities.setModifiedOnWrite, let modified = state.options.modified {
@@ -323,17 +368,24 @@ actor InMemoryStore {
             {
                 resolved.parent?.remove(node)
             }
-        } else if state.capabilities.resumeWrite {
+        } else if let number = sinkUploads[handle] {
             let whole = state.buffer.count / partSize * partSize
-            keptParts[state.path] = whole > 0 ? state.buffer.prefix(whole) : nil
+            if whole > 0 {
+                uploads[number] = Upload(path: state.path, data: state.buffer.prefix(whole))
+            } else {
+                sinkUploads[handle] = nil
+            }
         }
     }
 
-    func resumableOffset(_ path: VFSPath, _ capabilities: Capabilities) -> UInt64? {
+    /// Of the upload `uploadID`, or of the newest one of the path.
+    func resumableOffset(_ path: VFSPath, uploadID: String? = nil, _ capabilities: Capabilities) -> UInt64? {
         guard capabilities.sinkPublishesAtomically, capabilities.resumeWrite,
             let resolved = try? resolve(path, followLast: false, capabilities)
         else { return nil }
-        return keptParts[resolved.path].map { UInt64($0.count) }
+        let number =
+            if let uploadID { upload(uploadID, of: resolved.path) } else { newestUpload(of: resolved.path) }
+        return number.flatMap { uploads[$0] }.map { UInt64($0.data.count) }
     }
 
     // MARK: - Changing the tree
@@ -353,13 +405,17 @@ actor InMemoryStore {
         parent.add(node)
     }
 
-    func remove(_ path: VFSPath, _ capabilities: Capabilities) throws {
+    /// With `isDirectory`, only an entry of that kind is removed.
+    func remove(_ path: VFSPath, isDirectory: Bool? = nil, _ capabilities: Capabilities) throws {
         try checkWritable(capabilities)
         let (node, resolved) = try existing(path, followLast: false, capabilities)
         guard let parent = resolved.parent else { throw VFSError.permissionDenied(path) }
+        if let isDirectory, isDirectory != (node.kind == .directory) {
+            throw isDirectory ? VFSError.notADirectory(path) : VFSError.isADirectory(path)
+        }
         guard node.children.isEmpty else { throw VFSError.directoryNotEmpty(path) }
         parent.remove(node)
-        keptParts = keptParts.filter { !$0.key.components.starts(with: resolved.path.components) }
+        uploads = uploads.filter { !$0.value.path.components.starts(with: resolved.path.components) }
     }
 
     func rename(

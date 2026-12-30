@@ -90,7 +90,7 @@ Rules:
 2. **The app browses local folders directly** (listing, stat, FSEvents) through `LocalFS` for latency. It never mutates the file system itself; it submits jobs to the engine.
 3. **The app is the only process that touches the Keychain, CloudKit and UI.** When the engine needs a password, passphrase, one-time code or a host-key decision, it sends a request to the app over XPC; the app answers from the Keychain or by prompting. Secrets live in engine memory only for the life of the connection.
 4. **XPC carries control messages and small payloads only** (listings in batches, progress, errors). Bulk bytes for Quick Look and remote editing are written by the engine into a cache directory that the app reads (section 8).
-5. **Engine lifetime**: `CleanerFilesEngine.xpc` is a bundled XPC service whose life follows the app's. The engine exits by itself when its last session has been gone for 2 seconds. It does not exit at once, because launchd holds the relaunch of a service that ended early (section 5.1), so an engine that exits between two sessions would make the second one wait. The app therefore refuses to quit silently while transfers are active: it asks, and offers "Quit when transfers finish". A launch agent that outlives the app is deferred ([ADR 0001](adr/0001-process-model-xpc-engine.md)).
+5. **Engine lifetime**: `CleanerFilesEngine.xpc` is a bundled XPC service whose life follows the app's. The engine exits by itself when its last session has been gone for 2 seconds and the transfer queue has nothing to do; it then ends the queue in order first. Jobs that are paused, or that wait for the user or for a connection, do not keep it. It does not exit at once, because launchd holds the relaunch of a service that ended early (section 5.1), so an engine that exits between two sessions would make the second one wait. The app therefore refuses to quit silently while transfers are active: it asks, and offers "Quit when transfers finish". A launch agent that outlives the app is deferred ([ADR 0001](adr/0001-process-model-xpc-engine.md)).
 6. **Crash isolation**: if the engine crashes, the app shows panes as disconnected, makes a new session on the next request, which relaunches the engine, and the transfer queue resumes from its journal (see [transfers.md](transfers.md)). Recovery takes at most 2 s when the crashed engine had run for at least 10 s; otherwise it can take about 11 s, and the UI shows a waiting state (section 5.1).
 7. **Open files**: the engine raises its soft limit of open files to 10,240 when it starts, because launchd sets 256 and every channel of an SSH connection takes seven descriptors.
 
@@ -278,7 +278,10 @@ public protocol FileSystem: Sendable {
     var id: FileSystemID { get }
     /// Capabilities can differ inside one file system (local volumes differ in case
     /// sensitivity, cloning and Trash), so they are asked for a path. Remote backends
-    /// return the same value for every path. Callers cache per volume or per connection.
+    /// return the same value for every path, except `readOnly`, which can be true for a
+    /// folder that can take no new entries and lose none while the folders in it are
+    /// writable (the root of S3, whose entries are buckets). So callers must not keep
+    /// `readOnly` per connection; the other fields they may.
     func capabilities(at path: VFSPath) async throws -> Capabilities
 
     /// Streams the directory in batches so large folders render progressively.
@@ -294,6 +297,9 @@ public protocol FileSystem: Sendable {
 
     func createDirectory(_ path: VFSPath) async throws
     func remove(_ path: VFSPath) async throws                     // file or empty directory
+    /// Removes a file or link, or an empty directory: only what `isDirectory` says. Matters where a file and a folder
+    /// can have one name (S3); another backend may ignore it. The default calls remove(_:).
+    func remove(_ path: VFSPath, isDirectory: Bool) async throws
     /// With `overwrite`, `alreadyExists` means only that both paths are hard links of one file.
     func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws
     func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws
@@ -306,7 +312,7 @@ public protocol FileSystem: Sendable {
     func freeSpace(at path: VFSPath) async throws -> UInt64
     func trash(_ path: VFSPath) async throws -> VFSPath?                   // local only in v1; returns the path in the Trash when known (needed for undo)
     func removeMany(_ paths: [VFSPath]) async throws -> [VFSPath: VFSError] // gated by Capabilities.bulkRemove (S3 DeleteObjects); returns per-path failures
-    func resumableWriteOffset(_ path: VFSPath) async throws -> UInt64?     // bytes of an interrupted write the backend can continue when stat cannot show it (S3 multipart); nil if none
+    func resumableWriteOffset(_ path: VFSPath, uploadID: String) async throws -> UInt64?   // bytes that the interrupted write uploadID holds and that can be continued when stat cannot show them (S3 multipart); nil if none
     func createSymlink(at path: VFSPath, target: String) async throws      // gated by Capabilities.symlinks
 }
 
@@ -325,6 +331,9 @@ public protocol ByteSink: Sendable {
                                          // path again: until it returns, the sink may still cut or remove the file
     var leavesGap: Bool { get async }    // asked after abort; true if what was left must not be continued although its
                                          // length looks right. Default false; a sink that wraps another must pass it on
+    var uploadID: String? { get async }  // names what the sink would leave for .resume(at:), where the backend needs a
+                                         // name for it (S3); nil while there is nothing. Asked after opening, after a
+                                         // write and after abort. Never logged. Default nil; a wrapper must pass it on
 }
 
 public struct WriteOptions: Equatable, Codable, Sendable {
@@ -338,6 +347,8 @@ public struct WriteOptions: Equatable, Codable, Sendable {
     public var modified: Timestamp?      // applied on finish when the backend can
     public var permissions: UInt16?
     public var isDownload: Bool          // LocalFS sets the quarantine attribute
+    public var uploadID: String?         // the caller's own interrupted write, from ByteSink.uploadID: .resume goes on
+                                         // with it, .truncate gives it up; other uploads are never touched
 }
 ```
 
@@ -389,14 +400,14 @@ public struct Capabilities: Equatable, Codable, Sendable {
     public var trash: Bool
     public var freeSpace: Bool
     public var maxConcurrentOperations: Int     // per connection; the pool multiplies connections
-    public var readOnly: Bool
+    public var readOnly: Bool                   // can differ by folder, also on a remote file system (section 4.3)
     public var limited: Bool                    // legacy SCP mode: UI shows a "limited" badge
 }
 ```
 
 UI enables and disables commands from capabilities, never from the backend type.
 
-There is no per-directory writability hint in v1. A drop or paste is validated from `Capabilities` only; a destination that turns out not to accept the operation (for example the root of an S3 connection, where creating an entry would mean creating a bucket) fails item by item with `VFSError.unsupported` before any bytes move ([transfers.md](transfers.md) section 6.4).
+There is no per-directory writability hint in v1. A drop or paste is validated from `Capabilities` only; a destination that turns out not to accept the operation fails item by item before any bytes move: with `VFSError.readOnly` where the folder says so (the root of an S3 connection, where creating an entry would mean creating a bucket), otherwise with the error of the backend ([transfers.md](transfers.md) section 6.4).
 
 Single-entry mutations the UI needs beyond copy and move (new empty file, new symlink, change permissions or modification date, rename) are submitted as small jobs so they are journalled, undoable where local, and reported uniformly. Undo covers local move, rename, trash, new folder, new file, new symlink and attribute change; it never covers remote operations or permanent deletes. The `JobSpec` variants are listed in [transfers.md](transfers.md). Recursive search of remote trees is deferred; v1 search is specified in [local-files.md](local-files.md).
 
@@ -446,7 +457,8 @@ Error messages shown to users are built in `AppCore` from the case, not from ser
 - `RemoteFileSystem` in `EngineClient` implements `FileSystem` by sending these messages, so `AppCore` holds `any FileSystem` for every pane. `list`, `stat`, `capabilities` and `makeName` are sent to the engine. Everything else on the proxy fails with `unsupported` and sends nothing: `openRead` and `openWrite`, because the app never streams bytes, and every change and optional operation, because the app submits jobs or calls `fetchToCache`. `capabilities` therefore says what the file system in the engine can do, also through jobs, and not what the proxy's own functions accept. A name with a zero byte is refused with `nameInvalid` before it is sent.
 - `fetchToCache` runs as a job whose `JobID` is the id of the request, so the app can follow its `jobProgress` before the reply arrives. It is stopped with `cancelRequest`, not with `cancel(JobID)`.
 - There is no event for the progress of the whole queue. The app adds up the `jobProgress` of each job.
-- Listings: `list` returns batches of up to 1,000 entries as `listingBatch` events tied to a request id; the proxy turns them into the `AsyncThrowingStream`. A reply can overtake events that were sent before it, so the final `list` reply carries the number of batches, and the proxy ends the stream only when it has received that many.
+- Listings: `list` returns batches of up to 1,000 entries as `listingBatch` events tied to a request id; the proxy turns them into the `AsyncThrowingStream`. A reply can overtake events that were sent before it, so the final `list` reply carries the number of batches, and the proxy ends the stream only when it has received that many. `EngineClient.measureTree` streams the `measureTreeProgress` events of its request in the same way, without a count: the reply holds the total, and progress that arrives after it is dropped. Neither kind of event reaches `EngineClient.updates`.
+- Jobs: the first `hello` opens the transfer queue in `Transfers` of the support folder. Its reply does not wait for that; job requests do. Commands reach the queue in the order in which they arrive, and `removeJobs` does not hold up those after it. `cancelRequest` and the end of a session stop only the wait for the answer: the command still runs. Before the first `hello` and after `prepareShutdown` a job request fails with `other("EngineService", 1)`; after a failed opening or a halt with the error of the journal; for an unknown job with `other("EngineService", 2)`.
 - `send` returns at once and gives no backpressure: events that the app does not take pile up in the engine's memory. The engine therefore coalesces events before it sends them, never after.
 
 ### 5.1 Session and engine lifetime
@@ -459,7 +471,7 @@ Measured in spike S13 on macOS 27.2.1; details in [ADR 0001](adr/0001-process-mo
 - **One owner type in each process** creates sessions and cancels each one before releasing it. Releasing an active `XPCSession` without `cancel` ends the process with a trap.
 - XPC ends a session only when its outstanding replies have arrived. `EngineClient.close()` therefore sends `cancelRequest` for every running request before it cancels the session; the requests fail with `cancelled`. A listing keeps its session, so the last stream can release the session inside the session's own handler, which is safe (`XPC_Engine_Lifetime`).
 - A `hello` that is not answered within 15 s ends its session, and the requests that waited for it fail with `timedOut`. The next request makes a new session. A client that the app has closed fails every later request with `connectionLost`.
-- The engine exits 2 s after its last session has gone (section 2, rule 5). An engine that cannot create its runtime directory or its listener logs the error and exits with status 1, without a crash report.
+- The engine exits 2 s after its last session has gone, or later if transfers still run or the journal still waits for the disk (section 2, rule 5). A session that opens before the queue has begun to end finds it untouched; one that opens later stops the exit, and its `hello` opens the queue again. An engine that cannot create its runtime directory or its listener logs the error and exits with status 1, without a crash report.
 - launchd holds the relaunch of a service that ended less than 10 s after it started, until those 10 s have passed. The request waits; it does not fail. So the recovery limit depends on the age of the engine that ended:
 
 | How the engine ended | Age at that moment | Next `hello` answered |
@@ -503,7 +515,7 @@ Remote folders have no change notifications; panes refresh after any job that to
 
 ### 7.2 Transfer
 
-`AppCore` builds a `JobSpec` (sources, destination `Location`, operation, conflict policy) and submits it. Attribute changes (permissions, locked flag, tags, dates), new empty files and new symlinks are `JobSpec` variants too. The engine expands, schedules and executes it and emits events. Details in [transfers.md](transfers.md).
+`AppCore` builds a `JobSpec` (sources, destination `Location`, operation, conflict policy) and submits it. Attribute changes (permissions, locked flag, tags, dates), new empty files and new symlinks are `JobSpec` variants too. The engine expands, schedules and executes it and emits events. `JobHost` in `EngineService` hosts one queue for all sessions. Until the pool comes (`M3-T10`) it has the local file system only, and a job that names a connection waits. Details in [transfers.md](transfers.md).
 
 ### 7.3 Credential and host-key prompts
 

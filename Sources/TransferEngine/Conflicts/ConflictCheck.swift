@@ -109,8 +109,7 @@ struct ConflictCheck: Sendable {
     /// place of `existing`. What has one of them is asked about before `existing` is. An item that is skipped or gets
     /// another name does not need them.
     func resolution(
-        onto existing: Entry, needing old: VFSPath?, temporary: VFSPath? = nil, upload: Resume? = nil,
-        _ details: inout ItemDetails
+        onto existing: Entry, needing old: VFSPath?, temporary: VFSPath? = nil, _ details: inout ItemDetails
     ) async throws -> Resolution {
         let answer: Result<Resolution, any Error>
         do {
@@ -122,20 +121,7 @@ struct ConflictCheck: Sendable {
         if let old { try await clear(old, isOldFile: true, &details) }
         // The last one: the answer to go on from it stays with the item, and an item has only one about such a file.
         if let temporary { try await clear(temporary, &details) }
-        if let upload { try await clear(upload, &details) }
         return try answer.get()
-    }
-
-    /// The same as for a partial file, for an unfinished upload of somebody else to the final name.
-    func clear(_ upload: Resume, _ details: inout ItemDetails) async throws {
-        guard !details.isDirectPartial, let size = try await upload.uploadLength(),
-            let name = upload.publication.final.components.last
-        else { return }
-        // It has no date, so nothing shows that it is a part of the source as it is now.
-        _ = try startsOver(from: .unfinishedUpload(name, size), canResume: false, details)
-        try await upload.dropUpload()
-        details.dropDecision(about: .partialExists)
-        try await work.save(details)
     }
 
     /// Looks for a partial file of somebody else at `path`, which is a temporary name. Returns when the name is free:
@@ -180,7 +166,9 @@ struct ConflictCheck: Sendable {
     /// number it would only rename the file. `checkLocations` sees one path, and this what the paths do not show.
     func isMovedOntoItself(_ existing: Entry) async throws -> Bool {
         let (origin, from) = try work.requiredSource
-        guard work.item.item.action == .moveByRename || work.item.removeSourceAfter, existing.kind == source.kind,
+        // Nothing is made in a read-only folder, also no marker (`DataPath.createOrMergeDirectory`).
+        guard !capabilities.readOnly, work.item.item.action == .moveByRename || work.item.removeSourceAfter,
+            existing.kind == source.kind,
             source.kind == .directory || source.isFileOrLink && existing.canBeSameFile(as: source),
             let to = work.item.target?.path, canBeOneName(from, to), let start = from.parent, let end = to.parent
         else { return false }

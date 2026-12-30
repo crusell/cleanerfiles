@@ -42,11 +42,13 @@ struct Resume: Sendable {
         return partial
     }
 
-    /// What there is of what the item itself has written.
-    private func ownPartial(_ details: ItemDetails) async throws -> Entry? {
+    /// What there is of what the item itself has written. Without the id of an upload nothing says which one that is.
+    func ownPartial(_ details: ItemDetails) async throws -> Entry? {
         if capabilities.sinkPublishesAtomically {
-            guard details.isDirectPartial, let name = publication.final.components.last else { return nil }
-            return try await publication.fileSystem.resumableWriteOffset(publication.final)
+            guard keepsUpload, details.isDirectPartial, let id = details.uploadID,
+                let name = publication.final.components.last
+            else { return nil }
+            return try await publication.fileSystem.resumableWriteOffset(publication.final, uploadID: id)
                 .map { .unfinishedUpload(name, $0) }
         }
         guard details.tempName == publication.tempName,
@@ -56,23 +58,18 @@ struct Resume: Sendable {
         return partial
     }
 
-    /// How much an unfinished upload to the final name has. Nil if there is none.
-    func uploadLength() async throws -> UInt64? {
-        guard keepsUpload, let length = try await publication.fileSystem.resumableWriteOffset(publication.final),
-            length > 0
-        else { return nil }
-        return length
-    }
-
-    /// Drops the parts of an upload that the item has started. Where no parts are kept it calls nothing: opening the
-    /// final name there would empty the file that has it.
-    func dropUpload() async throws {
-        guard keepsUpload, try await publication.fileSystem.resumableWriteOffset(publication.final) != nil else {
-            return
-        }
+    /// Drops the parts of the upload `id`, which the item has started. Without an id, and where no parts are kept, it
+    /// calls nothing: opening the final name there would empty the file that has it.
+    func dropUpload(_ id: String?) async throws {
+        guard keepsUpload, let id else { return }
         // Starting over drops the parts, and without `finish` the published object stays (protocols.md section 7.4).
-        let sink = try await publication.fileSystem.openWrite(publication.final, options: WriteOptions(mode: .truncate))
-        await sink.abort()
+        do {
+            let sink = try await publication.fileSystem.openWrite(
+                publication.final, options: WriteOptions(mode: .truncate, uploadID: id))
+            await sink.abort()
+        } catch VFSError.isADirectory {
+            // A folder has taken the name meanwhile. The upload is given up before that is found out.
+        }
     }
 }
 

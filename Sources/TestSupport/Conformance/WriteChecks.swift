@@ -36,7 +36,8 @@ extension Conformance {
         try await requireFile(context, path, shorter)
     }
 
-    /// A sink that publishes atomically continues an interrupted write only (C44), never a finished file.
+    /// A sink that publishes atomically continues an interrupted write only (C44), never a finished file, also not
+    /// when another interrupted write of the path is named.
     @Sendable private static func c17(_ context: ConformanceContext) async throws {
         let path = try await context.directory().appending("file")
         let content = bytes(1, 150_000)
@@ -50,7 +51,9 @@ extension Conformance {
             try await context.expectUnsupported("openWrite with mode resume") {
                 try await resume(head.count, Data(content.dropFirst(head.count)))
             }
-            return try await requireFile(context, path, Data(head))
+            try await requireFile(context, path, Data(head))
+            guard context.capabilities.resumeWrite else { return }
+            return try await c17BesideAnUpload(context, path, Data(head))
         }
         try await resume(head.count, Data(content.dropFirst(head.count)))
         try await requireFile(context, path, content)
@@ -61,6 +64,21 @@ extension Conformance {
             }
             try await requireFile(context, path, content)
         }
+    }
+
+    /// An interrupted write of one part beside the finished file: the length of the file must not continue it.
+    private static func c17BesideAnUpload(_ context: ConformanceContext, _ path: VFSPath, _ file: Data) async throws {
+        try context.require(context.subject.partSize != nil, "the subject has no partSize")
+        let partSize = context.subject.partSize ?? chunkSize
+        let id = try await interruptedUpload(
+            context, path, bytes(3, partSize), mode: .truncate, expectedSize: 2 * partSize)
+        let options = WriteOptions(mode: .resume(at: UInt64(file.count)), uploadID: id)
+        try await context.expectUnsupported("resume of an upload at the length of the finished file") {
+            try await context.fileSystem.writeFile(path, bytes(2, 10), options: options)
+        }
+        try await requireFile(context, path, file)
+        try await requireOffset(context, path, id, partSize, "after a resume at another offset")
+        try await giveUp(context, path, id)
     }
 
     @Sendable private static func c18(_ context: ConformanceContext) async throws {
@@ -236,6 +254,8 @@ extension Conformance {
 
     // MARK: - Resumption and publishing
 
+    /// Where the sink publishes and resumes, the steps are in this order, because some servers (Garage) drop the other
+    /// uploads of a key when one is completed.
     @Sendable private static func c44(_ context: ConformanceContext) async throws {
         let fileSystem = context.fileSystem
         let directory = try await context.directory()
@@ -243,27 +263,81 @@ extension Conformance {
         let continues = context.capabilities.sinkPublishesAtomically && context.capabilities.resumeWrite
         try context.require(!continues || context.subject.partSize != nil, "the subject has no partSize")
         let partSize = context.subject.partSize ?? chunkSize
-        let content = bytes(1, 3 * partSize)
-        try await abortedWrite(context, path, content.prefix(2 * partSize + partSize / 2), expectedSize: content.count)
+        guard continues else { return try await c44WithoutUploads(context, path, partSize) }
 
-        guard continues else {
-            do {
-                let offset = try await fileSystem.resumableWriteOffset(path)
-                try context.require(offset == nil, "resumableWriteOffset is \(offset ?? 0), not nil")
-            } catch VFSError.unsupported {
-            }
-            return
+        // Three interrupted uploads of one key, newest last: two parts and a half of another content each.
+        let contents = (1...3).map { bytes(UInt64($0), 3 * partSize) }
+        let held = 2 * partSize
+        var ids: [String] = []
+        for content in contents {
+            ids.append(
+                try await interruptedUpload(
+                    context, path, content.prefix(held + partSize / 2), mode: .create, expectedSize: content.count))
         }
-        let other = try await fileSystem.resumableWriteOffset(directory.appending("other"))
-        try context.require(other == nil, "a path without an interrupted write has offset \(other ?? 0)")
-        let offset = try await fileSystem.resumableWriteOffset(path)
-        try context.require(
-            offset == UInt64(2 * partSize),
-            "resumableWriteOffset is \(String(describing: offset)) after two parts of \(partSize) bytes")
-        try await fileSystem.writeFile(
-            path, Data(content.dropFirst(2 * partSize)),
-            options: WriteOptions(mode: .resume(at: UInt64(2 * partSize))))
-        try await requireFile(context, path, content)
+        let (a, b, c) = (ids[0], ids[1], ids[2])
+        try context.require(Set(ids).count == 3, "three uploads do not have three ids")
+
+        for (id, name) in zip(ids, ["the first", "the second", "the third"]) {
+            try await requireOffset(context, path, id, held, "for \(name) of three uploads")
+        }
+        try await requireOffset(context, path, UUID().uuidString, nil, "for an unknown upload")
+        try await requireOffset(context, directory.appending("other"), a, nil, "for the upload of another path")
+
+        // Without an id nothing is continued and nothing is dropped.
+        try await context.expectUnsupported("resume without an uploadID") {
+            let unnamed = WriteOptions(mode: .resume(at: UInt64(held)), expectedSize: UInt64(contents[0].count))
+            await (try await fileSystem.openWrite(path, options: unnamed)).abort()
+        }
+        await (try await fileSystem.openWrite(path, options: WriteOptions(mode: .truncate))).abort()
+        for id in ids {
+            try await requireOffset(context, path, id, held, "after truncate without an uploadID")
+        }
+
+        try await giveUp(context, path, c)
+        try await requireOffset(context, path, c, nil, "for an upload that was given up")
+        try await requireOffset(context, path, a, held, "after another upload was given up")
+        try await requireOffset(context, path, b, held, "after another upload was given up")
+
+        // B is still there and newer.
+        let options = WriteOptions(
+            mode: .resume(at: UInt64(held)), expectedSize: UInt64(contents[0].count), uploadID: a)
+        let sink = try await fileSystem.openWrite(path, options: options)
+        do {
+            let resumed = await sink.uploadID
+            try context.require(resumed == a, "a resumed sink does not have the upload that it was given")
+            try await sink.write(Data(contents[0].dropFirst(held)))
+            try await sink.finish()
+        } catch {
+            await sink.abort()
+            throw error
+        }
+        try await requireFile(context, path, contents[0])
+        // Nothing is expected of B now. This only cleans up.
+        try? await giveUp(context, path, b)
+    }
+
+    /// A sink that does not both publish and resume names nothing.
+    private static func c44WithoutUploads(_ context: ConformanceContext, _ path: VFSPath, _ partSize: Int) async throws
+    {
+        let content = bytes(1, 3 * partSize)
+        let options = WriteOptions(mode: .create, expectedSize: UInt64(content.count))
+        let sink = try await context.fileSystem.openWrite(path, options: options)
+        let written: String?
+        do {
+            try await sink.write(Data(content.prefix(2 * partSize + partSize / 2)))
+            written = await sink.uploadID
+        } catch {
+            await sink.abort()
+            throw error
+        }
+        await sink.abort()
+        let aborted = await sink.uploadID
+        try context.require(written == nil && aborted == nil, "the sink has an uploadID")
+        do {
+            let offset = try await context.fileSystem.resumableWriteOffset(path, uploadID: UUID().uuidString)
+            try context.require(offset == nil, "resumableWriteOffset is \(offset ?? 0), not nil")
+        } catch VFSError.unsupported {
+        }
     }
 
     @Sendable private static func c45(_ context: ConformanceContext) async throws {
@@ -304,18 +378,51 @@ extension Conformance {
 
     // MARK: - Helpers
 
+    /// Returns the `uploadID` of the sink after the write and after `abort`.
+    @discardableResult
     private static func abortedWrite(
-        _ context: ConformanceContext, _ path: VFSPath, _ data: Data, expectedSize: Int
-    ) async throws {
-        let options = WriteOptions(mode: .create, expectedSize: UInt64(expectedSize))
+        _ context: ConformanceContext, _ path: VFSPath, _ data: Data, mode: WriteOptions.Mode = .create,
+        expectedSize: Int
+    ) async throws -> (written: String?, aborted: String?) {
+        let options = WriteOptions(mode: mode, expectedSize: UInt64(expectedSize))
         let sink = try await context.fileSystem.openWrite(path, options: options)
+        let written: String?
         do {
             try await sink.write(Data(data))
+            written = await sink.uploadID
         } catch {
             await sink.abort()
             throw error
         }
         await sink.abort()
+        return (written, await sink.uploadID)
+    }
+
+    /// Writes `data`, aborts and returns the id of the upload, which the sink has once a part is stored.
+    private static func interruptedUpload(
+        _ context: ConformanceContext, _ path: VFSPath, _ data: Data, mode: WriteOptions.Mode, expectedSize: Int
+    ) async throws -> String {
+        let (written, aborted) = try await abortedWrite(context, path, data, mode: mode, expectedSize: expectedSize)
+        try context.require(written != nil, "a sink that has stored a part has no uploadID")
+        try context.require(aborted == written, "abort changed the uploadID of a sink that keeps parts")
+        return written ?? ""
+    }
+
+    /// Drops the upload, as `TransferEngine` does before it starts again.
+    private static func giveUp(_ context: ConformanceContext, _ path: VFSPath, _ id: String) async throws {
+        let options = WriteOptions(mode: .truncate, uploadID: id)
+        await (try await context.fileSystem.openWrite(path, options: options)).abort()
+    }
+
+    /// The id is not put into the message.
+    private static func requireOffset(
+        _ context: ConformanceContext, _ path: VFSPath, _ id: String, _ expected: Int?, _ when: String
+    ) async throws {
+        let offset = try await context.fileSystem.resumableWriteOffset(path, uploadID: id)
+        let says = offset.map { "\($0)" } ?? "nil"
+        let should = expected.map { "\($0)" } ?? "nil"
+        try context.require(
+            offset == expected.map(UInt64.init), "resumableWriteOffset \(when) is \(says), not \(should)")
     }
 
     /// `stat` and `openRead` show a file with exactly this content.

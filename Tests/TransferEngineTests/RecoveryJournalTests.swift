@@ -84,6 +84,79 @@ private let version1 = """
     ) STRICT;
     """
 
+/// As version 2 of the engine made it. Never to be changed.
+private let version2 = """
+    CREATE TABLE IF NOT EXISTS meta (
+        schema_version INTEGER NOT NULL,
+        engine_build TEXT NOT NULL,
+        clean_shutdown INTEGER NOT NULL,
+        last_opened_at REAL NOT NULL
+    ) STRICT;
+    CREATE TABLE jobs (
+        id BLOB PRIMARY KEY NOT NULL,
+        priority_class TEXT NOT NULL,
+        queue_position INTEGER NOT NULL,
+        group_id BLOB,
+        state TEXT NOT NULL,
+        pause_reason TEXT,
+        expansion_complete INTEGER NOT NULL,
+        items_total INTEGER NOT NULL,
+        items_done INTEGER NOT NULL,
+        items_failed INTEGER NOT NULL,
+        items_skipped INTEGER NOT NULL,
+        bytes_total INTEGER NOT NULL,
+        bytes_done INTEGER NOT NULL,
+        pending_decisions INTEGER NOT NULL,
+        remembered_choices BLOB NOT NULL,
+        summary BLOB,
+        created_at REAL NOT NULL,
+        started_at REAL,
+        finished_at REAL,
+        expansion_failure BLOB
+    ) STRICT;
+    CREATE TABLE job_specs (
+        job_id BLOB PRIMARY KEY NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
+        spec BLOB NOT NULL
+    ) STRICT;
+    CREATE TABLE items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_id BLOB NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
+        parent_item_id INTEGER,
+        kind TEXT NOT NULL,
+        action TEXT NOT NULL,
+        source BLOB,
+        destination BLOB,
+        temp_name BLOB,
+        source_snapshot BLOB,
+        size INTEGER NOT NULL,
+        bytes_done INTEGER NOT NULL,
+        state TEXT NOT NULL,
+        step TEXT NOT NULL,
+        attempts INTEGER NOT NULL,
+        remove_source_after INTEGER NOT NULL,
+        last_error BLOB,
+        conflict BLOB,
+        result_path BLOB,
+        was_server_side INTEGER NOT NULL,
+        verification BLOB NOT NULL,
+        warnings BLOB NOT NULL,
+        previous_attributes BLOB,
+        result_snapshot BLOB,
+        direct_partial INTEGER NOT NULL,
+        updated_at REAL NOT NULL,
+        was_interrupted INTEGER NOT NULL DEFAULT 0,
+        distrusts_partial_data INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    CREATE INDEX items_by_job_and_state ON items (job_id, state);
+    CREATE INDEX items_by_parent ON items (parent_item_id);
+    CREATE TABLE pending_dirs (
+        item_id INTEGER PRIMARY KEY REFERENCES items (id) ON DELETE CASCADE,
+        job_id BLOB NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
+        source BLOB NOT NULL,
+        depth INTEGER NOT NULL
+    ) STRICT;
+    """
+
 extension URL {
     fileprivate var journal: URL { appendingPathComponent(Journal.fileName) }
     fileprivate var journalLog: URL { appendingPathComponent(Journal.fileName + "-wal") }
@@ -158,17 +231,19 @@ private func recount(_ items: [TransferItem], isListed: Bool) -> JobCounters {
 /// What the opening of a journal does with what an earlier engine left (transfers.md sections 14.1 to 14.3).
 @Suite(.tags(.unit), .timeLimit(.minutes(5)))
 struct Unit_Transfer_RecoveryJournal: SchedulerFixtures {
-    // MARK: Version 1
+    // MARK: Earlier versions
 
-    /// Leaves a journal of version 1 that was shut down in order: a job that has listed only one of its two sources, a
-    /// paused one that has listed all, and one that is still listing.
-    private func makeVersion1(in directory: URL) throws -> (jobs: [TransferJob], items: [TransferItem]) {
+    /// Leaves a journal of version 1 or 2 that was shut down in order: a job that has listed only one of its two
+    /// sources, a paused one that has listed all, and one that is still listing. Version 2 also has what it added.
+    private func makeJournal(
+        ofVersion version: Int, in directory: URL
+    ) throws -> (jobs: [TransferJob], items: [TransferItem]) {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let database = try observer(directory)
         defer { database.close() }
         try database.execute("PRAGMA journal_mode = WAL")
-        try database.execute(version1)
-        try database.execute("INSERT INTO meta VALUES (1, 'old', 1, 100.0)")
+        try database.execute(version == 1 ? version1 : version2)
+        try database.execute("INSERT INTO meta VALUES (\(version), 'old', 1, 100.0)")
         let encoder = JSONEncoder()
         func blob(_ value: (some Encodable)?) throws -> Database.Value {
             try value.map { .blob(try encoder.encode($0)) } ?? .null
@@ -187,13 +262,25 @@ struct Unit_Transfer_RecoveryJournal: SchedulerFixtures {
                 on: far, tempName: .part, step: .replacing)
             item.attempts = 3
             item.sourceSnapshot = Snapshot(size: 10, modified: nil, etag: "e")
+            if version == 2 {
+                // It had started an upload, of which it did not record the id.
+                item.isDirectPartial = true
+                item.wasInterrupted = true
+                item.distrustsPartialData = true
+                jobs[index].expansionFailure = ExpansionFailure(error: .notFound(.root), isOnItem: true)
+            }
             jobs[index].add(item)
             items.append(item)
         }
+        func insert(into table: String, _ values: [Database.Value], added: [Database.Value]) throws {
+            let values = version == 1 ? values : values + added
+            let marks = Array(repeating: "?", count: values.count).joined(separator: ", ")
+            try database.run("INSERT INTO \(table) VALUES (\(marks))", values)
+        }
         for job in jobs {
             let counters = job.job.counters
-            try database.run(
-                "INSERT INTO jobs VALUES (\(Array(repeating: "?", count: 19).joined(separator: ", ")))",
+            try insert(
+                into: "jobs",
                 [
                     .init(job.job.id), .text("user"), .init(job.job.queuePosition), .null,
                     .text(job.job.state.rawValue), job.job.pauseReason.map { .text($0.rawValue) } ?? .null,
@@ -201,50 +288,62 @@ struct Unit_Transfer_RecoveryJournal: SchedulerFixtures {
                     .init(counters.itemsFailed), .init(counters.itemsSkipped), .init(counters.bytesTotal),
                     .init(counters.bytesDone), .init(counters.pendingDecisions), try blob(job.rememberedChoices),
                     .null, .init(job.job.createdAt), .null, job.job.finishedAt.map { .init($0) } ?? .null,
-                ])
+                ], added: [try blob(job.expansionFailure)])
             try database.run("INSERT INTO job_specs VALUES (?, ?)", [.init(job.job.id), try blob(job.job.spec)])
         }
         for entry in items {
             let item = entry.item
-            try database.run(
-                "INSERT INTO items VALUES (\(Array(repeating: "?", count: 25).joined(separator: ", ")))",
+            try insert(
+                into: "items",
                 [
                     .integer(item.id), .init(item.jobID), .null, .text("file"), .text("copy"), try blob(item.source),
                     try blob(item.destination), try blob(entry.tempName), try blob(entry.sourceSnapshot),
                     .init(item.size), .init(item.bytesDone), .text(item.state.rawValue), .text("replacing"),
                     .init(entry.attempts), .init(false), .null, .null, .null, .init(false),
-                    try blob(item.verification), try blob(item.warnings), .null, .null, .init(false), .real(7),
-                ])
+                    try blob(item.verification), try blob(item.warnings), .null, .null, .init(entry.isDirectPartial),
+                    .real(7),
+                ], added: [.init(entry.wasInterrupted), .init(entry.distrustsPartialData)])
         }
         try database.run(
             "INSERT INTO pending_dirs VALUES (3, ?, ?, 0)", [.init(jobs[2].job.id), try blob(items[2].item.source)])
         return (jobs, items)
     }
 
-    @Test func aJournalOfVersion1KeepsEveryValue() throws {
+    @Test(arguments: [1, 2])
+    func aJournalOfAnEarlierVersionKeepsEveryValue(version: Int) throws {
         try withDirectory { directory in
-            var (jobs, items) = try makeVersion1(in: directory)
+            var (jobs, items) = try makeJournal(ofVersion: version, in: directory)
             let old = try dump(directory)
 
             let journal = try reopen(directory)
 
             #expect(journal.previousRun?.openedAt == before)
             #expect(journal.previousRun?.endedCleanly == true)
-            jobs[0].expansionFailure = ExpansionFailure(error: .sourcesNotListed, isOnItem: false)
+            // Version 1 did not record that the lister had given up.
+            if version == 1 {
+                jobs[0].expansionFailure = ExpansionFailure(error: .sourcesNotListed, isOnItem: false)
+            }
             #expect(try journal.jobs() == jobs)
             #expect(try jobs.flatMap { try journal.items(of: $0.job.id) } == items)
+            #expect(items.allSatisfy { $0.uploadID == nil })
             #expect(try journal.pendingDirectories(of: jobs[2].job.id).map(\.itemID) == [3])
             #expect(journal.makeItemID() == 4)
             let new = try dump(directory)
-            #expect(new[1] == [[.integer(2), .text("2"), .integer(0), .real(200)]])
+            #expect(new[1] == [[.integer(3), .text("2"), .integer(0), .real(200)]])
             for table in 2..<old.count {
                 #expect(new[table].count == old[table].count)
-                for (row, was) in zip(new[table], old[table]) { #expect(Array(row.prefix(was.count)) == was) }
+                for (row, was) in zip(new[table], old[table]) {
+                    #expect(Array(row.prefix(was.count)) == was)
+                    // What is new in an item says nothing.
+                    if table == 4 { #expect(row.dropFirst(was.count).allSatisfy { $0 == .null || $0 == .integer(0) }) }
+                }
             }
 
             // It is written as one of this version.
             items[1].wasInterrupted = true
             items[1].distrustsPartialData = true
+            items[1].isDirectPartial = true
+            items[1].uploadID = "upload"
             try journal.save(jobs[1], items: [items[1]])
             journal.close()
             #expect(try reopen(directory).items(of: jobs[1].job.id) == [items[1]])
@@ -261,12 +360,14 @@ struct Unit_Transfer_RecoveryJournal: SchedulerFixtures {
                         .map { "\($0)" })
             }
         }
-        try withDirectory { migrated in
-            _ = try makeVersion1(in: migrated)
-            try reopen(migrated).close()
-            try withDirectory { new in
-                try reopen(new).close()
-                #expect(try columns(new) == columns(migrated))
+        for version in [1, 2] {
+            try withDirectory { migrated in
+                _ = try makeJournal(ofVersion: version, in: migrated)
+                try reopen(migrated).close()
+                try withDirectory { new in
+                    try reopen(new).close()
+                    #expect(try columns(new) == columns(migrated))
+                }
             }
         }
     }
@@ -413,11 +514,11 @@ struct Unit_Transfer_RecoveryJournal: SchedulerFixtures {
         }
     }
 
-    @Test(arguments: [OpeningStage.migrated, .marked], [true, false])
-    func anOpeningThatIsRefusedChangesNothing(at refused: OpeningStage, isVersion1: Bool) throws {
+    @Test(arguments: [OpeningStage.migrated, .marked], [1, 2, 3])
+    func anOpeningThatIsRefusedChangesNothing(at refused: OpeningStage, version: Int) throws {
         try withDirectory { directory in
-            if isVersion1 {
-                _ = try makeVersion1(in: directory)
+            if version < 3 {
+                _ = try makeJournal(ofVersion: version, in: directory)
             } else {
                 let journal = try reopen(directory, at: before)
                 var job = try newJob()
@@ -513,7 +614,7 @@ struct Unit_Transfer_RecoveryJournal: SchedulerFixtures {
                 let observer = try observer(directory)
                 try observer.execute(
                     damage == .newerSchema
-                        ? "UPDATE meta SET schema_version = 3"
+                        ? "UPDATE meta SET schema_version = 4"
                         : "UPDATE items SET destination = x'00', temp_name = x'00', state = 'running'")
                 if damage == .unreadable {
                     // Only a row that can have been written in part is read.

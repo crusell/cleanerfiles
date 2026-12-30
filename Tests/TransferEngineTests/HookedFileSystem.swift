@@ -76,13 +76,16 @@ struct HookedFileSystem: FileSystem {
         try await after(.trash, path)
         return result
     }
-    func resumableWriteOffset(_ path: VFSPath) async throws -> UInt64? {
-        try await wrapped.resumableWriteOffset(path)
+    func resumableWriteOffset(_ path: VFSPath, uploadID: String) async throws -> UInt64? {
+        try await wrapped.resumableWriteOffset(path, uploadID: uploadID)
     }
     func checksum(_ path: VFSPath, algorithm: ChecksumAlgorithm) async throws -> Data {
         try await wrapped.checksum(path, algorithm: algorithm)
     }
     func remove(_ path: VFSPath) async throws { try await wrapped.remove(path) }
+    func remove(_ path: VFSPath, isDirectory: Bool) async throws {
+        try await wrapped.remove(path, isDirectory: isDirectory)
+    }
     func removeMany(_ paths: [VFSPath]) async throws -> [VFSPath: VFSError] { try await wrapped.removeMany(paths) }
     func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
         try await wrapped.rename(from, to: to, overwrite: overwrite)
@@ -116,6 +119,8 @@ struct HookedFileSystem: FileSystem {
         }
 
         func abort() async { await wrapped.abort() }
+
+        var uploadID: String? { get async { await wrapped.uploadID } }
 
         var leavesGap: Bool {
             get async {

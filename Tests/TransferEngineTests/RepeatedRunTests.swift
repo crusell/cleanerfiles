@@ -168,6 +168,90 @@ struct Unit_Transfer_RepeatedRun {
         #expect(try await memory.tree() == ["from": .directory, "to": .directory, "to/entry": .file(new)])
     }
 
+    // MARK: A rename that is a copy
+
+    enum Renaming: CaseIterable, Sendable { case rename, moveByRename, exchange }
+
+    /// What the destination shows under the new name in the next run, and whether it could set a date there.
+    enum Shown: CaseIterable, Sendable {
+        case laterDate, otherSize, earlierDate, canSetModified, canSetModifiedOnWrite
+    }
+
+    /// The first run of a rename, whose answer is lost, and the next one. The destination sets no dates, so a rename
+    /// there can be a copy with a date of its own.
+    private func renamedWithoutItsDate(_ way: Renaming, shows: Shown) async throws -> (InMemoryFileSystem, Performing) {
+        let memory = try await fromAndTo()
+        try await memory.make(.file, at: "from/entry")
+        if way == .exchange { try await memory.put(old, at: "to/entry", time(1_000_000_000)) }
+        let view = memory.view(
+            capabilities: capabilities {
+                $0.setModified = shows == .canSetModified
+                $0.setModifiedOnWrite = shows == .canSetModifiedOnWrite
+                $0.atomicRename = way != .exchange
+            })
+        let target = try path("to/entry")
+        var lossy = RecordingFileSystem(view)
+        lossy.afterRename = { if $0.paths.last == target { throw VFSError.connectionLost } }
+        var first = try renaming(way == .rename ? .rename : .moveByRename, on: lossy)
+        first.policy = .overwrite
+        await first.loseAnswer()
+
+        var changed = RecordingFileSystem(view)
+        changed.stated = { path, entry in
+            guard path == target else { return entry }
+            return Entry(
+                name: entry.name, kind: entry.kind, size: entry.size.map { shows == .otherSize ? $0 + 1 : $0 },
+                modified: time(shows == .earlierDate ? 1_499_999_999 : 1_600_000_000), isHidden: entry.isHidden,
+                backendSpecific: entry.backendSpecific)
+        }
+        var second = first.repeated
+        second.source = changed
+        second.destination = changed
+        return (memory, second)
+    }
+
+    @Test(arguments: Renaming.allCases)
+    func aRenameThatKeptNoDateIsDone(_ way: Renaming) async throws {
+        let (memory, second) = try await renamedWithoutItsDate(way, shows: .laterDate)
+        let details = try await second.run()
+        #expect(details.step == .none && details.tempName == nil)
+        var after: Tree = ["from": .directory, "to": .directory, "to/entry": .file(new)]
+        if way == .exchange {
+            // Nothing proves that the new file is this one, so the old one stays.
+            after["to/.entry.cfmold"] = .file(old)
+            #expect(details.warnings == [ItemWarning.replacedFileNotRemoved])
+        } else {
+            #expect(details.warnings == [])
+        }
+        #expect(try await memory.tree() == after)
+    }
+
+    @Test(arguments: Renaming.allCases, Shown.allCases.filter { $0 != .laterDate })
+    func aRenameThatIsNotProvedFails(_ way: Renaming, _ shows: Shown) async throws {
+        let (memory, second) = try await renamedWithoutItsDate(way, shows: shows)
+        let before = try await memory.tree()
+        let error: VFSError = way == .exchange ? .sourceChanged : .notFound(try path("from/entry"))
+        await #expect(throws: error) { try await second.run() }
+        #expect(try await memory.tree() == before)
+    }
+
+    /// Without the old file beside it, what has the name can be the old file.
+    @Test func anExchangeWithoutTheOldFileIsNotProvedByALaterDate() async throws {
+        let (memory, second) = try await renamedWithoutItsDate(.exchange, shows: .laterDate)
+        try await memory.remove(path("to/.entry.cfmold"))
+        let before = try await memory.tree()
+        await #expect(throws: VFSError.sourceChanged) { try await second.run() }
+        #expect(try await memory.tree() == before)
+    }
+
+    @Test func aCancelledExchangeThatIsNotProvedKeepsBothFiles() async throws {
+        let (memory, second) = try await renamedWithoutItsDate(.exchange, shows: .laterDate)
+        let before = try await memory.tree()
+        try await second.discard()
+        #expect(before["to/.entry.cfmold"] == .file(old) && before["to/entry"] == .file(new))
+        #expect(try await memory.tree() == before)
+    }
+
     // MARK: Trash
 
     /// Of the file system in memory.
@@ -442,23 +526,19 @@ struct Unit_Transfer_RepeatedRun {
         #expect(try await copy.trees() == after)
     }
 
-    /// Note 2 of `M2-T13`, for `M2-T18`: the step `copied` was not saved, so nothing says whose object it is.
+    /// The journal has the step before `finish`, and the content says that the object is that of the item. Nothing else
+    /// would: the date is that of the upload.
     @Test(arguments: [ConflictPolicy.ask, .overwrite])
-    func aRepeatedMoveToASinkThatHadPublishedLeavesBothFiles(_ policy: ConflictPolicy) async throws {
+    func aRepeatedMoveToASinkThatHadPublishedIsDone(_ policy: ConflictPolicy) async throws {
         var copy = try await Copy(capabilities { $0.sinkPublishesAtomically = true }, losing: .finish)
         copy.performing.item.removeSourceAfter = true
         copy.performing.policy = policy
         await copy.performing.loseAnswer()
-        let after = try await copy.trees()
+        #expect(copy.performing.savedItem.step == .published)
+        var after = try await copy.trees()
         #expect(after[0]["from/file"] == .file(new) && after[1]["to/file"] == .file(new))
-        let second = copy.performing.repeated
-        if policy == .overwrite {
-            await #expect(throws: VFSError.alreadyExists(try path("to/file"))) {
-                try await second.run(chunkSize: chunk)
-            }
-        } else {
-            #expect(try await raised { try await second.run(chunkSize: chunk) }.askedKind == .fileExists)
-        }
+        #expect(try await copy.performing.repeated.run(chunkSize: chunk).step == .copied)
+        after[0]["from/file"] = nil
         #expect(try await copy.trees() == after)
     }
 

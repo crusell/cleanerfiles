@@ -40,8 +40,13 @@ struct Row {
         return data.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
     }
 
+    func text(_ column: String) throws -> String {
+        guard case .text(let text)? = value(column) else { throw JournalError.unreadable(column: column) }
+        return text
+    }
+
     func named<Name: RawRepresentable<String>>(_ column: String) throws -> Name {
-        guard case .text(let text)? = value(column), let name = Name(rawValue: text) else {
+        guard let name = Name(rawValue: try text(column)) else {
             throw JournalError.unreadable(column: column)
         }
         return name

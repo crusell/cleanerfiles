@@ -11,19 +11,25 @@ struct PendingRequest: Sendable {
     enum Waiter: Sendable {
         case reply(@Sendable (Result<Reply, VFSError>) -> Void)
         case listing(AsyncThrowingStream<[Entry], any Error>.Continuation)
+        case measuring(AsyncThrowingStream<TreeSize, any Error>.Continuation)
     }
 
     fileprivate let waiter: Waiter
     fileprivate var batchesReceived = 0
     fileprivate var batchCount: Int?  // known when the reply has arrived
 
-    /// Runs the `onTermination` of a listing before it returns.
+    /// Runs the `onTermination` of a listing or a walk before it returns.
     func finish(with result: Result<Reply, VFSError>) {
         switch (waiter, result) {
         case (.reply(let completion), _): completion(result)
         case (.listing(let continuation), .success(.list)): continuation.finish()
         case (.listing(let continuation), .success): continuation.finish(throwing: VFSError.wrongReply)
         case (.listing(let continuation), .failure(let error)): continuation.finish(throwing: error)
+        case (.measuring(let continuation), .success(.treeSize(let total))):
+            continuation.yield(total)
+            continuation.finish()
+        case (.measuring(let continuation), .success): continuation.finish(throwing: VFSError.wrongReply)
+        case (.measuring(let continuation), .failure(let error)): continuation.finish(throwing: error)
         }
     }
 }
@@ -89,6 +95,14 @@ final class RequestTable: Sendable {
             return state.takeIfComplete(id)
         }
         complete?.finish(with: .success(.list(batchCount: 0)))
+    }
+
+    /// Dropped when the walk is over: the reply can overtake the last progress.
+    func receive(_ progress: MeasureTreeProgress) {
+        state.withLock { state in
+            guard case .measuring(let continuation)? = state.requests[progress.requestID]?.waiter else { return }
+            continuation.yield(progress.size)  // under the lock, so that the total comes after it
+        }
     }
 
     func receive(_ result: Result<Reply, any Error>, for id: RequestID) {

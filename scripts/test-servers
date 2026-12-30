@@ -789,7 +789,6 @@ record_s3() {
                 --header 'Content-Type: application/octet-stream' --data-binary "part $part"
         done
         s3_document ListParts 200 GET "/cfmtest/$key?max-parts=1&uploadId=$upload"
-        s3_document ListMultipartUploads 200 GET "/cfmtest?encoding-type=url&prefix=$s3_prefix%2F&uploads="
 
         key=$s3_prefix/one%20part%2B%C3%A5.bin
         note_key "$key"

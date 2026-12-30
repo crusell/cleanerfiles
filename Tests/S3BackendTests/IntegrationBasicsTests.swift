@@ -90,8 +90,10 @@ struct Integration_S3_Basics {
             await #expect(throws: VFSError.alreadyExists(inner)) {
                 try await files.rename(renamed, to: inner, overwrite: false)
             }
-            try await files.remove(empty)
-            try await files.remove(inner)
+            #expect(files.capabilities(at: .root).readOnly && !files.capabilities(at: folder).readOnly)
+            try await files.remove(empty, isDirectory: false)
+            try await files.remove(inner, isDirectory: true)
+            await #expect(throws: VFSError.notFound(inner)) { try await files.stat(inner, followSymlinks: false) }
         }
     }
 

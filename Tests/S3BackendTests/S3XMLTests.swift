@@ -20,8 +20,8 @@ private func spikeFolder(of server: String) -> String {
 
 /// The folder in which `record` made its objects, from the key of an upload: "record-<id>/multi part+å.bin".
 private func recordedFolder(of server: String) throws -> String {
-    let uploads = try UploadListing(fixture(server, "ListMultipartUploads-200"))
-    let key = String(decoding: try #require(uploads.uploads.first).key, as: UTF8.self)
+    let created = try fixture(server, "CreateMultipartUpload-200")
+    let key = try XMLTree(created, root: "InitiateMultipartUploadResult").required("Key")
     return String(try #require(key.split(separator: "/").first)) + "/"
 }
 
@@ -172,13 +172,7 @@ private func violation(_ reason: String) -> VFSError { .protocolViolation(detail
     @Test(arguments: servers)
     func theDocumentsOfAnUploadAreRead(_ server: String) throws {
         let id = try uploadID(fixture(server, "CreateMultipartUpload-200"))
-        let key = Data((try recordedFolder(of: server) + "multi part+å.bin").utf8)
-        let uploads = try UploadListing(fixture(server, "ListMultipartUploads-200"))
-        #expect(uploads.next == nil)
-        #expect(uploads.uploads.map(\.key) == [key])
-        #expect(uploads.uploads.map(\.id) == [id])
-        let isGarage = server.hasPrefix("garage")
-        #expect(uploads.uploads.allSatisfy { $0.initiated?.precision == (isGarage ? .nanosecond : .second) })
+        #expect(!id.isEmpty)
 
         // The first page of two parts.
         let parts = try PartListing(fixture(server, "ListParts-200"))
@@ -192,15 +186,6 @@ private func violation(_ reason: String) -> VFSError { .protocolViolation(detail
         #expect(try resultETag(fixture(server, "CopyObject-200")) == "\"5eb63bbbe01eeed093cb22bb8f5acdc3\"")
         #expect(try resultETag(fixture(server, "UploadPartCopy-200")) == "\"07e6b17d45fcad70190d4e11a5bdab37\"")
         #expect(try deleteFailures(fixture(server, "DeleteObjects-200")).isEmpty)
-    }
-
-    @Test func theNextPageOfUploadsIsNamed() throws {
-        let document = Data(
-            """
-            <ListMultipartUploadsResult><IsTruncated>true</IsTruncated><NextKeyMarker>a%2Bb+c</NextKeyMarker>
-            <NextUploadIdMarker>id</NextUploadIdMarker><EncodingType>url</EncodingType></ListMultipartUploadsResult>
-            """.utf8)
-        #expect(try UploadListing(document).next == .init(key: Data("a+b c".utf8), uploadID: "id"))
     }
 
     @Test func keysThatWereNotDeletedAreTold() throws {
@@ -332,7 +317,6 @@ private func violation(_ reason: String) -> VFSError { .protocolViolation(detail
             ("ListObjectsV2-marker-200", { _ = try ObjectListing($0).entries(in: Data("ops".utf8)) }),
             ("ListBuckets-200", { _ = try BucketListing($0) }), ("Error-NoSuchKey-404", { _ = try S3Error($0) }),
             ("CreateMultipartUpload-200", { _ = try uploadID($0) }), ("ListParts-200", { _ = try PartListing($0) }),
-            ("ListMultipartUploads-200", { _ = try UploadListing($0) }),
             ("CompleteMultipartUpload-200", { _ = try resultETag($0) }), ("CopyObject-200", { _ = try resultETag($0) }),
             ("DeleteObjects-200", { _ = try deleteFailures($0) }),
         ]

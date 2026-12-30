@@ -137,4 +137,51 @@ struct Unit_Transfer_DataPathPrimitives {
         #expect(await ends.writes == 8)
         #expect(await ends.overlaps == 0)
     }
+
+    /// Whether the stall watchdog watches the writes, and that it watches again after one, also one that failed.
+    @Test(arguments: [false, true], [false, true])
+    func aSinkWithItsOwnLimitsIsNotWatchedWhileItWrites(hasOwnLimits: Bool, fails: Bool) async throws {
+        let time = ManualClock()
+        let control = RunControl(speedLimit: nil, now: time.engineClock.now)
+        control.isStreaming = true
+        let sink = TakesAMinute(time, control, fails: fails)
+
+        let copy = { () async throws -> UInt64 in
+            try await copyBytes(
+                from: OneAtATime(chunks: 1), to: sink, chunkSize: chunkSize, control: control,
+                sinkHasOwnLimits: hasOwnLimits)
+        }
+        if fails {
+            await #expect(throws: VFSError.connectionLost) { _ = try await copy() }
+        } else {
+            _ = try await copy()
+        }
+
+        #expect(await sink.idleWhileWriting == (hasOwnLimits ? nil : .zero))
+        // After a write that was not watched, the time starts anew.
+        #expect(control.idleSince == (hasOwnLimits || !fails ? .seconds(60) : .zero))
+    }
+}
+
+/// A sink whose write takes a minute of `time`.
+private actor TakesAMinute: ByteSink {
+    private let time: ManualClock
+    private let control: RunControl
+    private let fails: Bool
+    private(set) var idleWhileWriting: Duration?
+
+    init(_ time: ManualClock, _ control: RunControl, fails: Bool) {
+        self.time = time
+        self.control = control
+        self.fails = fails
+    }
+
+    func write(_ data: Data) throws {
+        idleWhileWriting = control.idleSince
+        time.advance(by: .seconds(60))
+        if fails { throw VFSError.connectionLost }
+    }
+
+    func finish() {}
+    func abort() {}
 }
