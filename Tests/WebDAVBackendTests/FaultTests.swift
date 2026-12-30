@@ -57,7 +57,7 @@ struct Fault_WebDAV_Reset {
             try await files.writeFile(path("f"), content)
             let memory = InMemoryFileSystem()
             let copy = FaultedCopy(memory: memory, dav: files.id, folder: folder, onStart: fault, atBytes: atBytes)
-            let result = try await copy.run("f", from: files.id, size: UInt64(content.count))
+            let result = try await copy.run(from: files.id, size: UInt64(content.count))
             #expect(result.state == .completed)
             #expect(result.errors == [.connectionLost])
             // From the start again it would be more.
@@ -75,7 +75,7 @@ struct Fault_WebDAV_Reset {
             let memory = InMemoryFileSystem()
             try await memory.writeFile(path("f"), content)
             let copy = FaultedCopy(memory: memory, dav: files.id, folder: folder, onStart: fault, atBytes: atBytes)
-            let result = try await copy.run("f", from: memory.id, size: UInt64(content.count))
+            let result = try await copy.run(from: memory.id, size: UInt64(content.count))
             #expect(result.state == .completed)
             #expect(result.errors == [.connectionLost])
             #expect(try await files.readAll(path("f")) == content)
@@ -96,8 +96,8 @@ struct Fault_WebDAV_Blackhole {
     }
 
     private func expectTimeOut(_ body: () async throws -> Void) async {
-        let (_, time) = await measured { await #expect(throws: VFSError.timedOut) { try await body() } }
-        #expect(time >= FaultTimeouts.reply - .milliseconds(100) && time <= longestWait)
+        let time = await ContinuousClock().measure { await #expect(throws: VFSError.timedOut) { try await body() } }
+        #expect(time >= FaultTimeouts.reply - .milliseconds(100) && time <= FaultTimeouts.reply + .seconds(1))
     }
 
     @Test func connecting() async throws {
@@ -141,7 +141,7 @@ struct Fault_WebDAV_Blackhole {
             try await silence()
             let request = Task { try await files.stat(.root, followSymlinks: true) }
             try await Task.sleep(for: .milliseconds(500))
-            let (_, time) = await measured {
+            let time = await ContinuousClock().measure {
                 request.cancel()
                 await #expect(throws: VFSError.cancelled) { _ = try await request.value }
             }
@@ -169,7 +169,7 @@ struct Fault_WebDAV_SlowClose {
             let toxiproxy = try #require(Toxiproxy.current)
             try await toxiproxy.add(toxic, to: proxy)
             try await sink.write(content)
-            let (_, time) = try await measured { try await sink.finish() }
+            let time = try await ContinuousClock().measure { try await sink.finish() }
             // `slow_close` holds back only the end of the connection, which HTTP does not wait for.
             if toxic.type == "latency" { #expect(time >= Self.delay - .milliseconds(200)) }
             try await toxiproxy.remove(toxic, from: proxy)
@@ -216,7 +216,7 @@ struct Fault_WebDAV_DiskFull {
             let memory = InMemoryFileSystem()
             try await memory.writeFile(path("f"), SeededContent(seed: 17).bytes(at: 0, count: size))
             let copy = FaultedCopy(memory: memory, dav: files.id, folder: folder)
-            let result = try await copy.run("f", from: memory.id, size: UInt64(size))
+            let result = try await copy.run(from: memory.id, size: UInt64(size))
             // The queue waits until the user has made room.
             #expect(result.state == .paused)
             #expect(result.errors == [.insufficientSpace])

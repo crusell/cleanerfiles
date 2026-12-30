@@ -11,9 +11,6 @@ import VFS
 /// Of `testing.md` section 8.1. A fault test must not wait for the limits of the app.
 let faultLimits = WebDAVTimeLimits(reply: FaultTimeouts.reply, dataStall: FaultTimeouts.dataStall)
 
-/// What the limits allow a request, plus the second that F06 grants.
-let longestWait = FaultTimeouts.reply + .seconds(1)
-
 let proxy = "httpd"
 
 /// A file system on httpd whose root is a new folder, which is removed in the end.
@@ -32,13 +29,6 @@ func withFolder(
         try await Toxiproxy.current?.reset()
         try await outside.removeTree(path(name))
     }
-}
-
-/// Runs `body` with a clock beside it.
-func measured<Value: Sendable>(_ body: () async throws -> Value) async rethrows -> (Value, Duration) {
-    let start = ContinuousClock.now
-    let value = try await body()
-    return (value, ContinuousClock.now - start)
 }
 
 /// One copy by the real transfer queue, between memory and a folder on httpd.
@@ -63,8 +53,8 @@ struct FaultedCopy {
     /// When the first run has read this much of its source.
     var atBytes: (UInt64, @Sendable () async -> Void)?
 
-    /// Copies `name` from the root of one to the root of the other. The toxics go after the first run.
-    func run(_ name: String, from source: FileSystemID, size: UInt64) async throws -> Result {
+    /// Copies `f` from the root of one to the root of the other. The toxics go after the first run.
+    func run(from source: FileSystemID, size: UInt64) async throws -> Result {
         let ends = Recorder<Job>()
         let blocks = Recorder<UInt64>()
         let performer = Performer(onStart: onStart)
@@ -79,13 +69,14 @@ struct FaultedCopy {
         let queue = try await TransferQueue.open(
             directory: journal, engineBuild: "1", systemBootedAt: .distantPast,
             sessions: Sessions(memory: memory, dav: dav, folder: folder, faults: faults), settings: EngineSettings(),
-            clock: .system, performer: performer
+            clock: .system, performer: performer,
+            retry: RetryPolicy(jitter: { FaultTimeouts.backOffStep / .seconds(1) })
         ) { if $0.state.isTerminal || $0.state == .paused { ends.append($0) } }
         let target = source == dav ? memory.id : dav
         try await queue.submit(
             JobSpec(
                 operation: .copy(
-                    sources: [SourceRef(location: Location(fileSystem: source, path: path(name)))],
+                    sources: [SourceRef(location: Location(fileSystem: source, path: path("f")))],
                     destinationDirectory: Location(fileSystem: target, path: .root))))
         try await withDeadline(.seconds(60)) {
             while ends.values.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
@@ -100,8 +91,6 @@ struct FaultedCopy {
         let errors = Recorder<VFSError>()
         let runs = Recorder<JobItemID>()
         private let path = DataPath()
-
-        init(onStart: @escaping @Sendable () async throws -> Void) { self.onStart = onStart }
 
         func perform(_ work: ItemWork) async throws -> ItemDetails {
             runs.append(work.item.item.id)
