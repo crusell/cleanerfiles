@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<InitiateMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Bucket>examplebucket</Bucket><Key>cfm-cloud-313DA1DA-AD32-42DC-9781-EF751A57BA9A/parts</Key><UploadId>REDACTED</UploadId></InitiateMultipartUploadResult>

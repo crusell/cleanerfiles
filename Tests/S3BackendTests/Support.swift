@@ -12,6 +12,8 @@ struct Exchange {
     let text: String
 
     init(_ request: String, headers: [String] = [], body: String? = nil, _ answer: String) {
+        // AWS reads the body of a form as a part of the query that is signed, and URLSession calls every body a form.
+        let headers = headers + (request.hasPrefix("POST") && body != nil ? ["Content-Type: application/xml"] : [])
         text =
             "C: \(request) HTTP/1.1\nC: Authorization: *\nC: Accept-Encoding: identity\n"
             + headers.map { "C: \($0)\n" }.joined() + "C:\n"
@@ -108,7 +110,7 @@ func inFolder(
 
 /// By key: a folder without a marker is gone with its last object, but SeaweedFS goes on listing it, so that a walk
 /// through the folders fails.
-private func removeObjects(_ client: S3Client, in folder: VFSPath) async throws {
+func removeObjects(_ client: S3Client, in folder: VFSPath) async throws {
     let place = try #require(Place(folder))
     var keys: [Data] = []
     var token: String?
@@ -136,9 +138,7 @@ func inParallel<Item: Sendable>(_ items: [Item], _ body: @escaping @Sendable (It
     }
 }
 
-func connect(
-    _ server: TestServer, _ addressing: Addressing = .pathStyle, secret: String? = nil, sizes: PartSizes = PartSizes()
-) async throws -> S3FileSystem {
+func localConfiguration(_ server: TestServer, _ addressing: Addressing = .pathStyle) throws -> S3Configuration {
     let address = try #require(TestEndpoints.current.value(for: server.key))
     let port = try #require(address.split(separator: ":").last)
     let host = addressing == .pathStyle ? "127.0.0.1" : "s3.localhost"
@@ -146,6 +146,13 @@ func connect(
         endpoint: try #require(URL(string: "http://\(host):\(port)")),
         accessKeyID: try #require(TestEndpoints.s3AccessKey))
     configuration.usesPathStyle = addressing == .pathStyle
+    return configuration
+}
+
+func connect(
+    _ server: TestServer, _ addressing: Addressing = .pathStyle, secret: String? = nil, sizes: PartSizes = PartSizes()
+) async throws -> S3FileSystem {
+    let configuration = try localConfiguration(server, addressing)
     let key = try secret ?? #require(TestEndpoints.s3SecretKey)
     return try await S3FileSystem.connect(configuration, id: .connection(UUID()), sizes: sizes) { _ in
         Secret(bytes: Array(key.utf8))

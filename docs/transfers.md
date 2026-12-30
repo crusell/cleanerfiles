@@ -396,7 +396,7 @@ An interrupted item can continue from the middle only if the backend can read fr
 | SFTP | Yes | Yes, opens without truncation and writes at the offset | |
 | SCP (limited mode) | No | No | The `scp -f`/`-t` protocol has no offset. Always restarts. |
 | FTP, FTPS | Yes if the server advertises `REST STREAM` | Yes with `REST` + `STOR`, or `APPE` where `REST STOR` is refused; the remote size is read with `SIZE` first | Binary type only. Source: RFC 3659, RFC 959. |
-| S3 | Yes (`Range` on `GetObject`) | Yes for multipart uploads: `ListParts`, skip parts already stored. A single `PUT` restarts. | Multipart resume gave an identical 2 GiB object on SeaweedFS (spike S10); AWS, R2 and B2 are not tested. An object stored with a content coding may have to be read again from the start ([protocols.md](protocols.md) section 7.3). |
+| S3 | Yes (`Range` on `GetObject`) | Yes for multipart uploads: `ListParts`, skip parts already stored. A single `PUT` restarts. | Multipart resume gave an identical 2 GiB object on SeaweedFS (spike S10), and an upload that was broken off went on at AWS and B2; R2 is not tested. An object stored with a content coding may have to be read again from the start ([protocols.md](protocols.md) section 7.3). |
 | WebDAV | Yes if the server answers `Range` requests with 206 | No. The baseline is to restart the `PUT`. | Server-specific upload resume (Apache `Content-Range`, SabreDAV `PATCH`, Nextcloud chunking) exists but is not relied on in v1. |
 | Archive | Yes for zip members; for compressed tar streams the backend must decompress from the start | n/a (read-only) | |
 

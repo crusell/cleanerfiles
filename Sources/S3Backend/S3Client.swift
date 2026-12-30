@@ -169,7 +169,8 @@ final class S3Client: Sendable {
 
     // MARK: - One exchange
 
-    private func exchange(
+    /// Sends the request once, and corrects nothing.
+    func exchange(
         _ request: S3Request, hash: String, region: String, clockOffset: Int64
     ) async throws -> HTTPResponse {
         let address = try S3Address(configuration, bucket: request.bucket, key: request.key, region: region)
@@ -193,6 +194,8 @@ final class S3Client: Sendable {
         message.followsRedirects = false
         // Some server or proxy would otherwise code what is stored without a coding.
         message.headers["Accept-Encoding"] = "identity"
+        // URLSession calls the body of a POST a form otherwise, and AWS takes a form for a part of the signed query.
+        if request.method == "POST", request.body != nil { message.headers["Content-Type"] = "application/xml" }
         message.isDownload = request.isDownload
         if request.isSlow {
             message.replyTimeout = .seconds(120)
@@ -210,7 +213,7 @@ final class S3Client: Sendable {
         }
     }
 
-    private func contents(of response: HTTPResponse, upTo limit: Int) async throws -> Data {
+    func contents(of response: HTTPResponse, upTo limit: Int) async throws -> Data {
         var data = Data()
         while let part = try await response.body.read(upTo: 64 << 10) {
             data += part

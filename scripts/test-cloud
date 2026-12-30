@@ -1,0 +1,123 @@
+#!/bin/bash
+# Runs the cloud tier against a test bucket at a real provider (docs/testing.md section 18). It asks for the keys
+# without showing them and gives them to the test process only, so they are in no argument and no shell history.
+# "save" asks once and keeps them in .env.cloud-<provider>, which git ignores and only this user can read; the runs then
+# take them from there. Works with bash 3.2 (macOS) and on Linux.
+# Exit code 0: every test passed, or the keys are saved. 1: a test failed, or none ran. 2: wrong arguments or no terminal.
+set +x
+set -uo pipefail
+
+usage() { echo "usage: scripts/test-cloud [save] aws|b2" >&2; exit 2; }
+saves=
+if [ "${1-}" = save ]; then saves=yes; shift; fi
+[ $# -eq 1 ] || usage
+provider=$1
+case $provider in
+aws) suite=Cloud_S3_Signing names="CFM_TEST_AWS_BUCKET CFM_TEST_AWS_REGION AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY" ;;
+b2) suite=Cloud_S3_Backblaze names="CFM_TEST_B2_BUCKET CFM_TEST_B2_REGION CFM_TEST_B2_KEY_ID CFM_TEST_B2_APPLICATION_KEY" ;;
+*) usage ;;
+esac
+cd "$(dirname "$0")/.." || exit 1
+file=.env.cloud-$provider
+asks=yes
+if [ -z "$saves" ] && [ -f "$file" ]; then asks=; fi
+[ -z "$asks" ] || [ -t 0 ] || { echo "test-cloud: run this in a terminal of your own" >&2; exit 2; }
+
+forget() {
+    unset CFM_TEST_AWS_BUCKET CFM_TEST_AWS_REGION AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN \
+        CFM_TEST_B2_BUCKET CFM_TEST_B2_REGION CFM_TEST_B2_KEY_ID CFM_TEST_B2_APPLICATION_KEY \
+        bucket region key_id secret token line value
+}
+# Also what the shell brought along: only what is typed here is used.
+forget
+trap 'forget; [ ! -t 0 ] || stty echo' EXIT
+trap 'exit 1' INT TERM HUP
+
+need() { [ -n "$1" ] || { echo "test-cloud: $2 is empty" >&2; exit 1; }; }
+
+ask() {
+    read -r -p "Bucket (an empty one, for these tests only): " bucket
+    need "$bucket" "the bucket"
+    read -r -p "Region (such as $([ "$provider" = aws ] && echo eu-north-1 || echo eu-central-003)): " region
+    case $region in
+    '' | *[!a-z0-9-]*) echo "test-cloud: a region has only lower-case letters, digits and hyphens" >&2; exit 1 ;;
+    esac
+    # Before the keys: a region of the other provider is an easy mistake.
+    if [ "$provider" = b2 ]; then
+        case $region in
+        *-[0-9][0-9][0-9]) ;;
+        *) echo "test-cloud: a B2 region ends in three digits, such as eu-central-003" >&2; exit 1 ;;
+        esac
+    fi
+    read -rs -p "Key ID (not shown): " key_id; echo
+    need "$key_id" "the key ID"
+    read -rs -p "Secret key (not shown): " secret; echo
+    need "$secret" "the secret key"
+    token=
+    if [ "$provider" = aws ]; then
+        read -rs -p "Session token (not shown; Return if there is none): " token; echo
+    fi
+    set -- $names
+    export "$1=$bucket" "$2=$region" "$3=$key_id" "$4=$secret"
+    [ -z "$token" ] || export AWS_SESSION_TOKEN="$token"
+    unset bucket region key_id secret token
+}
+
+if [ -n "$saves" ]; then
+    git check-ignore -q "$file" || { echo "test-cloud: git does not ignore $file" >&2; exit 1; }
+    ask
+    # In a new file, so that it never has the rights of an older one.
+    rm -f "$file"
+    (
+        umask 077
+        for name in $names AWS_SESSION_TOKEN; do
+            [ -z "${!name-}" ] || printf '%s=%s\n' "$name" "${!name}"
+        done >"$file"
+    ) || exit 1
+    echo "Saved in $file. Delete the file when the keys are no longer needed."
+    exit 0
+fi
+
+# Before the keys are there, so that no build tool sees them.
+echo "Building the tests..."
+swift build --build-tests || exit 1
+
+if [ -n "$asks" ]; then
+    ask
+else
+    echo "Using the keys in $file."
+    # Read, not run: only the variables of this provider count.
+    while IFS= read -r line; do
+        name=${line%%=*} value=${line#*=}
+        case " $names AWS_SESSION_TOKEN " in *" $name "*) export "$name=$value" ;; esac
+    done <"$file"
+    for name in $names; do need "${!name-}" "$name in $file"; done
+fi
+
+logs=.build/cloud
+mkdir -p "$logs" || exit 1
+rm -rf "$logs/$provider" "$logs/$provider.log"
+# Nothing should print a key; the filter is for the day when something does.
+CFM_TEST_S3_RECORDINGS=$PWD/$logs swift test --skip-build --filter "$suite" 2>&1 |
+    CFM_NAMES="$names AWS_SESSION_TOKEN" perl -ne '
+        BEGIN {
+            $| = 1;
+            @values = sort { length $b <=> length $a } grep { length }
+                map { $ENV{$_} // "" } grep { !/REGION/ } split / /, $ENV{CFM_NAMES};
+        }
+        for my $value (@values) { s/\Q$value\E/<hidden>/g }
+        s/Signature=[^\s,"]*/Signature=<hidden>/g;
+        s/(Authorization)\b.*/$1 <hidden>/;
+        print;
+    ' | tee "$logs/$provider.log"
+status=${PIPESTATUS[0]}
+forget
+
+echo
+echo "The output is in $logs/$provider.log, the answers of the provider without account data in $logs/$provider/."
+if ! grep -Eq 'Test run with [1-9][0-9]* tests? .* (passed|failed)' "$logs/$provider.log" ||
+    grep -q "Suite $suite skipped" "$logs/$provider.log"; then
+    echo "test-cloud: no test ran" >&2
+    exit 1
+fi
+[ "$status" -eq 0 ]

@@ -188,6 +188,44 @@ private func violation(_ reason: String) -> VFSError { .protocolViolation(detail
         #expect(try deleteFailures(fixture(server, "DeleteObjects-200")).isEmpty)
     }
 
+    /// What `scripts/test-cloud` recorded. Tokens and upload ids are replaced.
+    @Test(arguments: ["aws-2026-12-30", "b2-2026-12-30"])
+    func theDocumentsOfAProviderAreRead(_ provider: String) throws {
+        let folder = try recordedFolder(of: provider)
+        let page = try ObjectListing(fixture(provider, "ListObjectsV2-delimiter-200"))
+        #expect(page.nextToken == nil)
+        let (entries, unsafeNames) = page.entries(in: Data(folder.utf8))
+        #expect(unsafeNames == 0)
+        #expect(entries.filter { $0.kind == .file }.map(\.name.display) == ["a b+å.txt", "plain.txt"])
+        #expect(entries.filter { $0.kind == .file }.map(\.size) == [1, 5 << 20])
+        #expect(entries.filter { $0.kind == .directory }.map(\.name.display) == ["inner"])
+        #expect(entries.allSatisfy { $0.kind == .directory || $0.modified?.seconds != nil })
+        #expect(try ObjectListing(fixture(provider, "ListObjectsV2-page-200")).nextToken == "REDACTED")
+        #expect(try ObjectListing(fixture(provider, "ListObjectsV2-empty-200")).isEmpty)
+
+        #expect(try uploadID(fixture(provider, "CreateMultipartUpload-200")) == "REDACTED")
+        let parts = try PartListing(fixture(provider, "ListParts-200"))
+        let etag = "\"5f363e0e58a95f06cbe9bbc662c5dfb6\""
+        #expect(parts.parts.map(\.number) == [1] && parts.parts.map(\.size) == [5 << 20])
+        #expect(parts.parts.map(\.etag) == [etag])
+        #expect(try resultETag(fixture(provider, "UploadPartCopy-200")) == etag)
+        #expect(try resultETag(fixture(provider, "CopyObject-200")) == etag)
+        #expect(try resultETag(fixture(provider, "CompleteMultipartUpload-200")) == multipartETag([etag]))
+        #expect(try deleteFailures(fixture(provider, "DeleteObjects-200")).isEmpty)
+
+        var codes = [
+            "NoSuchKey-404": "NoSuchKey", "NoSuchUpload-404": "NoSuchUpload",
+            "WrongSecret-403": "SignatureDoesNotMatch",
+        ]
+        if provider.hasPrefix("aws") { codes["WrongRegion-301"] = "PermanentRedirect" }
+        for (name, code) in codes {
+            let error = try S3Error(fixture(provider, "Error-\(name)"))
+            #expect(error.code == code)
+            // AWS names the region in a header only.
+            #expect(error.region == nil)
+        }
+    }
+
     @Test func keysThatWereNotDeletedAreTold() throws {
         let document = Data(
             """

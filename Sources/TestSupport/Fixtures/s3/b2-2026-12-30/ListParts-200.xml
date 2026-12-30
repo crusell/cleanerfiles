@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<ListPartsResult>
+    <Bucket>examplebucket</Bucket>
+    <Key>cfm-cloud-A22F61FA-D08B-4CDB-8608-2B9B26ADF1A6/parts</Key>
+    <UploadId>REDACTED</UploadId>
+    <PartNumberMarker>0</PartNumberMarker>
+    <NextPartNumberMarker>1</NextPartNumberMarker>
+    <MaxParts>1000</MaxParts>
+    <IsTruncated>false</IsTruncated>
+    <Part>
+        <ETag>"5f363e0e58a95f06cbe9bbc662c5dfb6"</ETag>
+        <LastModified>2026-12-30T08:52:02.261Z</LastModified>
+        <PartNumber>1</PartNumber>
+        <Size>5242880</Size>
+    </Part>
+    <Initiator>
+        <ID>REDACTED</ID>
+        <DisplayName>REDACTED</DisplayName>
+    </Initiator>
+    <Owner>
+        <ID>REDACTED</ID>
+        <DisplayName>REDACTED</DisplayName>
+    </Owner>
+    <StorageClass>STANDARD</StorageClass>
+</ListPartsResult>
