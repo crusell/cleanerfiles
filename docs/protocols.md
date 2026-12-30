@@ -824,7 +824,9 @@ Capabilities: section 10. `freeSpace` is true only if the connect probe returned
 |---|---|
 | `401` after the challenge was answered | `authenticationFailed` |
 | `403` | `permissionDenied` |
+| `200` without content on `PROPFIND` below the root | `permissionDenied`: `x/net/webdav` (hacdias) leaves out what it may not read, also if nothing else was asked for. For the root, which the connection asks for first, it is `unsupported`, as every other answer than `207` |
 | `404` | `notFound` |
+| `500` on `PUT` | `notFound` if a `PROPFIND` of the parent then answers `404` (nginx says no more), otherwise as in the last row |
 | `405` on `MKCOL` | `alreadyExists` |
 | `405`, `501` otherwise | `unsupported(operation: <method>)` |
 | `409` | `notFound`, on `MOVE` and `COPY` with the target (a parent collection is missing; nginx and Apache can answer `500` instead, and rclone, hacdias and SFTPGo `403` on `MOVE`, which keep their own mapping) |
@@ -854,6 +856,9 @@ Capabilities: section 10. `freeSpace` is true only if the connect probe returned
 - An href in a multistatus response may be absolute or relative, and may or may not be percent-encoded or end in a slash. The backend resolves it against the request URL, percent-decodes the last path segment into `FileName.raw` and decodes that as UTF-8 for display.
 - `getlastmodified` is an HTTP date in GMT: precision `.second`, `zoneKnown` true. `creationdate` is ISO 8601.
 - `Depth: infinity` is never sent; many servers refuse it.
+- **SFTPGo takes a backslash in a name for a slash**, so a `PUT` or `DELETE` of `a\b` works on the file `b` in the folder `a`. If the `Server` header of the first `PROPFIND` begins with `SFTPGo`, whatever the profile, every operation and `makeName` refuse such a name with `nameInvalid` before anything is sent, also as the target of `MOVE` and `COPY`. A proxy can hide or change that header, and then the danger stays.
+- WebDAV has no links. nginx, hacdias and SFTPGo list a link to a file as a file, SFTPGo also a broken one and with the size of the link itself; `stat` gives the size of the target. Apache leaves links out.
+- A folder that the user may not read cannot always be told from another failure: Apache closes the connection without an answer (`connectionLost`), nginx answers `500`, and SFTPGo sends the folder alone in a `207` with a text after the XML (`protocolViolation`). None of them looks like an empty folder.
 - A streamed request body without a declared length is sent with chunked transfer encoding, which some servers and proxies reject or buffer. Setting `Content-Length` on a streamed `URLSession` upload avoids this on macOS: 5 GiB arrived intact on eight servers with the client at no more than 17 MiB (spike S11). On Linux `Transfer-Encoding` must also be set to a single blank, or both headers are sent (spike S8).
 - `URLSession` decompresses a file that the server sends with `Content-Encoding: gzip` and fails a ranged read of it, as section 7.3 describes for S3. Every request therefore says `Accept-Encoding: identity`, and a server that compresses while it sends (`mod_deflate`) then does not. A file that is stored with a coding (`AddEncoding x-gzip .gz` in Apache) keeps the header all the same. Reading it fails with `unsupported(operation: "read file with a content encoding")`, because nothing tells whether the body was decoded: macOS leaves `application/x-tar` alone and Linux does not ([roadmap.md](roadmap.md) section 9, item 14). `COPY` and `MOVE` of such a file work.
 - Parsing rules from the fixtures of spike S11: match elements by namespace and never by prefix (Apache binds `DAV:` to four); read properties only from a `propstat` with a 2xx status; accept percent-encoding in either case; treat a negative quota and the creation date 1970-01-01 as unknown (Nextcloud, ownCloud); expect folders without an etag and servers without a creation date or quota.

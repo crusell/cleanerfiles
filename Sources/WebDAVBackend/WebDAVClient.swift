@@ -132,6 +132,11 @@ final class WebDAVClient: Sendable {
         }
         guard response.status == 207 else {
             await response.body.close()
+            // `x/net/webdav` leaves out what it may not read, also if nothing else was asked for. The root is what `connect`
+            // asks for, and any web server may answer that with `200`.
+            if response.status == 200, response["Content-Length"] == "0", path != .root {
+                throw WebDAVRefusal(status: 403)
+            }
             throw VFSError.unsupported(operation: "PROPFIND")
         }
         let parser = MultistatusParser(

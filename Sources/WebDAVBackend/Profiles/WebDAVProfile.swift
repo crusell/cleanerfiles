@@ -29,6 +29,11 @@ enum WebDAVProfile: Sendable, CaseIterable {
         }
     }
 
+    /// Of SFTPGo, by its `Server` header. No profile, because one that the user chooses would turn the protection off.
+    static func takesBackslashForSlash(_ server: String?) -> Bool {
+        server?.lowercased().hasPrefix("sftpgo") == true
+    }
+
     /// Of a server that is no Nextcloud and no ownCloud, from its answer to somebody who is logged in.
     private init(_ header: (String) -> String?) {
         let server = header("Server")?.lowercased() ?? ""

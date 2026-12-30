@@ -2012,6 +2012,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Integration_Transfer_FTPToWebDAV'` passes on Linux (needs milestone 5; skipped with a reason when `FTPBackend` is not yet built): a tree copied from `vsftpd-tls12` to `httpd` and back is identical.
   - [ ] The SFTPGo subject also passes with `scripts/test-servers up --native` on macOS.
 - **Out of scope**: Fault behaviour (`M6-T13`).
+- **Settled**: what each server does differently is declared in its subject, with the reasons in `testing.md` section 4.2. `ConformanceSubject` got `refusedNames`, because SFTPGo takes a backslash for a slash.
+- **Open**: `Integration_Transfer_FTPToWebDAV` waits for the `FileSystem` of `FTPBackend` (`M5-T09`), and the native SFTPGo for a download that nobody has allowed yet.
 
 #### M6-T13: Fault tier for WebDAV and HTTP error transcripts
 

@@ -15,6 +15,8 @@ final class WebDAVFileSystem: FileSystem {
     let client: WebDAVClient
     let profile: WebDAVProfile
     private let hasFreeSpace: Bool
+    /// The server takes a backslash for a slash, so `a\b` would be the file `b` in `a`.
+    private let refusesBackslash: Bool
     private let uploadName: @Sendable () -> String
     /// The forms of the address to try in a `Destination`, until one has helped: a proxy may have changed the host or the
     /// scheme, which the server compares with its own.
@@ -23,6 +25,7 @@ final class WebDAVFileSystem: FileSystem {
 
     init(
         id: FileSystemID, client: WebDAVClient, profile: WebDAVProfile = .generic, hasFreeSpace: Bool,
+        refusesBackslash: Bool = false,
         uploadName: @escaping @Sendable () -> String = { "cleaner-files-" + UUID().uuidString.lowercased() },
         log: Log = Log(.webDAVBackend)
     ) {
@@ -30,6 +33,7 @@ final class WebDAVFileSystem: FileSystem {
         self.client = client
         self.profile = profile
         self.hasFreeSpace = hasFreeSpace
+        self.refusesBackslash = refusesBackslash
         self.uploadName = uploadName
         destinations = Mutex(client.address.formsOfDestination)
         self.log = log
@@ -50,7 +54,9 @@ final class WebDAVFileSystem: FileSystem {
                 if let chosen = configuration.profile { chosen } else {
                     try await WebDAVProfile(of: client, header: { answer[$0] })
                 }
-            return WebDAVFileSystem(id: id, client: client, profile: profile, hasFreeSpace: hasFreeSpace)
+            return WebDAVFileSystem(
+                id: id, client: client, profile: profile, hasFreeSpace: hasFreeSpace,
+                refusesBackslash: WebDAVProfile.takesBackslashForSlash(answer["Server"]))
         } catch {
             client.invalidate()
             throw error
@@ -89,7 +95,7 @@ final class WebDAVFileSystem: FileSystem {
 
     func makeName(_ display: String) throws -> FileName {
         let name = FileName(raw: Data(display.precomposedStringWithCanonicalMapping.utf8))
-        guard name.isPathComponent else { throw VFSError.nameInvalid(display) }
+        guard name.isPathComponent, !isRefused(name) else { throw VFSError.nameInvalid(display) }
         return name
     }
 
@@ -99,10 +105,12 @@ final class WebDAVFileSystem: FileSystem {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    try await list(directory) { continuation.yield($0) }
+                    try await reporting("PROPFIND", directory) {
+                        try await list(directory) { continuation.yield($0) }
+                    }
                     continuation.finish()
                 } catch {
-                    continuation.finish(throwing: failure(error, "PROPFIND", at: directory))
+                    continuation.finish(throwing: error)
                 }
             }
             continuation.onTermination = { _ in task.cancel() }
@@ -230,9 +238,18 @@ final class WebDAVFileSystem: FileSystem {
                 do { checkDate(try await client.perform(request), date) } catch let refusal as WebDAVRefusal
                     where Self.makesNothing.contains(refusal.status)
                 { throw WebDAVUpload.NothingMade(error: await uploadError(refusal, at: path)) } catch {
+                    if (error as? WebDAVRefusal)?.status == 500, await isParentMissing(path) {
+                        throw WebDAVUpload.NothingMade(error: VFSError.notFound(path))
+                    }
                     throw failure(error, "PUT", at: path)
                 }
             }, removeRemains: removeRemains)
+    }
+
+    /// nginx answers a `PUT` with `500` then.
+    private func isParentMissing(_ path: VFSPath) async -> Bool {
+        guard let parent = path.parent else { return false }
+        do { return try await existing(parent) == nil } catch { return false }
     }
 
     private func sendInChunks(
@@ -400,7 +417,18 @@ final class WebDAVFileSystem: FileSystem {
     private func reporting<Result>(
         _ method: String, _ path: VFSPath, target: VFSPath? = nil, _ body: () async throws -> Result
     ) async throws -> Result {
-        do { return try await body() } catch { throw failure(error, method, at: path, target: target) }
+        do {
+            try checkNames(path)
+            if let target { try checkNames(target) }
+            return try await body()
+        } catch { throw failure(error, method, at: path, target: target) }
+    }
+
+    private func isRefused(_ name: FileName) -> Bool { refusesBackslash && name.raw.contains(UInt8(ascii: "\\")) }
+
+    /// Before anything is sent.
+    private func checkNames(_ path: VFSPath) throws {
+        if let name = path.components.first(where: isRefused) { throw VFSError.nameInvalid(name.display) }
     }
 }
 

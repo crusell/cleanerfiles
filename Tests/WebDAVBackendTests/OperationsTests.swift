@@ -77,6 +77,17 @@ struct Transcript_WebDAV_Operations {
         }
     }
 
+    /// Only below the root an empty `200` is an answer of `x/net/webdav`. Else it is one of a web server.
+    @Test func aServerWithoutPROPFINDIsNotOneWithoutPermission() async throws {
+        for (target, answer) in [("", status(200)), ("f", Self.bytes("hello"))] {
+            try await play([look("/dav/\(target)", answer)]) { files async throws in
+                await #expect(throws: VFSError.unsupported(operation: "PROPFIND")) {
+                    try await files.stat(path(target), followSymlinks: true)
+                }
+            }
+        }
+    }
+
     @Test func aReadAsksForARangeOnlyAfterTheStart() async throws {
         let part = "S: HTTP/1.1 206 Part\nS: Content-Range: bytes 2-6/7\nS: Content-Length: {length}\nS:\nS: llo\n"
         try await play([
@@ -129,7 +140,54 @@ struct Transcript_WebDAV_Operations {
         }
     }
 
+    /// SFTPGo would take `a\b` for the file `b` in the folder `a`. The one request looks at the source of a `MOVE` or `COPY`.
+    @Test func aBackslashIsNeverSentToSFTPGo() async throws {
+        let refused = VFSError.nameInvalid("a\\b")
+        for bad in [path("a\\b"), path("a\\b/c")] {
+            try await play([], refusesBackslash: true) { files async throws in
+                await #expect(throws: refused) { try await files.entries(bad) }
+                await #expect(throws: refused) { try await files.stat(bad, followSymlinks: true) }
+                await #expect(throws: refused) { try await files.openRead(bad, offset: 0) }
+                await #expect(throws: refused) { try await files.openWrite(bad, options: WriteOptions(mode: .create)) }
+                await #expect(throws: refused) { try await files.createDirectory(bad) }
+                await #expect(throws: refused) { try await files.remove(bad) }
+                await #expect(throws: refused) { try await files.freeSpace(at: bad) }
+                await #expect(throws: refused) { try await files.rename(bad, to: Self.f, overwrite: false) }
+                await #expect(throws: refused) { try await files.copyWithinFileSystem(bad, to: Self.f, progress: nil) }
+            }
+            try await play([Self.isFile("f"), Self.isFile("f"), Self.isFile("f")], refusesBackslash: true) {
+                files async throws in
+                for overwrite in [false, true] {
+                    await #expect(throws: refused) { try await files.rename(Self.f, to: bad, overwrite: overwrite) }
+                }
+                await #expect(throws: refused) { try await files.copyWithinFileSystem(Self.f, to: bad, progress: nil) }
+            }
+        }
+        try await play([], refusesBackslash: true) { files async throws in
+            #expect(throws: refused) { try files.makeName("a\\b") }
+        }
+        // The other servers keep it.
+        try await play([look("/dav/a%5Cb", multistatus(file("/dav/a%5Cb")))]) { files async throws in
+            #expect(try await files.stat(path("a\\b"), followSymlinks: true).name.display == "a\\b")
+        }
+    }
+
     // MARK: - Writing
+
+    /// nginx says `500` if the folder is missing.
+    @Test func aFailedPutLooksForTheFolder() async throws {
+        let missing = path("d/f")
+        let put = [Self.none("d/f"), Exchange("PUT /dav/d/f", status(500))]
+        try await play(put + [Self.none("d")]) { files async throws in
+            await #expect(throws: VFSError.notFound(missing)) { try await files.writeFile(missing, Data()) }
+        }
+        let error = VFSError.other(domain: "webdav", code: 500, message: "HTTP 500")
+        for answer in [multistatus(folder("/dav/d")), status(500)] {
+            try await play(put + [look("/dav/d", answer), Self.none("d/f")]) { files async throws in
+                await #expect(throws: error) { try await files.writeFile(missing, Data()) }
+            }
+        }
+    }
 
     @Test func aNewFileIsPutOnlyIfThereIsNone() async throws {
         try await play([
@@ -480,7 +538,7 @@ struct Transcript_WebDAV_Operations {
         (507, .insufficientSpace), (413, .other(domain: "webdav", code: 413, message: "HTTP 413")),
         (423, .other(domain: "webdav", code: 423, message: "HTTP 423")),
         (500, .other(domain: "webdav", code: 500, message: "HTTP 500")),
-        (200, .unsupported(operation: "PROPFIND")),
+        (200, .permissionDenied(f)),
     ])
     func eachStatusHasItsError(code: Int, error: VFSError) async throws {
         try await play([look("/dav/f", status(code))]) { files async throws in
