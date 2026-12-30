@@ -82,6 +82,20 @@ struct Transcript_WebDAV_Connect {
         #expect(prompts.requests.values.isEmpty)
     }
 
+    /// It would take a backslash for a slash.
+    @Test func sftpgoIsKnownByItsHeader() async throws {
+        for (server, isRefused) in [("SFTPGo/2.8.0", true), ("nginx", false)] {
+            let answer = multistatus(folder("/dav/")).replacingOccurrences(
+                of: "S: Content-Type", with: "S: Server: \(server)\nS: Content-Type")
+            let root = Exchange("PROPFIND /dav/", ["Depth: 0"], answer)
+            try await withServer([Exchange(Self.options, status(200, "DAV: 1")), root]) { port in
+                let files = try await connect(port, Prompts())
+                #expect(((try? files.makeName("a\\b")) == nil) == isRefused, "\(server)")
+                files.disconnect()
+            }
+        }
+    }
+
     @Test func aWrongPasswordIsTriedOnce() async throws {
         let prompts = Prompts()
         try await withServer([

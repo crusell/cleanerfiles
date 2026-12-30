@@ -60,14 +60,14 @@ func secret(_ text: String) -> Secret { Secret(bytes: Array(text.utf8)) }
 /// Plays the exchanges to `body`, with the root at `/dav/` or `root`. Reports what the server has seen before what the client
 /// made of it.
 func play(
-    _ exchanges: [Exchange], root: String = "dav", profile: WebDAVProfile = .generic,
+    _ exchanges: [Exchange], root: String = "dav", profile: WebDAVProfile = .generic, refusesBackslash: Bool = false,
     _ body: (WebDAVFileSystem) async throws -> Void
 ) async throws {
     try await withServer(exchanges) { port in
         let client = try WebDAVClient(configuration(port: port, root: root)) { secret("password") }
         let files = WebDAVFileSystem(
-            id: .local, client: client, profile: profile, hasFreeSpace: true, uploadName: { "new" },
-            uploadPause: .milliseconds(1))
+            id: .local, client: client, profile: profile, hasFreeSpace: true, refusesBackslash: refusesBackslash,
+            uploadName: { "new" }, uploadPause: .milliseconds(1))
         defer { files.disconnect() }
         try await body(files)
     }

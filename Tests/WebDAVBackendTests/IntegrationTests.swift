@@ -254,8 +254,9 @@ struct Integration_WebDAV_Nextcloud {
 
 // MARK: - Helpers
 
-private func connect(
-    _ server: TestServer, _ folder: String = "", authentication: WebDAVConfiguration.Authentication = .automatic,
+func connect(
+    _ server: TestServer, _ folder: String = "", id: FileSystemID = .local,
+    authentication: WebDAVConfiguration.Authentication = .automatic,
     user: String? = nil, password: String? = nil, prompts: Recorder<CredentialRequest> = Recorder()
 ) async throws -> WebDAVFileSystem {
     let address = try #require(TestEndpoints.current.value(for: server.key))
@@ -270,7 +271,7 @@ private func connect(
     #if canImport(Darwin)
         if scheme == "https" { checkServer = try testAuthority() }
     #endif
-    return try await WebDAVFileSystem.connect(configuration, id: .local, checkServer: checkServer) { request in
+    return try await WebDAVFileSystem.connect(configuration, id: id, checkServer: checkServer) { request in
         prompts.append(request)
         return secret(password)
     }

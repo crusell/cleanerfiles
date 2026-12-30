@@ -346,6 +346,12 @@ extension Conformance {
             // A directory each: a server that normalises names may give two of them one name.
             let directory = try await context.directory()
             let path = try directory.appending(file.name)
+            if subject.refusedNames.contains(file.name) {
+                try await context.expect("openWrite of \(file.name.display)", \.isNameInvalid) {
+                    try await context.fileSystem.writeFile(path, file.content)
+                }
+                continue
+            }
             try await context.writer.writeFile(path, file.content)
             let listed = try await context.entries(directory).map(\.name)
             let expected = subject.normalise(file.name)
@@ -387,7 +393,7 @@ extension Conformance {
     @Sendable private static func c41(_ context: ConformanceContext) async throws {
         let fileSystem = context.fileSystem
         let subject = context.subject
-        for (index, special) in SeedTree.specialNames.enumerated() {
+        for (index, special) in SeedTree.specialNames.enumerated() where !subject.refusedNames.contains(special) {
             let text = special.display
             let name = try await fileSystem.makeName(text)
             // Bytes, because String equality does not tell composed from decomposed text.
@@ -407,7 +413,9 @@ extension Conformance {
             try await context.requireContent(path, content)
         }
 
-        let invalid = ["", ".", "..", "a/b", "a\0b"] + [subject.unrepresentableName].compactMap { $0 }
+        let invalid =
+            ["", ".", "..", "a/b", "a\0b"] + [subject.unrepresentableName].compactMap { $0 }
+            + subject.refusedNames.map(\.display)
         for text in invalid {
             try await context.expect("makeName of \(Array(text.utf8))", \.isNameInvalid) {
                 _ = try await fileSystem.makeName(text)
