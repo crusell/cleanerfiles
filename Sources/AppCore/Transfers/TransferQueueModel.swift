@@ -144,9 +144,7 @@ import VFS
     /// How many other open questions `applyToAll` would answer: same job and kind, never one about an old file. 0 for a
     /// question about an old file.
     public func remaining(besides conflict: Conflict) -> Int {
-        guard !conflict.isAboutOldFile else { return 0 }
-        return questions[conflict.jobID]?.list.count { $0.isAlike(conflict) && $0.conflict.itemID != conflict.itemID }
-            ?? 0
+        questions[conflict.jobID]?.count(alike: conflict) ?? 0
     }
 
     /// The window that submitted the job in this run of the app. Recorded when `submit` returns.

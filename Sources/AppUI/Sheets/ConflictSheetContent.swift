@@ -1,5 +1,8 @@
+import AppCore
+import Diagnostics
 import EngineProtocol
 import Foundation
+import PaneUI
 import UniformTypeIdentifiers
 import VFS
 
@@ -54,8 +57,8 @@ struct ConflictSheetContent: Equatable {
     let defaultDecision: ConflictDecision?
     let confirmation: Confirmation?
 
-    init(_ conflict: Conflict, job: Job?, remaining: Int, locale: Locale = .current) {
-        let text = Texts(locale: locale)
+    init(_ conflict: Conflict, job: Job?, remaining: Int, locale: Locale = .current, timeZone: TimeZone = .current) {
+        let text = Texts(locale: locale, timeZone: timeZone)
         let kind = conflict.kind
         let isPartial = kind == .partialExists && !conflict.isAboutOldFile
         let isOldFile = kind == .partialExists && conflict.isAboutOldFile
@@ -68,7 +71,7 @@ struct ConflictSheetContent: Equatable {
             ?? destination?.name.display ?? ""
         let folder = conflict.destinationLocation?.path.parent ?? job?.destinationDirectory?.path
         let shown = VisibleName.isolated(name)
-        let folderName = folder.map { VisibleName.isolated($0.components.last?.display ?? "/") }
+        let folderName = folder.map { VisibleName.isolated($0.name) }
 
         let identical =
             kind == .fileExists && source?.kind == .file && destination?.kind == .file && source?.size != nil
@@ -90,7 +93,7 @@ struct ConflictSheetContent: Equatable {
             }
 
         subtitle = folder.map { folder in
-            let path = VisibleName.isolated("/" + folder.components.map(\.display).joined(separator: "/"))
+            let path = VisibleName.isolated(folder.typed)
             return switch job?.spec.operation {
             case .copy: text("conflict.subtitle.copy \(path)")
             case .move: text("conflict.subtitle.move \(path)")
@@ -139,24 +142,23 @@ struct ConflictSheetContent: Equatable {
             }
             return labels
         }
-        func card(_ heading: String, _ name: String, _ entry: Entry?, _ labels: [String], at location: Location?)
-            -> Card
-        {
-            let gone = kind == .remoteChanged && entry == nil && heading == headings.1
-            return Card(
-                heading: heading, name: VisibleName.escaped(name),
+        func card(
+            _ heading: String, _ name: String, _ entry: Entry?, _ labels: [String], at location: Location?,
+            ifMissing: String
+        ) -> Card {
+            Card(
+                heading: heading, name: ServerText.escaped(name),
                 size: entry.flatMap { entry in
                     entry.kind == .directory ? text("conflict.size.folder") : entry.size.map(text.bytes)
                 },
                 date: entry?.modified.map(text.date), labels: labels,
-                missing: gone
-                    ? text("conflict.card.gone") : entry == nil ? text("conflict.card.unknown") : nil,
+                missing: entry == nil ? ifMissing : nil,
                 file: location.flatMap { Self.fileURL($0, isDirectory: entry?.kind == .directory) },
                 type: Self.type(of: name, entry))
         }
         sourceCard = card(
             headings.0, source?.name.display ?? name, source, labels(source, destination, isNewer: order == .newer),
-            at: source == nil ? nil : conflict.sourceLocation)
+            at: source == nil ? nil : conflict.sourceLocation, ifMissing: text("conflict.card.unknown"))
         // The entry can have another name than the item: the temporary one, or an old file's.
         let existing = destination.flatMap { entry in
             conflict.destinationLocation.flatMap { location in
@@ -167,7 +169,8 @@ struct ConflictSheetContent: Equatable {
         }
         destinationCard = card(
             headings.1, isPartial ? name : destination?.name.display ?? name, destination,
-            labels(destination, source, isNewer: order == .older), at: existing)
+            labels(destination, source, isNewer: order == .older), at: existing,
+            ifMissing: kind == .remoteChanged ? text("conflict.card.gone") : text("conflict.card.unknown"))
 
         func choice(
             _ decision: ConflictDecision, _ title: String, enabled: Bool = true, confirm: Bool = false
@@ -249,18 +252,9 @@ struct ConflictSheetContent: Equatable {
         Texts(locale: locale)("conflict.options")
     }
 
-    /// Made from the bytes, because a name need not be valid UTF-8. Nil for what is not on this Mac.
+    /// Nil for what is not on this Mac.
     private static func fileURL(_ location: Location, isDirectory: Bool) -> URL? {
-        guard location.fileSystem == .local else { return nil }
-        var path = Data()
-        for component in location.path.components {
-            path.append(UInt8(ascii: "/"))
-            path.append(component.raw)
-        }
-        return path.withUnsafeBytes { bytes in
-            CFURLCreateFromFileSystemRepresentation(
-                nil, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, isDirectory) as URL?
-        }
+        location.fileSystem == .local ? location.path.fileURL(isDirectory: isDirectory) : nil
     }
 
     private static func type(of name: String, _ entry: Entry?) -> UTType {
@@ -274,6 +268,7 @@ struct ConflictSheetContent: Equatable {
 /// The strings of the module's catalogue in one locale.
 private struct Texts {
     let locale: Locale
+    var timeZone = TimeZone.current
 
     func callAsFunction(_ key: String.LocalizationValue) -> String {
         String(localized: key, bundle: .module, locale: locale)
@@ -292,8 +287,8 @@ private struct Texts {
             case .minute: .shortened
             case .second, .nanosecond: .standard
             }
-        return Date(timeIntervalSince1970: TimeInterval(time.seconds))
-            .formatted(Date.FormatStyle(date: .abbreviated, time: shown, locale: locale))
+        return time.shownDate(in: timeZone)
+            .formatted(Date.FormatStyle(date: .abbreviated, time: shown, locale: locale, timeZone: timeZone))
     }
 }
 

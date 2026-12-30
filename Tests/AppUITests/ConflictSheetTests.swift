@@ -233,6 +233,11 @@ struct Unit_App_ConflictSheet {
                 .sourceCard.date ?? ""
         }
         #expect(date(.day).contains("2001") && !date(.day).contains(":"))
+        // The day of the server, whatever the zone of the user makes of its midnight.
+        let west = ConflictSheetContent(
+            conflict(.fileExists, source: entry("a.txt", modified: time(1_000_080_000, .day))), job: nil, remaining: 0,
+            locale: Locale(identifier: "en_GB"), timeZone: .init(secondsFromGMT: -8 * 3_600)!)
+        #expect(west.sourceCard.date?.contains("10 Sep") == true)
         #expect(date(.minute).filter { $0 == ":" }.count == 1)
         #expect(date(.second).filter { $0 == ":" }.count == 2)
     }

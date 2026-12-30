@@ -26,8 +26,7 @@ extension TransferQueue {
                 // Those that cannot go on from their partial data still ask.
                 answered.formUnion(
                     (record.openConflicts[kind] ?? []).filter {
-                        guard let open = record.items[$0]?.item.conflict else { return false }
-                        return !open.isAboutOldFile && open.accepts(decision)
+                        record.items[$0]?.item.conflict?.acceptsForAll(decision) == true
                     })
             }
             for id in answered { try change.answer(id, with: decision) }
@@ -114,7 +113,7 @@ extension JobChange {
                 kind: kind, decision: nil, canResume: canResume, earlier: item.item.conflict?.answer(besides: kind),
                 isAboutOldFile: isAboutOldFile)
             // A performer that has this answer and asks all the same would go on asking for ever.
-            if !isAboutOldFile, let choice = job.rememberedChoices[kind], conflict.accepts(choice),
+            if let choice = job.rememberedChoices[kind], conflict.acceptsForAll(choice),
                 item.item.conflict?.decision(for: kind) != choice
             {
                 conflict.decision = choice

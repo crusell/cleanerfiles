@@ -2,7 +2,12 @@
 public enum ServerText {
     /// Control and bidirectional formatting characters escaped, then cut to at most 512 UTF-8 bytes.
     public static func cleaned(_ text: String) -> String {
-        escaped(text, limit: 512)
+        Diagnostics.escaped(text, limit: 512)
+    }
+
+    /// The same in full, for a name that the user must be able to read to its end.
+    public static func escaped(_ text: String) -> String {
+        Diagnostics.escaped(text, limit: .max)
     }
 }
 

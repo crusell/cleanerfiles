@@ -5,87 +5,39 @@ import SwiftUI
 import VFS
 
 /// The content of the conflict sheet and of the resume sheet. Return takes the default of the content, which never
-/// destroys data, and Esc decides nothing.
+/// destroys data, and Esc decides nothing. Its state belongs to one question: another one needs a new identity.
 struct ConflictSheet: View {
     /// The row of buttons for a folder must fit in it.
     static let contentWidth: CGFloat = 520
 
-    private let conflict: Conflict
     private let content: ConflictSheetContent
-    private let confirming: Bool
     private let answer: (ConflictDecision, Bool) -> Void
     private let later: () -> Void
 
-    /// `later`: Esc.
-    init(
-        conflict: Conflict, job: Job?, remaining: Int, answer: @escaping (ConflictDecision, _ applyToAll: Bool) -> Void,
-        later: @escaping () -> Void
-    ) {
-        self.init(
-            conflict: conflict, job: job, remaining: remaining, confirming: false, answer: answer, later: later)
-    }
-
-    /// `confirming`: opens in the confirmation step.
-    init(
-        conflict: Conflict, job: Job?, remaining: Int, confirming: Bool,
-        answer: @escaping (ConflictDecision, Bool) -> Void, later: @escaping () -> Void
-    ) {
-        self.conflict = conflict
-        content = ConflictSheetContent(conflict, job: job, remaining: remaining)
-        self.confirming = confirming
-        self.answer = answer
-        self.later = later
-    }
-
-    var body: some View {
-        SheetBody(
-            content: content,
-            question: Question(
-                source: conflict.source, destination: conflict.destination, canResume: conflict.canResume),
-            confirming: confirming, answer: answer, later: later
-        )
-        // The checkbox and the step belong to one item and kind.
-        .id("\(conflict.jobID) \(conflict.itemID) \(conflict.kind) \(conflict.isAboutOldFile)")
-    }
-}
-
-/// What a confirmation is about. A newer question for the same item is not confirmed by it.
-private struct Question: Equatable {
-    let source: Entry?
-    let destination: Entry?
-    let canResume: Bool
-}
-
-private struct SheetBody: View {
-    let content: ConflictSheetContent
-    let question: Question
-    let answer: (ConflictDecision, Bool) -> Void
-    let later: () -> Void
-
     @State private var applyToAll = false
-    @State private var confirmed: Question?
+    @State private var confirming: Bool
     @State private var answered = false
 
+    /// `confirming`: opens in the confirmation step. `later`: Esc.
     init(
-        content: ConflictSheetContent, question: Question, confirming: Bool,
-        answer: @escaping (ConflictDecision, Bool) -> Void, later: @escaping () -> Void
+        conflict: Conflict, job: Job?, remaining: Int, confirming: Bool = false,
+        answer: @escaping (ConflictDecision, _ applyToAll: Bool) -> Void, later: @escaping () -> Void
     ) {
-        self.content = content
-        self.question = question
+        content = ConflictSheetContent(conflict, job: job, remaining: remaining)
+        _confirming = State(initialValue: confirming)
         self.answer = answer
         self.later = later
-        _confirmed = State(initialValue: confirming ? question : nil)
     }
 
     var body: some View {
         Group {
-            if confirmed == question, let step = content.confirmation {
+            if confirming, let step = content.confirmation {
                 confirmationStep(step)
             } else {
                 choiceStep
             }
         }
-        .frame(width: ConflictSheet.contentWidth)
+        .frame(width: Self.contentWidth)
         .padding(20)
     }
 
@@ -111,7 +63,7 @@ private struct SheetBody: View {
             }
             ConflictButtons(content: content, later: later) { choice in
                 if choice.needsConfirmation {
-                    confirmed = question
+                    confirming = true
                 } else {
                     send(choice.decision)
                 }
@@ -128,13 +80,13 @@ private struct SheetBody: View {
             }
             HStack(spacing: 8) {
                 Spacer()
-                Button(step.backTitle) { confirmed = nil }.keyboardShortcut(.defaultAction)
+                Button(step.backTitle) { confirming = false }.keyboardShortcut(.defaultAction)
                 Button(step.confirmTitle, role: .destructive) { send(step.decision) }
             }
         }
         // A button has one shortcut, and Esc goes back as well.
         .background {
-            Button(step.backTitle) { confirmed = nil }
+            Button(step.backTitle) { confirming = false }
                 .keyboardShortcut(.cancelAction)
                 .opacity(0)
                 .accessibilityHidden(true)
