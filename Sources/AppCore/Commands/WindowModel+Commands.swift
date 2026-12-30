@@ -74,9 +74,9 @@ extension WindowModel {
         let destination = pane(activePane.other).currentTab.location
         let spec = JobSpec(
             operation: .copy(sources: sources, destinationDirectory: destination), conflictPolicy: .ask)
-        Task { [weak self] in
+        Task { [weak self, id] in
             do {
-                try await transfers.submit(spec)
+                try await transfers.submit(spec, from: id)
             } catch {
                 self?.bottomPanel.tab = .transfers
                 // Finds out whether the queue can be read at all.

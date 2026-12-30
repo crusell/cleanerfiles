@@ -128,11 +128,24 @@ extension FocusedValues {
 private struct ContentAreaRepresentable: NSViewControllerRepresentable {
     let window: MainWindow
 
+    final class Coordinator {
+        var sheets: PromptSheetPresenter?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeNSViewController(context: Context) -> ContentSplitViewController {
-        ContentSplitViewController(window: window, chrome: PaneChrome())
+        let controller = ContentSplitViewController(window: window, chrome: PaneChrome())
+        context.coordinator.sheets = PromptSheetPresenter(
+            main: window, surroundings: .init(window: { [weak controller] in controller?.view.window }))
+        return controller
     }
 
     func updateNSViewController(_ controller: ContentSplitViewController, context: Context) {}
+
+    static func dismantleNSViewController(_ controller: ContentSplitViewController, coordinator: Coordinator) {
+        coordinator.sheets?.takeDown()
+    }
 }
 
 extension PaneFolder {

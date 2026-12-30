@@ -45,6 +45,21 @@ final class JobEngineDouble {
 
     var listings: Int { requests.count { $0 == .listJobs } }
 
+    /// Every answer to a conflict that has been sent.
+    var resolutions: [ConflictResolution] {
+        requests.compactMap { if case .resolveConflict(let resolution) = $0 { resolution } else { nil } }
+    }
+
+    /// Waits for a submit, whatever it asks for.
+    func nextSubmit() async throws -> Call {
+        try await next(where: { if case .submit = $0 { true } else { false } })
+    }
+
+    /// Waits for an answer to a conflict, whatever it says.
+    func nextResolution() async throws -> Call {
+        try await next(where: { if case .resolveConflict = $0 { true } else { false } })
+    }
+
     private func send(_ request: Request) async throws -> Reply {
         requests.append(request)
         return try await withCheckedThrowingContinuation { continuation in
@@ -60,8 +75,12 @@ final class JobEngineDouble {
 
     /// Waits for the request, which the test then has to answer.
     func next(_ request: Request) async throws -> Call {
-        try await until { self.waiting.contains { $0.request == request } }
-        return waiting.remove(at: waiting.firstIndex { $0.request == request }!)
+        try await next(where: { $0 == request })
+    }
+
+    private func next(where matches: (Request) -> Bool) async throws -> Call {
+        try await until { self.waiting.contains { matches($0.request) } }
+        return waiting.remove(at: waiting.firstIndex { matches($0.request) }!)
     }
 
     /// Time for everything that is under way to arrive, before a test says that nothing came.

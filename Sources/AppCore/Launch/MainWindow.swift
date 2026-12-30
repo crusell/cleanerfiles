@@ -11,13 +11,16 @@ public final class MainWindow {
     public let searchField: SearchFieldModel
     /// The same one in all windows.
     public let eject: EjectModel
+    /// Both the same in all windows. nil where nothing asks.
+    public let prompts: PromptQueue?
+    public let conflicts: ConflictModel?
     private let services: FolderServices
     private let openFile: @MainActor (URL) -> Void
     private let store: WindowStore?
 
     init(
         model: WindowModel, services: FolderServices, sidebar: SidebarModel, eject: EjectModel, store: WindowStore?,
-        openFile: @escaping @MainActor (URL) -> Void
+        prompts: PromptQueue?, conflicts: ConflictModel?, openFile: @escaping @MainActor (URL) -> Void
     ) {
         self.model = model
         self.store = store
@@ -28,6 +31,8 @@ public final class MainWindow {
         self.services = services
         self.sidebar = sidebar
         self.eject = eject
+        self.prompts = prompts
+        self.conflicts = conflicts
         searchField = SearchFieldModel(window: model)
         self.openFile = openFile
         model.onOpen = { [weak self] in self?.openSelection() }
@@ -38,14 +43,21 @@ public final class MainWindow {
     }
 
     /// The window is on the screen.
-    public func didOpen() { store?.opened(model) }
+    public func didOpen() {
+        store?.opened(model)
+        prompts?.windowOpened(model.id)
+    }
 
-    public func didBecomeKey() { store?.becameKey(model.id) }
+    public func didBecomeKey() {
+        store?.becameKey(model.id)
+        prompts?.windowBecameFront(model.id)
+    }
 
     /// The user has closed the window, or the app quits.
     public func willClose() {
         store?.closed(model.id)
         eject.windowClosed(model.id)
+        prompts?.windowClosed(model.id)
     }
 
     public enum Target: Sendable { case activePane, newTab, otherPane }
@@ -124,6 +136,8 @@ public final class MainWindows {
     private let settings: SettingsModel
     private let services: FolderServices
     private let transfers: TransferQueueModel?
+    private let prompts: PromptQueue?
+    private let conflicts: ConflictModel?
     private let openFile: @MainActor (URL) -> Void
     private lazy var eject = EjectModel(
         transfers: transfers, leave: { [weak self] in self?.leave(volume: $0) }, eject: services.eject)
@@ -133,7 +147,8 @@ public final class MainWindows {
     /// settings are kept there in either case.
     public init(
         arguments: [String], services: FolderServices = .system, tags: [String] = [], defaults: UserDefaults? = nil,
-        transfers: TransferQueueModel? = nil, openFile: @escaping @MainActor (URL) -> Void
+        transfers: TransferQueueModel? = nil, prompts: PromptQueue? = nil, conflicts: ConflictModel? = nil,
+        openFile: @escaping @MainActor (URL) -> Void
     ) {
         launchFolders = LaunchFolders(arguments: arguments, homeFolder: services.homeFolder)
         store = launchFolders == nil ? defaults.map { WindowStore($0) } : nil
@@ -142,6 +157,8 @@ public final class MainWindows {
         sidebar = SidebarModel(services: services, tags: tags)
         self.services = services
         self.transfers = transfers
+        self.prompts = prompts
+        self.conflicts = conflicts
         self.openFile = openFile
     }
 
@@ -163,7 +180,7 @@ public final class MainWindows {
         if let window = windows[id]?.window { return window }
         let window = MainWindow(
             model: model(id), services: services, sidebar: sidebar, eject: eject, store: store,
-            openFile: openFile)
+            prompts: prompts, conflicts: conflicts, openFile: openFile)
         windows = windows.filter { $0.value.window != nil }
         windows[id] = Weak(window: window)
         return window

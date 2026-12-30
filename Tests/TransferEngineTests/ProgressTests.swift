@@ -407,6 +407,20 @@ struct Unit_Transfer_Progress: SchedulerFixtures {
         }
     }
 
+    /// The app tells by it which questions the answer has reached.
+    @Test func anAnswerForAllIsInTheEvents() async throws {
+        let performer = FakePerformer(holds: true, script: { try findNameTaken(.fileExists, $0) })
+        try await withQueue(performer: performer, reportsEvents: true) { test in
+            let job = try await test.queue.submit(spec(), items: files(2))
+            let conflicts = try await test.conflicts(2)
+            #expect(conflicts.allSatisfy { $0.rememberedChoice == nil })
+            #expect(test.stateChanges(of: job).allSatisfy { $0.rememberedChoices.isEmpty })
+            try await test.answer(conflicts[0], .skip, applyToAll: true)
+            #expect(test.stateChanges(of: job).last?.rememberedChoices == [.fileExists: .skip])
+            try await test.end(of: job)
+        }
+    }
+
     @Test func aFullDiskPausesTheJobInAnEvent() async throws {
         let performer = FakePerformer(script: { _ in throw VFSError.insufficientSpace })
         try await withQueue(runningItems: 1, performer: performer, reportsEvents: true) { test in

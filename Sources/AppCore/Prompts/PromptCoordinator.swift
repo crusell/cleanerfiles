@@ -2,7 +2,8 @@ import EngineClient
 import EngineProtocol
 import VFS
 
-/// Answers the questions of the engine (ui.md section 8). For now it refuses each one, because there are no sheets yet.
+/// Answers the questions of the engine (ui.md section 8). For now it refuses each one: `PromptQueue` can hold them, but
+/// the sheets for credentials and trust come with M3-T11.
 @MainActor
 public final class PromptCoordinator: EngineRequestHandler {
     nonisolated public init() {}

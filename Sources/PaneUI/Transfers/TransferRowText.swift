@@ -19,7 +19,7 @@ struct TransferRowContent: Equatable {
     }
 
     enum Action: Equatable {
-        case cancel, pause, resume, retry, reveal
+        case cancel, pause, resume, retry, resolve, reveal
     }
 
     var name = ""
@@ -110,9 +110,11 @@ public struct TransferRowText {
             }
             content.bar = .grey(reached)
             content.action = .resume
-        } else if row.needsDecision {
+        } else if row.needsDecision, job.state != .waitingForConnection {
+            // No sheet asks while the connection is gone, so the row says that instead.
             content.detail = needsDecision(row.question)
             content.tone = .warning
+            content.action = row.question == nil ? nil : .resolve
         } else {
             switch job.state {
             case .queued:
@@ -407,6 +409,7 @@ public struct TransferRowText {
             isPartlyFailed
                 ? text("transfer.action.retryFailed", "Retry only the failed items of \(name)")
                 : text("transfer.action.retry", "Retry \(name)")
+        case .resolve: text("transfer.action.resolve", "Resolve the question about \(name)")
         case .reveal: text("transfer.action.reveal", "Show the destination of \(name)")
         }
     }

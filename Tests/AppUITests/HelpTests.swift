@@ -32,7 +32,7 @@ struct Unit_App_Help {
             topics.map(\.id) == [
                 "two-panes", "browsing", "file-list", "column-view", "icon-view", "search-and-filter", "tabs",
                 "quick-look", "sidebar", "transfers",
-                "hidden-files",
+                "existing-items", "hidden-files",
                 "full-disk-access",
                 "keyboard-shortcuts",
             ])

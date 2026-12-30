@@ -20,12 +20,13 @@ extension TransferQueue {
         if decision == .stop { return try cancel(resolution.jobID) }
         try change(record) { change in
             var answered: Set = [item.item.id]
-            if resolution.applyToAll {
+            // An answer about an old file is about that file only.
+            if resolution.applyToAll, !conflict.isAboutOldFile {
                 change.job.rememberedChoices[kind] = decision
                 // Those that cannot go on from their partial data still ask.
                 answered.formUnion(
                     (record.openConflicts[kind] ?? []).filter {
-                        record.items[$0]?.item.conflict?.accepts(decision) == true
+                        record.items[$0]?.item.conflict?.acceptsForAll(decision) == true
                     })
             }
             for id in answered { try change.answer(id, with: decision) }
@@ -112,7 +113,7 @@ extension JobChange {
                 kind: kind, decision: nil, canResume: canResume, earlier: item.item.conflict?.answer(besides: kind),
                 isAboutOldFile: isAboutOldFile)
             // A performer that has this answer and asks all the same would go on asking for ever.
-            if let choice = job.rememberedChoices[kind], conflict.accepts(choice),
+            if let choice = job.rememberedChoices[kind], conflict.acceptsForAll(choice),
                 item.item.conflict?.decision(for: kind) != choice
             {
                 conflict.decision = choice
@@ -128,7 +129,8 @@ extension JobChange {
             raised.append(
                 Conflict(
                     jobID: job.job.id, itemID: id, kind: kind, source: source, destination: destination, remaining: 0,
-                    canResume: canResume))
+                    canResume: canResume, sourceLocation: item.item.source, destinationLocation: item.target,
+                    isAboutOldFile: isAboutOldFile, rememberedChoice: job.rememberedChoices[kind]))
         }
     }
 

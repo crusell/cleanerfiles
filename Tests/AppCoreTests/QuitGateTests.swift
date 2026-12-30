@@ -56,10 +56,19 @@ struct Unit_App_QuitGate {
     private let gate: QuitGate
     private let calls = Recorder<Call>()
     private let job = UUID()
+    private let prompts = PromptQueue()
+    private let conflicts: ConflictModel
+    private let window = WindowID()
+    private let endings = Recorder<Void>()
 
     init() {
         transfers = TransferQueueModel(engine: engine.engine)
         gate = QuitGate(transfers: transfers, engine: engine.engine, clock: clock)
+        conflicts = ConflictModel(transfers: transfers, prompts: prompts)
+        gate.onEnding = { [endings, prompts] in
+            endings.append(())
+            prompts.cancelAll()
+        }
         gate.onReply = { [calls] in calls.append(.reply($0)) }
         gate.onHideWindows = { [calls] in calls.append(.hide) }
         gate.onBringForward = { [calls] in calls.append(.forward) }
@@ -98,6 +107,7 @@ struct Unit_App_QuitGate {
             engine.status = status
             #expect(gate.shouldTerminate() == .now)
         }
+        #expect(endings.values.count == 1, "Exactly once")
         try await engine.settle()
         #expect(engine.requests.isEmpty && calls.values.isEmpty && gate.question == nil)
     }
@@ -360,5 +370,69 @@ struct Unit_App_QuitGate {
         change(.completed, revision: 3)
         try await engine.settle()
         #expect(calls.values == before + [.reply(false), .hide, .terminate])
+    }
+
+    // MARK: - With an open question
+
+    private func ask(_ job: JobID) -> Conflict {
+        let question = Conflict(
+            jobID: job, itemID: 1, kind: .fileExists, source: nil, destination: nil, remaining: 0)
+        #expect(transfers.receive(.conflictRaised(question)))
+        return question
+    }
+
+    private var isAsking: Bool { prompts.prompt(in: window) != nil }
+
+    private func quitWithAQuestion() async throws -> Conflict {
+        prompts.windowOpened(window)
+        try await load(.running, .running)
+        change(.running, decisions: 1, revision: 1)
+        let question = ask(job)
+        #expect(gate.shouldTerminate() == .later, "A job that waits for a decision holds up the quit")
+        #expect(gate.question == QuitGate.Question(activeJobs: 2) && isAsking)
+        return question
+    }
+
+    @Test("Quit Now with an open question ends once and answers no conflict")
+    func nowWithAQuestion() async throws {
+        _ = try await quitWithAQuestion()
+        #expect(endings.values.isEmpty)
+        gate.choose(.now)
+        #expect(endings.values.count == 1 && !isAsking, "Before the engine is asked to shut down")
+        #expect(gate.shouldTerminate() == .later)
+        try await expectEnd(after: [])
+        #expect(endings.values.count == 1 && engine.resolutions.isEmpty)
+    }
+
+    @Test("Cancel with an open question keeps it and ends nothing")
+    func cancelWithAQuestion() async throws {
+        _ = try await quitWithAQuestion()
+        gate.choose(.cancel)
+        try await engine.settle()
+        #expect(endings.values.isEmpty && isAsking && engine.resolutions.isEmpty)
+    }
+
+    @Test("Waiting to quit brings the windows forward for the question, and the answer lets the app quit")
+    func whenTransfersFinishWithAQuestion() async throws {
+        let question = try await quitWithAQuestion()
+        gate.choose(.whenTransfersFinish)
+        #expect(calls.values == [.reply(false), .hide, .forward])
+        let other = transfers.order[1]
+        #expect(transfers.receive(transferChange(other, .running, decisions: 1, revision: 1)))
+        _ = ask(other)
+        #expect(calls.values == [.reply(false), .hide, .forward, .forward])
+        #expect(endings.values.isEmpty && isAsking)
+
+        conflicts.answer(question, with: .skip, applyToAll: false)
+        try await engine.nextResolution().reply(.done)
+        change(.completed, revision: 2)
+        #expect(transfers.receive(transferChange(other, .completed, revision: 2)))
+        try await engine.settle()
+        #expect(calls.values == [.reply(false), .hide, .forward, .forward, .terminate])
+        #expect(endings.values.isEmpty, "The termination is still to be asked for")
+        #expect(gate.shouldTerminate() == .later)
+        #expect(endings.values.count == 1)
+        try await expectEnd(after: calls.values)
+        #expect(endings.values.count == 1)
     }
 }

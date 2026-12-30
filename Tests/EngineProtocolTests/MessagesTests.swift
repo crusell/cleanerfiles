@@ -25,6 +25,7 @@ private struct FutureJobStateChange: Codable, Sendable {
     var counters = Samples.jobStateChange.counters
     var changedDirectories = Samples.jobStateChange.changedDirectories
     var summary = Samples.jobStateChange.summary
+    var rememberedChoices = Samples.jobStateChange.rememberedChoices
     var revision = Samples.jobStateChange.revision
 }
 

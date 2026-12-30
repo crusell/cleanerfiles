@@ -37,6 +37,8 @@ public final class TransfersTableController: NSViewController {
     }
     /// The user wants to end these jobs, which are active. Whoever shows the table asks first.
     public var onCancelRequest: (([JobID]) -> Void)?
+    /// The user wants to answer the open question of this job.
+    public var onResolve: ((JobID) -> Void)?
     /// The folder that the job writes to, or that its targets were in; for an item, the folder that it went to.
     public var onReveal: ((Location) -> Void)?
     /// The table got or lost the focus.
@@ -121,7 +123,7 @@ public final class TransfersTableController: NSViewController {
             case .progress: (texts.text("transfer.column.progress", "Progress"), 150, false)
             case .speed: (texts.text("transfer.column.speed", "Speed"), 80, false)
             case .timeLeft: (texts.text("transfer.column.timeLeft", "Time Left"), 70, false)
-            case .action: ("", 64, false)
+            case .action: ("", 80, false)
             }
         made.title = title
         made.width = width
@@ -275,12 +277,18 @@ public final class TransfersTableController: NSViewController {
         case (.timeLeft, let cell as TransferTextCell):
             cell.show(.init(text: content.timeLeft, isTrailing: true))
         case (.action, let cell as TransferActionCell):
-            cell.show(content.action, title: texts.text("transfer.button.retry", "Retry"), label: content.actionLabel)
+            cell.show(content.action, title: buttonTitle(content.action), label: content.actionLabel)
             cell.onPress = { [weak self, weak cell] in
                 if let action = cell?.action { self?.perform(action, on: key.jobID) }
             }
         default: break
         }
+    }
+
+    /// Of an action that is a button with text.
+    private func buttonTitle(_ action: TransferRowContent.Action?) -> String {
+        action == .resolve
+            ? texts.text("transfer.button.resolve", "Resolve…") : texts.text("transfer.button.retry", "Retry")
     }
 
     /// True once the bar of a finished job has had its time. Starts the wait for it.
@@ -357,6 +365,7 @@ public final class TransfersTableController: NSViewController {
                 // The model reads them again only while it has them.
                 if expanded.contains(id), transfers.items(of: id) == nil { await transfers.loadItems(of: id) }
             }
+        case .resolve: onResolve?(id)
         case .reveal: reveal(.job(id))
         }
     }

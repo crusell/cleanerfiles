@@ -54,10 +54,12 @@ struct Unit_App_CopyToOtherPane {
         window.perform(.copyToOtherPane)
         try await until { !engine.requests.isEmpty }
         guard case .submit(let spec)? = engine.requests.first else { throw NotMet() }
-        try await engine.next(.submit(spec)).reply(.jobID(UUID()))
+        let job = UUID()
+        try await engine.next(.submit(spec)).reply(.jobID(job))
         try await engine.next(.listJobs).reply(.jobs([]))
         try await engine.settle()
         #expect(window.bottomPanel.tab == nil)
+        #expect(window.transfers?.origin(of: job) == window.id)
 
         window.perform(.copyToOtherPane)
         try await engine.next(.submit(spec)).fail(.timedOut)
