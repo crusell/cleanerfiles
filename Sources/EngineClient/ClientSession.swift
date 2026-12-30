@@ -93,24 +93,22 @@ final class ClientSession: Sendable {
     /// Asks at once, not when the stream is first read. The stream keeps the session, and ending it early cancels
     /// the listing in the engine.
     func list(_ directory: Location) -> AsyncThrowingStream<[Entry], any Error> {
-        AsyncThrowingStream { continuation in
-            let id = RequestID()
-            continuation.onTermination = { _ in self.cancel(id) }
-            let request = Request.list(directory, cursor: nil)
-            if !table.register(id, .listing(continuation), enqueue: { enqueue(request, id: id) }) {
-                continuation.finish(throwing: VFSError.connectionLost)
-            }
-        }
+        stream(.list(directory, cursor: nil)) { .listing($0) }
     }
 
     /// Like `list`, for `measureTree`. The default buffering keeps everything: the engine sends at most 4 elements a second
     /// and a walk ends, while `bufferingNewest(1)` would let the total replace progress that nobody has read.
     func measureTree(_ root: Location) -> AsyncThrowingStream<TreeSize, any Error> {
+        stream(.measureTree(root)) { .measuring($0) }
+    }
+
+    private func stream<Element: Sendable>(
+        _ request: Request, _ waiter: (AsyncThrowingStream<Element, any Error>.Continuation) -> PendingRequest.Waiter
+    ) -> AsyncThrowingStream<Element, any Error> {
         AsyncThrowingStream { continuation in
             let id = RequestID()
             continuation.onTermination = { _ in self.cancel(id) }
-            let request = Request.measureTree(root)
-            if !table.register(id, .measuring(continuation), enqueue: { enqueue(request, id: id) }) {
+            if !table.register(id, waiter(continuation), enqueue: { enqueue(request, id: id) }) {
                 continuation.finish(throwing: VFSError.connectionLost)
             }
         }

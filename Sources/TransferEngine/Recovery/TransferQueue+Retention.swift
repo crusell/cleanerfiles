@@ -72,6 +72,11 @@ extension TransferQueue {
         }
     }
 
+    /// Whether one of the jobs has ended but still has something to be done, so that `removeJobs` leaves it out.
+    package func isCleaningUp(anyOf ids: [JobID]) -> Bool {
+        ids.contains { active[$0]?.job.job.state.isTerminal == true }
+    }
+
     /// Removes the jobs in state `completed` that ended before `limit` and that the queue has nothing left to do for.
     /// The others can have failed items, which Retry needs with their partial data.
     package func removeCompleted(endedBefore limit: Date) throws {

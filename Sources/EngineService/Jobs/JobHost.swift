@@ -200,12 +200,11 @@ final class JobHost: Sendable {
         Task.immediate {
             do {
                 while true {
-                    let mayGoOn = queue.isWorking
+                    // `removeJobs` leaves out a job that was cancelled just now, until that has been cleaned up. If the
+                    // queue has nothing to do, that waits for a connection.
+                    let hasMore = queue.isWorking && queue.isCleaningUp(anyOf: jobs)
                     try await queue.removeJobs(jobs)
-                    // It leaves out a job that was cancelled just now, until that has been cleaned up. If the queue had
-                    // nothing to do, that waits for a connection.
-                    guard mayGoOn, try jobs.contains(where: { try queue.journal.job($0)?.job.state.isTerminal == true })
-                    else { break }
+                    guard hasMore else { break }
                     try await clock.sleep(.milliseconds(200))
                 }
                 answer.yield(.done)

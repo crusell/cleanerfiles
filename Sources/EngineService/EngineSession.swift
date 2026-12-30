@@ -92,25 +92,13 @@ final class EngineSession: Sendable {
         case .submit(let spec):
             command(id, reply) { .jobID(try await $0.submit(spec)) }
         case .pause(let job):
-            command(id, reply) {
-                try await $0.pause(job)
-                return .done
-            }
+            perform(id, reply) { try await $0.pause(job) }
         case .resume(let job):
-            command(id, reply) {
-                try await $0.resume(job)
-                return .done
-            }
+            perform(id, reply) { try await $0.resume(job) }
         case .cancel(let job):
-            command(id, reply) {
-                try await $0.cancel(job)
-                return .done
-            }
+            perform(id, reply) { try await $0.cancel(job) }
         case .resolveConflict(let resolution):
-            command(id, reply) {
-                try await $0.resolveConflict(resolution)
-                return .done
-            }
+            perform(id, reply) { try await $0.resolveConflict(resolution) }
         case .syncCompare: unsupported("syncCompare")
         case .fetchToCache: unsupported("fetchToCache")
         case .removeFromCache: unsupported("removeFromCache")
@@ -129,17 +117,11 @@ final class EngineSession: Sendable {
         case .jobItems(let job, let page):
             run(id, reply) { try await jobs.read { .jobItems(try await $0.items(of: job, page: page)) } }
         case .retryFailed(let job):
-            command(id, reply) {
-                try await $0.retryFailed(job)
-                return .done
-            }
+            perform(id, reply) { try await $0.retryFailed(job) }
         case .removeJobs(let ids):
             accept(id, reply) { jobs.enqueueRemoval(of: ids) }
         case .reorder(let job, let other):
-            command(id, reply) {
-                try await $0.reorder(job, before: other)
-                return .done
-            }
+            perform(id, reply) { try await $0.reorder(job, before: other) }
         case .syncPlanPage: unsupported("syncPlanPage")
         case .discardSyncPlan: unsupported("discardSyncPlan")
         case .probeFullDiskAccess: unsupported("probeFullDiskAccess")
@@ -184,6 +166,17 @@ final class EngineSession: Sendable {
         _ command: @escaping @Sendable (TransferQueue) async throws -> Reply
     ) {
         accept(id, reply) { engine.jobs.enqueue(command) }
+    }
+
+    /// A command that is answered with `done`.
+    private func perform(
+        _ id: RequestID, _ reply: @escaping @Sendable (Reply) -> Void,
+        _ body: @escaping @Sendable (TransferQueue) async throws -> Void
+    ) {
+        command(id, reply) {
+            try await body($0)
+            return .done
+        }
     }
 
     /// Runs the work in a task that `cancelRequest` and `end` can cancel from the moment this returns. `prepare` is
