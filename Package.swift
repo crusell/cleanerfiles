@@ -71,7 +71,8 @@ var targets: [Target] = [
     module("FTPBackend", ["VFS"] + nio),
     module("HTTPTransport", ["VFS"]),
     module("S3Backend", ["HTTPTransport"]),
-    module("WebDAVBackend", ["HTTPTransport"]),
+    // The other two for a transfer between two servers.
+    module("WebDAVBackend", ["HTTPTransport"], tests: ["FTPBackend", "TransferEngine"]),
     module("TransferEngine", ["VFS", "EngineProtocol"] + sqlite),
     module("SyncEngine", ["TransferEngine", "EngineProtocol"]),
     module("EngineProtocol", ["VFS"]),
