@@ -284,7 +284,8 @@ extension FTPSession {
         // Dropped before the new connection is made, so that its session can never be offered again.
         tls = nil
         refusesEPRT = false
-        connection.end(.connectionLost, politely: true)
+        // At once: a server that limits the connections of a user would still count this one at the new login.
+        connection.end(.connectionLost)
         // In place before the login, so that `disconnect` ends it.
         let connection = ControlConnection()
         self.connection = connection

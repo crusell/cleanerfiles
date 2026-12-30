@@ -254,6 +254,44 @@ struct Unit_FTP_SessionOwnership {
         }
     }
 
+    /// A server can stop an upload with an alert for another reason, which its reply tells.
+    @Test(arguments: [
+        (nil, true), (425, true), (426, true), (522, true), (451, false), (452, false), (550, false), (552, false),
+    ])
+    func anAlertAfterDataDoesNotHideTheReply(code: Int?, isRefusal: Bool) {
+        let state = DataConnection.State(isConnected: true, hasCarriedData: true, hasAlert: true)
+        #expect(FTPSession.hasRefusedSession(code, .upload, state) == isRefusal)
+        #expect(!FTPSession.hasRefusedSession(code, .download, state))
+        #expect(FTPSession.hasRefusedSession(code, .upload, .init(isConnected: true, hasAlert: true)))
+    }
+
+    /// The server has neither MLST nor SIZE, so a listing tells the size. Without it a file that was cut short would count
+    /// as complete.
+    @Test(arguments: [false, true])
+    func anUploadFailsWithoutTheListingForItsSize(isCertificate: Bool) async throws {
+        let server = try FTPSTransferServer { control, transfer in
+            if control == 0, transfer == 0 { return .init() }
+            return isCertificate
+                ? .init(usesOtherCertificate: true) : .init(takesOnly: 0, last: "522 Session reuse required")
+        }
+        try await server.run { server in
+            try await withSecureSession(server) { session in
+                let files = FTPFileSystem(id: .connection(UUID()), session: session)
+                let error = await #expect(throws: VFSError.self) {
+                    let sink = try await files.openWrite(path("a"), options: WriteOptions(mode: .truncate))
+                    try await sink.write(Data("hello".utf8))
+                    try await sink.finish()
+                }
+                #expect(
+                    error
+                        == (isCertificate
+                            ? .certificateRejected(reason: "the data connection has another certificate")
+                            : .other(domain: "ftp", code: 522, message: "Session reuse required")))
+            }
+            #expect(server.uploads.map(\.endedInOrder) == [true])
+        }
+    }
+
     /// The server could not dial, which has nothing to do with TLS.
     @Test(arguments: SecureWay.all.filter { $0.mode == .active })
     func a425BeforeTheDataConnectionIsNoRefusedSession(way: SecureWay) async throws {

@@ -103,16 +103,26 @@ extension FTPSession {
         let refusal = reply.flatMap { $0.code >= 300 ? $0 : nil }
         let ordinary = refusal?.refusal(of: request.command) ?? error
         let state = await data.state()
-        // Without a TCP connection 425 is about that connection.
-        let isRefusedSession =
-            isSecure && (refusal?.code == 522 || refusal?.code == 425 && state.isConnected || state.hasAlert)
-        guard isRefusedSession, !(request.direction == .download && state.hasCarriedData) else { return ordinary }
+        guard isSecure, Self.hasRefusedSession(refusal?.code, request.direction, state) else { return ordinary }
         // Its session was new, so another try would not help, whatever was sent.
         if request.isRepeat { return refusal?.asError ?? error }
         guard state.hasCarriedData else { return RefusedSession() }
         // Or every new try of the caller would offer the same session.
         connection.end(.connectionLost)
         return VFSError.connectionLost
+    }
+
+    /// Whether the server has refused the TLS session of a data connection that ended in `state`. `code` is that of its
+    /// final reply, nil if none came.
+    static func hasRefusedSession(
+        _ code: Int?, _ direction: DataConnection.Direction, _ state: DataConnection.State
+    ) -> Bool {
+        if state.hasCarriedData {
+            // With any other reply an alert is only the way in which the server stops an upload, such as for a full disk.
+            guard direction == .upload, [nil, 425, 426, 522].contains(code) else { return false }
+        }
+        // Without a TCP connection 425 is about that connection.
+        return code == 522 || code == 425 && state.isConnected || state.hasAlert
     }
 
     private func connectPassively(_ data: DataConnection) async throws {

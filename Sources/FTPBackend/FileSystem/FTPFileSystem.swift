@@ -601,8 +601,15 @@ final class FTPFileSystem: FileSystem {
 }
 
 extension VFSError {
-    /// Nothing more can be asked.
-    fileprivate var endsSession: Bool { [.connectionLost, .timedOut, .cancelled].contains(self) }
+    /// Nothing more can be asked, or a listing could not be fetched for its data connection. Neither says anything about
+    /// the path.
+    fileprivate var endsSession: Bool {
+        switch self {
+        case .connectionLost, .connectionRefused, .timedOut, .cancelled, .certificateRejected: true
+        case .other("tls", _, _), .other("ftp", 425, _), .other("ftp", 522, _): true
+        default: false
+        }
+    }
 
     /// A `5xx`.
     fileprivate var isPermanentRefusal: Bool {
