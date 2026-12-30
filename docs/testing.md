@@ -825,7 +825,7 @@ The suites need a bucket that holds nothing else, and stop before they write if 
 
 The key needs rights for that one bucket only.
 
-- **AWS**: a bucket without versioning, and an IAM user or role with this policy. `s3:GetBucketLocation` is used only when an answer to the wrong region does not name the right one.
+- **AWS**: a bucket without versioning, and an IAM user or role with this policy. `s3:GetBucketLocation` is used only when an answer to the wrong region does not name the right one, and `s3:GetObjectTagging` for a copy in ranges.
 
   ```json
   {
@@ -839,7 +839,8 @@ The key needs rights for that one bucket only.
       {
         "Effect": "Allow",
         "Action": [
-          "s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"
+          "s3:GetObject", "s3:GetObjectTagging", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload",
+          "s3:ListMultipartUploadParts"
         ],
         "Resource": "arn:aws:s3:::<bucket>/cfm-cloud-*"
       }
