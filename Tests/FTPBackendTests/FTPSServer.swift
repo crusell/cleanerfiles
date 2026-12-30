@@ -49,10 +49,11 @@ final class FTPSServer: Sendable {
 
     /// Runs `body` while this server listens.
     func run(
-        isImplicit: Bool, version: TLSVersion = .tlsv13, _ body: (TLSServer) async throws -> Void
+        isImplicit: Bool, version: TLSVersion = .tlsv13, certificateNames: String? = nil,
+        _ body: (TLSServer) async throws -> Void
     ) async throws {
         try await TLSServer.with(
-            version,
+            version, certificateNames: certificateNames,
             accept: { channel, context in
                 let pipeline = channel.pipeline.syncOperations
                 if isImplicit { try pipeline.addHandler(NIOSSLServerHandler(context: context)) }
