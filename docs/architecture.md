@@ -424,7 +424,8 @@ public enum VFSError: Error, Equatable, Codable, Sendable {
     case insufficientSpace, quotaExceeded, nameInvalid(String), readOnly
     case unsupported(operation: String)
     case authenticationFailed(reason: String), hostKeyRejected, certificateRejected(reason: String)
-    case connectionLost, timedOut, serverBusy            // retryable
+    case connectionLost, timedOut                        // retryable, as the next
+    case serverBusy(retryAfter: Int? = nil)              // the seconds that the server stated, transfers.md section 8
     case hostNotFound(String), connectionRefused         // connect-time failures; retried only by the pool's reconnect back-off
     case cancelled
     case protocolViolation(detail: String)               // server sent something we cannot parse

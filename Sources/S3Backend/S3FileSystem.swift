@@ -24,8 +24,8 @@ final class S3FileSystem: FileSystem {
     /// Asks for the keys and returns when one signed request has succeeded. Without `checkServer` the system decides on
     /// the certificate.
     static func connect(
-        _ configuration: S3Configuration, id: FileSystemID, checkServer: HTTPTransport.ServerTrustHook? = nil,
-        sizes: PartSizes = PartSizes(), needCredential: NeedCredential
+        _ configuration: S3Configuration, id: FileSystemID, limits: S3TimeLimits = S3TimeLimits(),
+        checkServer: HTTPTransport.ServerTrustHook? = nil, sizes: PartSizes = PartSizes(), needCredential: NeedCredential
     ) async throws -> S3FileSystem {
         let secretKey = try await needCredential(
             CredentialRequest(kind: .s3SecretKey, fileSystem: id, prompt: configuration.accessKeyID))
@@ -35,7 +35,8 @@ final class S3FileSystem: FileSystem {
                 CredentialRequest(kind: .s3SessionToken, fileSystem: id, prompt: configuration.accessKeyID)) : nil
         let signer = RequestSigner(
             accessKeyID: configuration.accessKeyID, secretKey: secretKey, sessionToken: sessionToken)
-        let client = S3Client(configuration, signer: signer, transport: HTTPTransport(checkServer: checkServer))
+        let client = S3Client(
+            configuration, limits: limits, signer: signer, transport: HTTPTransport(checkServer: checkServer))
         let fileSystem = S3FileSystem(id: id, client: client, sizes: sizes)
         do {
             try await fileSystem.check()

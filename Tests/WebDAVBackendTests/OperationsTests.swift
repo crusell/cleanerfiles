@@ -374,7 +374,7 @@ struct Transcript_WebDAV_Operations {
         }
         let first = [Self.isFile("f"), go("http://127.0.0.1:*", 502)]
         for (second, error) in [
-            (201, nil), (400, VFSError.serverBusy), (502, .serverBusy), (404, .serverBusy),
+            (201, nil), (400, VFSError.serverBusy()), (502, .serverBusy()), (404, .serverBusy()),
         ] {
             try await play(first + [go("/dav/g", second)]) { files async throws in
                 var result: VFSError?
@@ -384,7 +384,7 @@ struct Transcript_WebDAV_Operations {
         }
         // The first request can have been carried out, so the error of the second is not told. The next try tells it.
         try await play(first + [go("/dav/g", 412), Self.isFile("f"), go("/dav/g", 412)]) { files async throws in
-            await #expect(throws: VFSError.serverBusy) { try await transfer(method, files, to: path("g")) }
+            await #expect(throws: VFSError.serverBusy()) { try await transfer(method, files, to: path("g")) }
             await #expect(throws: VFSError.alreadyExists(path("g"))) {
                 try await transfer(method, files, to: path("g"))
             }
@@ -393,7 +393,7 @@ struct Transcript_WebDAV_Operations {
         let normal = "http://127.0.0.1:*"
         let last = [go("/dav/g", 400), go(normal, 201), Self.isFile("f"), go(normal, 201)]
         try await play(first + [go("/dav/g", 404), Self.isFile("f")] + last) { files async throws in
-            await #expect(throws: VFSError.serverBusy) { try await transfer(method, files, to: path("g")) }
+            await #expect(throws: VFSError.serverBusy()) { try await transfer(method, files, to: path("g")) }
             for _ in 0..<2 { try await transfer(method, files, to: path("g")) }
         }
         // Without a `502` it is not about the address.
@@ -541,7 +541,7 @@ struct Transcript_WebDAV_Operations {
     @Test(arguments: [
         (401, VFSError.authenticationFailed(reason: "HTTP 401")), (403, .permissionDenied(f)), (404, .notFound(f)),
         (405, .unsupported(operation: "PROPFIND")), (501, .unsupported(operation: "PROPFIND")), (409, .notFound(f)),
-        (412, .alreadyExists(f)), (429, .serverBusy), (502, .serverBusy), (503, .serverBusy), (504, .serverBusy),
+        (412, .alreadyExists(f)), (429, .serverBusy()), (502, .serverBusy()), (503, .serverBusy()), (504, .serverBusy()),
         (507, .insufficientSpace), (413, .other(domain: "webdav", code: 413, message: "HTTP 413")),
         (423, .other(domain: "webdav", code: 423, message: "HTTP 423")),
         (500, .other(domain: "webdav", code: 500, message: "HTTP 500")),

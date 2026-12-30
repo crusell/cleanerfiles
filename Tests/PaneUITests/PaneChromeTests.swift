@@ -648,7 +648,7 @@ struct Unit_App_PaneChrome {
             .notFound(place), .alreadyExists(place), .permissionDenied(place), .notADirectory(place),
             .isADirectory(place), .directoryNotEmpty(place), .insufficientSpace, .quotaExceeded,
             .nameInvalid(secret), .readOnly, .unsupported(operation: secret), .authenticationFailed(reason: secret),
-            .hostKeyRejected, .certificateRejected(reason: secret), .connectionLost, .timedOut, .serverBusy,
+            .hostKeyRejected, .certificateRejected(reason: secret), .connectionLost, .timedOut, .serverBusy(),
             .hostNotFound(secret), .connectionRefused, .cancelled, .protocolViolation(detail: secret),
             .other(domain: "POSIX", code: 16, message: secret),
         ]

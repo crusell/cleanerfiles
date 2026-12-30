@@ -190,7 +190,7 @@ struct Transcript_WebDAV_Connect {
             Exchange("PUT /dav/f", [Self.login], status(201)),
         ]) { port in
             let files = try await connect(port, prompts)
-            await #expect(throws: VFSError.serverBusy) { try await files.writeFile(path("f"), Data()) }
+            await #expect(throws: VFSError.serverBusy()) { try await files.writeFile(path("f"), Data()) }
             try await files.writeFile(path("f"), Data())
             files.disconnect()
         }

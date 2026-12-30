@@ -329,7 +329,7 @@ final class WebDAVFileSystem: FileSystem {
             guard let answer = error as? WebDAVRefusal else { return error }
             if answer.status == 401 { return refusal }
         }
-        return client.answers.holdsPassword ? VFSError.serverBusy : refusal
+        return client.answers.holdsPassword ? VFSError.serverBusy() : refusal
     }
 
     func createDirectory(_ path: VFSPath) async throws {

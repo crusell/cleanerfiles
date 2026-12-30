@@ -155,7 +155,7 @@ struct Unit_Transfer_Summary: SchedulerFixtures {
     }
 
     @Test func aRetriedItemHasAllItsAttemptsAgain() async throws {
-        let failures = Failures(["a": .serverBusy])
+        let failures = Failures(["a": .serverBusy()])
         let performer = performer(failures)
         try await withQueue(performer: performer) { test in
             func useAttempts() async {

@@ -397,7 +397,7 @@ package actor TransferQueue: ExpansionOwner {
                     return
                 }
                 record.listerAttempts += 1
-                guard let next = retry.delay(after: record.listerAttempts) else {
+                guard let next = retry.delay(after: record.listerAttempts, known) else {
                     return failExpansion(of: record, with: error)
                 }
                 delay = next

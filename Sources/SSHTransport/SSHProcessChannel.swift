@@ -71,7 +71,7 @@ final class SSHProcessChannel: SSHChannel {
         let output = client.errorOutput
         let failure = SSHFailure.error(standardError: output, status: exit.status, source: .channel)
         // Then the master is well.
-        if failure == .serverBusy { return failure }
+        if case .serverBusy = failure { return failure }
         // A client that has lost its master says nothing, and it can end a little before the master.
         try await wait { connection.loss != nil }
         if let loss = connection.loss { return loss }
