@@ -11,16 +11,21 @@ public struct WriteOptions: Equatable, Codable, Sendable {
     public var permissions: UInt16?
     /// The local file system marks the file as downloaded, with the quarantine attribute (security.md section 4.4).
     public var isDownload: Bool
+    /// An interrupted write of the caller's own, from ByteSink.uploadID: `.resume` goes on with it, `.truncate` gives
+    /// it up, also if the opening then fails with `isADirectory`. Other uploads are never touched. A backend whose sinks
+    /// have no uploadID ignores it.
+    public var uploadID: String?
 
     public init(
         mode: Mode, expectedSize: UInt64? = nil, modified: Timestamp? = nil, permissions: UInt16? = nil,
-        isDownload: Bool = false
+        isDownload: Bool = false, uploadID: String? = nil
     ) {
         self.mode = mode
         self.expectedSize = expectedSize
         self.modified = modified
         self.permissions = permissions
         self.isDownload = isDownload
+        self.uploadID = uploadID
     }
 }
 

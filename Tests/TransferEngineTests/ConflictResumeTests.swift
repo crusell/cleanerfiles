@@ -421,15 +421,17 @@ struct Unit_Transfer_ConflictsResume: SchedulerFixtures {
         }
     }
 
-    /// The parts of an upload have no date.
-    @Test func aForeignUploadOffersNoResume() async throws {
+    /// The upload of another client has no temporary name, and is in nobody's way.
+    @Test func aForeignUploadIsNoQuestion() async throws {
         let copy = try await Case(.upload)
         let sink = try await copy.destination.openWrite(copy.setup.to, options: WriteOptions(mode: .create))
         try await sink.write(start)
         await sink.abort()
-        let question = try await copy.conflict()
-        #expect(question.askedKind == .partialExists)
-        #expect(!question.offersResume)
+        let other = try #require(await sink.uploadID)
+        try await copy.run()
+        #expect(try await copy.destination.content("to/file") == content)
+        #expect(
+            try await copy.destination.resumableWriteOffset(copy.setup.to, uploadID: other) == UInt64(start.count))
     }
 
     /// Two questions, and neither answer takes the other away.

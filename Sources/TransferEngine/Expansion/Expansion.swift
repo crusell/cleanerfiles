@@ -265,10 +265,22 @@ package final class Expansion {
         do {
             discovery.destination = try directory?.appending(name)
             discovery.read(try await fileSystem.stat(source.location.path, followSymlinks: false))
+            if discovery.isRemovedDirectory, try await cannotGoItself(source.location.path, on: fileSystem) {
+                discovery.refuse(.readOnly)
+            }
         } catch {
-            discovery.error = try outcome(of: error)
+            discovery.refuse(try outcome(of: error))
         }
         return discovery
+    }
+
+    /// A directory whose own entry cannot be removed although what is in it can: a bucket in the root of S3. It is
+    /// refused before anything in it is touched. Where the directory is read-only too, as on a volume that is mounted so,
+    /// nothing in it can go either, and a moved one is copied with a warning like a file.
+    private static func cannotGoItself(_ directory: VFSPath, on fileSystem: any FileSystem) async throws -> Bool {
+        guard let parent = directory.parent else { return false }
+        guard try await fileSystem.capabilities(at: parent).readOnly else { return false }
+        return try await !fileSystem.capabilities(at: directory).readOnly
     }
 
     // MARK: A directory into itself
@@ -534,7 +546,10 @@ package final class Expansion {
                 guard let next = try await listing.next(isolation: #isolation) else { break }
                 entries = next
             } catch {
-                try fail(directory, with: try Self.outcome(of: error), on: owner)
+                let failure = try Self.outcome(of: error)
+                // Nothing is left of it to delete, and the removal takes what is not there as done.
+                if parent.item.action == .delete, case .notFound = failure { break }
+                try fail(directory, with: failure, on: owner)
                 return
             }
             // The listing decides how many entries come at once: it can be the whole directory.
@@ -642,6 +657,18 @@ package final class Expansion {
                 size = entry.size ?? 0
             }
             snapshot = Snapshot(entry)
+        }
+
+        /// The source directory is gone when the item is done.
+        var isRemovedDirectory: Bool {
+            kind == .directory && (action == .delete || action == .moveByRename || removeSourceAfter)
+        }
+
+        /// A source that no item will be performed for. Without a snapshot Retry looks at it again. With one it would
+        /// take the item for a directory that only has to be listed, and empty one that was refused.
+        mutating func refuse(_ error: VFSError) {
+            self.error = error
+            snapshot = nil
         }
 
         /// A directory that can hold the folder that it is put into.

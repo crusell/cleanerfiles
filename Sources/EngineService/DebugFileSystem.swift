@@ -70,6 +70,10 @@
             try await base.remove(path)
         }
 
+        func remove(_ path: VFSPath, isDirectory: Bool) async throws {
+            try await base.remove(path, isDirectory: isDirectory)
+        }
+
         func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
             try await base.rename(from, to: to, overwrite: overwrite)
         }
@@ -100,8 +104,8 @@
             try await base.removeMany(paths)
         }
 
-        func resumableWriteOffset(_ path: VFSPath) async throws -> UInt64? {
-            try await base.resumableWriteOffset(path)
+        func resumableWriteOffset(_ path: VFSPath, uploadID: String) async throws -> UInt64? {
+            try await base.resumableWriteOffset(path, uploadID: uploadID)
         }
 
         func createSymlink(at path: VFSPath, target: String) async throws {

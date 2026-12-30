@@ -12,14 +12,14 @@ actor S3ObjectSink: ByteSink {
     private let isContinuing: Bool
     private let checkPath: @Sendable () async throws -> Void
     private var buffer: Data
-    private var uploadID: String?
+    private(set) var uploadID: String?
     private var etags: [String]
 
-    /// `partSize` is that of a new upload. `checkPath` throws if the object may not be made: an upload in parts can take
-    /// hours, so it looks again at the end.
+    /// `partSize` is that of a new upload, and `created` its id if it has been made already. `checkPath` throws if the
+    /// object may not be made: an upload in parts can take hours, so it looks again at the end.
     init(
         _ uploads: ObjectUploads, _ path: VFSPath, partSize: Int, expectedSize: UInt64?,
-        continuing stored: StoredParts?, checkPath: @escaping @Sendable () async throws -> Void
+        created: String?, continuing stored: StoredParts?, checkPath: @escaping @Sendable () async throws -> Void
     ) {
         let partSize = stored?.partSize ?? partSize
         self.uploads = uploads
@@ -28,7 +28,7 @@ actor S3ObjectSink: ByteSink {
         self.checkPath = checkPath
         isOnePart = stored == nil && expectedSize.map { $0 <= partSize } == true
         isContinuing = stored != nil
-        uploadID = stored?.uploadID
+        uploadID = stored?.uploadID ?? created
         etags = stored?.etags ?? []
         buffer = Data(capacity: isOnePart ? Int(expectedSize ?? 0) : partSize)
     }
@@ -49,7 +49,12 @@ actor S3ObjectSink: ByteSink {
 
     func finish() async throws {
         try await reporting {
-            guard let uploadID else { return try await uploads.put(buffer) }
+            // Nothing for any part: an upload that was made for a larger content cannot be completed without one.
+            guard let uploadID, !etags.isEmpty || !buffer.isEmpty else {
+                try await uploads.put(buffer)
+                if let uploadID { uploads.abortInBackground(uploadID) }
+                return
+            }
             if !buffer.isEmpty { try await sendPart() }
             try await checkPath()
             try await uploads.complete(uploadID, etags)
@@ -59,7 +64,10 @@ actor S3ObjectSink: ByteSink {
     /// The parts stay on the server for `.resume(at:)`. Without one there is nothing to continue.
     func abort() {
         buffer = Data()
-        if let uploadID, etags.isEmpty { uploads.abortInBackground(uploadID) }
+        if let uploadID, etags.isEmpty {
+            uploads.abortInBackground(uploadID)
+            self.uploadID = nil
+        }
     }
 
     private func sendPart() async throws {

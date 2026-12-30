@@ -126,7 +126,7 @@ vsftpd and ProFTPD leave names that start with a dot out of `LIST`.
 - `webdav/<server>-<version>/` for httpd, nginx, hacdias, SFTPGo and Nextcloud: each directory is replaced as a whole. It
   lists `recording/seed` and `recording/seed-odd` in the login directory, which `seed/recording.sh` makes and `record`
   removes afterwards.
-- `s3/<server>-<version>/` for SeaweedFS and Garage: 15 documents, replaced one by one. Other files there are never
+- `s3/<server>-<version>/` for SeaweedFS and Garage: 14 documents, replaced one by one. Other files there are never
   removed or changed. The objects and uploads that it makes in `cfmtest` are removed afterwards.
 
 Nothing of a server is stored if a status is not the expected one or a credential or an address is found in the files. The

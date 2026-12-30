@@ -1,10 +1,13 @@
 import Synchronization
 
-/// Calls `onIdle` once, when the last session has been gone for `grace`. Does nothing before the first session.
+/// Calls `onIdle` once, when the last session has been gone for `grace`, nothing is being transferred any more and the
+/// transfer queue has ended. Does nothing before the first session.
 ///
-/// `onIdle` runs inside the lock. A session that opens at that moment therefore either stops the exit, or waits in
-/// `sessionOpened` until the process is gone, so that its app sees an interruption and never a half-served session.
-/// `onIdle` must not call this object.
+/// A session is never half served. One that opens before `beginShutdown` finds the queue untouched. One that opens after
+/// it stops the exit, and its `hello` finds that the queue is ending and opens another. For this, `beginShutdown` runs
+/// inside the lock: it only notes the end and returns at once. `onIdle` runs inside the lock too, so a session that
+/// opens at that moment waits in `sessionOpened` until the process is gone, and its app sees an interruption. Neither
+/// may call this object.
 final class IdleExit: Sendable {
     private struct State {
         var sessions = 0
@@ -13,11 +16,19 @@ final class IdleExit: Sendable {
     }
 
     private let grace: Duration
+    private let isWorking: @Sendable () async -> Bool
+    private let beginShutdown: @Sendable () -> Task<Void, Never>
     private let onIdle: @Sendable () -> Void
     private let state = Mutex(State())
 
-    init(grace: Duration = .seconds(2), onIdle: @escaping @Sendable () -> Void) {
+    /// The task of `beginShutdown` returns when nothing can write any more.
+    init(
+        grace: Duration = .seconds(2), isWorking: @escaping @Sendable () async -> Bool,
+        beginShutdown: @escaping @Sendable () -> Task<Void, Never>, onIdle: @escaping @Sendable () -> Void
+    ) {
         self.grace = grace
+        self.isWorking = isWorking
+        self.beginShutdown = beginShutdown
         self.onIdle = onIdle
     }
 
@@ -35,8 +46,11 @@ final class IdleExit: Sendable {
             guard state.sessions == 0, !state.hasFired else { return }
             state.exit = Task { [self] in
                 try? await Task.sleep(for: grace)
+                while !Task.isCancelled, await isWorking() { try? await Task.sleep(for: .milliseconds(200)) }
+                // `sessionOpened` cancels inside the same lock.
+                let shutdown = self.state.withLock { _ in Task.isCancelled ? nil : beginShutdown() }
+                await shutdown?.value
                 self.state.withLock { state in
-                    // `sessionOpened` cancels inside the same lock.
                     guard !Task.isCancelled else { return }
                     state.hasFired = true
                     onIdle()

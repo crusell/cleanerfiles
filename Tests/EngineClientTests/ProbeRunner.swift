@@ -16,10 +16,25 @@ struct ProbeRun: Sendable {
         var milliseconds: Double?
         var counter: Int?
         var counterLater: Int?
+        var job: UUID?
+        var state: String?
+        var pauseReason: String?
+        var itemsDone: Int?
+        var itemsTotal: Int?
+        var bytesDone: UInt64?
+        var bytesTotal: UInt64?
+        var sources: Int?
+        var bytes: UInt64?
+        var items: Int?
+        var hasEndedInOrder: Bool?
     }
 
     struct DeadlineExceeded: Error {
         let lines: [Line]
+    }
+
+    struct EngineIsLeft: Error {
+        let processID: pid_t
     }
 
     let processID: pid_t
@@ -30,6 +45,17 @@ struct ProbeRun: Sendable {
     let quit: Date
 
     func lines(_ kind: String) -> [Line] { lines.filter { $0.kind == kind } }
+
+    /// launchd ends the engine of a process that has quit. Throws if one that the probe has reported lives on for 15 s.
+    func waitUntilEnginesAreGone() async throws {
+        for engine in Set(lines.compactMap(\.processID)) {
+            let end = ContinuousClock.now + .seconds(15)
+            while kill(engine, 0) == 0 {
+                guard .now < end else { throw EngineIsLeft(processID: engine) }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+        }
+    }
 
     /// Runs the probe until it has quit. After `deadline` it throws. `onEngine` gets the process id of the first hello
     /// line at once.

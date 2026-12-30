@@ -49,19 +49,25 @@ struct Integration_S3_Multipart {
             let content = SeededContent(seed: 7).bytes(at: 0, count: 15 * mebibyte + 1000)
             let size = UInt64(content.count)
             let file = try folder.appending("file")
-            // Its name begins with that of the other one.
-            for name in [file, try folder.appending("file-2")] {
-                let sink = try await files.openWrite(name, options: WriteOptions(mode: .create, expectedSize: size))
-                try await write(content.prefix(12 * mebibyte), to: sink)
+            // Two uploads of one key. "Foreign" is that of another client, started later and with other content.
+            func interrupted(_ data: Data) async throws -> String {
+                let sink = try await files.openWrite(file, options: WriteOptions(mode: .create, expectedSize: size))
+                try await write(data, to: sink)
                 await sink.abort()
+                return try #require(await sink.uploadID)
             }
+            let own = try await interrupted(Data(content.prefix(12 * mebibyte)))
+            let foreign = try await interrupted(SeededContent(seed: 11).bytes(at: 0, count: 7 * mebibyte))
+            #expect(own != foreign)
             let held = UInt64(10 * mebibyte)
-            #expect(try await files.resumableWriteOffset(file) == held)
-            #expect(try await files.resumableWriteOffset(try folder.appending("fil")) == nil)
-            for offset in [held - 1, held + 1, 0] {
+            // Both are asked about before one is completed, because Garage drops the others then.
+            #expect(try await files.resumableWriteOffset(file, uploadID: own) == held)
+            #expect(try await files.resumableWriteOffset(file, uploadID: foreign) == UInt64(5 * mebibyte))
+            #expect(try await files.resumableWriteOffset(try folder.appending("fil"), uploadID: own) == nil)
+            for (offset, id) in [(held - 1, own), (held + 1, own), (0, own), (held, foreign), (held, nil)] {
                 await #expect(throws: VFSError.unsupported(operation: "resume")) {
                     _ = try await files.openWrite(
-                        file, options: WriteOptions(mode: .resume(at: offset), expectedSize: size))
+                        file, options: WriteOptions(mode: .resume(at: offset), expectedSize: size, uploadID: id))
                 }
             }
 
@@ -77,14 +83,16 @@ struct Integration_S3_Multipart {
             // It learns the region here.
             _ = try await counting.entries(folder)
             let sink = try await counting.openWrite(
-                file, options: WriteOptions(mode: .resume(at: held), expectedSize: size))
+                file, options: WriteOptions(mode: .resume(at: held), expectedSize: size, uploadID: own))
             requests.withLock { $0 = 0 }
             try await write(content.dropFirst(Int(held)), to: sink)
             try await sink.finish()
             // The third part, the short one, the look for a folder and the end.
             #expect(requests.withLock { $0 } == 4)
             #expect(try await files.readAll(file) == content)
-            #expect(try await files.resumableWriteOffset(file) == nil)
+            #expect(try await files.resumableWriteOffset(file, uploadID: own) == nil)
+            // Nothing is expected of the other one. This only cleans up.
+            await (try files.openWrite(file, options: WriteOptions(mode: .truncate, uploadID: foreign))).abort()
         }
     }
 
@@ -93,13 +101,16 @@ struct Integration_S3_Multipart {
         try await withFolder(server, sizes: smallParts) { files, folder in
             let file = try folder.appending("file")
             try await files.writeFile(file, Data("old".utf8))
-            let truncate = WriteOptions(mode: .truncate)
-            let sink = try await files.openWrite(file, options: truncate)
+            let sink = try await files.openWrite(file, options: WriteOptions(mode: .truncate))
             try await write(Data(count: 6 * mebibyte), to: sink)
             await sink.abort()
-            #expect(try await files.resumableWriteOffset(file) == UInt64(5 * mebibyte))
-            await (try files.openWrite(file, options: truncate)).abort()
-            #expect(try await files.resumableWriteOffset(file) == nil)
+            let id = try #require(await sink.uploadID)
+            let held = UInt64(5 * mebibyte)
+            // Without the id the upload stays.
+            await (try files.openWrite(file, options: WriteOptions(mode: .truncate))).abort()
+            #expect(try await files.resumableWriteOffset(file, uploadID: id) == held)
+            await (try files.openWrite(file, options: WriteOptions(mode: .truncate, uploadID: id))).abort()
+            #expect(try await files.resumableWriteOffset(file, uploadID: id) == nil)
             #expect(try await files.readAll(file) == Data("old".utf8))
         }
     }

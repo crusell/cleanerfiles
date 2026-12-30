@@ -42,6 +42,9 @@ package struct TransferItem: Sendable, Equatable {
     /// The partial data belongs to the final name, either because the connection writes directly, or because this item
     /// started a resumable upload for it (transfers.md section 6.3).
     package var isDirectPartial: Bool
+    /// Names the upload that the item itself started for its final name (`ByteSink.uploadID`). Only that one is ever
+    /// continued or aborted. Nil unless `isDirectPartial` is true. It is never logged.
+    package var uploadID: String?
     /// An earlier run ended without a known outcome: what it asked for last may have been done.
     package var wasInterrupted: Bool
     /// The length or the name of what is at the destination proves nothing: the engine or the Mac stopped before it was
@@ -51,7 +54,7 @@ package struct TransferItem: Sendable, Equatable {
     package init(
         item: JobItem, parentItemID: JobItemID? = nil, tempName: FileName? = nil, sourceSnapshot: Snapshot? = nil,
         step: Step = .none, attempts: Int = 0, removeSourceAfter: Bool = false, isDirectPartial: Bool = false,
-        wasInterrupted: Bool = false, distrustsPartialData: Bool = false
+        uploadID: String? = nil, wasInterrupted: Bool = false, distrustsPartialData: Bool = false
     ) {
         self.item = item
         self.parentItemID = parentItemID
@@ -61,6 +64,7 @@ package struct TransferItem: Sendable, Equatable {
         self.attempts = attempts
         self.removeSourceAfter = removeSourceAfter
         self.isDirectPartial = isDirectPartial
+        self.uploadID = uploadID
         self.wasInterrupted = wasInterrupted
         self.distrustsPartialData = distrustsPartialData
     }
@@ -75,6 +79,7 @@ package struct TransferItem: Sendable, Equatable {
         item.previousAttributes = details.previousAttributes
         item.warnings = details.warnings
         isDirectPartial = details.isDirectPartial
+        uploadID = details.uploadID
         distrustsPartialData = details.distrustsPartialData
         item.conflict = details.conflict
         item.verification = details.verification

@@ -107,9 +107,10 @@ package final class Journal {
 
     /// Opens the journal in `directory`. One that is damaged, or that a newer engine has written, gets another name,
     /// `setAside`, and an empty one takes its place. Any other error is thrown, because the file may be good.
+    /// `onSetAside` gets the new name before the empty one is made, which can fail.
     package static func openOrReplace(
         directory: URL, engineBuild: String, systemBootedAt: Date?, resumesInterruptedTransfers: Bool,
-        now: @escaping () -> Date, openingHook: OpeningHook = { _, _ in }
+        now: @escaping () -> Date, onSetAside: (URL) -> Void = { _ in }, openingHook: OpeningHook = { _, _ in }
     ) throws -> (journal: Journal, setAside: URL?) {
         func open() throws -> Journal {
             try Journal(
@@ -120,6 +121,7 @@ package final class Journal {
             return (try open(), nil)
         } catch let error where meansDamage(error) {
             let setAside = try setAside(in: directory, at: now())
+            onSetAside(setAside)
             return (try open(), setAside)
         }
     }
@@ -152,7 +154,10 @@ package final class Journal {
             guard case .integer(let version) = meta[0] else { throw JournalError.unreadable(column: "schema_version") }
             guard case .real(let seconds) = meta[1] else { throw JournalError.unreadable(column: "last_opened_at") }
             switch version {
-            case 1: try migrateFromVersion1()
+            case 1:
+                try migrateFromVersion1()
+                try database.execute(Self.migrationFromVersion2)
+            case 2: try database.execute(Self.migrationFromVersion2)
             case Self.schemaVersion: break
             default: throw JournalError.unknownSchema(version: version)
             }
@@ -269,7 +274,7 @@ package final class Journal {
     }
 
     /// Renames the closed journal with the files that belong to it, and returns its new place. Overwrites nothing.
-    private static func setAside(in directory: URL, at date: Date) throws -> URL {
+    static func setAside(in directory: URL, at date: Date) throws -> URL {
         let files = FileManager.default
         let time = date.formatted(Date.ISO8601FormatStyle(dateSeparator: .omitted, timeSeparator: .omitted))
         let endings = ["", "-wal", "-shm"]
@@ -426,6 +431,13 @@ package final class Journal {
         ) { try $0.uuid("id") }
     }
 
+    /// The jobs in state `completed` that ended before `limit`.
+    package func completedJobs(endedBefore limit: Date) throws -> [JobID] {
+        try select(
+            ["id"], "FROM jobs WHERE state = '\(JobState.completed.rawValue)' AND finished_at < ?", [Value(limit)]
+        ) { try $0.uuid("id") }
+    }
+
     /// Removes jobs with everything that belongs to them.
     package func remove(_ jobs: [JobID]) throws {
         try write {
@@ -469,6 +481,15 @@ package final class Journal {
     /// The items of a job, in discovery order.
     package func items(of job: JobID) throws -> [TransferItem] {
         try select(Self.itemColumns, "FROM items WHERE job_id = ? ORDER BY id", [Value(job)], read: Self.item)
+    }
+
+    /// At most `limit` of them, after the first `offset`.
+    package func items(of job: JobID, offset: Int, limit: Int) throws -> [TransferItem] {
+        // The index has the ids of the job, but not in order. So only ids are sorted, and no other row is read.
+        try select(
+            Self.itemColumns,
+            "FROM items WHERE id IN (SELECT id FROM items WHERE job_id = ? ORDER BY id LIMIT ? OFFSET ?) ORDER BY id",
+            [Value(job), Value(limit), Value(offset)], read: Self.item)
     }
 
     /// Those of them that are in one of `states`.
@@ -755,7 +776,7 @@ package final class Journal {
         "id", "job_id", "parent_item_id", "kind", "action", "source", "destination", "temp_name", "source_snapshot",
         "size", "bytes_done", "state", "step", "attempts", "remove_source_after", "last_error", "conflict",
         "result_path", "was_server_side", "verification", "warnings", "previous_attributes", "result_snapshot",
-        "direct_partial", "was_interrupted", "distrusts_partial_data",
+        "direct_partial", "was_interrupted", "distrusts_partial_data", "upload_id",
     ]
 
     private static let saveItem: String = {
@@ -795,6 +816,7 @@ package final class Journal {
             Value(entry.isDirectPartial),
             Value(entry.wasInterrupted),
             Value(entry.distrustsPartialData),
+            entry.uploadID.map { .text($0) } ?? .null,
         ]
     }
 
@@ -817,7 +839,8 @@ package final class Journal {
             tempName: try row.optional("temp_name", row.decoded),
             sourceSnapshot: try row.optional("source_snapshot", row.decoded), step: try row.named("step"),
             attempts: try row.int("attempts"), removeSourceAfter: try row.bool("remove_source_after"),
-            isDirectPartial: try row.bool("direct_partial"), wasInterrupted: try row.bool("was_interrupted"),
+            isDirectPartial: try row.bool("direct_partial"), uploadID: try row.optional("upload_id", row.text),
+            wasInterrupted: try row.bool("was_interrupted"),
             distrustsPartialData: try row.bool("distrusts_partial_data"))
     }
 }

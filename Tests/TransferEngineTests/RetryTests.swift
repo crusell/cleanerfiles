@@ -905,6 +905,55 @@ struct Unit_Transfer_Retry: SchedulerFixtures {
         #expect(try await memory.tree("to") == from.tree("from"))
     }
 
+    /// What takes long. A write into a sink that keeps the parts of an upload returns only when a whole part is sent.
+    enum Slow: CaseIterable, Sendable { case partSentToASinkThatKeepsThem, writeIntoAnotherSink, readBetweenTwoParts }
+
+    @Test(arguments: Slow.allCases)
+    func aPartThatTakesLongToSendIsNoStall(_ slow: Slow) async throws {
+        let from = try await memory([TreeNode("from", .directory([TreeNode("x", .file(size: 600_000, seed: 1))]))])
+        let memory = try await memory([TreeNode("to", .directory([]))], id: far)
+        let keeps = memory.view(
+            capabilities: capabilities { $0.sinkPublishesAtomically = slow != .writeIntoAnotherSink })
+        let clock = Watched<EngineClock?>(nil)
+        let once = Once()
+        let side: FaultyFileSystem.Direction = slow == .readBetweenTwoParts ? .read : .write
+        // Ten minutes, once, after the first chunk, or until the task is cancelled.
+        let fault = FaultyFileSystem.Fault.hook(side, atBytes: 300_000) {
+            guard once.first() else { return }
+            try? await clock.value?.sleep(.seconds(600))
+        }
+        let source: any FileSystem = side == .read ? FaultyFileSystem(from, faults: [fault]) : from
+        let destination: any FileSystem = side == .write ? FaultyFileSystem(keeps, faults: [fault]) : keeps
+        let sessions = FakeSessions([source, destination])
+        try await withQueue(sessions: sessions, itemPerformer: DataPath(), retry: Self.watched) { test in
+            clock.update { $0 = test.time.engineClock }
+            let job = try await test.queue.submit(
+                JobSpec(
+                    operation: .copy(
+                        sources: [SourceRef(location: .at("from/x"))], destinationDirectory: .at("to", on: far))))
+            if slow == .partSentToASinkThatKeepsThem {
+                for _ in 0..<10 {
+                    // The write and the watchdog.
+                    await test.time.waitForSleepers(2)
+                    test.time.advance(by: .seconds(60))
+                }
+            } else {
+                await test.time.waitForSleepers(2)
+                test.time.advance(by: .milliseconds(119_999))
+                await test.time.waitForSleepers(2)
+                #expect(try await test.queue.items(of: job)[0].item.state == .running)
+                test.time.advance(by: .milliseconds(1))
+                let item = try await test.item(of: job, in: .retryWait)
+                #expect(item.item.lastError == .timedOut && item.attempts == 1)
+                await test.passBackOff()
+            }
+            #expect(try await test.end(of: job).state == .completed)
+            #expect(try await test.queue.items(of: job)[0].item.lastError == nil)
+            await test.isAtRest()
+        }
+        #expect(try await memory.tree("to") == from.tree("from"))
+    }
+
     // MARK: The lister
 
     @Test(arguments: [VFSError.timedOut, .authenticationFailed(reason: ""), .hostKeyRejected])

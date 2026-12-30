@@ -1,5 +1,5 @@
 extension Journal {
-    static let schemaVersion: Int64 = 2
+    static let schemaVersion: Int64 = 3
 
     package static let metaSchema = """
         CREATE TABLE IF NOT EXISTS meta (
@@ -67,7 +67,8 @@ extension Journal {
             direct_partial INTEGER NOT NULL,
             updated_at REAL NOT NULL,
             was_interrupted INTEGER NOT NULL DEFAULT 0,
-            distrusts_partial_data INTEGER NOT NULL DEFAULT 0
+            distrusts_partial_data INTEGER NOT NULL DEFAULT 0,
+            upload_id TEXT
         ) STRICT;
         CREATE INDEX items_by_job_and_state ON items (job_id, state);
         CREATE INDEX items_by_parent ON items (parent_item_id);
@@ -85,4 +86,7 @@ extension Journal {
         ALTER TABLE items ADD COLUMN was_interrupted INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE items ADD COLUMN distrusts_partial_data INTEGER NOT NULL DEFAULT 0;
         """
+
+    /// What version 3 added. An upload of an earlier version has no id, so it cannot be proved to be the item's own.
+    static let migrationFromVersion2 = "ALTER TABLE items ADD COLUMN upload_id TEXT;"
 }

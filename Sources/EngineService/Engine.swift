@@ -1,6 +1,7 @@
 import EngineProtocol
 import SSHTransport
 import Synchronization
+import TransferEngine
 
 /// How a session sends to its app. The XPC peer implements it; tests use a double.
 protocol EngineTransport: Sendable {
@@ -15,11 +16,13 @@ protocol EngineTransport: Sendable {
 /// The state all sessions share.
 final class Engine: Sendable {
     let backends: BackendRegistry
+    let jobs: JobHost
     private let latestHello = Mutex<Hello?>(nil)
     private let latestKnownHosts = Mutex<KnownHostsStore?>(nil)
 
-    init(backends: BackendRegistry = BackendRegistry()) {
+    init(backends: BackendRegistry = BackendRegistry(), clock: EngineClock = .system) {
         self.backends = backends
+        jobs = JobHost(backends: backends, clock: clock)
     }
 
     /// The values of the last `hello`, with the settings of a later `updateSettings`. nil before the first `hello`.
@@ -42,5 +45,6 @@ final class Engine: Sendable {
 
     func store(_ settings: EngineSettings) {
         latestHello.withLock { $0?.settings = settings }
+        jobs.update(settings)
     }
 }

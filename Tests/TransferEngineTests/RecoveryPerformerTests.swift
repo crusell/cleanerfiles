@@ -639,53 +639,59 @@ struct Unit_Transfer_RecoveryPerformer {
         #expect(told.values == [])
     }
 
-    // MARK: What stays undecided
+    // MARK: A move to a sink that publishes
 
-    /// Nothing proves that the file under the final name is the copy of this item, so no source is removed for it.
-    enum Undecided: CaseIterable, Sendable {
-        case published, publishedNotVerified, keptBoth, link
-    }
+    enum Published: CaseIterable, Sendable { case published, publishedNotVerified, keptBoth }
 
-    @Test(arguments: Undecided.allCases, [false, true])
-    func aMoveWithoutProofKeepsBothSides(_ undecided: Undecided, distrusted: Bool) async throws {
-        let publishes = undecided != .link
+    /// The journal has the step before `finish`, and the content is the proof for which the source goes.
+    @Test(arguments: Published.allCases, [false, true])
+    func aMoveThatHadPublishedIsDone(_ published: Published, distrusted: Bool) async throws {
         var transfer = try await Transfer(
-            to: far, publishes ? Self.publishing : .inMemoryDefault, isMove: true, distrusted: false,
-            tree: undecided == .keptBoth ? ["file": .file(foreign)] : [:])
-        let expected: ConflictOutcome?
-        switch undecided {
+            to: far, Self.publishing, isMove: true, distrusted: false,
+            tree: published == .keptBoth ? ["file": .file(foreign)] : [:])
+        switch published {
         case .published:
             transfer.performing.destination = try stopping(after: .finish, at: "to/file", transfer.destination)
-            expected = nil
         case .publishedNotVerified:
             let isFinished = Watched(false)
             transfer.performing.destination = HookedFileSystem(
                 wrapped: transfer.destination,
                 beforeStat: { _ in if isFinished.value { throw VFSError.connectionLost } },
                 after: { operation, _ in if operation == .finish { isFinished.update { $0 = true } } })
-            expected = nil
         case .keptBoth:
             var details = ItemDetails(transfer.performing.item)
             details.resultPath = try path("to/file 2")
             transfer.performing.item.apply(details)
             transfer.performing.destination = try stopping(after: .finish, at: "to/file 2", transfer.destination)
-            expected = .rename(to: try path("to/file 3"))
-        case .link:
-            transfer = try transfer.ofLink()
-            try await transfer.source.remove(path("from/file"))
-            try await transfer.source.createSymlink(at: path("from/file"), target: "elsewhere")
-            transfer.performing.destination = try stopping(
-                after: .createSymlink, at: "to/file", transfer.destination)
-            expected = nil
         }
+        await transfer.performing.stop()
+        #expect(try await transfer.source.content("from/file") == new)
+        let before = try await transfer.tree
+        #expect(before[published == .keptBoth ? "file 2" : "file"] == .file(new))
+
+        transfer.performing = transfer.performing.recovered(distrusted: distrusted)
+        transfer.performing.destination = transfer.destination
+        #expect(try await transfer.run().step == .copied)
+        #expect(try await transfer.source.content("from/file") == nil)
+        #expect(try await transfer.tree == before)
+    }
+
+    // MARK: What stays undecided
+
+    /// Nothing proves that the link is that of this item, so no source is removed for it.
+    @Test(arguments: [false, true])
+    func aMoveOfALinkWithoutProofKeepsBothSides(distrusted: Bool) async throws {
+        var transfer = try await Transfer(to: far, isMove: true, distrusted: false).ofLink()
+        try await transfer.source.remove(path("from/file"))
+        try await transfer.source.createSymlink(at: path("from/file"), target: "elsewhere")
+        transfer.performing.destination = try stopping(after: .createSymlink, at: "to/file", transfer.destination)
         await transfer.performing.stop()
         let before = [try await transfer.source.tree(), try await transfer.tree]
         #expect(before[0]["from/file"] != nil && !before[1].isEmpty)
 
         transfer.performing = transfer.performing.recovered(distrusted: distrusted)
         transfer.performing.destination = transfer.destination
-        let outcome = try await raised { try await transfer.run() }
-        if let expected { #expect(outcome == expected) } else { #expect(outcome.askedKind == .fileExists) }
+        #expect(try await raised { try await transfer.run() }.askedKind == .fileExists)
         #expect([try await transfer.source.tree(), try await transfer.tree] == before)
     }
 

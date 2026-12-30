@@ -67,11 +67,13 @@ struct Transcript_S3_Operations {
 
     // MARK: - stat
 
-    @Test func statOfAnObjectIsAHead() async throws {
+    @Test func statOfAnObjectIsAHeadAndALookForAFolder() async throws {
         let answer =
             "S: HTTP/1.1 200 OK\nS: Content-Length: 12\nS: Last-Modified: Sun, 06 Nov 1994 08:49:37 GMT\n"
             + "S: ETag: \"e\"\nS: x-amz-storage-class: GLACIER\nS:\n"
-        try await play([Exchange("HEAD /b/d/%C3%A9%20%2B", answer)]) { files async throws in
+        let list = "GET /b?\(Self.query("d%2F%C3%A9%20%2B%2F", most: 1))"
+        try await play([Exchange("HEAD /b/d/%C3%A9%20%2B", answer), Exchange(list, reply(listing([])))]) {
+            files async throws in
             let entry = try await files.stat(path("b/d/é +"), followSymlinks: true)
             #expect(entry.kind == .file)
             #expect(entry.size == 12)
@@ -104,6 +106,24 @@ struct Transcript_S3_Operations {
             await #expect(throws: VFSError.notFound(path("b"))) {
                 try await files.stat(path("b"), followSymlinks: true)
             }
+        }
+    }
+
+    /// An object "a" beside a folder "a/": the name is the folder's, as in a listing.
+    @Test func statOfASharedNameIsTheFolder() async throws {
+        try await play([Exchange("HEAD /b/a", status(200)), Self.folder("a", "a/x")]) { files async throws in
+            let entry = try await files.stat(path("b/a"), followSymlinks: true)
+            #expect(entry.kind == .directory)
+            #expect(entry.size == nil)
+        }
+    }
+
+    /// Its entries are buckets, which are neither made nor removed.
+    @Test func onlyTheRootIsReadOnly() async throws {
+        try await play([]) { files async throws in
+            #expect(files.capabilities(at: .root).readOnly)
+            #expect(!files.capabilities(at: path("b")).readOnly)
+            #expect(!files.capabilities(at: path("b/d")).readOnly)
         }
     }
 
@@ -193,13 +213,6 @@ struct Transcript_S3_Operations {
         Exchange("GET /b?\(query("\(name)%2F", most: 1))", reply(listing(keys)))
     }
 
-    /// Of a path that is to be replaced.
-    private static func noUploads(_ name: String) -> Exchange {
-        Exchange(
-            "GET /b?encoding-type=url&prefix=\(name)&uploads=",
-            reply("<ListMultipartUploadsResult></ListMultipartUploadsResult>"))
-    }
-
     @Test func aNewObjectIsOnePut() async throws {
         try await play([
             Exchange("HEAD /b/f", status(404)), Self.folder("f"),
@@ -218,7 +231,6 @@ struct Transcript_S3_Operations {
         try await play(
             [
                 Exchange("HEAD /b/f", status(200)),
-                Self.noUploads("f"),
                 Self.folder("f"),
                 Exchange("PUT /b/f", headers: ["Content-Length: 0", "x-amz-acl: private"], status(200)),
             ], sendsACLHeaders: true
@@ -233,7 +245,7 @@ struct Transcript_S3_Operations {
     /// The object would be in no listing.
     @Test func nothingIsWrittenBesideAFolderOfTheSameName() async throws {
         try await play([
-            Exchange("HEAD /b/d", status(404)), Self.folder("d", "d/x"), Self.noUploads("d"),
+            Exchange("HEAD /b/d", status(404)), Self.folder("d", "d/x"),
             Self.folder("d", "d/x"), Exchange("HEAD /b/d", status(404)), Self.folder("d", "d/x"),
             Self.folder("d", "d/x"),
         ]) { files async throws in
@@ -261,7 +273,7 @@ struct Transcript_S3_Operations {
                 Exchange("GET /b?continuation-token=t&\(query)", reply(listing(["d/x"]))),
             ]
         }
-        try await play([Self.noUploads("d")] + pages(most: 1) + pages(most: 2)) { files async throws in
+        try await play(pages(most: 1) + pages(most: 2)) { files async throws in
             let folder = path("b/d")
             await #expect(throws: VFSError.isADirectory(folder)) {
                 try await files.writeFile(folder, Data(), options: WriteOptions(mode: .truncate))
@@ -296,7 +308,13 @@ struct Transcript_S3_Operations {
             await #expect(throws: refusal) {
                 try await files.copyWithinFileSystem(path("b/f"), to: bucket, progress: nil)
             }
-            await #expect(throws: VFSError.unsupported(operation: "remove bucket")) { try await files.remove(bucket) }
+            let removal = VFSError.unsupported(operation: "remove bucket")
+            for noObject in [VFSPath.root, bucket] {
+                await #expect(throws: removal) { try await files.remove(noObject) }
+                for isDirectory in [true, false] {
+                    await #expect(throws: removal) { try await files.remove(noObject, isDirectory: isDirectory) }
+                }
+            }
         }
     }
 
@@ -316,7 +334,7 @@ struct Transcript_S3_Operations {
     @Test func anErrorWithStatus200FailsTheCopy() async throws {
         let answer = reply("<Error><Code>InternalError</Code></Error>")
         try await play([
-            Exchange("GET /c?\(Self.query("g%2F", most: 1))", reply(listing([]))),
+            Exchange("GET /c?\(Self.query("g%2F", most: 1))", reply(listing([]))), Self.folder("f"),
             Exchange("HEAD /b/f", status(200)), Exchange("PUT /c/g", answer),
         ]) { files async throws in
             // The source stays.
@@ -328,10 +346,10 @@ struct Transcript_S3_Operations {
 
     @Test func aRenameIsACopyAndADelete() async throws {
         try await play([
-            Exchange("HEAD /b/g", status(404)), Self.folder("g"), Exchange("HEAD /b/f", status(200)),
+            Exchange("HEAD /b/g", status(404)), Self.folder("g"), Self.folder("f"), Exchange("HEAD /b/f", status(200)),
             Exchange("PUT /b/g", Self.copied),
             Exchange("DELETE /b/f", status(204)), Exchange("HEAD /b/g", status(200)),
-            Exchange("HEAD /b/g", status(200)),
+            Exchange("HEAD /b/g", status(200)), Self.folder("g"),
         ]) { files async throws in
             try await files.rename(path("b/f"), to: path("b/g"), overwrite: false)
             await #expect(throws: VFSError.alreadyExists(path("b/g"))) {
@@ -347,8 +365,8 @@ struct Transcript_S3_Operations {
     func aRenameThatCannotRemoveTheSourceIsUndone(code: Int, isUndone: Bool) async throws {
         try await play(
             [
-                Exchange("HEAD /b/g", status(404)), Self.folder("g"), Exchange("HEAD /b/f", status(200)),
-                Exchange("PUT /b/g", Self.copied),
+                Exchange("HEAD /b/g", status(404)), Self.folder("g"), Self.folder("f"),
+                Exchange("HEAD /b/f", status(200)), Exchange("PUT /b/g", Self.copied),
                 Exchange("DELETE /b/f", status(code)), Exchange("HEAD /b/f", status(200)),
             ] + (isUndone ? [Exchange("DELETE /b/g", status(204))] : [])
         ) { files async throws in
@@ -361,7 +379,7 @@ struct Transcript_S3_Operations {
     /// What was replaced is gone, so the copy stays.
     @Test func aReplacingRenameThatCannotRemoveTheSourceKeepsTheCopy() async throws {
         try await play([
-            Self.folder("g"), Exchange("HEAD /b/f", status(200)), Exchange("PUT /b/g", Self.copied),
+            Self.folder("g"), Self.folder("f"), Exchange("HEAD /b/f", status(200)), Exchange("PUT /b/g", Self.copied),
             Exchange("DELETE /b/f", status(403)),
             Exchange("HEAD /b/f", status(200)),
         ]) { files async throws in
@@ -373,7 +391,7 @@ struct Transcript_S3_Operations {
 
     @Test func aRenameWhoseLastAnswerWasLostIsDone() async throws {
         try await play([
-            Self.folder("g"), Exchange("HEAD /b/f", status(200)), Exchange("PUT /b/g", Self.copied),
+            Self.folder("g"), Self.folder("f"), Exchange("HEAD /b/f", status(200)), Exchange("PUT /b/g", Self.copied),
             Exchange("DELETE /b/f", status(500)),
             Exchange("HEAD /b/f", status(404)),
         ]) { files async throws in
@@ -382,16 +400,26 @@ struct Transcript_S3_Operations {
     }
 
     @Test func aFolderIsNotRenamed() async throws {
-        let list = "GET /b?\(Self.query("d%2F", most: 1))"
         try await play([
-            Self.folder("e"), Exchange("HEAD /b/d", status(404)), Exchange(list, reply(listing(["d/x"]))),
-            Self.folder("e"), Exchange("HEAD /b/d", status(404)), Exchange(list, reply(listing([]))),
+            Self.folder("e"), Self.folder("d", "d/x"),
+            Self.folder("e"), Self.folder("d"), Exchange("HEAD /b/d", status(404)), Self.folder("d"),
         ]) { files async throws in
             await #expect(throws: VFSError.unsupported(operation: "rename folder")) {
                 try await files.rename(path("b/d"), to: path("b/e"), overwrite: true)
             }
             await #expect(throws: VFSError.notFound(path("b/d"))) {
                 try await files.rename(path("b/d"), to: path("b/e"), overwrite: true)
+            }
+        }
+    }
+
+    /// The object of the same name is not what was asked for, so nothing is copied and nothing is deleted.
+    @Test(arguments: [true, false]) func aFolderBesideAnObjectIsNotRenamed(overwrite: Bool) async throws {
+        try await play(
+            (overwrite ? [] : [Exchange("HEAD /b/e", status(404))]) + [Self.folder("e"), Self.folder("a", "a/x")]
+        ) { files async throws in
+            await #expect(throws: VFSError.unsupported(operation: "rename folder")) {
+                try await files.rename(path("b/a"), to: path("b/e"), overwrite: overwrite)
             }
         }
     }
@@ -421,6 +449,32 @@ struct Transcript_S3_Operations {
             }
             await #expect(throws: VFSError.notFound(folder)) { try await files.remove(folder) }
             try await files.remove(folder)
+        }
+    }
+
+    /// An object "a" beside a folder "a/". What is removed is what the caller names.
+    @Test func removalByKindTakesOnlyThatKind() async throws {
+        let list = "GET /b?\(Self.query("a%2F", most: 2))"
+        try await play([
+            // The last child goes. The folder has no marker, so it is gone, and the object stays.
+            Exchange("HEAD /b/a/x", status(200)), Exchange("DELETE /b/a/x", status(204)),
+            Exchange(list, reply(listing([]))),
+            Exchange(list, reply(listing(["a/x"]))),
+            // With a marker.
+            Exchange(list, reply(listing(["a/"]))), Exchange("DELETE /b/a/", status(204)),
+            // The object alone.
+            Exchange("HEAD /b/a", status(200)), Exchange("DELETE /b/a", status(204)),
+            Exchange("HEAD /b/a", status(404)),
+        ]) { files async throws in
+            let shared = path("b/a")
+            try await files.remove(path("b/a/x"), isDirectory: false)
+            await #expect(throws: VFSError.notFound(shared)) { try await files.remove(shared, isDirectory: true) }
+            await #expect(throws: VFSError.directoryNotEmpty(shared)) {
+                try await files.remove(shared, isDirectory: true)
+            }
+            try await files.remove(shared, isDirectory: true)
+            try await files.remove(shared, isDirectory: false)
+            await #expect(throws: VFSError.notFound(shared)) { try await files.remove(shared, isDirectory: false) }
         }
     }
 
@@ -496,6 +550,8 @@ struct Transcript_S3_Operations {
             try await play([
                 Exchange("HEAD /b/f", headers: Self.inAmerica, status(code)), Exchange("GET /b?location=", answer),
                 Exchange("HEAD /b/f", headers: Self.inEurope, status(200)),
+                Exchange(
+                    "GET /b?\(Self.query("f%2F", most: 1))", headers: Self.inEurope, reply(listing([]))),
             ]) { files async throws in
                 #expect(try await files.stat(path("b/f"), followSymlinks: true).kind == .file)
             }
@@ -623,7 +679,7 @@ struct Transcript_S3_Operations {
         }
         try await play([
             Exchange("HEAD /b/f", headers: ["x-amz-date: 20010909T014640Z"], refused("Sun, 09 Sep 2001 02:46:40 GMT")),
-            Exchange("HEAD /b/f", headers: ["x-amz-date: 20010909T024640Z"], status(200)),
+            Exchange("HEAD /b/f", headers: ["x-amz-date: 20010909T024640Z"], status(200)), Self.folder("f"),
             // One minute is no reason.
             Exchange("HEAD /b/f", refused("Sun, 09 Sep 2001 02:47:40 GMT")),
         ]) { files async throws in

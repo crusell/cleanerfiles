@@ -29,41 +29,6 @@ func bucketRegion(_ document: Data) throws -> String {
     }
 }
 
-/// One page of `ListMultipartUploads`.
-package struct UploadListing {
-    package struct Upload: Equatable {
-        package let key: Data
-        package let id: String
-        /// Some servers give whole seconds, others thousandths.
-        package let initiated: Timestamp?
-    }
-
-    package struct Marker: Equatable {
-        package let key: Data
-        package let uploadID: String?
-    }
-
-    package let uploads: [Upload]
-    /// Nil on the last page.
-    package let next: Marker?
-
-    package init(_ document: Data) throws {
-        let root = try XMLTree(document, root: "ListMultipartUploadsResult")
-        let isEncoded = root.namesAreEncoded
-        uploads = try root.all("Upload").map {
-            Upload(
-                key: name(try $0.required("Key"), isEncoded: isEncoded), id: try $0.required("UploadId"),
-                initiated: $0["Initiated"].flatMap(Timestamp.init(iso8601:)))
-        }
-        next =
-            root["IsTruncated"] == "true"
-            ? Marker(
-                key: name(try root.required("NextKeyMarker"), isEncoded: isEncoded),
-                uploadID: root["NextUploadIdMarker"])
-            : nil
-    }
-}
-
 package struct UploadedPart: Equatable {
     package let number: Int
     package let etag: String

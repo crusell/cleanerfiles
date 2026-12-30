@@ -100,8 +100,11 @@ private struct CutFileSystem: FileSystem {
     let cut: Cut
     /// As between two volumes.
     let refusesRenameBetweenFolders: Bool
+    let hidesSizes: Bool
     /// Called when something has changed at one of the paths.
     let didChange: @Sendable (FileSystemID, [VFSPath]) async -> Void
+    /// Called with the id that a sink says for its path.
+    let didName: @Sendable (FileSystemID, VFSPath, String) -> Void
 
     var id: FileSystemID { wrapped.id }
 
@@ -154,11 +157,14 @@ private struct CutFileSystem: FileSystem {
 
     func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
         let keepsParts = try await wrapped.capabilities(at: path).sinkPublishesAtomically
+        var options = options
+        if hidesSizes { options.expectedSize = nil }
         let opened = Mutex<(any ByteSink)?>(nil)
         do {
-            return try await change("openWrite", path) {
+            return try await change("openWrite", path) { [options] in
                 let sink = try await wrapped.openWrite(path, options: options)
                 opened.withLock { $0 = sink }
+                if let id = await sink.uploadID { didName(self.id, path, id) }
                 return Sink(wrapped: sink, path: path, fileSystem: self, keepsParts: keepsParts)
             }
         } catch {
@@ -174,6 +180,10 @@ private struct CutFileSystem: FileSystem {
 
     func remove(_ path: VFSPath) async throws {
         try await change("remove", path) { try await wrapped.remove(path) }
+    }
+
+    func remove(_ path: VFSPath, isDirectory: Bool) async throws {
+        try await change("remove", path) { try await wrapped.remove(path, isDirectory: isDirectory) }
     }
 
     func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
@@ -213,8 +223,8 @@ private struct CutFileSystem: FileSystem {
         try await cut.call("removeMany") { try await wrapped.removeMany(paths) }
     }
 
-    func resumableWriteOffset(_ path: VFSPath) async throws -> UInt64? {
-        try await cut.call { try await wrapped.resumableWriteOffset(path) }
+    func resumableWriteOffset(_ path: VFSPath, uploadID: String) async throws -> UInt64? {
+        try await cut.call { try await wrapped.resumableWriteOffset(path, uploadID: uploadID) }
     }
 
     func createSymlink(at path: VFSPath, target: String) async throws {
@@ -236,7 +246,10 @@ private struct CutFileSystem: FileSystem {
         let keepsParts: Bool
 
         func write(_ data: Data) async throws {
-            try await fileSystem.change("write", path) { try await wrapped.write(data) }
+            try await fileSystem.change("write", path) {
+                try await wrapped.write(data)
+                if let id = await wrapped.uploadID { fileSystem.didName(fileSystem.id, path, id) }
+            }
         }
 
         func finish() async throws {
@@ -255,6 +268,7 @@ private struct CutFileSystem: FileSystem {
         }
 
         var leavesGap: Bool { get async { await wrapped.leavesGap } }
+        var uploadID: String? { get async { await wrapped.uploadID } }
     }
 }
 
@@ -323,6 +337,10 @@ struct RecoveryScenario: Sendable, CustomTestStringConvertible {
     /// What the user answers. Any other question is one too many.
     var answers: [ConflictKind: ConflictDecision] = [:]
     var refusesRenameBetweenFolders = false
+    /// The server learns the size of a file only with its last byte, so an upload begins with its first whole part.
+    var hidesSizes = false
+    /// Where another client has started an upload of the same file, and left it.
+    var foreignUploads: [Spot] = []
     var removesMany = false
     var watches: [Watch] = []
     /// An item that an earlier engine has left in the journal. Without it the job is submitted.
@@ -365,6 +383,8 @@ struct JournalRecord: Sendable {
     var steps: [ActionStep]
     /// Of the items, in the same order.
     var sources: [Location?]
+    /// The ids of the uploads that items have claimed. Nil if the journal has only the claim.
+    var uploads: [String?]
     /// All of it.
     var dump: String
 
@@ -385,6 +405,9 @@ struct JournalRecord: Sendable {
             guard case .blob(let data) = $0[0] else { return nil }
             return try JSONDecoder().decode(Location.self, from: data)
         }
+        uploads = try database.run("SELECT upload_id FROM items WHERE direct_partial = 1").map {
+            if case .text(let id) = $0[0] { id } else { nil }
+        }
         dump = try ["meta", "jobs", "job_specs", "items", "pending_dirs"].map {
             try texts("SELECT * FROM \($0)").map { $0.joined(separator: "|") }.joined(separator: "\n")
         }.joined(separator: "\n\n")
@@ -404,8 +427,8 @@ struct JournalRecord: Sendable {
 /// Both trees, with the dates of the files and folders that have one of the two that the test has given.
 struct Trees: Equatable, Sendable {
     var nodes: [Spot: Node] = [:]
-    /// The lengths of unfinished uploads, by their final names.
-    var uploads: [Spot: UInt64] = [:]
+    /// The lengths of the unfinished uploads that the engines have started, by their final names.
+    var uploads: [Spot: [UInt64]] = [:]
     var dates: [Spot: String] = [:]
 
     /// What must not stay.
@@ -417,7 +440,7 @@ struct Trees: Equatable, Sendable {
 
     var dump: String {
         let places = Set(nodes.keys).union(uploads.keys).sorted { ($0.path, "\($0.side)") < ($1.path, "\($1.side)") }
-        return places.map { "\($0) \(text(of: $0)) \(uploads[$0] ?? 0)" }.joined(separator: "\n")
+        return places.map { "\($0) \(text(of: $0)) \(uploads[$0] ?? [])" }.joined(separator: "\n")
     }
 
     private func text(of place: Spot) -> String {
@@ -434,7 +457,7 @@ struct Trees: Equatable, Sendable {
         if self == other { return nil }
         let places = Set(nodes.keys).union(other.nodes.keys).union(uploads.keys).sorted { $0.path < $1.path }
         return places.filter { text(of: $0) != other.text(of: $0) || uploads[$0] != other.uploads[$0] }.map {
-            "\($0.side) \($0.path): \(text(of: $0)) instead of \(other.text(of: $0))"
+            "\($0.side) \($0.path): \(text(of: $0)) \(uploads[$0] ?? []) instead of \(other.text(of: $0)) \(other.uploads[$0] ?? [])"
         }.joined(separator: "; ")
     }
 }
@@ -467,6 +490,8 @@ struct RecoveryOutcome: Sendable {
     var job: Job
     var items: [TransferItem] = []
     var trees = Trees()
+    /// Whether an engine has started an upload that has an id.
+    var hasUploads = false
     var violations: [String] = []
 }
 
@@ -477,6 +502,17 @@ private struct World: Sendable {
     let scenario: RecoveryScenario
     let violations = Recorder<String>()
 
+    struct Upload: Hashable, Sendable {
+        var place: Spot
+        var id: String
+    }
+
+    /// Those that the engines have started, some more than once.
+    private let uploads = Recorder<Upload>()
+    private let foreignUploads: [Upload]
+    /// Two parts of a new file.
+    private static let foreignParts = Data("new cont".utf8)
+
     init(_ scenario: RecoveryScenario) async throws {
         self.scenario = scenario
         near = InMemoryFileSystem(capabilities: scenario.near, partSize: chunk)
@@ -486,7 +522,7 @@ private struct World: Sendable {
             for folder in ["from", "to"] { try await fileSystem.createDirectory(path(folder)) }
         }
         for (place, node) in scenario.tree.sorted(by: { $0.key.path < $1.key.path }) {
-            let (fileSystem, path) = (self[place.side], try path(place.path))
+            let (fileSystem, path) = (place.side == .near ? near : server, try path(place.path))
             switch node {
             case .file(let data):
                 let date = place.path.hasPrefix("from/") ? recoveryDate : oldDate
@@ -496,12 +532,23 @@ private struct World: Sendable {
             case .unreadable: preconditionFailure("Not made from a tree")
             }
         }
+        var foreign: [Upload] = []
+        for place in scenario.foreignUploads {
+            let sink = try await (place.side == .near ? near : server).openWrite(
+                path(place.path), options: WriteOptions(mode: .truncate))
+            try await sink.write(Self.foreignParts)
+            await sink.abort()
+            foreign.append(Upload(place: place, id: try #require(await sink.uploadID)))
+        }
+        foreignUploads = foreign
         // Last, because what is made in a folder changes its date.
         for (place, node) in scenario.tree where node == .directory {
             try await self[place.side].setAttributes(
                 path(place.path), AttributeChanges(modified: place.path.hasPrefix("from/") ? recoveryDate : oldDate))
         }
     }
+
+    var hasUploads: Bool { !uploads.values.isEmpty }
 
     subscript(side: Spot.Side) -> InMemoryFileSystem { side == .near ? near : server }
 
@@ -525,10 +572,18 @@ private struct World: Sendable {
                 if date == oldDate { result.dates[place] = "old" }
             }
         }
-        for place in scenario.watches.flatMap({ [$0.final] + $0.others }) {
-            result.uploads[place] = try await self[place.side].resumableWriteOffset(path(place.path))
+        for upload in Set(uploads.values) {
+            guard let length = try await length(of: upload) else { continue }
+            result.uploads[upload.place] = ((result.uploads[upload.place] ?? []) + [length]).sorted()
+        }
+        for upload in foreignUploads where try await length(of: upload) != UInt64(Self.foreignParts.count) {
+            violations.append("the upload of another client to \(upload.place.path) has changed")
         }
         return result
+    }
+
+    private func length(of upload: Upload) async throws -> UInt64? {
+        try await self[upload.place.side].resumableWriteOffset(path(upload.place.path), uploadID: upload.id)
     }
 
     private func node(at place: Spot) async -> Node? {
@@ -578,7 +633,11 @@ private struct World: Sendable {
         let seen = [near, server].map {
             CutFileSystem(
                 wrapped: $0, cut: cut, refusesRenameBetweenFolders: scenario.refusesRenameBetweenFolders,
-                didChange: check)
+                hidesSizes: scenario.hidesSizes, didChange: check,
+                didName: { [uploads] id, path, upload in
+                    let place = Spot(side: id == .local ? .near : .server, path: path.text)
+                    uploads.append(Upload(place: place, id: upload))
+                })
         }
         let sessions = FakeSessions(seen)
         for fileSystem in seen {
@@ -667,10 +726,11 @@ extension RecoveryScenario {
         let items = try await queue.items(of: recoveryJobID)
         await queue.loseEngine()
         for (cut, calls) in lost { #expect(cut.calls == calls, "a lost engine has gone on") }
+        let trees = try await world.trees()
         return RecoveryOutcome(
             losses: losses, questions: questions, ends: last.progress.value.ends(of: recoveryJobID), job: job,
-            items: items,
-            trees: try await world.trees(), violations: world.violations.values)
+            items: items, trees: trees, hasUploads: world.hasUploads,
+            violations: world.violations.values)
     }
 
     private func record(_ item: TransferItem, in directory: URL) throws {
