@@ -1,13 +1,13 @@
 import Synchronization
 
-/// Calls `onIdle` once, when the last session has been gone for `grace`, nothing is being transferred any more and the
-/// transfer queue has ended. Does nothing before the first session.
+/// Calls `onIdle` once, when the last session has been gone for `grace`, nothing is being transferred any more, and the
+/// transfer queue and then the connections have ended. Does nothing before the first session.
 ///
 /// A session is never half served. One that opens before `beginShutdown` finds the queue untouched. One that opens after
-/// it stops the exit, and its `hello` finds that the queue is ending and opens another. For this, `beginShutdown` runs
-/// inside the lock: it only notes the end and returns at once. `onIdle` runs inside the lock too, so a session that
-/// opens at that moment waits in `sessionOpened` until the process is gone, and its app sees an interruption. Neither
-/// may call this object.
+/// it stops the exit, and its `hello` finds that the queue is ending, opens another and allows connections again. For
+/// this, `beginShutdown` runs inside the lock: it only notes the end and returns at once. `onIdle` runs inside the lock
+/// too, so a session that opens at that moment waits in `sessionOpened` until the process is gone, and its app sees an
+/// interruption. Neither may call this object.
 final class IdleExit: Sendable {
     private struct State {
         var sessions = 0
@@ -21,7 +21,7 @@ final class IdleExit: Sendable {
     private let onIdle: @Sendable () -> Void
     private let state = Mutex(State())
 
-    /// The task of `beginShutdown` returns when nothing can write any more.
+    /// The task of `beginShutdown` returns when nothing can write any more and no connection is open.
     init(
         grace: Duration = .seconds(2), isWorking: @escaping @Sendable () async -> Bool,
         beginShutdown: @escaping @Sendable () -> Task<Void, Never>, onIdle: @escaping @Sendable () -> Void

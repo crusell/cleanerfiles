@@ -73,6 +73,8 @@ enum Samples {
                     jobID: id, itemID: 7, kind: .partialExists, source: entry, destination: entry, remaining: 2,
                     canResume: true)),
             .logLine(logLine), .connectionNotice(ConnectionNotice(connection: id, text: "Touch your security key")),
+            .connectionNotice(
+                ConnectionNotice(connection: id, kind: .hostKeyNotSaved(host: "example.org", port: 22))),
             .requestCancelled(id), .measureTreeProgress(MeasureTreeProgress(requestID: id, size: treeSize)),
             .syncCompareProgress(SyncCompareProgress(requestID: id, itemsCompared: 3, currentPath: path)),
             .certificatePinIsStale(id),

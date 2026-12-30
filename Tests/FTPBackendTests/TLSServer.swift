@@ -11,22 +11,21 @@ struct TLSServer {
     let version: TLSVersion
     let port: Int
 
-    /// Runs `body` with a server that speaks only `version` and has a new certificate for `localhost`. `accept` gives
-    /// each connection its handlers.
+    /// Of every server without a certificate of its own, because a new key takes longer than most tests. It also names the
+    /// address: a client that connects to `localhost` tries `::1` first, where somebody else can have the same port.
+    private static let shared = Result { try newCertificate() }
+
+    /// Runs `body` with a server that speaks only `version` and has a certificate for `certificateNames`, or else the
+    /// shared one. `accept` gives each connection its handlers.
     static func with(
-        _ version: TLSVersion,
+        _ version: TLSVersion, certificateNames: String? = nil,
         accept: @escaping @Sendable (any Channel, NIOSSLContext) throws -> Void = { channel, context in
             try channel.pipeline.syncOperations.addHandlers(NIOSSLServerHandler(context: context), Greeter())
         },
         _ body: (TLSServer) async throws -> Void
     ) async throws {
-        let (certificate, key) = try newCertificate()
-        // Nothing here touches session caching or tickets: the server keeps the defaults.
-        var configuration = TLSConfiguration.makeServerConfiguration(
-            certificateChain: [.certificate(certificate)], privateKey: .privateKey(key))
-        configuration.minimumTLSVersion = version
-        configuration.maximumTLSVersion = version
-        let context = try NIOSSLContext(configuration: configuration)
+        let (certificate, key) = try certificateNames.map(newCertificate) ?? shared.get()
+        let context = try serverContext(certificate, key, version)
         let channel = try await ServerBootstrap(group: .singletonMultiThreadedEventLoopGroup)
             .childChannelInitializer { channel in
                 channel.eventLoop.makeCompletedFuture { try accept(channel, context) }
@@ -40,17 +39,31 @@ struct TLSServer {
         }
     }
 
-    /// A client context that trusts only this server's certificate.
-    func clientContext() throws -> NIOSSLContext {
-        var configuration = TLSConfiguration.makeClientConfiguration()
-        configuration.trustRoots = .certificates([certificate])
+    /// A server that speaks only `version`.
+    static func serverContext(
+        _ certificate: NIOSSLCertificate, _ key: NIOSSLPrivateKey, _ version: TLSVersion
+    ) throws -> NIOSSLContext {
+        // Nothing here touches session caching or tickets: the server keeps the defaults.
+        var configuration = TLSConfiguration.makeServerConfiguration(
+            certificateChain: [.certificate(certificate)], privateKey: .privateKey(key))
         configuration.minimumTLSVersion = version
         configuration.maximumTLSVersion = version
         return try NIOSSLContext(configuration: configuration)
     }
 
-    /// Made for each server, because no private key is checked in (testing.md section 21).
-    private static func newCertificate() throws -> (NIOSSLCertificate, NIOSSLPrivateKey) {
+    /// A client that trusts only this server's certificate and speaks only its version.
+    func clientConfiguration() -> TLSConfiguration {
+        var configuration = TLSConfiguration.makeClientConfiguration()
+        configuration.trustRoots = .certificates([certificate])
+        configuration.minimumTLSVersion = version
+        configuration.maximumTLSVersion = version
+        return configuration
+    }
+
+    /// Made at run time, because no private key is checked in (testing.md section 21).
+    static func newCertificate(
+        names: String = "DNS:localhost,IP:127.0.0.1"
+    ) throws -> (NIOSSLCertificate, NIOSSLPrivateKey) {
         let directory = FileManager.default.temporaryDirectory.appending(path: "tls-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -58,7 +71,7 @@ struct TLSServer {
         let key = directory.appending(path: "key.pem").path
         _ = try openssl([
             "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost",
-            "-addext", "subjectAltName=DNS:localhost", "-keyout", key, "-out", certificate,
+            "-addext", "subjectAltName=\(names)", "-keyout", key, "-out", certificate,
         ])
         return (
             try NIOSSLCertificate.fromPEMFile(certificate)[0], try NIOSSLPrivateKey(file: key, format: .pem)

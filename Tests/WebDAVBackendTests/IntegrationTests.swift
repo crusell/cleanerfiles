@@ -257,11 +257,12 @@ struct Integration_WebDAV_Nextcloud {
 func connect(
     _ server: TestServer, _ folder: String = "", id: FileSystemID = .local,
     authentication: WebDAVConfiguration.Authentication = .automatic,
-    user: String? = nil, password: String? = nil, prompts: Recorder<CredentialRequest> = Recorder()
+    user: String? = nil, password: String? = nil, limits: WebDAVTimeLimits = WebDAVTimeLimits(),
+    prompts: Recorder<CredentialRequest> = Recorder()
 ) async throws -> WebDAVFileSystem {
     let address = try #require(TestEndpoints.current.value(for: server.key))
     let user = try user ?? #require(TestEndpoints.user)
-    let scheme = server.key == TestServer.davApacheTLS.key ? "https" : "http"
+    let scheme = server.key == TestServer.davApacheTLS.key || server.key.hasPrefix("CFM_TEST_TLS_") ? "https" : "http"
     let root = server.key == TestServer.davNextcloud.key ? "remote.php/dav/files/\(user)/" : ""
     var configuration = WebDAVConfiguration(
         url: try #require(URL(string: "\(scheme)://\(address)/\(root)\(folder)")), user: user)
@@ -271,7 +272,8 @@ func connect(
     #if canImport(Darwin)
         if scheme == "https" { checkServer = try testAuthority() }
     #endif
-    return try await WebDAVFileSystem.connect(configuration, id: id, checkServer: checkServer) { request in
+    return try await WebDAVFileSystem.connect(configuration, id: id, limits: limits, checkServer: checkServer) {
+        request in
         prompts.append(request)
         return secret(password)
     }

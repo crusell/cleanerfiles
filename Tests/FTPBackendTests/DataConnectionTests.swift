@@ -141,7 +141,7 @@ struct Unit_FTP_DataConnection {
     /// The same without a socket, so that it happens each time.
     @Test func piecesThatNobodyAskedForAreKeptUntilTheEnd() throws {
         let channel = EmbeddedChannel()
-        let handler = DataHandler(.download, loop: channel.embeddedEventLoop)
+        let handler = DataHandler(.download, loop: channel.embeddedEventLoop, tls: nil)
         try channel.pipeline.syncOperations.addHandler(handler)
         channel.pipeline.fireChannelActive()
         let first = handler.read()
@@ -337,7 +337,7 @@ struct Unit_FTP_DataConnection {
 }
 
 private func makeConnection(_ direction: DataConnection.Direction) -> DataConnection {
-    DataConnection(direction, on: MultiThreadedEventLoopGroup.singleton.next())
+    DataConnection(direction, on: MultiThreadedEventLoopGroup.singleton.next(), tls: nil)
 }
 
 private func loopback(port: UInt16) throws -> SocketAddress {

@@ -14,7 +14,7 @@ struct Unit_Engine_XPCPeer {
     #if DEBUG
         @Test func theDebugConnectionIsServed() async throws {
             let host = try Host()
-            let client = try Client(host)
+            let client = try XPCClient(host)
             defer { client.cancel() }
             #expect(try await client.ask(.hello(hello)) == .hello(HelloReply(processID: getpid())))
 
@@ -47,7 +47,7 @@ struct Unit_Engine_XPCPeer {
 
     @Test func anUnreadableMessageIsRefusedAndTheSessionStaysUsable() async throws {
         let host = try Host()
-        let client = try Client(host)
+        let client = try XPCClient(host)
         defer { client.cancel() }
 
         let request = RequestMessage(id: RequestID(), request: .hello(hello))
@@ -75,7 +75,7 @@ struct Unit_Engine_XPCPeer {
             "This test process is signed by a team, so the client and the engine are from the same team"))
     func theRequirementOfTheAcceptedSessionRefusesAnotherTeam() async throws {
         let host = try Host(requirement: .isFromSameTeam())
-        let client = try Client(host)
+        let client = try XPCClient(host)
         defer { client.cancel() }
 
         await #expect(throws: (any Error).self) { try await client.ask(.hello(hello)) }
@@ -92,8 +92,8 @@ struct Unit_Engine_XPCPeer {
         let backend = endlessBackend(started: started, stopped: stopped)
         let host = try Host()
         host.engine.backends.register(backend)
-        let first = try Client(host)
-        let second = try Client(host)
+        let first = try XPCClient(host)
+        let second = try XPCClient(host)
         defer {
             first.cancel()
             second.cancel()
@@ -123,7 +123,7 @@ struct Unit_Engine_XPCPeer {
         do {
             let host = try Host()
             engine = host.engine
-            let client = try Client(host)
+            let client = try XPCClient(host)
             defer { client.cancel() }
             _ = try await client.ask(.hello(hello))
             client.cancel()
@@ -184,7 +184,7 @@ private final class Host: Sendable {
 }
 
 /// `cancel` must be called before the last reference goes away.
-private final class Client: Sendable {
+private final class XPCClient: Sendable {
     let batches = Recorder<ListingBatch>()
     /// Kept, because a message to a listener that is cancelled at that moment is sometimes never answered.
     private let host: Host

@@ -358,7 +358,11 @@ struct Unit_Transfer_DataPathQueue: SchedulerFixtures {
             wrapped: memory,
             beforeBatch: { path, number in
                 guard path == gone, number == batch else { return }
-                try await memory.removeTree(gone)
+                // The job deletes the files of the first batch at the same time.
+                for entry in try await memory.entries(gone) {
+                    do { try await memory.remove(gone.appending(entry.name)) } catch VFSError.notFound {}
+                }
+                try await memory.remove(gone)
                 throw VFSError.notFound(gone)
             })
         try await withDataPath(source) { test in

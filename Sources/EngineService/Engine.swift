@@ -1,7 +1,10 @@
+import Darwin
 import EngineProtocol
+import Foundation
 import SSHTransport
 import Synchronization
 import TransferEngine
+import VFS
 
 /// How a session sends to its app. The XPC peer implements it; tests use a double.
 protocol EngineTransport: Sendable {
@@ -15,36 +18,101 @@ protocol EngineTransport: Sendable {
 
 /// The state all sessions share.
 final class Engine: Sendable {
-    let backends: BackendRegistry
-    let jobs: JobHost
-    private let latestHello = Mutex<Hello?>(nil)
-    private let latestKnownHosts = Mutex<KnownHostsStore?>(nil)
+    /// What the last `hello` brought. Apart from `Engine`, so that the pools can read it without holding that.
+    private final class Greeting: Sendable {
+        let hello = Mutex<Hello?>(nil)
+        let knownHosts = Mutex<KnownHostsStore?>(nil)
+    }
 
-    init(backends: BackendRegistry = BackendRegistry(), clock: EngineClock = .system) {
+    let backends: BackendRegistry
+    let pools: ConnectionPools
+    let jobs: JobHost
+    private let greeting = Greeting()
+
+    /// `runtimeDirectory` is the one of `RuntimeDirectory`. Without it no backend can start `ssh`.
+    init(
+        backends: BackendRegistry = BackendRegistry(), clock: EngineClock = .system, runtimeDirectory: String? = nil
+    ) {
         self.backends = backends
-        jobs = JobHost(backends: backends, clock: clock)
+        pools = ConnectionPools(
+            clock: clock, localFileSystem: { try backends.fileSystem(.local) },
+            makeLink: { [greeting] spec, certificatePin in
+                let ssh = runtimeDirectory.flatMap { Self.sshSettings(greeting, runtimeDirectory: $0) }
+                return try backends.makeLink(for: spec, BackendContext(certificatePin: certificatePin, ssh: ssh))
+            })
+        jobs = JobHost(
+            sessions: pools, clock: clock, activeFileSystemsChanged: { [pools] in pools.jobFileSystemsChanged() })
+        // `jobs` holds the pools.
+        pools.observe(
+            statusChanged: { [weak jobs] in jobs?.sessionsChanged() },
+            jobFileSystems: { [weak jobs] in jobs?.fileSystemsOfActiveJobs() ?? [] })
     }
 
     /// The values of the last `hello`, with the settings of a later `updateSettings`. nil before the first `hello`.
     /// The engine takes these values from nowhere else, in particular not from its own environment.
-    var hello: Hello? { latestHello.withLock { $0 } }
+    var hello: Hello? { greeting.hello.withLock { $0 } }
 
     /// The app-owned known-hosts file in the support folder of `hello`. nil before the first `hello`. One actor for all
     /// sessions, because it makes all edits of the file (security.md section 6.3).
-    var knownHosts: KnownHostsStore? { latestKnownHosts.withLock { $0 } }
+    var knownHosts: KnownHostsStore? { greeting.knownHosts.withLock { $0 } }
 
     func makeSession(transport: any EngineTransport) -> EngineSession {
         EngineSession(engine: self, transport: transport)
     }
 
     func store(_ hello: Hello) {
-        latestHello.withLock { $0 = hello }
+        greeting.hello.withLock { $0 = hello }
         let path = "\(hello.supportDirectory)/known_hosts"
-        latestKnownHosts.withLock { if $0?.path != path { $0 = KnownHostsStore(path: path) } }
+        greeting.knownHosts.withLock { if $0?.path != path { $0 = KnownHostsStore(path: path) } }
     }
 
     func store(_ settings: EngineSettings) {
-        latestHello.withLock { $0?.settings = settings }
+        greeting.hello.withLock { $0?.settings = settings }
+        pools.update(settings)
         jobs.update(settings)
     }
+
+    /// The file system for a request. Throws `connectionLost` for a connection that is not open, also when a restart of
+    /// the engine closed it. One that was disconnected as idle connects again.
+    func fileSystem(_ id: FileSystemID) async throws -> any FileSystem {
+        if case .connection(let connection) = id, !backends.has(id) { return try await pools.fileSystem(connection) }
+        return try backends.fileSystem(id)
+    }
+
+    /// For the exit of the engine: the queue ends, and then the connections. Returns at once, and has the rules of
+    /// `IdleExit`.
+    func beginShutdown() -> Task<Void, Never> {
+        let closeConnections = pools.beginShutdown()
+        let queue = jobs.beginShutdown()
+        return Task {
+            await queue.value
+            await closeConnections()
+        }
+    }
+
+    // MARK: ssh
+
+    private static func sshSettings(_ greeting: Greeting, runtimeDirectory: String) -> SSHTransportSettings? {
+        guard let hello = greeting.hello.withLock({ $0 }), let knownHosts = greeting.knownHosts.withLock({ $0 }),
+            let account
+        else { return nil }
+        return SSHTransportSettings(
+            runtimeDirectory: runtimeDirectory, knownHosts: knownHosts, homeDirectory: account.home,
+            userName: account.name, authSocket: hello.sshAuthSock, askpassPath: askpassPath)
+    }
+
+    /// From the password database and not from the environment.
+    private static let account: (name: String, home: String)? = {
+        withUnsafeTemporaryAllocation(of: CChar.self, capacity: 16_384) { buffer in
+            var entry = passwd()
+            var result: UnsafeMutablePointer<passwd>?
+            guard getpwuid_r(getuid(), &entry, buffer.baseAddress, buffer.count, &result) == 0, result != nil
+            else { return nil }
+            return (String(cString: entry.pw_name), String(cString: entry.pw_dir))
+        }
+    }()
+
+    /// Beside `Contents/XPCServices/CleanerFilesEngine.xpc` in the app, and never from `PATH` (security.md section 5.6).
+    private static let askpassPath = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+        .appending(path: "Helpers/cfm-askpass").path(percentEncoded: false)
 }

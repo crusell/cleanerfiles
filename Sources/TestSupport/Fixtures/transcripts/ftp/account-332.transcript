@@ -1,0 +1,10 @@
+# ftp/account-332.transcript
+# A server that wants an account (ACCT), which v1 does not support.
+# Source: RFC 959, the reply 332 of section 4.2; the texts are made up.
+# Licence: this project's own
+
+S: 220 Ready
+C: USER demo
+S: 331 User name okay, need password.
+C: PASS *
+S: 332 Need account for login.

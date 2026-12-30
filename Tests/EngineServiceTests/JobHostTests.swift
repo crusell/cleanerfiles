@@ -65,7 +65,7 @@ extension Trait where Self == EngineFixtureTrait {
 }
 
 /// The local file system with copies that wait until the test opens the gate.
-private final class CopyGate: Sendable {
+final class CopyGate: Sendable {
     private struct State {
         var isOpen = false
         var entered = 0
@@ -121,7 +121,7 @@ private final class TestTime: Sendable {
 }
 
 /// One app with one session.
-private struct Client: Sendable {
+struct Client: Sendable {
     /// A request whose reply can be waited for later.
     struct Pending: Sendable {
         let id: RequestID
@@ -223,7 +223,7 @@ extension TransferQueue {
 }
 
 /// The folders and jobs of a test.
-private protocol JobFixtures {
+protocol JobFixtures {
     var fixture: EngineFixture { get }
 }
 
@@ -287,7 +287,7 @@ extension JobFixtures {
 
 @Suite(.tags(.unit), .engineFixture, .timeLimit(.minutes(5)))
 struct Unit_Engine_Jobs: JobFixtures {
-    fileprivate let fixture = EngineFixture.current!
+    let fixture = EngineFixture.current!
 
     private func sayHello(_ engine: Engine, _ settings: EngineSettings = EngineSettings()) -> Client {
         let client = Client(engine)
@@ -763,7 +763,7 @@ struct Unit_Engine_Jobs: JobFixtures {
 struct Unit_Engine_JobsAtExit: JobFixtures {
     private static let grace = Duration.milliseconds(100)
 
-    fileprivate let fixture = EngineFixture.current!
+    let fixture = EngineFixture.current!
     private let engine: Engine
     private let gate = CopyGate(ignoresCancel: true)
     private let exits = Recorder<Bool>()

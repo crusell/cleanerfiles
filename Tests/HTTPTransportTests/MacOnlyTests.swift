@@ -275,8 +275,24 @@
             }
         }
 
+        /// The hook trusts everybody, so only the version is left to refuse (security.md section 15).
+        @Test(arguments: ["-tls1", "-tls1_1", "-tls1_2"]) func theLowestVersionIsTLS12(version: String) async throws {
+            try await withTLSServer([version]) { url, _ async throws in
+                let transport = HTTPTransport(checkServer: { _ in })
+                if version == "-tls1_2" {
+                    #expect(try await transport.send(HTTPRequest("GET", url)).status == 200)
+                } else {
+                    await #expect(throws: VFSError.certificateRejected(reason: "the TLS connection failed")) {
+                        _ = try await transport.send(HTTPRequest("GET", url))
+                    }
+                }
+            }
+        }
+
         /// Runs `body` with the address of an `openssl s_server` for `localhost`, and its certificate.
-        private func withTLSServer(_ body: (URL, Data) async throws -> Void) async throws {
+        private func withTLSServer(
+            _ options: [String] = [], _ body: (URL, Data) async throws -> Void
+        ) async throws {
             let directory = FileManager.default.temporaryDirectory.appending(path: "https-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
             defer { try? FileManager.default.removeItem(at: directory) }
@@ -293,9 +309,10 @@
             for await _ in ended.stream {}
             // The port is free again when the listener goes at the end of the statement.
             let port = try LoopbackSocket.listen().port
-            let server = openssl([
-                "s_server", "-accept", "\(port)", "-cert", certificate, "-certform", "DER", "-key", key, "-www",
-            ])
+            let server = openssl(
+                [
+                    "s_server", "-accept", "\(port)", "-cert", certificate, "-certform", "DER", "-key", key, "-www",
+                ] + options)
             try server.run()
             defer { server.terminate() }
             try await waitUntil {

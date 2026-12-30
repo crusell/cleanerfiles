@@ -27,7 +27,7 @@ A file manager also needs a session-oriented client: a persistent control connec
 3. Explicit FTPS (`AUTH TLS`) and implicit FTPS (port 990) are both supported, with `PBSZ 0` and `PROT P`.
 4. Passive mode first: `EPSV`, then `PASV`; the address in a `PASV` reply is always ignored and the control connection's peer address is used, which covers servers behind NAT and removes PASV redirection ([security.md](../security.md) section 4.2). Active mode (`EPRT`, then `PORT`) is a per-connection option.
 5. `MLSD` is preferred for listings. The fallback is `LIST`, parsed with parsers ported from Apache Commons Net (Apache-2.0).
-6. UTF-8 is negotiated through `FEAT` and `OPTS UTF8 ON`, with a per-connection legacy encoding as fallback.
+6. UTF-8 is negotiated through `FEAT` and `OPTS UTF8 ON`; a per-connection legacy encoding, when set, takes its place.
 7. Resume uses `REST` and `APPE`. Times use `MDTM` and `MFMT`. Permissions use `SITE CHMOD`. Verification uses `HASH`, `XCRC`, `XMD5` or the `XSHA` commands when offered.
 8. `NOOP` keep-alive runs on the control connection while idle and during long transfers.
 9. Binary mode always; there is no ASCII mode in v1. FXP (server-to-server transfer) is out of scope for v1.
@@ -59,6 +59,7 @@ Bad:
 - Trust evaluation and certificate exceptions must be wired through swift-nio-ssl's verification callback, which does not run on a resumed connection ([security.md](../security.md) section 7.1). Without a callback it uses the system trust evaluation on macOS (verified in S3).
 - Client certificates from the Keychain would need a custom key bridge; they are out of scope for v1.
 - We own the listing parsers and every server quirk. `LIST` output has no standard.
+- A download over TLS must end with close_notify, or it is `connectionLost`, also when every byte has arrived ([protocols.md](../protocols.md) section 6.3). A server that does not send it cannot be downloaded from over FTPS; vsftpd 3.0.5 sends it.
 - `NOOP` during transfers confuses some servers; the reply parser must tolerate late replies, and the option can be turned off per connection.
 
 ## Spikes
@@ -94,8 +95,10 @@ Consequences:
 
 Open:
 
-- The vsftpd test image and the `Integration_FTP_SessionReuse` suite (roadmap task `M0-S3`).
-- Untested: implicit FTPS, active mode, `PASV`; FileZilla Server and IIS; real networks and NAT; sessions older than 330 s and expired ones; several control connections transferring at once; `require_ssl_reuse=NO`, toxiproxy and fault F12; the curl failure with Apple trust verification itself.
+- The ProFTPD and Pure-FTPd columns have not been repeated with the fork's revision.
+- Untested: active mode and `PASV` over TLS against a real server; FileZilla Server and IIS; real networks and NAT; sessions older than 330 s and expired ones; several control connections transferring at once; fault F12 with a reset; the curl failure with Apple trust verification itself.
+
+**`M5-T08`, 2026-12-30**: `Integration_FTP_SessionReuse` listed, uploaded and downloaded 64 MiB with the fork's revision against vsftpd 3.0.5 through toxiproxy: with `require_ssl_reuse=YES` on TLS 1.2, TLS 1.3 and implicit FTPS (1.2 and 1.3), every data connection resumed; with `require_ssl_reuse=NO` and no session offered, after a full handshake. After it has refused a data connection for its session, vsftpd closes the control connection.
 
 ## Sources
 

@@ -140,8 +140,14 @@ extension Conformance {
 
     @Sendable private static func c22(_ context: ConformanceContext) async throws {
         let directory = try await context.directory()
-        try await context.expect("openWrite into a missing directory", \.isNotFound) {
-            try await context.fileSystem.writeFile(directory.appending("missing").appending("file"), bytes(1, 10))
+        let file = try directory.appending("missing").appending("file")
+        if context.subject.hasImpliedFolders {
+            try await context.fileSystem.writeFile(file, bytes(1, 10))
+            try await context.requireContent(file, bytes(1, 10))
+        } else {
+            try await context.expect("openWrite into a missing directory", \.isNotFound) {
+                try await context.fileSystem.writeFile(file, bytes(1, 10))
+            }
         }
         for mode in [WriteOptions.Mode.create, .truncate] {
             try await context.expect("openWrite onto a directory with mode \(mode)", \.isADirectory) {

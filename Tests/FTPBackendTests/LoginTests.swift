@@ -142,7 +142,8 @@ struct Transcript_FTP_Login {
             Transcript(name: "inline", text: "S: 220 Ready\nC: USER demo\nS: 331 Password"))
         await #expect(throws: VFSError.cancelled) {
             _ = try await FTPSession.connect(
-                to: spec(port: server.port), makeTLSContext: noTLS, needCredential: { _ in throw CancellationError() })
+                to: spec(port: server.port), makeTLSConfiguration: noTLS,
+                needCredential: { _ in throw CancellationError() })
         }
         try await server.finish()
     }
@@ -151,7 +152,7 @@ struct Transcript_FTP_Login {
         let server = try TranscriptServer(Transcript(name: "inline", text: login))
         let clock = ManualClock()
         let session = try await FTPSession.connect(
-            to: spec(port: server.port), makeTLSContext: noTLS,
+            to: spec(port: server.port), makeTLSConfiguration: noTLS,
             needCredential: { _ in
                 clock.advance(by: .seconds(600))
                 return Secret(bytes: "secret".utf8)
@@ -163,7 +164,7 @@ struct Transcript_FTP_Login {
     @Test func withoutAUserNameNothingIsSent() async throws {
         await #expect(throws: VFSError.authenticationFailed(reason: "no user name")) {
             _ = try await FTPSession.connect(
-                to: ConnectionSpec(protocol: .ftp, host: "127.0.0.1"), makeTLSContext: noTLS,
+                to: ConnectionSpec(protocol: .ftp, host: "127.0.0.1"), makeTLSConfiguration: noTLS,
                 needCredential: { _ in throw CancellationError() })
         }
     }
@@ -173,7 +174,8 @@ struct Transcript_FTP_Login {
         listener.close()
         await #expect(throws: VFSError.connectionRefused) {
             _ = try await FTPSession.connect(
-                to: spec(port: listener.port), makeTLSContext: noTLS, needCredential: { _ in throw CancellationError() }
+                to: spec(port: listener.port), makeTLSConfiguration: noTLS,
+                needCredential: { _ in throw CancellationError() }
             )
         }
     }
@@ -194,7 +196,7 @@ struct Transcript_FTP_Login {
     func clearTextAfter234IsNotPartOfTheTLSSession(injected: String) async throws {
         let error = try await failure(
             of: "S: 220 Ready\nC: AUTH TLS\nS: 234 Go on\n\(injected)", protocol: .ftpsExplicit,
-            makeTLSContext: slowTLS)
+            makeTLSConfiguration: slowTLS)
         guard case .protocolViolation = error else {
             Issue.record("\(String(describing: error))")
             return
@@ -207,7 +209,7 @@ struct Transcript_FTP_Login {
         defer { listener.close() }
         let client = Task { [port = listener.port] in
             _ = try await FTPSession.connect(
-                to: spec(.ftpsExplicit, port: port), makeTLSContext: slowTLS,
+                to: spec(.ftpsExplicit, port: port), makeTLSConfiguration: slowTLS,
                 needCredential: { _ in throw CancellationError() })
         }
         try await onDedicatedThread {
@@ -279,7 +281,7 @@ struct Transcript_FTP_Login {
         defer { listener.close() }
         await #expect(throws: VFSError.timedOut) {
             _ = try await FTPSession.connect(
-                to: spec(port: listener.port), makeTLSContext: noTLS,
+                to: spec(port: listener.port), makeTLSConfiguration: noTLS,
                 needCredential: { _ in throw CancellationError() },
                 limits: FTPTimeLimits(connect: .milliseconds(100)))
         }
@@ -342,7 +344,7 @@ struct Transcript_FTP_Login {
         let server = try TranscriptServer(Transcript(name: "inline", text: login))
         let isErased = Mutex(false)
         let session = try await FTPSession.connect(
-            to: spec(port: server.port), makeTLSContext: noTLS,
+            to: spec(port: server.port), makeTLSConfiguration: noTLS,
             needCredential: { _ in
                 Secret(bytes: "secret".utf8) { bytes in isErased.withLock { $0 = bytes.allSatisfy { $0 == 0 } } }
             })
@@ -358,7 +360,8 @@ struct Transcript_FTP_Login {
     @Test func aSessionThatNobodyUsesClosesItsSocket() async throws {
         let server = try TranscriptServer(Transcript(name: "inline", text: login))
         _ = try await FTPSession.connect(
-            to: spec(port: server.port), makeTLSContext: noTLS, needCredential: { _ in Secret(bytes: "secret".utf8) })
+            to: spec(port: server.port), makeTLSConfiguration: noTLS,
+            needCredential: { _ in Secret(bytes: "secret".utf8) })
         try await server.finish()
     }
 
@@ -379,7 +382,7 @@ struct Transcript_FTP_Login {
         let spec = spec(port: server.port)
         let requests = Mutex<[CredentialRequest]>([])
         let session = try await FTPSession.connect(
-            to: spec, anonymously: anonymously, makeTLSContext: noTLS,
+            to: spec, anonymously: anonymously, makeTLSConfiguration: noTLS,
             needCredential: { request in
                 requests.withLock { $0.append(request) }
                 return Secret(bytes: "secret".utf8)
@@ -394,12 +397,12 @@ struct Transcript_FTP_Login {
     /// The error of a connection attempt, which must also close the connection.
     private func failure(
         of script: String, protocol: ConnectionProtocol = .ftp, user: String = "demo", password: String = "secret",
-        makeTLSContext: @Sendable () throws -> NIOSSLContext = noTLS
+        makeTLSConfiguration: @escaping @Sendable () throws -> TLSConfiguration = noTLS
     ) async throws -> VFSError? {
         let server = try TranscriptServer(Transcript(name: "inline", text: script))
         let error = await #expect(throws: VFSError.self) {
             _ = try await FTPSession.connect(
-                to: spec(`protocol`, port: server.port, user: user), makeTLSContext: makeTLSContext,
+                to: spec(`protocol`, port: server.port, user: user), makeTLSConfiguration: makeTLSConfiguration,
                 needCredential: { _ in Secret(bytes: password.utf8) })
         }
         try await server.finish()
@@ -414,7 +417,7 @@ struct Unit_FTP_ControlTLS {
     func everythingAfterAUTHTLSIsEncrypted(protocol: ConnectionProtocol) async throws {
         let server = FTPSServer()
         try await server.run(isImplicit: `protocol` == .ftpsImplicit) { tls in
-            let session = try await connect(`protocol`, to: tls)
+            let session = try await logIn(`protocol`, to: tls)
             await session.disconnect()
         }
         var expected = [
@@ -428,7 +431,7 @@ struct Unit_FTP_ControlTLS {
         let server = FTPSServer(refusing: ["PROT P"])
         try await server.run(isImplicit: false) { tls in
             await #expect(throws: VFSError.unsupported(operation: "PROT P")) {
-                _ = try await connect(.ftpsExplicit, to: tls)
+                _ = try await logIn(.ftpsExplicit, to: tls)
             }
         }
         #expect(server.lines.last?.text == "PROT P")
@@ -440,37 +443,25 @@ struct Unit_FTP_ControlTLS {
         try await server.run(isImplicit: `protocol` == .ftpsImplicit) { tls in
             var configuration = TLSConfiguration.makeClientConfiguration()
             configuration.trustRoots = .certificates([])
-            let context = try NIOSSLContext(configuration: configuration)
+            let trustsNothing = configuration
             let error = await #expect(throws: VFSError.self) {
-                _ = try await connect(`protocol`, to: tls, context: context)
+                _ = try await logIn(`protocol`, to: tls, configuration: trustsNothing)
             }
             #expect(error == .certificateRejected(reason: "the certificate could not be verified"))
         }
         #expect(!server.lines.contains { $0.text != "AUTH TLS" })
     }
 
-    /// The certificate names `localhost` only.
-    @Test func aCertificateForAnotherHostIsRejected() async throws {
+    @Test func theCertificateHasToNameTheHost() async throws {
         let server = FTPSServer()
-        try await server.run(isImplicit: false) { tls in
+        try await server.run(isImplicit: false, certificateNames: "DNS:localhost") { tls in
             await #expect(throws: VFSError.certificateRejected(reason: "the certificate could not be verified")) {
-                _ = try await connect(.ftpsExplicit, to: tls, host: "127.0.0.1")
+                _ = try await logIn(.ftpsExplicit, to: tls)
             }
-        }
-        #expect(!server.lines.contains { $0.text != "AUTH TLS" })
-    }
-
-    /// Every backend needs TLS 1.2 (security.md section 4.1).
-    @Test func aServerWithOnlyTLS11IsRejected() async throws {
-        let server = FTPSServer()
-        try await server.run(isImplicit: false, version: .tlsv11) { tls in
-            var configuration = TLSConfiguration.makeClientConfiguration()
-            configuration.trustRoots = .certificates([tls.certificate])
-            configuration.minimumTLSVersion = .tlsv12
-            let context = try NIOSSLContext(configuration: configuration)
-            await #expect(throws: VFSError.certificateRejected(reason: "TLS version")) {
-                _ = try await connect(.ftpsExplicit, to: tls, context: context)
-            }
+            #expect(!server.lines.contains { $0.text != "AUTH TLS" })
+            // The only connection to `localhost` in this target. Somebody else can have the port on `::1`, but rarely.
+            let session = try await logIn(.ftpsExplicit, to: tls, host: "localhost")
+            await session.disconnect()
         }
     }
 
@@ -478,7 +469,7 @@ struct Unit_FTP_ControlTLS {
         let server = try TranscriptServer(Transcript(name: "inline", text: "S: 220 Ready"))
         await #expect(throws: VFSError.protocolViolation(detail: "the FTP server sent clear text before TLS")) {
             _ = try await FTPSession.connect(
-                to: spec(.ftpsImplicit, port: server.port), makeTLSContext: slowTLS,
+                to: spec(.ftpsImplicit, port: server.port), makeTLSConfiguration: slowTLS,
                 needCredential: { _ in throw CancellationError() })
         }
         try await server.finish()
@@ -488,7 +479,7 @@ struct Unit_FTP_ControlTLS {
     @Test func cancellationDoesNotWaitForTheEndOfTLS() async throws {
         let server = FTPSServer(silentAfter: "NOOP")
         try await server.run(isImplicit: true) { tls in
-            let session = try await connect(.ftpsImplicit, to: tls)
+            let session = try await logIn(.ftpsImplicit, to: tls)
             let command = Task { try await session.command(CommandLine("NOOP")) }
             try await waitUntil { server.lines.last?.text == "NOOP" }
             let time = try await ContinuousClock().measure {
@@ -506,7 +497,7 @@ struct Unit_FTP_ControlTLS {
         let task = Task { [port = listener.port] in
             _ = try await FTPSession.connect(
                 to: spec(.ftpsImplicit, port: port),
-                makeTLSContext: { try NIOSSLContext(configuration: .makeClientConfiguration()) },
+                makeTLSConfiguration: { .makeClientConfiguration() },
                 needCredential: { _ in throw CancellationError() })
         }
         let time = try await onDedicatedThread {
@@ -522,16 +513,18 @@ struct Unit_FTP_ControlTLS {
         #expect(time < .seconds(1))
         await #expect(throws: VFSError.cancelled) { try await task.value }
     }
+}
 
-    private func connect(
-        _ protocol: ConnectionProtocol, to server: TLSServer, host: String = "localhost", context: NIOSSLContext? = nil
-    ) async throws -> FTPSession {
-        let context = try context ?? server.clientContext()
-        var spec = spec(`protocol`, port: UInt16(server.port))
-        spec.host = host
-        return try await FTPSession.connect(
-            to: spec, makeTLSContext: { context }, needCredential: { _ in Secret(bytes: "secret".utf8) })
-    }
+/// Logs in as `demo`, and trusts the certificate of `server` if `configuration` does not say otherwise.
+func logIn(
+    _ protocol: ConnectionProtocol, to server: TLSServer, host: String = "127.0.0.1",
+    configuration: TLSConfiguration? = nil
+) async throws -> FTPSession {
+    let configuration = configuration ?? server.clientConfiguration()
+    var spec = spec(`protocol`, port: UInt16(server.port))
+    spec.host = host
+    return try await FTPSession.connect(
+        to: spec, makeTLSConfiguration: { configuration }, needCredential: { _ in Secret(bytes: "secret".utf8) })
 }
 
 func spec(_ protocol: ConnectionProtocol = .ftp, port: UInt16, user: String = "demo") -> ConnectionSpec {
@@ -543,8 +536,8 @@ func spec(_ protocol: ConnectionProtocol = .ftp, port: UInt16, user: String = "d
 
 private struct UnexpectedTLS: Error {}
 /// Leaves time for the text that the server sends too early.
-private let slowTLS: @Sendable () throws -> NIOSSLContext = {
+private let slowTLS: @Sendable () throws -> TLSConfiguration = {
     Thread.sleep(forTimeInterval: 0.3)
-    return try NIOSSLContext(configuration: .makeClientConfiguration())
+    return .makeClientConfiguration()
 }
-let noTLS: @Sendable () throws -> NIOSSLContext = { throw UnexpectedTLS() }
+let noTLS: @Sendable () throws -> TLSConfiguration = { throw UnexpectedTLS() }

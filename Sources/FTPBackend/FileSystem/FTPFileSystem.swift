@@ -32,7 +32,7 @@ final class FTPFileSystem: FileSystem {
         self.session = session
         self.options = options
         self.log = log
-        encoding = session.features.supports("UTF8") ? .utf8 : options.encoding.encoding
+        encoding = options.encoding.encoding
         hasMLST = session.features.supports("MLST")
         hasMLSD = hasMLST || session.features.supports("MLSD")
         isSFTPGo = session.greeting.lowercased().contains("sftpgo")
@@ -162,7 +162,7 @@ final class FTPFileSystem: FileSystem {
 
     private func list(
         _ command: ListingParser.Command, _ yield: ([Entry]) -> Void, onLines: () -> Void = {},
-        from open: () async throws -> any ByteSource
+        isRepeat: Bool = false, from open: () async throws -> any ByteSource
     ) async throws {
         let source = try await open()
         var parser = ListingParser(command, encoding: encoding, timeZone: options.serverTimeZone, now: Date())
@@ -182,6 +182,10 @@ final class FTPFileSystem: FileSystem {
         } catch {
             await source.close()
             throw error
+        }
+        // The listing can have gone into the connection that a refused transfer left.
+        if parser.readLines == 0, !isRepeat, await session.hasLeftConnection {
+            return try await list(command, yield, onLines: onLines, isRepeat: true, from: open)
         }
         if parser.unsafeNames + parser.skippedLines > 0 {
             log.warning(
@@ -276,6 +280,16 @@ final class FTPFileSystem: FileSystem {
         return try await ask("CWD", path) == nil ? nil : .directory
     }
 
+    /// Without a listing; nil if that does not tell. `CWD` goes first, because some servers tell the size of a folder. For
+    /// the same reason `SIZE` proves no file where a folder is meant, which the user may not be allowed to open.
+    private func quickKind(_ path: VFSPath, isMeantAsFolder: Bool) async throws -> Entry.Kind? {
+        do {
+            if try await ask("CWD", path) != nil { return .directory }
+            if isMeantAsFolder { return nil }
+            return try await size(path) == nil ? nil : .file
+        } catch let error as VFSError where !error.endsSession { return nil }
+    }
+
     /// nil also if the server does not know `SIZE`.
     private func size(_ path: VFSPath) async throws -> UInt64? {
         guard session.features.supports("SIZE"), let reply = try await ask("SIZE", path) else { return nil }
@@ -296,9 +310,12 @@ final class FTPFileSystem: FileSystem {
         guard offset == 0 || hasREST else { throw VFSError.unsupported(operation: "resume") }
         return try await reporting(.read, path) {
             do {
-                return FTPDownload(
-                    try await session.download("RETR", bytes(path), after: offset > 0 ? [Self.rest(offset)] : [])
-                ) { [self] in await failure($0, .read, at: path) }
+                let content = try await session.download(
+                    "RETR", bytes(path), after: offset > 0 ? [Self.rest(offset)] : [])
+                return FTPDownload(content, failure: { [self] in await failure($0, .read, at: path) }) { [self] in
+                    // `226` does not prove that there was nothing to send.
+                    if let size = try await remoteSize(path), size > offset { throw VFSError.connectionLost }
+                }
             } catch VFSError.other("ftp", 554, _) where offset > 0 {
                 // ProFTPD refuses to start at the end.
                 guard let size = try await remoteSize(path), size <= offset else {
@@ -579,7 +596,11 @@ final class FTPFileSystem: FileSystem {
         // SFTPGo and ProFTPD say of a file that it does not exist when they are to list it.
         if let meaning, purpose != .list || meaning == .permissionDenied { return meaning.error(at: path) }
         do {
-            switch try await entry(path)?.kind {
+            // Without a listing if possible: the data connection that the refusal left over can take the place of its own
+            // (protocols.md section 6.8).
+            var kind = try await hasMLST ? nil : quickKind(path, isMeantAsFolder: purpose == .list)
+            if kind == nil { kind = try await entry(path)?.kind }
+            switch kind {
             case .directory?:
                 if purpose == .read || purpose == .write { return .isADirectory(path) }
                 if purpose == .create { return .alreadyExists(path) }
@@ -601,8 +622,15 @@ final class FTPFileSystem: FileSystem {
 }
 
 extension VFSError {
-    /// Nothing more can be asked.
-    fileprivate var endsSession: Bool { [.connectionLost, .timedOut, .cancelled].contains(self) }
+    /// Nothing more can be asked, or a listing could not be fetched for its data connection. Neither says anything about
+    /// the path.
+    fileprivate var endsSession: Bool {
+        switch self {
+        case .connectionLost, .connectionRefused, .timedOut, .cancelled, .certificateRejected: true
+        case .other("tls", _, _), .other("ftp", 425, _), .other("ftp", 522, _): true
+        default: false
+        }
+    }
 
     /// A `5xx`.
     fileprivate var isPermanentRefusal: Bool {

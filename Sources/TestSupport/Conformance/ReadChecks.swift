@@ -109,9 +109,15 @@ extension Conformance {
             let entry = try await context.fileSystem.stat(context.seed(listed.name), followSymlinks: false)
             try context.require(
                 entry.name == listed.name && entry.kind == listed.kind && entry.size == listed.size
-                    && entry.modified == listed.modified,
+                    && agrees(entry.modified, with: listed.modified),
                 "stat returned \(entry), list returned \(listed)")
         }
+    }
+
+    /// `stat` may know the time more precisely than the listing does, as with `MDTM` and `LIST` of FTP.
+    private static func agrees(_ time: Timestamp?, with listed: Timestamp?) -> Bool {
+        guard let time, let listed, time.precision.seconds < listed.precision.seconds else { return time == listed }
+        return (0..<listed.precision.seconds).contains(time.seconds - listed.seconds)
     }
 
     @Sendable private static func c08(_ context: ConformanceContext) async throws {

@@ -44,6 +44,11 @@ extension Conformance {
         try await context.requireContent(file, bytes(1, 10))
 
         let missing = try directory.appending("missing")
+        if context.subject.hasImpliedFolders {
+            try await fileSystem.createDirectory(missing.appending("child"))
+            let kind = try await fileSystem.stat(missing, followSymlinks: false).kind
+            return try context.require(kind == .directory, "the implied folder is a \(kind)")
+        }
         try await context.expect("createDirectory with a missing parent", \.isNotFound) {
             try await fileSystem.createDirectory(missing.appending("child"))
         }
@@ -130,9 +135,17 @@ extension Conformance {
         let movedFull = try directory.appending("moved-full")
         try await fileSystem.createDirectory(full)
         try await fileSystem.writeFile(full.appending("file"), bytes(2, 10))
-        try await fileSystem.rename(full, to: movedFull, overwrite: false)
-        try await requireMissing(context, full, "after rename")
-        try await context.requireContent(movedFull.appending("file"), bytes(2, 10))
+        if context.subject.hasImpliedFolders {
+            try await context.expectUnsupported("rename of a folder") {
+                try await fileSystem.rename(full, to: movedFull, overwrite: false)
+            }
+            try await requireMissing(context, movedFull, "after a refused rename")
+            try await context.requireContent(full.appending("file"), bytes(2, 10))
+        } else {
+            try await fileSystem.rename(full, to: movedFull, overwrite: false)
+            try await requireMissing(context, full, "after rename")
+            try await context.requireContent(movedFull.appending("file"), bytes(2, 10))
+        }
 
         let target = try directory.appending("target")
         try await fileSystem.writeFile(target, bytes(3, 20))
