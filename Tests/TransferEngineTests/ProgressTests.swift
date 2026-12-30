@@ -122,6 +122,55 @@ struct Unit_Transfer_Progress: SchedulerFixtures {
         }
     }
 
+    // MARK: Revision
+
+    /// Other queues of this process count too, so the numbers have gaps.
+    @Test func aListedJobIsBetweenTheChangesBeforeAndAfterIt() async throws {
+        let performer = FakePerformer(holds: true)
+        try await withQueue(performer: performer, reportsEvents: true) { test in
+            let jobs = [
+                try await test.queue.submit(spec(), items: files(1, "a")),
+                try await test.queue.submit(spec(), items: files(1, "b")),
+            ]
+            await performer.started(2)
+            let before = test.revisions
+            let listed = try await test.queue.jobs()
+            // Both items are held and no time passes.
+            #expect(test.revisions == before)
+            performer.releaseAll()
+            for start in performer.now.starts { performer.release(start.id) }
+            for job in jobs { try await test.end(of: job) }
+
+            let all = test.revisions
+            let after = all.dropFirst(before.count)
+            #expect(before.count >= 2 && after.count >= 2)
+            #expect(zip(all, all.dropFirst()).allSatisfy { $0 < $1 })
+            #expect(listed.map(\.id) == jobs)
+            for job in listed {
+                #expect(before.allSatisfy { $0 <= job.revision })
+                #expect(after.allSatisfy { $0 > job.revision })
+            }
+        }
+    }
+
+    @Test func theNextQueueOfTheProcessGoesOnWithHigherRevisions() async throws {
+        try await withJournalDirectory { directory in
+            let first = try await openQueue(in: directory, sessions: FakeSessions())
+            try await first.end(of: first.queue.submit(spec(), items: files(1, "a")))
+            let listed = try #require(try await first.queue.jobs().first)
+            #expect(await first.queue.endInOrder())
+            let last = try #require(first.revisions.last)
+            #expect(last > 0 && listed.revision >= last)
+
+            let second = try await openQueue(in: directory, sessions: FakeSessions())
+            let again = try #require(try await second.queue.jobs().first)
+            #expect(again.id == listed.id && again.revision >= listed.revision)
+            try await second.end(of: second.queue.submit(spec(), items: files(1, "b")))
+            #expect(!second.revisions.isEmpty)
+            #expect(second.revisions.allSatisfy { $0 > again.revision })
+        }
+    }
+
     // MARK: Speed
 
     @Test func aSteadyCopyHasASpeedAndATimeLeft() async throws {
@@ -421,6 +470,13 @@ struct Unit_Transfer_Progress: SchedulerFixtures {
 extension TestQueue {
     var sent: [JobProgress] {
         events.value.compactMap { if case .jobProgress(let progress) = $0.event { progress } else { nil } }
+    }
+
+    /// Of every state change of every job, in the order in which they were sent.
+    var revisions: [UInt64] {
+        events.value.compactMap {
+            if case .jobStateChanged(let change) = $0.event { change.revision } else { nil }
+        }
     }
 
     func stateChanges(of job: JobID) -> [JobStateChange] {

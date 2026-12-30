@@ -48,7 +48,7 @@ struct MainToolbar: CustomizableToolbarContent {
             button(.connectToServer, "network", title: String(localized: "toolbar.connect", bundle: .module))
                 .labelStyle(.titleAndIcon)
         }
-        ToolbarItem(id: "transfers") { button(.showTransfers, "arrow.up.arrow.down") }
+        ToolbarItem(id: "transfers") { TransfersToolbarItem(window: window) }
         ToolbarItem(id: "terminal") { button(.showTerminal, "apple.terminal") }
         ToolbarItem(id: "search") { ToolbarSearchField(model: search, window: window) }
         ToolbarItem(id: "inspector") { button(.showInspector, "sidebar.trailing") }

@@ -1,9 +1,11 @@
-import AppCore
 import Foundation
+import InMemoryFS
 import LocalFS
 import TestSupport
 import Testing
 import VFS
+
+@testable import AppCore
 
 /// `FolderServices.system`, with a record of the folders that it was asked to watch.
 private final class RecordedSystem: Sendable {
@@ -222,5 +224,98 @@ struct LocalDisk_Local_PaneRefresh {
         #expect(folder.tab.location.path == shown)
         #expect(folder.tab.history == NavigationHistory())
         #expect(folder.summary.note == nil)
+    }
+}
+
+/// The refresh after a job, in a system whose watchers report nothing (local-files.md section 4).
+@MainActor
+@Suite(.tags(.unit, .app), .timeLimit(.minutes(1)))
+struct Unit_App_PaneRefresh {
+    private let files = InMemoryFileSystem(id: .local)
+    private let listed: ListingFileSystem
+    private let clock = ManualClock()
+
+    init() async throws {
+        for folder in [["a"], ["a", "b"]] { try await files.createDirectory(VFSPath(components: folder.map(name))) }
+        listed = ListingFileSystem(files)
+    }
+
+    private func pane(columns: Bool = false) throws -> PaneFolder {
+        let tab = TabModel(location: try location("a", "b"))
+        if columns { tab.viewMode = .columns }
+        let window = WindowModel(
+            first: PaneModel(tab: tab), second: PaneModel(tab: TabModel(location: try location())))
+        return PaneFolder(window: window, side: .first, services: testServices(listed), clock: clock)
+    }
+
+    /// Time for the updates of a listing to reach the pane.
+    private func settle() async throws {
+        for _ in 0..<5 {
+            try await Task.sleep(for: .milliseconds(5))
+            await mainActorTurns()
+        }
+    }
+
+    private func finish(_ list: Int) async throws {
+        await listed.waitUntilAsked(forBatch: 1, ofList: list)
+        listed.release(3, ofList: list)
+        try await settle()
+    }
+
+    @Test("Many jobs in a burst cost one refresh at a time, with a pause after each")
+    func burst() async throws {
+        let folder = try pane()
+        try await finish(1)
+        let changed: Set = [try location("a", "b")]
+        for _ in 0..<50 { folder.directoriesChanged(changed) }
+        try await finish(2)
+        for _ in 0..<50 { folder.directoriesChanged(changed) }
+        try await settle()
+        clock.advance(by: .milliseconds(249))
+        try await settle()
+        #expect(listed.listCount == 2)
+        clock.advance(by: .milliseconds(1))
+        try await finish(3)
+        clock.advance(by: .seconds(1))
+        try await settle()
+        #expect(listed.listCount == 3)
+    }
+
+    @Test("A column that is not the folder of the tab is read again too, with the same pause")
+    func column() async throws {
+        let folder = try pane(columns: true)
+        // The columns wait a moment before they are read.
+        await clock.waitForSleepers(2)
+        clock.advance(by: .milliseconds(100))
+        for list in 1...3 { try await finish(list) }
+        let column = folder.tab.folderColumns[1]
+        #expect(column.location == (try location("a")) && !column.isActive)
+        #expect(column.listing.rows.names == ["b"])
+
+        try await files.writeFile(path("a", "new"), Data())
+        let changed: Set = [try location("a")]
+        for _ in 0..<50 { folder.directoriesChanged(changed) }
+        try await finish(4)
+        #expect(column.listing.rows.names == ["b", "new"])
+        for _ in 0..<50 { folder.directoriesChanged(changed) }
+        clock.advance(by: .milliseconds(249))
+        try await settle()
+        #expect(listed.listCount == 4)
+        clock.advance(by: .milliseconds(1))
+        try await finish(5)
+        #expect(listed.listCount == 5)
+    }
+
+    @Test("Another folder, a hidden pane and results need nothing")
+    func nothingToDo() async throws {
+        let folder = try pane()
+        try await finish(1)
+        folder.directoriesChanged([try location("a"), try location("a", "b", "c")])
+        folder.window.layout = .single
+        folder.window.activePane = .second
+        try await settle()
+        folder.directoriesChanged([try location("a", "b")])
+        try await settle()
+        #expect(listed.listCount == 1)
     }
 }

@@ -1,0 +1,63 @@
+# Transfers
+
+Every copy is a *transfer*. Transfers run one beside another or wait their turn, and you can go on working while they do.
+
+## Copy to the other pane
+
+1. Show the folder to copy to in the other pane.
+2. Select the files and folders in the active pane.
+3. Choose **File › Copy to Other Pane** or press F5.
+
+For now this works between two folders on this Mac, which includes connected disks.
+
+If an item with the same name is already at the destination, CleanerFiles does not replace it. The row of the transfer says that it needs a decision, and the rest of the transfer goes on. This version cannot yet ask you what to do, so the item is not copied. To get rid of the transfer, select its row and press ⌫ to cancel it.
+
+## Watch the transfers
+
+- Choose **View › Show Transfers** or press ⇧⌘J to show the transfer panel below the panes. The same again hides it and gives the focus back to the pane.
+- Use **All**, **Active**, **Failed** and **Done** to choose which transfers the panel lists. A paused transfer is only under **All**. **Done** also has the cancelled ones.
+- The button in the toolbar shows how far the active transfers are and how many there are. An orange dot means that a transfer has failed or needs a decision. Click the button for a short list, and **Show All** for the panel.
+- The icon in the Dock has a bar while transfers are active.
+
+## In the transfer panel
+
+- Press Space to pause the selected transfers, and Space again to resume them.
+- Press ⌫ to cancel the selected transfers. CleanerFiles asks first. Files that have already been copied stay where they are. For a finished transfer, ⌫ removes it from the list.
+- Press Return to show the destination folder in the active pane.
+- Press the Right Arrow key to see the items of a transfer, and the Left Arrow key to hide them.
+- Drag a waiting transfer among the other waiting ones to change their order.
+
+## All transfers at once
+
+- Choose **Server › Pause All Transfers** or **Server › Resume All Transfers**. The panel has the buttons **Pause All** and **Resume All**.
+- Choose **Server › Clear Completed** to remove every finished transfer from the list, failed ones too. This does not remove the files that were copied.
+
+## When something goes wrong
+
+If the connection drops, the other side does not answer in time or is too busy, CleanerFiles tries the file again by itself. It makes up to 5 attempts, and waits about 1, 2, 4 and 8 seconds between them. An attempt that got at least 8 MiB further starts the count again. Other errors, such as a missing permission, fail at once.
+
+A failed item does not stop the rest of the transfer. When it has ended, press **Retry** at the end of its row to try only the items that failed.
+
+A full disk pauses the whole transfer, and its row says that the destination is full. Make room, then resume the transfer. The file that it was on is copied again from the start.
+
+If the panel says that the list of transfers could not be read, or that the transfer service has stopped, choose **Try Again** in the panel.
+
+## Quit while transfers are active
+
+When you quit while a transfer is running or waiting its turn, CleanerFiles asks what to do:
+
+- **Quit When Transfers Finish** hides the windows and quits when nothing is active any more. Click the icon in the Dock to see the windows again. They also come back when a transfer needs a decision. If you quit again while CleanerFiles waits, it asks again.
+- **Quit Now** pauses the running transfers and quits. A file that was half copied may start again from the beginning.
+- **Cancel** keeps CleanerFiles open and the transfers running.
+
+Paused and failed transfers do not hold up the quit, and there is no question for them.
+
+The next time you open CleanerFiles, the transfers are still in the list. Those that were running go on by themselves. Those that you had paused stay paused.
+
+## Eject a disk that is in use
+
+If you eject a volume while a transfer uses it, also a paused one, CleanerFiles asks first. **Cancel Transfers and Eject** cancels those transfers, moves the panes and tabs on the volume to your home folder and ejects it. **Cancel** leaves everything as it is.
+
+If something else is still using the volume, CleanerFiles says so. Close the files on it and choose **Try Again**.
+
+Ejecting a volume ejects the whole disk. If the disk has other volumes, make sure first that no transfer uses them.

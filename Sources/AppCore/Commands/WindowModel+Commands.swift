@@ -1,3 +1,4 @@
+import EngineProtocol
 import VFS
 
 extension WindowModel {
@@ -52,10 +53,28 @@ extension WindowModel {
         case .showTabBar: showsTabBar.toggle()
         case .showParentFolderRow: settings.showsParentFolderRow.toggle()
         case .showSidebar: sidebarVisible.toggle()
+        case .showTransfers: bottomPanel.tab = bottomPanel.tab == .transfers ? nil : .transfers
+        case .copyToOtherPane: copyToOtherPane()
+        case .pauseAllTransfers: Task { [transfers] in await transfers?.pauseAll() }
+        case .resumeAllTransfers: Task { [transfers] in await transfers?.resumeAll() }
+        case .clearCompletedTransfers: Task { [transfers] in await transfers?.clearCompleted() }
         case .bigger: changeSize(by: 1)
         case .smaller: changeSize(by: -1)
         default: break
         }
+    }
+
+    /// The items as they are selected now, in one job. `submit` logs a failure.
+    private func copyToOtherPane() {
+        let tab = tab
+        let sources = tab.selectedEntries.compactMap(tab.path(of:)).map {
+            SourceRef(location: Location(fileSystem: tab.location.fileSystem, path: $0))
+        }
+        guard let transfers, !sources.isEmpty else { return }
+        let destination = pane(activePane.other).currentTab.location
+        let spec = JobSpec(
+            operation: .copy(sources: sources, destinationDirectory: destination), conflictPolicy: .ask)
+        Task { try? await transfers.submit(spec) }
     }
 
     private func go(to location: Location, in side: PaneSide? = nil) {
@@ -167,6 +186,8 @@ extension WindowModel {
             return CommandState(isChecked: settings.showsParentFolderRow)
         case .showSidebar:
             return CommandState(isChecked: sidebarVisible)
+        case .showTransfers:
+            return CommandState(isChecked: bottomPanel.tab == .transfers)
         case .back:
             return tab.history.back.isEmpty ? .disabled(.noEarlierFolder) : .enabled
         case .forward:
@@ -185,9 +206,25 @@ extension WindowModel {
         case .open:
             // Not from the kind of the item: the listing is not observable, so a menu would not see the item arrive.
             return tab.selection.names.isEmpty && !isAtParentRow(tab) ? .disabled(.nothingSelected) : .enabled
+        case .copyToOtherPane:
+            // Copies to and from servers are M3.
+            let areLocal = [tab, pane(activePane.other).currentTab].allSatisfy { $0.location.fileSystem == .local }
+            guard transfers != nil, areLocal else { return .disabled(.notAvailableYet) }
+            return tab.selection.names.isEmpty ? .disabled(.nothingSelected) : .enabled
+        case .pauseAllTransfers: return stateForTransfers { $0.count(.active) }
+        case .resumeAllTransfers:
+            // A paused job is in none of the other three.
+            return stateForTransfers { $0.count(.all) - $0.count(.active) - $0.count(.failed) - $0.count(.done) }
+        case .clearCompletedTransfers: return stateForTransfers { $0.count(.failed) + $0.count(.done) }
         default:
             return .disabled(.notAvailableYet)
         }
+    }
+
+    /// `count`: how many jobs the command would act on.
+    private func stateForTransfers(_ count: (TransferQueueModel) -> Int) -> CommandState {
+        guard let transfers else { return .disabled(.notAvailableYet) }
+        return count(transfers) > 0 ? .enabled : .disabled(.nothingToCancel)
     }
 }
 

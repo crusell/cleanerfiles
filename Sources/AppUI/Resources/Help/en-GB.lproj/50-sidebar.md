@@ -19,7 +19,7 @@ Control-click a favourite to move it up or down or to remove it. This never chan
 
 ## Volumes
 
-Control-click a volume that can be ejected and choose **Eject**.
+Control-click a volume that can be ejected and choose **Eject**. This ejects the whole disk. Tabs that show a folder on the volume go to your home folder. If a transfer uses the volume, CleanerFiles asks first, and if something else still uses it, it says so and lets you try again. See the topic Transfers.
 
 ## Tags
 

@@ -518,6 +518,832 @@
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "—" } }
       }
+    },
+    "transfer.action.cancel" : {
+      "comment" : "Accessibility label and tooltip of the button of a transfer row. The argument is the name of the row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel %@" } }
+      }
+    },
+    "transfer.action.pause" : {
+      "comment" : "Accessibility label and tooltip of the button of a transfer row. The argument is the name of the row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Pause %@" } }
+      }
+    },
+    "transfer.action.resume" : {
+      "comment" : "Accessibility label and tooltip of the button of a transfer row. The argument is the name of the row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Resume %@" } }
+      }
+    },
+    "transfer.action.retry" : {
+      "comment" : "Accessibility label and tooltip of the button of a transfer row. The argument is the name of the row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Retry %@" } }
+      }
+    },
+    "transfer.action.retryFailed" : {
+      "comment" : "Accessibility label and tooltip of the button of a transfer row. The argument is the name of the row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Retry only the failed items of %@" } }
+      }
+    },
+    "transfer.action.reveal" : {
+      "comment" : "Accessibility label and tooltip of the button of a transfer row. The argument is the name of the row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show the destination of %@" } }
+      }
+    },
+    "transfer.amount.about" : {
+      "comment" : "How much of a running transfer is done. The arguments are the part done and the total.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ of about %2$@" } }
+      }
+    },
+    "transfer.amount.bytes" : {
+      "comment" : "How much of a running transfer is done. The arguments are the part done and the total.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ of %2$@" } }
+      }
+    },
+    "transfer.amount.items" : {
+      "comment" : "How much of a running transfer is done. The arguments are the part done and the total.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : { "state" : "translated", "value" : "%1$lld of %#@items@" },
+          "substitutions" : {
+            "items" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : { "stringUnit" : { "state" : "translated", "value" : "%arg item" } },
+                  "other" : { "stringUnit" : { "state" : "translated", "value" : "%arg items" } }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "transfer.button.retry" : {
+      "comment" : "Title of the button of a transfer row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Retry" } }
+      }
+    },
+    "transfer.column.action" : {
+      "comment" : "Title or accessibility label of a column of the transfers table.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Action" } }
+      }
+    },
+    "transfer.column.direction" : {
+      "comment" : "Title or accessibility label of a column of the transfers table.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Operation" } }
+      }
+    },
+    "transfer.column.name" : {
+      "comment" : "Title or accessibility label of a column of the transfers table.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name" } }
+      }
+    },
+    "transfer.column.progress" : {
+      "comment" : "Title or accessibility label of a column of the transfers table.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Progress" } }
+      }
+    },
+    "transfer.column.route" : {
+      "comment" : "Title or accessibility label of a column of the transfers table.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "From → To" } }
+      }
+    },
+    "transfer.column.speed" : {
+      "comment" : "Title or accessibility label of a column of the transfers table.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Speed" } }
+      }
+    },
+    "transfer.column.timeLeft" : {
+      "comment" : "Title or accessibility label of a column of the transfers table.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Time Left" } }
+      }
+    },
+    "transfer.decision.caseCollision" : {
+      "comment" : "State of a transfer row that waits for the user to decide about a conflict.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Needs decision: names differ only in capitals" } }
+      }
+    },
+    "transfer.decision.directoryExists" : {
+      "comment" : "State of a transfer row that waits for the user to decide about a conflict.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Needs decision: folder exists" } }
+      }
+    },
+    "transfer.decision.fileExists" : {
+      "comment" : "State of a transfer row that waits for the user to decide about a conflict.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Needs decision: file exists" } }
+      }
+    },
+    "transfer.decision.other" : {
+      "comment" : "State of a transfer row that waits for the user to decide about a conflict.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Needs decision" } }
+      }
+    },
+    "transfer.decision.partialExists" : {
+      "comment" : "State of a transfer row that waits for the user to decide about a conflict.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Needs decision: a partial file exists" } }
+      }
+    },
+    "transfer.decision.remoteChanged" : {
+      "comment" : "State of a transfer row that waits for the user to decide about a conflict.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Needs decision: the file on the server has changed" } }
+      }
+    },
+    "transfer.decision.typeMismatch" : {
+      "comment" : "State of a transfer row that waits for the user to decide about a conflict.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Needs decision: an item of another type is in the way" } }
+      }
+    },
+    "transfer.disclosure" : {
+      "comment" : "Accessibility label of the button that expands a transfer. The argument is the name of the transfer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show the items of %@" } }
+      }
+    },
+    "transfer.kind.file" : {
+      "comment" : "Accessibility description of the symbol of an item of a transfer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "File" } }
+      }
+    },
+    "transfer.kind.folder" : {
+      "comment" : "Accessibility description of the symbol of an item of a transfer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Folder" } }
+      }
+    },
+    "transfer.kind.link" : {
+      "comment" : "Accessibility description of the symbol of an item of a transfer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Symbolic link" } }
+      }
+    },
+    "transfer.name.attributes" : {
+      "comment" : "Name of a transfer of several items. The argument is the number of items.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Change %lld item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Change %lld items" } }
+            }
+          }
+        }
+      }
+    },
+    "transfer.name.copy" : {
+      "comment" : "Name of a transfer of several items. The argument is the number of items.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Copy %lld item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Copy %lld items" } }
+            }
+          }
+        }
+      }
+    },
+    "transfer.name.delete" : {
+      "comment" : "Name of a transfer of several items. The argument is the number of items.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Delete %lld item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Delete %lld items" } }
+            }
+          }
+        }
+      }
+    },
+    "transfer.name.links" : {
+      "comment" : "Name of a transfer of several items. The argument is the number of items.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Create %lld link" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Create %lld links" } }
+            }
+          }
+        }
+      }
+    },
+    "transfer.name.move" : {
+      "comment" : "Name of a transfer of several items. The argument is the number of items.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Move %lld item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Move %lld items" } }
+            }
+          }
+        }
+      }
+    },
+    "transfer.name.rename" : {
+      "comment" : "Name of a transfer of several items. The argument is the number of items.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Rename %lld item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Rename %lld items" } }
+            }
+          }
+        }
+      }
+    },
+    "transfer.name.sync" : {
+      "comment" : "Name of a transfer of several items. The argument is the number of items.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Folder synchronisation" } }
+      }
+    },
+    "transfer.name.trash" : {
+      "comment" : "Name of a transfer of several items. The argument is the number of items.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Move %lld item to the Trash" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Move %lld items to the Trash" } }
+            }
+          }
+        }
+      }
+    },
+    "transfer.operation.attributes" : {
+      "comment" : "Accessibility description of the symbol of the operation of a transfer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Change attributes" } }
+      }
+    },
+    "transfer.operation.copy" : {
+      "comment" : "Accessibility description of the symbol of the operation of a transfer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy" } }
+      }
+    },
+    "transfer.operation.delete" : {
+      "comment" : "Accessibility description of the symbol of the operation of a transfer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete" } }
+      }
+    },
+    "transfer.operation.download" : {
+      "comment" : "Accessibility description of the symbol of the operation of a transfer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Download" } }
+      }
+    },
+    "transfer.operation.file" : {
+      "comment" : "Accessibility description of the symbol of the operation of a transfer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "New file" } }
+      }
+    },
+    "transfer.operation.folder" : {
+      "comment" : "Accessibility description of the symbol of the operation of a transfer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "New folder" } }
+      }
+    },
+    "transfer.operation.link" : {
+      "comment" : "Accessibility description of the symbol of the operation of a transfer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "New link" } }
+      }
+    },
+    "transfer.operation.move" : {
+      "comment" : "Accessibility description of the symbol of the operation of a transfer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move" } }
+      }
+    },
+    "transfer.operation.rename" : {
+      "comment" : "Accessibility description of the symbol of the operation of a transfer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Rename" } }
+      }
+    },
+    "transfer.operation.sync" : {
+      "comment" : "Accessibility description of the symbol of the operation of a transfer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Synchronise" } }
+      }
+    },
+    "transfer.operation.trash" : {
+      "comment" : "Accessibility description of the symbol of the operation of a transfer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move to Trash" } }
+      }
+    },
+    "transfer.operation.upload" : {
+      "comment" : "Accessibility description of the symbol of the operation of a transfer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Upload" } }
+      }
+    },
+    "transfer.reason.alreadyExists" : {
+      "comment" : "Transfer panel: why a transfer failed (alreadyExists).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "An item with that name already exists." } }
+      }
+    },
+    "transfer.reason.attributesNotSet" : {
+      "comment" : "Transfer panel: why a transfer failed (attributesNotSet).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The date or the permissions of the file could not be set." } }
+      }
+    },
+    "transfer.reason.authenticationFailed" : {
+      "comment" : "Transfer panel: why a transfer failed (authenticationFailed).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The credentials were not accepted." } }
+      }
+    },
+    "transfer.reason.busy" : {
+      "comment" : "Transfer panel: why a transfer failed (busy).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The item is in use." } }
+      }
+    },
+    "transfer.reason.certificateRejected" : {
+      "comment" : "Transfer panel: why a transfer failed (certificateRejected).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Stopped because the certificate of the server was not trusted." } }
+      }
+    },
+    "transfer.reason.connectionLost" : {
+      "comment" : "Transfer panel: why a transfer failed (connectionLost).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The connection dropped." } }
+      }
+    },
+    "transfer.reason.connectionRefused" : {
+      "comment" : "Transfer panel: why a transfer failed (connectionRefused).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server refused the connection." } }
+      }
+    },
+    "transfer.reason.directoryNotEmpty" : {
+      "comment" : "Transfer panel: why a transfer failed (directoryNotEmpty).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The folder still has contents." } }
+      }
+    },
+    "transfer.reason.engine.copyDiffers" : {
+      "comment" : "Transfer panel: why a transfer failed (copyDiffers).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The copy failed verification." } }
+      }
+    },
+    "transfer.reason.engine.copyHasWrongSize" : {
+      "comment" : "Transfer panel: why a transfer failed (copyHasWrongSize).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The copy is not the same size as the original." } }
+      }
+    },
+    "transfer.reason.engine.copyHasWrongTarget" : {
+      "comment" : "Transfer panel: why a transfer failed (copyHasWrongTarget).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The copied symbolic link does not point where the original does." } }
+      }
+    },
+    "transfer.reason.engine.copySizeUnknown" : {
+      "comment" : "Transfer panel: why a transfer failed (copySizeUnknown).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The size of the copy could not be checked." } }
+      }
+    },
+    "transfer.reason.engine.itemIncomplete" : {
+      "comment" : "Transfer panel: why a transfer failed (itemIncomplete).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The source or the destination of this item is missing." } }
+      }
+    },
+    "transfer.reason.engine.linkTargetUnknown" : {
+      "comment" : "Transfer panel: why a transfer failed (linkTargetUnknown).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The target of the symbolic link could not be read." } }
+      }
+    },
+    "transfer.reason.engine.replacedHoldsSource" : {
+      "comment" : "Transfer panel: why a transfer failed (replacedHoldsSource).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The folder to be replaced contains the original." } }
+      }
+    },
+    "transfer.reason.engine.replacedIsInUse" : {
+      "comment" : "Transfer panel: why a transfer failed (replacedIsInUse).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Another transfer is writing to the folder to be replaced." } }
+      }
+    },
+    "transfer.reason.engine.sourceChanged" : {
+      "comment" : "Transfer panel: why a transfer failed (sourceChanged).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The original has changed." } }
+      }
+    },
+    "transfer.reason.engine.sourcesNotListed" : {
+      "comment" : "Transfer panel: why a transfer failed (sourcesNotListed).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Some of the chosen items could not be listed." } }
+      }
+    },
+    "transfer.reason.general" : {
+      "comment" : "Transfer panel: why a transfer failed (general).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Something unexpected went wrong." } }
+      }
+    },
+    "transfer.reason.hostKeyRejected" : {
+      "comment" : "Transfer panel: why a transfer failed (hostKeyRejected).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Stopped because the host key of the server was not trusted." } }
+      }
+    },
+    "transfer.reason.hostNotFound" : {
+      "comment" : "Transfer panel: why a transfer failed (hostNotFound). %@ is the name of the server.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server “%@” could not be found." } }
+      }
+    },
+    "transfer.reason.insufficientSpace" : {
+      "comment" : "Transfer panel: why a transfer failed (insufficientSpace).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The destination is full." } }
+      }
+    },
+    "transfer.reason.isADirectory" : {
+      "comment" : "Transfer panel: why a transfer failed (isADirectory).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The item is a folder, not a file." } }
+      }
+    },
+    "transfer.reason.jobGone" : {
+      "comment" : "Transfer panel: why a transfer failed (jobGone).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The transfer is no longer in the queue." } }
+      }
+    },
+    "transfer.reason.nameInvalid" : {
+      "comment" : "Transfer panel: why a transfer failed (nameInvalid).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The name is not allowed, or the folder would be put into itself." } }
+      }
+    },
+    "transfer.reason.notADirectory" : {
+      "comment" : "Transfer panel: why a transfer failed (notADirectory).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The item is not a folder." } }
+      }
+    },
+    "transfer.reason.notFound" : {
+      "comment" : "Transfer panel: why a transfer failed (notFound).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The item no longer exists." } }
+      }
+    },
+    "transfer.reason.permissionDenied" : {
+      "comment" : "Transfer panel: why a transfer failed (permissionDenied).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The account or the location does not allow this." } }
+      }
+    },
+    "transfer.reason.queueNotOpen" : {
+      "comment" : "Transfer panel: why a transfer failed (queueNotOpen).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The transfer queue is not open." } }
+      }
+    },
+    "transfer.reason.quotaExceeded" : {
+      "comment" : "Transfer panel: why a transfer failed (quotaExceeded).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The destination is over its quota." } }
+      }
+    },
+    "transfer.reason.readOnly" : {
+      "comment" : "Transfer panel: why a transfer failed (readOnly).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The location is read-only." } }
+      }
+    },
+    "transfer.reason.serverBusy" : {
+      "comment" : "Transfer panel: why a transfer failed (serverBusy).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server is too busy." } }
+      }
+    },
+    "transfer.reason.timedOut" : {
+      "comment" : "Transfer panel: why a transfer failed (timedOut).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server did not answer in time." } }
+      }
+    },
+    "transfer.reason.unsupported" : {
+      "comment" : "Transfer panel: why a transfer failed (unsupported).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This server or location cannot do this." } }
+      }
+    },
+    "transfer.row.active" : {
+      "comment" : "Accessibility label of a transfer row. The arguments are its name, operation and state, or the label so far and the percentage.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@, %2$@, active, %3$@" } }
+      }
+    },
+    "transfer.row.label" : {
+      "comment" : "Accessibility label of a transfer row. The arguments are its name, operation and state, or the label so far and the percentage.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@, %2$@, %3$@" } }
+      }
+    },
+    "transfer.row.percent" : {
+      "comment" : "Accessibility label of a transfer row. The arguments are its name, operation and state, or the label so far and the percentage.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@, %2$@" } }
+      }
+    },
+    "transfer.speed" : {
+      "comment" : "Speed of a transfer. The argument is an amount of data.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@/s" } }
+      }
+    },
+    "transfer.state.between" : {
+      "comment" : "State of a transfer row. The arguments are folder names, times, counts, states or reasons, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ → %2$@ · %3$@" } }
+      }
+    },
+    "transfer.state.cancelled" : {
+      "comment" : "State of a transfer row. The arguments are folder names, times, counts, states or reasons, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancelled" } }
+      }
+    },
+    "transfer.state.done" : {
+      "comment" : "State of a transfer row. The arguments are folder names, times, counts, states or reasons, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Done" } }
+      }
+    },
+    "transfer.state.doneAt" : {
+      "comment" : "State of a transfer row. The arguments are folder names, times, counts, states or reasons, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "done %@" } }
+      }
+    },
+    "transfer.state.failed" : {
+      "comment" : "State of a transfer row. The arguments are folder names, times, counts, states or reasons, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Failed" } }
+      }
+    },
+    "transfer.state.failedReason" : {
+      "comment" : "State of a transfer row. The arguments are folder names, times, counts, states or reasons, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Failed: %@" } }
+      }
+    },
+    "transfer.state.offline" : {
+      "comment" : "State of a transfer row. The arguments are folder names, times, counts, states or reasons, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Waiting for connection" } }
+      }
+    },
+    "transfer.state.partlyFailed" : {
+      "comment" : "State of a transfer row. The arguments are folder names, times, counts, states or reasons, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld item failed" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld items failed" } }
+            }
+          }
+        }
+      }
+    },
+    "transfer.state.paused" : {
+      "comment" : "State of a transfer row. The arguments are folder names, times, counts, states or reasons, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Paused" } }
+      }
+    },
+    "transfer.state.pausedFull" : {
+      "comment" : "State of a transfer row. The arguments are folder names, times, counts, states or reasons, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Paused: the destination is full" } }
+      }
+    },
+    "transfer.state.pausedRestored" : {
+      "comment" : "State of a transfer row. The arguments are folder names, times, counts, states or reasons, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Paused after a restart" } }
+      }
+    },
+    "transfer.state.skipped" : {
+      "comment" : "State of a transfer row. The arguments are folder names, times, counts, states or reasons, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Skipped" } }
+      }
+    },
+    "transfer.state.verifying" : {
+      "comment" : "State of a transfer row. The arguments are folder names, times, counts, states or reasons, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Verifying…" } }
+      }
+    },
+    "transfer.state.waiting" : {
+      "comment" : "State of a transfer row. The arguments are folder names, times, counts, states or reasons, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Waiting" } }
+      }
+    },
+    "transfer.state.withReason" : {
+      "comment" : "State of a transfer row. The arguments are folder names, times, counts, states or reasons, already formatted.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@: %2$@" } }
+      }
+    },
+    "transfer.table.label" : {
+      "comment" : "Accessibility label of the transfers table.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Transfers" } }
+      }
+    },
+    "transfer.warning.attributesDropped" : {
+      "comment" : "Transfer panel: warning of an item (attributesDropped).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Some dates, permissions or other attributes could not be kept." } }
+      }
+    },
+    "transfer.warning.dateUnclear" : {
+      "comment" : "Transfer panel: warning of an item (dateUnclear).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Skipped because the dates do not show which file is newer." } }
+      }
+    },
+    "transfer.warning.replacedFileNotRemoved" : {
+      "comment" : "Transfer panel: warning of an item (replacedFileNotRemoved).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The replaced file could not be removed. It is still there with the extension .cfmold." } }
+      }
+    },
+    "transfer.warning.sameFile" : {
+      "comment" : "Transfer panel: warning of an item (sameFile).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Skipped because the original and the destination are the same file." } }
+      }
+    },
+    "transfer.warning.sourceNotRemoved" : {
+      "comment" : "Transfer panel: warning of an item (sourceNotRemoved).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copied, but the original could not be removed." } }
+      }
+    },
+    "transfer.warning.symlinkSkipped" : {
+      "comment" : "Transfer panel: warning of an item (symlinkSkipped).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Skipped because the destination has no symbolic links." } }
+      }
     }
   },
   "version" : "1.0"

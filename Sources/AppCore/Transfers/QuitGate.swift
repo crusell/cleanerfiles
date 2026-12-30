@@ -1,0 +1,149 @@
+import Diagnostics
+import EngineClient
+import EngineProtocol
+import Observation
+
+/// Decides whether the app may quit (transfers.md section 16). Only active jobs hold it up, and the engine is told to
+/// shut down only when the quit can no longer be cancelled.
+@MainActor @Observable public final class QuitGate {
+    /// `later`: `onReply` gives the answer.
+    public enum Answer: Sendable { case now, later }
+    public enum Choice: Sendable { case whenTransfersFinish, now, cancel }
+
+    public struct Question: Equatable, Sendable {
+        /// Follows the queue. 0 when the jobs have ended while the question was open.
+        public let activeJobs: Int
+    }
+
+    private static let shutdownLimit = Duration.seconds(5)
+
+    /// Set while the user has to choose.
+    public private(set) var question: Question?
+    /// Quit When Transfers Finish was chosen.
+    public private(set) var isWaitingToQuit = false
+    /// Answers the termination that `shouldTerminate` answered with `later`.
+    @ObservationIgnored public var onReply: ((Bool) -> Void)?
+    /// Starts a termination. It is called in a task of the main actor. `NSApplication.terminate` must not run inside
+    /// that: it waits there for the reply, and no other task of the main actor runs meanwhile, so none could reply.
+    @ObservationIgnored public var onTerminate: (() -> Void)?
+    @ObservationIgnored public var onHideWindows: (() -> Void)?
+    /// A transfer needs a decision while the app waits to quit, or the user no longer wants to quit.
+    @ObservationIgnored public var onBringForward: (() -> Void)?
+
+    @ObservationIgnored private let transfers: TransferQueueModel
+    @ObservationIgnored private let engine: JobEngine
+    @ObservationIgnored private let clock: any Clock<Duration>
+    @ObservationIgnored private let log = Log(.appCore)
+    /// The quit can no longer be cancelled.
+    @ObservationIgnored private var isEnding = false
+    @ObservationIgnored private var hasReplied = false
+    /// Calls `onTerminate`, or has done so since the last choice.
+    @ObservationIgnored private var terminating: Task<Void, Never>?
+    /// The jobs that needed a decision when the queue last changed while the app waited.
+    @ObservationIgnored private var needingDecision: Set<JobID> = []
+
+    public init(transfers: TransferQueueModel, engine: JobEngine, clock: any Clock<Duration> = ContinuousClock()) {
+        self.transfers = transfers
+        self.engine = engine
+        self.clock = clock
+        transfers.observe(self) { [weak self] _ in self?.queueChanged() }
+    }
+
+    public func shouldTerminate() -> Answer {
+        if isEnding || question != nil { return .later }
+        let jobs = activeJobs
+        if jobs > 0 {
+            question = Question(activeJobs: jobs)
+            return .later
+        }
+        isWaitingToQuit = false
+        guard hasSession else { return .now }
+        end()
+        return .later
+    }
+
+    public func choose(_ choice: Choice) {
+        guard question != nil else { return }
+        question = nil
+        switch choice {
+        case .now: end()
+        case .cancel:
+            let wasWaiting = isWaitingToQuit
+            isWaitingToQuit = false
+            onReply?(false)
+            if wasWaiting { onBringForward?() }
+        case .whenTransfersFinish:
+            isWaitingToQuit = true
+            terminating?.cancel()
+            terminating = nil
+            needingDecision = []
+            onReply?(false)
+            onHideWindows?()
+            queueChanged()
+        }
+    }
+
+    /// Nothing can finish them while the engine is stopped.
+    private var activeJobs: Int { engine.status() == .stopped ? 0 : transfers.count(.active) }
+
+    /// Without one a request would launch the engine.
+    private var hasSession: Bool {
+        switch engine.status() {
+        case .idle, .interrupted, .stopped: false
+        case .starting, .waiting, .running: true
+        }
+    }
+
+    private func queueChanged() {
+        if question != nil {
+            let new = Question(activeJobs: activeJobs)
+            if new != question { question = new }
+            return
+        }
+        guard isWaitingToQuit, !isEnding else { return }
+        let needing = Set(transfers.relevant.filter(\.needsDecision).map(\.id))
+        let isNew = !needing.isSubset(of: needingDecision)
+        needingDecision = needing
+        if isNew { onBringForward?() }
+        if activeJobs == 0 { terminateSoon() }
+    }
+
+    private func terminateSoon() {
+        guard terminating == nil else { return }
+        terminating = Task {
+            guard !Task.isCancelled else { return }
+            // Much can have happened since.
+            guard isWaitingToQuit, !isEnding, question == nil, activeJobs == 0 else {
+                terminating = nil
+                return
+            }
+            onTerminate?()
+        }
+    }
+
+    private func end() {
+        isEnding = true
+        guard hasSession else {
+            Task { reply() }
+            return
+        }
+        let limit = Task {
+            try? await clock.sleep(for: Self.shutdownLimit)
+            guard !Task.isCancelled, !hasReplied else { return }
+            log.warning("The engine did not shut down in time")
+            reply()
+        }
+        Task {
+            // Whatever it answers, the app quits.
+            _ = try? await engine.send(.prepareShutdown)
+            limit.cancel()
+            reply()
+        }
+    }
+
+    private func reply() {
+        guard !hasReplied else { return }
+        hasReplied = true
+        onReply?(true)
+    }
+}

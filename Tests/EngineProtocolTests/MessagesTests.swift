@@ -25,6 +25,7 @@ private struct FutureJobStateChange: Codable, Sendable {
     var counters = Samples.jobStateChange.counters
     var changedDirectories = Samples.jobStateChange.changedDirectories
     var summary = Samples.jobStateChange.summary
+    var revision = Samples.jobStateChange.revision
 }
 
 private func json(_ value: some Encodable) throws -> String {
@@ -115,6 +116,17 @@ struct Unit_Engine_Messages {
         }
         for request in Samples.engineRequests {
             try expectRoundTrip(EngineMessage.request(id: Samples.id, request))
+        }
+    }
+
+    @Test func aJobAndAStateChangeKeepTheirRevision() throws {
+        let job = try #require(
+            Samples.replies.lazy.compactMap { if case .jobs(let jobs) = $0 { jobs.first } else { nil } }.first)
+        for (encoder, decoded) in try roundTrips(Message(job)) {
+            #expect(decoded.body.revision == 42, "\(encoder)")
+        }
+        for (encoder, decoded) in try roundTrips(Message(Samples.jobStateChange)) {
+            #expect(decoded.body.revision == 41, "\(encoder)")
         }
     }
 

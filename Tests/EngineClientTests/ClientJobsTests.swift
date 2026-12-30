@@ -123,6 +123,77 @@ struct Unit_Engine_ClientJobs {
         #expect(events == [event])
     }
 
+    // MARK: renewSession
+
+    private static func event(_ state: JobState) -> EngineEvent {
+        .jobStateChanged(
+            JobStateChange(
+                jobID: jobID, state: state, pauseReason: nil, counters: counters, changedDirectories: [],
+                summary: nil))
+    }
+
+    /// `next` checks that `hello` is the first request of a session.
+    @Test func afterRenewSessionTheNextRequestMakesANewSession() async throws {
+        let running = Task { [client] in try await client.jobs() }
+        let first = try await engine.next()
+        let id = try await first.nextRequest().id
+        first.send(Self.event(.queued))
+
+        client.renewSession()
+        await #expect(throws: VFSError.cancelled) { try await running.value }
+        #expect(client.status == .idle)
+        // After `hello` and `listJobs`. The released session cancels its channel once more.
+        #expect(first.calls.dropFirst(2).prefix(2) == [.send(.cancelRequest(id)), .cancel])
+        client.renewSession()  // there is no session now
+        #expect(engine.channels.count == 1)
+
+        let next = Task { [client] in try await client.jobs() }
+        let second = try await engine.next(processID: 2)
+        try await answer(.listJobs, on: second, with: .jobs([]))
+        #expect(try await next.value.isEmpty)
+        first.send(Self.event(.failed))
+        first.interrupt()
+        second.send(Self.event(.running))
+        #expect(engine.channels.count == 2)
+
+        client.close()
+        var updates: [EngineUpdate] = []
+        for await update in client.updates { updates.append(update) }
+        #expect(
+            updates == [
+                .status(.starting), .status(.running(HelloReply(processID: 1))), .event(Self.event(.queued)),
+                .status(.idle), .status(.starting), .status(.running(HelloReply(processID: 2))),
+                .event(Self.event(.running)), .status(.idle),
+            ])
+    }
+
+    @Test func renewSessionDoesNothingAfterClose() async throws {
+        let running = Task { [client] in try await client.jobs() }
+        let channel = try await engine.next()
+        _ = try await channel.nextRequest()
+        client.close()
+        await #expect(throws: VFSError.cancelled) { try await running.value }
+        let requests = channel.requests.map(\.request)
+        client.renewSession()
+        #expect(client.status == .idle)
+        #expect(channel.requests.map(\.request) == requests)
+        await #expect(throws: VFSError.connectionLost) { try await client.jobs() }
+        #expect(engine.channels.count == 1)
+    }
+
+    @Test func renewSessionLeavesAStoppedClientStopped() async throws {
+        for _ in 0..<3 {
+            let running = Task { [client] in try await client.jobs() }
+            try await engine.next().interrupt()
+            await #expect(throws: VFSError.connectionLost) { try await running.value }
+        }
+        #expect(client.status == .stopped)
+        client.renewSession()
+        #expect(client.status == .stopped)
+        await #expect(throws: VFSError.connectionLost) { try await client.jobs() }
+        #expect(engine.channels.count == 3)
+    }
+
     // MARK: measureTree
 
     /// Nothing reads a stream before both walks have their replies.

@@ -31,7 +31,7 @@ struct Unit_App_Help {
         #expect(
             topics.map(\.id) == [
                 "two-panes", "browsing", "file-list", "column-view", "icon-view", "search-and-filter", "tabs",
-                "quick-look", "sidebar",
+                "quick-look", "sidebar", "transfers",
                 "hidden-files",
                 "full-disk-access",
                 "keyboard-shortcuts",
@@ -41,8 +41,10 @@ struct Unit_App_Help {
     @Test("Every menu item that a page names is there under that name, and works")
     func menuItems() throws {
         let root = Location(fileSystem: .local, path: .root)
+        // Without a queue the commands of the transfers are not available yet.
         let window = WindowModel(
-            first: PaneModel(tab: TabModel(location: root)), second: PaneModel(tab: TabModel(location: root)))
+            first: PaneModel(tab: TabModel(location: root)), second: PaneModel(tab: TabModel(location: root)),
+            transfers: TransferQueueModel(engine: FakeEngine().engine))
         var paths: Set<String> = []
         for menu in MenuBar.Menu.allCases {
             let menuTitle = MenuBar.title(for: "\(menu)")
@@ -61,6 +63,7 @@ struct Unit_App_Help {
             }
         }
         var named: Set<String> = []
+        var ofTransfers: Set<String> = []
         var count = 0
         for topic in topics {
             for block in topic.blocks {
@@ -74,12 +77,14 @@ struct Unit_App_Help {
                     guard name.contains("›") else { continue }
                     count += 1
                     if topic.id == "search-and-filter" { named.insert(name) }
+                    if topic.id == "transfers" { ofTransfers.insert(name) }
                     #expect(paths.contains(name), "\(topic.id)")
                 }
             }
         }
         #expect(count > 20)
         #expect(named == ["Edit › Find", "Edit › Filter in Pane", "View › Show Hidden Files"])
+        #expect(ofTransfers.contains("File › Copy to Other Pane"))
     }
 
     // MARK: - Markdown

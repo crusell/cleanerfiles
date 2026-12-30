@@ -14,7 +14,6 @@ final class Unit_App_Sidebar {
     private let root: URL
     private let home: VFSPath
     private let mounted = AsyncStream.makeStream(of: [VFSPath: MountedVolume].self)
-    private let ejected = Recorder<VFSPath>()
     private var store: URL { root.appending(path: "store") }
 
     init() throws {
@@ -39,8 +38,7 @@ final class Unit_App_Sidebar {
     private func services() -> FolderServices {
         testServices(
             InMemoryFileSystem(id: .local), home: home, volumes: { [stream = mounted.stream] in stream },
-            library: { [store] in try ConnectionLibrary(directory: store, defaultFavourites: $0) },
-            eject: { [ejected] in ejected.append($0) })
+            library: { [store] in try ConnectionLibrary(directory: store, defaultFavourites: $0) })
     }
 
     private func inHome(_ names: String...) throws -> Location {
@@ -106,8 +104,6 @@ final class Unit_App_Sidebar {
             ["Macintosh HD", "Disk 2", "zip"])
         #expect(items(.locations, of: sidebar).map(\.canEject) == [false, false, true])
         #expect(sidebar.item(at: Location(fileSystem: .local, path: zip)) == .volume(zip))
-        await sidebar.eject(zip)
-        #expect(ejected.values == [zip])
         try await mount([.root: root], ["Macintosh HD"])
     }
 

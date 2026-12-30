@@ -59,6 +59,10 @@ public final class PaneFolder {
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
 
     @ObservationIgnored private let columnListings: ColumnListings
+    /// For jobs that change a column. `ColumnListings` has another one of each column for its watcher. Both follow every
+    /// read of the column, so the pause after a read holds for both.
+    @ObservationIgnored private var columnRefreshes:
+        [(column: FolderColumn, refresh: FolderRefresh, following: Task<Void, Never>)] = []
 
     @ObservationIgnored private var visit: Visit?
     @ObservationIgnored private var isVisible = false
@@ -111,6 +115,7 @@ public final class PaneFolder {
         measuring?.cancel()
         askingCapabilities?.cancel()
         askingFreeSpace?.cancel()
+        for column in columnRefreshes { column.following.cancel() }
     }
 
     public func windowBecameKey() {
@@ -118,6 +123,14 @@ public final class PaneFolder {
             let lastEnd = visit.refresh.lastEnd, now() - lastEnd > Self.oldListing
         else { return }
         visit.refresh.request()
+    }
+
+    /// A job has changed these folders. A pane that is hidden reads its folder again when it is shown.
+    func directoriesChanged(_ directories: Set<Location>) {
+        if isVisible, let visit, isCurrent(visit), visit.search == nil, directories.contains(visit.location) {
+            visit.refresh.request()
+        }
+        for (column, refresh, _) in columnRefreshes where directories.contains(column.location) { refresh.request() }
     }
 
     /// The folder that the user typed for the current tab. Does not look whether it exists.
@@ -181,7 +194,17 @@ public final class PaneFolder {
             Task { [weak folder] in folder?.followColumns() }
         }
         let isVisible = window.visiblePanes.contains(side)
-        columnListings.follow(isVisible ? tab.folderColumns.filter { !$0.isActive } : [])
+        let columns = isVisible ? tab.folderColumns.filter { !$0.isActive } : []
+        columnListings.follow(columns)
+        for old in columnRefreshes where !columns.contains(where: { $0 === old.column }) { old.following.cancel() }
+        columnRefreshes = columns.map { column in
+            if let known = columnRefreshes.first(where: { $0.column === column }) { return known }
+            let refresh = FolderRefresh(column.listing, now: now, sleep: sleep)
+            let following = Task { [updates = column.listing.changes] in
+                for await update in updates { refresh.follow(update) }
+            }
+            return (column, refresh, following)
+        }
     }
 
     /// Whether the pane still shows this visit. Also right after a navigation that `follow` has not dealt with yet.

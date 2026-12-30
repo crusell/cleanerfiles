@@ -757,6 +757,69 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Previous Tab" } }
       }
     },
+    "eject.cancel" : {
+      "comment" : "Button of the alerts of an eject.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "eject.failed.text" : {
+      "comment" : "Alert when an eject failed for another reason.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The volume could not be ejected." } }
+      }
+    },
+    "eject.failed.title %@" : {
+      "comment" : "Alert title; the argument is the volume name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%@” could not be ejected" } }
+      }
+    },
+    "eject.inUse.text %@" : {
+      "comment" : "Alert text; the argument is the volume name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%@” is in use. Close the files on it, then try again." } }
+      }
+    },
+    "eject.transfers.confirm" : {
+      "comment" : "Button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel Transfers and Eject" } }
+      }
+    },
+    "eject.transfers.text %@" : {
+      "comment" : "Alert text; the argument is the volume name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "These transfers use “%@”." } }
+      }
+    },
+    "eject.transfers.title %lld" : {
+      "comment" : "Alert title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Cancel %lld transfer and eject?" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Cancel %lld transfers and eject?" } }
+            }
+          }
+        }
+      }
+    },
+    "eject.tryAgain" : {
+      "comment" : "Button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Try Again" } }
+      }
+    },
     "key.escape" : {
       "comment" : "Name of a key in the Keyboard Shortcuts topic of the Help.",
       "extractionState" : "manual",
@@ -839,6 +902,55 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Window" } }
+      }
+    },
+    "quit.cancel" : {
+      "comment" : "Button of the question at quit.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "quit.now" : {
+      "comment" : "Button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Quit Now" } }
+      }
+    },
+    "quit.text" : {
+      "comment" : "Text below the title of the question at quit.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "If you quit now, running transfers are paused." } }
+      }
+    },
+    "quit.title %lld" : {
+      "comment" : "Title of the question at quit.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld transfer is active" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld transfers are active" } }
+            }
+          }
+        }
+      }
+    },
+    "quit.title.finished" : {
+      "comment" : "Title of the question at quit when the last job has ended meanwhile.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The transfers have finished" } }
+      }
+    },
+    "quit.whenFinished" : {
+      "comment" : "Button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Quit When Transfers Finish" } }
       }
     },
     "search.done" : {
@@ -1091,6 +1203,447 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "View" } }
+      }
+    },
+    "transfers.banner.discard" : {
+      "comment" : "Button of a banner.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Discard Queue" } }
+      }
+    },
+    "transfers.banner.dismiss" : {
+      "comment" : "Button of a banner.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Dismiss" } }
+      }
+    },
+    "transfers.banner.hideDetails" : {
+      "comment" : "Button of a banner.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Hide Details" } }
+      }
+    },
+    "transfers.banner.showDetails" : {
+      "comment" : "Button of a banner.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Details" } }
+      }
+    },
+    "transfers.banner.tryAgain" : {
+      "comment" : "Button of a banner.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Try Again" } }
+      }
+    },
+    "transfers.cancel.confirm" : {
+      "comment" : "Button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel Transfers" } }
+      }
+    },
+    "transfers.cancel.keep" : {
+      "comment" : "Button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Keep Transferring" } }
+      }
+    },
+    "transfers.cancel.text" : {
+      "comment" : "Alert text.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Files that have already been transferred stay where they are." } }
+      }
+    },
+    "transfers.cancel.title %lld" : {
+      "comment" : "Alert title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Cancel %lld transfer?" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Cancel %lld transfers?" } }
+            }
+          }
+        }
+      }
+    },
+    "transfers.clearCompleted" : {
+      "comment" : "Button of the transfers panel.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Clear Completed" } }
+      }
+    },
+    "transfers.close" : {
+      "comment" : "Label of the close button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Close Transfers Panel" } }
+      }
+    },
+    "transfers.empty.text" : {
+      "comment" : "Empty transfers panel.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy files to the other pane with F5." } }
+      }
+    },
+    "transfers.empty.title" : {
+      "comment" : "Empty transfers panel.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No Transfers" } }
+      }
+    },
+    "transfers.filter" : {
+      "comment" : "Label of the filter control.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Filter" } }
+      }
+    },
+    "transfers.filter.active %lld" : {
+      "comment" : "Segment of the filter; the number of jobs.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Active %lld" } }
+      }
+    },
+    "transfers.filter.all %lld" : {
+      "comment" : "Segment of the filter; the number of jobs.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "All %lld" } }
+      }
+    },
+    "transfers.filter.done %lld" : {
+      "comment" : "Segment of the filter; the number of jobs.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Done %lld" } }
+      }
+    },
+    "transfers.filter.failed %lld" : {
+      "comment" : "Segment of the filter; the number of jobs.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Failed %lld" } }
+      }
+    },
+    "transfers.name.items %lld" : {
+      "comment" : "Name of a job of several items in the popover.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld items" } }
+            }
+          }
+        }
+      }
+    },
+    "transfers.name.sync" : {
+      "comment" : "Name of a job in the popover.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Folder synchronisation" } }
+      }
+    },
+    "transfers.operation.copy" : {
+      "comment" : "Operation of a job.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy" } }
+      }
+    },
+    "transfers.operation.delete" : {
+      "comment" : "Operation of a job.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete" } }
+      }
+    },
+    "transfers.operation.download" : {
+      "comment" : "Operation of a job.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Download" } }
+      }
+    },
+    "transfers.operation.move" : {
+      "comment" : "Operation of a job.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move" } }
+      }
+    },
+    "transfers.operation.other" : {
+      "comment" : "Operation of a job.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "File operation" } }
+      }
+    },
+    "transfers.operation.trash" : {
+      "comment" : "Operation of a job.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move to Trash" } }
+      }
+    },
+    "transfers.operation.upload" : {
+      "comment" : "Operation of a job.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Upload" } }
+      }
+    },
+    "transfers.pauseAll" : {
+      "comment" : "Button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Pause All" } }
+      }
+    },
+    "transfers.problem.cache.text" : {
+      "comment" : "Banner text.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Previews of remote files may not work." } }
+      }
+    },
+    "transfers.problem.cache.title" : {
+      "comment" : "Banner title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The cache for previews is not available" } }
+      }
+    },
+    "transfers.problem.list.text" : {
+      "comment" : "Banner text.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "What the panel shows may be out of date." } }
+      }
+    },
+    "transfers.problem.list.title" : {
+      "comment" : "Banner title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The list of transfers could not be read" } }
+      }
+    },
+    "transfers.problem.replaced.detail %@" : {
+      "comment" : "Banner detail; the argument is a file path.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The old queue is in %@" } }
+      }
+    },
+    "transfers.problem.replaced.text" : {
+      "comment" : "Banner text.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "It has been set aside, and a new queue has been started." } }
+      }
+    },
+    "transfers.problem.replaced.title" : {
+      "comment" : "Banner title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The saved transfer queue could not be read" } }
+      }
+    },
+    "transfers.problem.stopped.detail" : {
+      "comment" : "Banner detail.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The service that carries out transfers quit unexpectedly several times in a short time." } }
+      }
+    },
+    "transfers.problem.stopped.text" : {
+      "comment" : "Banner text.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Nothing is transferred until it runs again." } }
+      }
+    },
+    "transfers.problem.stopped.title" : {
+      "comment" : "Banner title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The transfer service has stopped" } }
+      }
+    },
+    "transfers.problem.unavailable.text" : {
+      "comment" : "Banner text.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The queue cannot be opened." } }
+      }
+    },
+    "transfers.problem.unavailable.title" : {
+      "comment" : "Banner title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The transfer queue is not available" } }
+      }
+    },
+    "transfers.resumeAll" : {
+      "comment" : "Button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Resume All" } }
+      }
+    },
+    "transfers.showAll" : {
+      "comment" : "Link of the popover that opens the panel.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show All" } }
+      }
+    },
+    "transfers.speed %@" : {
+      "comment" : "A speed; the argument is an amount of data.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@/s" } }
+      }
+    },
+    "transfers.state.cancelled" : {
+      "comment" : "State of a job.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancelled" } }
+      }
+    },
+    "transfers.state.completed" : {
+      "comment" : "State of a job.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Completed" } }
+      }
+    },
+    "transfers.state.decision" : {
+      "comment" : "State of a job.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Needs decision" } }
+      }
+    },
+    "transfers.state.failed" : {
+      "comment" : "State of a job.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Failed" } }
+      }
+    },
+    "transfers.state.offline" : {
+      "comment" : "State of a job.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Waiting for connection" } }
+      }
+    },
+    "transfers.state.paused" : {
+      "comment" : "State of a job.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Paused" } }
+      }
+    },
+    "transfers.state.waiting" : {
+      "comment" : "State of a job.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Waiting" } }
+      }
+    },
+    "transfers.title" : {
+      "comment" : "Title of the transfers panel.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Transfers" } }
+      }
+    },
+    "transfers.total.estimate %@" : {
+      "comment" : "Header; the argument is a speed.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ in total (totals are estimates)" } }
+      }
+    },
+    "transfers.total.speed %@" : {
+      "comment" : "Header; the argument is a speed.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ in total" } }
+      }
+    },
+    "transfers.total.speedAndTime %@ %@" : {
+      "comment" : "Header; a speed and a duration.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ in total · %@ left" } }
+      }
+    },
+    "transfers.value.active %lld" : {
+      "comment" : "Part of the value of the toolbar item.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld active transfer" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld active transfers" } }
+            }
+          }
+        }
+      }
+    },
+    "transfers.value.decision" : {
+      "comment" : "Part of the value of the toolbar item.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "a transfer needs a decision" } }
+      }
+    },
+    "transfers.value.done %@" : {
+      "comment" : "Part of the value of the toolbar item; a percentage.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ done" } }
+      }
+    },
+    "transfers.value.failed %lld" : {
+      "comment" : "Part of the value of the toolbar item.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld failed transfer" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld failed transfers" } }
+            }
+          }
+        }
+      }
+    },
+    "transfers.value.idle" : {
+      "comment" : "Value of the toolbar item.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No active transfers" } }
       }
     },
     "window.subtitle %@ %@" : {

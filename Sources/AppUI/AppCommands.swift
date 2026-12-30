@@ -43,6 +43,10 @@ struct AppCommands: Commands {
         // Another window, such as the About panel, has no model.
         case .closeTab where window == nil, .closeWindow where window == nil:
             NSApplication.shared.keyWindow?.performClose(nil)
+        case .showTransfers:
+            window?.perform(command)
+            // The panel that a key opens takes the focus (ui.md section 3.4).
+            if window?.bottomPanel.tab != nil { window?.bottomPanelHasFocus = true }
         default: window?.perform(command)
         }
     }

@@ -257,4 +257,62 @@ struct Unit_App_WindowModel {
         #expect(identities(window.pane(.second).tabs) == second)
         #expect(requests.values.isEmpty)
     }
+
+    // MARK: - Bottom panel
+
+    @Test("Show Transfers toggles the panel and its check mark; hiding gives the focus to the active pane once")
+    func showTransfers() throws {
+        let window = try makeWindow()
+        var focused = 0
+        window.onFocusFileView = { focused += 1 }
+        #expect(window.bottomPanel == BottomPanelState())
+        #expect(window.state(of: .showTransfers) == .enabled)
+
+        window.perform(.showTransfers)
+        #expect(window.bottomPanel.tab == .transfers)
+        #expect(window.state(of: .showTransfers) == CommandState(isChecked: true))
+        #expect(focused == 0)
+
+        window.bottomPanel.height = 300
+        window.bottomPanelHasFocus = true
+        window.perform(.showTransfers)
+        #expect(window.bottomPanel == BottomPanelState(height: 300))
+        #expect(!window.bottomPanelHasFocus)
+        #expect(window.state(of: .showTransfers) == .enabled)
+        #expect(focused == 1)
+    }
+
+    @Test("The default height is the header and seven rows, and more than the minimum")
+    func panelHeight() {
+        #expect(BottomPanelState.defaultHeight == 244)
+        #expect(BottomPanelState.minimumHeight < BottomPanelState.defaultHeight)
+    }
+
+    @Test("Focus Next Region goes through a visible bottom panel after the panes, and leaves a hidden one out")
+    func panelRegion() throws {
+        let window = try makeWindow()
+        // nil: the sidebar.
+        func move(_ command: Command) -> String? {
+            // As the views do.
+            window.onFocusFileView = { window.sidebarHasFocus = false }
+            window.perform(command)
+            if window.sidebarHasFocus {
+                #expect(!window.bottomPanelHasFocus)
+                return nil
+            }
+            if window.bottomPanelHasFocus { return "panel" }
+            return window.activePane == .first ? "first" : "second"
+        }
+        window.perform(.showTransfers)
+        #expect(
+            (1...5).map { _ in move(.focusNextRegion) } == ["second", "panel", nil, "first", "second"])
+        #expect((1...4).map { _ in move(.focusPreviousRegion) } == ["first", nil, "panel", "second"])
+
+        window.layout = .single
+        #expect((1...3).map { _ in move(.focusNextRegion) } == ["panel", nil, "second"])
+
+        window.layout = .sideBySide
+        window.perform(.showTransfers)
+        #expect((1...3).map { _ in move(.focusNextRegion) } == [nil, "first", "second"])
+    }
 }
