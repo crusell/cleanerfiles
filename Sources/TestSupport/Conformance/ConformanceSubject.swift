@@ -36,6 +36,8 @@ public struct ConformanceSubject: Sendable, CustomTestStringConvertible {
     public var normalise: @Sendable (FileName) -> FileName
     /// Names of C32 that the server cannot hold, so that the backend refuses them.
     public var refusedNames: Set<FileName>
+    /// Folders exist only through what is in them, as in S3: no write misses its parent, and none can be renamed.
+    public var hasImpliedFolders: Bool
     /// Files that the volume itself adds beside others, such as "._name" on exFAT. The checks leave them out of listings.
     public var isCompanion: @Sendable (Entry) -> Bool
     /// `nil` when there is nothing to connect to.
@@ -49,6 +51,7 @@ public struct ConformanceSubject: Sendable, CustomTestStringConvertible {
         name: String, id: FileSystemID, scratch: VFSPath, seed: VFSPath, deniedFile: VFSPath? = nil,
         deniedDirectory: VFSPath? = nil, partSize: Int? = nil, unrepresentableName: String? = nil,
         normalise: @escaping @Sendable (FileName) -> FileName = { $0 }, refusedNames: Set<FileName> = [],
+        hasImpliedFolders: Bool = false,
         isCompanion: @escaping @Sendable (Entry) -> Bool = { _ in false }, connectErrors: ConnectErrors? = nil,
         writer: (@Sendable () async throws -> any FileSystem)? = nil,
         connect: @escaping @Sendable () async throws -> any FileSystem
@@ -63,6 +66,7 @@ public struct ConformanceSubject: Sendable, CustomTestStringConvertible {
         self.unrepresentableName = unrepresentableName
         self.normalise = normalise
         self.refusedNames = refusedNames
+        self.hasImpliedFolders = hasImpliedFolders
         self.isCompanion = isCompanion
         self.connectErrors = connectErrors
         self.writer = writer
