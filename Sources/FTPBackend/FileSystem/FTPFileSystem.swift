@@ -183,6 +183,11 @@ final class FTPFileSystem: FileSystem {
             await source.close()
             throw error
         }
+        // The listing can have gone into the connection that a refused transfer left. One with lines does not clear the
+        // mark: the connection can still come.
+        if parser.readLines == 0, await session.forgetLeftConnection() {
+            return try await list(command, yield, onLines: onLines, from: open)
+        }
         if parser.unsafeNames + parser.skippedLines > 0 {
             log.warning(
                 """
@@ -304,9 +309,12 @@ final class FTPFileSystem: FileSystem {
         guard offset == 0 || hasREST else { throw VFSError.unsupported(operation: "resume") }
         return try await reporting(.read, path) {
             do {
-                return FTPDownload(
-                    try await session.download("RETR", bytes(path), after: offset > 0 ? [Self.rest(offset)] : [])
-                ) { [self] in await failure($0, .read, at: path) }
+                let content = try await session.download(
+                    "RETR", bytes(path), after: offset > 0 ? [Self.rest(offset)] : [])
+                return FTPDownload(content, failure: { [self] in await failure($0, .read, at: path) }) { [self] in
+                    // `226` does not prove that there was nothing to send.
+                    if let size = try await remoteSize(path), size > offset { throw VFSError.connectionLost }
+                }
             } catch VFSError.other("ftp", 554, _) where offset > 0 {
                 // ProFTPD refuses to start at the end.
                 guard let size = try await remoteSize(path), size <= offset else {

@@ -1,5 +1,6 @@
 import Diagnostics
 import Foundation
+import NIOSSL
 import TestSupport
 import Testing
 import VFS
@@ -16,7 +17,7 @@ struct Integration_FTP_Basics {
 
     /// The names that `seed/legacy.sh` makes, and new ones with the same bytes.
     @Test(.requires(.ftpLegacy)) func namesInOldEncodings() async throws {
-        try await inFolder(of: connect(.ftpLegacy)) { files, home, folder in
+        try await inFolder(of: fileSystem(.ftpLegacy)) { files, home, folder in
             let legacy = try home.appending("legacy")
             let entries = try await files.entries(legacy)
             let cafe = FileName(raw: Data("latin1-caf".utf8 + [0xE9] + ".txt".utf8))
@@ -43,7 +44,7 @@ struct Integration_FTP_Basics {
     }
 
     private func operations(_ server: TestServer) async throws {
-        try await inFolder(of: connect(server)) { files, home, folder in
+        try await inFolder(of: fileSystem(server)) { files, home, folder in
             #expect(try await files.entries(folder) == [])
             let size = 3 << 20
             let content = SeededContent(seed: 9).bytes(at: 0, count: size)
@@ -160,13 +161,30 @@ struct Integration_FTP_Basics {
     }
 }
 
-/// Over plain FTP, as the user of the test servers.
-func connect(_ server: TestServer, id: FileSystemID = .connection(UUID())) async throws -> FTPFileSystem {
-    let address = try #require(TestEndpoints.current.value(for: server.key)).split(separator: ":")
-    let port = try #require(UInt16(address[1]))
+/// As the user of the test servers. TLS trusts their test authority.
+func connect(
+    _ server: TestServer, secure: ConnectionProtocol = .ftp, newestVersion: TLSVersion? = nil,
+    reusesTLSSession: Bool = true
+) async throws -> FTPSession {
+    let endpoint = try #require(TestEndpoints.current.value(for: server.key)).split(separator: ":")
+    var spec = ConnectionSpec(protocol: secure, host: String(endpoint[0]))
+    spec.port = try #require(UInt16(endpoint[1]))
+    spec.user = try #require(TestEndpoints.user)
     let password = try #require(TestEndpoints.password)
-    let session = try await FTPSession.connect(
-        to: spec(port: port, user: try #require(TestEndpoints.user)), makeTLSConfiguration: noTLS,
-        needCredential: { _ in Secret(bytes: password.utf8) })
-    return FTPFileSystem(id: id, session: session)
+    let authority = try #require(TestEndpoints.current.value(for: "CFM_TEST_PKI_DIR")) + "/ca.pem"
+    return try await FTPSession.connect(
+        to: spec,
+        makeTLSConfiguration: {
+            var configuration = TLSConfiguration.makeClientConfiguration()
+            configuration.trustRoots = .file(authority)
+            configuration.maximumTLSVersion = newestVersion
+            return configuration
+        },
+        needCredential: { _ in Secret(bytes: password.utf8) }, reusesTLSSession: reusesTLSSession)
+}
+
+func fileSystem(
+    _ server: TestServer, secure: ConnectionProtocol = .ftp, id: FileSystemID = .connection(UUID())
+) async throws -> FTPFileSystem {
+    FTPFileSystem(id: id, session: try await connect(server, secure: secure))
 }

@@ -8,11 +8,21 @@ import VFS
 /// In that suite, because the tests of one server share its four passive ports and must not run beside each other. Other
 /// test targets run before or after this one.
 extension Integration_FTP_Basics {
-    /// The conformance suite of `testing.md` section 4.2 over plain FTP, against each server.
+    /// The conformance suite of `testing.md` section 4.2, against each server.
     @Suite
     struct Integration_FTP_Conformance {
         @Test(.requires(.ftpMain), arguments: Conformance.checks)
         func vsftpd(_ check: ConformanceCheck) async throws { try await verify(check, Server(endpoint: .ftpMain)) }
+
+        @Test(.requires(.ftpTLS13), arguments: Conformance.checks)
+        func vsftpdTLS13(_ check: ConformanceCheck) async throws {
+            try await verify(check, Server(endpoint: .ftpTLS13, secure: .ftpsExplicit))
+        }
+
+        @Test(.requires(.ftpsImplicit), arguments: Conformance.checks)
+        func vsftpdImplicit(_ check: ConformanceCheck) async throws {
+            try await verify(check, Server(endpoint: .ftpsImplicit, secure: .ftpsImplicit))
+        }
 
         @Test(.requires(.ftpLegacy), arguments: Conformance.checks)
         func vsftpdLegacy(_ check: ConformanceCheck) async throws {
@@ -35,7 +45,7 @@ extension Integration_FTP_Basics {
 
         private func verify(_ check: ConformanceCheck, _ server: Server) async throws {
             let id = FileSystemID.connection(UUID())
-            let files = try await connect(server.endpoint, id: id)
+            let files = try await fileSystem(server.endpoint, secure: server.secure, id: id)
             try await withCleanup {
                 #expect(files.capabilities(at: .root) == server.capabilities)
                 let expected = Self.skipped[check.id].map { ConformanceOutcome.skipped($0) } ?? .passed
@@ -51,6 +61,7 @@ extension Integration_FTP_Basics {
 /// What a server does differently (`testing.md` section 4.2).
 private struct Server {
     let endpoint: TestServer
+    var secure: ConnectionProtocol = .ftp
     var hasMFMT = false
     var posixPermissions = true
     /// The links of the seed tree that it lists as files.

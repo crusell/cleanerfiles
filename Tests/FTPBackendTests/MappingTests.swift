@@ -42,7 +42,8 @@ struct Unit_FTP_Mapping {
         try await play(
             old,
             passive + "C: CWD /d\nS: 250 OK\nC: LIST -a\nS: 502 No\n" + listing("d", "LIST", [line("a b", 5)])
-                + listing("d", "LIST", [])
+                // Twice, because the refusal has left a data connection.
+                + listing("d", "LIST", []) + listing("d", "LIST", [])
         ) { files async throws in
             #expect(try await files.entries(path("d")).map(\.name.display) == ["a b"])
             #expect(try await files.entries(path("d")).isEmpty)
@@ -93,6 +94,8 @@ struct Unit_FTP_Mapping {
         try await play(
             old,
             passive + "C: CWD /d\nS: 250 OK\nC: LIST -a\n" + answer + listing("d", "LIST", [])
+                // The refusal has left a data connection.
+                + (answer.hasPrefix("S: 502") ? listing("d", "LIST", []) : "")
                 + "C: CWD /d/.x\nS: 550 No\nC: SIZE /d/.x\nS: 213 5\nC: MDTM /d/.x\nS: 550 No\n"
         ) { files async throws in
             #expect(try await files.stat(path("d/.x"), followSymlinks: true).size == 5)
@@ -270,6 +273,56 @@ struct Unit_FTP_Mapping {
         let folder = listing("d", "LIST -a", ["drwxr-xr-x 1 u g 1 Jan  1  2020 a b"])
         try await play(old, passive + "C: RETR /d/a b\nS: 550 Failed\n" + odd + folder) { files in
             await expect(.isADirectory(file)) { _ = try await files.openRead(file, offset: 0) }
+        }
+    }
+
+    /// The unused data connection of a refused transfer can take the place of the next one (protocols.md section 6.8).
+    @Test(arguments: [
+        "C: RETR /d/a b\nS: 550 Permission denied\n",
+        "C: REST 1\nS: 350 Go on\nC: RETR /d/a b\nS: 550 Permission denied\n",
+        "C: REST 1\nS: 550 Permission denied\n",
+    ])
+    func anEmptyListingAfterARefusalIsAskedForAgain(_ refusal: String) async throws {
+        let empty = facts(of: "d", [])
+        let one = facts(of: "d", ["type=file;size=1; x"])
+        let refused = passive + refusal
+        let script = refused + one + empty + one + empty + refused + empty + empty
+        try await play([facts, "REST STREAM"], script) { files async throws in
+            let folder = path("d")
+            let offset: UInt64 = refusal.contains("REST") ? 1 : 0
+            await expect(.permissionDenied(file)) { _ = try await files.openRead(file, offset: offset) }
+            // It can wait for longer than one listing.
+            for _ in 1...2 { #expect(try await files.entries(folder).map(\.name.display) == ["x"]) }
+            // Each refusal leaves one connection.
+            #expect(try await files.entries(folder).isEmpty)
+            await expect(.permissionDenied(file)) { _ = try await files.openRead(file, offset: offset) }
+            #expect(try await files.entries(folder).isEmpty)
+        }
+    }
+
+    /// `LIST -a` does not count as unknown to the server because of it.
+    @Test func anEmptyListingAfterARefusalDoesNotChangeTheCommand() async throws {
+        let lines = ["-rw-r--r-- 1 u g 1 Jan  1  2020 .x"]
+        let refused = passive + "C: RETR /d/a b\nS: 550 Permission denied\n"
+        let script =
+            refused + listing("d", "LIST -a", []) + listing("d", "LIST -a", lines) + listing("d", "LIST -a", lines)
+        try await play(old, script) { files async throws in
+            await expect(.permissionDenied(file)) { _ = try await files.openRead(file, offset: 0) }
+            for _ in 1...2 { #expect(try await files.entries(path("d")).map(\.name.display) == [".x"]) }
+        }
+    }
+
+    /// `226` does not prove that no byte was lost.
+    @Test(arguments: [0, 3] as [UInt64]) func aDownloadWithoutAByteIsCheckedBySize(offset: UInt64) async throws {
+        let get =
+            passive + (offset > 0 ? "C: REST \(offset)\nS: 350 Go on\n" : "")
+            + "C: RETR /d/a b\nS: 150 Go\nD: close\nS: 226 Done\nC: SIZE /d/a b\n"
+        try await play(old, get + "S: 213 5\n" + get + "S: 213 \(offset)\n" + get + "S: 550 No\n") {
+            files async throws in
+            await expect(.connectionLost) { _ = try await readAll(files.openRead(file, offset: offset)) }
+            #expect(try await readAll(files.openRead(file, offset: offset)).isEmpty)
+            // It does not tell.
+            #expect(try await readAll(files.openRead(file, offset: offset)).isEmpty)
         }
     }
 
