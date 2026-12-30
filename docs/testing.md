@@ -791,6 +791,7 @@ scripts/perf-gate.sh                                    # rehearsal release buil
 # --- L9 Real cloud (a test bucket at the provider; keys: "Keys for the cloud tier" below) ---
 scripts/test-cloud aws                                  # asks for bucket, region and keys, and shows no key
 scripts/test-cloud b2
+scripts/test-cloud save b2                              # keeps the keys in .env.cloud-b2, so that the next runs do not ask
 swift test --filter 'Cloud_'                            # with the variables of section 3.3 in the environment, as CI does
 
 # --- Release checks (macOS) ----------------------------------------------------
@@ -810,7 +811,7 @@ The scripts under `scripts/` have fixed names, used by every document. The direc
 | `scripts/lint` | Runs `swift format lint --strict --recursive Sources Tests Package.swift` and, once it exists, `scripts/lint-strings`. | this section | `M1-T01` |
 | `scripts/test-servers` | Starts, stops and inspects the test servers. | section 7 | `M3-T01`, extended by `M3-T02` (`up --native`) and `M5-T07` (FTP, `--profile nightly`, `record`) |
 | `scripts/test-fault` | Runs the fault tier with its single permitted rerun. | sections 8.1 and 17 | `M3-T02` |
-| `scripts/test-cloud` | `scripts/test-cloud aws` or `b2` runs the cloud suite of that provider. A person starts it in a terminal of their own. It builds the tests, asks for the keys without showing them, and gives them to the test process only. It writes the output, without the values that were typed, to `.build/cloud/<provider>.log` and the answers of the provider to `.build/cloud/<provider>/`. | this section | `M6-T07` |
+| `scripts/test-cloud` | `scripts/test-cloud aws` or `b2` runs the cloud suite of that provider. It builds the tests, asks for the keys without showing them, and gives them to the test process only. `scripts/test-cloud save aws` or `b2` asks once and keeps them in `.env.cloud-<provider>`, which git ignores and only the user can read; the runs then ask nothing. A person starts it in a terminal of their own whenever it asks. It writes the output, without the values that were typed, to `.build/cloud/<provider>.log` and the answers of the provider to `.build/cloud/<provider>/`. | this section | `M6-T07` |
 | `scripts/build-libarchive.sh` | Builds the static libarchive XCFramework into `Vendor/`. `--verify` checks the committed one, without network or build, against its recorded hashes; it also fails when the script, `scripts/keep-names.patch` or the minimum macOS version in `scripts/Info.plist` changed without a new build. | architecture.md section 3; ADR 0010 | `M7-T01` |
 | `scripts/check-entitlements` | Prints the entitlements of every signed item in a built app with `codesign -d --entitlements -` and compares them with the allow-list file `scripts/Entitlements/allowlist.json` (one entry per signed item); any difference is a failure. | security.md sections 13 and 14 | `M1-T02`, extended by `M8-T04` |
 | `scripts/lint-strings` | The String Catalog lint: fails on user-visible string literals outside a catalogue, on keys without a comment, on keys that break the naming rule, and on US spellings in catalogue values. | ui.md section 11.2 | `M9-T03` |
