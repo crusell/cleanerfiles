@@ -1,3 +1,4 @@
+import Foundation
 import NIOSSL
 import TestSupport
 import Testing
@@ -87,6 +88,32 @@ struct Unit_FTP_DataCertificate {
         }
     }
 
+    /// The client's loop stands still until both have come, so it finds them in one turn, in either order.
+    @Test(arguments: SecureWay.all, ["425 No session", "550 No"])
+    func aReplyThatComesTogetherWithTheCertificateDoesNotHideIt(way: SecureWay, last: String) async throws {
+        let sendsCertificate = Flag()
+        let server = try FTPSTransferServer(version: way.version) { _, _ in
+            .init(usesOtherCertificate: true, answersWithCertificate: sendsCertificate, last: last)
+        }
+        try await server.run { server in
+            try await withSecureSession(server, mode: way.mode) { session in
+                let transfer = Task { try await way.transfer(session, [1]) }
+                try await waitUntil { server.stoppedHandshakes == 1 }
+                // The client has read `150` by then.
+                try await Task.sleep(for: .milliseconds(20))
+                let loop = try #require(await session.openingData.values.first?.loop)
+                // Other tests use this thread too, so it stops only until the server has sent both.
+                loop.execute {
+                    sendsCertificate.set()
+                    let end = ContinuousClock.now + .seconds(1)
+                    while server.sentCertificates == 0, .now < end { usleep(100) }
+                }
+                await #expect(throws: Self.rejected) { try await transfer.value }
+            }
+            #expect(server.commands.count == 1)
+        }
+    }
+
     /// Only an alert before the reply, or a reply that says so, tells of a refused session.
     @Test(arguments: SecureWay.tls12, ["150 Go on", nil])
     func anAlertAfterARefusalDoesNotRepeatTheTransfer(way: SecureWay, first: String?) async throws {
@@ -113,14 +140,18 @@ struct Unit_FTP_DataCertificate {
     /// The caller can try again, whatever ends the handshake.
     @Test(arguments: SecureWay.tls12.filter(\.isUpload), ["226 Done", "421 Bye"])
     func aHandshakeThatFailsAfterTheReplyIsALostConnection(way: SecureWay, last: String) async throws {
+        let endsHandshake = Flag()
         let server = try FTPSTransferServer(version: way.version) { _, _ in
             .init(
-                usesOtherCertificate: true, answersBeforeHandshakeEnds: .milliseconds(50), endsHandshakeWithAlert: true,
-                last: last, endsControl: last.hasPrefix("421"))
+                usesOtherCertificate: true, answersBeforeHandshakeEnds: .hours(1), endsHandshake: endsHandshake,
+                endsHandshakeWithAlert: true, last: last, endsControl: last.hasPrefix("421"))
         }
         try await server.run { server in
             try await withSecureSession(server, mode: way.mode) { session in
-                await #expect(throws: VFSError.connectionLost) { try await way.transfer(session, [1]) }
+                let transfer = Task { try await way.transfer(session, [1]) }
+                while await !session.hasRefusalAfterHandshake() { try await Task.sleep(for: .milliseconds(1)) }
+                endsHandshake.set()
+                await #expect(throws: VFSError.connectionLost) { try await transfer.value }
             }
             #expect(server.commands.count == 1)
         }

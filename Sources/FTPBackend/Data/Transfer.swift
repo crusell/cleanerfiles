@@ -192,13 +192,15 @@ extension FTPSession {
         }
         last.whenComplete { [weak self] result in
             keepAlive.cancel()
-            // A certificate that is rejected must give the first error, and the two connections have no common order.
+            // A certificate that is rejected must give the first error, and the two connections have no common order. In the
+            // next turn of the loop, because the server's part of the handshake can have come together with the reply.
+            let end = { @Sendable (error: VFSError) in data.loop.execute { data.endAfterHandshake(error) } }
             switch result {
-            case .success(let reply) where reply.code >= 300: data.endAfterHandshake(reply.refusal(of: request.command))
+            case .success(let reply) where reply.code >= 300: end(reply.refusal(of: request.command))
             // Does nothing if the upload has closed the data connection. If not, the file cannot be complete.
             // At once, because the upload could otherwise still end in order.
             case .success: if request.direction == .upload { data.endAfterHandshake(.connectionLost) }
-            case .failure(let error): data.endAfterHandshake(vfsError(error))
+            case .failure(let error): end(vfsError(error))
             }
             let isLost = if case .failure = result { true } else { false }
             Task { await self?.endTransfer(isLost: isLost) }

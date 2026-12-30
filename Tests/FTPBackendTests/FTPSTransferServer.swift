@@ -26,6 +26,8 @@ final class FTPSTransferServer: Sendable {
         /// TLS 1.2, a full handshake: sends `last` before the end of the handshake, which follows after this time. As if
         /// the client saw the two connections in that order.
         var answersBeforeHandshakeEnds: TimeAmount? = nil
+        /// Holds the server's part of the handshake until this is set, and sends `last` right after it.
+        var answersWithCertificate: Flag? = nil
         /// Ends that time at once when it is set.
         var endsHandshake: Flag? = nil
         /// Then sends a fatal alert in place of the end.
@@ -62,6 +64,7 @@ final class FTPSTransferServer: Sendable {
         var closedDataConnections = 0
         var clearTextConnections = 0
         var stoppedHandshakes = 0
+        var sentCertificates = 0
         var isClosed = false
         /// Every listener and connection.
         var channels: [any Channel] = []
@@ -80,7 +83,9 @@ final class FTPSTransferServer: Sendable {
     private let otherCertificate: NIOSSLCertificate
     private let otherContext: NIOSSLContext
     /// Everything of the server runs on this one loop.
-    private let loop = MultiThreadedEventLoopGroup.singleton.next()
+    /// Not the threads of the client, which a test can stop for a moment.
+    private static let group = MultiThreadedEventLoopGroup(numberOfThreads: 2)
+    private let loop = group.next()
     private let state = Mutex(State())
 
     /// `answer` gets the number of the control connection and of the transfer on it, both from 0. `refusesLogin` gets
@@ -138,6 +143,8 @@ final class FTPSTransferServer: Sendable {
     var closedDataConnections: Int { state.withLock { $0.closedDataConnections } }
     /// How many handshakes `answersBeforeHandshakeEnds` has held back.
     var stoppedHandshakes: Int { state.withLock { $0.stoppedHandshakes } }
+    /// How often `answersWithCertificate` has sent both the certificate and `last`.
+    var sentCertificates: Int { state.withLock { $0.sentCertificates } }
 
     // MARK: - Channels
 
@@ -341,6 +348,7 @@ final class FTPSTransferServer: Sendable {
             handler.beforeEnd = answer.answersBeforeHandshakeEnds.map { delay in
                 (delay, answer.endsHandshake, answer.endsHandshakeWithAlert, { end.answerLast() })
             }
+            handler.withCertificate = answer.answersWithCertificate.map { ($0, { end.answerLast() }) }
             handler.open(answer.handshake, answer.usesOtherCertificate ? server.otherContext : tls, gate)
         }
 
@@ -379,6 +387,8 @@ final class FTPSTransferServer: Sendable {
         /// Runs once, when the client's last part of the handshake has come. That part waits a little longer.
         var beforeEnd: (delay: TimeAmount, isOver: Flag?, alerts: Bool, run: () -> Void)?
         private var holdsEnd = false
+        /// Runs right after the server's part of the handshake, which waits for the flag.
+        var withCertificate: (flag: Flag, run: () -> Void)?
 
         init(server: FTPSTransferServer, opened: EventLoopPromise<any Channel>?) {
             self.server = server
@@ -444,6 +454,11 @@ final class FTPSTransferServer: Sendable {
                     context.close(promise: nil)
                     return
                 }
+                if let withCertificate {
+                    holdsEnd = true
+                    sendCertificate(context, when: withCertificate.flag, andThen: withCertificate.run)
+                    return
+                }
                 guard held.readableBytes > 0 else { return }
                 context.fireChannelRead(wrapInboundOut(held))
                 held.clear()
@@ -451,6 +466,25 @@ final class FTPSTransferServer: Sendable {
             case .alert: alert(context)
             case .silent: break
             }
+        }
+
+        private func sendCertificate(
+            _ context: ChannelHandlerContext, when flag: Flag, andThen run: @escaping () -> Void
+        ) {
+            guard context.channel.isActive else { return }
+            guard flag.isSet, held.readableBytes > 0 else {
+                if held.readableBytes > 0 { server.state.withLock { $0.stoppedHandshakes = 1 } }
+                context.eventLoop.assumeIsolated().scheduleTask(in: .milliseconds(1)) {
+                    self.sendCertificate(context, when: flag, andThen: run)
+                }
+                return
+            }
+            holdsEnd = false
+            context.fireChannelRead(wrapInboundOut(held))
+            held.clear()
+            context.fireChannelReadComplete()
+            run()
+            server.state.withLock { $0.sentCertificates += 1 }
         }
 
         private func alert(_ context: ChannelHandlerContext) {
