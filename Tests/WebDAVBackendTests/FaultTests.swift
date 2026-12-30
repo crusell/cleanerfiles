@@ -39,14 +39,15 @@ struct Fault_WebDAV_Reset {
 
     @Test func anUploadStartsAgainAfterAReset() async throws { try await upload { try await Self.reset(.upstream) } }
 
-    /// httpd ends what it is doing before it stops, so the file is larger than what the buffers on the way hold.
+    /// httpd ends what it is doing before it stops, so much more is left at the restart than the buffers on the way hold.
+    /// Docker Desktop alone took 11 MiB from it while nobody read.
     @Test(arguments: [true, false]) func aRestartOfTheServer(isDownload: Bool) async throws {
-        let content = SeededContent(seed: 18).bytes(at: 0, count: 32 << 20)
+        let content = SeededContent(seed: 18).bytes(at: 0, count: 64 << 20)
         let restart: @Sendable () async -> Void = {
             do { try await ComposeStack().restart("httpd") } catch { Issue.record(error) }
         }
-        let half = (UInt64(content.count / 2), restart)
-        if isDownload { try await download(content, atBytes: half) } else { try await upload(content, atBytes: half) }
+        let early = (UInt64(8 << 20), restart)
+        if isDownload { try await download(content, atBytes: early) } else { try await upload(content, atBytes: early) }
     }
 
     private func download(
