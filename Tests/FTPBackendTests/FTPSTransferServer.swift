@@ -38,6 +38,8 @@ final class FTPSTransferServer: Sendable {
         /// `STOR`: closes the data connection after so many bytes and then sends `last`. 0 refuses right after the
         /// handshake, without waiting for a byte; from 1 on `last` is sent only after that many bytes have come.
         var takesOnly: Int? = nil
+        /// Sends `last` then without closing the data connection.
+        var refusesWithoutClosing = false
         /// nil: never comes. With a code from 300 up on `RETR` and `LIST`: sent after the handshake in place of the
         /// content, or after it with `refusesAfterContent`.
         var last: String? = "226 Done"
@@ -412,7 +414,7 @@ final class FTPSTransferServer: Sendable {
                 return context.fireChannelRead(data)
             }
             held.writeBuffer(&bytes)
-            if handshake == .alert { alert(context.channel) }
+            if handshake == .alert { alert(context) }
         }
 
         private func endHandshake(
@@ -425,7 +427,7 @@ final class FTPSTransferServer: Sendable {
                 }
                 return
             }
-            if alerts { return alert(context.channel) }
+            if alerts { return alert(context) }
             holdsEnd = false
             context.fireChannelRead(wrapInboundOut(held))
             context.fireChannelReadComplete()
@@ -446,22 +448,25 @@ final class FTPSTransferServer: Sendable {
                 context.fireChannelRead(wrapInboundOut(held))
                 held.clear()
                 context.fireChannelReadComplete()
-            case .alert: alert(context.channel)
+            case .alert: alert(context)
             case .silent: break
             }
         }
 
-        private func alert(_ channel: any Channel) {
+        private func alert(_ context: ChannelHandlerContext) {
             // After the whole ClientHello: closing with a part of it unread would reset the connection.
             guard let length = held.getInteger(at: held.readerIndex + 3, as: UInt16.self),
                 held.readableBytes >= 5 + Int(length)
             else { return }
             handshake = .silent
             // A fatal handshake_failure.
-            channel.writeAndFlush(ByteBuffer(bytes: [0x15, 0x03, 0x03, 0x00, 0x02, 0x02, 0x28]))
+            // From here, because a TLS handler behind this one would hold it back.
+            let alert = ByteBuffer(bytes: [0x15, 0x03, 0x03, 0x00, 0x02, 0x02, 0x28])
+            context.writeAndFlush(wrapInboundOut(alert))
+                .assumeIsolated()
                 // Not the whole socket, so that the final reply waits until the client has seen the alert and closed. The
                 // two connections have no common order.
-                .whenComplete { _ in channel.close(mode: .output, promise: nil) }
+                .whenComplete { _ in context.close(mode: .output, promise: nil) }
         }
     }
 
@@ -548,6 +553,7 @@ final class FTPSTransferServer: Sendable {
         }
 
         private func refuse(_ channel: any Channel) {
+            if transfer?.answer.refusesWithoutClosing == true { return answerLast() }
             over(channel, inOrder: false)
             isClosing = true
             channel.eventLoop.execute { FTPSTransferServer.abort(channel) }

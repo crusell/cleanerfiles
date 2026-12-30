@@ -79,6 +79,23 @@ struct Unit_FTP_SecureTransfer {
         }
     }
 
+    /// The server leaves the data connection open.
+    @Test(arguments: SecureWay.uploads)
+    func aRefusalInTheMiddleEndsTheUpload(way: SecureWay) async throws {
+        let server = try FTPSTransferServer(version: way.version) { _, _ in
+            .init(takesOnly: 5, refusesWithoutClosing: true, last: "552 Quota")
+        }
+        try await server.run { server in
+            try await withSecureSession(server, mode: way.mode) { session in
+                let sink = try await session.upload("STOR", Array("a".utf8))
+                try await sink.write(Data("hello".utf8))
+                try await waitUntil { await !session.isWaitingForReply }
+                await #expect(throws: VFSError.quotaExceeded) { try await sink.write(Data("hello".utf8)) }
+                try await expectInStep(session)
+            }
+        }
+    }
+
     @Test(arguments: SecureWay.uploads)
     func aSuccessBeforeTheEndOfTheUploadIsAFailure(way: SecureWay) async throws {
         let server = try FTPSTransferServer(version: way.version) { _, _ in .init(takesOnly: 5) }
