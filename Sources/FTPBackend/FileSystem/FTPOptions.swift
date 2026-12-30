@@ -15,7 +15,8 @@ struct FTPOptions: Sendable {
             case .shiftJIS: .shiftJIS
             // Foundation has no names for these. The numbers are those of Core Foundation with the highest bit set.
             case .cp437: String.Encoding(rawValue: 0x8000_0400)
-            case .gbk: String.Encoding(rawValue: 0x8000_0631)
+            // Code page 936. Linux does not know the number of GBK itself.
+            case .gbk: String.Encoding(rawValue: 0x8000_0421)
             case .big5: String.Encoding(rawValue: 0x8000_0A03)
             case .eucKR: String.Encoding(rawValue: 0x8000_0940)
             }

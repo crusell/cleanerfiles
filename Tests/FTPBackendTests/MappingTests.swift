@@ -256,6 +256,15 @@ struct Unit_FTP_Mapping {
         }
     }
 
+    /// The refusal says nothing about resuming.
+    @Test func aResumeWithoutADataConnection() async throws {
+        try await play(old, size(3) + "C: EPSV\nS: 500 No\nC: PASV\nS: 502 No") { files in
+            await expect(.unsupported(operation: "PASV")) {
+                _ = try await files.openWrite(file, options: WriteOptions(mode: .resume(at: 3)))
+            }
+        }
+    }
+
     // MARK: - The size check
 
     @Test(arguments: [4, 6])
@@ -344,11 +353,11 @@ struct Unit_FTP_Mapping {
     }
 
     private let move = "C: RNFR /d/a b\nS: 350 Go on\nC: RNTO /d/c\n"
-    private let isThere = "C: SIZE /d/c\nS: 213 1\nC: SIZE /d/a b\nS: 213 1\n"
+    private let target = "C: SIZE /d/c\nS: 213 1\n"
     private let isAbsent = "C: SIZE /d/c\nS: 550 No\nC: CWD /d/c\nS: 550 No\n"
 
     @Test func rename() async throws {
-        try await play(old, isAbsent + move + "S: 250 Done\n" + isThere) { files in
+        try await play(old, isAbsent + move + "S: 250 Done\n" + target + "C: SIZE /d/a b\nS: 213 1") { files in
             try await files.rename(file, to: path("d/c"), overwrite: false)
             await expect(.alreadyExists(path("d/c"))) {
                 try await files.rename(file, to: path("d/c"), overwrite: false)
@@ -359,7 +368,7 @@ struct Unit_FTP_Mapping {
     @Test func renameOverAFile() async throws {
         try await play(
             old,
-            isThere + move + "S: 250 Done\n" + isThere + move + "S: 553 Exists\nC: SIZE /d/a b\nS: 213 1\n"
+            target + move + "S: 250 Done\n" + target + move + "S: 553 Exists\nC: SIZE /d/a b\nS: 213 1\n"
                 + "C: DELE /d/c\nS: 250 Done\n" + move + "S: 250 Done"
         ) { files in
             try await files.rename(file, to: path("d/c"), overwrite: true)
@@ -372,23 +381,25 @@ struct Unit_FTP_Mapping {
         let isDirectory = "S: 550 No\nC: CWD /d/a b\nS: 250 OK\n"
         try await play(
             old,
-            "C: SIZE /d/c\nS: 213 1\nC: SIZE /d/a b\nS: 550 No\nC: CWD /d/a b\nS: 550 No\nC: SIZE /d/c\nS: 213 1\n"
-                + "C: SIZE /d/a b\n" + isDirectory + move + "S: 553 Exists\nC: SIZE /d/a b\n" + isDirectory
+            target + "C: RNFR /d/a b\nS: 550 Not found\n" + target + move + "S: 553 Exists\nC: SIZE /d/a b\n"
+                + isDirectory + target + move + "S: 553 Permission denied\n"
                 + "C: SIZE /d/c\nS: 550 No\nC: CWD /d/c\nS: 250 OK\nC: SIZE /d/a b\nS: 213 1\n"
                 + isAbsent + "C: RNFR /d/a b\nS: 550 Not found"
         ) { files in
             let target = path("d/c")
             await expect(.notFound(file)) { try await files.rename(file, to: target, overwrite: true) }
             await expect(.notADirectory(target)) { try await files.rename(file, to: target, overwrite: true) }
+            await expect(.permissionDenied(target)) { try await files.rename(file, to: target, overwrite: true) }
             await expect(.isADirectory(target)) { try await files.rename(file, to: target, overwrite: true) }
             await expect(.notFound(file)) { try await files.rename(file, to: target, overwrite: true) }
         }
     }
 
-    /// On Windows `A B` is the same file, and must not be removed to make room for itself.
-    @Test func aNewSpellingOfTheSameName() async throws {
+    /// `A B` can be the same file, and must not be removed to make room for itself. Windows says so, a Mac does not.
+    @Test(arguments: [("Windows_NT", ""), ("UNIX", "C: SIZE /d/A B\nS: 213 1\n")])
+    func aNewSpellingOfTheSameName(_ system: String, _ look: String) async throws {
         try await play(
-            old, "C: RNFR /d/a b\nS: 350 Go on\nC: RNTO /d/A B\nS: 550 Exists", system: "Windows_NT"
+            old, look + "C: RNFR /d/a b\nS: 350 Go on\nC: RNTO /d/A B\nS: 550 Exists", system: system
         ) { files in
             await expect(.alreadyExists(path("d/A B"))) {
                 try await files.rename(file, to: path("d/A B"), overwrite: true)
@@ -535,6 +546,15 @@ struct Unit_FTP_Mapping {
     }
 
     /// Nothing is sent.
+    @Test func aBackslashOnWindows() async throws {
+        try await play([], "", system: "Windows_NT") { files in
+            let error = VFSError.nameInvalid("a\\b")
+            #expect(throws: error) { try files.makeName("a\\b") }
+            await expect(error) { try await files.remove(path("a\\b")) }
+        }
+    }
+
+    /// Nothing is sent.
     @Test func aPathThatCannotBeSent() async throws {
         let line = try VFSPath(components: [FileName(raw: Data("a\r\nDELE b".utf8))])
         let slash = path("a\\b")
@@ -578,6 +598,13 @@ struct Unit_FTP_Mapping {
         }
     }
 
+    @Test func aRefusalAtTheEndOfAnUpload() async throws {
+        let transfer = passive + "C: STOR /d/a b\nS: 150 Go\nR: 5\nR: end\nS: 550 Failed\n"
+        try await play([facts], transfer + mlst(size: 0)) { files in
+            await expect(.permissionDenied(file)) { try await files.writeFile(file, hello, options: truncate) }
+        }
+    }
+
     @Test(arguments: [
         ("No such file or directory", VFSError.notFound(file)), ("File Not Found", .notFound(file)),
         ("file does not exist", .notFound(file)), ("PERMISSION denied", .permissionDenied(file)),
@@ -617,8 +644,8 @@ struct Unit_FTP_Mapping {
         try await play(
             [facts],
             read + look + "S: 550 No\n" + read + mlst(size: 1) + read + look + isDirectory
-                + write + look + "S: 550 No\nC: MLST /d\n" + isDirectory
-                + write + look + "S: 550 No\nC: MLST /d\nS: 550 No\n" + write + look + isDirectory
+                + write + look + "S: 550 No\nC: CWD /d\nS: 250 OK\n"
+                + write + look + "S: 550 No\nC: CWD /d\nS: 550 No\n" + write + look + isDirectory
                 + passive + "C: MLSD /d/a b\nS: 550 No such file\n" + mlst(size: 1)
                 + passive + "C: MLSD /d/a b\nS: 550 Failed\n" + look + isDirectory
         ) { files in

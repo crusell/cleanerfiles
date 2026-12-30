@@ -29,16 +29,15 @@ extension FTPSession {
         // A data connection in clear text would break `PROT P`. M5-T08 replaces this with TLS.
         guard !isSecure else { throw VFSError.unsupported(operation: "FTPS data connections") }
         let line = try Self.line(command, argument)
-        let first = try preparations.map { ($0, try $0.line) }
+        let before = try preparations.map { ($0, try $0.line) }
         try await takeTurn()
         let transfer: Transfer
         var opened: DataConnection?
         do {
             let data = try await mode == .passive ? openPassively(direction) : listenActively(direction)
             opened = data
-            for (preparation, line) in first {
-                let reply = try await exchange { try await connection.send(line) }
-                guard reply.code < 400 || preparation.canBeRefused else { throw reply.refusal(of: preparation.name) }
+            if let (reply, index) = try await exchange(before), reply.code >= 400, !preparations[index].canBeRefused {
+                throw reply.refusal(of: preparations[index].name)
             }
             let (first, last) = try await exchange { try await connection.start(line) }
             guard first.code < 300 else { throw first.refusal(of: command) }

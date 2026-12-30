@@ -585,7 +585,7 @@ Details:
 | `openWrite` | `.create`: `MLST` or `SIZE` to check that the path is absent, then `STOR`. `.truncate`: `STOR`. `.resume(at:)`: `SIZE` must equal `at`; then `REST <at>` and `STOR` when `FEAT` lists `REST STREAM`, else `APPE`; a `451`, `554` or "unknown command" is `unsupported(operation: "resume")` (ProFTPD without `AllowStoreRestart`). `ALLO <expectedSize>` is sent before `STOR` when the size is known; its reply is ignored. `finish`: flush and close the data connection (section 6.3), wait for `226`, compare the remote size (below the table), then `MFMT` for `modified` and `SITE CHMOD` for `permissions` when available. `abort`: close the data connection and wait up to 10 s for the server's reply; if none comes, drop the session. The partial file stays. |
 | `createDirectory` | A check that the path is absent as for `.create`, because ProFTPD answers `257` for a folder that is there; then `MKD`. |
 | `remove` | `DELE`; if it fails with `550`, `RMD`. If that fails too, the kind is read, and a folder is listed to tell `directoryNotEmpty`, because vsftpd and SFTPGo give no reason. |
-| `rename` | `overwrite: false`: check that the target is absent, then `RNFR`, `RNTO` in one turn. `overwrite: true`: `RNFR`, `RNTO`; if `RNTO` fails with `5xx` and the target exists, `DELE` the target and repeat. A folder as the target is `isADirectory`. Nothing is removed if the source is missing or a folder, or if the server is case-insensitive and both names differ in case only: that is one file. |
+| `rename` | `overwrite: false`: check that the target is absent, then `RNFR`, `RNTO` in one turn. `overwrite: true`: `RNFR`, `RNTO`; if `RNTO` fails with `5xx` and the target exists, `DELE` the target and repeat. A folder as the target is `isADirectory`. Nothing is removed if the source is missing or a folder, if the text of the refusal speaks of permission, or if both names differ in case only: that can be one file, also on a server that does not say so. |
 | `setAttributes` | `MFMT <YYYYMMDDHHMMSS> <path>` when `FEAT` lists `MFMT`; `SITE CHMOD <octal> <path>`. Owner changes are `unsupported`. |
 | `checksum` | `HASH` (after `OPTS HASH <algorithm>`) when `FEAT` lists it, else `XSHA256`, `XSHA1`, `XMD5` or `XCRC` when listed. |
 | `makeName` | Local: the NFC form encoded with the session's encoding (section 6.7); a character the encoding lacks, or a carriage return or line feed, is `nameInvalid`. No command. |
@@ -633,7 +633,7 @@ Each session is its own control connection and logs in with the secret held in e
 | No TLS session issued (Pure-FTPd 1.0.50 on TLS 1.3) | Full handshake; this server does not require reuse. |
 | `226` for a truncated upload (Pure-FTPd) | Size check after every upload (section 6.4). |
 | `STOR` over a longer file leaves the end of the old one, and `226` follows (ProFTPD 1.3.9g of Alpine) | The size check makes it `connectionLost`. The transfer engine writes to a new name, which is not affected. |
-| `\` in a name is taken for `/` (SFTPGo) | Such a name is `nameInvalid` if the greeting names SFTPGo. |
+| `\` in a name is taken for `/` (SFTPGo, Windows) | Such a name is `nameInvalid` if the greeting names SFTPGo or `SYST` reports `Windows_NT`. |
 | `PASV` reply carries a private address behind NAT | The reply address is never used; the data connection goes to the control host (section 6.3). |
 | `LIST` with a path argument fails on names with spaces | `CWD` first, `LIST` without a path. |
 | `LIST -a` treated as a file name | Automatic fallback to `LIST`, or set `ftp.listCommand`. |

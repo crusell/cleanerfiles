@@ -21,13 +21,23 @@ extension FTPSession {
     /// Sends the commands in one turn, so that no other command comes between them. Stops at the first one that is refused
     /// and may not be. Returns the last reply and the index of its command. `limit` is that of each reply.
     func send(_ commands: [FTPCommand], within limit: Duration? = nil) async throws -> (reply: Reply, index: Int) {
-        let lines = try commands.map { try $0.line }
+        let lines = try commands.map { ($0, try $0.line) }
         try await takeTurn()
         defer { endTurn() }
-        for index in lines.indices {
-            let reply = try await exchange(within: limit) { try await connection.send(lines[index]) }
-            if index == lines.count - 1 || reply.code >= 400 && !commands[index].canBeRefused { return (reply, index) }
+        guard let last = try await exchange(lines, within: limit) else { preconditionFailure("no command") }
+        return last
+    }
+
+    /// The same for a caller that has the turn. nil without a command.
+    func exchange(
+        _ commands: [(command: FTPCommand, line: CommandLine)], within limit: Duration? = nil
+    ) async throws -> (reply: Reply, index: Int)? {
+        var last: (reply: Reply, index: Int)?
+        for (index, next) in commands.enumerated() {
+            let reply = try await exchange(within: limit) { try await connection.send(next.line) }
+            last = (reply, index)
+            if reply.code >= 400, !next.command.canBeRefused { break }
         }
-        preconditionFailure("no command")
+        return last
     }
 }

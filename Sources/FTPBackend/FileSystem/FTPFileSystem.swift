@@ -14,6 +14,7 @@ final class FTPFileSystem: FileSystem {
     private let options: FTPOptions
     private let hasMLST: Bool
     private let isSFTPGo: Bool
+    private let isWindows: Bool
     /// `LIST -a` in place of `LIST`.
     private let listsAll: Mutex<Bool>
     private let log: Log
@@ -26,6 +27,7 @@ final class FTPFileSystem: FileSystem {
         encoding = session.features.supports("UTF8") ? .utf8 : options.encoding.encoding
         hasMLST = session.features.supports("MLST") || session.features.supports("MLSD")
         isSFTPGo = session.greeting.lowercased().contains("sftpgo")
+        isWindows = session.system?.lowercased().contains("windows_nt") == true
         listsAll = Mutex(options.listCommand != .list)
     }
 
@@ -34,9 +36,9 @@ final class FTPFileSystem: FileSystem {
     func capabilities(at path: VFSPath) -> Capabilities {
         let hasMFMT = session.features.supports("MFMT")
         return Capabilities(
-            caseSensitive: session.system?.lowercased().contains("windows_nt") != true, resumeRead: hasREST,
+            caseSensitive: !isWindows, resumeRead: hasREST,
             resumeWrite: true, atomicRename: false, sinkPublishesAtomically: false, bulkRemove: false,
-            copyWithinFileSystem: false, checksums: Set(checksumCommands.keys), setModifiedOnWrite: hasMFMT,
+            copyWithinFileSystem: false, checksums: checksums, setModifiedOnWrite: hasMFMT,
             setModified: hasMFMT, posixPermissions: hasPermissions, symlinks: false, trash: false, freeSpace: false,
             maxConcurrentOperations: 1, readOnly: false, limited: false)
     }
@@ -45,7 +47,7 @@ final class FTPFileSystem: FileSystem {
 
     /// A server that lists facts says there whether it has permissions. SFTPGo calls itself UNIX and has none.
     private var hasPermissions: Bool {
-        hasMLST && !session.features.mlstFacts.isEmpty
+        !session.features.mlstFacts.isEmpty
             ? session.features.mlstFacts.contains("unix.mode")
             : !isSFTPGo && session.system?.lowercased().contains("unix") == true
     }
@@ -59,9 +61,10 @@ final class FTPFileSystem: FileSystem {
         return name
     }
 
-    /// SFTPGo takes a backslash for a slash, so `a\b` would be the file `b` in `a`.
+    /// SFTPGo and Windows take a backslash for a slash, so `a\b` would be the file `b` in `a`.
     private func isRefused(_ byte: UInt8) -> Bool {
-        byte == UInt8(ascii: "\r") || byte == UInt8(ascii: "\n") || isSFTPGo && byte == UInt8(ascii: "\\")
+        byte == UInt8(ascii: "\r") || byte == UInt8(ascii: "\n")
+            || (isSFTPGo || isWindows) && byte == UInt8(ascii: "\\")
     }
 
     /// The path as the server gets it. Every argument with a path comes from here, so a name that is refused is never sent.
@@ -78,8 +81,8 @@ final class FTPFileSystem: FileSystem {
 
     /// The reply to one command about `path`. A refusal throws `Reply.refusal`.
     @discardableResult
-    private func send(_ command: String, _ path: VFSPath, within limit: Duration? = nil) async throws -> Reply {
-        let reply = try await session.send([FTPCommand(command, bytes(path))], within: limit).reply
+    private func send(_ command: String, _ path: VFSPath) async throws -> Reply {
+        let reply = try await session.send([FTPCommand(command, bytes(path))]).reply
         guard reply.code < 400 else { throw reply.refusal(of: command) }
         return reply
     }
@@ -141,15 +144,14 @@ final class FTPFileSystem: FileSystem {
         // A path with a space would not work as an argument of `LIST`.
         let folder = [FTPCommand("CWD", path)]
         if listsAll.withLock({ $0 }) {
-            do { return try await session.download("LIST -a", after: folder) } catch let error as VFSError {
-                guard options.listCommand == .automatic, error.isPermanentRefusal else { throw error }
-            }
-            let source = try await session.download("LIST", after: folder)
-            // Not if the folder was the reason.
-            listsAll.withLock { $0 = false }
-            return source
+            do { return try await session.download("LIST -a", after: folder) } catch let error as VFSError
+                where options.listCommand == .automatic && error.isPermanentRefusal
+            {}
         }
-        return try await session.download("LIST", after: folder)
+        let source = try await session.download("LIST", after: folder)
+        // Not if the folder was the reason.
+        listsAll.withLock { $0 = false }
+        return source
     }
 
     func stat(_ path: VFSPath, followSymlinks: Bool) async throws -> Entry {
@@ -160,9 +162,7 @@ final class FTPFileSystem: FileSystem {
             if try await ask("CWD", path) != nil {
                 return Entry(name: entry.name, kind: .directory, isHidden: entry.isHidden, backendSpecific: [:])
             }
-            guard session.features.supports("SIZE"), let size = try await size(path) else {
-                throw VFSError.notFound(path)
-            }
+            guard let size = try await size(path) else { throw VFSError.notFound(path) }
             return Entry(
                 name: entry.name, kind: .file, size: size, modified: try await modified(path),
                 isHidden: entry.isHidden, backendSpecific: [:])
@@ -201,7 +201,7 @@ final class FTPFileSystem: FileSystem {
             }
         }
         guard let entry = found, entry.kind == .file else { return found }
-        let size = session.features.supports("SIZE") ? try await size(path) : nil
+        let size = try await size(path)
         return Entry(
             name: entry.name, kind: .file, size: size ?? entry.size,
             modified: try await modified(path) ?? entry.modified,
@@ -215,8 +215,9 @@ final class FTPFileSystem: FileSystem {
         return try await ask("CWD", path) == nil ? nil : .directory
     }
 
+    /// nil also if the server does not know `SIZE`.
     private func size(_ path: VFSPath) async throws -> UInt64? {
-        guard let reply = try await ask("SIZE", path) else { return nil }
+        guard session.features.supports("SIZE"), let reply = try await ask("SIZE", path) else { return nil }
         guard let size = UInt64(reply.word(0)) else {
             throw VFSError.protocolViolation(detail: "no size in the reply to SIZE")
         }
@@ -279,7 +280,8 @@ final class FTPFileSystem: FileSystem {
                 }
                 throw error
             }
-            return FTPUpload(content) { [self, start] sent in
+            return FTPUpload(content, failure: { [self] in await failure($0, .write, at: path) }) {
+                [self, start] sent in
                 // `226` does not prove that the file is complete.
                 if let size = try await remoteSize(path), size != start + sent { throw VFSError.connectionLost }
                 try await setAttributes(of: options, at: path)
@@ -322,12 +324,8 @@ final class FTPFileSystem: FileSystem {
             do {
                 try await send("DELE", path)
                 return
-            } catch let error as VFSError {
-                guard error.ftpRefusal != nil else { throw error }
-                refusal = error
-            }
-            do { try await send("RMD", path) } catch let error as VFSError {
-                guard error.ftpRefusal != nil else { throw error }
+            } catch let error as VFSError where error.ftpRefusal != nil { refusal = error }
+            do { try await send("RMD", path) } catch let error as VFSError where error.ftpRefusal != nil {
                 guard let kind = try await entry(path)?.kind else { throw VFSError.notFound(path) }
                 guard kind == .directory else { throw refusal }
                 // vsftpd and SFTPGo do not say why.
@@ -344,21 +342,22 @@ final class FTPFileSystem: FileSystem {
             _ = try await stat(from, followSymlinks: false)
             return
         }
-        // vsftpd replaces a file without being asked to. A new spelling of the same name is no other file, and must not be
-        // removed below.
-        let isSameFile = !capabilities(at: to).caseSensitive && isSpelling(from, of: to)
-        let target = isSameFile ? nil : try await reporting(.look, to) { try await kind(to) }
-        if target != nil {
+        // vsftpd replaces a file without being asked to. On Windows a new spelling of the same name is no other file.
+        let isSpelling = isSpelling(from, of: to)
+        let target = isWindows && isSpelling ? nil : try await reporting(.look, to) { try await kind(to) }
+        if target != nil, !overwrite || target == .directory {
             // The source counts first.
             guard try await reporting(.look, from, { try await kind(from) }) != nil else {
                 throw VFSError.notFound(from)
             }
-            if !overwrite { throw VFSError.alreadyExists(to) }
-            if target == .directory { throw VFSError.isADirectory(to) }
+            throw overwrite ? VFSError.isADirectory(to) : .alreadyExists(to)
         }
         var (reply, index) = try await session.send(commands)
-        if index == 1, reply.code >= 500, target != nil {
-            // The server does not replace a file.
+        // The server may not replace a file. A server can take both spellings for one file and not say so, and then this
+        // would remove the source.
+        if index == 1, reply.code >= 500, target != nil, !isSpelling,
+            meaning((reply.code, reply.text), to) != .permissionDenied
+        {
             guard try await kind(from) != .directory else { throw VFSError.notADirectory(to) }
             _ = try await reporting(.look, to) { try await send("DELE", to) }
             (reply, index) = try await session.send(commands)
@@ -406,32 +405,33 @@ final class FTPFileSystem: FileSystem {
         let date = calendar.dateComponents(
             [.era, .year, .month, .day, .hour, .minute, .second],
             from: Date(timeIntervalSince1970: TimeInterval(seconds)))
-        guard date.era == 1, let year = date.year, year <= 9999 else { return nil }
-        let rest = [date.month, date.day, date.hour, date.minute, date.second].map { padded($0 ?? 0, 2) }
-        return padded(year, 4) + rest.joined()
-    }
-
-    private static func padded(_ number: Int, _ count: Int) -> String {
-        let digits = String(number)
-        return String(repeating: "0", count: max(0, count - digits.count)) + digits
+        guard date.era == 1, let year = date.year, year <= 9999, let month = date.month, let day = date.day,
+            let hour = date.hour, let minute = date.minute, let second = date.second
+        else { return nil }
+        return String(format: "%04d%02d%02d%02d%02d%02d", year, month, day, hour, minute, second)
     }
 
     // MARK: - Checksums
 
-    /// The names of the algorithms for `HASH`, or the commands without it.
-    private var checksumCommands: [ChecksumAlgorithm: String] {
+    private static let sums: [ChecksumAlgorithm: (hash: String, command: String, length: Int)] = [
+        .crc32: ("CRC32", "XCRC", 4), .md5: ("MD5", "XMD5", 16), .sha1: ("SHA-1", "XSHA1", 20),
+        .sha256: ("SHA-256", "XSHA256", 32),
+    ]
+
+    /// With `HASH` the algorithms of that command, else those with a command of their own.
+    private var checksums: Set<ChecksumAlgorithm> {
         let features = session.features
         guard let hash = features["HASH"] else {
-            return [.crc32: "XCRC", .md5: "XMD5", .sha1: "XSHA1", .sha256: "XSHA256"].filter {
-                features.supports($0.value)
-            }
+            return Set(Self.sums.filter { features.supports($0.value.command) }.keys)
         }
         let offered = hash.flatMap { $0.uppercased().replacing("*", with: "").split(separator: ";") }.map(String.init)
-        return [.crc32: "CRC32", .md5: "MD5", .sha1: "SHA-1", .sha256: "SHA-256"].filter { offered.contains($0.value) }
+        return Set(Self.sums.filter { offered.contains($0.value.hash) }.keys)
     }
 
     func checksum(_ path: VFSPath, algorithm: ChecksumAlgorithm) async throws -> Data {
-        guard let name = checksumCommands[algorithm] else { throw VFSError.unsupported(operation: "checksum") }
+        guard checksums.contains(algorithm), let sum = Self.sums[algorithm] else {
+            throw VFSError.unsupported(operation: "checksum")
+        }
         return try await reporting(.read, path) {
             // The server reads the file, at 10 MB/s at least.
             let size = try await remoteSize(path) ?? 0
@@ -439,16 +439,15 @@ final class FTPFileSystem: FileSystem {
             let hasHASH = session.features.supports("HASH")
             let commands =
                 hasHASH
-                ? [FTPCommand("OPTS HASH", Array(name.utf8)), FTPCommand("HASH", try bytes(path))]
-                : [FTPCommand(name, try bytes(path))]
+                ? [FTPCommand("OPTS HASH", Array(sum.hash.utf8)), FTPCommand("HASH", try bytes(path))]
+                : [FTPCommand(sum.command, try bytes(path))]
             let (reply, index) = try await session.send(commands, within: limit)
             guard reply.code < 400 else { throw reply.refusal(of: commands[index].name) }
             // `213 SHA-256 0-49 <sum> <name>`, or without `HASH` `250 <sum>`.
-            let length = [.crc32: 4, .md5: 16, .sha1: 20, .sha256: 32][algorithm] ?? 0
-            guard !hasHASH || reply.word(0).uppercased() == name,
-                let sum = Data(hex: reply.word(hasHASH ? 2 : 0), count: length)
+            guard !hasHASH || reply.word(0).uppercased() == sum.hash,
+                let value = Data(hex: reply.word(hasHASH ? 2 : 0), count: sum.length)
             else { throw VFSError.protocolViolation(detail: "no checksum in the reply to \(commands[index].name)") }
-            return sum
+            return value
         }
     }
 
@@ -492,7 +491,7 @@ final class FTPFileSystem: FileSystem {
                 return purpose == .create ? .alreadyExists(path) : .permissionDenied(path)
             case nil:
                 guard purpose == .create || purpose == .write, let parent = path.parent,
-                    try await entry(parent)?.kind == .directory
+                    try await ask("CWD", parent) != nil
                 else { return .notFound(path) }
                 return .permissionDenied(path)
             }
@@ -517,7 +516,8 @@ extension VFSError {
 
     fileprivate var isRefusalToResume: Bool {
         switch self {
-        case .unsupported, .other("ftp", 451, _), .other("ftp", 554, _): true
+        case .unsupported("REST"), .unsupported("STOR"), .unsupported("APPE"): true
+        case .other("ftp", 451, _), .other("ftp", 554, _): true
         default: false
         }
     }
