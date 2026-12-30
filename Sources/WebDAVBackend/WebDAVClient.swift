@@ -3,6 +3,13 @@ import Foundation
 import HTTPTransport
 import VFS
 
+/// The time limits of protocols.md section 2.4. The fault tests take shorter ones.
+struct WebDAVTimeLimits: Sendable {
+    /// Of an operation that is quick on every server. The others have their own.
+    var reply: Duration = .seconds(30)
+    var dataStall: Duration = .seconds(60)
+}
+
 /// Sends the requests of protocols.md section 8.3 and reads the documents that answer them.
 final class WebDAVClient: Sendable {
     struct Request {
@@ -13,8 +20,8 @@ final class WebDAVClient: Sendable {
         var headers: [String: String] = [:]
         var body: HTTPRequest.Body?
         var isDownload = false
-        /// More for the operations that a server can take long to finish.
-        var replyTimeout = Duration.seconds(30)
+        /// For the operations that a server can take long to finish. Without it `WebDAVTimeLimits.reply` holds.
+        var replyTimeout: Duration?
         var followsRedirects = true
     }
 
@@ -24,15 +31,18 @@ final class WebDAVClient: Sendable {
     let address: WebDAVAddress
     let answers: PasswordAnswers
     private let transport: HTTPTransport
+    private let limits: WebDAVTimeLimits
 
     init(
-        _ configuration: WebDAVConfiguration, checkServer: HTTPTransport.ServerTrustHook? = nil,
+        _ configuration: WebDAVConfiguration, limits: WebDAVTimeLimits = WebDAVTimeLimits(),
+        checkServer: HTTPTransport.ServerTrustHook? = nil,
         ask: @escaping PasswordAnswers.Ask
     ) throws {
         address = try WebDAVAddress(configuration.url)
         let answers = PasswordAnswers(
             user: configuration.user, authentication: configuration.authentication, ask: ask)
         self.answers = answers
+        self.limits = limits
         transport = HTTPTransport(
             answerChallenge: { try await answers.answer($0) }, checkServer: checkServer)
     }
@@ -41,6 +51,7 @@ final class WebDAVClient: Sendable {
         self.address = address
         answers = other.answers
         transport = other.transport
+        limits = other.limits
     }
 
     /// For another folder of the same server, with the same connections and password. `folder` is its whole path.
@@ -62,7 +73,8 @@ final class WebDAVClient: Sendable {
         // `URLSession` would hand out what a server compresses without a sign of it (protocols.md section 8.6).
         message.headers["Accept-Encoding"] = "identity"
         message.isDownload = request.isDownload
-        message.replyTimeout = request.replyTimeout
+        message.replyTimeout = request.replyTimeout ?? limits.reply
+        message.dataStall = limits.dataStall
         message.followsRedirects = request.followsRedirects
         let response = try await transport.send(message)
         guard isSuccess(response.status) else {
@@ -101,7 +113,7 @@ final class WebDAVClient: Sendable {
 
     /// `Depth: 1` if there is an `onMembers`, which gets what is in the folder from another thread.
     func properties(
-        _ names: [String], of path: VFSPath, isFolder: Bool = false, replyTimeout: Duration = .seconds(30),
+        _ names: [String], of path: VFSPath, isFolder: Bool = false, replyTimeout: Duration? = nil,
         onMembers: (@Sendable ([Entry]) -> Void)? = nil
     ) async throws -> MultistatusParser.Result {
         try await answer(names, of: path, isFolder: isFolder, replyTimeout: replyTimeout, onMembers: onMembers)
@@ -110,7 +122,7 @@ final class WebDAVClient: Sendable {
 
     /// With the headers of the server.
     func answer(
-        _ names: [String], of path: VFSPath, isFolder: Bool, replyTimeout: Duration = .seconds(30),
+        _ names: [String], of path: VFSPath, isFolder: Bool, replyTimeout: Duration? = nil,
         onMembers: (@Sendable ([Entry]) -> Void)? = nil
     ) async throws -> (response: HTTPResponse, properties: MultistatusParser.Result) {
         let body =

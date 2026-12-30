@@ -1,0 +1,28 @@
+# http/webdav-full.transcript: no room for a new file (RFC 4918, section 11.5). The client looks for the file before it.
+# Source: written by hand from the RFC. Not from a running server.
+
+C: PROPFIND /dav/f HTTP/1.1
+C: Depth: 0
+C:
+S: HTTP/1.1 404 Not Found
+S: Content-Length: 0
+S:
+
+C: PUT /dav/f HTTP/1.1
+C: Content-Length: 5
+C: If-None-Match: *
+C:
+C: hello
+S: HTTP/1.1 507 Insufficient Storage
+S: Content-Type: text/plain
+S: Content-Length: {length}
+S:
+S: No space
+
+# Whether the server has kept a part of the file, which would have to go.
+C: PROPFIND /dav/f HTTP/1.1
+C: Depth: 0
+C:
+S: HTTP/1.1 404 Not Found
+S: Content-Length: 0
+S:

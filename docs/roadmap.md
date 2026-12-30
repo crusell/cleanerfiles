@@ -2032,6 +2032,11 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Transcript_HTTP_Errors'` passes for both backends: `503 SlowDown`, `Retry-After`, a redirect to another region, `507 Insufficient Storage`, a truncated body, and a server without a `DAV:` header.
   - [ ] A TLS 1.1-only listener (transcript-independent local server) is refused by `HTTPTransport`.
 - **Out of scope**: Nextcloud-specific faults (nightly).
+- **Done, the WebDAV part**: the six `Fault_WebDAV_` suites against `httpd` and the WebDAV suite of `Transcript_HTTP_Errors`. F04, F05, F11 and F16 go through the real transfer queue, between memory and `httpd`. The fault tests take shorter time limits (`WebDAVTimeLimits`); those of the app are unchanged.
+- **Test server**: `httpd` got a tmpfs of 16 MB at `/full/`. It answers `507` there and keeps nothing.
+- **Open**: the S3 rows (`M6-T08`). `confirmCertificate` and its reason wait for the shared trust logic (`M5-T10`): until then `Fault_WebDAV_Certificates` shows that a refused certificate ends the connection before the password is asked for. `httpd` writes no access log, so the server log cannot prove it.
+- **Open, `Retry-After`**: the reply gives `serverBusy`, but `VFSError` cannot carry the delay, so the queue waits its own 1 to 8 s. F17 asks for at least the stated delay.
+- **Not tested**: `reconnecting(attempt)` of F06, which needs the pool (`M3-T10`); F15; the count of bytes at the proxy of F04, in whose place the test counts what was read of the source.
 
 #### M6-T14: S3 and WebDAV in the editor: presets, options, key sheet and HTTP warning
 
