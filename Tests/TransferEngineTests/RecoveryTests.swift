@@ -591,6 +591,8 @@ struct Unit_Transfer_Recovery {
         _ scenario: RecoveryScenario, _ cuts: [Int], _ hasRestarted: Bool = false,
         _ seen: Seen? = nil
     ) async throws -> RecoveryOutcome? {
+        await RecoveryTurns.shared.take()
+        defer { Task { await RecoveryTurns.shared.giveBack() } }
         do {
             return try await withDeadline(.seconds(60)) {
                 try await scenario.run(cuts: cuts, hasRestarted: hasRestarted, seen: seen)

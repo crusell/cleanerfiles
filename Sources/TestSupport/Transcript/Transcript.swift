@@ -10,18 +10,21 @@ package struct Transcript: Sendable, Equatable {
         case send(Channel, String)  // S: or D:, text without line end, placeholders not yet filled
         case close(Channel)  // S: close, D: close
         case abort(Channel)  // S: abort, D: abort
+        case receive(Int)  // R: n, that many bytes from the data connection
+        case receiveEnd  // R: end
     }
 
     package struct Step: Sendable, Equatable {
         package let line: Int  // 1-based line in the file
         package let action: Action
         package let delay: Duration  // waited before every piece; .zero without the option
-        package let fragment: Int?  // bytes per piece; nil sends the line in one piece
+        package let fragment: Int?  // bytes per piece; nil sends the line in one piece. R takes at most 64 KiB
 
         fileprivate var usesData: Bool {
             switch action {
             case .expect: false
             case .send(let channel, _), .close(let channel), .abort(let channel): channel == .data
+            case .receive, .receiveEnd: true
             }
         }
     }
@@ -88,9 +91,10 @@ package struct Transcript: Sendable, Equatable {
         return .no
     }
 
-    /// Replaces `{data}` and `{dataport}` with the address of the data listener.
+    /// Replaces `{data}`, `{p1,p2}` and `{dataport}` with the address or the port of the data listener.
     package static func fill(_ text: String, dataPort: UInt16) -> String {
-        text.replacing("{data}", with: "127,0,0,1,\(dataPort / 256),\(dataPort % 256)")
+        text.replacing("{data}", with: "127,0,0,1,{p1,p2}")
+            .replacing("{p1,p2}", with: "\(dataPort / 256),\(dataPort % 256)")
             .replacing("{dataport}", with: "\(dataPort)")
     }
 
@@ -102,7 +106,7 @@ package struct Transcript: Sendable, Equatable {
 
     private static func step(_ line: Substring.UnicodeScalarView, number: Int) throws(Invalid) -> Step {
         let side = line.first
-        guard side == "C" || side == "S" || side == "D" else { throw Invalid(reason: "unknown prefix") }
+        guard side == "C" || side == "S" || side == "D" || side == "R" else { throw Invalid(reason: "unknown prefix") }
         var rest = line.dropFirst()
         var delay = Duration.zero
         var fragment: Int?
@@ -131,6 +135,14 @@ package struct Transcript: Sendable, Equatable {
         let action: Action
         if side == "C" {
             action = .expect(text)
+        } else if side == "R" {
+            if text == "end" {
+                guard fragment == nil else { throw Invalid(reason: "fragment on R: end") }
+                action = .receiveEnd
+            } else {
+                guard let count = decimal(Substring(text)) else { throw Invalid(reason: "neither a count nor end") }
+                action = .receive(count)
+            }
         } else {
             let channel: Channel = side == "S" ? .control : .data
             switch text {

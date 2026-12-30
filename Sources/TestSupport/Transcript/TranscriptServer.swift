@@ -54,7 +54,7 @@ extension LoopbackSocket {
 package final class TranscriptServer: Sendable {
     /// The port of the control connection.
     package let port: UInt16
-    private let replay: Task<Void, any Error>
+    private let replay: Task<[UInt8], any Error>
 
     /// Listens, then starts the replay. `timeout` limits each single wait for the client.
     package init(_ transcript: Transcript, timeout: Duration = .seconds(10)) throws {
@@ -66,12 +66,14 @@ package final class TranscriptServer: Sendable {
                 var replay = Replay(
                     transcript: transcript, timeout: timeout, controlListener: control, dataListener: data)
                 try replay.run()
+                return replay.received
             }
         }
     }
 
-    /// Suspends until the replay has ended. Throws `TranscriptFailure` if it did not reach the last step.
-    package func finish() async throws {
+    /// Suspends until the replay has ended and returns every byte that R steps received, in order.
+    /// Throws `TranscriptFailure` if it did not reach the last step.
+    @discardableResult package func finish() async throws -> [UInt8] {
         try await replay.value
     }
 }
@@ -85,6 +87,8 @@ private struct Replay {
     var data: LoopbackSocket?
     /// Where the client listens for the next data connection, after PORT or EPRT and until a passive reply.
     var dialPort: UInt16?
+    /// What the R steps have received.
+    var received: [UInt8] = []
 
     private var deadline: ContinuousClock.Instant { .now + timeout }
 
@@ -123,6 +127,26 @@ private struct Replay {
                 while let unused = try? dataListener.accept(deadline: .now) { unused.close() }
             }
             try connection.send(filled, as: step, timeout: timeout)
+        case .receive(var left):
+            let connection = try connection(.data, control: control)
+            while left > 0 {
+                waitOnThisThread(until: .now + step.delay)
+                let bytes = try connection.read(upTo: min(left, step.fragment ?? left), deadline: deadline)
+                guard !bytes.isEmpty else { throw LoopbackSocket.Failure.closed }
+                received += bytes
+                left -= bytes.count
+            }
+        case .receiveEnd:
+            let connection = try connection(.data, control: control)
+            waitOnThisThread(until: .now + step.delay)
+            // A reset throws. A few bytes are enough for the message.
+            let bytes = try connection.read(upTo: 64, deadline: deadline)
+            guard bytes.isEmpty else {
+                let text = String(decoding: bytes, as: UTF8.self)
+                throw unexpected(text, expected: "the end of the data connection", at: step.line)
+            }
+            connection.close()
+            data = nil
         case .close(let channel), .abort(let channel):
             let connection = try connection(channel, control: control)
             waitOnThisThread(until: .now + step.delay)

@@ -3,10 +3,11 @@
 # A transcript is one scripted dialogue, played from top to bottom. The file is UTF-8 with LF line ends.
 # Blank lines and lines that start with '#' are comments.
 #
-# Every other line is a step with one of three prefixes:
+# Every other line is a step with one of four prefixes:
 #   C: text    a line that the client must send
 #   S: text    a line that the server sends on the control connection
 #   D: text    a line that the server sends on the data connection
+#   R: n       n bytes that the client must send on the data connection; 'R: end' is its orderly end
 # One space after the colon is removed; everything after it is kept as written, further spaces included.
 # The server adds CRLF to each S and D line. The client must end each line with CRLF too.
 #
@@ -25,9 +26,10 @@ S: 331 Password required
 # '*' at the end of an expected line matches any argument that is not empty.
 C: PASS *
 
-# Options go in square brackets before the colon, on S and D only, separated by commas.
-#   fragment=N   send the line in pieces of N bytes (N >= 1); not allowed on close or abort
-#   delay=N      wait N milliseconds before every piece, or before a close or abort
+# Options go in square brackets before the colon, on S, D and R only, separated by commas.
+#   fragment=N   send the line, or receive, in pieces of at most N bytes (N >= 1); not allowed on close, abort or end.
+#                R never takes more than 64 KiB in one piece
+#   delay=N      wait N milliseconds before every piece, or before a close, abort or end
 S[fragment=1,delay=2]: 230 User logged in
 
 C: PASV
@@ -35,9 +37,9 @@ C: PASV
 S: 227 Entering Passive Mode ({data})
 C: LIST
 S: 150 Here comes the directory listing
-# A D: step opens the data connection if none is open: after a matched {client} line (see below) the server
-# dials the client, otherwise it accepts on the data listener. A reply with {data} or {dataport} cancels an
-# earlier {client} line.
+# A D: or R: step opens the data connection if none is open: after a matched {client} line (see below) the server
+# dials the client, otherwise it accepts on the data listener. A reply with {data}, {p1,p2} or {dataport} cancels an
+# earlier {client} line. {p1,p2} is the port alone, for a PASV reply that names another host.
 D: -rw-r--r--    1 demo     demo            7 Dec 28 09:15 hello.txt
 D: drwxr-xr-x    2 demo     demo         4096 Dec 27 16:02 reports
 # 'close' as the whole text closes that connection in order.
@@ -62,6 +64,6 @@ C: NOOP
 S[delay=20]: 200 NOOP ok
 
 C: QUIT
-# 'abort' as the whole text drops that connection abruptly (a reset). After S: close or S: abort only D: steps
-# may follow.
+# 'abort' as the whole text drops that connection abruptly (a reset). After S: close or S: abort only D: and
+# R: steps may follow.
 S: abort

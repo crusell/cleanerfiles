@@ -87,6 +87,17 @@ package final class LoopbackSocket: Sendable {
         return buffered.isEmpty ? try receive(deadline: deadline) : buffered
     }
 
+    /// Returns at least one byte and at most `count` or 64 KiB. Empty at an orderly end.
+    /// No more than that is taken from the kernel, so a slow reader slows the peer down.
+    package func read(upTo count: Int, deadline: ContinuousClock.Instant) throws -> [UInt8] {
+        let buffered = state.withLock { state in
+            let part = Array(state.buffer.prefix(count))
+            state.buffer.removeFirst(part.count)
+            return part
+        }
+        return buffered.isEmpty ? try receive(upTo: min(count, 65536), deadline: deadline) : buffered
+    }
+
     /// Returns a line up to and including LF. Throws `.closed` when the connection ends first.
     package func readLine(deadline: ContinuousClock.Instant) throws -> [UInt8] {
         while true {
@@ -156,8 +167,8 @@ package final class LoopbackSocket: Sendable {
         }
     }
 
-    private func receive(deadline: ContinuousClock.Instant) throws -> [UInt8] {
-        var bytes = [UInt8](repeating: 0, count: 4096)
+    private func receive(upTo limit: Int = 4096, deadline: ContinuousClock.Instant) throws -> [UInt8] {
+        var bytes = [UInt8](repeating: 0, count: limit)
         let count = try perform(whenReady: POLLIN, deadline: deadline) { recv($0, &bytes, bytes.count, 0) }
         return Array(bytes.prefix(count))
     }

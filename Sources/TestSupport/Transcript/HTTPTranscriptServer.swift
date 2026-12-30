@@ -182,7 +182,8 @@ package final class HTTPTranscriptServer: Sendable {
             case .expect(""): isInHead = false
             case .expect(let text) where isInHead:
                 exchanges[exchanges.count - 1].headers.append((step.line, text))
-            case .send(.data, _), .close(.data), .abort(.data): throw invalid(step, "D in an HTTP transcript")
+            case .send(.data, _), .close(.data), .abort(.data), .receive, .receiveEnd:
+                throw invalid(step, "D in an HTTP transcript")
             default:
                 guard !isInHead, !exchanges.isEmpty else { throw invalid(step, "no empty C line after the request") }
                 exchanges[exchanges.count - 1].steps.append(step)
@@ -256,7 +257,7 @@ private struct HTTPReplay {
                         text.replacing("{length}", with: "\(Self.length(of: steps[index...]))"), as: step,
                         timeout: timeout)
                 }
-            case .close, .abort:
+            case .close, .abort, .receive, .receiveEnd:
                 waitOnThisThread(until: .now + step.delay)
                 if case .abort = step.action { connection.abort() }
                 return false

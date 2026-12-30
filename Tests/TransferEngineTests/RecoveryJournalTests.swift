@@ -635,7 +635,9 @@ struct Unit_Transfer_RecoveryJournal: SchedulerFixtures {
             let name = "journal-corrupt-20010101T000320Z-3.sqlite"
             #expect(setAside?.lastPathComponent == (file == nil ? name + "-wal" : name))
             #expect((try? Data(contentsOf: directory.appendingPathComponent(name))) == file)
-            #expect((try? Data(contentsOf: directory.appendingPathComponent(name + "-wal"))) == log)
+            let keptLog = try? Data(contentsOf: directory.appendingPathComponent(name + "-wal"))
+            // Where there was none, the SQLite of Linux leaves one without content.
+            #expect(keptLog == log || log == nil && keptLog == Data())
             for name in taken {
                 #expect(try Data(contentsOf: directory.appendingPathComponent(name)) == Data("mine".utf8))
             }
@@ -645,6 +647,21 @@ struct Unit_Transfer_RecoveryJournal: SchedulerFixtures {
             new.close()
             #expect(try replace(directory).setAside == nil)
             #expect(try reopen(directory).jobs().map(\.job.id) == [job.job.id])
+        }
+    }
+
+    /// It is left alone if the engine is lost while it sets a journal aside.
+    @Test func anEmptyLogAloneIsNoJournal() throws {
+        try withDirectory { directory in
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data().write(to: directory.journalLog)
+            let (journal, setAside) = try replace(directory)
+            #expect(setAside == nil)
+            #expect(journal.previousRun == nil)
+            let job = try newJob(.queued)
+            try journal.add(job)
+            journal.close()
+            #expect(try reopen(directory).jobs() == [job])
         }
     }
 

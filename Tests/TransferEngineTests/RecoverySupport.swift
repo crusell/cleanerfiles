@@ -648,6 +648,24 @@ private struct World: Sendable {
     }
 }
 
+/// Lets three runs of a scenario go on at a time. The suite makes thousands of them, and each blocks a thread of Swift's
+/// pool while it opens and closes journals: all scenarios at once left the other tests hardly a turn. Three take no
+/// longer than all.
+actor RecoveryTurns {
+    static let shared = RecoveryTurns()
+
+    private var free = 3
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func take() async {
+        if free > 0 { free -= 1 } else { await withCheckedContinuation { waiting.append($0) } }
+    }
+
+    func giveBack() {
+        if waiting.isEmpty { free += 1 } else { waiting.removeFirst().resume() }
+    }
+}
+
 extension RecoveryScenario {
     /// Cuts one engine after the other off at the points `cuts`, and lets the last one finish the job. A point that an
     /// engine does not reach leaves it to end the job, after which it is lost like the others.
@@ -785,14 +803,19 @@ extension RecoveryScenario {
     @discardableResult
     private func finish(_ queue: TransferQueue, _ cut: Cut) async throws -> [Question] {
         var questions: [Question] = []
+        var count = 0
         while true {
-            let count = questions.count
-            await cut.progress.wait { $0.isCut || $0.conflicts.count > count || !$0.ends(of: recoveryJobID).isEmpty }
+            await cut.progress.wait { [count] in
+                $0.isCut || $0.conflicts.count > count || !$0.ends(of: recoveryJobID).isEmpty
+            }
             try Task.checkCancellation()
             let now = cut.progress.value
             guard !now.isCut, now.conflicts.count > count else { return questions }
             let conflict = now.conflicts[count]
+            count += 1
             let item = try await queue.items(of: recoveryJobID).first { $0.item.id == conflict.itemID }
+            // Asked before `raiseConflictsAgain` and again after it: one of the two is not open any more.
+            guard item?.item.state == .needsDecision else { continue }
             let exception = conflict.kind == .fileExists ? exceptions.first { $0.isAbout(item) } : nil
             let answer = exception == nil ? answers[conflict.kind] : .keepBoth
             questions.append(Question(kind: conflict.kind, exception: exception?.made))
