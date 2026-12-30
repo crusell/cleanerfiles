@@ -65,6 +65,8 @@ actor FTPSession {
     /// A passive transfer failed before it began. The server can take its data connection for a later transfer, if a
     /// proxy passes it on late (protocols.md section 6.8). Never false again: nothing shows when it is gone.
     var hasLeftConnection = false
+    /// That of the transfer that has the turn.
+    var runningData: DataConnection?
     private var isBusy = false
     private var lastID = 0
     /// The commands that wait for their turn.
@@ -152,6 +154,8 @@ actor FTPSession {
         isOpen = false
         keepAlive?.cancel()
         connection.end(.connectionLost, politely: true)
+        // Or it could wait for the end of its TLS handshake.
+        runningData?.end(.connectionLost)
     }
 
     // MARK: - Turns
@@ -188,6 +192,7 @@ actor FTPSession {
     }
 
     func endTurn() {
+        runningData = nil
         guard queue.isEmpty else { return queue.removeFirst().turn.resume() }
         isBusy = false
         startKeepAlive()

@@ -59,11 +59,10 @@ struct DataConnection: Sendable {
         try? await loop.flatSubmit { [handler] in handler.value.handshakeEnded() }.get()
     }
 
-    /// `end`, after a handshake that the server has begun, but before anything can be sent or received.
+    /// `end`, after a handshake that the server has begun. `opened()` then fails with `error`, unless the certificate is
+    /// rejected.
     func endAfterHandshake(_ error: VFSError) {
-        loop.execute { [handler] in
-            handler.value.handshakeEnded().assumeIsolated().whenComplete { _ in handler.value.end(error) }
-        }
+        loop.execute { [handler] in handler.value.endAfterHandshake(error) }
     }
 
     /// Download: the next bytes, at most 64 KiB, with TLS one record more. nil only at an orderly end of the

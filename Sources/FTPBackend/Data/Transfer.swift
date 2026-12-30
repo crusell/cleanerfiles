@@ -51,6 +51,7 @@ extension FTPSession {
             // Before the first command: without its TLS an FTPS session sends nothing.
             let data = DataConnection(request.direction, on: connection.loop, tls: try dataTLS())
             opened = data
+            runningData = data
             switch mode {
             case .passive: try await connectPassively(data)
             case .active: try await listenActively(data)
