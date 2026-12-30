@@ -39,19 +39,59 @@ struct TransferRowContent: Equatable {
     /// Done and to be faded after a moment; nil for any other row.
     var finishedAt: Date?
     /// VoiceOver says so.
-    var isActive = false
+    var isActive: Bool { if case .accent = bar { true } else { false } }
 }
 
-struct TransferRowText {
-    var locale = Locale.current
+public struct TransferRowText {
+    /// What does not change while a job runs. Making it anew cost much of the time that an update of the table has.
+    private struct Fixed {
+        let name: String
+        let direction: (symbol: String, label: String)
+        /// The names of the folders, of a job that goes from one to another.
+        let route: (from: String, to: String)?
+    }
+
+    private struct ActionKey: Hashable {
+        let action: TransferRowContent.Action
+        let name: String
+        let isPartlyFailed: Bool
+    }
+
+    /// Far more than a table shows at a time.
+    private struct Memo<Key: Hashable, Value> {
+        private var values: [Key: Value] = [:]
+
+        mutating func value(_ key: Key, _ make: () -> Value) -> Value {
+            if let known = values[key] { return known }
+            if values.count >= 500 { values = [:] }
+            let made = make()
+            values[key] = made
+            return made
+        }
+    }
+
+    private final class Known {
+        var jobs = Memo<JobID, Fixed>()
+        var actions = Memo<ActionKey, String>()
+        var totals = Memo<UInt64, String>()
+        var durations = Memo<Int64, String>()
+    }
+
+    private let locale: Locale
+    private let known = Known()
+
+    public init() { self.init(locale: .current) }
+
+    init(locale: Locale) { self.locale = locale }
 
     // MARK: - Jobs
 
     func content(of row: TransferJob, waitingForEngine: Bool) -> TransferRowContent {
         let job = row.job
         var content = TransferRowContent()
-        content.name = name(of: job.spec.operation)
-        (content.symbol, content.symbolLabel) = direction(of: job.spec.operation)
+        let fixed = fixed(row)
+        content.name = fixed.name
+        (content.symbol, content.symbolLabel) = fixed.direction
         content.isGroup = job.counters.itemsTotal > 1
         let fraction = row.fractionDone
         let reached = fraction ?? 0
@@ -88,7 +128,7 @@ struct TransferRowText {
                     content.detail = verifying
                     content.bar = .indeterminate
                 } else {
-                    content.detail = between(job.spec.operation, and: amount(of: row))
+                    content.detail = between(fixed, and: amount(of: row))
                     content.bar = .accent(reached)
                     content.speed = row.progress?.bytesPerSecond.map(speed) ?? ""
                     content.timeLeft = row.progress?.secondsLeft.map(duration) ?? ""
@@ -122,7 +162,7 @@ struct TransferRowText {
                     done = text("transfer.state.withReason", "\(done): \(warning)")
                     content.toolTip = warnings.joined(separator: "\n")
                 }
-                content.detail = between(job.spec.operation, and: done)
+                content.detail = between(fixed, and: done)
                 content.bar = .green
                 content.finishedAt = job.finishedAt
                 content.action = destination(of: job.spec.operation) == nil ? nil : .reveal
@@ -134,8 +174,7 @@ struct TransferRowText {
         if content.bar != .hidden, content.bar != .indeterminate, content.bar == .green || fraction != nil {
             content.percent = percent(content.bar == .green ? 1 : reached)
         }
-        content.actionLabel = content.action.map { label(of: $0, on: content.name, job.state) } ?? ""
-        content.isActive = content.action == .pause
+        content.actionLabel = content.action.map { actionLabel($0, on: content.name, job.state) } ?? ""
         return content
     }
 
@@ -199,7 +238,6 @@ struct TransferRowText {
         }
         if content.toolTip == nil, !warnings.isEmpty { content.toolTip = warnings.joined(separator: "\n") }
         if content.bar != .hidden, content.bar != .indeterminate, fraction != nil { content.percent = percent(reached) }
-        content.isActive = if case .accent = content.bar { true } else { false }
         return content
     }
 
@@ -220,6 +258,13 @@ struct TransferRowText {
     }
 
     // MARK: - Parts
+
+    private func fixed(_ row: TransferJob) -> Fixed {
+        known.jobs.value(row.id) {
+            let operation = row.job.spec.operation
+            return Fixed(name: name(of: operation), direction: direction(of: operation), route: route(of: operation))
+        }
+    }
 
     private func name(of operation: JobSpec.Operation) -> String {
         func one(_ location: Location) -> String { location.path.components.last?.display ?? "/" }
@@ -250,7 +295,7 @@ struct TransferRowText {
         }
     }
 
-    private func direction(of operation: JobSpec.Operation) -> (symbol: String, label: String) {
+    public func direction(of operation: JobSpec.Operation) -> (symbol: String, label: String) {
         switch operation {
         case .copy(let sources, let destination):
             switch (sources.first?.location.fileSystem == .local, destination.fileSystem == .local) {
@@ -273,17 +318,18 @@ struct TransferRowText {
     }
 
     /// "From → To · state", or the state alone for a job that does not go from one folder to another.
-    private func between(_ operation: JobSpec.Operation, and state: String) -> String {
-        let from: Location?
-        let to: Location
+    private func between(_ fixed: Fixed, and state: String) -> String {
+        guard let (from, to) = fixed.route else { return state }
+        return text("transfer.state.between", "\(from) → \(to) · \(state)")
+    }
+
+    private func route(of operation: JobSpec.Operation) -> (from: String, to: String)? {
         switch operation {
         case .copy(let sources, let destination), .move(let sources, let destination):
-            (from, to) = (sources.first?.location.folder, destination)
-        default: return state
+            func folder(_ location: Location) -> String { location.path.components.last?.display ?? "/" }
+            return sources.first.map { (folder($0.location.folder), folder(destination)) }
+        default: return nil
         }
-        guard let from else { return state }
-        func folder(_ location: Location) -> String { location.path.components.last?.display ?? "/" }
-        return text("transfer.state.between", "\(folder(from)) → \(folder(to)) · \(state)")
     }
 
     private func amount(of row: TransferJob) -> String {
@@ -300,24 +346,28 @@ struct TransferRowText {
     }
 
     private func amount(done: UInt64, total: UInt64, estimated: Bool) -> String {
-        estimated
-            ? text("transfer.amount.about", "\(bytes(done)) of about \(bytes(total))")
-            : text("transfer.amount.bytes", "\(bytes(done)) of \(bytes(total))")
+        let all = known.totals.value(total) { bytes(total) }
+        return estimated
+            ? text("transfer.amount.about", "\(bytes(done)) of about \(all)")
+            : text("transfer.amount.bytes", "\(bytes(done)) of \(all)")
     }
 
     private func bytes(_ count: UInt64) -> String {
         Int64(clamping: count).formatted(ByteCountFormatStyle(style: .file, locale: locale))
     }
 
-    private func speed(_ perSecond: Double) -> String {
+    public func speed(_ perSecond: Double) -> String {
         // The number comes from another process.
         let count = perSecond > 0 ? UInt64(min(perSecond, 1e15)) : 0
         return text("transfer.speed", "\(bytes(count))/s")
     }
 
-    private func duration(_ seconds: Double) -> String {
-        Duration.seconds(Int64(seconds > 0 ? min(seconds, 1e9).rounded(.up) : 0)).formatted(
-            .units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 1).locale(locale))
+    public func duration(_ seconds: Double) -> String {
+        let whole = Int64(seconds > 0 ? min(seconds, 1e9).rounded(.up) : 0)
+        return known.durations.value(whole) {
+            Duration.seconds(whole).formatted(
+                .units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 1).locale(locale))
+        }
     }
 
     private func percent(_ fraction: Double) -> String {
@@ -343,13 +393,18 @@ struct TransferRowText {
     private var offline: String { text("transfer.state.offline", "Waiting for connection") }
     private var verifying: String { text("transfer.state.verifying", "Verifying…") }
 
-    private func label(of action: TransferRowContent.Action, on name: String, _ state: JobState) -> String {
+    private func actionLabel(_ action: TransferRowContent.Action, on name: String, _ state: JobState) -> String {
+        let key = ActionKey(action: action, name: name, isPartlyFailed: state == .completedWithErrors)
+        return known.actions.value(key) { label(of: action, on: name, isPartlyFailed: key.isPartlyFailed) }
+    }
+
+    private func label(of action: TransferRowContent.Action, on name: String, isPartlyFailed: Bool) -> String {
         switch action {
         case .cancel: text("transfer.action.cancel", "Cancel \(name)")
         case .pause: text("transfer.action.pause", "Pause \(name)")
         case .resume: text("transfer.action.resume", "Resume \(name)")
         case .retry:
-            state == .completedWithErrors
+            isPartlyFailed
                 ? text("transfer.action.retryFailed", "Retry only the failed items of \(name)")
                 : text("transfer.action.retry", "Retry \(name)")
         case .reveal: text("transfer.action.reveal", "Show the destination of \(name)")
@@ -373,7 +428,5 @@ struct TransferRowText {
 
 extension Location {
     /// The folder that the item is in; the root for the root.
-    fileprivate var folder: Location {
-        Location(fileSystem: fileSystem, path: (try? VFSPath(components: Array(path.components.dropLast()))) ?? .root)
-    }
+    var folder: Location { Location(fileSystem: fileSystem, path: path.parent ?? .root) }
 }

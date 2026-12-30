@@ -288,6 +288,16 @@ struct Unit_App_QuitGate {
         #expect(calls.values == [.reply(false), .hide, .forward])
     }
 
+    @Test("So does the sixth job that asks, although the summary shows only five")
+    func sixthDecision() async throws {
+        let asking = (0..<5).map { _ in transferJob(UUID(), .running, decisions: 1) }
+        try await transfers.load(asking + [transferJob(job, .running)], from: engine)
+        #expect(gate.shouldTerminate() == .later)
+        gate.choose(.whenTransfersFinish)
+        change(.running, decisions: 1, revision: 1)
+        #expect(calls.values == [.reply(false), .hide, .forward, .forward])
+    }
+
     /// Waits to quit, and the user has asked to quit again.
     private func askAgain() async throws -> [Call] {
         try await waitToQuit()

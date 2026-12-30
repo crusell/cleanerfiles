@@ -10,7 +10,12 @@ final class ColumnListings {
     private let services: FolderServices
     private let now: () -> Duration
     private let sleep: @Sendable (Duration) async throws -> Void
-    private var followed: [(column: FolderColumn, tasks: [Task<Void, Never>])] = []
+    private struct Followed {
+        let column: FolderColumn
+        let refresh: FolderRefresh
+        let tasks: [Task<Void, Never>]
+    }
+    private var followed: [Followed] = []
 
     init(
         services: FolderServices, now: @escaping () -> Duration,
@@ -27,17 +32,24 @@ final class ColumnListings {
 
     /// Follows these columns and no others.
     func follow(_ columns: [FolderColumn]) {
-        for (column, tasks) in followed where !columns.contains(where: { $0 === column }) {
-            for task in tasks { task.cancel() }
+        for old in followed where !columns.contains(where: { $0 === old.column }) {
+            for task in old.tasks { task.cancel() }
         }
         followed = columns.map { column in
-            followed.first { $0.column === column } ?? (column, start(column))
+            followed.first { $0.column === column } ?? start(column)
         }
     }
 
-    private func start(_ column: FolderColumn) -> [Task<Void, Never>] {
-        guard let fileSystem = services.fileSystem(column.location.fileSystem) else { return [] }
+    /// Reads those of the columns again that show one of these folders.
+    func refresh(in directories: Set<Location>) {
+        for followed in followed where directories.contains(followed.column.location) { followed.refresh.request() }
+    }
+
+    private func start(_ column: FolderColumn) -> Followed {
         let refresh = FolderRefresh(column.listing, now: now, sleep: sleep)
+        guard let fileSystem = services.fileSystem(column.location.fileSystem) else {
+            return Followed(column: column, refresh: refresh, tasks: [])
+        }
         let following = Task { [updates = column.listing.changes] in
             for await update in updates { refresh.follow(update) }
         }
@@ -67,6 +79,6 @@ final class ColumnListings {
                 }
             } while isReplaced && !Task.isCancelled
         }
-        return [following, watching]
+        return Followed(column: column, refresh: refresh, tasks: [following, watching])
     }
 }

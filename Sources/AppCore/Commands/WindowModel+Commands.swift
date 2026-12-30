@@ -212,10 +212,8 @@ extension WindowModel {
             guard transfers != nil, areLocal else { return .disabled(.notAvailableYet) }
             return tab.selection.names.isEmpty ? .disabled(.nothingSelected) : .enabled
         case .pauseAllTransfers: return stateForTransfers { $0.count(.active) }
-        case .resumeAllTransfers:
-            // A paused job is in none of the other three.
-            return stateForTransfers { $0.count(.all) - $0.count(.active) - $0.count(.failed) - $0.count(.done) }
-        case .clearCompletedTransfers: return stateForTransfers { $0.count(.failed) + $0.count(.done) }
+        case .resumeAllTransfers: return stateForTransfers(\.pausedCount)
+        case .clearCompletedTransfers: return stateForTransfers(\.finishedCount)
         default:
             return .disabled(.notAvailableYet)
         }

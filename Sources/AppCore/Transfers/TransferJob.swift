@@ -33,6 +33,8 @@ public struct TransferJob: Identifiable, Equatable, Sendable {
         }
     }
 
+    public var canPause: Bool { !job.state.isTerminal && job.state != .paused }
+
     public var needsDecision: Bool { job.counters.pendingDecisions > 0 && !job.state.isTerminal }
 
     /// Whether a source, target or destination is at or below this folder. What is in an archive is where the archive
@@ -109,6 +111,8 @@ public enum TransferProblem: Equatable, Sendable {
     case engineStopped
     /// `listJobs` failed; the rows are what was known before.
     case listUnavailable(VFSError)
+
+    var isJournalUnavailable: Bool { if case .journalUnavailable = self { true } else { false } }
 
     /// There is at most one of each kind.
     func isSameKind(as other: TransferProblem) -> Bool {

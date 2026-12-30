@@ -99,11 +99,7 @@ struct Unit_App_TransferQueueModel {
         try await engine.settle()
     }
 
-    private func load(_ jobs: [Job]) async throws {
-        async let loaded: Void = model.load()
-        try await engine.next(.listJobs).reply(.jobs(jobs))
-        await loaded
-    }
+    private func load(_ jobs: [Job]) async throws { try await model.load(jobs, from: engine) }
 
     /// Sends the command, answers it and waits until it has returned.
     private func command(

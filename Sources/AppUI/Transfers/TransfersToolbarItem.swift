@@ -1,5 +1,6 @@
 import AppCore
 import EngineProtocol
+import PaneUI
 import SwiftUI
 import VFS
 
@@ -45,7 +46,7 @@ struct TransfersToolbarItem: View {
 
     private func button(_ transfers: TransferQueueModel) -> some View {
         let content = TransfersToolbarContent(
-            totals: transfers.totals, failed: transfers.count(.failed),
+            totals: transfers.coarseTotals, failed: transfers.count(.failed),
             needsDecision: transfers.needsDecision)
         return Button {
             showsSummary.toggle()
@@ -152,9 +153,9 @@ struct TransfersPopover: View {
             case .running:
                 fraction = transfer.fractionDone
                 if let speed = transfer.progress?.bytesPerSecond {
-                    detail = TransferAmounts.speed(speed)
+                    detail = TransferRowText().speed(speed)
                 } else if let seconds = transfer.progress?.secondsLeft {
-                    detail = TransferAmounts.duration(seconds)
+                    detail = TransferRowText().duration(seconds)
                 }
             case .paused:
                 fraction = transfer.fractionDone
@@ -190,15 +191,7 @@ struct TransfersPopover: View {
 
     private static func direction(of operation: JobSpec.Operation) -> (String, String) {
         switch operation {
-        case .copy(let sources, let destination):
-            switch (sources.first?.location.fileSystem == .local, destination.fileSystem == .local) {
-            case (true, false): ("arrow.up", String(localized: "transfers.operation.upload", bundle: .module))
-            case (false, true): ("arrow.down", String(localized: "transfers.operation.download", bundle: .module))
-            default: ("doc.on.doc", String(localized: "transfers.operation.copy", bundle: .module))
-            }
-        case .move: ("arrow.right", String(localized: "transfers.operation.move", bundle: .module))
-        case .delete: ("xmark.bin", String(localized: "transfers.operation.delete", bundle: .module))
-        case .trash: ("trash", String(localized: "transfers.operation.trash", bundle: .module))
+        case .copy, .move, .delete, .trash: TransferRowText().direction(of: operation)
         default: ("doc", String(localized: "transfers.operation.other", bundle: .module))
         }
     }

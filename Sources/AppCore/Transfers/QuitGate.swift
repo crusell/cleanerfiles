@@ -101,7 +101,7 @@ import Observation
             return
         }
         guard isWaitingToQuit, !isEnding else { return }
-        let needing = Set(transfers.relevant.filter(\.needsDecision).map(\.id))
+        let needing = Set(transfers.jobsNeedingDecision)
         let isNew = !needing.isSubset(of: needingDecision)
         needingDecision = needing
         if isNew { onBringForward?() }

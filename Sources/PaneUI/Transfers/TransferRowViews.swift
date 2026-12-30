@@ -11,22 +11,33 @@ final class TransferRowView: NSTableRowView {
 @MainActor private let detailFont = NSFont.monospacedDigitSystemFont(
     ofSize: NSFont.smallSystemFontSize, weight: .regular)
 
+/// The colour comes from the context, so that one line does for all colours.
+@MainActor private func makeLine(_ text: String, _ font: NSFont) -> CTLine {
+    CTLineCreateWithAttributedString(
+        NSAttributedString(
+            string: text,
+            attributes: [
+                .font: font, NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true,
+            ]))
+}
+
+@MainActor private var ellipses: [NSFont: CTLine] = [:]
+
 /// One line in the middle of `rect`, truncated in the middle. Drawn with Core Text, which was quicker here than the string
 /// drawing of AppKit: a running transfer pays that ten times a second for every cell.
 @MainActor private func drawLine(_ text: String, font: NSFont, color: NSColor, in rect: NSRect, isTrailing: Bool) {
     guard !text.isEmpty, let context = NSGraphicsContext.current?.cgContext else { return }
-    let attributes: [NSAttributedString.Key: Any] = [
-        .font: font, NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor,
-    ]
-    func line(_ text: String) -> CTLine {
-        CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
-    }
-    var shown = line(text)
+    var shown = makeLine(text, font)
     var width = CTLineGetTypographicBounds(shown, nil, nil, nil)
-    if width > rect.width, let cut = CTLineCreateTruncatedLine(shown, rect.width, .middle, line("…")) {
-        shown = cut
-        width = CTLineGetTypographicBounds(cut, nil, nil, nil)
+    if width > rect.width {
+        let ellipsis = ellipses[font] ?? makeLine("…", font)
+        ellipses[font] = ellipsis
+        if let cut = CTLineCreateTruncatedLine(shown, rect.width, .middle, ellipsis) {
+            shown = cut
+            width = CTLineGetTypographicBounds(cut, nil, nil, nil)
+        }
     }
+    context.setFillColor(color.cgColor)
     context.textMatrix = .identity
     context.textPosition = CGPoint(
         x: isTrailing ? rect.maxX - width : rect.minX, y: rect.midY - font.lineHeight / 2 - font.descender)
@@ -91,7 +102,6 @@ final class TransferNameCell: NSTableCellView {
     let name = TransferTextCell()
     var onToggle: (() -> Void)?
     private var isItem = false
-    private var shownLabel = ""
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -112,14 +122,11 @@ final class TransferNameCell: NSTableCellView {
     }
 
     /// `expanded` is nil for an item, which has nothing to disclose.
-    func show(_ content: TransferTextCell.Content, expanded: Bool?, disclosureLabel: String) {
+    func show(_ content: TransferTextCell.Content, expanded: Bool?, disclosureLabel: @autoclosure () -> String) {
+        if content.text != name.content.text { disclosure.setAccessibilityLabel(disclosureLabel()) }
         name.show(content)
         disclosure.isHidden = expanded == nil
         disclosure.state = expanded == true ? .on : .off
-        if disclosureLabel != shownLabel {
-            shownLabel = disclosureLabel
-            disclosure.setAccessibilityLabel(disclosureLabel)
-        }
         if isItem != (expanded == nil) {
             isItem = expanded == nil
             needsLayout = true
@@ -186,6 +193,7 @@ final class TransferProgressCell: NSTableCellView {
     func show(_ bar: TransferRowContent.Bar, percent: String, animates: Bool, fades: Bool = false) {
         guard bar != self.bar || percent != self.percent else { return }
         if fades { layer?.add(CATransition(), forKey: "fade") }
+        let before = look
         self.bar = bar
         self.percent = percent
         if bar == .indeterminate {
@@ -196,7 +204,8 @@ final class TransferProgressCell: NSTableCellView {
             spinner.stopAnimation(nil)
             spinner.isHidden = true
         }
-        needsDisplay = true
+        // Much of the progress of a large file moves the bar by less than a pixel.
+        if look != before { needsDisplay = true }
     }
 
     private func makeSpinner() -> NSProgressIndicator {
@@ -221,6 +230,20 @@ final class TransferProgressCell: NSTableCellView {
         case .red(let fraction): (.systemRed, fraction)
         case .green: (.systemGreen, 1)
         }
+    }
+
+    /// What can be told apart on the screen.
+    private struct Look: Equatable {
+        let color: NSColor?
+        let pixels: Int
+        let percent: String
+    }
+
+    private var look: Look {
+        let width = max(0, bounds.width - Self.percentWidth) * (window?.backingScaleFactor ?? 2)
+        return Look(
+            color: drawn?.color, pixels: Int((width * min(1, max(0, drawn?.fraction ?? 0))).rounded()), percent: percent
+        )
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -272,7 +295,7 @@ final class TransferActionCell: NSTableCellView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func show(_ action: TransferRowContent.Action?, title: String, label: String) {
+    func show(_ action: TransferRowContent.Action?, title: @autoclosure () -> String, label: String) {
         if action != self.action {
             self.action = action
             button.isHidden = action == nil
@@ -285,7 +308,7 @@ final class TransferActionCell: NSTableCellView {
                 case .retry, nil: nil
                 }
             button.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
-            button.title = action == .retry ? title : ""
+            button.title = action == .retry ? title() : ""
             button.imagePosition = action == .retry ? .noImage : .imageOnly
             button.bezelStyle = .push
             button.isBordered = action == .retry

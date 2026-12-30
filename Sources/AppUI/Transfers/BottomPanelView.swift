@@ -131,12 +131,12 @@ struct TransfersHeader: View {
     /// nil while no job reports a speed. There is no time left while the totals are estimates.
     static func total(_ totals: TransferTotals) -> String? {
         guard totals.activeJobs > 0, let perSecond = totals.bytesPerSecond else { return nil }
-        let speed = TransferAmounts.speed(perSecond)
+        let speed = TransferRowText().speed(perSecond)
         if totals.areEstimates { return String(localized: "transfers.total.estimate \(speed)", bundle: .module) }
         guard let seconds = totals.secondsLeft else {
             return String(localized: "transfers.total.speed \(speed)", bundle: .module)
         }
-        let time = TransferAmounts.duration(seconds)
+        let time = TransferRowText().duration(seconds)
         return String(localized: "transfers.total.speedAndTime \(speed) \(time)", bundle: .module)
     }
 
@@ -144,14 +144,10 @@ struct TransfersHeader: View {
     /// every progress event.
     static func pausing(_ transfers: TransferQueueModel) -> Pausing? {
         if transfers.count(.active) > 0 { return .pause }
-        let paused =
-            transfers.count(.all) - transfers.count(.active) - transfers.count(.failed) - transfers.count(.done)
-        return paused > 0 ? .resume : nil
+        return transfers.pausedCount > 0 ? .resume : nil
     }
 
-    static func hasCompleted(_ transfers: TransferQueueModel) -> Bool {
-        transfers.count(.failed) + transfers.count(.done) > 0
-    }
+    static func hasCompleted(_ transfers: TransferQueueModel) -> Bool { transfers.finishedCount > 0 }
 }
 
 private struct TotalsText: View {
@@ -161,20 +157,6 @@ private struct TotalsText: View {
         if let total = TransfersHeader.total(transfers.totals) {
             Text(total).font(.callout).foregroundStyle(.secondary).monospacedDigit()
         }
-    }
-}
-
-/// Numbers that come from another process, as texts.
-enum TransferAmounts {
-    static func speed(_ perSecond: Double) -> String {
-        let count = perSecond > 0 ? Int64(min(perSecond, 1e15)) : 0
-        let bytes = count.formatted(.byteCount(style: .file))
-        return String(localized: "transfers.speed \(bytes)", bundle: .module)
-    }
-
-    static func duration(_ seconds: Double) -> String {
-        Duration.seconds(Int64(seconds > 0 ? min(seconds, 1e9).rounded(.up) : 0))
-            .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 1))
     }
 }
 

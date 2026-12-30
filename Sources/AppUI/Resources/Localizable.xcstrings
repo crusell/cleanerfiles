@@ -1359,53 +1359,11 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Folder synchronisation" } }
       }
     },
-    "transfers.operation.copy" : {
-      "comment" : "Operation of a job.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy" } }
-      }
-    },
-    "transfers.operation.delete" : {
-      "comment" : "Operation of a job.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete" } }
-      }
-    },
-    "transfers.operation.download" : {
-      "comment" : "Operation of a job.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Download" } }
-      }
-    },
-    "transfers.operation.move" : {
-      "comment" : "Operation of a job.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move" } }
-      }
-    },
     "transfers.operation.other" : {
       "comment" : "Operation of a job.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "File operation" } }
-      }
-    },
-    "transfers.operation.trash" : {
-      "comment" : "Operation of a job.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Move to Trash" } }
-      }
-    },
-    "transfers.operation.upload" : {
-      "comment" : "Operation of a job.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Upload" } }
       }
     },
     "transfers.pauseAll" : {
@@ -1511,13 +1469,6 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show All" } }
-      }
-    },
-    "transfers.speed %@" : {
-      "comment" : "A speed; the argument is an amount of data.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@/s" } }
       }
     },
     "transfers.state.cancelled" : {

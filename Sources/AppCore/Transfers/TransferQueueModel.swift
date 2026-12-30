@@ -14,6 +14,9 @@ import VFS
     /// Queue order, only jobs with `showInQueue`.
     public private(set) var order: [JobID] = []
     public private(set) var totals = TransferTotals()
+    /// The totals without speed and time, with the fraction in whole percent. For a view that shows no more than that and
+    /// need not be made again with every progress event.
+    public private(set) var coarseTotals = TransferTotals()
     public private(set) var problems: [TransferProblem] = []
     /// The engine has gone; rows that are not terminal show as Waiting.
     public private(set) var isWaitingForEngine = false
@@ -113,6 +116,13 @@ import VFS
 
     public func count(_ filter: TransferFilter) -> Int { jobs(filter).count }
 
+    /// A paused job is in none of the other lists.
+    public var pausedCount: Int { order.count - lists.active.count - finishedCount }
+    /// Whatever the end was.
+    public var finishedCount: Int { lists.failed.count + lists.done.count }
+
+    /// Every job that waits for an answer.
+    var jobsNeedingDecision: [JobID] { lists.needsDecision }
     /// Whether any job waits for an answer. Unlike `relevant` it does not change with the progress.
     public var needsDecision: Bool { !lists.needsDecision.isEmpty }
 
@@ -254,6 +264,10 @@ import VFS
     private func updateTotals() {
         let new = sums.totals(needsAttention: !lists.failed.isEmpty || needsDecision)
         if new != totals { totals = new }
+        let coarse = TransferTotals(
+            activeJobs: new.activeJobs, fraction: new.fraction.map { ($0 * 100).rounded(.down) / 100 },
+            needsAttention: new.needsAttention)
+        if coarse != coarseTotals { coarseTotals = coarse }
     }
 
     /// After a change of many rows.
@@ -277,7 +291,7 @@ import VFS
             revisions = [:]
             unknown = [:]
             // `hello` opens a halted queue again, and reports it if that fails.
-            problems.removeAll { if case .journalUnavailable = $0 { true } else { false } }
+            problems.removeAll(where: \.isJournalUnavailable)
         case .running:
             if isWaitingForEngine {
                 isWaitingForEngine = false
@@ -294,7 +308,7 @@ import VFS
         }
     }
 
-    private var hasUnfinished: Bool { lists.failed.count + lists.done.count < order.count }
+    private var hasUnfinished: Bool { finishedCount < order.count }
 
     private func loseEngine() {
         isWaitingForEngine = true
@@ -310,9 +324,7 @@ import VFS
 
     /// Try Again.
     public func reopenQueue() async {
-        if problems.contains(where: { if case .journalUnavailable = $0 { true } else { false } }) {
-            engine.renewSession()
-        }
+        if problems.contains(where: \.isJournalUnavailable) { engine.renewSession() }
         if problems.contains(.engineStopped) { engine.allowRelaunch() }
         await load()
     }
@@ -375,8 +387,7 @@ import VFS
         }
         log.error("Cannot read the transfer queue: \(.public(error.logName))")
         isListBlocked = true
-        let isExplained = problems.contains { if case .journalUnavailable = $0 { true } else { false } }
-        if !isExplained { record(.listUnavailable(error)) }
+        if !problems.contains(where: \.isJournalUnavailable) { record(.listUnavailable(error)) }
     }
 
     /// `jobs` is in queue order.
@@ -546,10 +557,7 @@ import VFS
 
     /// The last job first, so that none starts only because one before it was paused.
     public func pauseAll() async {
-        await pause(
-            order.reversed().filter { id in
-                rows[id].map { !$0.job.state.isTerminal && $0.job.state != .paused } ?? false
-            })
+        await pause(order.reversed().filter { rows[$0]?.canPause == true })
     }
 
     public func resumeAll() async { await resume(order.filter { rows[$0]?.job.state == .paused }) }

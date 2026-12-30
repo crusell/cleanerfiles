@@ -46,8 +46,7 @@ public final class TransfersTableController: NSViewController {
     private var shownJobs: [JobID] = []
     private var expanded: Set<JobID> = []
     /// The items of the expanded rows. A copy, because another window can collapse the same job.
-    private var items: [JobID: [JobItem]] = [:]
-    private var itemIndexes: [JobID: [JobItemID: Int]] = [:]
+    private var items: [JobID: (list: [JobItem], indexes: [JobItemID: Int])] = [:]
 
     /// Jobs with new values that their cells do not have yet.
     private var outdated: Set<JobID> = []
@@ -156,8 +155,12 @@ public final class TransfersTableController: NSViewController {
     }
 
     private func take(_ loaded: [JobItem], of job: JobID) {
-        items[job] = loaded
-        itemIndexes[job] = Dictionary(uniqueKeysWithValues: loaded.enumerated().map { ($1.id, $0) })
+        items[job] = (loaded, Dictionary(uniqueKeysWithValues: loaded.enumerated().map { ($1.id, $0) }))
+    }
+
+    private func item(_ item: JobItemID, of job: JobID) -> JobItem? {
+        guard let items = items[job], let index = items.indexes[item] else { return nil }
+        return items.list[index]
     }
 
     /// Makes the rows anew and tells the table what was removed and inserted. The selection and the expanded rows stay.
@@ -165,7 +168,6 @@ public final class TransfersTableController: NSViewController {
         for id in expanded where transfers.job(id) == nil {
             expanded.remove(id)
             items[id] = nil
-            itemIndexes[id] = nil
         }
         for (id, fade) in fades where transfers.job(id) == nil {
             fade.cancel()
@@ -176,7 +178,7 @@ public final class TransfersTableController: NSViewController {
         new.reserveCapacity(shownJobs.count)
         for id in shownJobs {
             new.append(.job(id))
-            if expanded.contains(id) { new += (items[id] ?? []).map { .item(id, $0.id) } }
+            if expanded.contains(id) { new += (items[id]?.list ?? []).map { .item(id, $0.id) } }
         }
         guard new != rows else { return }
 
@@ -242,7 +244,7 @@ public final class TransfersTableController: NSViewController {
         switch key {
         case .job: return texts.content(of: job, waitingForEngine: transfers.isWaitingForEngine)
         case .item(let id, let item):
-            guard let index = itemIndexes[id]?[item], let item = items[id]?[index] else { return nil }
+            guard let item = self.item(item, of: id) else { return nil }
             return texts.content(of: item, job: job, waitingForEngine: transfers.isWaitingForEngine)
         }
     }
@@ -313,7 +315,6 @@ public final class TransfersTableController: NSViewController {
     func toggle(_ id: JobID) {
         if expanded.remove(id) != nil {
             items[id] = nil
-            itemIndexes[id] = nil
             transfers.forgetItems(of: id)
         } else {
             expanded.insert(id)
@@ -330,7 +331,7 @@ public final class TransfersTableController: NSViewController {
 
     /// The row of the last item that has been read has a view, so its end has come into view.
     private func loadMore(after key: RowKey) {
-        guard case .item(let id, let item) = key, items[id]?.last?.id == item,
+        guard case .item(let id, let item) = key, items[id]?.list.last?.id == item,
             transfers.items(of: id)?.hasMore != false
         else { return }
         Task {
@@ -362,11 +363,8 @@ public final class TransfersTableController: NSViewController {
     private func reveal(_ key: RowKey) {
         guard let job = transfers.job(key.jobID) else { return }
         var folder = texts.destination(of: job.job.spec.operation)
-        if case .item(let id, let item) = key, let index = itemIndexes[id]?[item],
-            let destination = items[id]?[index].destination,
-            let path = try? VFSPath(components: Array(destination.path.components.dropLast()))
-        {
-            folder = Location(fileSystem: destination.fileSystem, path: path)
+        if case .item(let id, let item) = key, let destination = self.item(item, of: id)?.destination {
+            folder = destination.folder
         }
         if let folder { onReveal?(folder) }
     }
@@ -382,7 +380,7 @@ public final class TransfersTableController: NSViewController {
         }
         switch event.charactersIgnoringModifiers?.unicodeScalars.first?.value {
         case 0x20:
-            let pausable = jobs.filter { !$0.job.state.isTerminal && $0.job.state != .paused }.map(\.id)
+            let pausable = jobs.filter(\.canPause).map(\.id)
             let paused = jobs.filter { $0.job.state == .paused }.map(\.id)
             if !pausable.isEmpty {
                 Task { await transfers.pause(pausable) }
