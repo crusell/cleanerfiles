@@ -581,11 +581,11 @@ Details:
 |---|---|
 | `list` | `MLSD <path>` when `FEAT` lists `MLSD` or `MLST`. Otherwise `CWD <path>`, then `LIST -a` with no argument; if `LIST -a` gets a `5xx` reply the session uses plain `LIST` from then on. Parsed in batches of 1,000 lines. |
 | `stat` | `MLST <path>` when available. Otherwise list the parent folder and pick the entry; for a file, `SIZE` and `MDTM` refine size and time when `FEAT` lists them. |
-| `openRead(offset:)` | Data connection, `REST <offset>` when offset is above 0, `RETR <path>`. |
-| `openWrite` | `.create`: `MLST` or `SIZE` to check that the path is absent, then `STOR`. `.truncate`: `STOR`. `.resume(at:)`: `SIZE` must equal `at`; then `REST <at>` and `STOR` when `FEAT` lists `REST STREAM`, else `APPE`. `ALLO <expectedSize>` is sent before `STOR` when the size is known; its reply is ignored. `finish`: flush and close the data connection (section 6.3), wait for `226`, compare the remote size (below the table), then `MFMT` for `modified` and `SITE CHMOD` for `permissions` when available. `abort`: close the data connection and wait up to 10 s for the server's reply; if none comes, drop the session. The partial file stays. |
-| `createDirectory` | `MKD` |
-| `remove` | `DELE`; if it fails with `550`, `RMD`. |
-| `rename` | `overwrite: false`: check that the target is absent, then `RNFR`, `RNTO`. `overwrite: true`: `RNFR`, `RNTO`; if `RNTO` fails and the target exists, `DELE` the target and repeat. |
+| `openRead(offset:)` | Data connection, `REST <offset>` when offset is above 0, `RETR <path>`. ProFTPD answers `554` at the end of the file; if the size confirms that, the source is empty. |
+| `openWrite` | `.create`: `MLST` or `SIZE` to check that the path is absent, then `STOR`. `.truncate`: `STOR`. `.resume(at:)`: `SIZE` must equal `at`; then `REST <at>` and `STOR` when `FEAT` lists `REST STREAM`, else `APPE`; a `451`, `554` or "unknown command" is `unsupported(operation: "resume")` (ProFTPD without `AllowStoreRestart`). `ALLO <expectedSize>` is sent before `STOR` when the size is known; its reply is ignored. `finish`: flush and close the data connection (section 6.3), wait for `226`, compare the remote size (below the table), then `MFMT` for `modified` and `SITE CHMOD` for `permissions` when available. `abort`: close the data connection and wait up to 10 s for the server's reply; if none comes, drop the session. The partial file stays. |
+| `createDirectory` | A check that the path is absent as for `.create`, because ProFTPD answers `257` for a folder that is there; then `MKD`. |
+| `remove` | `DELE`; if it fails with `550`, `RMD`. If that fails too, the kind is read, and a folder is listed to tell `directoryNotEmpty`, because vsftpd and SFTPGo give no reason. |
+| `rename` | `overwrite: false`: check that the target is absent, then `RNFR`, `RNTO` in one turn. `overwrite: true`: `RNFR`, `RNTO`; if `RNTO` fails with `5xx` and the target exists, `DELE` the target and repeat. A folder as the target is `isADirectory`. Nothing is removed if the source is missing or a folder, or if the server is case-insensitive and both names differ in case only: that is one file. |
 | `setAttributes` | `MFMT <YYYYMMDDHHMMSS> <path>` when `FEAT` lists `MFMT`; `SITE CHMOD <octal> <path>`. Owner changes are `unsupported`. |
 | `checksum` | `HASH` (after `OPTS HASH <algorithm>`) when `FEAT` lists it, else `XSHA256`, `XSHA1`, `XMD5` or `XCRC` when listed. |
 | `makeName` | Local: the NFC form encoded with the session's encoding (section 6.7); a character the encoding lacks, or a carriage return or line feed, is `nameInvalid`. No command. |
@@ -607,7 +607,7 @@ Capabilities: section 10; most values come from `FEAT`. `maxConcurrentOperations
 | `452` | `insufficientSpace` |
 | `500`, `501`, `502`, `504` | `unsupported(operation: <command>)` |
 | `503` | `protocolViolation` |
-| `550`, `553` | Classified by the reply text, case-insensitively: "no such file", "not found" give `notFound`; "permission", "access is denied" give `permissionDenied`; "exists" gives `alreadyExists`; "not empty" gives `directoryNotEmpty`; "is a directory", "not a plain file" give `isADirectory`; "not a directory" gives `notADirectory`. If no text matches, the backend probes with `MLST` or `SIZE` and `CWD`: missing path gives `notFound`, otherwise `permissionDenied`. `553` with no match is `nameInvalid`. |
+| `550`, `553` | Classified by the reply text, case-insensitively: "no such file", "not found" give `notFound`; "permission", "access is denied" give `permissionDenied`; "exists" gives `alreadyExists`; "not empty" gives `directoryNotEmpty`; "is a directory", "not a plain file" give `isADirectory`; "not a directory" gives `notADirectory`. The path is taken out of the text first. A `553` whose text speaks of the name is `nameInvalid`. If no text matches, the backend looks at the path in the way of `stat`: a missing path gives `notFound`, a folder where a file is meant `isADirectory`, otherwise `permissionDenied`. For a new file or folder, `notFound` means that the parent is missing, and `permissionDenied` that it is there. A refused listing is always looked at, because SFTPGo and ProFTPD say "no such file" of a file. |
 | `552` | `quotaExceeded` |
 | unparseable reply | `protocolViolation` |
 | TLS verification failure | `certificateRejected(reason:)` |
@@ -619,7 +619,7 @@ Each session is its own control connection and logs in with the secret held in e
 
 ### 6.7 Names and timestamps
 
-- **Encoding**: if `FEAT` lists `UTF8`, the client sends `OPTS UTF8 ON` (a failure is ignored) and uses UTF-8. Otherwise it uses `ftp.encoding`. Names are kept as raw bytes and sent back unchanged, so a wrong encoding setting affects display only, except for the dates of a Japanese or Chinese `LIST`, which are in the same encoding.
+- **Encoding**: if `FEAT` lists `UTF8`, the client sends `OPTS UTF8 ON` (a failure is ignored) and uses UTF-8. Otherwise it uses `ftp.encoding`. Names are kept as raw bytes and sent back unchanged, so a wrong encoding setting affects display only, except for the dates of a Japanese or Chinese `LIST`, which are in the same encoding. The byte `0xFF` is sent once, not twice as in Telnet (RFC 959): vsftpd 3.0.5 and SFTPGo 2.8.0 take two for two, and ProFTPD 1.3.9g takes one for one.
 - **`MLSD` and `MLST`**: the `modify` fact is UTC; precision `.second`, `zoneKnown` true. Facts `type`, `size`, `modify`, `create`, `UNIX.mode`, `UNIX.owner`, `UNIX.group` are read, and `type=OS.unix=slink:<target>` or `OS.unix=symlink` as a symbolic link; `cdir` and `pdir` entries are dropped. A `modify` that is no valid time leaves the time unknown.
 - **`LIST`**: parsed by our own code with the rules of the Apache Commons Net parsers (Apache-2.0): the Unix parser (including numeric owners, a missing group column and the ACL `+` marker), the NT (DOS-style) parser and the timestamp parser. The first character of a line chooses the parser: a DOS-style line starts with a digit, a Unix line never does, so `SYST` is not needed for it. A symbolic link is split into name and target by the size field as in section 5.5, and at the first ` -> ` if the size fits no target. Month names are English, or numbers in Japanese and Chinese; a line with another month does not parse. `LIST` times are server-local with no zone: precision `.minute` for recent files (`Mon DD HH:MM`) and `.day` for older ones (`Mon DD YYYY`), `zoneKnown` false, interpreted with `ftp.serverTimeZone`. A date without a year is the last such date up to one day from now. The same half-of-lines rule as in section 5.5 decides between skipping lines and `protocolViolation`. SFTPGo writes the type of a link as `L`, the way Go prints a file mode. The rules have no such type, so the line is skipped; SFTPGo offers `MLSD`, where a link that resolves is listed as a file.
 - **Dropped names**: names that [security.md](security.md) section 4.2 calls unsafe are dropped and counted. A folder `.` or `..` is the normal start of a listing: it is dropped and not counted.
@@ -632,6 +632,8 @@ Each session is its own control connection and logs in with the secret held in e
 | Data connection refused without TLS session reuse (vsftpd, ProFTPD) | Session reuse through the forked swift-nio-ssl, confirmed on TLS 1.2 and 1.3. The newest ticket is offered; both servers also accepted the first one repeatedly. |
 | No TLS session issued (Pure-FTPd 1.0.50 on TLS 1.3) | Full handshake; this server does not require reuse. |
 | `226` for a truncated upload (Pure-FTPd) | Size check after every upload (section 6.4). |
+| `STOR` over a longer file leaves the end of the old one, and `226` follows (ProFTPD 1.3.9g of Alpine) | The size check makes it `connectionLost`. The transfer engine writes to a new name, which is not affected. |
+| `\` in a name is taken for `/` (SFTPGo) | Such a name is `nameInvalid` if the greeting names SFTPGo. |
 | `PASV` reply carries a private address behind NAT | The reply address is never used; the data connection goes to the control host (section 6.3). |
 | `LIST` with a path argument fails on names with spaces | `CWD` first, `LIST` without a path. |
 | `LIST -a` treated as a file name | Automatic fallback to `LIST`, or set `ftp.listCommand`. |
@@ -961,7 +963,7 @@ No connection editor options. Out of scope: creating archives in any format; wri
 | `checksums` | none | none | ext: the algorithms of `HASH` that are `ChecksumAlgorithm` cases, `crc32` for `XCRC`, `md5` for `XMD5`, `sha1` for `XSHA1`, `sha256` for `XSHA256` | none | none | none |
 | `setModifiedOnWrite` | true | true (`scp -p`) | ext (`MFMT`) | false | Nextcloud and ownCloud profiles (`X-OC-Mtime`) | false |
 | `setModified` | true | true (`touch`) | ext (`MFMT`) | false | false | false |
-| `posixPermissions` | true | true | true for Unix-type servers (`SYST` or `UNIX.mode` fact) | false | false | false |
+| `posixPermissions` | true | true | if `UNIX.mode` is among the facts of `MLST`; for a server that lists no facts, if `SYST` says Unix. False for SFTPGo | false | false | false |
 | `symlinks` | true | true | false (links in Unix listings are shown as `Kind.symlink`, but FTP cannot create one) | false | false | true (read only) |
 | `trash` | false | false | false | false | false | false |
 | `freeSpace` | ext (`statvfs`) | if `df -Pk` works | false | false | if quota property present | false |
