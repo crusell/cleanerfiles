@@ -1,0 +1,221 @@
+import Diagnostics
+import EngineProtocol
+import Foundation
+import InMemoryFS
+import TestSupport
+import Testing
+import TransferEngine
+import VFS
+
+@testable import EngineService
+@testable import SSHTransport
+
+/// `ConnectionPools` over real `ssh` processes, with a home, a runtime directory and a known_hosts file of their own.
+/// No `ssh` of it tries an agent or a key of the real `~/.ssh`: `ssh` takes that folder from the password database and
+/// not from `HOME`, so the config of the test's home names a key that does not exist.
+final class SSHPoolHarness: Sendable {
+    private final class SessionKey: Sendable {}
+
+    /// Short, because the limit for the path of a socket is 104 bytes.
+    let root: String
+    /// The `host:port` of the server, and the test user there.
+    let spec: ConnectionSpec
+    let app = AppDouble()
+    let pools: ConnectionPools
+    private let broker: PromptBroker
+    private let key = SessionKey()
+    private let madeLinks: Recorder<SSHLink>
+    private let remoteConnections = Recorder<String>()
+    private let answering: Task<Void, Never>
+
+    /// The app double trusts every host key and answers every question for a credential with `password`.
+    init(host: String, port: UInt16, user: String, password: String) throws {
+        let root = "/tmp/cfm-\(UUID().uuidString.prefix(8))"
+        self.root = root
+        for folder in ["", "/home", "/home/.ssh", "/run"] {
+            try FileManager.default.createDirectory(
+                atPath: root + folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        }
+        try """
+        Host *
+          IdentityAgent none
+          IdentitiesOnly yes
+          IdentityFile \(root)/none
+
+        """.write(toFile: "\(root)/home/.ssh/config", atomically: true, encoding: .utf8)
+
+        var spec = ConnectionSpec(name: "n", protocol: .sftp, host: host)
+        spec.port = port
+        spec.user = user
+        var options = SFTPOptions()
+        options.ssh.authentication = .password
+        spec.options = .sftp(options)
+        self.spec = spec
+
+        let settings = Self.settings(root, knownHosts: "known_hosts")
+        let links = Recorder<SSHLink>()
+        let connections = remoteConnections
+        madeLinks = links
+        broker = PromptBroker(transport: app)
+        pools = ConnectionPools(
+            localFileSystem: { InMemoryFileSystem() },
+            makeLink: { spec, _ in
+                let transport = SSHProcessTransport(settings: settings, connection: spec.id, peerCheck: .none)
+                let link = SSHLink(spec: spec, transport: transport) { provider in
+                    try await Self.session(on: provider, of: spec.id, connections)
+                }
+                links.append(link)
+                return link
+            })
+        pools.begin(session: ObjectIdentifier(key), transport: app, settings: EngineSettings())
+
+        answering = Task { [app] in
+            var answered: Set<RequestID> = []
+            while !Task.isCancelled {
+                for case .request(let id, let request) in app.log.values where answered.insert(id).inserted {
+                    do {
+                        switch request {
+                        case .needCredential:
+                            try app.answer(id, CredentialReply.secret(Secret(bytes: password.utf8)))
+                        case .confirmHostKey: try app.answer(id, HostKeyDecision.trust)
+                        case .confirmCertificate: app.fail(id)
+                        }
+                    } catch {
+                        app.fail(id)
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+        }
+    }
+
+    static func settings(_ root: String, knownHosts: String) -> SSHTransportSettings {
+        SSHTransportSettings(
+            runtimeDirectory: "\(root)/run", knownHosts: KnownHostsStore(path: "\(root)/\(knownHosts)"),
+            homeDirectory: "\(root)/home", userName: "test", authSocket: nil, askpassPath: askpassPath)
+    }
+
+    /// Next to the test bundle in the build folder.
+    private static var askpassPath: String {
+        Bundle(for: SSHPoolHarness.self).bundleURL.deletingLastPathComponent().appending(path: "cfm-askpass").path
+    }
+
+    /// A channel that has answered, so that a refusal of the server shows as `serverBusy`. It first says which
+    /// connection of the server carries it.
+    private static func session(
+        on provider: any SSHChannelProvider, of id: ConnectionID, _ connections: Recorder<String>
+    ) async throws -> BackendSession {
+        let channel = try await provider.openExec(#"echo "$SSH_CONNECTION"; exec cat"#)
+        do {
+            var line = Data()
+            while true {
+                guard let byte = try await channel.read(upTo: 1) else { throw VFSError.connectionLost }
+                if byte == Data("\n".utf8) { break }
+                line += byte
+            }
+            let sent = Data(".".utf8)
+            try await channel.write(sent)
+            guard try await channel.read(upTo: 1) == sent else { throw VFSError.connectionLost }
+            connections.append(String(decoding: line, as: UTF8.self))
+        } catch {
+            _ = await channel.close()
+            throw error
+        }
+        return BackendSession(fileSystem: InMemoryFileSystem(id: .connection(id))) { _ = await channel.close() }
+    }
+
+    // MARK: The connection
+
+    var links: [SSHLink] { madeLinks.values }
+    /// `SSH_CONNECTION` of every session that was opened: client address and port, server address and port.
+    var connectionsOfSessions: [String] { remoteConnections.values }
+
+    /// In a task, with the command given before this returns.
+    func connect() -> Task<Void, any Error> {
+        let work = pools.connect(spec, certificatePin: nil, prompts: broker)
+        return Task { try await work() }
+    }
+
+    func disconnect() async { await pools.disconnect(spec.id)() }
+
+    /// Four at the same time.
+    func openFourTransferSessions() async throws -> [TransferSession] {
+        let pools = pools
+        let id = spec.id
+        return try await withThrowingTaskGroup(of: TransferSession.self) { group in
+            for _ in 0..<4 { group.addTask { try await pools.openTransferSession(.connection(id)) } }
+            return try await group.reduce(into: []) { $0.append($1) }
+        }
+    }
+
+    /// The process id of the master of the only link.
+    func masterPID() async -> pid_t? { await links.first?.transport.masterPID }
+
+    var states: [ConnectionState] {
+        app.log.values.compactMap {
+            if case .event(.connectionStateChanged(let change)) = $0 { change.state } else { nil }
+        }
+    }
+
+    var passwordQuestions: Int {
+        app.log.values.count {
+            if case .request(_, .needCredential(let request)) = $0 { request.kind == .password } else { false }
+        }
+    }
+
+    var hostKeyQuestions: Int {
+        app.log.values.count { if case .request(_, .confirmHostKey) = $0 { true } else { false } }
+    }
+
+    // MARK: Processes
+
+    /// The `ssh` processes of this test: every one has the unique `root` in its arguments.
+    func processes() async throws -> [(pid: pid_t, arguments: String)] {
+        let root = root
+        return try await onDedicatedThread {
+            let process = Process()
+            let output = Pipe()
+            process.executableURL = URL(filePath: "/bin/ps")
+            process.arguments = ["-axww", "-o", "pid=,args="]
+            process.environment = ["LC_ALL": "C"]
+            process.standardOutput = output
+            try process.run()
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            try #require(process.terminationStatus == 0)
+            return String(decoding: data, as: UTF8.self).split(separator: "\n").compactMap { line in
+                let fields = line.split(separator: " ", maxSplits: 1)
+                guard fields.count == 2, fields[1].contains(root), let pid = pid_t(fields[0]) else { return nil }
+                return (pid, String(fields[1]))
+            }
+        }
+    }
+
+    /// How long after `start` no process of this test was left. Gives up after 5 s.
+    func timeUntilNoProcess(since start: ContinuousClock.Instant) async throws -> Duration {
+        while try await !processes().isEmpty, ContinuousClock.now - start < .seconds(5) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return ContinuousClock.now - start
+    }
+
+    /// Ends the connection and everything of the test, also after a failure.
+    fileprivate func tearDown() async throws {
+        await disconnect()
+        answering.cancel()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        _ = try await timeUntilNoProcess(since: .now)
+        #expect(try await processes().map(\.arguments) == [])
+    }
+}
+
+/// Disconnects and removes the folder also when `body` throws.
+func withSSHPool(_ test: SSHPoolHarness, _ body: (SSHPoolHarness) async throws -> Void) async throws {
+    do {
+        try await body(test)
+    } catch {
+        try await test.tearDown()
+        throw error
+    }
+    try await test.tearDown()
+}

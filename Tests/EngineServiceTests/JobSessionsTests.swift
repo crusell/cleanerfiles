@@ -8,9 +8,10 @@ import VFS
 
 @Suite(.tags(.unit))
 struct Unit_Engine_JobSessions {
-    @Test func theLocalFileSystemIsAlwaysThere() async throws {
-        let sessions = JobSessions(backends: BackendRegistry())
+    /// What the transfer queue gets.
+    private let sessions = Engine().pools
 
+    @Test func theLocalFileSystemIsAlwaysThere() async throws {
         #expect(
             sessions.status(of: .local)
                 == SessionStatus(
@@ -23,7 +24,6 @@ struct Unit_Engine_JobSessions {
     }
 
     @Test func theStatusOfTheLocalFileSystemIsWhatItCanDo() async throws {
-        let sessions = JobSessions(backends: BackendRegistry())
         let status = sessions.status(of: .local)
 
         let capabilities = try await sessions.browseSession(.local).capabilities(at: .root)
@@ -35,10 +35,10 @@ struct Unit_Engine_JobSessions {
 
     @Test(arguments: [false, true])
     func noConnectionIsThere(isRegistered: Bool) async {
-        let backends = BackendRegistry()
+        let engine = Engine()
         let id = FileSystemID.connection(UUID())
-        if isRegistered { backends.register(InMemoryFileSystem(id: id)) }
-        let sessions = JobSessions(backends: backends)
+        if isRegistered { engine.backends.register(InMemoryFileSystem(id: id)) }
+        let sessions = engine.pools
 
         #expect(!sessions.status(of: id).isConnected)
         await #expect(throws: VFSError.connectionLost) { try await sessions.browseSession(id) }

@@ -100,7 +100,7 @@ struct Unit_Engine_PromptBroker {
         @Test func aRefusalFailsTheDebugConnection() async throws {
             func connect(_ prompt: DebugConnection.Prompt) -> Task<Void, any Error> {
                 Task { [broker] in
-                    try await BackendRegistry().connect(DebugConnection.spec(.init(prompts: [prompt])), prompts: broker)
+                    try await connectDebugLink(DebugConnection.spec(.init(prompts: [prompt])), broker)
                 }
             }
             for decision in [HostKeyDecision.cancel, .connectOnce] {
@@ -158,19 +158,28 @@ struct Unit_Engine_CredentialReply {
     #if DEBUG
         @Test(arguments: [(DebugConnection.password, true), ("wrong", false)])
         func onlyTheRightPasswordOpensTheDebugConnection(_ password: String, _ isRight: Bool) async throws {
-            let backends = BackendRegistry()
+            let pools = Engine().pools
             let spec = DebugConnection.spec(.init(prompts: [.credential]))
-            let task = Task { [app] in try await backends.connect(spec, prompts: PromptBroker(transport: app)) }
+            let connect = pools.connect(spec, certificatePin: nil, prompts: PromptBroker(transport: app))
+            let task = Task { try await connect() }
             try app.answer(await app.nextQuestion().id, CredentialReply.secret(Secret(bytes: password.utf8)))
             if isRight {
                 try await task.value
-                _ = try backends.fileSystem(.connection(spec.id))
+                _ = try await pools.fileSystem(spec.id)
             } else {
                 await #expect(throws: VFSError.authenticationFailed(reason: "The password is wrong.")) {
                     try await task.value
                 }
-                #expect(throws: VFSError.connectionLost) { try backends.fileSystem(.connection(spec.id)) }
+                await #expect(throws: VFSError.connectionLost) { try await pools.fileSystem(spec.id) }
             }
         }
     #endif
 }
+
+#if DEBUG
+    private func connectDebugLink(_ spec: ConnectionSpec, _ broker: PromptBroker) async throws {
+        try await BackendRegistry().makeLink(for: spec, BackendContext()).connect(
+            prompts: ConnectionPrompts(
+                connection: spec.id, broker: broker, isReconnection: false, sendNotice: { _ in }))
+    }
+#endif

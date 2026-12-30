@@ -12,7 +12,8 @@ private let log = Log(.engineService)
 ///
 /// What a request does to the state here happens before `EngineSession.receive` returns, so the next request finds it.
 /// Everything that can take time is in tasks. Lock order: `EngineSession` or `IdleExit`, then this. Nothing is called
-/// back under the lock.
+/// back under the lock. For the idle disconnect it also keeps which file systems the active jobs name
+/// (architecture.md section 6).
 final class JobHost: Sendable {
     typealias Work = @Sendable () async throws -> Reply
     private typealias Answer = AsyncThrowingStream<Reply, any Error>.Continuation
@@ -25,6 +26,10 @@ final class JobHost: Sendable {
         var hasFailed = false
         /// Its orderly end, from the moment it was asked for.
         var ending: Task<Void, Never>?
+        /// The file systems that each active job names (`JobState.isActive`), as far as they are known.
+        var activeJobs: [JobID: Set<FileSystemID>] = [:]
+        /// `activeJobs` will be read from the queue: first when it is open, and then for each new job.
+        var isLookingUpJobs = true
         /// Removes completed transfers every minute. Set only while the setting asks for it.
         var timer: Task<Void, Never>?
 
@@ -38,6 +43,11 @@ final class JobHost: Sendable {
         var hosted: Hosted?
         /// The last command. Each waits for the one before it.
         var last: Task<Void, Never>?
+
+        var activeFileSystems: Set<FileSystemID> {
+            guard let hosted, !hosted.isOver else { return [] }
+            return hosted.activeJobs.values.reduce(into: []) { $0.formUnion($1) }
+        }
     }
 
     private static let notOpen = VFSError.other(
@@ -45,13 +55,17 @@ final class JobHost: Sendable {
     private static let unknownJob = VFSError.other(
         domain: "EngineService", code: 2, message: "The job is no longer in the queue.")
 
-    private let backends: BackendRegistry
+    private let sessions: any SessionProvider
     private let clock: EngineClock
+    private let activeFileSystemsChanged: @Sendable () -> Void
     private let state = Mutex(State())
 
-    init(backends: BackendRegistry, clock: EngineClock) {
-        self.backends = backends
+    /// `activeFileSystemsChanged` is called when `fileSystemsOfActiveJobs()` has another answer, from any thread. The
+    /// lock of `EngineSession` or `IdleExit` can be held then, so it must return at once.
+    init(sessions: any SessionProvider, clock: EngineClock, activeFileSystemsChanged: @escaping @Sendable () -> Void) {
+        self.sessions = sessions
         self.clock = clock
+        self.activeFileSystemsChanged = activeFileSystemsChanged
     }
 
     deinit { state.withLock { $0.hosted?.timer }?.cancel() }
@@ -94,17 +108,23 @@ final class JobHost: Sendable {
 
     private func open(_ id: Int, in directory: URL) async throws -> TransferQueue {
         do {
-            return try await TransferQueue.open(
+            let queue = try await TransferQueue.open(
                 directory: directory,
                 engineBuild: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
-                systemBootedAt: SystemBoot.date(), sessions: JobSessions(backends: backends),
+                systemBootedAt: SystemBoot.date(), sessions: sessions,
                 settings: state.withLock { $0.settings }, clock: clock, performer: DataPath(),
                 // The queue must not keep the host.
                 onConflict: { [weak self] in self?.send(.conflictRaised($0)) },
                 onEvent: { [weak self] event in
-                    if case .queueProblem(.journalUnavailable) = event { self?.noteFailure(of: id) }
+                    switch event {
+                    case .queueProblem(.journalUnavailable): self?.noteFailure(of: id)
+                    case .jobStateChanged(let change): self?.noteState(change.state, of: change.jobID)
+                    default: break
+                    }
                     self?.send(event)
                 })
+            await noteActiveJobs(of: queue, id)
+            return queue
         } catch {
             log.error("The transfer queue could not be opened: \(.public(String(reflecting: type(of: error))))")
             throw error
@@ -117,12 +137,78 @@ final class JobHost: Sendable {
     }
 
     private func noteFailure(of id: Int) {
-        let timer = state.withLock { state in
+        let timer = changeState { state in
             guard state.hosted?.id == id else { return nil as Task<Void, Never>? }
             state.hosted?.hasFailed = true
             return state.hosted?.timer
         }
         timer?.cancel()
+    }
+
+    // MARK: The connections
+
+    /// The status of a connection has changed.
+    func sessionsChanged() {
+        guard let hosted = state.withLock({ $0.hosted }), !hosted.isOver else { return }
+        // Not in line: a command before it can wait long, and jobs would not start meanwhile.
+        Task {
+            guard let queue = try? await hosted.opening.value, isCurrent(hosted) else { return }
+            await queue.sessionsChanged()
+        }
+    }
+
+    /// The file systems that the active jobs name. None when the queue is over.
+    func fileSystemsOfActiveJobs() -> Set<FileSystemID> { state.withLock { $0.activeFileSystems } }
+
+    private func isCurrent(_ hosted: Hosted) -> Bool {
+        state.withLock { $0.hosted?.id == hosted.id && $0.hosted?.isOver == false }
+    }
+
+    private func noteState(_ jobState: JobState, of job: JobID) {
+        if jobState.isActive {
+            lookUp(job)
+        } else {
+            changeState { $0.hosted?.activeJobs[job] = nil }
+        }
+    }
+
+    /// Does nothing for a job that is known. An event does not say what the job names, and a submitted job that waits
+    /// has no event.
+    private func lookUp(_ job: JobID) {
+        let hosted: Hosted? = state.withLock { state in
+            guard let hosted = state.hosted, !hosted.isOver, hosted.activeJobs[job] == nil, !hosted.isLookingUpJobs
+            else { return nil }
+            state.hosted?.isLookingUpJobs = true
+            return hosted
+        }
+        guard let hosted else { return }
+        Task {
+            guard let queue = try? await hosted.opening.value else { return }
+            await noteActiveJobs(of: queue, hosted.id)
+        }
+    }
+
+    /// On the queue, as its events are, so no change of a job comes between the reading and the noting.
+    private func noteActiveJobs(of queue: isolated TransferQueue, _ id: Int) {
+        let jobs = try? queue.jobs()
+        changeState { state in
+            guard state.hosted?.id == id else { return }
+            state.hosted?.isLookingUpJobs = false
+            guard let jobs else { return }
+            state.hosted?.activeJobs = Dictionary(
+                uniqueKeysWithValues: jobs.filter(\.state.isActive).map { ($0.id, $0.spec.operation.fileSystems) })
+        }
+    }
+
+    /// For the changes after which the active jobs can name other file systems.
+    private func changeState<Result: Sendable>(_ body: (inout State) -> Result) -> Result {
+        let (result, hasChanged) = state.withLock { state in
+            let before = state.activeFileSystems
+            let result = body(&state)
+            return (result, state.activeFileSystems != before)
+        }
+        if hasChanged { activeFileSystemsChanged() }
+        return result
     }
 
     /// In its turn, with the settings that are the latest then.
@@ -165,8 +251,10 @@ final class JobHost: Sendable {
     /// Puts a command in line for the queue as it is now. Call it when the session has accepted the request. What it
     /// returns waits for the answer: cancelling that leaves the command alone.
     func enqueue(_ command: @escaping @Sendable (TransferQueue) async throws -> Reply) -> Work {
-        enqueue { queue, answer in
-            answer.yield(try await command(queue))
+        enqueue { [self] queue, answer in
+            let reply = try await command(queue)
+            if case .jobID(let job) = reply { lookUp(job) }
+            answer.yield(reply)
             answer.finish()
         }
     }
@@ -250,12 +338,14 @@ final class JobHost: Sendable {
     // MARK: The end
 
     /// `prepareShutdown`: ends the queue in order, after the commands before this. Done also without a queue. Call it
-    /// when the session has accepted the request.
-    func shutDown() -> Work {
+    /// when the session has accepted the request. `closeSessions` runs before the answer, also if nobody waits for that
+    /// any more.
+    func shutDown(andThen closeSessions: @escaping @Sendable () async -> Void) -> Work {
         let (answers, answer) = AsyncThrowingStream.makeStream(of: Reply.self)
-        let ending = state.withLock { end(&$0, isQuit: true) }
+        let ending = changeState { end(&$0, isQuit: true) }
         Task {
             await ending?.value
+            await closeSessions()
             answer.yield(.done)
             answer.finish()
         }
@@ -267,8 +357,7 @@ final class JobHost: Sendable {
     func isWorking() async -> Bool {
         let (last, hosted) = state.withLock { ($0.last, $0.hosted) }
         await last?.value
-        guard let hosted, let queue = try? await hosted.opening.value,
-            state.withLock({ $0.hosted?.id == hosted.id && $0.hosted?.isOver == false })
+        guard let hosted, let queue = try? await hosted.opening.value, isCurrent(hosted)
         else { return false }
         return await queue.isWorking
     }
@@ -276,7 +365,7 @@ final class JobHost: Sendable {
     /// For the exit of the engine. From now on the next `hello` opens another queue. The task returns when nothing of
     /// this one can write any more.
     func beginShutdown() -> Task<Void, Never> {
-        state.withLock { state in
+        changeState { state in
             _ = end(&state, isQuit: false)
             return Task { [hosted = state.hosted] in if let hosted { await Self.stopped(hosted) } }
         }
@@ -316,5 +405,29 @@ final class JobHost: Sendable {
         }
         state.last = task
         return task
+    }
+}
+
+extension JobState {
+    /// The job goes on by itself, or as soon as a slot, a connection or a decision is there.
+    fileprivate var isActive: Bool { !isTerminal && self != .paused }
+}
+
+extension JobSpec.Operation {
+    /// The file systems that the job needs.
+    fileprivate var fileSystems: Set<FileSystemID> {
+        switch self {
+        case .copy(let sources, let destination), .move(let sources, let destination):
+            Set(sources.map(\.location.fileSystem) + [destination.fileSystem])
+        case .delete(let targets), .trash(let targets), .setAttributes(let targets, _):
+            Set(targets.map(\.fileSystem))
+        case .renameBatch(let directory, _): [directory.fileSystem]
+        case .makeDirectory(let location), .createFile(let location): [location.fileSystem]
+        case .createSymlink(let links): Set(links.map(\.at.fileSystem))
+        // The engine keeps no plans yet (M4-T03).
+        case .syncExecution: []
+        case .fetchToCache(let source, _): [source.fileSystem]
+        case .uploadEditedFile(_, let destination, _, _): [destination.fileSystem]
+        }
     }
 }

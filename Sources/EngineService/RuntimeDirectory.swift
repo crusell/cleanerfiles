@@ -1,5 +1,6 @@
 import Diagnostics
 import Foundation
+import SSHTransport
 
 private let log = Log(.engineService)
 
@@ -12,12 +13,8 @@ struct RuntimeDirectory: Sendable {
 
     let path: String
 
-    /// Also removes what engines that ended without `remove()` left in `parent`.
     init(parent: String = RuntimeDirectory.userTemporaryDirectory) throws {
-        let parent = parent.hasSuffix("/") ? parent : parent + "/"
-        Self.removeStaleDirectories(in: parent)
-
-        var template = Array("\(parent)cfm-\(getpid())-XXXXXX".utf8CString)
+        var template = Array("\(Self.withSlash(parent))cfm-\(getpid())-XXXXXX".utf8CString)
         let created = template.withUnsafeMutableBufferPointer { mkdtemp($0.baseAddress!).map { String(cString: $0) } }
         guard let created else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         path = created
@@ -27,7 +24,12 @@ struct RuntimeDirectory: Sendable {
         Self.remove(path)
     }
 
-    private static func removeStaleDirectories(in parent: String) {
+    /// Removes what engines that ended without `remove()` left in `parent` (security.md section 5.6). Empty directories
+    /// are gone when this returns, so an engine that is killed at once has removed them. In the others the task first
+    /// ends the ControlMasters, which can take 2 s.
+    static func removeStale(in parent: String = RuntimeDirectory.userTemporaryDirectory) -> Task<Void, Never> {
+        let parent = withSlash(parent)
+        var withFiles: [String] = []
         for name in (try? FileManager.default.contentsOfDirectory(atPath: parent)) ?? [] {
             // The prefix first, because the folder can have thousands of names.
             guard name.hasPrefix("cfm-"), let match = name.wholeMatch(of: /cfm-([0-9]+)-[A-Za-z0-9]{6}/),
@@ -38,8 +40,22 @@ struct RuntimeDirectory: Sendable {
             // `lstat`, so that a symbolic link is not taken for a directory.
             guard lstat(parent + name, &status) == 0, status.st_mode & S_IFMT == S_IFDIR, status.st_uid == geteuid()
             else { continue }
-            remove(parent + name)
+            if (try? FileManager.default.contentsOfDirectory(atPath: parent + name))?.isEmpty == true {
+                remove(parent + name)
+            } else {
+                withFiles.append(parent + name)
+            }
         }
+        return Task.detached { [withFiles] in
+            for directory in withFiles {
+                await SSHStaleMasters.end(in: directory)
+                remove(directory)
+            }
+        }
+    }
+
+    private static func withSlash(_ parent: String) -> String {
+        parent.hasSuffix("/") ? parent : parent + "/"
     }
 
     /// `removeItem` deletes symbolic links and does not follow them.
