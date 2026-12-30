@@ -1,20 +1,105 @@
-import FTPBackend
 import NIOCore
 import NIOPosix
 import NIOSSL
 import Testing
+import VFS
+
+@testable import FTPBackend
 
 struct Unit_FTP_TLSSession {
     @Test(arguments: [TLSVersion.tlsv12, .tlsv13])
     func aDataConnectionResumesTheSessionOfItsControlConnection(version: TLSVersion) async throws {
         try await TLSServer.with(version) { server in
-            let session = TLSSession(context: try server.clientContext(), serverHostname: "localhost")
+            let session = try TLSSession(configuration: server.clientConfiguration(), serverHostname: "localhost")
             let control = try await connect(to: server) { try session.controlHandler() }
             #expect(control == Handshake(version: version, resumed: false))
             // The same session serves every data connection.
-            for _ in 1...2 {
-                let data = try await connect(to: server) { try session.dataHandler() }
+            for count in 1...2 {
+                let data = try await connect(to: server) {
+                    try session.dataHandler()
+                } then: {
+                    try session.checkDataConnection($0)
+                }
                 #expect(data == Handshake(version: version, resumed: true))
+                #expect(session.resumedConnections == count)
+            }
+        }
+    }
+
+    /// The test hook of testing.md F12. The server then shows its certificate again.
+    @Test(arguments: [TLSVersion.tlsv12, .tlsv13])
+    func withoutReuseADataConnectionWithTheSameCertificatePasses(version: TLSVersion) async throws {
+        try await TLSServer.with(version) { server in
+            let session = try TLSSession(
+                configuration: server.clientConfiguration(), serverHostname: "localhost", offersSession: false)
+            _ = try await connect(to: server) {
+                try session.controlHandler()
+            } then: {
+                session.controlHandshakeCompleted($0)
+            }
+            let data = try await connect(to: server) {
+                try session.dataHandler()
+            } then: {
+                try session.checkDataConnection($0)
+            }
+            #expect(!data.resumed)
+            #expect(session.resumedConnections == 0)
+        }
+    }
+
+    /// A data connection without a session passes only if the control connection has kept its certificate.
+    @Test func theControlConnectionKeepsItsCertificate() async throws {
+        try await FTPSServer().run(isImplicit: true) { server in
+            let session = try TLSSession(
+                configuration: server.clientConfiguration(), serverHostname: "localhost", offersSession: false)
+            let control = ControlConnection()
+            defer { control.end(.connectionLost) }
+            try await control.open(host: "127.0.0.1", port: UInt16(server.port))
+            try await control.startTLS(session)
+            #expect(try await control.reply().code == 220)
+            _ = try await connect(to: server) {
+                try session.dataHandler()
+            } then: {
+                try session.checkDataConnection($0)
+            }
+        }
+    }
+
+    /// The certificate is trusted and names the host, but it is not the one of the control connection.
+    @Test(arguments: [TLSVersion.tlsv12, .tlsv13])
+    func aDataConnectionWithAnotherCertificateFails(version: TLSVersion) async throws {
+        try await TLSServer.with(version) { server in
+            try await TLSServer.with(version) { other in
+                var configuration = server.clientConfiguration()
+                configuration.trustRoots = .certificates([server.certificate, other.certificate])
+                let session = try TLSSession(configuration: configuration, serverHostname: "localhost")
+                _ = try await connect(to: server) {
+                    try session.controlHandler()
+                } then: {
+                    session.controlHandshakeCompleted($0)
+                }
+                await #expect(
+                    throws: VFSError.certificateRejected(reason: "the data connection has another certificate")
+                ) {
+                    _ = try await connect(to: other) {
+                        try session.dataHandler()
+                    } then: {
+                        try session.checkDataConnection($0)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test func withoutTheCertificateOfTheControlConnectionADataConnectionFails() async throws {
+        try await TLSServer.with(.tlsv13) { server in
+            let session = try TLSSession(configuration: server.clientConfiguration(), serverHostname: "localhost")
+            await #expect(throws: VFSError.certificateRejected(reason: "the data connection has another certificate")) {
+                _ = try await connect(to: server) {
+                    try session.dataHandler()
+                } then: {
+                    try session.checkDataConnection($0)
+                }
             }
         }
     }
@@ -22,13 +107,13 @@ struct Unit_FTP_TLSSession {
     @Test(arguments: [TLSVersion.tlsv12, .tlsv13])
     func aSessionIsNotOfferedOutsideItsControlConnection(version: TLSVersion) async throws {
         try await TLSServer.with(version) { server in
-            let context = try server.clientContext()
-            let first = TLSSession(context: context, serverHostname: "localhost")
+            let configuration = server.clientConfiguration()
+            let first = try TLSSession(configuration: configuration, serverHostname: "localhost")
             _ = try await connect(to: server) { try first.controlHandler() }
-            let second = TLSSession(context: context, serverHostname: "localhost")
+            let second = try TLSSession(configuration: configuration, serverHostname: "localhost")
             let control = try await connect(to: server) { try second.controlHandler() }
             #expect(!control.resumed)
-            let third = TLSSession(context: context, serverHostname: "localhost")
+            let third = try TLSSession(configuration: configuration, serverHostname: "localhost")
             let data = try await connect(to: server) { try third.dataHandler() }
             #expect(!data.resumed)
         }
@@ -36,10 +121,21 @@ struct Unit_FTP_TLSSession {
 
     @Test func aSecondControlConnectionIsRefused() async {
         await #expect(processExitsWith: .failure) {
-            let context = try NIOSSLContext(configuration: .makeClientConfiguration())
-            let session = TLSSession(context: context, serverHostname: "localhost")
+            let session = try TLSSession(configuration: .makeClientConfiguration(), serverHostname: "localhost")
             _ = try session.controlHandler()
             _ = try session.controlHandler()
+        }
+    }
+
+    /// The test hook of testing.md F12.
+    @Test(arguments: [TLSVersion.tlsv12, .tlsv13])
+    func withoutReuseNoSessionIsOffered(version: TLSVersion) async throws {
+        try await TLSServer.with(version) { server in
+            let session = try TLSSession(
+                configuration: server.clientConfiguration(), serverHostname: "localhost", offersSession: false)
+            _ = try await connect(to: server) { try session.controlHandler() }
+            let data = try await connect(to: server) { try session.dataHandler() }
+            #expect(!data.resumed)
         }
     }
 
@@ -53,6 +149,47 @@ struct Unit_FTP_TLSSession {
             #expect(output.contains("Reused, "))
         }
     }
+
+    /// Alerts in the handshake and after it, which NIOSSL reports in two forms. What we find ourselves is none.
+    @Test func anAlertFromTheServerIsToldFromWhatWeFind() async throws {
+        let (certificate, key) = try TLSServer.newCertificate()
+        // A client without a certificate learns of the refusal after its TLS 1.3 handshake.
+        var demanding = TLSConfiguration.makeServerConfiguration(
+            certificateChain: [.certificate(certificate)], privateKey: .privateKey(key))
+        demanding.certificateVerification = .noHostnameVerification
+        demanding.trustRoots = .certificates([certificate])
+        let context = try NIOSSLContext(configuration: demanding)
+        try await TLSServer.with(.tlsv13) { channel, _ in
+            try channel.pipeline.syncOperations.addHandler(NIOSSLServerHandler(context: context))
+        } _: { server in
+            var trusting = TLSConfiguration.makeClientConfiguration()
+            trusting.trustRoots = .certificates([certificate])
+            let afterTheHandshake = await failure(to: server, trusting)
+            #expect(afterTheHandshake is BoringSSLError)
+            #expect(afterTheHandshake.map(isAlertFromServer) == true)
+        }
+        try await TLSServer.with(.tlsv12) { server in
+            var tooNew = server.clientConfiguration()
+            tooNew.minimumTLSVersion = .tlsv13
+            tooNew.maximumTLSVersion = .tlsv13
+            let inTheHandshake = await failure(to: server, tooNew)
+            #expect(inTheHandshake is NIOSSLError)
+            #expect(inTheHandshake.map(isAlertFromServer) == true)
+
+            var trustsNothing = server.clientConfiguration()
+            trustsNothing.trustRoots = .certificates([])
+            let found = await failure(to: server, trustsNothing)
+            #expect(found.map(isAlertFromServer) == false)
+        }
+        #expect(!isAlertFromServer(NIOSSLError.uncleanShutdown))
+    }
+
+    private func failure(to server: TLSServer, _ configuration: TLSConfiguration) async -> (any Error)? {
+        await #expect(throws: (any Error).self) {
+            let session = try TLSSession(configuration: configuration, serverHostname: "localhost")
+            _ = try await connect(to: server) { try session.dataHandler() }
+        }
+    }
 }
 
 private struct Handshake: Equatable {
@@ -60,9 +197,11 @@ private struct Handshake: Equatable {
     let resumed: Bool
 }
 
-/// Connects with the handler that `makeHandler` returns, waits for the server's byte and closes.
+/// Connects with the handler that `makeHandler` returns, waits for the server's byte, gives the handler to `then` and
+/// closes.
 private func connect(
-    to server: TLSServer, _ makeHandler: @escaping @Sendable () throws -> NIOSSLClientHandler
+    to server: TLSServer, _ makeHandler: @escaping @Sendable () throws -> NIOSSLClientHandler,
+    then: @escaping @Sendable (NIOSSLClientHandler) throws -> Void = { _ in }
 ) async throws -> Handshake {
     let greeted = MultiThreadedEventLoopGroup.singleton.next().makePromise(of: Void.self)
     let channel = try await ClientBootstrap(group: .singletonMultiThreadedEventLoopGroup)
@@ -76,6 +215,7 @@ private func connect(
     // Runs after the turn in which the handler delivers the session.
     let handshake = try await channel.eventLoop.submit {
         let handler = try channel.pipeline.syncOperations.handler(type: NIOSSLClientHandler.self)
+        try then(handler)
         return Handshake(version: handler.tlsVersion, resumed: handler.resumedSession)
     }.get()
     try await channel.close()

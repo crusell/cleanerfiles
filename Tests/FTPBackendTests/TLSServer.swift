@@ -21,12 +21,7 @@ struct TLSServer {
         _ body: (TLSServer) async throws -> Void
     ) async throws {
         let (certificate, key) = try newCertificate()
-        // Nothing here touches session caching or tickets: the server keeps the defaults.
-        var configuration = TLSConfiguration.makeServerConfiguration(
-            certificateChain: [.certificate(certificate)], privateKey: .privateKey(key))
-        configuration.minimumTLSVersion = version
-        configuration.maximumTLSVersion = version
-        let context = try NIOSSLContext(configuration: configuration)
+        let context = try serverContext(certificate, key, version)
         let channel = try await ServerBootstrap(group: .singletonMultiThreadedEventLoopGroup)
             .childChannelInitializer { channel in
                 channel.eventLoop.makeCompletedFuture { try accept(channel, context) }
@@ -40,17 +35,29 @@ struct TLSServer {
         }
     }
 
-    /// A client context that trusts only this server's certificate.
-    func clientContext() throws -> NIOSSLContext {
-        var configuration = TLSConfiguration.makeClientConfiguration()
-        configuration.trustRoots = .certificates([certificate])
+    /// A server that speaks only `version`.
+    static func serverContext(
+        _ certificate: NIOSSLCertificate, _ key: NIOSSLPrivateKey, _ version: TLSVersion
+    ) throws -> NIOSSLContext {
+        // Nothing here touches session caching or tickets: the server keeps the defaults.
+        var configuration = TLSConfiguration.makeServerConfiguration(
+            certificateChain: [.certificate(certificate)], privateKey: .privateKey(key))
         configuration.minimumTLSVersion = version
         configuration.maximumTLSVersion = version
         return try NIOSSLContext(configuration: configuration)
     }
 
+    /// A client that trusts only this server's certificate and speaks only its version.
+    func clientConfiguration() -> TLSConfiguration {
+        var configuration = TLSConfiguration.makeClientConfiguration()
+        configuration.trustRoots = .certificates([certificate])
+        configuration.minimumTLSVersion = version
+        configuration.maximumTLSVersion = version
+        return configuration
+    }
+
     /// Made for each server, because no private key is checked in (testing.md section 21).
-    private static func newCertificate() throws -> (NIOSSLCertificate, NIOSSLPrivateKey) {
+    static func newCertificate() throws -> (NIOSSLCertificate, NIOSSLPrivateKey) {
         let directory = FileManager.default.temporaryDirectory.appending(path: "tls-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: directory) }

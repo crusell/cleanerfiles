@@ -1,12 +1,8 @@
 import NIOCore
 import NIOPosix
+import NIOSSL
+import NIOTLS
 import VFS
-
-#if canImport(Darwin)
-    import Darwin
-#elseif canImport(Glibc)
-    import Glibc
-#endif
 
 /// The socket of a data connection. It is used on one event loop only.
 ///
@@ -19,15 +15,19 @@ final class DataHandler: ChannelInboundHandler {
 
     private let direction: DataConnection.Direction
     private let loop: any EventLoop
+    private let tls: TLSSession?
     private(set) var error: VFSError?
 
     private var listener: (any Channel)?
-    private var context: ChannelHandlerContext?
+    private(set) var context: ChannelHandlerContext?
+    private let connecting: EventLoopPromise<Void>
     private let opening: EventLoopPromise<Void>
+    private(set) var state = DataConnection.State()
 
     /// Download: what has arrived and was not asked for yet. While the server has not closed the connection this is at
-    /// most one piece. When it has, NIO reads all that the kernel still holds, whether it was asked to or not; the
-    /// receive buffer of the kernel is the limit then.
+    /// most one piece, with TLS two, because NIOSSL goes on reading until it has delivered data. When the server has
+    /// closed it, NIO reads all that the kernel still holds, whether it was asked to or not; the receive buffer of the
+    /// kernel is the limit then.
     private(set) var held = CircularBuffer<ByteBuffer>()
     private var reader: EventLoopPromise<ByteBuffer?>?
     /// Download: the server has closed the connection in order.
@@ -37,14 +37,17 @@ final class DataHandler: ChannelInboundHandler {
     /// Upload: `finish()` has closed the connection.
     private var isFinished = false
 
-    init(_ direction: DataConnection.Direction, loop: any EventLoop) {
+    init(_ direction: DataConnection.Direction, loop: any EventLoop, tls: TLSSession?) {
         self.direction = direction
         self.loop = loop
+        self.tls = tls
+        connecting = loop.makePromise()
         opening = loop.makePromise()
     }
 
     // MARK: - Opening
 
+    /// Does not wait for TLS.
     func connect(to address: SocketAddress) -> EventLoopFuture<Void> {
         if let error { return loop.makeFailedFuture(error) }
         let handler = NIOLoopBound(self, eventLoop: loop)
@@ -54,8 +57,8 @@ final class DataHandler: ChannelInboundHandler {
                 channel.eventLoop.makeCompletedFuture { try handler.value.install(in: channel) }
             }
             .connect(to: address)
-            .whenFailure { handler.value.fail(Self.networkError($0)) }
-        return opened()
+            .whenFailure { handler.value.fail(dataError($0)) }
+        return connecting.futureResult
     }
 
     func listen(on address: SocketAddress, for peer: SocketAddress) -> EventLoopFuture<Int> {
@@ -76,7 +79,7 @@ final class DataHandler: ChannelInboundHandler {
             .bind(to: address)
             .assumeIsolated()
             .flatMapThrowing { try self.startListening($0) }
-            .flatMapErrorThrowing { throw self.fail(Self.networkError($0)) }
+            .flatMapErrorThrowing { throw self.fail(dataError($0)) }
             .nonisolated()
     }
 
@@ -101,6 +104,8 @@ final class DataHandler: ChannelInboundHandler {
         try options?.setOption(.autoRead, value: direction == .upload)
         try options?.setOption(.maxMessagesPerRead, value: 1)
         try options?.setOption(.recvAllocator, value: FixedSizeRecvByteBufferAllocator(capacity: Self.pieceSize))
+        // In front, so that no byte passes without TLS. In active mode the client is still the TLS client.
+        if let tls { try channel.pipeline.syncOperations.addHandler(tls.dataHandler()) }
         try channel.pipeline.syncOperations.addHandler(self)
     }
 
@@ -126,13 +131,15 @@ final class DataHandler: ChannelInboundHandler {
     func write(_ bytes: ByteBuffer) -> EventLoopFuture<Void> {
         if let error { return loop.makeFailedFuture(error) }
         guard let context else { return loop.makeFailedFuture(VFSError.connectionLost) }
+        // Now, because the bytes can be on their way although the write fails later.
+        if bytes.readableBytes > 0 { state.hasCarriedData = true }
         let written = loop.makePromise(of: Void.self)
         context.writeAndFlush(wrapOutboundOut(bytes), promise: written)
         // After the part that the kernel took at once.
         _ = hasMoved()
         return written.futureResult
             .assumeIsolated()
-            .flatMapErrorThrowing { throw self.fail(Self.networkError($0)) }
+            .flatMapErrorThrowing { throw self.fail(dataError($0)) }
             .nonisolated()
     }
 
@@ -150,7 +157,8 @@ final class DataHandler: ChannelInboundHandler {
             .assumeIsolated()
             .flatMapThrowing {
                 self.isFinished = true
-                self.context?.close(promise: nil)
+                // A full close of NIOSSL would close the socket after 5 s, although close_notify can still be waiting.
+                self.context?.close(mode: self.tls == nil ? .all : .output, promise: nil)
             }
             .nonisolated()
     }
@@ -159,6 +167,8 @@ final class DataHandler: ChannelInboundHandler {
         held.removeAll()
         isAtEnd = false
         fail(error)
+        // Also after `finish()`, when the socket still waits for the server.
+        closeSocket()
     }
 
     /// Closes everything. Returns the error that stays, which is the first one.
@@ -169,11 +179,18 @@ final class DataHandler: ChannelInboundHandler {
         self.error = error
         listener?.close(promise: nil)
         listener = nil
-        context?.close(promise: nil)
+        closeSocket()
+        connecting.fail(error)
         opening.fail(error)
         reader?.fail(error)
         reader = nil
         return error
+    }
+
+    private func closeSocket() {
+        // From its own context the close does not pass through the TLS handler, which would wait for the server.
+        let tls = try? context?.pipeline.syncOperations.context(handlerType: NIOSSLClientHandler.self)
+        (tls ?? context)?.close(promise: nil)
     }
 
     // MARK: - Events of the channel
@@ -189,11 +206,19 @@ final class DataHandler: ChannelInboundHandler {
     func channelActive(context: ChannelHandlerContext) {
         listener?.close(promise: nil)
         listener = nil
-        opening.succeed()
+        state.isConnected = true
+        connecting.succeed()
+        if tls == nil {
+            opening.succeed()
+        } else if direction == .download {
+            // Without autoRead nobody else asks for the answer to the handshake.
+            context.read()
+        }
     }
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
         guard direction == .download, error == nil else { return }
+        state.hasCarriedData = true
         let piece = unwrapInboundIn(data)
         if let reader {
             self.reader = nil
@@ -204,6 +229,8 @@ final class DataHandler: ChannelInboundHandler {
     }
 
     func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
+        if case .handshakeCompleted = event as? TLSUserEvent { return handshakeCompleted(context) }
+        // With TLS this is close_notify, or the end of TCP right after the error `uncleanShutdown`.
         guard case ChannelEvent.inputClosed = event else { return context.fireUserInboundEventTriggered(event) }
         guard direction == .download, error == nil else {
             fail(.connectionLost)
@@ -215,21 +242,24 @@ final class DataHandler: ChannelInboundHandler {
         reader = nil
     }
 
+    private func handshakeCompleted(_ context: ChannelHandlerContext) {
+        guard error == nil else { return }
+        do {
+            let handler = try context.pipeline.syncOperations.handler(type: NIOSSLClientHandler.self)
+            try tls?.checkDataConnection(handler)
+            opening.succeed()
+        } catch {
+            fail(dataError(error))
+        }
+    }
+
     func channelInactive(context: ChannelHandlerContext) {
         fail(.connectionLost)
     }
 
     func errorCaught(context: ChannelHandlerContext, error: any Error) {
-        fail(Self.networkError(error))
-    }
-
-    // MARK: - Errors
-
-    private static func networkError(_ error: any Error) -> VFSError {
-        switch (error as? IOError)?.errnoCode {
-        case ECONNREFUSED: .connectionRefused
-        case ETIMEDOUT: .timedOut
-        default: .connectionLost
-        }
+        // Even if it is not the first error.
+        if isAlertFromServer(error) { state.hasAlert = true }
+        fail(dataError(error))
     }
 }

@@ -46,7 +46,7 @@ func transferSession(
     clock: any Clock<Duration> = SuspendingClock()
 ) async throws -> FTPSession {
     try await FTPSession.connect(
-        to: spec(port: port), mode: mode, keepsAliveDuringTransfers: keepsAlive, makeTLSContext: noTLS,
+        to: spec(port: port), mode: mode, keepsAliveDuringTransfers: keepsAlive, makeTLSConfiguration: noTLS,
         needCredential: { _ in Secret(bytes: "secret".utf8) }, limits: limits, clock: clock)
 }
 

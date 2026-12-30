@@ -317,7 +317,7 @@ struct Unit_FTP_DataConnection {
 }
 
 private func makeConnection(_ direction: DataConnection.Direction) -> DataConnection {
-    DataConnection(direction, on: MultiThreadedEventLoopGroup.singleton.next())
+    DataConnection(direction, on: MultiThreadedEventLoopGroup.singleton.next(), tls: nil)
 }
 
 private func loopback(port: UInt16) throws -> SocketAddress {
