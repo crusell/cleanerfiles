@@ -46,6 +46,10 @@ extension S3Configuration: CustomStringConvertible, CustomReflectable {
     public var description: String { "S3Configuration(\(endpoint.host() ?? ""), region: \(region))" }
     public var customMirror: Mirror { Mirror(self, children: ["description": description]) }
 }
+extension RequestSigner: CustomStringConvertible, CustomReflectable {
+    public var description: String { "RequestSigner" }
+    public var customMirror: Mirror { Mirror(self, children: []) }
+}
 
 /// A store that the tests of `Cloud_S3_` can run against. Only `aws` and `backblaze` lead out of this machine.
 struct CloudStore {

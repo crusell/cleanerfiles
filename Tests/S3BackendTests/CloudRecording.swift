@@ -36,7 +36,10 @@ enum CloudRecording {
         replace("arn:aws[^\\s<]*", "REDACTED")
         text = text.replacingOccurrences(of: bucket, with: "examplebucket")
         let holdsSecret = (secrets + [bucket]).contains { !$0.isEmpty && text.contains($0) }
-        guard !holdsSecret, text.range(of: "\\b[0-9]{12}\\b", options: .regularExpression) == nil else {
+        // A UUID can end in twelve digits.
+        let withoutFolder = text.replacingOccurrences(
+            of: "\(CloudStore.folderPrefix)[0-9A-F-]{36}", with: "", options: .regularExpression)
+        guard !holdsSecret, withoutFolder.range(of: "\\b[0-9]{12}\\b", options: .regularExpression) == nil else {
             throw Refused(name: name)
         }
         return text

@@ -191,6 +191,23 @@ struct Unit_S3_CloudBuckets {
         #expect(text == expected)
     }
 
+    /// The end of a UUID can look like the number of an account.
+    @Test func theFolderOfTheTestsIsNoAccount() throws {
+        let document = "<Key>cfm-cloud-313DA1DA-AD32-42DC-9781-123456789012/a</Key>"
+        #expect(try CloudRecording.redacted(document, name: "any", bucket: "mine", secrets: []) == document)
+    }
+
+    /// As a failed expectation prints them.
+    @Test func theKeyIDIsNotPrinted() throws {
+        let store = try CloudStore.aws(try #require(.aws(in: Self.aws.merging(["AWS_ACCESS_KEY_ID": "KEYID"]) { $1 })))
+        let files = S3FileSystem(id: .connection(UUID()), client: client(store.configuration, secret: "secret"))
+        defer { files.disconnect() }
+        var printed = ""
+        dump(files, to: &printed)
+        let isHidden = !printed.contains("KEYID")
+        #expect(isHidden)
+    }
+
     @Test(arguments: ["<New>KEYID</New>", "<New>xSECRETx</New>", "<New>123456789012</New>"])
     func aRecordingThatStillHoldsASecretIsRefused(document: String) {
         #expect(throws: CloudRecording.Refused(name: "any")) {

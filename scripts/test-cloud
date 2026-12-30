@@ -26,7 +26,7 @@ if [ -z "$saves" ] && [ -f "$file" ]; then asks=; fi
 forget() {
     unset CFM_TEST_AWS_BUCKET CFM_TEST_AWS_REGION AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN \
         CFM_TEST_B2_BUCKET CFM_TEST_B2_REGION CFM_TEST_B2_KEY_ID CFM_TEST_B2_APPLICATION_KEY \
-        bucket region key_id secret token
+        bucket region key_id secret token line value
 }
 # Also what the shell brought along: only what is typed here is used.
 forget
@@ -87,7 +87,8 @@ if [ -n "$asks" ]; then
 else
     echo "Using the keys in $file."
     # Read, not run: only the variables of this provider count.
-    while IFS='=' read -r name value; do
+    while IFS= read -r line; do
+        name=${line%%=*} value=${line#*=}
         case " $names AWS_SESSION_TOKEN " in *" $name "*) export "$name=$value" ;; esac
     done <"$file"
     for name in $names; do need "${!name-}" "$name in $file"; done
