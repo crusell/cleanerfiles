@@ -192,9 +192,10 @@ struct Unit_S3_CloudBuckets {
     }
 
     @Test func anUnknownElementIsRedacted() throws {
-        let document = "<New a=\"b\">c0ffee</New><Keys><Key>a</Key></Keys><Token-0>t</Token-0>"
+        let document = "<New a=\"b\">c0ffee</New><Keys><Key>a</Key></Keys><Token-0>t</Token-0><Empty></Empty>"
         let text = try CloudRecording.redacted(document, name: "any", bucket: "mine", secrets: [])
-        #expect(text == "<New a=\"b\">REDACTED</New><Keys><Key>a</Key></Keys><Token-0>REDACTED</Token-0>")
+        #expect(
+            text == "<New a=\"b\">REDACTED</New><Keys><Key>a</Key></Keys><Token-0>REDACTED</Token-0><Empty></Empty>")
     }
 
     /// The end of a UUID can look like the number of an account.

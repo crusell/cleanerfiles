@@ -31,7 +31,7 @@ enum CloudRecording {
             "MaxParts", "Message", "Name", "NextPartNumberMarker", "PartNumber", "PartNumberMarker", "Prefix", "Region",
             "Size", "StorageClass",
         ].joined(separator: "|")
-        replace("<(?!(?:\(kept))[ >])([\\w.-]+)([^>]*)>[^<]*</\\1>", "<$1$2>REDACTED</$1>")
+        replace("<(?!(?:\(kept))[ >])([\\w.-]+)([^>]*)>[^<]+</\\1>", "<$1$2>REDACTED</$1>")
         replace("<Location>(https?)://[^/<]*", "<Location>$1://s3.example")
         replace("<Endpoint>[^<]*", "<Endpoint>s3.example")
         replace("arn:aws[^\\s<]*", "REDACTED")
