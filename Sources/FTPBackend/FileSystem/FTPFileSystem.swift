@@ -280,10 +280,12 @@ final class FTPFileSystem: FileSystem {
         return try await ask("CWD", path) == nil ? nil : .directory
     }
 
-    /// Without a listing; nil if that does not tell. `CWD` goes first, because some servers tell the size of a folder.
-    private func quickKind(_ path: VFSPath) async throws -> Entry.Kind? {
+    /// Without a listing; nil if that does not tell. `CWD` goes first, because some servers tell the size of a folder. For
+    /// the same reason `SIZE` proves no file where a folder is meant, which the user may not be allowed to open.
+    private func quickKind(_ path: VFSPath, isMeantAsFolder: Bool) async throws -> Entry.Kind? {
         do {
             if try await ask("CWD", path) != nil { return .directory }
+            if isMeantAsFolder { return nil }
             return try await size(path) == nil ? nil : .file
         } catch let error as VFSError where !error.endsSession { return nil }
     }
@@ -596,7 +598,7 @@ final class FTPFileSystem: FileSystem {
         do {
             // Without a listing if possible: the data connection that the refusal left over can take the place of its own
             // (protocols.md section 6.8).
-            var kind = try await hasMLST ? nil : quickKind(path)
+            var kind = try await hasMLST ? nil : quickKind(path, isMeantAsFolder: purpose == .list)
             if kind == nil { kind = try await entry(path)?.kind }
             switch kind {
             case .directory?:

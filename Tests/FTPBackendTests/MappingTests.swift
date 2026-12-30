@@ -918,6 +918,18 @@ struct Unit_FTP_Mapping {
         }
     }
 
+    /// Some servers tell the size of a folder, so that proves no file. The folder that it is in tells what it is.
+    @Test func aRefusedListingWithoutMLST() async throws {
+        let refused = passive + "C: CWD /d/a b\nS: 550 Failed\n"
+        let look = refused + refused + "C: CWD /d/a b\nS: 550 Failed\n"
+        let locked = listing("d", "LIST -a", ["drwx------ 1 u g 1 Jan  1  2020 a b"])
+        try await play(old, look + locked + look + listing("d", "LIST -a", [line("a b", 1)]) + size(1) + noTime) {
+            files in
+            await expect(.permissionDenied(file)) { _ = try await files.entries(file) }
+            await expect(.notADirectory(file)) { _ = try await files.entries(file) }
+        }
+    }
+
     @Test func a421EndsTheSession() async throws {
         try await play(old, "C: SIZE /d/a b\nS: 421 Bye\nS: close") { files in
             await expect(.connectionLost) { try await files.createDirectory(file) }
@@ -939,6 +951,8 @@ private let truncate = WriteOptions(mode: .truncate)
 private func store(allocates: Bool = false) -> String {
     passive + (allocates ? "C: ALLO 5\nS: 502 No\n" : "") + "C: STOR /d/a b\nS: 150 Go\nR: 5\nR: end\nS: 226 Done\n"
 }
+
+private let noTime = "C: MDTM /d/a b\nS: 550 No\n"
 
 private func size(_ count: Int) -> String { "C: SIZE /d/a b\nS: 213 \(count)\n" }
 
