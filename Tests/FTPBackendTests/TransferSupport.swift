@@ -43,10 +43,11 @@ func transferServer(_ script: String) throws -> TranscriptServer {
 /// Logs in to a server on 127.0.0.1.
 func transferSession(
     port: UInt16, mode: FTPDataMode = .passive, keepsAlive: Bool = true, limits: FTPTimeLimits = FTPTimeLimits(),
-    clock: any Clock<Duration> = SuspendingClock()
+    clock: any Clock<Duration> = SuspendingClock(), asksForUTF8: Bool = true
 ) async throws -> FTPSession {
     try await FTPSession.connect(
-        to: spec(port: port), mode: mode, keepsAliveDuringTransfers: keepsAlive, makeTLSContext: noTLS,
+        to: spec(port: port), mode: mode, keepsAliveDuringTransfers: keepsAlive, asksForUTF8: asksForUTF8,
+        makeTLSConfiguration: noTLS,
         needCredential: { _ in Secret(bytes: "secret".utf8) }, limits: limits, clock: clock)
 }
 

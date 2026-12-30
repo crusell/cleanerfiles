@@ -1,6 +1,7 @@
 import NIOCore
 import NIOPosix
 import NIOSSL
+import NIOTLS
 import VFS
 
 /// The socket of a control connection and the replies that arrive on it. It is used on one event loop only.
@@ -22,6 +23,8 @@ final class ControlHandler: ChannelInboundHandler {
     /// The sockets that are being connected, one for each address that was tried.
     private var attempts: [any Channel] = []
     private var context: ChannelHandlerContext?
+    /// Set when TLS starts.
+    private var tlsSession: TLSSession?
 
     private var input = ByteBuffer()
     private var parser = ReplyParser()
@@ -78,10 +81,11 @@ final class ControlHandler: ChannelInboundHandler {
             return failed(.protocolViolation(detail: "the FTP server sent clear text before TLS"))
         }
         do {
+            tlsSession = session
             try context.pipeline.syncOperations.addHandler(session.controlHandler(), position: .first)
             return loop.makeSucceededVoidFuture()
         } catch {
-            return failed(Self.sessionError(error))
+            return failed(sessionError(error))
         }
     }
 
@@ -145,9 +149,7 @@ final class ControlHandler: ChannelInboundHandler {
         transfer?.last.fail(error)
         transfer = nil
         for channel in attempts { channel.close(promise: nil) }
-        // From its own context the close does not pass through the TLS handler, which would wait for the server.
-        let tls = try? context?.pipeline.syncOperations.context(handlerType: NIOSSLClientHandler.self)
-        if let tls, !politely { tls.close(promise: nil) } else { context?.close(promise: nil) }
+        if politely { context?.close(promise: nil) } else { context?.closeWithoutTLS() }
     }
 
     private func failed<T>(_ error: VFSError) -> EventLoopFuture<T> {
@@ -177,7 +179,7 @@ final class ControlHandler: ChannelInboundHandler {
                 end(.connectionLost)
             }
         case .failure(let error):
-            end(Self.connectError(error, host: host))
+            end(connectError(error, host: host))
         }
     }
 
@@ -199,7 +201,7 @@ final class ControlHandler: ChannelInboundHandler {
             while error == nil, let reply = try parser.decode(buffer: &input) { receive(reply) }
             input.discardReadBytes()
         } catch {
-            end(Self.sessionError(error))
+            end(sessionError(error))
         }
     }
 
@@ -244,44 +246,17 @@ final class ControlHandler: ChannelInboundHandler {
         end(.connectionLost)
     }
 
-    func errorCaught(context: ChannelHandlerContext, error: any Error) {
-        end(Self.sessionError(error))
-    }
-
-    // MARK: - Errors
-
-    private static func connectError(_ error: any Error, host: String) -> VFSError {
-        guard let failure = error as? NIOConnectionError else { return sessionError(error) }
-        // One of the two address lookups can fail although the host has an address.
-        guard !failure.connectionErrors.isEmpty else { return .hostNotFound(host) }
-        let errors = failure.connectionErrors.compactMap { $0.error as? IOError }
-        if errors.contains(where: { $0.errnoCode == ECONNREFUSED }) { return .connectionRefused }
-        guard let first = errors.first else { return .connectionLost }
-        if first.errnoCode == ETIMEDOUT { return .timedOut }
-        return .other(domain: "network", code: Int(first.errnoCode), message: first.description)
-    }
-
-    private static func sessionError(_ error: any Error) -> VFSError {
-        let unverified = VFSError.certificateRejected(reason: "the certificate could not be verified")
-        switch error {
-        case let error as VFSError:
-            return error
-        case NIOSSLError.unableToValidateCertificate, NIOSSLError.noCertificateToValidate:
-            return unverified
-        case NIOSSLError.handshakeFailed(.sslError(let stack)):
-            if stack.contains(.eofDuringHandshake) { return .connectionLost }
-            let text = stack.map(\.description).joined()
-            if text.contains("CERTIFICATE_VERIFY_FAILED") { return unverified }
-            // Found by us or reported by the server.
-            if text.contains("UNSUPPORTED_PROTOCOL") || text.contains("PROTOCOL_VERSION") {
-                return .certificateRejected(reason: "TLS version")
-            }
-            return .other(domain: "tls", code: 0, message: "TLS handshake failed")
-        case let error as NIOSSLExtraError:
-            if error == .failedToValidateHostname { return unverified }
-            return .other(domain: "tls", code: 0, message: "TLS could not be started")
-        default:
-            return .connectionLost
+    func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
+        // Comes before any reply that was sent over TLS.
+        if case .handshakeCompleted = event as? TLSUserEvent,
+            let handler = try? context.pipeline.syncOperations.handler(type: NIOSSLClientHandler.self)
+        {
+            tlsSession?.controlHandshakeCompleted(handler)
         }
+        context.fireUserInboundEventTriggered(event)
+    }
+
+    func errorCaught(context: ChannelHandlerContext, error: any Error) {
+        end(sessionError(error))
     }
 }

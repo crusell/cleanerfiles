@@ -140,24 +140,25 @@ struct Transcript_FTP_PassiveMode {
         }
     }
 
-    @Test func anFTPSSessionRefuses() async throws {
-        let server = FTPSServer()
-        try await server.run(isImplicit: true) { tls in
-            let context = try tls.clientContext()
-            var spec = ConnectionSpec(protocol: .ftpsImplicit, host: "localhost")
-            spec.port = UInt16(tls.port)
-            spec.user = "demo"
-            let session = try await FTPSession.connect(
-                to: spec, makeTLSContext: { context }, needCredential: { _ in Secret(bytes: "secret".utf8) })
-            await #expect(throws: VFSError.unsupported(operation: "FTPS data connections")) {
-                _ = try await session.download("RETR", name)
+    /// Between two control connections, or after a login that failed. The other tests of FTPS are in SecureTransferTests.
+    @Test(arguments: [FTPDataMode.passive, .active])
+    func withoutTLSAnFTPSSessionOpensNothing(mode: FTPDataMode) async throws {
+        let server = try FTPSTransferServer(refusesLogin: { $0 == 1 }, answer: { _, _ in .init() })
+        try await server.run { server in
+            try await withSecureSession(server, mode: mode) { session in
+                try await session.takeTurn()
+                await #expect(throws: VFSError.authenticationFailed(reason: "Login incorrect")) {
+                    try await session.reconnect()
+                }
+                await session.endTurn()
+                let commands = server.commands
+                await #expect(throws: VFSError.connectionLost) { _ = try await session.download("RETR", name) }
+                await #expect(throws: VFSError.connectionLost) { _ = try await session.upload("STOR", name) }
+                #expect(await !session.isWaitingForReply)
+                #expect(server.commands == commands)
+                #expect(server.openedDataConnections == 0)
             }
-            await #expect(throws: VFSError.unsupported(operation: "FTPS data connections")) {
-                _ = try await session.upload("STOR", name)
-            }
-            await session.disconnect()
         }
-        #expect(server.lines.last?.text == "PWD")
     }
 
     // MARK: - The end of a download
@@ -196,9 +197,13 @@ struct Transcript_FTP_PassiveMode {
     }
 
     @Test func aLostControlConnectionEndsTheData() async throws {
-        try await playTransfer(retrieve + "D: hello\nS[delay=200]: close\nR: end") { session in
+        let clock = ManualClock()
+        // The server closes only after the first bytes have been read.
+        try await playTransfer(retrieve + "D: hello\nC: NOOP\nS: close\nR: end", clock: clock) { session in
             let source = try await session.download("RETR", name)
             #expect(try await source.read(upTo: 100)?.count == 7)
+            await clock.waitForSleeper()
+            clock.advance(by: .seconds(30))
             await #expect(throws: VFSError.connectionLost) { _ = try await readAll(source) }
         }
     }

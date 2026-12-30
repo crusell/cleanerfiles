@@ -16,9 +16,12 @@ extension Reply {
         case 450: .serverBusy
         case 452: .insufficientSpace
         case 552: .quotaExceeded
-        default: .other(domain: "ftp", code: code, message: text)
+        default: asError
         }
     }
+
+    /// The reply as it is.
+    var asError: VFSError { .other(domain: "ftp", code: code, message: text) }
 
     /// Of the greeting, `USER` and `PASS`.
     func loginRefusal(of command: String) -> VFSError {
