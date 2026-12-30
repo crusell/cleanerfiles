@@ -40,13 +40,13 @@ The licence texts of the sources are in `listings-licences/`, unchanged.
 
 Response bodies of SeaweedFS and Garage, one file for each operation or error provoked: `<Operation or Error-Code>-<status>.xml`. There are no added header lines, because a comment would change the document.
 
-`scripts/test-servers record` writes 15 documents for each server that runs (Garage needs the nightly profile): `ListBuckets`, `GetBucketLocation`, `ListObjectsV2-page` (with a continuation token), `-delimiter` and `-empty` (`encoding-type=url`; keys with a space, `+` and a non-ASCII letter), `CreateMultipartUpload`, `ListParts` (first page of two small parts), `ListMultipartUploads`, `CompleteMultipartUpload`, `CopyObject`, `DeleteObjects` and the errors `NoSuchKey`, `NoSuchBucket`, `NoSuchUpload` and `WrongSecret`. It replaces these files one by one, and never removes or changes a file in these directories that it did not write.
+`scripts/test-servers record` writes 14 documents for each server that runs (Garage needs the nightly profile): `ListBuckets`, `GetBucketLocation`, `ListObjectsV2-page` (with a continuation token), `-delimiter` and `-empty` (`encoding-type=url`; keys with a space, `+` and a non-ASCII letter), `CreateMultipartUpload`, `ListParts` (first page of two small parts), `CompleteMultipartUpload`, `CopyObject`, `DeleteObjects` and the errors `NoSuchKey`, `NoSuchBucket`, `NoSuchUpload` and `WrongSecret`. It replaces these files one by one, and never removes or changes a file in these directories that it did not write.
 
 - Source: the test servers of `Tests/Servers`, asked with requests signed by `curl`. Recorded on 2026-12-29.
 - Versions: SeaweedFS 4.59 (Apache-2.0) and Garage 2.6.0 (AGPL-3.0, used as a test server only). The documents are the answers to our own requests.
 - The other documents in these directories were captured by spike S10 on 2026-12-28 and are not made anew: `ListObjectsV2-names` (names that are hard to carry), `ListObjectsV2-marker`, `ListParts-aborted`, `UploadPartCopy` and the other errors. `Error-BadDigest-200` and `Error-EntityTooSmall-200` are Garage accepting what SeaweedFS and AWS refuse. They are unmodified; the access key ids in them were made for that run and no longer exist.
 - Nothing here comes from AWS, R2 or B2.
-- Redacted in the recorded 15: the access key id is `REDACTED` wherever it appears, host and port are `s3.example`, and `SignatureProvided`, `StringToSign`, `StringToSignBytes`, `CanonicalRequest` and `CanonicalRequestBytes` are `REDACTED`. The secret key appears nowhere.
+- Redacted in the recorded 14: the access key id is `REDACTED` wherever it appears, host and port are `s3.example`, and `SignatureProvided`, `StringToSign`, `StringToSignBytes`, `CanonicalRequest` and `CanonicalRequestBytes` are `REDACTED`. The secret key appears nowhere.
 
 ## `webdav/`
 

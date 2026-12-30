@@ -73,9 +73,16 @@ private struct MinimalFileSystem: FileSystem {
     func openRead(_ path: VFSPath, offset: UInt64) async throws -> any ByteSource { throw VFSError.cancelled }
     func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink { throw VFSError.cancelled }
     func createDirectory(_ path: VFSPath) async throws {}
-    func remove(_ path: VFSPath) async throws {}
+    func remove(_ path: VFSPath) async throws { throw VFSError.notFound(path) }
     func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {}
     func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws {}
+}
+
+/// Implements only the required operations.
+private struct MinimalSink: ByteSink {
+    func write(_ data: Data) async throws {}
+    func finish() async throws {}
+    func abort() async {}
 }
 
 private func expectUnsupported(_ name: String, _ operation: () async throws -> Void) async {
@@ -140,7 +147,21 @@ struct Unit_VFS_Errors {
         await expectUnsupported("freeSpace") { _ = try await fileSystem.freeSpace(at: root) }
         await expectUnsupported("trash") { _ = try await fileSystem.trash(root) }
         await expectUnsupported("removeMany") { _ = try await fileSystem.removeMany([root]) }
-        await expectUnsupported("resumableWriteOffset") { _ = try await fileSystem.resumableWriteOffset(root) }
+        await expectUnsupported("resumableWriteOffset") {
+            _ = try await fileSystem.resumableWriteOffset(root, uploadID: "id")
+        }
         await expectUnsupported("createSymlink") { try await fileSystem.createSymlink(at: root, target: "x") }
+    }
+
+    /// A backend that needs no kind and no upload id keeps the defaults.
+    @Test(arguments: [false, true])
+    func removeByKindIsRemoveByDefault(isDirectory: Bool) async throws {
+        let fileSystem: any FileSystem = MinimalFileSystem()
+        await #expect(throws: VFSError.notFound(.root)) {
+            try await fileSystem.remove(.root, isDirectory: isDirectory)
+        }
+        let sink: any ByteSink = MinimalSink()
+        #expect(await sink.uploadID == nil)
+        #expect(WriteOptions(mode: .truncate).uploadID == nil)
     }
 }

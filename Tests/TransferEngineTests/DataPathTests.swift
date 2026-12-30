@@ -576,3 +576,119 @@ struct Unit_Transfer_DataPath {
         #expect(refusing.calls.map(\.operation) == [.stat, .rename])
     }
 }
+
+/// Like the root of S3 with its buckets: the root alone is read-only. A merge into a folder there creates nothing in it,
+/// and everything else that would make or remove an entry there is refused before anything changes.
+@Suite(.tags(.unit), .timeLimit(.minutes(5)))
+struct Unit_Transfer_DataPathReadOnlyRoot: SchedulerFixtures {
+    /// How `from/x` gets to the root, which has `x/kept`.
+    enum Into: CaseIterable, Sendable {
+        case copy, move, moveWhereRenameIsNot, rename
+
+        var isWithinOne: Bool { self == .moveWhereRenameIsNot || self == .rename }
+    }
+
+    private struct Scene {
+        let source: InMemoryFileSystem
+        let destination: InMemoryFileSystem
+        let sessions: FakeSessions
+        let operation: JobSpec.Operation
+
+        /// The source and the root, without the folder of the source.
+        func trees() async throws -> [[String: Node]] {
+            [try await source.tree("from"), try await destination.tree().filter { !$0.key.hasPrefix("from") }]
+        }
+    }
+
+    private func scene(_ into: Into, _ names: [String] = ["x"], existing: Bool = true) async throws -> Scene {
+        let id = into.isWithinOne ? .local : far
+        let root = InMemoryFileSystem(
+            id: id,
+            capabilitiesAt: { path in capabilities { $0.readOnly = path.components.isEmpty } })
+        let all = root.view(capabilities: .inMemoryDefault)
+        if existing {
+            try await TreeBuilder.build([TreeNode("x", .directory([small("kept")]))], in: .root, on: all)
+        }
+        let source = into.isWithinOne ? all : InMemoryFileSystem()
+        let nodes = [
+            TreeNode("x", .directory([small("a"), TreeNode("sub", .directory([small("b")]))])), small("file"),
+        ]
+        try await TreeBuilder.build([TreeNode("from", .directory(nodes))], in: .root, on: source)
+
+        var destination = RecordingFileSystem(root)
+        if into == .moveWhereRenameIsNot {
+            let from = try path("from").components
+            destination.before = { call in
+                if call.operation == .rename, call.paths[0].components.starts(with: from) {
+                    throw VFSError.unsupported(operation: "rename")
+                }
+            }
+        }
+        let sources = try names.map { SourceRef(location: try .at("from/\($0)")) }
+        let target = try Location.at("", on: id)
+        return Scene(
+            source: source, destination: root,
+            sessions: FakeSessions(into.isWithinOne ? [destination] : [source, destination]),
+            operation: into == .copy
+                ? .copy(sources: sources, destinationDirectory: target)
+                : .move(sources: sources, destinationDirectory: target))
+    }
+
+    @Test(arguments: Into.allCases, [true, false])
+    func aMergeIntoAFolderThatIsThereGoesOn(_ into: Into, byPolicy: Bool) async throws {
+        let scene = try await scene(into)
+        try await withQueue(sessions: scene.sessions, itemPerformer: DataPath()) { test in
+            let job = try await test.queue.submit(
+                JobSpec(operation: scene.operation, conflictPolicy: byPolicy ? .overwrite : .ask))
+            if !byPolicy { try await test.answer(try await test.conflicts(1)[0], .merge) }
+            #expect(try await test.end(of: job).state == .completed)
+        }
+        let merged = try await scene.destination.tree("x")
+        #expect(merged.keys.sorted() == ["a", "kept", "sub", "sub/b"])
+        #expect(try await scene.source.tree("from")["x"] == (into == .copy ? .directory : nil))
+    }
+
+    @Test(arguments: Into.allCases)
+    func replacingAFolderThereIsRefusedBeforeAnythingIsRemoved(_ into: Into) async throws {
+        let scene = try await scene(into)
+        let before = try await scene.trees()
+        try await withQueue(sessions: scene.sessions, itemPerformer: DataPath()) { test in
+            let job = try await test.queue.submit(JobSpec(operation: scene.operation))
+            try await test.answer(try await test.conflicts(1)[0], .replaceFolder)
+            #expect(try await test.end(of: job).state == .failed)
+            let x = try path("from/x")
+            let top = try await test.queue.items(of: job).filter { $0.item.source?.path == x }
+            #expect(top.map(\.item.lastError) == [.readOnly])
+        }
+        #expect(try await scene.trees() == before)
+    }
+
+    /// A rename within one file system is not tried here: whether it makes an entry there is for the file system to say.
+    @Test(arguments: [Into.copy, .move, .moveWhereRenameIsNot])
+    func nothingIsMadeThere(_ into: Into) async throws {
+        let scene = try await scene(into, ["x", "file"], existing: false)
+        let before = try await scene.trees()
+        try await withQueue(sessions: scene.sessions, itemPerformer: DataPath()) { test in
+            let job = try await test.queue.submit(JobSpec(operation: scene.operation))
+            #expect(try await test.end(of: job).state == .failed)
+            let top = try await test.queue.items(of: job).filter { $0.parentItemID == nil }
+            #expect(top.map(\.item.lastError) == [.readOnly, .readOnly])
+        }
+        #expect(try await scene.trees() == before)
+    }
+
+    @Test func whatIsReadOnlyEverywhereAsksNothing() async throws {
+        let scene = try await scene(.copy)
+        let destination = scene.destination.view(capabilities: capabilities { $0.readOnly = true })
+        let before = try await scene.trees()
+        let sessions = FakeSessions([scene.source, destination])
+        try await withQueue(sessions: sessions, itemPerformer: DataPath()) { test in
+            let job = try await test.queue.submit(JobSpec(operation: scene.operation))
+            #expect(try await test.end(of: job).state == .failed)
+            let top = try await test.queue.items(of: job).filter { $0.parentItemID == nil }
+            #expect(top.map(\.item.lastError) == [.readOnly])
+            #expect(test.conflicts.value.isEmpty)
+        }
+        #expect(try await scene.trees() == before)
+    }
+}

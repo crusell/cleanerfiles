@@ -13,6 +13,19 @@ struct Arguments {
         case relaunch(hold: Double)
         case prompts
         case serve
+        case submit(Copy)
+        case coalesce(Copy, jobs: Int)
+        case crashTransfer(Copy, hold: Double)
+        case shutdown(Copy)
+        case measure(path: String)
+        case cancelMeasure
+        case listJobs(jobs: Int, sources: Int)
+    }
+
+    /// Two folders. The copy goes into `destination`.
+    struct Copy {
+        var source: String
+        var destination: String
     }
 
     static let usage = """
@@ -26,6 +39,13 @@ struct Arguments {
           relaunch [--hold <seconds>]    (the caller kills the engine after the hello line)
           prompts
           serve    (reads ProbeCommand lines, writes ProbeAnswer lines; ends with its input)
+          submit --source <dir> --destination <dir>
+          coalesce --source <dir> --destination <dir> [--jobs <n, 1 to 1000>]
+          crash-transfer --source <dir> --destination <dir> [--hold <seconds>]    (as relaunch)
+          shutdown --source <dir> --destination <dir>
+          measure --path <dir>
+          cancel-measure
+          list-jobs [--jobs <n, 1 to 1000>] [--sources <n, 1 to 1000000>]
 
         """
 
@@ -58,6 +78,20 @@ struct Arguments {
             return hold
         }
 
+        func copy() -> Copy? {
+            guard let source = options.removeValue(forKey: "--source"), !source.isEmpty,
+                let destination = options.removeValue(forKey: "--destination"), !destination.isEmpty
+            else { return nil }
+            return Copy(source: source, destination: destination)
+        }
+
+        func count(_ option: String, atMost limit: Int) -> Int? {
+            guard let count = Int(options.removeValue(forKey: option) ?? "1"), (1...limit).contains(count) else {
+                return nil
+            }
+            return count
+        }
+
         switch name {
         case "hello": scenario = .hello
         case "unchecked-hello": scenario = .uncheckedHello
@@ -82,6 +116,26 @@ struct Arguments {
             scenario = .relaunch(hold: hold)
         case "prompts": scenario = .prompts
         case "serve": scenario = .serve
+        case "submit":
+            guard let copy = copy() else { return nil }
+            scenario = .submit(copy)
+        case "coalesce":
+            guard let copy = copy(), let jobs = count("--jobs", atMost: 1_000) else { return nil }
+            scenario = .coalesce(copy, jobs: jobs)
+        case "crash-transfer":
+            guard let copy = copy(), let hold = hold() else { return nil }
+            scenario = .crashTransfer(copy, hold: hold)
+        case "shutdown":
+            guard let copy = copy() else { return nil }
+            scenario = .shutdown(copy)
+        case "measure":
+            guard let path = options.removeValue(forKey: "--path"), !path.isEmpty else { return nil }
+            scenario = .measure(path: path)
+        case "cancel-measure": scenario = .cancelMeasure
+        case "list-jobs":
+            guard let jobs = count("--jobs", atMost: 1_000), let sources = count("--sources", atMost: 1_000_000)
+            else { return nil }
+            scenario = .listJobs(jobs: jobs, sources: sources)
         default: return nil
         }
         // What is left does not belong to the scenario.

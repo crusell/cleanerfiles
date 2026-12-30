@@ -43,12 +43,13 @@ func transferServer(_ script: String) throws -> TranscriptServer {
 /// Logs in as `demo`.
 func transferSession(
     host: String = "127.0.0.1", port: UInt16, mode: FTPDataMode = .passive, keepsAlive: Bool = true,
-    limits: FTPTimeLimits = FTPTimeLimits(), clock: any Clock<Duration> = SuspendingClock()
+    limits: FTPTimeLimits = FTPTimeLimits(), clock: any Clock<Duration> = SuspendingClock(), asksForUTF8: Bool = true
 ) async throws -> FTPSession {
     var spec = spec(port: port)
     spec.host = host
     return try await FTPSession.connect(
-        to: spec, mode: mode, keepsAliveDuringTransfers: keepsAlive, makeTLSContext: noTLS,
+        to: spec, mode: mode, keepsAliveDuringTransfers: keepsAlive, asksForUTF8: asksForUTF8,
+        makeTLSConfiguration: noTLS,
         needCredential: { _ in Secret(bytes: "secret".utf8) }, limits: limits, clock: clock)
 }
 
@@ -79,7 +80,9 @@ func playFiles(
 ) async throws -> [UInt8] {
     let server = try TranscriptServer(transcript)
     let files = FTPFileSystem(
-        id: .connection(UUID()), session: try await transferSession(port: server.port, mode: mode), options: options,
+        id: .connection(UUID()),
+        session: try await transferSession(port: server.port, mode: mode, asksForUTF8: options.encoding == .utf8),
+        options: options,
         temporaryName: temporaryName)
     do { try await body(files) } catch { Issue.record(error) }
     await files.disconnect()

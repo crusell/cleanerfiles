@@ -132,7 +132,7 @@ private struct Servers: SessionProvider {
         spec.user = user
         let password = try #require(TestEndpoints.password)
         let session = try await FTPSession.connect(
-            to: spec, makeTLSContext: { throw VFSError.unsupported(operation: "TLS") },
+            to: spec, makeTLSConfiguration: { throw VFSError.unsupported(operation: "TLS") },
             needCredential: { _ in Secret(bytes: password.utf8) })
         return FTPFileSystem(id: id, session: session)
     }

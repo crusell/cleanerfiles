@@ -715,10 +715,7 @@ struct Unit_FTP_Mapping {
     // MARK: - Names
 
     @Test func namesInUTF8() async throws {
-        var options = FTPOptions()
-        options.encoding = .windows1251
-        // The server decides.
-        try await play(["UTF8"], "", options: options) { files async throws in
+        try await play(["UTF8"], "") { files async throws in
             #expect(try files.makeName("e\u{301}\u{1F600}").raw == Data("\u{E9}\u{1F600}".utf8))
             for name in ["", ".", "..", "a/b", "a\rb", "a\nb", "a\0"] {
                 #expect(throws: VFSError.nameInvalid(name)) { try files.makeName(name) }
@@ -739,7 +736,8 @@ struct Unit_FTP_Mapping {
     ) async throws {
         var options = FTPOptions()
         options.encoding = encoding
-        try await play([], "", options: options) { files in
+        // The choice of the user goes before the offer of the server.
+        try await play(["UTF8"], "", options: options) { files in
             let name = try files.makeName(text)
             #expect(Array(name.raw) == raw)
             #expect(name.display == text)
@@ -925,7 +923,7 @@ private func play(
         C: PASS secret
         S: 230 Logged in
         C: FEAT
-        \(agreed)\(features.contains("UTF8") ? "C: OPTS UTF8 ON\nS: 200 OK\n" : "")C: TYPE I
+        \(agreed)\(features.contains("UTF8") && options.encoding == .utf8 ? "C: OPTS UTF8 ON\nS: 200 OK\n" : "")C: TYPE I
         S: 200 Binary
         C: SYST
         S: 215 \(system)

@@ -61,7 +61,7 @@ package struct DataPath: ItemPerformer {
             // A directory goes when its children are gone.
             guard item.item.kind != .directory else { break }
             let (source, path) = try work.requiredSource
-            try await source.removeIfPresent(path)
+            try await source.removeIfPresent(path, isDirectory: false)
         case .trash:
             let (source, path) = try work.requiredSource
             // Of the folder: the answer for a link is that of its target, which can be missing or on another volume.
@@ -124,11 +124,19 @@ package struct DataPath: ItemPerformer {
 
     /// An existing folder is merged only if that was decided: then each child is judged by itself (transfers.md section
     /// 9.4). Parents are not made.
+    ///
+    /// The parent can be read-only while a folder in it is not, as a bucket in the root of S3. A merge into such a folder
+    /// goes on, and nothing is made or removed in the parent.
     private func createOrMergeDirectory(_ work: ItemWork) async throws -> ItemDetails {
         let (destination, path) = try work.requiredDestination
         // Merged into itself, a move would remove the folders that it takes for copied.
         try await ConflictCheck.checkLocations(of: work)
-        let capabilities = try await capabilities(forCreating: path, on: destination)
+        let capabilities = try await destination.capabilities(at: path.parent ?? path)
+        if capabilities.readOnly {
+            guard try await destination.entryIfPresent(at: path)?.kind == .directory,
+                try await !destination.capabilities(at: path).readOnly
+            else { throw VFSError.readOnly }
+        }
         var details = ItemDetails(work.item)
         let (source, from) = try work.requiredSource
         // From before the children of a moved folder are removed, which changes its date.
@@ -141,6 +149,7 @@ package struct DataPath: ItemPerformer {
         while true {
             attemptsLeft -= 1
             guard let existing = try await destination.entryIfPresent(at: path) else {
+                if capabilities.readOnly { throw VFSError.readOnly }
                 if try await makeDirectory(path, on: destination, work, &details) { return details }
                 guard attemptsLeft > 0 else { throw VFSError.alreadyExists(path) }
                 continue
@@ -161,6 +170,7 @@ package struct DataPath: ItemPerformer {
                 if try await work.isMadeByOther(location) { details.step = .madeFolder }
                 return details
             }
+            if capabilities.readOnly { throw VFSError.readOnly }
             guard mayRemove else { throw VFSError.alreadyExists(path) }
             mayRemove = false
             try await check.remove(existing, at: path, &details)
@@ -198,10 +208,7 @@ package struct DataPath: ItemPerformer {
     /// An empty file is complete as soon as it exists, so it gets no temporary name (transfers.md section 6.7).
     private func createFile(_ work: ItemWork) async throws {
         let (destination, path) = try work.requiredDestination
-        let capabilities = try await capabilities(forCreating: path, on: destination)
-        // Without this look, the sink would drop the parts of somebody else's upload.
-        let upload = Resume(publication: try Publication(of: path, on: destination), capabilities: capabilities)
-        if try await upload.uploadLength() != nil { throw VFSError.alreadyExists(path) }
+        _ = try await capabilities(forCreating: path, on: destination)
         let sink = try await destination.openWrite(path, options: WriteOptions(mode: .create, expectedSize: 0))
         do {
             try await sink.finish()
@@ -256,7 +263,7 @@ package struct DataPath: ItemPerformer {
         switch item.item.action {
         case .delete:
             let (source, path) = try work.requiredSource
-            try await source.removeIfPresent(path)
+            try await source.removeIfPresent(path, isDirectory: true)
         case .copy:
             try await applyAttributes(work, &details)
             details.step = .none
@@ -270,7 +277,7 @@ package struct DataPath: ItemPerformer {
             if let original = try await source.entryIfPresent(at: from) {
                 // Something else has taken the folder's place, and it was not copied.
                 guard original.kind == .directory else { throw VFSError.sourceChanged }
-                try await source.removeIfPresent(from)
+                try await source.removeIfPresent(from, isDirectory: true)
             }
             // Both sides can be one folder, through two connections or under two spellings of the name. Then an empty
             // folder was removed as the copy of itself.
@@ -354,16 +361,21 @@ extension ItemWork {
         return try await isRepeat ? isRenamed(details) : false
     }
 
-    /// Whether what has the new name is what the source was.
+    /// Whether what has the new name is what the source was: the same size and date, or by the weak proof. Nothing may be
+    /// removed because of it.
     fileprivate func isRenamed(_ details: ItemDetails) async throws -> Bool {
         guard let snapshot = details.sourceSnapshot, snapshot.modified != nil,
             let renamed = try await requiredSource.fileSystem.entryIfPresent(at: try requiredDestination.path)
         else { return false }
+        let target = try requiredDestination.path
         // The items of a batch rename do not know what they rename. A folder has no size, and so differs from a file.
         guard item.item.action == .rename || renamed.kind.rawValue == item.item.kind.rawValue,
             renamed.size != nil || renamed.kind == .directory
         else { return false }
-        return Snapshot(renamed) == Snapshot(size: snapshot.size, modified: snapshot.modified, etag: nil)
+        if Snapshot(renamed) == Snapshot(size: snapshot.size, modified: snapshot.modified, etag: nil) { return true }
+        guard renamed.kind.rawValue == item.item.kind.rawValue else { return false }
+        let capabilities = try await requiredSource.fileSystem.capabilities(at: target.parent ?? target)
+        return renamed.canBeRenamedCopy(of: snapshot, capabilities)
     }
 }
 
@@ -383,8 +395,11 @@ private struct MoveByRename {
     mutating func run() async throws -> Bool {
         if details.step == .replacing {
             let exchange = try exchange
-            if try await exchange.settle(moveOf: work.item) {
-                if try await !exchange.removeOld() { details.warnings.append(ItemWarning.replacedFileNotRemoved) }
+            let outcome = try await exchange.settle(moveOf: work.item)
+            if outcome != .notMoved {
+                // By the weak proof only, the old file stays.
+                let isOldRemoved = outcome == .moved ? try await exchange.removeOld() : false
+                if !isOldRemoved { details.warn(ItemWarning.replacedFileNotRemoved) }
                 end()
                 return true
             }
@@ -433,6 +448,8 @@ private struct MoveByRename {
             try await work.save(details)
             throw NeedsExpansion()
         case .remove:
+            // Before anything is made or removed there (see `createOrMergeDirectory`).
+            if capabilities.readOnly { throw VFSError.readOnly }
             guard mayRemove else { return .taken }
             // A folder is copied after the removal in any case (transfers.md section 9.4).
             if source.kind != .directory, try await !canRenameBetweenFolders() { return .impossible }
@@ -456,7 +473,7 @@ private struct MoveByRename {
             // The outer one removes what the rename has made, on every way out.
             return try await FolderMarker.within(end, on: fileSystem, named: name) { [fileSystem] in
                 try await FolderMarker.within(start, on: fileSystem, named: name) {
-                    try await fileSystem.removeIfPresent(target)
+                    try await fileSystem.removeIfPresent(target, isDirectory: true)
                     try await fileSystem.rename(origin, to: target, overwrite: false)
                     return true
                 }
@@ -506,7 +523,7 @@ private struct MoveByRename {
     private mutating func undo(_ exchange: Publication) async throws {
         var item = work.item
         item.apply(details)
-        if try await exchange.settle(moveOf: item) { throw VFSError.sourceChanged }
+        if try await exchange.settle(moveOf: item) != .notMoved { throw VFSError.sourceChanged }
         try await forgetStep()
     }
 

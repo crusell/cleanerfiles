@@ -37,7 +37,9 @@ extension Conformance {
             paths += [.root, try context.subject.scratch.appending(SeedTree.missing)]
         }
         for path in paths {
-            let answer = try await fileSystem.capabilities(at: path)
+            var answer = try await fileSystem.capabilities(at: path)
+            // The one field that may differ by folder on a remote file system too (architecture.md section 4.3).
+            if path != context.subject.scratch { answer.readOnly = context.capabilities.readOnly }
             try context.require(
                 answer == context.capabilities, "capabilities(at: \(text(path))) changed to \(answer)")
         }

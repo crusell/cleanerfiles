@@ -54,7 +54,7 @@ struct ReplacedEntry: Sendable {
             for entry in entries { try await remove(path.appending(entry.name), entry.kind) }
             try work.throwIfStopRequested()
         }
-        try await fileSystem.removeIfPresent(path)
+        try await fileSystem.removeIfPresent(path, isDirectory: kind == .directory)
     }
 
     private func removeAtOnce(_ paths: [VFSPath]) async throws {

@@ -47,8 +47,8 @@ struct Unit_Transfer_SchedulerSpeedLimit {
     @Test(arguments: [1, 4])
     func holdsARateBelowOneChunkPerSecond(callers: Int) async {
         let rate = 50 * kibibyte
-        let bytes = await granted(by: limit(rate), callers: callers, seconds: 200)
-        #expect(abs(bytes - 200 * rate) <= 200 * rate / 10)
+        let bytes = await granted(by: limit(rate), callers: callers, seconds: 60)
+        #expect(abs(bytes - 60 * rate) <= 60 * rate / 10)
     }
 
     @Test func noLimitNeverSleeps() async throws {

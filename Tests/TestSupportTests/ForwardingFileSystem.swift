@@ -6,6 +6,8 @@ import VFS
 struct ForwardingFileSystem: FileSystem {
     let base: any FileSystem
     var changeCapabilities: @Sendable (inout Capabilities) -> Void = { _ in }
+    /// The same, for the root alone.
+    var changeRootCapabilities: @Sendable (inout Capabilities) -> Void = { _ in }
     /// Applied to each component of every path argument.
     var mapName: @Sendable (FileName) -> FileName = { $0 }
     /// Makes `openWrite`, `createDirectory` and `remove` fail, as a backend that cannot write yet does.
@@ -14,7 +16,10 @@ struct ForwardingFileSystem: FileSystem {
     var listOverride: (@Sendable (_ base: any FileSystem, VFSPath) -> AsyncThrowingStream<[Entry], any Error>)?
     var makeNameOverride: (@Sendable (_ base: any FileSystem, String) async throws -> FileName)?
     var openReadOverride: (@Sendable (_ base: any FileSystem, VFSPath, UInt64) async throws -> any ByteSource)?
+    var openWriteOverride: (@Sendable (_ base: any FileSystem, VFSPath, WriteOptions) async throws -> any ByteSink)?
+    /// For both forms of `remove`.
     var removeOverride: (@Sendable (_ base: any FileSystem, VFSPath) async throws -> Void)?
+    var uploadOffsetOverride: (@Sendable (_ base: any FileSystem, VFSPath, String) async throws -> UInt64?)?
     var renameOverride: (@Sendable (_ base: any FileSystem, VFSPath, VFSPath, Bool) async throws -> Void)?
     var trashOverride: (@Sendable (VFSPath) async throws -> VFSPath?)?
 
@@ -31,6 +36,7 @@ struct ForwardingFileSystem: FileSystem {
     func capabilities(at path: VFSPath) async throws -> Capabilities {
         var result = try await base.capabilities(at: mapped(path))
         changeCapabilities(&result)
+        if path.components.isEmpty { changeRootCapabilities(&result) }
         return result
     }
 
@@ -59,6 +65,7 @@ struct ForwardingFileSystem: FileSystem {
 
     func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
         if refusesWrites { throw VFSError.unsupported(operation: "openWrite") }
+        if let openWriteOverride { return try await openWriteOverride(base, mapped(path), options) }
         return try await base.openWrite(mapped(path), options: options)
     }
 
@@ -71,6 +78,12 @@ struct ForwardingFileSystem: FileSystem {
         if refusesWrites { throw VFSError.unsupported(operation: "remove") }
         if let removeOverride { return try await removeOverride(base, mapped(path)) }
         try await base.remove(mapped(path))
+    }
+
+    func remove(_ path: VFSPath, isDirectory: Bool) async throws {
+        if refusesWrites { throw VFSError.unsupported(operation: "remove") }
+        if let removeOverride { return try await removeOverride(base, mapped(path)) }
+        try await base.remove(mapped(path), isDirectory: isDirectory)
     }
 
     func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
@@ -109,8 +122,9 @@ struct ForwardingFileSystem: FileSystem {
         return Dictionary(failures.map { (callers[$0.key] ?? $0.key, $0.value) }) { first, _ in first }
     }
 
-    func resumableWriteOffset(_ path: VFSPath) async throws -> UInt64? {
-        try await base.resumableWriteOffset(mapped(path))
+    func resumableWriteOffset(_ path: VFSPath, uploadID: String) async throws -> UInt64? {
+        if let uploadOffsetOverride { return try await uploadOffsetOverride(base, mapped(path), uploadID) }
+        return try await base.resumableWriteOffset(mapped(path), uploadID: uploadID)
     }
 
     func createSymlink(at path: VFSPath, target: String) async throws {

@@ -12,7 +12,8 @@ public enum EngineHost {
 
     public static let serviceName = engineServiceName
 
-    /// Serves the sessions of the listener until the last one has been gone for 2 s, then ends the process.
+    /// Serves the sessions of the listener until the last one has been gone for 2 s and nothing is being transferred any
+    /// more, then ends the transfer queue and the process.
     /// The caller makes the listener, with `peerRequirement`, so that this module does not depend on its host
     /// (ADR 0001, decision 9). Ends with status 1 when the engine cannot start.
     public static func run(makeListener: (@escaping AcceptHandler) throws -> XPCListener) -> Never {

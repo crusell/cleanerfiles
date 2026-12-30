@@ -2,7 +2,8 @@ import Foundation
 
 /// The options of protocols.md section 6.9 that are about files. The others belong to `FTPSession`.
 struct FTPOptions: Sendable {
-    /// `ftp.encoding`, of the names on a server that does not offer UTF8.
+    /// `ftp.encoding`, of the names. Any but `utf8` was chosen by the user, and goes before what the server says: vsftpd
+    /// offers UTF8 whatever its names are in. The session must then be made with `asksForUTF8` false.
     enum Encoding: String, CaseIterable, Sendable {
         case utf8, windows1252, cp437, windows1251, shiftJIS, gbk, big5, eucKR
         case latin1 = "iso8859_1"

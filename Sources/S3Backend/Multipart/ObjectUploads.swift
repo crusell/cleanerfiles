@@ -89,46 +89,13 @@ struct ObjectUploads: Sendable {
 
     // MARK: - What the server holds
 
-    /// The parts that a write can go on from; nil if there are none.
-    func continuable() async throws -> StoredParts? {
-        guard let newest = try await newest() else { return nil }
-        return try await parts(of: newest)
+    /// Aborts an upload of the caller's own. Keys that may not abort can still write.
+    func giveUp(_ id: String) async throws {
+        _ = try await told { try await abort(id) }
     }
 
-    /// Aborts what `continuable` finds. Any other can belong to somebody else, and the engine cannot ask about it.
-    func abortStale() async throws {
-        guard let stored = try await continuable() else { return }
-        // Keys that may not abort can still write.
-        _ = try await told { try await abort(stored.uploadID) }
-    }
-
-    /// The upload that was started last; nil if there is none, or if more than one share the time.
-    private func newest() async throws -> String? {
-        var uploads: [UploadListing.Upload] = []
-        var marker: UploadListing.Marker?
-        repeat {
-            var request = S3Request(method: "GET", bucket: place.bucket)
-            request.query = [
-                ("uploads", Data()), ("encoding-type", Data("url".utf8)), ("prefix", place.key),
-            ]
-            if let marker {
-                request.query.append(("key-marker", marker.key))
-                if let id = marker.uploadID { request.query.append(("upload-id-marker", Data(id.utf8))) }
-            }
-            guard let page = try await told({ try UploadListing(await client.document(request)) }) else { return nil }
-            uploads += page.uploads.filter { $0.key == place.key }
-            guard page.next != marker else { break }
-            marker = page.next
-        } while marker != nil
-        func time(_ upload: UploadListing.Upload) -> (Int64, Int32) {
-            upload.initiated.map { ($0.seconds, $0.nanoseconds) } ?? (.min, 0)
-        }
-        guard let last = uploads.max(by: { time($0) < time($1) }), uploads.count(where: { time($0) == time(last) }) == 1
-        else { return nil }
-        return last.id
-    }
-
-    private func parts(of id: String) async throws -> StoredParts? {
+    /// The parts of this upload that a write can go on from; nil if there are none.
+    func parts(of id: String) async throws -> StoredParts? {
         var parts: [UploadedPart] = []
         var marker: Int?
         repeat {

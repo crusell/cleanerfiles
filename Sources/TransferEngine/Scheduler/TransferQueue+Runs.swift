@@ -116,7 +116,7 @@ extension TransferQueue {
 
     /// Starts everything that can start now (transfers.md section 4.2). Called after every event.
     func schedule() {
-        guard haltError == nil else { return }
+        guard haltError == nil, !isEnding else { return }
         setRetryTimer()
         for record in active.values { startCleanUp(of: record) }
         let waiting = active.values.filter {
@@ -492,9 +492,9 @@ extension TransferQueue {
         guard haltError == nil, let run = runs.first(where: { $0.id == id }), !run.isHeld, run.control.isHolding,
             let current = run.items.first(where: { run.results[$0.item.id] == nil })
         else { return }
-        if run.task?.isCancelled == true {
-            // Its second was over just before. The item cannot go on in a cancelled task.
-            run.control.request(.cancel)
+        if isEnding || run.task?.isCancelled == true {
+            // Nobody would resume it, or its second was over just before. The item cannot go on in a cancelled task.
+            stop(run)
             return
         }
         run.pauseLimit?.cancel()

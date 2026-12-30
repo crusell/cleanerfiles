@@ -1012,10 +1012,11 @@ struct Unit_Transfer_ConflictsScenarios: SchedulerFixtures {
 
     // MARK: - What a repeated move and a failed item leave
 
-    /// The object is published, and the connection is lost before the journal knows.
+    /// The object is published, and the connection is lost before the copy is verified. Its content says that it is that of
+    /// the item, so no policy has anything to judge. The date says nothing.
     @Test(
         arguments: [ConflictPolicy.ask, .skip, .overwrite, .overwriteIfNewer, .keepBoth], [false, true])
-    func aRepeatedMoveThatHadPublishedLosesNothing(_ policy: ConflictPolicy, hasOldDate: Bool) async throws {
+    func aRepeatedMoveThatHadPublishedIsDone(_ policy: ConflictPolicy, hasOldDate: Bool) async throws {
         var folders = try await Folders(
             .moveBetween, ["X": text("whole")], [:],
             capabilities {
@@ -1039,39 +1040,21 @@ struct Unit_Transfer_ConflictsScenarios: SchedulerFixtures {
         try await withDataPath(folders.from, folders.to) { test in
             sessions.update { $0 = test.sessions }
             let job = try await test.queue.submit(JobSpec(operation: folders.operation("X"), conflictPolicy: policy))
-            #expect(try await test.item(of: job, in: .waitingForConnection).step == .none)
+            #expect(try await test.item(of: job, in: .waitingForConnection).step == .published)
             #expect(try await folders.destinationTree() == ["X": text("whole")])
+            #expect(try await folders.sourceTree() == ["X": text("whole")])
             // Otherwise the object has the time of the upload.
             if !hasOldDate {
                 try await folders.memoryTo.setAttributes(path("to/X"), AttributeChanges(modified: then))
             }
             await test.setConnected(true, far)
             await test.passBackOff()
-            _ = try await test.settled(job)
-
-            // Of equal size and date, the two can be one object.
-            let refused = JobItem.State.failed
-            let replaced: JobItem.State = hasOldDate ? .done : refused
-            if policy == .ask {
-                let question = try await test.conflicts(1)[0]
-                #expect(question.kind == .fileExists)
-                #expect(try await folders.sourceTree() == ["X": text("whole")])
-                try await test.answer(question, .replace)
-            }
             let item = try #require(try await test.ended(job).items.first)
-            switch policy {
-            case .skip, .overwriteIfNewer: #expect(item.item.state == .skipped)
-            case .keepBoth: #expect(item.item.state == .done)
-            default:
-                #expect(item.item.state == replaced)
-                #expect(item.item.lastError == (hasOldDate ? nil : .alreadyExists(try path("to/X"))))
-            }
-            #expect(
-                try await folders.sourceTree() == (item.item.state == .done ? [:] : ["X": text("whole")]))
+            #expect(item.item.state == .done && item.item.lastError == nil)
+            #expect(test.conflicts.value.isEmpty)
         }
-        #expect(
-            try await folders.destinationTree()
-                == (policy == .keepBoth ? ["X": text("whole"), "X 2": text("whole")] : ["X": text("whole")]))
+        #expect(try await folders.sourceTree() == [:])
+        #expect(try await folders.destinationTree() == ["X": text("whole")])
     }
 
     /// A retry of the first item must not take a file with that name for its own.

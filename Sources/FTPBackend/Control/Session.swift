@@ -28,7 +28,7 @@ enum FTPDataMode: Sendable {
 
 /// One control connection that has logged in (protocols.md section 6.2). It sends one command at a time and `NOOP`
 /// when it is idle. A command that runs out of time or is cancelled ends the connection, because its reply could no
-/// longer be told from the reply to the next one.
+/// longer be told from the reply to the next one. `reconnect` replaces the control connection.
 actor FTPSession {
     typealias NeedCredential = @Sendable (CredentialRequest) async throws -> Secret
 
@@ -41,17 +41,23 @@ actor FTPSession {
     /// The login folder, as the server names it. nil if it does not tell.
     nonisolated let home: [UInt8]?
 
-    let connection: ControlConnection
+    /// The present control connection.
+    private(set) var connection: ControlConnection
+    /// The TLS of the present control connection. nil for plain FTP, and between two control connections.
+    private(set) var tls: TLSSession?
     let limits: FTPTimeLimits
     let clock: any Clock<Duration>
-    /// The data connections must use TLS as well.
+    /// The data connections must use TLS as well. It comes from the protocol, never from `tls`.
     let isSecure: Bool
     let mode: FTPDataMode
     let keepsAliveDuringTransfers: Bool
+    private let login: Login
     /// Kept until `disconnect`, because a new control connection has to log in again.
     private var password: Secret?
 
     private var isOpen = true
+    /// `disconnect` has been called. Unlike a connection that is lost, the session then stays closed.
+    private var isDisconnected = false
     /// The server has refused `EPSV`, which is not sent again then.
     var refusesEPSV = false
     /// The same of `EPRT`, where `PORT` can be sent.
@@ -63,18 +69,20 @@ actor FTPSession {
     private var keepAlive: Task<Void, Never>?
 
     private init(
-        connection: ControlConnection, greeting: String, agreed: Agreed, isSecure: Bool, mode: FTPDataMode,
-        keepsAliveDuringTransfers: Bool, password: Secret?, limits: FTPTimeLimits, clock: any Clock<Duration>
+        connection: ControlConnection, established: Established, login: Login, mode: FTPDataMode,
+        keepsAliveDuringTransfers: Bool, limits: FTPTimeLimits, clock: any Clock<Duration>
     ) {
         self.connection = connection
-        self.greeting = greeting
-        features = agreed.features
-        system = agreed.system
-        home = agreed.home
-        self.isSecure = isSecure
+        greeting = established.greeting
+        features = established.agreed.features
+        system = established.agreed.system
+        home = established.agreed.home
+        tls = established.tls
+        password = established.password
+        self.login = login
+        isSecure = login.spec.protocol != .ftp
         self.mode = mode
         self.keepsAliveDuringTransfers = keepsAliveDuringTransfers
-        self.password = password
         self.limits = limits
         self.clock = clock
     }
@@ -126,8 +134,17 @@ actor FTPSession {
         }
     }
 
+    /// The TLS for a data connection, nil only for plain FTP. An FTPS session that has none at the moment throws
+    /// `connectionLost`, so that a data connection can never go out in clear text.
+    func dataTLS() throws(VFSError) -> TLSSession? {
+        guard isSecure else { return nil }
+        guard let tls else { throw VFSError.connectionLost }
+        return tls
+    }
+
     /// Forgets the password and closes the connection. A command that is running fails with `connectionLost`.
     func disconnect() {
+        isDisconnected = true
         password = nil
         isOpen = false
         keepAlive?.cancel()
@@ -193,6 +210,26 @@ actor FTPSession {
 // MARK: - Connecting
 
 extension FTPSession {
+    /// What every control connection of a session logs in with.
+    private struct Login: Sendable {
+        let spec: ConnectionSpec
+        let user: String
+        let makeTLSConfiguration: @Sendable () throws -> TLSConfiguration
+        let reusesTLSSession: Bool
+        let asksForUTF8: Bool
+    }
+
+    /// What a login gives.
+    private struct Established {
+        /// The text of it.
+        let greeting: String
+        let agreed: Agreed
+        /// nil if the server wants none.
+        let password: Secret?
+        /// nil for plain FTP.
+        let tls: TLSSession?
+    }
+
     /// What the server said after the login.
     private struct Agreed {
         let features: Features
@@ -201,82 +238,138 @@ extension FTPSession {
     }
 
     /// Connects and logs in to the host and port of `spec` with its protocol. `needCredential` is asked once, when the
-    /// server wants a password, and never for an anonymous login. `makeTLSContext` is called only for FTPS; its context
-    /// decides which certificates are accepted. `mode` and `keepsAliveDuringTransfers` are options of protocols.md
-    /// section 6.9. Throws only `VFSError`, and then the connection is closed.
+    /// server wants a password, and never for an anonymous login. `makeTLSConfiguration` is called only for FTPS; its
+    /// configuration decides which certificates are accepted. `mode` and `keepsAliveDuringTransfers` are options of
+    /// protocols.md section 6.9. `asksForUTF8` is false if the user has chosen another encoding for the names:
+    /// `OPTS UTF8 ON` is then not sent. `reusesTLSSession` false is a test hook: data connections then offer no TLS session.
+    /// Throws only `VFSError`, and then the connection is closed.
     static func connect(
         to spec: ConnectionSpec, anonymously: Bool = false, mode: FTPDataMode = .passive,
-        keepsAliveDuringTransfers: Bool = true, makeTLSContext: @Sendable () throws -> NIOSSLContext,
-        needCredential: NeedCredential,
-        limits: FTPTimeLimits = FTPTimeLimits(), clock: any Clock<Duration> = SuspendingClock()
+        keepsAliveDuringTransfers: Bool = true, asksForUTF8: Bool = true,
+        makeTLSConfiguration: @escaping @Sendable () throws -> TLSConfiguration, needCredential: NeedCredential,
+        limits: FTPTimeLimits = FTPTimeLimits(), clock: any Clock<Duration> = SuspendingClock(),
+        reusesTLSSession: Bool = true
     ) async throws -> FTPSession {
         guard let user = anonymously ? "anonymous" : spec.user, !user.isEmpty else {
             throw VFSError.authenticationFailed(reason: "no user name")
         }
+        let login = Login(
+            spec: spec, user: user, makeTLSConfiguration: makeTLSConfiguration, reusesTLSSession: reusesTLSSession,
+            asksForUTF8: asksForUTF8)
         let connection = ControlConnection()
         do {
-            func startTLS() async throws {
-                let context = try makeTLSContext()
-                // A certificate for an address is checked against the address of the socket.
-                let isAddress = (try? SocketAddress(ipAddress: spec.host, port: 0)) != nil
-                try await connection.startTLS(
-                    TLSSession(context: context, serverHostname: isAddress ? nil : spec.host))
-            }
-            let greeting = try await connection.limited(to: limits.connect, by: clock) {
-                let port: UInt16 = spec.protocol == .ftpsImplicit ? 990 : 21
-                try await connection.open(host: spec.host, port: spec.port ?? port)
-                if spec.protocol == .ftpsImplicit { try await startTLS() }
-                let greeting = try await connection.reply()
-                guard greeting.code == 220 else { throw greeting.loginRefusal(of: "connect") }
-                return greeting.text
-            }
-
-            var loginTime = limits.login
-            let userReply = try await connection.limited(to: &loginTime, by: clock) {
-                if spec.protocol == .ftpsExplicit {
-                    guard try await connection.send(CommandLine("AUTH TLS")).code == 234 else {
-                        throw VFSError.unsupported(operation: "AUTH TLS")
-                    }
-                    try await startTLS()
-                }
-                guard let line = CommandLine("USER", user.utf8) else {
-                    throw VFSError.authenticationFailed(reason: "the user name has a line break")
-                }
-                return try await connection.send(line)
-            }
-            let password: Secret?
-            switch userReply.code {
-            case 230, 232: password = nil
-            case 331:
-                let request = CredentialRequest(
-                    kind: .password, fileSystem: .connection(spec.id), prompt: userReply.text)
-                let secret = anonymously ? Secret(bytes: "anonymous".utf8) : try await needCredential(request)
-                try await connection.limited(to: &loginTime, by: clock) {
-                    try await logIn(on: connection, with: secret)
-                }
-                password = secret
-            default: throw userReply.loginRefusal(of: "USER")
-            }
-            connection.loggedIn()
-
-            let agreed = try await negotiate(isSecure: spec.protocol != .ftp) { command in
-                try await connection.limited(to: limits.reply, by: clock) {
-                    try await connection.send(command)
-                }
+            let established = try await logIn(on: connection, as: login, limits: limits, clock: clock) { userReply in
+                if anonymously { return Secret(bytes: "anonymous".utf8) }
+                return try await needCredential(
+                    CredentialRequest(kind: .password, fileSystem: .connection(spec.id), prompt: userReply.text))
             }
             let session = FTPSession(
-                connection: connection, greeting: greeting, agreed: agreed, isSecure: spec.protocol != .ftp, mode: mode,
-                keepsAliveDuringTransfers: keepsAliveDuringTransfers, password: password, limits: limits, clock: clock)
+                connection: connection, established: established, login: login, mode: mode,
+                keepsAliveDuringTransfers: keepsAliveDuringTransfers, limits: limits, clock: clock)
             await session.startKeepAlive()
             return session
         } catch {
-            let error = error as? VFSError ?? (error is CancellationError ? .cancelled : .connectionLost)
+            let error = attemptError(error)
             connection.end(error)
             throw error
         }
     }
 
-    private static func logIn(on connection: ControlConnection, with password: Secret) async throws {
+    /// Closes the control connection, opens a new one and logs in as before, with the password that is held: nobody is
+    /// asked (protocols.md section 2.3, rule 4). The caller has the turn and keeps it, also when this throws. Throws
+    /// only `VFSError`, and then the session is closed.
+    func reconnect() async throws {
+        guard !isDisconnected else { throw VFSError.connectionLost }
+        isOpen = false
+        // Dropped before the new connection is made, so that its session can never be offered again.
+        tls = nil
+        refusesEPRT = false
+        // At once: a server that limits the connections of a user would still count this one at the new login.
+        connection.end(.connectionLost)
+        // In place before the login, so that `disconnect` ends it.
+        let connection = ControlConnection()
+        self.connection = connection
+        do {
+            let established = try await Self.logIn(on: connection, as: login, limits: limits, clock: clock) { _ in
+                guard let password else { throw VFSError.authenticationFailed(reason: "no password") }
+                return password
+            }
+            // The last reply can have come just before `disconnect`.
+            guard !isDisconnected else { throw VFSError.connectionLost }
+            tls = established.tls
+            isOpen = true
+        } catch {
+            connection.end(.connectionLost)
+            throw isDisconnected ? VFSError.connectionLost : Self.attemptError(error)
+        }
+    }
+
+    private static func attemptError(_ error: any Error) -> VFSError {
+        error as? VFSError ?? (error is CancellationError ? .cancelled : .connectionLost)
+    }
+
+    /// Opens `connection` and logs in: TLS, `USER` and `PASS`, then what is agreed after the login. `password` is called
+    /// when the server wants one, and the time that it takes does not count.
+    private static func logIn(
+        on connection: ControlConnection, as login: Login, limits: FTPTimeLimits, clock: any Clock<Duration>,
+        isolation: isolated (any Actor)? = #isolation, password: (Reply) async throws -> Secret
+    ) async throws -> Established {
+        let spec = login.spec
+        @Sendable func startTLS() async throws -> TLSSession {
+            let configuration = try login.makeTLSConfiguration()
+            // A certificate for an address is checked against the address of the socket.
+            let isAddress = (try? SocketAddress(ipAddress: spec.host, port: 0)) != nil
+            let session = try TLSSession(
+                configuration: configuration, serverHostname: isAddress ? nil : spec.host,
+                offersSession: login.reusesTLSSession)
+            try await connection.startTLS(session)
+            return session
+        }
+        var tls: TLSSession?
+        let greeting = try await connection.limited(to: limits.connect, by: clock) {
+            let port: UInt16 = spec.protocol == .ftpsImplicit ? 990 : 21
+            try await connection.open(host: spec.host, port: spec.port ?? port)
+            if spec.protocol == .ftpsImplicit { tls = try await startTLS() }
+            let greeting = try await connection.reply()
+            guard greeting.code == 220 else { throw greeting.loginRefusal(of: "connect") }
+            return greeting.text
+        }
+
+        var loginTime = limits.login
+        let userReply = try await connection.limited(to: &loginTime, by: clock) {
+            if spec.protocol == .ftpsExplicit {
+                guard try await connection.send(CommandLine("AUTH TLS")).code == 234 else {
+                    throw VFSError.unsupported(operation: "AUTH TLS")
+                }
+                tls = try await startTLS()
+            }
+            guard let line = CommandLine("USER", login.user.utf8) else {
+                throw VFSError.authenticationFailed(reason: "the user name has a line break")
+            }
+            return try await connection.send(line)
+        }
+        let secret: Secret?
+        switch userReply.code {
+        case 230, 232: secret = nil
+        case 331:
+            let asked = try await password(userReply)
+            try await connection.limited(to: &loginTime, by: clock) {
+                try await sendPassword(asked, on: connection)
+            }
+            secret = asked
+        default: throw userReply.loginRefusal(of: "USER")
+        }
+        connection.loggedIn()
+
+        let agreed = try await negotiate(isSecure: spec.protocol != .ftp, asksForUTF8: login.asksForUTF8) { command in
+            try await connection.limited(to: limits.reply, by: clock) {
+                try await connection.send(command)
+            }
+        }
+        return Established(greeting: greeting, agreed: agreed, password: secret, tls: tls)
+    }
+
+    private static func sendPassword(_ password: Secret, on connection: ControlConnection) async throws {
         guard let line = password.withUnsafeBytes({ CommandLine("PASS", $0) }) else {
             throw VFSError.authenticationFailed(reason: "the password has a line break")
         }
@@ -291,7 +384,8 @@ extension FTPSession {
     }
 
     private static func negotiate(
-        isSecure: Bool, _ send: (CommandLine) async throws -> Reply
+        isSecure: Bool, asksForUTF8: Bool, isolation: isolated (any Actor)? = #isolation,
+        _ send: (CommandLine) async throws -> Reply
     ) async throws -> Agreed {
         if isSecure {
             // If the server refuses this one, it refuses the next one as well.
@@ -301,7 +395,7 @@ extension FTPSession {
             }
         }
         let features = Features(try await send(CommandLine("FEAT")))
-        if features.supports("UTF8") { _ = try await send(CommandLine("OPTS UTF8 ON")) }
+        if asksForUTF8, features.supports("UTF8") { _ = try await send(CommandLine("OPTS UTF8 ON")) }
         let type = try await send(CommandLine("TYPE I"))
         guard type.code == 200 else { throw type.refusal(of: "TYPE I") }
         let system = try await send(CommandLine("SYST"))

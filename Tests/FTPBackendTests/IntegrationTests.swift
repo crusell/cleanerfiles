@@ -166,7 +166,7 @@ func connect(_ server: TestServer, id: FileSystemID = .connection(UUID())) async
     let port = try #require(UInt16(address[1]))
     let password = try #require(TestEndpoints.password)
     let session = try await FTPSession.connect(
-        to: spec(port: port, user: try #require(TestEndpoints.user)), makeTLSContext: noTLS,
+        to: spec(port: port, user: try #require(TestEndpoints.user)), makeTLSConfiguration: noTLS,
         needCredential: { _ in Secret(bytes: password.utf8) })
     return FTPFileSystem(id: id, session: session)
 }

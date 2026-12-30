@@ -315,28 +315,32 @@ struct Unit_VFS_InMemoryFileSystem {
     @Test func resumeWithAtomicPublishing() async throws {
         let fs = InMemoryFileSystem(capabilities: capabilities { $0.sinkPublishesAtomically = true }, partSize: 4)
         let file = try path("f")
-        func interrupt(_ bytes: String, _ mode: WriteOptions.Mode) async throws {
-            let sink = try await fs.openWrite(file, options: WriteOptions(mode: mode))
-            try await sink.write(Data(bytes.utf8))
+        func interrupt(_ bytes: String, _ mode: WriteOptions.Mode) async throws -> String? {
+            let id = try await interrupted(fs, file, bytes, WriteOptions(mode: mode))
             #expect(try await names(fs, .root).isEmpty)
-            await sink.abort()
+            return id
         }
-        try await interrupt("abc", .create)
+        func resume(at offset: UInt64, _ id: String?, _ bytes: String) async throws {
+            let options = WriteOptions(mode: .resume(at: offset), uploadID: id)
+            let sink = try await fs.openWrite(file, options: options)
+            try await sink.write(Data(bytes.utf8))
+            try await sink.finish()
+        }
+        #expect(try await interrupt("abc", .create) == nil)
         #expect(try await fs.resumableWriteOffset(file) == nil)
-        try await interrupt("abcdefghij", .create)
-        #expect(try await fs.resumableWriteOffset(file) == 8)
-        #expect(try await names(fs, .root).isEmpty)
-        try await interrupt("klmnop", .truncate)
-        #expect(try await fs.resumableWriteOffset(file) == 4)
-        await #expect(throws: VFSError.self) { try await write(fs, file, Data(), .resume(at: 6)) }
-        try await write(fs, file, Data("qr".utf8), .resume(at: 4))
+        let first = try #require(try await interrupt("abcdefghij", .create))
+        #expect(try await fs.resumableWriteOffset(file, uploadID: first) == 8)
+        let id = try #require(try await interrupt("klmnop", .truncate))
+        #expect(try await fs.resumableWriteOffset(file, uploadID: id) == 4)
+        await #expect(throws: VFSError.self) { try await resume(at: 6, id, "") }
+        // Without an id it is not known whose upload that would be.
+        await #expect(throws: VFSError.unsupported(operation: "resume")) { try await resume(at: 4, nil, "qr") }
+        try await resume(at: 4, id, "qr")
         #expect(try await fs.readAll(file) == Data("klmnqr".utf8))
         // As on S3, only an interrupted write can be continued, not a finished file.
-        await #expect(throws: VFSError.unsupported(operation: "resume")) {
-            try await write(fs, file, Data("s".utf8), .resume(at: 6))
-        }
+        await #expect(throws: VFSError.unsupported(operation: "resume")) { try await resume(at: 6, id, "s") }
         #expect(try await fs.readAll(file) == Data("klmnqr".utf8))
-        #expect(try await fs.resumableWriteOffset(file) == nil)
+        #expect(try await fs.resumableWriteOffset(file, uploadID: id) == nil)
 
         let sink = try await fs.openWrite(path("g"), options: WriteOptions(mode: .create))
         try await sink.finish()
@@ -355,6 +359,155 @@ struct Unit_VFS_InMemoryFileSystem {
         try await fs.remove(directory)
         try await fs.createDirectory(directory)
         #expect(try await fs.resumableWriteOffset(file) == nil)
+    }
+
+    @Test func removeByKindTakesOnlyThatKind() async throws {
+        let fs = InMemoryFileSystem()
+        let (file, directory, link) = (try path("f"), try path("d"), try path("l"))
+        try await write(fs, file, Data("f".utf8), .create)
+        try await fs.createDirectory(directory)
+        try await fs.createSymlink(at: link, target: "d")
+
+        await #expect(throws: VFSError.notADirectory(file)) { try await fs.remove(file, isDirectory: true) }
+        await #expect(throws: VFSError.isADirectory(directory)) { try await fs.remove(directory, isDirectory: false) }
+        // A link is not a directory, also when it leads to one.
+        await #expect(throws: VFSError.notADirectory(link)) { try await fs.remove(link, isDirectory: true) }
+        #expect(try await names(fs, .root) == ["d", "f", "l"])
+
+        try await fs.remove(link, isDirectory: false)
+        try await fs.remove(file, isDirectory: false)
+        try await fs.remove(directory, isDirectory: true)
+        #expect(try await names(fs, .root).isEmpty)
+        for isDirectory in [false, true] {
+            await #expect(throws: VFSError.notFound(file)) { try await fs.remove(file, isDirectory: isDirectory) }
+        }
+    }
+
+    /// A sink of a publishing file system with parts of 4 bytes, after it has written `bytes` and been aborted.
+    private func interrupted(
+        _ fs: InMemoryFileSystem, _ file: VFSPath, _ bytes: String, _ options: WriteOptions
+    ) async throws -> String? {
+        let sink = try await fs.openWrite(file, options: options)
+        try await sink.write(Data(bytes.utf8))
+        await sink.abort()
+        return await sink.uploadID
+    }
+
+    @Test func interruptedWritesAreKeptByTheirUploadID() async throws {
+        let fs = InMemoryFileSystem(capabilities: capabilities { $0.sinkPublishesAtomically = true }, partSize: 4)
+        let (file, other) = (try path("f"), try path("g"))
+        let create = WriteOptions(mode: .create)
+        let a = try #require(try await interrupted(fs, file, "aaaabbbb", create))
+        let b = try #require(try await interrupted(fs, file, "ccccdd", create))
+        let elsewhere = try #require(try await interrupted(fs, other, "gggg", create))
+        #expect(Set([a, b, elsewhere]).count == 3)
+        #expect(try await fs.resumableWriteOffset(file, uploadID: a) == 8)
+        #expect(try await fs.resumableWriteOffset(file, uploadID: b) == 4)
+        #expect(try await fs.resumableWriteOffset(file, uploadID: elsewhere) == nil)
+        #expect(try await fs.resumableWriteOffset(file, uploadID: "unknown") == nil)
+        // The newest upload of the path, as before.
+        #expect(try await fs.resumableWriteOffset(file) == 4)
+
+        // Another length than the upload holds, the upload of another path and an unknown one.
+        for (offset, id) in [(4, a), (8, b), (4, elsewhere), (4, "unknown")] {
+            let options = WriteOptions(mode: .resume(at: UInt64(offset)), uploadID: id)
+            let refusal = await #expect(throws: VFSError.self) { _ = try await fs.openWrite(file, options: options) }
+            guard case .unsupported = refusal else {
+                Issue.record("resume at \(offset) of upload \(id): \(String(describing: refusal))")
+                continue
+            }
+        }
+
+        let sink = try await fs.openWrite(file, options: WriteOptions(mode: .resume(at: 8), uploadID: a))
+        #expect(await sink.uploadID == a)
+        try await sink.write(Data("ee".utf8))
+        try await sink.finish()
+        #expect(try await fs.readAll(file) == Data("aaaabbbbee".utf8))
+        #expect(await sink.uploadID == nil)
+        // Only the own upload is gone.
+        #expect(try await fs.resumableWriteOffset(file, uploadID: a) == nil)
+        #expect(try await fs.resumableWriteOffset(file, uploadID: b) == 4)
+        #expect(try await fs.resumableWriteOffset(other, uploadID: elsewhere) == 4)
+    }
+
+    @Test func createLeavesUploadsAloneWhereWritesCanBeResumed() async throws {
+        let publishing = capabilities { $0.sinkPublishesAtomically = true }
+        let fs = InMemoryFileSystem(capabilities: publishing, partSize: 4)
+        let file = try path("f")
+        let id = try #require(try await interrupted(fs, file, "aaaa", WriteOptions(mode: .create)))
+
+        try await write(fs, file, Data("new".utf8), .create)
+        #expect(try await fs.resumableWriteOffset(file, uploadID: id) == 4)
+        try await fs.rename(file, to: path("g"), overwrite: false)
+
+        // A view that cannot resume writes is a server that keeps no parts.
+        var without = publishing
+        without.resumeWrite = false
+        try await write(fs.view(capabilities: without), file, Data("new".utf8), .create)
+        #expect(try await fs.resumableWriteOffset(file, uploadID: id) == nil)
+    }
+
+    @Test func truncateGivesUpOnlyTheUploadThatItNames() async throws {
+        let fs = InMemoryFileSystem(capabilities: capabilities { $0.sinkPublishesAtomically = true }, partSize: 4)
+        let (file, other) = (try path("f"), try path("g"))
+        let create = WriteOptions(mode: .create)
+        let a = try #require(try await interrupted(fs, file, "aaaa", create))
+        let b = try #require(try await interrupted(fs, file, "bbbb", create))
+        let elsewhere = try #require(try await interrupted(fs, other, "gggg", create))
+
+        for id in [b, elsewhere, "unknown"] {
+            _ = try await interrupted(fs, file, "", WriteOptions(mode: .truncate, uploadID: id))
+        }
+        #expect(try await fs.resumableWriteOffset(file, uploadID: a) == 4)
+        #expect(try await fs.resumableWriteOffset(file, uploadID: b) == nil)
+        #expect(try await fs.resumableWriteOffset(other, uploadID: elsewhere) == 4)
+
+        // Without an id, all uploads stay, also when the write finishes.
+        _ = try await interrupted(fs, file, "", WriteOptions(mode: .truncate))
+        try await write(fs, file, Data("new".utf8), .truncate)
+        #expect(try await fs.resumableWriteOffset(file, uploadID: a) == 4)
+        #expect(try await fs.resumableWriteOffset(other, uploadID: elsewhere) == 4)
+    }
+
+    @Test func aSinkHasAnUploadIDWhileThereIsSomethingToName() async throws {
+        let fs = InMemoryFileSystem(capabilities: capabilities { $0.sinkPublishesAtomically = true }, partSize: 4)
+        let file = try path("f")
+
+        // One part is expected to hold all of it: nothing to name until a part is whole.
+        let small = try await fs.openWrite(file, options: WriteOptions(mode: .create, expectedSize: 4))
+        #expect(await small.uploadID == nil)
+        try await small.write(Data("abc".utf8))
+        #expect(await small.uploadID == nil)
+        try await small.write(Data("d".utf8))
+        let id = try #require(await small.uploadID)
+        await small.abort()
+        #expect(await small.uploadID == id)
+
+        // More than one part: from opening, and gone if nothing was kept.
+        let large = try await fs.openWrite(file, options: WriteOptions(mode: .create, expectedSize: 5))
+        let early = try #require(await large.uploadID)
+        #expect(early != id)
+        #expect(try await fs.resumableWriteOffset(file, uploadID: early) == nil)
+        try await large.write(Data("abc".utf8))
+        await large.abort()
+        #expect(await large.uploadID == nil)
+    }
+
+    @Test(arguments: [(false, true), (true, false), (false, false)])
+    func aSinkWithoutResumablePublishingHasNoUploadID(publishes: Bool, resumes: Bool) async throws {
+        let fs = InMemoryFileSystem(
+            capabilities: capabilities {
+                $0.sinkPublishesAtomically = publishes
+                $0.resumeWrite = resumes
+            }, partSize: 4)
+        let file = try path("f")
+        let sink = try await fs.openWrite(file, options: WriteOptions(mode: .create, expectedSize: 12))
+        #expect(await sink.uploadID == nil)
+        try await sink.write(Data("abcdefgh".utf8))
+        #expect(await sink.uploadID == nil)
+        await sink.abort()
+        #expect(await sink.uploadID == nil)
+        #expect(try await fs.resumableWriteOffset(file, uploadID: "1") == nil)
     }
 
     @Test func readOnly() async throws {

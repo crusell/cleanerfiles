@@ -120,6 +120,45 @@ struct Unit_VFS_ConformanceProof {
             backendSpecific: entry.backendSpecific)
     }
 
+    /// The root of S3 takes no entries, but the folders in it do. Any other difference is a mistake of the backend.
+    @Test func onlyReadOnlyMayDifferAtTheRootInC01() async throws {
+        let subject = try await InMemorySubjects.fresh(name: "root", capabilities: .inMemoryDefault)
+        let check = try check("C01")
+        func outcome(_ changeRoot: @escaping @Sendable (inout Capabilities) -> Void) async -> ConformanceOutcome {
+            await check.run(
+                InMemorySubjects.wrapping(subject) { base in
+                    var fileSystem = ForwardingFileSystem(base)
+                    fileSystem.changeRootCapabilities = changeRoot
+                    return fileSystem
+                })
+        }
+
+        #expect(await outcome { $0.readOnly = true } == .passed)
+        #expect(await outcome { $0.resumeWrite = false }.isFailed)
+    }
+
+    // MARK: - Interrupted writes
+
+    /// The in-memory file system as it stands passes these checks too, as the s3 subject.
+    @Test(arguments: UploadFault.allCases)
+    func aBackendThatMistakesOneUploadForAnotherFails(_ fault: UploadFault) async throws {
+        var capabilities = Capabilities.inMemoryDefault
+        capabilities.sinkPublishesAtomically = true
+        let subject = try await InMemorySubjects.fresh(name: "uploads", capabilities: capabilities)
+        let broken = InMemorySubjects.wrapping(subject) { base in
+            var fileSystem = ForwardingFileSystem(base)
+            fault.apply(to: &fileSystem)
+            return fileSystem
+        }
+
+        for id in fault.checkIDs {
+            let honest = await (try check(id)).run(subject)
+            #expect(honest == .passed, "\(id)")
+            let outcome = await (try check(id)).run(broken)
+            #expect(outcome.isFailed, "\(id): \(outcome)")
+        }
+    }
+
     // MARK: - Subject options
 
     /// The in-memory subjects have nothing to connect to, so C46 would otherwise never run.
@@ -301,6 +340,108 @@ struct Lie: Sendable, CustomTestStringConvertible {
         Lie("readOnly", "C34") { $0.readOnly = $1 },
         Lie("atomicRename", "C27") { $0.atomicRename = $1 },
     ]
+}
+
+/// A wrong way to handle the upload ids of interrupted writes.
+enum UploadFault: CaseIterable, Sendable {
+    /// Continues another upload than the one that is asked for, and reports the one that was asked for.
+    case mixesUpTwoUploads
+    case ignoresTheIDWhenWriting
+    case ignoresTheIDWhenAsked
+    case namesNoUpload
+    case acceptsAWrongOffset
+    /// `.truncate` without an id drops every upload of the path.
+    case dropsEveryUploadWithoutAnID
+
+    /// The checks that must notice.
+    var checkIDs: [String] {
+        switch self {
+        case .mixesUpTwoUploads, .ignoresTheIDWhenWriting, .ignoresTheIDWhenAsked, .dropsEveryUploadWithoutAnID: ["C44"]
+        case .namesNoUpload: ["C17", "C44"]
+        case .acceptsAWrongOffset: ["C17"]
+        }
+    }
+
+    func apply(to fileSystem: inout ForwardingFileSystem) {
+        switch self {
+        case .mixesUpTwoUploads:
+            let made = Recorder<String>()
+            fileSystem.openWriteOverride = { base, path, options in
+                var options = options
+                let asked = options.uploadID
+                // Only for a named upload, so that the check notices the mix-up itself.
+                if case .resume = options.mode, asked != nil, let other = made.values.first(where: { $0 != asked }) {
+                    options.uploadID = other
+                }
+                return NamedSink(base: try await base.openWrite(path, options: options)) { id in
+                    if asked == nil, let id { made.append(id) }
+                    return asked ?? id
+                }
+            }
+        case .ignoresTheIDWhenWriting:
+            fileSystem.openWriteOverride = { base, path, options in
+                var options = options
+                options.uploadID = nil
+                return try await base.openWrite(path, options: options)
+            }
+        case .ignoresTheIDWhenAsked:
+            // Answers about the newest upload that there is.
+            let made = Recorder<String>()
+            fileSystem.openWriteOverride = { base, path, options in
+                NamedSink(base: try await base.openWrite(path, options: options)) { id in
+                    if let id { made.append(id) }
+                    return id
+                }
+            }
+            fileSystem.uploadOffsetOverride = { base, path, _ in
+                for id in made.values.reversed() {
+                    if let held = try await base.resumableWriteOffset(path, uploadID: id) { return held }
+                }
+                return nil
+            }
+        case .namesNoUpload:
+            fileSystem.openWriteOverride = { base, path, options in
+                NamedSink(base: try await base.openWrite(path, options: options)) { _ in nil }
+            }
+        case .acceptsAWrongOffset:
+            fileSystem.openWriteOverride = { base, path, options in
+                var options = options
+                if case .resume = options.mode, let id = options.uploadID,
+                    let held = try await base.resumableWriteOffset(path, uploadID: id)
+                {
+                    options.mode = .resume(at: held)
+                }
+                return try await base.openWrite(path, options: options)
+            }
+        case .dropsEveryUploadWithoutAnID:
+            let made = Recorder<String>()
+            fileSystem.openWriteOverride = { base, path, options in
+                if options.mode == .truncate, options.uploadID == nil {
+                    // The base drops an upload only by its id, and leaves the ids of other paths alone.
+                    for id in made.values {
+                        let named = WriteOptions(mode: .truncate, uploadID: id)
+                        await (try await base.openWrite(path, options: named)).abort()
+                    }
+                }
+                return NamedSink(base: try await base.openWrite(path, options: options)) { id in
+                    if let id { made.append(id) }
+                    return id
+                }
+            }
+        }
+    }
+}
+
+/// Passes everything on, but the upload id is what `name` makes of the one of `base`.
+private struct NamedSink: ByteSink {
+    let base: any ByteSink
+    let name: @Sendable (String?) -> String?
+
+    func write(_ data: Data) async throws { try await base.write(data) }
+    func finish() async throws { try await base.finish() }
+    func abort() async { await base.abort() }
+    var leavesGap: Bool { get async { await base.leavesGap } }
+    var uploadID: String? { get async { name(await base.uploadID) } }
 }
 
 struct ConnectCase: Sendable {
