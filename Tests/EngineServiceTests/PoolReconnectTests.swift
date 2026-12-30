@@ -140,6 +140,36 @@ struct Unit_Engine_PoolReconnection {
         try await harness.waitForState(.reconnecting(attempt: 1), spec.id)
     }
 
+    @Test func aFailedManualConnectStartsTheReconnectionAnew() async throws {
+        let harness = PoolHarness()
+        let spec = PoolHarness.spec()
+        try await harness.connect(spec).value
+        harness.server.set { $0.connectSteps = [.fail(.connectionRefused), .fail(.hostNotFound("example.org"))] }
+        harness.server.links[0].lose()
+        try await passDelay(1, harness)
+        try await harness.waitForState(.reconnecting(attempt: 2), spec.id)
+        await #expect(throws: VFSError.hostNotFound("example.org")) { try await harness.connect(spec).value }
+        #expect(
+            harness.states(spec.id).suffix(3) == [
+                .reconnecting(attempt: 2), .connecting, .reconnecting(attempt: 1),
+            ])
+        try await passDelay(1, harness)
+        try await harness.waitForState(.connected, spec.id)
+        #expect(harness.server.links.count == 1)
+    }
+
+    @Test func aRefusedLoginOfAManualConnectIsFinal() async throws {
+        let harness = PoolHarness()
+        let spec = PoolHarness.spec()
+        try await harness.connect(spec).value
+        let error = VFSError.authenticationFailed(reason: "wrong password")
+        harness.server.set { $0.connectSteps = [.fail(error)] }
+        harness.server.links[0].lose()
+        try await harness.waitForState(.reconnecting(attempt: 1), spec.id)
+        await #expect(throws: error) { try await harness.connect(spec).value }
+        #expect(harness.states(spec.id).last == .disconnected(.failed(error)))
+    }
+
     /// The attempt under way must neither win nor leave a session behind.
     @Test func aManualConnectDuringAnAttempt() async throws {
         let harness = PoolHarness()
@@ -171,6 +201,31 @@ struct Unit_Engine_PoolReconnection {
         try await harness.stat(id)
         await harness.pools.disconnect(id)()
         #expect(harness.server.openSessions.isEmpty)
+    }
+
+    /// Only transfers run, so no request of the browse session tells.
+    @Test(arguments: [VFSError.connectionLost, .timedOut, .connectionRefused])
+    func aTransferNoticesALossWithoutASignal(error: VFSError) async throws {
+        let harness = PoolHarness()
+        harness.server.set { $0.hasLossSignal = false }
+        let id = try await harness.connected()
+        harness.server.set { $0.openSteps = [.fail(error), .fail(error)] }
+        await #expect(throws: error) { try await harness.openTransfers(1, id) }
+        try await harness.waitForState(.reconnecting(attempt: 1), id)
+        try await passDelay(1, harness)
+        try await harness.waitForState(.connected, id)
+        _ = try await harness.openTransfers(1, id)
+    }
+
+    @Test func aTransferSessionThatFailsAloneIsNoLoss() async throws {
+        let harness = PoolHarness()
+        harness.server.set { $0.hasLossSignal = false }
+        let id = try await harness.connected()
+        harness.server.set { $0.openSteps = [.fail(.timedOut)] }
+        await #expect(throws: VFSError.timedOut) { try await harness.openTransfers(1, id) }
+        try await harness.stat(id)
+        _ = try await harness.openTransfers(1, id)
+        #expect(harness.states(id) == Self.connected)
     }
 
     /// Nothing may keep the link, which can hold a secret, or a pool that nobody has any more.

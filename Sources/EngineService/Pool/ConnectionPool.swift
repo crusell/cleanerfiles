@@ -190,7 +190,8 @@ actor ConnectionPool {
         start(link, after: nil, isForRequest: isForRequest)
     }
 
-    /// An attempt that may ask, and that is not repeated.
+    /// An attempt that may ask, and that is not repeated. If it takes the place of a reconnection, `previous`, and
+    /// fails, that starts anew.
     private func start(_ link: any BackendLink, after previous: Task<Void, Never>?, isForRequest: Bool) {
         self.isForRequest = isForRequest
         previous?.cancel()
@@ -205,7 +206,12 @@ actor ConnectionPool {
             do throws(VFSError) {
                 try await establish(link, epoch, isReconnection: false)
             } catch {
-                if epoch == self.epoch { finish(.failed(error), failing: error) }
+                guard epoch == self.epoch else { return }
+                if previous != nil, !error.stopsReconnection, environment.settings().reconnectAttempts > 0 {
+                    reconnectAgain(after: error)
+                } else {
+                    finish(.failed(error), failing: error)
+                }
             }
         }
     }
@@ -381,6 +387,16 @@ actor ConnectionPool {
         fail(.connectionLost)
     }
 
+    /// A `connect` during the reconnection has failed with `error`.
+    private func reconnectAgain(after error: VFSError) {
+        scheduleReconnection(1)
+        let (callers, browsers) = (callers, browsers)
+        self.callers = []
+        self.browsers = []
+        for caller in callers { caller.resolve(.failure(error)) }
+        for browser in browsers { browser.resolve(.failure(.connectionLost)) }
+    }
+
     private func scheduleReconnection(_ number: Int) {
         phase = .reconnecting
         report(.reconnecting(attempt: number))
@@ -454,12 +470,17 @@ actor ConnectionPool {
     }
 
     private func browseSession(_ id: Int, failedWith error: VFSError) {
-        guard let browse, browse.id == id, error.breaksSession else { return }
+        guard browse?.id == id, error.breaksSession else { return }
+        retireBrowseSession()
+        // Either the session was lost alone, or the link is lost too: a new one tells.
+        if error == .connectionLost { openBrowseSession() }
+    }
+
+    private func retireBrowseSession() {
+        guard let browse else { return }
         retired.append(browse)
         self.browse = nil
         closeUnusedSessions()
-        // Either the session was lost alone, or the link is lost too: a new one tells.
-        if error == .connectionLost { openBrowseSession() }
     }
 
     private func openBrowseSession() {
@@ -484,9 +505,7 @@ actor ConnectionPool {
             if error.refusesLogin {
                 return finish(.failed(error), failing: error)
             }
-            if error != .serverBusy, error != .cancelled, error.isRetryable || error.concernsConnection {
-                return lost(error)
-            }
+            if error.canMeanLoss { return lost(error) }
             let browsers = browsers
             self.browsers = []
             for browser in browsers { browser.resolve(.failure(error)) }
@@ -543,6 +562,10 @@ actor ConnectionPool {
             } else if error.refusesLogin {
                 // Otherwise each further item would try the same password.
                 finish(.failed(error), failing: error)
+            } else if error.canMeanLoss, browse != nil {
+                // A link need not notice its loss, and perhaps nobody browses: a new browse session tells.
+                retireBrowseSession()
+                openBrowseSession()
             }
             opening.caller.resolve(.failure(error))
         }
@@ -772,6 +795,11 @@ extension VFSError {
 
     /// protocols.md section 2.3 rule 5.
     fileprivate var stopsReconnection: Bool { refusesLogin || self == .cancelled }
+
+    /// Of a session that could not be opened, once `refusesLogin` is ruled out: the server cannot be reached.
+    fileprivate var canMeanLoss: Bool {
+        self != .serverBusy && self != .cancelled && (isRetryable || concernsConnection)
+    }
 
     /// After such a request the session may be of no use: FTP closes its control connection after a cancelled one.
     fileprivate var breaksSession: Bool { self == .connectionLost || self == .timedOut || self == .cancelled }
