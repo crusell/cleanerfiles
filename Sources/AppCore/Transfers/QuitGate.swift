@@ -30,6 +30,8 @@ import Observation
     /// While the app waits to quit, a transfer needs a decision or the queue is out of reach. Or the user no longer
     /// wants to quit.
     @ObservationIgnored public var onBringForward: (() -> Void)?
+    /// Called once, when the quit can no longer be cancelled.
+    @ObservationIgnored public var onEnding: (() -> Void)?
 
     @ObservationIgnored private let transfers: TransferQueueModel
     @ObservationIgnored private let engine: JobEngine
@@ -37,6 +39,8 @@ import Observation
     @ObservationIgnored private let log = Log(.appCore)
     /// The quit can no longer be cancelled.
     @ObservationIgnored private var isEnding = false
+    /// `onEnding` has been called.
+    @ObservationIgnored private var hasAnnouncedEnding = false
     @ObservationIgnored private var hasReplied = false
     /// Calls `onTerminate`, or has done so since the last choice.
     @ObservationIgnored private var terminating: Task<Void, Never>?
@@ -60,7 +64,10 @@ import Observation
             return .later
         }
         isWaitingToQuit = false
-        guard hasSession else { return .now }
+        guard hasSession else {
+            announceEnding()
+            return .now
+        }
         end()
         return .later
     }
@@ -126,8 +133,15 @@ import Observation
         }
     }
 
+    private func announceEnding() {
+        guard !hasAnnouncedEnding else { return }
+        hasAnnouncedEnding = true
+        onEnding?()
+    }
+
     private func end() {
         isEnding = true
+        announceEnding()
         guard hasSession else {
             Task { reply() }
             return

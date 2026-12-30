@@ -533,6 +533,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Pause %@" } }
       }
     },
+    "transfer.action.resolve" : {
+      "comment" : "Accessibility label and tool tip of the Resolve button of a transfer row; %@ is the name of the transfer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Resolve the question about %@" } }
+      }
+    },
     "transfer.action.resume" : {
       "comment" : "Accessibility label and tooltip of the button of a transfer row. The argument is the name of the row.",
       "extractionState" : "manual",
@@ -594,6 +601,13 @@
             }
           }
         }
+      }
+    },
+    "transfer.button.resolve" : {
+      "comment" : "Title of the button of a transfer row that waits for an answer.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Resolve…" } }
       }
     },
     "transfer.button.retry" : {

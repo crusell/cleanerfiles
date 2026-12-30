@@ -600,6 +600,229 @@ struct Unit_App_TransferQueueModel {
         #expect(model.job(id)?.question == .directoryExists)
     }
 
+    private func question(
+        _ job: JobID, _ item: JobItemID, _ kind: ConflictKind = .fileExists, canResume: Bool = false,
+        isAboutOldFile: Bool = false
+    ) -> Conflict {
+        Conflict(
+            jobID: job, itemID: item, kind: kind, source: nil, destination: nil, remaining: 0, canResume: canResume,
+            isAboutOldFile: isAboutOldFile)
+    }
+
+    private func raise(_ questions: Conflict...) {
+        for question in questions { _ = model.receive(.conflictRaised(question)) }
+    }
+
+    /// Loads running jobs that each wait for decisions.
+    private func loadAsking(_ ids: JobID...) async throws {
+        try await load(ids.map { job($0, .running, counters(decisions: 5)) })
+    }
+
+    private func request(_ conflict: Conflict, _ decision: ConflictDecision, applyToAll: Bool = false) -> Request {
+        .resolveConflict(
+            ConflictResolution(
+                jobID: conflict.jobID, itemID: conflict.itemID, decision: decision, applyToAll: applyToAll))
+    }
+
+    private func resolve(
+        _ conflict: Conflict, _ decision: ConflictDecision, applyToAll: Bool = false,
+        sends: Bool? = nil, _ reply: Result<Reply, VFSError> = .success(.done)
+    ) async throws {
+        let model = model
+        try await command(request(conflict, decision, applyToAll: sends ?? applyToAll), reply) {
+            await model.resolve(conflict, with: decision, applyToAll: applyToAll)
+        }
+    }
+
+    @Test func openQuestionsAreInTheOrderOfArrivalAndANewerOneTakesThePlace() async throws {
+        let (a, b) = (UUID(), UUID())
+        try await loadAsking(a, b)
+        let (first, second, third) = (question(b, 1), question(a, 1, .typeMismatch), question(b, 2))
+        raise(first, second, third)
+        #expect(model.openQuestions == [first, second, third])
+        let newer = question(b, 1, .caseCollision)
+        raise(newer)
+        #expect(model.openQuestions == [newer, second, third])
+        #expect(model.job(b)?.question == .fileExists, "the one that came last")
+    }
+
+    @Test func anAnswerToAQuestionThatIsOutOfDateSendsNothing() async throws {
+        let id = UUID()
+        try await loadAsking(id)
+        let (old, new) = (question(id, 1), question(id, 1, .typeMismatch))
+        raise(old, new)
+        await model.resolve(old, with: .replace, applyToAll: true)
+        await model.resolve(question(id, 2), with: .replace, applyToAll: false)
+        #expect(engine.resolutions.isEmpty && model.openQuestions == [new])
+    }
+
+    @Test func anAnswerIsSentAndTakesItsQuestionAwayAtOnce() async throws {
+        let id = UUID()
+        try await loadAsking(id)
+        let (one, two, three) = (question(id, 1), question(id, 2, .typeMismatch), question(id, 3))
+        raise(one, two, three)
+        var changes: [TransferChange] = []
+        let owner = NSObject()
+        model.observe(owner) { changes.append($0) }
+        let model = model
+        let answered = Task { await model.resolve(one, with: .keepBoth, applyToAll: false) }
+        let call = try await engine.next(request(one, .keepBoth))
+        #expect(model.openQuestions == [two, three] && changes == [.jobs([id])])
+        call.reply(.done)
+        await answered.value
+        try await resolve(three, .skip, applyToAll: true)
+        #expect(model.openQuestions == [two])
+        #expect(model.job(id)?.question == .typeMismatch, "after one of two was answered")
+    }
+
+    @Test func applyToAllTakesAwayWhatTheEngineAnswersWithIt() async throws {
+        let (id, other) = (UUID(), UUID())
+        try await loadAsking(id, other)
+        let asked = question(id, 1, .partialExists, canResume: true)
+        let same = question(id, 2, .partialExists, canResume: true)
+        let cannotResume = question(id, 3, .partialExists)
+        let oldFile = question(id, 4, .partialExists, canResume: true, isAboutOldFile: true)
+        let otherKind = question(id, 5, .fileExists)
+        let otherJob = question(other, 1, .partialExists, canResume: true)
+        raise(asked, same, cannotResume, oldFile, otherKind, otherJob)
+        #expect(model.remaining(besides: asked) == 2 && model.remaining(besides: otherKind) == 0)
+        #expect(model.remaining(besides: oldFile) == 0)
+        try await resolve(asked, .resume, applyToAll: true)
+        #expect(model.openQuestions == [cannotResume, oldFile, otherKind, otherJob])
+    }
+
+    @Test func stopAndAnOldFileAreNeverForAll() async throws {
+        let id = UUID()
+        try await loadAsking(id)
+        let (partial, oldFile) = (
+            question(id, 1, .partialExists), question(id, 2, .partialExists, isAboutOldFile: true)
+        )
+        raise(partial, oldFile)
+        try await resolve(oldFile, .startOver, applyToAll: true, sends: false)
+        #expect(model.openQuestions == [partial])
+        raise(oldFile, question(id, 3))
+        try await resolve(partial, .stop, applyToAll: true, sends: false)
+        #expect(model.openQuestions.isEmpty && model.job(id)?.question == nil)
+    }
+
+    @Test func aRefusedResumeComesBackWithoutResume() async throws {
+        let id = UUID()
+        try await loadAsking(id)
+        let (asked, same) = (
+            question(id, 1, .partialExists, canResume: true), question(id, 2, .partialExists, canResume: true)
+        )
+        raise(asked, same)
+        try await resolve(asked, .resume, applyToAll: true, .failure(.unsupported(operation: "resolveConflict")))
+        #expect(model.openQuestions == [question(id, 1, .partialExists), same])
+        #expect(model.job(id)?.question == .partialExists)
+    }
+
+    @Test func afterARefusalANewerQuestionAndAJobThatHasEndedStand() async throws {
+        let id = UUID()
+        try await loadAsking(id)
+        let asked = question(id, 1, .partialExists, canResume: true)
+        raise(asked)
+        let model = model
+        let refused = VFSError.unsupported(operation: "resolveConflict")
+        let answered = Task { await model.resolve(asked, with: .resume, applyToAll: false) }
+        let call = try await engine.next(request(asked, .resume))
+        let newer = question(id, 1)
+        raise(newer)
+        call.fail(refused)
+        await answered.value
+        #expect(model.openQuestions == [newer])
+
+        let late = Task { await model.resolve(newer, with: .skip, applyToAll: false) }
+        let second = try await engine.next(request(newer, .skip))
+        _ = model.receive(change(id, .cancelled, revision: 1))
+        second.fail(.readOnly)
+        await late.value
+        #expect(model.openQuestions.isEmpty)
+    }
+
+    @Test(arguments: [(VFSError.connectionLost, false), (.cancelled, false), (.readOnly, true)])
+    func aFailedAnswerBringsTheQuestionBackUnlessTheSessionIsLost(_ error: VFSError, _ isBack: Bool) async throws {
+        let id = UUID()
+        try await loadAsking(id)
+        let asked = question(id, 1)
+        raise(asked)
+        try await resolve(asked, .replace, .failure(error))
+        #expect(model.openQuestions == (isBack ? [asked] : []))
+    }
+
+    @Test func questionsGoWithTheEngineAndComeBackWithNewEvents() async throws {
+        let id = UUID()
+        try await loadAsking(id)
+        let asked = question(id, 1)
+        var changes: [TransferChange] = []
+        let owner = NSObject()
+        model.observe(owner) { changes.append($0) }
+        for status in [EngineStatus.interrupted, .starting, .stopped] {
+            raise(asked)
+            changes = []
+            model.engineChanged(to: status)
+            #expect(model.openQuestions.isEmpty && model.job(id)?.question == nil, "\(status)")
+            #expect(changes.contains(.jobs([id])), "\(status)")
+        }
+        model.engineChanged(to: .starting)
+        model.engineChanged(to: JobEngineDouble.running)
+        raise(asked)
+        #expect(model.openQuestions == [asked])
+    }
+
+    @Test func aQuestionThatComesWhileTheListIsReadSurvivesTheOlderReply() async throws {
+        let id = UUID()
+        try await load([job(id, .running)])
+        let model = model
+        let loaded = Task { await model.load() }
+        let call = try await engine.next(.listJobs)
+        let asked = question(id, 1)
+        raise(asked)
+        call.reply(.jobs([job(id, .running)]))
+        await loaded.value
+        #expect(model.openQuestions == [asked] && model.job(id)?.question == .fileExists)
+        // This request was sent after the question.
+        try await load([job(id, .running, revision: 1)])
+        #expect(model.openQuestions.isEmpty && model.job(id)?.question == nil)
+    }
+
+    @Test func aQuestionBeforeTheReplyToSubmitWaitsForTheList() async throws {
+        try await load([])
+        let (window, id) = (WindowID(), UUID())
+        let spec = JobSpec(operation: .delete(targets: []))
+        let model = model
+        let submitted = Task { try await model.submit(spec, from: window) }
+        let call = try await engine.nextSubmit()
+        #expect(model.isSubmitting)
+        let asked = question(id, 1)
+        raise(asked)
+        #expect(model.openQuestions.isEmpty)
+        try await answerList([job(id, .running, counters(decisions: 1))])
+        #expect(model.openQuestions == [asked])
+        #expect(model.isSubmitting && model.origin(of: id) == nil)
+        var changes: [TransferChange] = []
+        let owner = NSObject()
+        model.observe(owner) { changes.append($0) }
+        call.reply(.jobID(id))
+        _ = try await submitted.value
+        #expect(!model.isSubmitting && model.origin(of: id) == window)
+        #expect(changes == [.jobs([id])])
+    }
+
+    @Test func aSubmitThatFailsTellsTheObservers() async throws {
+        let model = model
+        var changes: [TransferChange] = []
+        let owner = NSObject()
+        model.observe(owner) { changes.append($0) }
+        let spec = JobSpec(operation: .delete(targets: []))
+        let submitted = Task { try await model.submit(spec, from: WindowID()) }
+        let call = try await engine.nextSubmit()
+        #expect(model.isSubmitting && changes.isEmpty)
+        call.fail(.readOnly)
+        await #expect(throws: VFSError.readOnly) { try await submitted.value }
+        #expect(!model.isSubmitting && changes == [.jobs([])])
+    }
+
     // MARK: Items
 
     @Test func itemsArePaged() async throws {

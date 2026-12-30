@@ -305,13 +305,14 @@ final class TransferActionCell: NSTableCellView {
                 case .pause: "pause.fill"
                 case .resume: "play.fill"
                 case .reveal: "magnifyingglass"
-                case .retry, nil: nil
+                case .retry, .resolve, nil: nil
                 }
             button.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
-            button.title = action == .retry ? title() : ""
-            button.imagePosition = action == .retry ? .noImage : .imageOnly
+            let isText = action == .retry || action == .resolve
+            button.title = isText ? title() : ""
+            button.imagePosition = isText ? .noImage : .imageOnly
             button.bezelStyle = .push
-            button.isBordered = action == .retry
+            button.isBordered = isText
             needsLayout = true
         }
         if label != button.toolTip {

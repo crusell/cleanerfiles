@@ -90,10 +90,13 @@ extension OpenItem {
 final class FileSink: ByteSink {
     /// As `write(2)`.
     typealias WriteCall = @Sendable (_ descriptor: Int32, _ bytes: UnsafeRawPointer, _ count: Int) -> Int
+    /// As `fsync(2)`: -1 and `errno` if it failed.
+    typealias SyncCall = @Sendable (_ descriptor: Int32) -> Int32
 
     private struct State {
         var descriptor: Int32  // -1 once ended
         var failure: VFSError?  // of a write, after which the file is incomplete
+        var hasTriedToWrite = false
 
         func openDescriptor(for operation: String) throws -> Int32 {
             if let failure { throw failure }
@@ -114,12 +117,17 @@ final class FileSink: ByteSink {
     private let path: VFSPath
     private let queue: BlockingQueue
     private let writeCall: WriteCall
+    private let fullSyncCall: SyncCall?
+    private let syncCall: SyncCall
+    /// `abort` could not bring the data to the disk.
+    private let isUnsynced = Atomic(false)
     private let access: HeldAccess?
 
-    /// Takes over the descriptor, and writes from its position on. Tests pass a `write` that fails.
+    /// Takes over the descriptor, and writes from its position on. Tests pass calls that fail.
     init(
         descriptor: Int32, options: WriteOptions, path: VFSPath, queue: BlockingQueue,
-        access: HeldAccess? = nil, write: @escaping WriteCall = systemWrite
+        access: HeldAccess? = nil, write: @escaping WriteCall = systemWrite,
+        fullSync: SyncCall? = systemFullSync, sync: @escaping SyncCall = systemSync
     ) {
         state = Mutex(State(descriptor: descriptor))
         self.options = options
@@ -127,6 +135,8 @@ final class FileSink: ByteSink {
         self.queue = queue
         self.access = access
         writeCall = write
+        fullSyncCall = fullSync
+        syncCall = sync
     }
 
     deinit {
@@ -145,6 +155,8 @@ final class FileSink: ByteSink {
         try await queue.run { [self] in
             try state.withLock { state in
                 let descriptor = try state.openDescriptor(for: "write")
+                // Before the call, because one that fails can have written a part.
+                if !isCancelled, !data.isEmpty { state.hasTriedToWrite = true }
                 state.failure = isCancelled ? .cancelled : writeAll(data, to: descriptor)
                 if let failure = state.failure { throw failure }
             }
@@ -200,17 +212,53 @@ final class FileSink: ByteSink {
         }
     }
 
-    /// Keeps what was written, because a paused transfer continues it with `.resume(at:)`.
+    /// Keeps what was written, because a paused transfer continues it with `.resume(at:)`. The data is on the disk
+    /// when this returns, or `leavesGap` is true: after an orderly quit the engine trusts the length of the file, also
+    /// if the power fails then. It runs also in a cancelled task.
     func abort() async {
         try? await queue.run { [self] in
-            guard let descriptor = state.withLock({ $0.takeDescriptor() }) else { return }
-            close(descriptor)
-            access?.release()
+            // Locked until the file is closed, so that a second call does not return before.
+            state.withLock { state in
+                guard let descriptor = state.takeDescriptor() else { return }
+                if state.hasTriedToWrite, !bringToDisk(descriptor) { isUnsynced.store(true, ordering: .relaxed) }
+                close(descriptor)
+                access?.release()
+            }
         }
+    }
+
+    var leavesGap: Bool {
+        get async { isUnsynced.load(ordering: .relaxed) }
+    }
+
+    /// `F_FULLFSYNC`, because `fsync` only hands the data to the drive, and `F_BARRIERFSYNC` only orders the writes to
+    /// one drive, while the journal that says that the end was orderly can be on another. A volume can refuse it with
+    /// any error, so every failure falls back to `fsync`, and only that one counts: transfers to SMB, exFAT and FUSE
+    /// volumes must still be continued.
+    private func bringToDisk(_ descriptor: Int32) -> Bool {
+        func succeeds(_ call: SyncCall) -> Bool {
+            while call(descriptor) == -1 {
+                if errno != EINTR { return false }
+            }
+            return true
+        }
+        if let fullSyncCall, succeeds(fullSyncCall) { return true }
+        return succeeds(syncCall)
     }
 }
 
 /// At file scope, because inside the class `write` is the method.
 private func systemWrite(_ descriptor: Int32, _ bytes: UnsafeRawPointer, _ count: Int) -> Int {
     write(descriptor, bytes, count)
+}
+
+#if canImport(Darwin)
+    private let systemFullSync: FileSink.SyncCall? = { fcntl($0, F_FULLFSYNC) }
+#else
+    /// Linux has only `fsync`, which reports a failure once, so it must not be called a second time after one.
+    private let systemFullSync: FileSink.SyncCall? = nil
+#endif
+
+private func systemSync(_ descriptor: Int32) -> Int32 {
+    fsync(descriptor)
 }

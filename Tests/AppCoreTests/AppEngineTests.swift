@@ -34,7 +34,8 @@ struct Unit_App_AppEngine {
             directoriesChanged: { [holder] in holder.windows?.directoriesChanged($0) })
         let windows = MainWindows(
             arguments: ["CleanerFiles", "-leftFolder", "/left", "-rightFolder", "/right"],
-            services: testServices(listed), transfers: engine.transfers
+            services: testServices(listed), transfers: engine.transfers, prompts: engine.prompts,
+            conflicts: engine.conflicts
         ) { _ in }
         holder.windows = windows
         window = windows.window(UUID())
@@ -92,6 +93,20 @@ struct Unit_App_AppEngine {
         try await until { left.rows.names == ["new", "old"] }
         try await double.settle()
         #expect(listed.listCount == 3)
+    }
+
+    @Test("A question of the engine reaches the window")
+    func question() async throws {
+        window.didOpen()
+        engine.start()
+        let id = UUID()
+        try await double.next(.listJobs).reply(.jobs([transferJob(id, .running, decisions: 1)]))
+        try await until { engine.transfers.order == [id] }
+        let conflict = Conflict(
+            jobID: id, itemID: 1, kind: .fileExists, source: nil, destination: nil, remaining: 0)
+        updates.continuation.yield(.event(.conflictRaised(conflict)))
+        try await until { window.prompts?.prompt(in: window.model.id)?.content == .conflict(conflict) }
+        #expect(window.conflicts === engine.conflicts)
     }
 
     @Test("A listing on this Mac goes on while the engine gets a new session")

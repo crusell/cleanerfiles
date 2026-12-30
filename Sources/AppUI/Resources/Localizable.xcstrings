@@ -757,6 +757,377 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Previous Tab" } }
       }
     },
+    "conflict.applyToAll.further" : {
+      "comment" : "Conflict sheet: checkbox",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Apply to all further conflicts of this kind" } }
+      }
+    },
+    "conflict.applyToAll.remaining %lld" : {
+      "comment" : "Conflict sheet: checkbox; the answer also counts for conflicts that come later; the number of those that are waiting already",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Apply to all further conflicts of this kind (%lld waiting now)" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Apply to all further conflicts of this kind (%lld waiting now)" } }
+            }
+          }
+        }
+      }
+    },
+    "conflict.card.destination" : {
+      "comment" : "Conflict sheet: heading of the side that exists already",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Destination" } }
+      }
+    },
+    "conflict.card.gone" : {
+      "comment" : "Conflict sheet: the remote file does not exist any more",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This file is no longer on the server." } }
+      }
+    },
+    "conflict.card.inTheWay" : {
+      "comment" : "Conflict sheet: heading of the card of a file that is in the way",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "In the way" } }
+      }
+    },
+    "conflict.card.original" : {
+      "comment" : "Conflict sheet: heading of the file that was being transferred",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Original" } }
+      }
+    },
+    "conflict.card.partial" : {
+      "comment" : "Conflict sheet: heading of the partly transferred file",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Partial copy" } }
+      }
+    },
+    "conflict.card.server" : {
+      "comment" : "Conflict sheet: heading of the remote side of an edited file",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "On the server" } }
+      }
+    },
+    "conflict.card.source" : {
+      "comment" : "Conflict sheet: heading of the side that is being transferred",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Source" } }
+      }
+    },
+    "conflict.card.unknown" : {
+      "comment" : "Conflict sheet: size and date of a side are missing",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The details are not known." } }
+      }
+    },
+    "conflict.card.yours" : {
+      "comment" : "Conflict sheet: heading of the edited file",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Your version" } }
+      }
+    },
+    "conflict.choice.deleteOld" : {
+      "comment" : "Conflict sheet: button; removes the file that is in the way, after a confirmation",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete That File…" } }
+      }
+    },
+    "conflict.choice.discardMine" : {
+      "comment" : "Conflict sheet: button; keeps the remote file",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Discard Mine" } }
+      }
+    },
+    "conflict.choice.keepBoth" : {
+      "comment" : "Conflict sheet: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Keep Both" } }
+      }
+    },
+    "conflict.choice.merge" : {
+      "comment" : "Conflict sheet: button; puts the items into the existing folder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Merge" } }
+      }
+    },
+    "conflict.choice.overwrite" : {
+      "comment" : "Conflict sheet: button; replaces the remote file with the edited one",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Overwrite" } }
+      }
+    },
+    "conflict.choice.replace" : {
+      "comment" : "Conflict sheet: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace" } }
+      }
+    },
+    "conflict.choice.replaceFolder" : {
+      "comment" : "Conflict sheet: menu item; asks for a confirmation",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace Folder…" } }
+      }
+    },
+    "conflict.choice.resume" : {
+      "comment" : "Conflict sheet: button; goes on with the partial copy",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Resume" } }
+      }
+    },
+    "conflict.choice.skip" : {
+      "comment" : "Conflict sheet: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Skip" } }
+      }
+    },
+    "conflict.choice.startOver" : {
+      "comment" : "Conflict sheet: button; transfers the whole file again",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Start Over" } }
+      }
+    },
+    "conflict.choice.stop" : {
+      "comment" : "Conflict sheet: button; cancels the rest of the transfer",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Stop" } }
+      }
+    },
+    "conflict.confirm.back" : {
+      "comment" : "Conflict sheet: button of the confirmation step",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Go Back" } }
+      }
+    },
+    "conflict.confirm.folder.applyToAll" : {
+      "comment" : "Conflict sheet: confirmation, when the checkbox is on",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The same happens to the other folders that are replaced in this way during this transfer." } }
+      }
+    },
+    "conflict.confirm.folder.button" : {
+      "comment" : "Conflict sheet: button of the confirmation step",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace Folder" } }
+      }
+    },
+    "conflict.confirm.folder.text" : {
+      "comment" : "Conflict sheet: confirmation of replacing a folder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Everything in it goes to the Trash where the destination has one, and is deleted for good otherwise." } }
+      }
+    },
+    "conflict.confirm.folder.title %@" : {
+      "comment" : "Conflict sheet: confirmation; the name of the folder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace the folder “%@”?" } }
+      }
+    },
+    "conflict.confirm.oldFile.button" : {
+      "comment" : "Conflict sheet: button of the confirmation step",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete File" } }
+      }
+    },
+    "conflict.confirm.oldFile.text" : {
+      "comment" : "Conflict sheet: confirmation of removing a file that is in the way",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "It goes to the Trash where the destination has one, and is deleted for good otherwise." } }
+      }
+    },
+    "conflict.confirm.oldFile.title %@" : {
+      "comment" : "Conflict sheet: confirmation; the name of the file",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete “%@”?" } }
+      }
+    },
+    "conflict.label.larger" : {
+      "comment" : "Conflict sheet: label of the side with the larger file",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "larger" } }
+      }
+    },
+    "conflict.label.newer" : {
+      "comment" : "Conflict sheet: label of the side with the later date",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "newer" } }
+      }
+    },
+    "conflict.later" : {
+      "comment" : "Conflict sheet: button; closes the sheet without a decision",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Decide Later" } }
+      }
+    },
+    "conflict.note.cannotResume" : {
+      "comment" : "Conflict sheet: why Resume is disabled",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This transfer cannot go on from the partial copy. The original may have changed, or this location cannot continue a file." } }
+      }
+    },
+    "conflict.note.case" : {
+      "comment" : "Conflict sheet: explains a clash of names",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The destination does not tell upper and lower case apart, so it cannot hold both under these names." } }
+      }
+    },
+    "conflict.note.identical" : {
+      "comment" : "Conflict sheet: both files have the same size and date",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The files appear identical" } }
+      }
+    },
+    "conflict.note.oldFile %@ %@" : {
+      "comment" : "Conflict sheet: the name of the file in the way, then that of the file being transferred",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%1$@” has the name that a replaced file gets for a moment, and it is in the way. It may be an older version of your file “%2$@”." } }
+      }
+    },
+    "conflict.note.partial %@" : {
+      "comment" : "Conflict sheet: the folder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A partial copy is in “%@”." } }
+      }
+    },
+    "conflict.note.partialSizes %@ %@ %@" : {
+      "comment" : "Conflict sheet: the size of the partial copy, that of the original, the folder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A partial copy (%1$@ of %2$@) is in “%3$@”." } }
+      }
+    },
+    "conflict.options" : {
+      "comment" : "Conflict sheet: menu with the rarer choices",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Options" } }
+      }
+    },
+    "conflict.size.bytes %lld" : {
+      "comment" : "Conflict sheet: the exact size of a file",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld byte" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld bytes" } }
+            }
+          }
+        }
+      }
+    },
+    "conflict.size.folder" : {
+      "comment" : "Conflict sheet: shown instead of a size",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Folder" } }
+      }
+    },
+    "conflict.subtitle.copy %@" : {
+      "comment" : "Conflict sheet: the path of the folder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copying to %@" } }
+      }
+    },
+    "conflict.subtitle.move %@" : {
+      "comment" : "Conflict sheet: the path of the folder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Moving to %@" } }
+      }
+    },
+    "conflict.subtitle.other %@" : {
+      "comment" : "Conflict sheet: the path of the folder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "To %@" } }
+      }
+    },
+    "conflict.title.case %@" : {
+      "comment" : "Conflict sheet: the name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%@” differs only in case from another name" } }
+      }
+    },
+    "conflict.title.exists %@ %@" : {
+      "comment" : "Conflict sheet: the name, then the folder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%1$@” already exists in “%2$@”" } }
+      }
+    },
+    "conflict.title.existsSomewhere %@" : {
+      "comment" : "Conflict sheet: the name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%@” already exists" } }
+      }
+    },
+    "conflict.title.oldFile %@" : {
+      "comment" : "Conflict sheet: the name of the file being transferred",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A file is in the way of “%@”" } }
+      }
+    },
+    "conflict.title.remoteChanged %@" : {
+      "comment" : "Conflict sheet: the name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%@” has changed on the server" } }
+      }
+    },
+    "conflict.title.resume %@" : {
+      "comment" : "Conflict sheet: the name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Resume “%@”?" } }
+      }
+    },
     "eject.cancel" : {
       "comment" : "Button of the alerts of an eject.",
       "extractionState" : "manual",

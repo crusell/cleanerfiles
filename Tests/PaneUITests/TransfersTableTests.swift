@@ -143,6 +143,65 @@ struct Unit_App_TransfersTable {
         #expect(revealed == [Fixtures.location("srv/upload")])
     }
 
+    @Test("A row with an open question has Resolve, which calls back with the job")
+    func resolve() async throws {
+        let job = Fixtures.job("a", .running, counters: Fixtures.counters(decisions: 1))
+        let pane = await TransfersPane([job])
+        defer { pane.close() }
+        var asked: [JobID] = []
+        pane.controller.onResolve = { asked.append($0) }
+
+        _ = pane.model.receive(.conflictRaised(Fixtures.conflict(job.id)))
+
+        let cell = try pane.cell(0, "action", as: TransferActionCell.self)
+        #expect(cell.action == .resolve)
+        #expect(cell.button.title == "Resolve…")
+        #expect(cell.button.isBordered)
+        #expect(cell.button.accessibilityLabel() == "Resolve the question about a")
+        #expect(cell.button.toolTip == "Resolve the question about a")
+        cell.layoutSubtreeIfNeeded()
+        #expect(cell.button.frame.width >= cell.button.intrinsicContentSize.width)
+
+        cell.button.click()
+
+        #expect(asked == [job.id])
+        #expect(pane.engine.requests.isEmpty)
+
+        await pane.model.resolve(Fixtures.conflict(job.id), with: .skip, applyToAll: false)
+        #expect(try pane.cell(0, "action", as: TransferActionCell.self).action == nil)
+        #expect(cell.button.isHidden)
+    }
+
+    @Test("A paused row keeps Resume, and a row without the engine has no Resolve")
+    func noResolve() async throws {
+        let counters = Fixtures.counters(decisions: 1)
+        let jobs = [
+            Fixtures.job("a", .paused, pause: .user, counters: counters),
+            Fixtures.job("b", .running, counters: counters),
+        ]
+        let pane = await TransfersPane(jobs)
+        defer { pane.close() }
+        for job in jobs { _ = pane.model.receive(.conflictRaised(Fixtures.conflict(job.id))) }
+        #expect(try pane.cell(0, "action", as: TransferActionCell.self).action == .resume)
+        #expect(try pane.cell(1, "action", as: TransferActionCell.self).action == .resolve)
+
+        pane.model.engineChanged(to: .interrupted)
+
+        #expect(try pane.cell(1, "action", as: TransferActionCell.self).action == .cancel)
+    }
+
+    @Test("A row that waits for its connection says so and has no Resolve, because no sheet asks then")
+    func noResolveWithoutConnection() async throws {
+        let job = Fixtures.job("a", .waitingForConnection, counters: Fixtures.counters(decisions: 1))
+        let pane = await TransfersPane([job])
+        defer { pane.close() }
+
+        _ = pane.model.receive(.conflictRaised(Fixtures.conflict(job.id)))
+
+        #expect(try pane.detail(0) == "Waiting for connection")
+        #expect(try pane.cell(0, "action", as: TransferActionCell.self).action == nil)
+    }
+
     @Test("A verifying job has an indeterminate bar and no action")
     func verifying() async throws {
         let job = Fixtures.job("a", .running)

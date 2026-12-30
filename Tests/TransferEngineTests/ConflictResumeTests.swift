@@ -805,6 +805,52 @@ struct Unit_Transfer_ConflictsResume: SchedulerFixtures {
         #expect(try await memory.content("to/x") == changed)
     }
 
+    /// Start over for all is about partial data. A file with the name that a replaced file gets for a moment is
+    /// somebody else's too, and each one is asked about by itself.
+    @Test func startOverForAllIsNotForOldFiles() async throws {
+        let source = try await fromAndTo(partSize: chunk)
+        let destination = try await fromAndTo(far, capabilities { $0.atomicRename = false }, partSize: chunk)
+        let names = ["a", "b", "c", "e"]
+        for name in names {
+            try await source.put(content, at: "from/" + name, longAgo)
+            try await destination.put(old, at: "to/" + name)
+        }
+        for name in ["a", "b"] { try await destination.put(start, at: "to/.\(name).cfmpart") }
+        for name in ["c", "e"] { try await destination.put(old, at: "to/.\(name).cfmold") }
+        try await withDataPath(source, destination) { test in
+            let sources = try names.map {
+                SourceRef(location: Location(fileSystem: .local, path: try path("from/" + $0)))
+            }
+            let folder = Location(fileSystem: far, path: try path("to"))
+            let job = try await test.queue.submit(
+                JobSpec(
+                    operation: .copy(sources: sources, destinationDirectory: folder), conflictPolicy: .overwrite))
+            let questions = try await test.conflicts(4).sorted { $0.itemID < $1.itemID }
+            #expect(questions.map(\.kind) == names.map { _ in .partialExists })
+            #expect(questions.map(\.isAboutOldFile) == [false, false, true, true])
+            #expect(questions.map(\.destinationLocation?.path) == (try names.map { try path("to/" + $0) }))
+
+            // An answer about an old file is its own, also with apply to all.
+            try await test.answer(questions[3], .skip, applyToAll: true)
+            #expect(try await test.queue.rememberedChoices(of: job) == [:])
+            try await test.items(of: job) { $0[3].item.state == .skipped }
+            #expect(try await test.queue.names(.needsDecision, of: job) == ["a", "b", "c"])
+
+            // It appears only after the first question of the item.
+            try await destination.put(old, at: "to/.b.cfmold")
+            try await test.answer(questions[0], .startOver, applyToAll: true)
+            let again = try await test.conflicts(5)[4]
+            #expect(again.itemID == questions[1].itemID)
+            #expect(again.isAboutOldFile)
+            let items = try await test.items(of: job) { $0[0].item.state == .done }
+            #expect(items.map(\.item.state) == [.done, .needsDecision, .needsDecision, .skipped])
+            #expect(try await destination.content("to/.b.cfmold") == old)
+            #expect(try await destination.content("to/.c.cfmold") == old)
+            #expect(try await test.queue.rememberedChoices(of: job) == [.partialExists: .startOver])
+            try await test.queue.cancel(job)
+        }
+    }
+
     /// The first copy can go on, and the source of the second has changed.
     @Test(arguments: [false, true])
     func anAnswerForAllLeavesThoseThatCannotGoOn(isAutomatic: Bool) async throws {

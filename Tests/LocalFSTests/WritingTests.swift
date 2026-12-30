@@ -475,6 +475,141 @@
             #expect(try descriptors(of: file).isEmpty)
         }
 
+        // MARK: - The sync of an aborted sink
+
+        /// The sync calls of a sink: `full` stands for `F_FULLFSYNC`, `plain` for `fsync`. Each takes its next error
+        /// number from the list, 0 and the end of the list meaning success.
+        final class Syncs: Sendable {
+            private struct State {
+                var full: [Int32]
+                var plain: [Int32]
+                var calls: [String] = []
+            }
+
+            private let state: Mutex<State>
+
+            init(full: [Int32] = [], plain: [Int32] = []) {
+                state = Mutex(State(full: full, plain: plain))
+            }
+
+            var calls: [String] { state.withLock { $0.calls } }
+
+            fileprivate func sink(
+                _ descriptor: Int32, _ file: VFSPath, write: FileSink.WriteCall? = nil
+            ) throws -> FileSink {
+                var status = stat()
+                try #require(fstat(descriptor, &status) == 0)
+                let inode = status.st_ino
+                let call: @Sendable (Int32, Bool) -> Int32 = { [self] descriptor, isFull in
+                    // Not yet closed, so still this file.
+                    var status = stat()
+                    let isOpen = fstat(descriptor, &status) == 0 && status.st_ino == inode
+                    let code = state.withLock { state in
+                        state.calls.append((isFull ? "full" : "plain") + (isOpen ? "" : " after close"))
+                        let codes = isFull ? \State.full : \State.plain
+                        return state[keyPath: codes].isEmpty ? 0 : state[keyPath: codes].removeFirst()
+                    }
+                    errno = code
+                    return code == 0 ? 0 : -1
+                }
+                return FileSink(
+                    descriptor: descriptor, options: WriteOptions(mode: .truncate), path: file, queue: BlockingQueue(),
+                    write: write ?? { Darwin.write($0, $1, $2) },
+                    fullSync: { call($0, true) }, sync: { call($0, false) })
+            }
+        }
+
+        /// The sink, after "data" was written to it over "original".
+        private func writtenSink(_ syncs: Syncs) async throws -> (VFSPath, FileSink) {
+            let (file, descriptor) = try await makeFile(.apfs, open: true)
+            let sink = try syncs.sink(descriptor, file)
+            try await sink.write(Data("data".utf8))
+            return (file, sink)
+        }
+
+        private func expectEnded(_ sink: FileSink, _ file: VFSPath, leavesGap: Bool, _ content: String) async throws {
+            #expect(await sink.leavesGap == leavesGap)
+            #expect(try descriptors(of: file).isEmpty)
+            #expect(try text(file) == content)
+        }
+
+        @Test func writingAbortedIsSyncedBeforeItIsClosed() async throws {
+            let syncs = Syncs()
+            let (file, sink) = try await writtenSink(syncs)
+            #expect(syncs.calls.isEmpty)
+            await sink.abort()
+            #expect(syncs.calls == ["full"])
+            try await expectEnded(sink, file, leavesGap: false, "datainal")
+            await sink.abort()
+            #expect(syncs.calls == ["full"])
+        }
+
+        /// SMB, exFAT and FUSE volumes answer differently.
+        @Test(arguments: [ENOTSUP, ENOTTY, EINVAL, EIO, EPROTO])
+        func writingAbortedFallsBackToFsync(_ code: Int32) async throws {
+            let syncs = Syncs(full: [code])
+            let (file, sink) = try await writtenSink(syncs)
+            await sink.abort()
+            #expect(syncs.calls == ["full", "plain"])
+            try await expectEnded(sink, file, leavesGap: false, "datainal")
+        }
+
+        @Test func writingAbortedWithoutASyncLeavesAGap() async throws {
+            let syncs = Syncs(full: [ENOTSUP], plain: [EIO])
+            let (file, sink) = try await writtenSink(syncs)
+            #expect(await !sink.leavesGap)
+            await sink.abort()
+            #expect(syncs.calls == ["full", "plain"])
+            try await expectEnded(sink, file, leavesGap: true, "datainal")
+            await sink.abort()
+            #expect(syncs.calls == ["full", "plain"])
+            #expect(await sink.leavesGap)
+        }
+
+        @Test func writingAbortedSyncsAgainAfterAnInterruption() async throws {
+            let syncs = Syncs(full: [EINTR, EINTR, ENOTSUP], plain: [EINTR])
+            let (file, sink) = try await writtenSink(syncs)
+            await sink.abort()
+            #expect(syncs.calls == ["full", "full", "full", "plain", "plain"])
+            try await expectEnded(sink, file, leavesGap: false, "datainal")
+        }
+
+        @Test func writingAbortedWithoutAWriteIsNotSynced() async throws {
+            let syncs = Syncs()
+            let (file, descriptor) = try await makeFile(.apfs, open: true)
+            let sink = try syncs.sink(descriptor, file)
+            try await sink.write(Data())
+            await sink.abort()
+            #expect(syncs.calls.isEmpty)
+            try await expectEnded(sink, file, leavesGap: false, "original")
+        }
+
+        /// A write that fails can have written a part of its chunk.
+        @Test func writingAbortedAfterAFailedWriteIsSynced() async throws {
+            let syncs = Syncs()
+            let (file, descriptor) = try await makeFile(.apfs, open: true)
+            let sink = try syncs.sink(descriptor, file) { _, _, _ in
+                errno = ENOSPC
+                return -1
+            }
+            await #expect(throws: VFSError.insufficientSpace) { try await sink.write(Data("data".utf8)) }
+            await sink.abort()
+            #expect(syncs.calls == ["full"])
+            try await expectEnded(sink, file, leavesGap: false, "original")
+        }
+
+        /// A pause and a cancel reach `abort` in a cancelled task.
+        @Test func writingAbortedByACancelledTaskIsSynced() async throws {
+            let syncs = Syncs()
+            let (file, sink) = try await writtenSink(syncs)
+            await Task {
+                withUnsafeCurrentTask { $0?.cancel() }
+                await sink.abort()
+            }.value
+            #expect(syncs.calls == ["full"])
+            try await expectEnded(sink, file, leavesGap: false, "datainal")
+        }
+
         // MARK: - Helpers
 
         /// A file `file` with the text "original" in a directory of its own, on request opened for writing at its

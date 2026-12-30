@@ -71,7 +71,8 @@ enum Samples {
             .conflictRaised(
                 Conflict(
                     jobID: id, itemID: 7, kind: .partialExists, source: entry, destination: entry, remaining: 2,
-                    canResume: true)),
+                    canResume: true, sourceLocation: location, destinationLocation: connectionLocation,
+                    isAboutOldFile: true)),
             .logLine(logLine), .connectionNotice(ConnectionNotice(connection: id, text: "Touch your security key")),
             .connectionNotice(
                 ConnectionNotice(connection: id, kind: .hostKeyNotSaved(host: "example.org", port: 22))),

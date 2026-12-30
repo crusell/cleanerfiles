@@ -117,6 +117,21 @@ struct Unit_App_WindowLaunch {
         #expect(window.folders.first.tab.location == (try location("home")))
     }
 
+    @Test("A window tells the prompt queue that it has opened, come to the front and closed")
+    func promptQueue() throws {
+        let prompts = PromptQueue()
+        let services = testServices(files, home: try path("home"))
+        let windows = MainWindows(arguments: [], services: services, prompts: prompts) { _ in }
+        let (first, second) = (windows.window(UUID()), windows.window(UUID()))
+        #expect(prompts.openWindows.isEmpty)
+        first.didOpen()
+        second.didOpen()
+        second.didBecomeKey()
+        #expect(prompts.openWindows == [second.model.id, first.model.id])
+        second.willClose()
+        #expect(prompts.openWindows == [first.model.id])
+    }
+
     @Test("Open enters a link to a folder and keeps the path of the link")
     func openLink() async throws {
         let window = try await open("to folder")

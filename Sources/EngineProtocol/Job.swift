@@ -312,10 +312,16 @@ public struct Conflict: Codable, Sendable, Equatable {
     public var destination: Entry?  // nil when a remotely edited file is gone
     public var remaining: Int
     public var canResume: Bool  // only for `partialExists`: whether `resume` is accepted
+    public var sourceLocation: Location?
+    public var destinationLocation: Location?  // the final name, never the temporary one
+    /// Only for `partialExists`: the question is about a file with the name that a replaced file gets for a moment, as
+    /// in `JobItem.ItemConflict`.
+    public var isAboutOldFile: Bool
 
     public init(
         jobID: JobID, itemID: JobItemID, kind: ConflictKind, source: Entry?, destination: Entry?, remaining: Int,
-        canResume: Bool = false
+        canResume: Bool = false, sourceLocation: Location? = nil, destinationLocation: Location? = nil,
+        isAboutOldFile: Bool = false
     ) {
         self.jobID = jobID
         self.itemID = itemID
@@ -324,6 +330,9 @@ public struct Conflict: Codable, Sendable, Equatable {
         self.destination = destination
         self.remaining = remaining
         self.canResume = canResume
+        self.sourceLocation = sourceLocation
+        self.destinationLocation = destinationLocation
+        self.isAboutOldFile = isAboutOldFile
     }
 }
 

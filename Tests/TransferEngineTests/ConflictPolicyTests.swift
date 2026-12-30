@@ -205,7 +205,8 @@ private struct World {
         Conflict(
             jobID: item.item.jobID, itemID: item.item.id, kind: kind,
             source: try await from.stat(path("from/item"), followSymlinks: false),
-            destination: try await to.stat(path("to/item"), followSymlinks: false), remaining: 0)
+            destination: try await to.stat(path("to/item"), followSymlinks: false), remaining: 0,
+            sourceLocation: item.item.source, destinationLocation: item.target)
     }
 }
 

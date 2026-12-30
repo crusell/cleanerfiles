@@ -315,6 +315,9 @@ private struct TransfersTable: NSViewControllerRepresentable {
         let controller = TransfersTableController(transfers: model.transfers)
         controller.onCancelRequest = { [weak model] in model?.cancelRequest = $0 }
         controller.onReveal = { [weak model] in model?.reveal($0) }
+        controller.onResolve = { [weak window = model.window] job in
+            if let window { window.conflicts?.resolve(job, in: window.model.id) }
+        }
         controller.onFocusChange = { [weak window = model.window.model] in window?.bottomPanelHasFocus = $0 }
         return controller
     }
