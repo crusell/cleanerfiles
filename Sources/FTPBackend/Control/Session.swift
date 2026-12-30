@@ -111,10 +111,13 @@ actor FTPSession {
     }
 
     /// Sends a command and waits for the reply to it in `body`, for as long as `limit` or else that of a reply. The
-    /// caller has the turn.
-    func exchange<T: Sendable>(within limit: Duration? = nil, _ body: () async throws -> T) async throws -> T {
+    /// caller has the turn. With `isPrepared` the server has already been told something that is only for this command, so a
+    /// cancellation ends the connection also before the command is sent.
+    func exchange<T: Sendable>(
+        within limit: Duration? = nil, isPrepared: Bool = false, _ body: () async throws -> T
+    ) async throws -> T {
         // The turn can come before `leaveQueue`. Nothing has been sent, so the connection stays.
-        guard !Task.isCancelled else { throw VFSError.cancelled }
+        guard isPrepared || !Task.isCancelled else { throw VFSError.cancelled }
         do {
             return try await connection.limited(to: limit ?? limits.reply, by: clock, body)
         } catch {

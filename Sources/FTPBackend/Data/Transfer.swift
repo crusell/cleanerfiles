@@ -39,7 +39,8 @@ extension FTPSession {
             if let (reply, index) = try await exchange(before), reply.code >= 400, !preparations[index].canBeRefused {
                 throw reply.refusal(of: preparations[index].name)
             }
-            let (first, last) = try await exchange { try await connection.start(line) }
+            // The server can keep the offset of a `REST` for the next transfer.
+            let (first, last) = try await exchange(isPrepared: !before.isEmpty) { try await connection.start(line) }
             guard first.code < 300 else { throw first.refusal(of: command) }
             transfer = Transfer(session: self, data: data, last: last, command: command)
             observe(last, of: data, direction, command: command)

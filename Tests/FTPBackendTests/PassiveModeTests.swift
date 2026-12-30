@@ -203,6 +203,21 @@ struct Transcript_FTP_PassiveMode {
         }
     }
 
+    /// The server can keep the offset of a `REST`, and the next download would miss its first bytes.
+    @Test func aCancelAfterRESTEndsTheSession() async throws {
+        let clock = CancellingClock()
+        try await playTransfer(passive + "C: REST 3\nS: 350 OK", clock: clock) { session in
+            await #expect(throws: VFSError.cancelled) {
+                try await Task {
+                    // Two each for `EPSV`, the data connection and `REST`.
+                    clock.cancelThisTask(atReading: 6)
+                    _ = try await session.download("RETR", name, after: [FTPCommand("REST", Array("3".utf8))])
+                }.value
+            }
+            await #expect(throws: VFSError.connectionLost) { _ = try await session.command(CommandLine("PWD")) }
+        }
+    }
+
     // MARK: - The end of an upload
 
     @Test func anUploadIsCompleteOnlyAfter226() async throws {
@@ -556,5 +571,32 @@ struct Transcript_FTP_PassiveMode {
             clock.advance(by: step)
         }
         try await task.value
+    }
+}
+
+/// Cancels a task when that task reads the time, which is between two commands.
+private final class CancellingClock: Clock {
+    private let state = Mutex((task: 0, left: 0))
+
+    func cancelThisTask(atReading count: Int) {
+        let task = withUnsafeCurrentTask { $0.hashValue }
+        state.withLock { $0 = (task, count) }
+    }
+
+    var now: SuspendingClock.Instant {
+        withUnsafeCurrentTask { task in
+            let isDue = state.withLock { state in
+                guard state.task == task.hashValue else { return false }
+                state.left -= 1
+                return state.left == 0
+            }
+            if isDue { task?.cancel() }
+        }
+        return SuspendingClock().now
+    }
+    var minimumResolution: Duration { SuspendingClock().minimumResolution }
+
+    func sleep(until deadline: SuspendingClock.Instant, tolerance: Duration?) async throws {
+        try await SuspendingClock().sleep(until: deadline, tolerance: tolerance)
     }
 }
