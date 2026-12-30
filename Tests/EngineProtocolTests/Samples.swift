@@ -72,7 +72,7 @@ enum Samples {
                 Conflict(
                     jobID: id, itemID: 7, kind: .partialExists, source: entry, destination: entry, remaining: 2,
                     canResume: true, sourceLocation: location, destinationLocation: connectionLocation,
-                    isAboutOldFile: true)),
+                    isAboutOldFile: true, rememberedChoice: .resume)),
             .logLine(logLine), .connectionNotice(ConnectionNotice(connection: id, text: "Touch your security key")),
             .connectionNotice(
                 ConnectionNotice(connection: id, kind: .hostKeyNotSaved(host: "example.org", port: 22))),
@@ -170,7 +170,7 @@ enum Samples {
     }()
     static let jobStateChange = JobStateChange(
         jobID: id, state: .paused, pauseReason: .destinationFull, counters: counters, changedDirectories: [location],
-        summary: summary, revision: 41)
+        summary: summary, rememberedChoices: [.fileExists: .skip], revision: 41)
 
     private static let otherID = UUID()
     private static let date = Date(timeIntervalSince1970: 1_798_000_000.125)

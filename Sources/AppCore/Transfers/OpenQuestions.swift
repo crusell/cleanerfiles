@@ -13,6 +13,18 @@ struct OpenQuestion {
     func isAlike(_ other: Conflict) -> Bool {
         conflict.kind == other.kind && !conflict.isAboutOldFile && !other.isAboutOldFile
     }
+
+    /// Whether the engine takes this answer for it, if it is one for all of its kind.
+    func accepts(_ choice: ConflictDecision) -> Bool {
+        !conflict.isAboutOldFile && (choice != .resume || conflict.canResume)
+    }
+
+    /// Whether the engine has answered it with one of `choices`, which are of a later event: it was on its way to the app
+    /// when the user gave an answer for all.
+    func isAnswered(by choices: [ConflictKind: ConflictDecision]) -> Bool {
+        guard let choice = choices[conflict.kind], choice != conflict.rememberedChoice else { return false }
+        return accepts(choice)
+    }
 }
 
 /// The open questions of one job, in the order of their numbers. A job can have thousands, so what each event needs

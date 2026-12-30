@@ -15,6 +15,8 @@ struct ConflictSheetContent: Equatable {
         let isEnabled: Bool
         /// Asks once more inside the sheet before it answers.
         let needsConfirmation: Bool
+        /// Likewise if the answer is for all conflicts of the kind.
+        let needsConfirmationForAll: Bool
         var id: ConflictDecision { decision }
     }
 
@@ -41,7 +43,7 @@ struct ConflictSheetContent: Equatable {
         let title: String
         let text: String
         /// Shown as well if the answer is for all conflicts of the kind.
-        let applyToAllText: String
+        let applyToAllText: String?
         let confirmTitle: String
         let backTitle: String
     }
@@ -173,9 +175,12 @@ struct ConflictSheetContent: Equatable {
             ifMissing: kind == .remoteChanged ? text("conflict.card.gone") : text("conflict.card.unknown"))
 
         func choice(
-            _ decision: ConflictDecision, _ title: String, enabled: Bool = true, confirm: Bool = false
+            _ decision: ConflictDecision, _ title: String, enabled: Bool = true, confirm: Bool = false,
+            confirmForAll: Bool = false
         ) -> Choice {
-            Choice(decision: decision, title: title, isEnabled: enabled, needsConfirmation: confirm)
+            Choice(
+                decision: decision, title: title, isEnabled: enabled, needsConfirmation: confirm,
+                needsConfirmationForAll: confirm || confirmForAll)
         }
         let stop = choice(.stop, text("conflict.choice.stop"))
         let skip = choice(.skip, text("conflict.choice.skip"))
@@ -194,7 +199,10 @@ struct ConflictSheetContent: Equatable {
             defaultDecision = .merge
         case .typeMismatch:
             choices = [
-                stop, skip, keepBoth, choice(.replace, text("conflict.choice.replace"), confirm: replacesFolder),
+                stop, skip, keepBoth,
+                // For all it is also for a file that meets a folder later.
+                choice(
+                    .replace, text("conflict.choice.replace"), confirm: replacesFolder, confirmForAll: true),
             ]
             defaultDecision = .keepBoth
         case .caseCollision:
@@ -217,13 +225,19 @@ struct ConflictSheetContent: Equatable {
             defaultDecision = nil
         }
 
-        confirmation = choices.first(where: \.needsConfirmation).map { choice in
+        confirmation = choices.first(where: \.needsConfirmationForAll).map { choice in
             if isOldFile {
                 let oldName = VisibleName.isolated(destination?.name.display ?? name)
                 return Confirmation(
                     decision: choice.decision, title: text("conflict.confirm.oldFile.title \(oldName)"),
-                    text: text("conflict.confirm.oldFile.text"), applyToAllText: "",
+                    text: text("conflict.confirm.oldFile.text"), applyToAllText: nil,
                     confirmTitle: text("conflict.confirm.oldFile.button"), backTitle: text("conflict.confirm.back"))
+            }
+            if !choice.needsConfirmation {
+                return Confirmation(
+                    decision: choice.decision, title: text("conflict.confirm.all.title"),
+                    text: text("conflict.confirm.all.text"), applyToAllText: nil,
+                    confirmTitle: text("conflict.choice.replace"), backTitle: text("conflict.confirm.back"))
             }
             return Confirmation(
                 decision: choice.decision, title: text("conflict.confirm.folder.title \(shown)"),

@@ -62,7 +62,7 @@ struct ConflictSheet: View {
                 Toggle(title, isOn: $applyToAll)
             }
             ConflictButtons(content: content, later: later) { choice in
-                if choice.needsConfirmation {
+                if isForAll ? choice.needsConfirmationForAll : choice.needsConfirmation {
                     confirming = true
                 } else {
                     send(choice.decision)
@@ -75,8 +75,8 @@ struct ConflictSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             heading(step.title)
             Text(step.text).fixedSize(horizontal: false, vertical: true)
-            if applyToAll {
-                Text(step.applyToAllText).fixedSize(horizontal: false, vertical: true)
+            if isForAll, let applyToAllText = step.applyToAllText {
+                Text(applyToAllText).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
                 Spacer()
@@ -93,6 +93,8 @@ struct ConflictSheet: View {
         }
     }
 
+    private var isForAll: Bool { applyToAll && content.applyToAllTitle != nil }
+
     private func heading(_ title: String) -> some View {
         Text(title).font(.headline).lineLimit(4).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
             .help(title).accessibilityLabel(title).accessibilityAddTraits(.isHeader)
@@ -101,7 +103,7 @@ struct ConflictSheet: View {
     private func send(_ decision: ConflictDecision) {
         guard !answered else { return }
         answered = true
-        answer(decision, decision != .stop && content.applyToAllTitle != nil && applyToAll)
+        answer(decision, decision != .stop && isForAll)
     }
 }
 

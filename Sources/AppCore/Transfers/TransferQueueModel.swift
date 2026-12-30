@@ -218,12 +218,16 @@ import VFS
                 if change.counters.pendingDecisions == 0 || change.state.isTerminal {
                     unknown.questions = OpenQuestions()
                 }
+                unknown.questions.removeAll { $0.isAnswered(by: change.rememberedChoices) }
             }
         }
         if let known = revisions[id], change.revision <= known { return false }
         revisions[id] = change.revision
         eventMarks[id] = sentRequests
         if change.counters.pendingDecisions == 0 || change.state.isTerminal { dropQuestions(of: id) }
+        if !change.rememberedChoices.isEmpty {
+            removeQuestions(of: id) { $0.isAnswered(by: change.rememberedChoices) }
+        }
         update(id) { row in
             apply(change, to: &row)
             row.question = newestKind(of: id)
@@ -634,7 +638,7 @@ import VFS
         // What the engine answers with it (transfers.md section 9.3).
         let isAnswered = { (question: OpenQuestion) in
             decision == .stop || question.conflict.itemID == conflict.itemID
-                || applyToAll && question.isAlike(conflict) && (decision != .resume || question.conflict.canResume)
+                || applyToAll && question.isAlike(conflict) && question.accepts(decision)
         }
         let taken = questions[id]?.list.filter(isAnswered) ?? []
         removeQuestions(of: id, where: isAnswered)

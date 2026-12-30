@@ -88,7 +88,7 @@ struct Unit_App_ConflictSheet {
         #expect(decisions(file) == [.stop, .skip, .keepBoth, .replace])
         #expect(file.choices.map(\.title) == ["Stop", "Skip", "Keep Both", "Replace"])
         #expect(file.defaultDecision == .keepBoth)
-        #expect(file.choices.allSatisfy { $0.isEnabled && !$0.needsConfirmation })
+        #expect(file.choices.allSatisfy { $0.isEnabled && !$0.needsConfirmationForAll })
 
         let folder = content(conflict(.directoryExists))
         #expect(decisions(folder) == [.stop, .skip, .keepBoth, .merge, .replaceFolder])
@@ -104,6 +104,10 @@ struct Unit_App_ConflictSheet {
         let ontoFile = content(
             conflict(.typeMismatch, source: entry("a.txt", .directory), destination: entry("a.txt")))
         #expect(ontoFile.choices.allSatisfy { !$0.needsConfirmation })
+        // For all, a later one can replace a folder.
+        #expect(ontoFile.choices.filter(\.needsConfirmationForAll).map(\.decision) == [.replace])
+        #expect(ontoFile.confirmation?.text.contains("replaces that folder too") == true)
+        #expect(mismatch.choices.filter(\.needsConfirmationForAll).map(\.decision) == [.replace])
 
         let cased = content(conflict(.caseCollision))
         #expect(decisions(cased) == [.stop, .skip, .keepBoth])
@@ -322,7 +326,7 @@ struct Unit_App_ConflictSheet {
                 texts += [card.heading, card.size ?? "", card.date ?? "", card.missing ?? ""] + card.labels
             }
             if let step = value.confirmation {
-                texts += [step.title, step.text, step.confirmTitle, step.backTitle, step.applyToAllText]
+                texts += [step.title, step.text, step.confirmTitle, step.backTitle, step.applyToAllText ?? ""]
             }
             #expect(texts.allSatisfy { !$0.hasPrefix("conflict.") })
         }

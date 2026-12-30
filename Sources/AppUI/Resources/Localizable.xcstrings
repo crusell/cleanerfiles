@@ -918,6 +918,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Stop" } }
       }
     },
+    "conflict.confirm.all.text" : {
+      "comment" : "Conflict sheet: confirmation of replacing all items of another type, the first of which replaces no folder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "If a file meets a folder with its name later in this transfer, it replaces that folder too. Everything in the folder goes to the Trash where the destination has one, and is deleted for good otherwise." } }
+      }
+    },
+    "conflict.confirm.all.title" : {
+      "comment" : "Conflict sheet: title of the confirmation of replacing all items of another type",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Replace also folders without asking again?" } }
+      }
+    },
     "conflict.confirm.back" : {
       "comment" : "Conflict sheet: button of the confirmation step",
       "extractionState" : "manual",

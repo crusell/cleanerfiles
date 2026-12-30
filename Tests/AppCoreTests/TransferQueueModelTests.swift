@@ -691,6 +691,29 @@ struct Unit_App_TransferQueueModel {
         #expect(model.openQuestions == [cannotResume, oldFile, otherKind, otherJob])
     }
 
+    /// The engine has raised them before it got the answer for all, and has answered them with it.
+    @Test func aQuestionThatWasOnItsWayGoesWithTheNextStateOfTheJob() async throws {
+        let id = UUID()
+        try await loadAsking(id)
+        raise(question(id, 1), question(id, 2, .directoryExists))
+        try await resolve(question(id, 1), .replace, applyToAll: true)
+        var asksAgain = question(id, 4)
+        asksAgain.rememberedChoice = .replace
+        let oldFile = question(id, 5, .partialExists, canResume: true, isAboutOldFile: true)
+        raise(question(id, 3), oldFile)
+        var answered = JobStateChange(
+            jobID: id, state: .running, pauseReason: nil, counters: counters(decisions: 2), changedDirectories: [],
+            summary: nil, rememberedChoices: [.fileExists: .replace, .partialExists: .resume], revision: 1)
+        #expect(model.receive(.jobStateChanged(answered)))
+        #expect(model.openQuestions == [question(id, 2, .directoryExists), oldFile])
+
+        let cannotResume = question(id, 6, .partialExists)
+        raise(asksAgain, cannotResume)
+        answered.revision = 2
+        #expect(model.receive(.jobStateChanged(answered)))
+        #expect(model.openQuestions == [question(id, 2, .directoryExists), oldFile, asksAgain, cannotResume])
+    }
+
     @Test func stopAndAnOldFileAreNeverForAll() async throws {
         let id = UUID()
         try await loadAsking(id)

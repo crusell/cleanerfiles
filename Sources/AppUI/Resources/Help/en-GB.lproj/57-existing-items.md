@@ -29,7 +29,7 @@ A file can be left over under the name that a replaced file gets for a moment, w
 
 ## Apply to all
 
-When more questions of the same kind can follow, the sheet has the box **Apply to all further conflicts of this kind**. It also says how many are waiting now, if there are any. Tick it to give the same answer to every other question of this kind in this transfer: those that are waiting and those that would come later. With **Replace**, every later file of this transfer that already exists is then replaced without a question. It does not answer questions of another kind, such as those about folders when you have answered about files, or those of another transfer. **Stop** and a leftover older file are never applied to all. If you choose **Resume** for all, items that cannot be continued still ask.
+When more questions of the same kind can follow, the sheet has the box **Apply to all further conflicts of this kind**. It also says how many are waiting now, if there are any. Tick it to give the same answer to every other question of this kind in this transfer: those that are waiting and those that would come later. With **Replace**, every later file of this transfer that already exists is then replaced without a question. If you choose **Replace** where one side is a file and the other a folder, CleanerFiles first asks you to confirm, because a later file can then replace a whole folder. It does not answer questions of another kind, such as those about folders when you have answered about files, or those of another transfer. **Stop** and a leftover older file are never applied to all. If you choose **Resume** for all, items that cannot be continued still ask.
 
 ## Decide later
 

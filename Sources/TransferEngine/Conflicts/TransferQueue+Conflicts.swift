@@ -130,7 +130,7 @@ extension JobChange {
                 Conflict(
                     jobID: job.job.id, itemID: id, kind: kind, source: source, destination: destination, remaining: 0,
                     canResume: canResume, sourceLocation: item.item.source, destinationLocation: item.target,
-                    isAboutOldFile: isAboutOldFile))
+                    isAboutOldFile: isAboutOldFile, rememberedChoice: job.rememberedChoices[kind]))
         }
     }
 
