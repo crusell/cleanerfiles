@@ -82,6 +82,44 @@ struct Unit_VFS_ConformanceProof {
         #expect(outcome.isFailed, "\(outcome)")
     }
 
+    /// `stat` may be finer than the listing, but not beside what the listing says, and not coarser.
+    @Test(arguments: [
+        (Timestamp.Precision.minute, Int64(0), true), (.minute, 60, false), (.minute, -60, false), (.second, 0, true),
+        (.second, 1, false), (.day, 0, true),
+    ])
+    func aCoarserTimeInTheListing(_ precision: Timestamp.Precision, _ offset: Int64, passes: Bool) async throws {
+        let subject = try await InMemorySubjects.fresh(name: "coarse", capabilities: .inMemoryDefault)
+        let coarse = InMemorySubjects.wrapping(subject) { base in
+            var fileSystem = ForwardingFileSystem(base)
+            fileSystem.listOverride = { base, path in
+                AsyncThrowingStream { continuation in
+                    Task {
+                        do {
+                            for try await batch in base.list(path) {
+                                continuation.yield(batch.map { Self.rounded($0, precision, offset) })
+                            }
+                            continuation.finish()
+                        } catch { continuation.finish(throwing: error) }
+                    }
+                }
+            }
+            return fileSystem
+        }
+        let outcome = await (try check("C07")).run(coarse)
+        #expect(outcome.isFailed == !passes, "\(outcome)")
+    }
+
+    private static func rounded(_ entry: Entry, _ precision: Timestamp.Precision, _ offset: Int64) -> Entry {
+        let time = entry.modified.map {
+            Timestamp(
+                seconds: $0.seconds / precision.seconds * precision.seconds + offset, nanoseconds: 0,
+                precision: precision, zoneKnown: $0.zoneKnown)
+        }
+        return Entry(
+            name: entry.name, kind: entry.kind, size: entry.size, modified: time, isHidden: entry.isHidden,
+            backendSpecific: entry.backendSpecific)
+    }
+
     /// The root of S3 takes no entries, but the folders in it do. Any other difference is a mistake of the backend.
     @Test func onlyReadOnlyMayDifferAtTheRootInC01() async throws {
         let subject = try await InMemorySubjects.fresh(name: "root", capabilities: .inMemoryDefault)

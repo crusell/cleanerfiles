@@ -62,6 +62,9 @@ actor FTPSession {
     var refusesEPSV = false
     /// The same of `EPRT`, where `PORT` can be sent.
     var refusesEPRT = false
+    /// A passive transfer failed before it began. The server can take its data connection for a later transfer, if a
+    /// proxy passes it on late (protocols.md section 6.8). Never false again: nothing shows when it is gone.
+    var hasLeftConnection = false
     private var isBusy = false
     private var lastID = 0
     /// The commands that wait for their turn.

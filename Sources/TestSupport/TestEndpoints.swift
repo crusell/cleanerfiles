@@ -20,6 +20,7 @@ extension TestServer {
     public static let ftpNoReuse = TestServer(name: "ftpNoReuse", key: "CFM_TEST_FTP_NOREUSE")
     public static let ftpsImplicit = TestServer(name: "ftpsImplicit", key: "CFM_TEST_FTPS_IMPLICIT")
     public static let ftpLegacy = TestServer(name: "ftpLegacy", key: "CFM_TEST_FTP_LEGACY")
+    public static let ftpBadPASV = TestServer(name: "ftpBadPASV", key: "CFM_TEST_FTP_BADPASV")
     public static let ftpSFTPGo = TestServer(name: "ftpSFTPGo", key: "CFM_TEST_FTP_SFTPGO")
     public static let ftpProFTPD = TestServer(name: "ftpProFTPD", key: "CFM_TEST_FTP_PROFTPD")
     public static let s3Main = TestServer(name: "s3Main", key: "CFM_TEST_S3_MAIN")

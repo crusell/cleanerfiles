@@ -79,6 +79,7 @@ extension FTPSession {
             if let opened {
                 error = await failure(vfsError(error), reply: refusal, of: request, on: connection, opened)
                 opened.end(.connectionLost)
+                if mode == .passive { hasLeftConnection = true }
             }
             endTurn()
             throw error

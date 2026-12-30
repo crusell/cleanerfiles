@@ -34,17 +34,29 @@ actor FTPUpload: ByteSink {
 }
 
 /// `failure` gives the error of a refusal that comes after the first reply.
-struct FTPDownload: ByteSource {
+actor FTPDownload: ByteSource {
     private let content: any ByteSource
     private let failure: @Sendable (any Error) async -> VFSError
+    private let checkEmpty: @Sendable () async throws -> Void
+    private var isEmpty = true
 
-    init(_ content: any ByteSource, failure: @escaping @Sendable (any Error) async -> VFSError) {
+    /// `checkEmpty` is called at the end if no byte came.
+    init(
+        _ content: any ByteSource, failure: @escaping @Sendable (any Error) async -> VFSError,
+        checkEmpty: @escaping @Sendable () async throws -> Void
+    ) {
         self.content = content
         self.failure = failure
+        self.checkEmpty = checkEmpty
     }
 
     func read(upTo count: Int) async throws -> Data? {
-        do { return try await content.read(upTo: count) } catch { throw await failure(error) }
+        do {
+            let data = try await content.read(upTo: count)
+            if data == nil, isEmpty { try await checkEmpty() }
+            isEmpty = false
+            return data
+        } catch { throw await failure(error) }
     }
 
     func close() async { await content.close() }

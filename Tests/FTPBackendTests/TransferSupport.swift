@@ -40,13 +40,15 @@ func transferServer(_ script: String) throws -> TranscriptServer {
     try TranscriptServer(Transcript(name: "inline", text: login + script))
 }
 
-/// Logs in to a server on 127.0.0.1.
+/// Logs in as `demo`.
 func transferSession(
-    port: UInt16, mode: FTPDataMode = .passive, keepsAlive: Bool = true, limits: FTPTimeLimits = FTPTimeLimits(),
-    clock: any Clock<Duration> = SuspendingClock(), asksForUTF8: Bool = true
+    host: String = "127.0.0.1", port: UInt16, mode: FTPDataMode = .passive, keepsAlive: Bool = true,
+    limits: FTPTimeLimits = FTPTimeLimits(), clock: any Clock<Duration> = SuspendingClock(), asksForUTF8: Bool = true
 ) async throws -> FTPSession {
-    try await FTPSession.connect(
-        to: spec(port: port), mode: mode, keepsAliveDuringTransfers: keepsAlive, asksForUTF8: asksForUTF8,
+    var spec = spec(port: port)
+    spec.host = host
+    return try await FTPSession.connect(
+        to: spec, mode: mode, keepsAliveDuringTransfers: keepsAlive, asksForUTF8: asksForUTF8,
         makeTLSConfiguration: noTLS,
         needCredential: { _ in Secret(bytes: "secret".utf8) }, limits: limits, clock: clock)
 }
@@ -66,6 +68,24 @@ func playTransfer(
         Issue.record(error)
     }
     await session.disconnect()
+    return try await server.finish()
+}
+
+/// Connects a file system, runs `body` and plays the transcript to its end. Returns what the server received on data
+/// connections.
+@discardableResult
+func playFiles(
+    _ transcript: Transcript, mode: FTPDataMode = .passive, options: FTPOptions = FTPOptions(),
+    temporaryName: @escaping @Sendable () -> String = { ".aside" }, _ body: (FTPFileSystem) async throws -> Void
+) async throws -> [UInt8] {
+    let server = try TranscriptServer(transcript)
+    let files = FTPFileSystem(
+        id: .connection(UUID()),
+        session: try await transferSession(port: server.port, mode: mode, asksForUTF8: options.encoding == .utf8),
+        options: options,
+        temporaryName: temporaryName)
+    do { try await body(files) } catch { Issue.record(error) }
+    await files.disconnect()
     return try await server.finish()
 }
 

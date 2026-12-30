@@ -1,0 +1,37 @@
+# ftp/closing-421.transcript
+# 421 in the middle of a download.
+# Source: our own test server vsftpd 3.0.5, dialogue of 2026-12-30; the 421 (RFC 959) and the files are made up.
+# Licence: this project's own
+
+S: 220 (vsFTPd 3.0.5)
+C: USER demo
+S: 331 Please specify the password.
+C: PASS *
+S: 230 Login successful.
+C: FEAT
+S: 211-Features:
+S:  EPRT
+S:  EPSV
+S:  MDTM
+S:  PASV
+S:  REST STREAM
+S:  SIZE
+S:  TVFS
+S:  UTF8
+S: 211 End
+C: OPTS UTF8 ON
+S: 200 Always in UTF8 mode.
+C: TYPE I
+S: 200 Switching to Binary mode.
+C: SYST
+S: 215 UNIX Type: L8
+C: PWD
+S: 257 "/" is the current directory
+C: EPSV
+S: 229 Entering Extended Passive Mode (|||{dataport}|)
+C: RETR /pub/notes.txt
+S: 150 Opening BINARY mode data connection for /pub/notes.txt (7 bytes).
+D: hello
+S: 421 Service not available, closing control connection.
+S: close
+D: abort
