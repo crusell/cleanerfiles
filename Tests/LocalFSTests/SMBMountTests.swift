@@ -114,7 +114,9 @@
                         let mountPoint = try DiskFileSystem.path(try await image.attach())
                         let start = ContinuousClock.now
                         for await volumes in updates where volumes.contains(where: { $0.path == mountPoint }) { break }
-                        #expect(ContinuousClock.now - start < .seconds(1))
+                        // Within 1 s on a quiet Mac, 2.3 s seen in a full run. A call that waits for the server blocks for
+                        // more than 60 s.
+                        #expect(ContinuousClock.now - start < .seconds(10))
                     }
                 }
                 result = .success(())

@@ -452,15 +452,17 @@ struct Unit_FTP_ControlTLS {
         #expect(!server.lines.contains { $0.text != "AUTH TLS" })
     }
 
-    /// The certificate names `localhost` only.
-    @Test func aCertificateForAnotherHostIsRejected() async throws {
+    @Test func theCertificateHasToNameTheHost() async throws {
         let server = FTPSServer()
-        try await server.run(isImplicit: false) { tls in
+        try await server.run(isImplicit: false, certificateNames: "DNS:localhost") { tls in
             await #expect(throws: VFSError.certificateRejected(reason: "the certificate could not be verified")) {
-                _ = try await logIn(.ftpsExplicit, to: tls, host: "127.0.0.1")
+                _ = try await logIn(.ftpsExplicit, to: tls)
             }
+            #expect(!server.lines.contains { $0.text != "AUTH TLS" })
+            // The only connection to `localhost` in this target. Somebody else can have the port on `::1`, but rarely.
+            let session = try await logIn(.ftpsExplicit, to: tls, host: "localhost")
+            await session.disconnect()
         }
-        #expect(!server.lines.contains { $0.text != "AUTH TLS" })
     }
 
     @Test func implicitTLSDoesNotAcceptAGreetingInClear() async throws {
@@ -515,7 +517,7 @@ struct Unit_FTP_ControlTLS {
 
 /// Logs in as `demo`, and trusts the certificate of `server` if `configuration` does not say otherwise.
 func logIn(
-    _ protocol: ConnectionProtocol, to server: TLSServer, host: String = "localhost",
+    _ protocol: ConnectionProtocol, to server: TLSServer, host: String = "127.0.0.1",
     configuration: TLSConfiguration? = nil
 ) async throws -> FTPSession {
     let configuration = configuration ?? server.clientConfiguration()

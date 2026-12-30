@@ -113,7 +113,7 @@ final class FTPSTransferServer: Sendable {
 
     var port: Int { state.withLock { $0.port } }
 
-    /// Trusts both certificates of this server. They name localhost only, so clients connect with host "localhost".
+    /// Trusts both certificates of this server. They name localhost and 127.0.0.1.
     var clientConfiguration: TLSConfiguration {
         var configuration = TLSConfiguration.makeClientConfiguration()
         configuration.trustRoots = .certificates([certificate, otherCertificate])

@@ -220,8 +220,7 @@ struct Unit_FTP_Reconnect {
         _ protocol: ConnectionProtocol = .ftp, to server: TLSServer, mode: FTPDataMode = .passive,
         clock: any Clock<Duration> = SuspendingClock(), asked: Recorder<CredentialRequest> = Recorder()
     ) async throws -> FTPSession {
-        var spec = spec(`protocol`, port: UInt16(server.port))
-        spec.host = "localhost"
+        let spec = spec(`protocol`, port: UInt16(server.port))
         let configuration = server.clientConfiguration()
         return try await FTPSession.connect(
             to: spec, mode: mode, makeTLSConfiguration: { configuration },
