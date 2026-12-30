@@ -152,7 +152,7 @@ func renameRelation(
     return areFiles ? .hardLinks : .distinct
 }
 
-private func isSameName(_ first: FileName, _ second: FileName, caseSensitive: Bool) -> Bool {
+func isSameName(_ first: FileName, _ second: FileName, caseSensitive: Bool) -> Bool {
     if first == second { return true }
     guard let first = String(validating: first.raw, as: UTF8.self),
         let second = String(validating: second.raw, as: UTF8.self)

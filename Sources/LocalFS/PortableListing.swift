@@ -105,13 +105,18 @@ func attributes(
     return item
 }
 
-/// Uses the volume of the parent directory for an item that is not followed, as a listing does.
+/// Uses the volume of the parent directory for an item that is not followed, as a listing does. The name is the one
+/// that is stored.
 func entry(at path: VFSPath, followSymlinks: Bool) throws -> Entry {
     var status = stat()
     try posixCall(path) { followSymlinks ? stat($0, &status) : lstat($0, &status) }
     let volume = try VolumeFacts(path: followSymlinks ? path : path.parent ?? .root)
     var maker = EntryMaker(directory: path.parent, volume: volume)
-    let name = path.components.last?.raw ?? Data("/".utf8)
+    #if canImport(Darwin)
+        let name = storedName(path) ?? Data("/".utf8)
+    #else
+        let name = path.components.last?.raw ?? Data("/".utf8)
+    #endif
     let item = ItemAttributes(name: name, status: status)
     #if canImport(Darwin)
         let isAPackage = item.kind == .directory && isPackage(followSymlinks ? resolved(path) : path)
