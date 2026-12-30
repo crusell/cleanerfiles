@@ -63,6 +63,16 @@ struct Unit_FTP_Mapping {
         }
     }
 
+    /// The entries would come twice.
+    @Test func aListingThatBreaksOffIsNotRepeated() async throws {
+        let lines = (0..<1500).map { "D: " + line("n\($0)", 1) + "\n" }.joined()
+        try await play(
+            old, passive + "C: CWD /d\nS: 250 OK\nC: LIST -a\nS: 150 Go\n" + lines + "D: close\nS: 551 Failed"
+        ) { files in
+            await expect(.other(domain: "ftp", code: 551, message: "Failed")) { _ = try await files.entries(path("d")) }
+        }
+    }
+
     @Test(arguments: [(FTPOptions.ListCommand.listAll, "LIST -a"), (.list, "LIST")])
     func theListCommandOfTheUser(_ option: FTPOptions.ListCommand, _ command: String) async throws {
         var options = FTPOptions()
@@ -291,6 +301,15 @@ struct Unit_FTP_Mapping {
         let transfer = "C: APPE /d/a b\nS: 150 Go\nR: 5\nR: end\nS: 226 Done\n"
         try await play(["SIZE"], size(3) + passive + transfer + size(8)) { files in
             try await files.writeFile(file, hello, options: WriteOptions(mode: .resume(at: 3)))
+        }
+    }
+
+    /// A refused `ALLO` does not stop the command behind it.
+    @Test func resumeFromTheStart() async throws {
+        let first = passive + "C: ALLO 5\nS: 502 No\nC: REST 0\nS: 350 OK\n"
+        let transfer = "C: STOR /d/a b\nS: 150 Go\nR: 5\nR: end\nS: 226 Done\n"
+        try await play(old, size(0) + first + transfer + size(5)) { files in
+            try await files.writeFile(file, hello, options: WriteOptions(mode: .resume(at: 0), expectedSize: 5))
         }
     }
 
@@ -732,9 +751,9 @@ struct Unit_FTP_Mapping {
 
     /// The path in the text does not count.
     @Test func aNameThatReadsLikeAReason() async throws {
-        let name = path("permission exists")
-        try await play(old, passive + "C: RETR /permission exists\nS: 550 /permission exists: Not found") { files in
-            await expect(.notFound(name)) { _ = try await files.openRead(name, offset: 0) }
+        let name = path("not found")
+        try await play(old, passive + "C: RETR /not found\nS: 550 /not found: Permission denied") { files in
+            await expect(.permissionDenied(name)) { _ = try await files.openRead(name, offset: 0) }
         }
     }
 
