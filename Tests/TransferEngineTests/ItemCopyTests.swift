@@ -523,6 +523,7 @@ struct Unit_Transfer_DataPathCopy {
         await #expect(throws: VFSError.readOnly) { _ = try await copy.setup.run() }
         #expect(recorded.calls.map(\.operation) == [.capabilities])
         #expect(recorded.calls.map(\.paths) == [[try path("to")]])
+        #expect(copy.recordedSource.calls.isEmpty)
         #expect(copy.setup.saved.values.isEmpty)
     }
 
@@ -566,6 +567,61 @@ struct Unit_Transfer_DataPathCopy {
         let setup = ItemCopySetup(source: source, try path("big"), destination: recorded, try path("to/big"))
         await #expect(throws: VFSError.unsupported(operation: "openWrite")) { _ = try await setup.run() }
         #expect(recorded.calls(.freeSpace).count == (isKnown ? 1 : 0))
+    }
+
+    // MARK: Look-ups
+
+    @Test func theErrorOfTheDestinationWinsOverThatOfTheSource() async throws {
+        var copy = try await Case(Way())
+        let (from, to) = (copy.setup.from, copy.setup.to)
+        var source = copy.recordedSource
+        source.before = {
+            if $0.operation == .stat, $0.paths == [from] { throw VFSError.permissionDenied(from) }
+        }
+        var destination = copy.recordedDestination
+        destination.before = { if $0.operation == .stat, $0.paths == [to] { throw VFSError.connectionLost } }
+        copy.setup.source = source
+        copy.setup.destination = destination
+        await #expect(throws: VFSError.connectionLost) { _ = try await copy.setup.run() }
+        #expect(copy.setup.saved.values.isEmpty)
+    }
+
+    /// Whether the temporary name is looked at, and for which data, is known only from the other two answers.
+    @Test func theTemporaryNameIsLookedAtAfterTheFinalNameAndTheSource() async throws {
+        var copy = try await Case(Way())
+        copy.setup.policy = .resume
+        let (atSource, atDestination) = (Gate(), Gate())
+        let answered = Watched(0)
+        let answeredBefore = Recorder<Int>()
+        let (from, to) = (copy.setup.from, copy.setup.to)
+        let temporary = try path("to/.file.cfmpart")
+        var source = copy.recordedSource
+        source.before = {
+            guard $0.operation == .stat, $0.paths == [from] else { return }
+            await atSource.pass()
+            answered.update { $0 += 1 }
+        }
+        var destination = copy.recordedDestination
+        destination.before = {
+            guard $0.operation == .stat else { return }
+            if $0.paths == [to] {
+                await atDestination.pass()
+                answered.update { $0 += 1 }
+            } else if $0.paths == [temporary] {
+                answeredBefore.append(answered.value)
+            }
+        }
+        copy.setup.source = source
+        copy.setup.destination = destination
+        let running = Task { [setup = copy.setup] in try await setup.run(chunkSize: chunk) }
+        await atDestination.reached()
+        atDestination.open()
+        // Time in which a look that does not wait for the source would be made.
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(answeredBefore.values.isEmpty)
+        atSource.open()
+        _ = try await running.value
+        #expect(answeredBefore.values.first == 2)
     }
 
     // MARK: Links

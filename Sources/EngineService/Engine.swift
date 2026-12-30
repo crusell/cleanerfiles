@@ -96,8 +96,17 @@ final class Engine: Sendable {
         guard let hello = greeting.hello.withLock({ $0 }), let knownHosts = greeting.knownHosts.withLock({ $0 }),
             let account
         else { return nil }
+        #if DEBUG
+            // For tests: the configuration of `ssh` then names no file of the user. This runs on the queue of the pools.
+            var isFolder: ObjCBool = false
+            let debugHome = "\(hello.supportDirectory)/debug-home"
+            let hasDebugHome = FileManager.default.fileExists(atPath: debugHome, isDirectory: &isFolder)
+            let home = hasDebugHome && isFolder.boolValue ? debugHome : account.home
+        #else
+            let home = account.home
+        #endif
         return SSHTransportSettings(
-            runtimeDirectory: runtimeDirectory, knownHosts: knownHosts, homeDirectory: account.home,
+            runtimeDirectory: runtimeDirectory, knownHosts: knownHosts, homeDirectory: home,
             userName: account.name, authSocket: hello.sshAuthSock, askpassPath: askpassPath)
     }
 
