@@ -110,6 +110,22 @@ struct Unit_FTP_DataCertificate {
         }
     }
 
+    /// The caller can try again, whatever ends the handshake.
+    @Test(arguments: SecureWay.tls12.filter(\.isUpload), ["226 Done", "421 Bye"])
+    func aHandshakeThatFailsAfterTheReplyIsALostConnection(way: SecureWay, last: String) async throws {
+        let server = try FTPSTransferServer(version: way.version) { _, _ in
+            .init(
+                usesOtherCertificate: true, answersBeforeHandshakeEnds: .milliseconds(50), endsHandshakeWithAlert: true,
+                last: last, endsControl: last.hasPrefix("421"))
+        }
+        try await server.run { server in
+            try await withSecureSession(server, mode: way.mode) { session in
+                await #expect(throws: VFSError.connectionLost) { try await way.transfer(session, [1]) }
+            }
+            #expect(server.commands.count == 1)
+        }
+    }
+
     /// The wait for the end of the handshake has the limit of a connection.
     @Test(arguments: SecureWay.tls12, ["150 Go on", nil])
     func aHandshakeThatDoesNotEndDoesNotHoldTheRefusal(way: SecureWay, first: String?) async throws {

@@ -280,7 +280,9 @@ final class DataHandler: ChannelInboundHandler {
         // Even if it is not the first error.
         // After the reply it says nothing about the TLS session.
         if errorAfterHandshake == nil, isAlertFromServer(error) { state.hasAlert = true }
-        fail(dataError(error))
+        let error = dataError(error)
+        // Only a rejected certificate says more than what came before the end of the handshake.
+        if case .certificateRejected = error { fail(error) } else { fail(errorAfterHandshake ?? error) }
     }
 }
 
