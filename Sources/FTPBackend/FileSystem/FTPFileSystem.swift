@@ -1,0 +1,544 @@
+import Diagnostics
+import Foundation
+import Synchronization
+import VFS
+
+/// The files of an FTP server through one session (protocols.md sections 6.4 and 6.5). A transfer keeps the session until
+/// it ends, and every other call waits for it.
+final class FTPFileSystem: FileSystem {
+    private static let batchSize = 1000
+
+    let id: FileSystemID
+    let session: FTPSession
+    private let encoding: String.Encoding
+    private let options: FTPOptions
+    private let hasMLST: Bool
+    private let isSFTPGo: Bool
+    /// `LIST -a` in place of `LIST`.
+    private let listsAll: Mutex<Bool>
+    private let log: Log
+
+    init(id: FileSystemID, session: FTPSession, options: FTPOptions = FTPOptions(), log: Log = Log(.ftpBackend)) {
+        self.id = id
+        self.session = session
+        self.options = options
+        self.log = log
+        encoding = session.features.supports("UTF8") ? .utf8 : options.encoding.encoding
+        hasMLST = session.features.supports("MLST") || session.features.supports("MLSD")
+        isSFTPGo = session.greeting.lowercased().contains("sftpgo")
+        listsAll = Mutex(options.listCommand != .list)
+    }
+
+    func disconnect() async { await session.disconnect() }
+
+    func capabilities(at path: VFSPath) -> Capabilities {
+        let hasMFMT = session.features.supports("MFMT")
+        return Capabilities(
+            caseSensitive: session.system?.lowercased().contains("windows_nt") != true, resumeRead: hasREST,
+            resumeWrite: true, atomicRename: false, sinkPublishesAtomically: false, bulkRemove: false,
+            copyWithinFileSystem: false, checksums: Set(checksumCommands.keys), setModifiedOnWrite: hasMFMT,
+            setModified: hasMFMT, posixPermissions: hasPermissions, symlinks: false, trash: false, freeSpace: false,
+            maxConcurrentOperations: 1, readOnly: false, limited: false)
+    }
+
+    private var hasREST: Bool { session.features["REST"]?.contains { $0.uppercased().contains("STREAM") } == true }
+
+    /// A server that lists facts says there whether it has permissions. SFTPGo calls itself UNIX and has none.
+    private var hasPermissions: Bool {
+        hasMLST && !session.features.mlstFacts.isEmpty
+            ? session.features.mlstFacts.contains("unix.mode")
+            : !isSFTPGo && session.system?.lowercased().contains("unix") == true
+    }
+
+    func makeName(_ display: String) throws -> FileName {
+        guard let raw = display.precomposedStringWithCanonicalMapping.data(using: encoding) else {
+            throw VFSError.nameInvalid(display)
+        }
+        let name = FileName(raw: raw, display: ListingParser.decoded(raw, encoding))
+        guard name.isPathComponent, !raw.contains(where: isRefused) else { throw VFSError.nameInvalid(display) }
+        return name
+    }
+
+    /// SFTPGo takes a backslash for a slash, so `a\b` would be the file `b` in `a`.
+    private func isRefused(_ byte: UInt8) -> Bool {
+        byte == UInt8(ascii: "\r") || byte == UInt8(ascii: "\n") || isSFTPGo && byte == UInt8(ascii: "\\")
+    }
+
+    /// The path as the server gets it. Every argument with a path comes from here, so a name that is refused is never sent.
+    /// The byte 0xFF goes out once: vsftpd and SFTPGo would take two of them for two, and ProFTPD takes one for one.
+    private func bytes(_ path: VFSPath) throws -> [UInt8] {
+        if let name = path.components.first(where: { $0.raw.contains(where: isRefused) }) {
+            throw VFSError.nameInvalid(name.display)
+        }
+        guard path != .root else { return Array("/".utf8) }
+        return path.components.flatMap { [UInt8(ascii: "/")] + $0.raw }
+    }
+
+    // MARK: - Commands
+
+    /// The reply to one command about `path`. A refusal throws `Reply.refusal`.
+    @discardableResult
+    private func send(_ command: String, _ path: VFSPath, within limit: Duration? = nil) async throws -> Reply {
+        let reply = try await session.send([FTPCommand(command, bytes(path))], within: limit).reply
+        guard reply.code < 400 else { throw reply.refusal(of: command) }
+        return reply
+    }
+
+    /// nil if the server refuses it with a `550`.
+    private func ask(_ command: String, _ path: VFSPath) async throws -> Reply? {
+        do { return try await send(command, path) } catch let error as VFSError where error.ftpRefusal != nil {
+            return nil
+        }
+    }
+
+    // MARK: - Looking
+
+    func list(_ directory: VFSPath) -> AsyncThrowingStream<[Entry], any Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    try await list(directory) { continuation.yield($0) }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: await failure(error, .list, at: directory))
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    private func list(_ directory: VFSPath, _ yield: ([Entry]) -> Void) async throws {
+        let source = try await openListing(directory)
+        var parser = ListingParser(
+            hasMLST ? .mlsd : .list, encoding: encoding, timeZone: options.serverTimeZone, now: Date())
+        do {
+            var batch: [Entry] = []
+            while let piece = try await source.read(upTo: 64 << 10) {
+                batch += try parser.parse(.init(bytes: piece))
+                while batch.count >= Self.batchSize {
+                    yield(Array(batch.prefix(Self.batchSize)))
+                    batch.removeFirst(Self.batchSize)
+                }
+            }
+            batch += try parser.finish()
+            if !batch.isEmpty { yield(batch) }
+        } catch {
+            await source.close()
+            throw error
+        }
+        if parser.unsafeNames + parser.skippedLines > 0 {
+            log.warning(
+                """
+                Left \(.public(String(parser.unsafeNames))) names out of a listing that no path can hold, and \
+                \(.public(String(parser.skippedLines))) lines that could not be read
+                """)
+        }
+    }
+
+    private func openListing(_ directory: VFSPath) async throws -> any ByteSource {
+        let path = try bytes(directory)
+        if hasMLST { return try await session.download("MLSD", path) }
+        // A path with a space would not work as an argument of `LIST`.
+        let folder = [FTPCommand("CWD", path)]
+        if listsAll.withLock({ $0 }) {
+            do { return try await session.download("LIST -a", after: folder) } catch let error as VFSError {
+                guard options.listCommand == .automatic, error.isPermanentRefusal else { throw error }
+            }
+            let source = try await session.download("LIST", after: folder)
+            // Not if the folder was the reason.
+            listsAll.withLock { $0 = false }
+            return source
+        }
+        return try await session.download("LIST", after: folder)
+    }
+
+    func stat(_ path: VFSPath, followSymlinks: Bool) async throws -> Entry {
+        try await reporting(.look, path) {
+            guard let entry = try await entry(path) else { throw VFSError.notFound(path) }
+            guard entry.kind == .symlink, followSymlinks else { return entry }
+            // The server follows the link in these.
+            if try await ask("CWD", path) != nil {
+                return Entry(name: entry.name, kind: .directory, isHidden: entry.isHidden, backendSpecific: [:])
+            }
+            guard session.features.supports("SIZE"), let size = try await size(path) else {
+                throw VFSError.notFound(path)
+            }
+            return Entry(
+                name: entry.name, kind: .file, size: size, modified: try await modified(path),
+                isHidden: entry.isHidden, backendSpecific: [:])
+        }
+    }
+
+    /// nil if there is nothing. Without `MLST` this lists the folder that `path` is in.
+    private func entry(_ path: VFSPath) async throws -> Entry? {
+        guard let name = path.components.last, let parent = path.parent else {
+            try await send("CWD", .root)
+            return Entry(
+                name: FileName(raw: Data("/".utf8)), kind: .directory, isHidden: false, backendSpecific: [:])
+        }
+        if hasMLST {
+            do {
+                let reply = try await send("MLST", path)
+                guard reply.lines.count > 1,
+                    let entry = ListingParser.entry(mlst: reply.lines[1], named: name, encoding)
+                else { throw VFSError.protocolViolation(detail: "no facts in the reply to MLST") }
+                return entry
+            } catch let error as VFSError {
+                guard let refusal = error.ftpRefusal else { throw error }
+                // ProFTPD says "cannot be listed" of what is not there.
+                if meaning(refusal, path) == .permissionDenied { throw VFSError.permissionDenied(path) }
+                return nil
+            }
+        }
+        var found: Entry?
+        do {
+            try await list(parent) { batch in found = found ?? batch.first { $0.name == name } }
+        } catch {
+            switch await failure(error, .list, at: parent) {
+            case .notFound, .notADirectory: return nil
+            case .permissionDenied: throw VFSError.permissionDenied(path)
+            case let error: throw error
+            }
+        }
+        guard let entry = found, entry.kind == .file else { return found }
+        let size = session.features.supports("SIZE") ? try await size(path) : nil
+        return Entry(
+            name: entry.name, kind: .file, size: size ?? entry.size,
+            modified: try await modified(path) ?? entry.modified,
+            created: entry.created, permissions: entry.permissions, isHidden: entry.isHidden, backendSpecific: [:])
+    }
+
+    /// What there is, nil if there is nothing. Unlike `entry` it lists the folder only if there is no other way.
+    private func kind(_ path: VFSPath) async throws -> Entry.Kind? {
+        guard !hasMLST, session.features.supports("SIZE") else { return try await entry(path)?.kind }
+        if try await size(path) != nil { return .file }
+        return try await ask("CWD", path) == nil ? nil : .directory
+    }
+
+    private func size(_ path: VFSPath) async throws -> UInt64? {
+        guard let reply = try await ask("SIZE", path) else { return nil }
+        guard let size = UInt64(reply.word(0)) else {
+            throw VFSError.protocolViolation(detail: "no size in the reply to SIZE")
+        }
+        return size
+    }
+
+    private func modified(_ path: VFSPath) async throws -> Timestamp? {
+        guard session.features.supports("MDTM"), let reply = try await ask("MDTM", path) else { return nil }
+        return ListingLine.utc(Array(reply.word(0).utf8)[...])
+    }
+
+    // MARK: - Reading and writing
+
+    func openRead(_ path: VFSPath, offset: UInt64) async throws -> any ByteSource {
+        guard offset == 0 || hasREST else { throw VFSError.unsupported(operation: "resume") }
+        return try await reporting(.read, path) {
+            do {
+                return try await session.download("RETR", bytes(path), after: offset > 0 ? [Self.rest(offset)] : [])
+            } catch VFSError.other("ftp", 554, _) where offset > 0 {
+                // ProFTPD refuses to start at the end.
+                guard let size = try await remoteSize(path), size <= offset else {
+                    throw VFSError.unsupported(operation: "resume")
+                }
+                return NoBytes()
+            }
+        }
+    }
+
+    private static func rest(_ offset: UInt64) -> FTPCommand { FTPCommand("REST", Array(String(offset).utf8)) }
+
+    func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
+        try await reporting(.write, path) {
+            let target = try bytes(path)
+            var start: UInt64 = 0
+            var command = "STOR"
+            var preparations: [FTPCommand] = []
+            switch options.mode {
+            case .create:
+                switch try await kind(path) {
+                case nil: break
+                case .directory: throw VFSError.isADirectory(path)
+                default: throw VFSError.alreadyExists(path)
+                }
+            case .truncate: break
+            case .resume(let offset):
+                guard try await remoteSize(path) == offset else { throw VFSError.unsupported(operation: "resume") }
+                start = offset
+                if hasREST { preparations = [Self.rest(offset)] } else { command = "APPE" }
+            }
+            if start == 0, let size = options.expectedSize {
+                // Most servers do not need it and say so.
+                preparations.insert(FTPCommand("ALLO", Array(String(size).utf8), canBeRefused: true), at: 0)
+            }
+            let content: any ByteSink
+            do { content = try await session.upload(command, target, after: preparations) } catch let error as VFSError
+            {
+                // ProFTPD does this unless it is told otherwise.
+                if case .resume = options.mode, error.isRefusalToResume {
+                    throw VFSError.unsupported(operation: "resume")
+                }
+                throw error
+            }
+            return FTPUpload(content) { [self, start] sent in
+                // `226` does not prove that the file is complete.
+                if let size = try await remoteSize(path), size != start + sent { throw VFSError.connectionLost }
+                try await setAttributes(of: options, at: path)
+            }
+        }
+    }
+
+    /// nil if the server does not tell it.
+    private func remoteSize(_ path: VFSPath) async throws -> UInt64? {
+        do {
+            return !hasMLST && session.features.supports("SIZE") ? try await size(path) : try await entry(path)?.size
+        } catch let error as VFSError where !error.endsSession { return nil }
+    }
+
+    /// The file is complete.
+    private func setAttributes(of options: WriteOptions, at path: VFSPath) async throws {
+        let capabilities = capabilities(at: path)
+        let changes = AttributeChanges(
+            modified: capabilities.setModifiedOnWrite ? options.modified : nil,
+            permissions: capabilities.posixPermissions ? options.permissions : nil)
+        do { try await change(path, changes) } catch let error as VFSError where !error.endsSession {
+            throw VFSError.attributesNotSet
+        }
+    }
+
+    // MARK: - Changing
+
+    func createDirectory(_ path: VFSPath) async throws {
+        try await reporting(.create, path) {
+            // ProFTPD says that it has made a folder that was there.
+            guard try await kind(path) == nil else { throw VFSError.alreadyExists(path) }
+            try await send("MKD", path)
+        }
+    }
+
+    func remove(_ path: VFSPath) async throws {
+        guard path != .root else { throw VFSError.unsupported(operation: "remove the root folder") }
+        try await reporting(.look, path) {
+            let refusal: VFSError
+            do {
+                try await send("DELE", path)
+                return
+            } catch let error as VFSError {
+                guard error.ftpRefusal != nil else { throw error }
+                refusal = error
+            }
+            do { try await send("RMD", path) } catch let error as VFSError {
+                guard error.ftpRefusal != nil else { throw error }
+                guard let kind = try await entry(path)?.kind else { throw VFSError.notFound(path) }
+                guard kind == .directory else { throw refusal }
+                // vsftpd and SFTPGo do not say why.
+                var isEmpty = true
+                try await list(path) { _ in isEmpty = false }
+                throw isEmpty ? error : VFSError.directoryNotEmpty(path)
+            }
+        }
+    }
+
+    func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
+        let commands = [FTPCommand("RNFR", try bytes(from)), FTPCommand("RNTO", try bytes(to))]
+        if from == to {
+            _ = try await stat(from, followSymlinks: false)
+            return
+        }
+        // vsftpd replaces a file without being asked to. A new spelling of the same name is no other file, and must not be
+        // removed below.
+        let isSameFile = !capabilities(at: to).caseSensitive && isSpelling(from, of: to)
+        let target = isSameFile ? nil : try await reporting(.look, to) { try await kind(to) }
+        if target != nil {
+            // The source counts first.
+            guard try await reporting(.look, from, { try await kind(from) }) != nil else {
+                throw VFSError.notFound(from)
+            }
+            if !overwrite { throw VFSError.alreadyExists(to) }
+            if target == .directory { throw VFSError.isADirectory(to) }
+        }
+        var (reply, index) = try await session.send(commands)
+        if index == 1, reply.code >= 500, target != nil {
+            // The server does not replace a file.
+            guard try await kind(from) != .directory else { throw VFSError.notADirectory(to) }
+            _ = try await reporting(.look, to) { try await send("DELE", to) }
+            (reply, index) = try await session.send(commands)
+        }
+        guard reply.code >= 400 else { return }
+        let refusal = reply.refusal(of: commands[index].name)
+        throw index == 0 ? await failure(refusal, .look, at: from) : await failure(refusal, .create, at: to)
+    }
+
+    private func isSpelling(_ path: VFSPath, of other: VFSPath) -> Bool {
+        path.components.map { $0.display.lowercased() } == other.components.map { $0.display.lowercased() }
+    }
+
+    func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws {
+        try await reporting(.look, path) { try await change(path, changes) }
+    }
+
+    private func change(_ path: VFSPath, _ changes: AttributeChanges) async throws {
+        let capabilities = capabilities(at: path)
+        let time = changes.modified.flatMap { Self.time($0.seconds) }
+        let names: [(String, Bool)] = [
+            ("modified", changes.modified != nil && (time == nil || !capabilities.setModified)),
+            ("created", changes.created != nil),
+            ("permissions", changes.permissions != nil && !capabilities.posixPermissions),
+            ("owner", changes.owner != nil), ("group", changes.group != nil), ("locked", changes.locked != nil),
+            ("tags", changes.tags != nil),
+        ]
+        if let first = names.first(where: \.1) { throw VFSError.unsupported(operation: first.0) }
+        if let time { try await set("modified", "MFMT \(time)", path) }
+        if let mode = changes.permissions {
+            try await set("permissions", "SITE CHMOD \(String(mode & 0o7777, radix: 8))", path)
+        }
+    }
+
+    private func set(_ field: String, _ command: String, _ path: VFSPath) async throws {
+        do { try await send(command, path) } catch VFSError.unsupported {
+            throw VFSError.unsupported(operation: field)
+        }
+    }
+
+    /// `YYYYMMDDHHMMSS`, nil for a year that does not fit.
+    private static func time(_ seconds: Int64) -> String? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let date = calendar.dateComponents(
+            [.era, .year, .month, .day, .hour, .minute, .second],
+            from: Date(timeIntervalSince1970: TimeInterval(seconds)))
+        guard date.era == 1, let year = date.year, year <= 9999 else { return nil }
+        let rest = [date.month, date.day, date.hour, date.minute, date.second].map { padded($0 ?? 0, 2) }
+        return padded(year, 4) + rest.joined()
+    }
+
+    private static func padded(_ number: Int, _ count: Int) -> String {
+        let digits = String(number)
+        return String(repeating: "0", count: max(0, count - digits.count)) + digits
+    }
+
+    // MARK: - Checksums
+
+    /// The names of the algorithms for `HASH`, or the commands without it.
+    private var checksumCommands: [ChecksumAlgorithm: String] {
+        let features = session.features
+        guard let hash = features["HASH"] else {
+            return [.crc32: "XCRC", .md5: "XMD5", .sha1: "XSHA1", .sha256: "XSHA256"].filter {
+                features.supports($0.value)
+            }
+        }
+        let offered = hash.flatMap { $0.uppercased().replacing("*", with: "").split(separator: ";") }.map(String.init)
+        return [.crc32: "CRC32", .md5: "MD5", .sha1: "SHA-1", .sha256: "SHA-256"].filter { offered.contains($0.value) }
+    }
+
+    func checksum(_ path: VFSPath, algorithm: ChecksumAlgorithm) async throws -> Data {
+        guard let name = checksumCommands[algorithm] else { throw VFSError.unsupported(operation: "checksum") }
+        return try await reporting(.read, path) {
+            // The server reads the file, at 10 MB/s at least.
+            let size = try await remoteSize(path) ?? 0
+            let limit = session.limits.reply + .seconds(size / 10_000_000)
+            let hasHASH = session.features.supports("HASH")
+            let commands =
+                hasHASH
+                ? [FTPCommand("OPTS HASH", Array(name.utf8)), FTPCommand("HASH", try bytes(path))]
+                : [FTPCommand(name, try bytes(path))]
+            let (reply, index) = try await session.send(commands, within: limit)
+            guard reply.code < 400 else { throw reply.refusal(of: commands[index].name) }
+            // `213 SHA-256 0-49 <sum> <name>`, or without `HASH` `250 <sum>`.
+            let length = [.crc32: 4, .md5: 16, .sha1: 20, .sha256: 32][algorithm] ?? 0
+            guard !hasHASH || reply.word(0).uppercased() == name,
+                let sum = Data(hex: reply.word(hasHASH ? 2 : 0), count: length)
+            else { throw VFSError.protocolViolation(detail: "no checksum in the reply to \(commands[index].name)") }
+            return sum
+        }
+    }
+
+    // MARK: - Errors
+
+    /// What was asked for, which decides what a refusal without a reason means.
+    private enum Purpose {
+        case list, look, read, write
+        /// The path is new.
+        case create
+    }
+
+    private func reporting<Result>(
+        _ purpose: Purpose, _ path: VFSPath, _ body: () async throws -> Result
+    ) async throws -> Result {
+        do { return try await body() } catch { throw await failure(error, purpose, at: path) }
+    }
+
+    private func meaning(_ refusal: (code: Int, text: String), _ path: VFSPath) -> RefusalMeaning? {
+        let text = (try? bytes(path)).map { ListingParser.decoded($0, encoding) } ?? ""
+        return RefusalMeaning(code: refusal.code, text: refusal.text, path: text)
+    }
+
+    /// The last rows of the table in protocols.md section 6.5: by the text, and if that does not tell, by a look at what is
+    /// there.
+    private func failure(_ error: any Error, _ purpose: Purpose, at path: VFSPath) async -> VFSError {
+        guard let error = error as? VFSError else { return .connectionLost }
+        guard let refusal = error.ftpRefusal else { return error }
+        let meaning = meaning(refusal, path)
+        // SFTPGo and ProFTPD say of a file that it does not exist when they are to list it.
+        if let meaning, purpose != .list || meaning == .permissionDenied { return meaning.error(at: path) }
+        do {
+            switch try await entry(path)?.kind {
+            case .directory?:
+                if purpose == .read || purpose == .write { return .isADirectory(path) }
+                if purpose == .create { return .alreadyExists(path) }
+                return meaning == .notFound
+                    ? .permissionDenied(path) : meaning?.error(at: path) ?? .permissionDenied(path)
+            case .some:
+                if purpose == .list { return .notADirectory(path) }
+                return purpose == .create ? .alreadyExists(path) : .permissionDenied(path)
+            case nil:
+                guard purpose == .create || purpose == .write, let parent = path.parent,
+                    try await entry(parent)?.kind == .directory
+                else { return .notFound(path) }
+                return .permissionDenied(path)
+            }
+        } catch {
+            return error as? VFSError ?? .connectionLost
+        }
+    }
+}
+
+extension VFSError {
+    /// Nothing more can be asked.
+    fileprivate var endsSession: Bool { [.connectionLost, .timedOut, .cancelled].contains(self) }
+
+    /// A `5xx`.
+    fileprivate var isPermanentRefusal: Bool {
+        switch self {
+        case .unsupported: true
+        case .other("ftp", 500..., _): true
+        default: false
+        }
+    }
+
+    fileprivate var isRefusalToResume: Bool {
+        switch self {
+        case .unsupported, .other("ftp", 451, _), .other("ftp", 554, _): true
+        default: false
+        }
+    }
+}
+
+extension Reply {
+    /// Of the first line. Empty if there are not so many.
+    fileprivate func word(_ index: Int) -> String {
+        let words = (lines.first ?? []).split(separator: UInt8(ascii: " "))
+        return index < words.count ? String(decoding: words[index], as: UTF8.self) : ""
+    }
+}
+
+extension Data {
+    /// nil if `hex` is no number that fits in `count` bytes. Some servers leave out the zeros at the start.
+    fileprivate init?(hex: String, count: Int) {
+        guard !hex.isEmpty, hex.utf8.count <= 2 * count,
+            hex.utf8.allSatisfy({ Character(UnicodeScalar($0)).isHexDigit })
+        else { return nil }
+        let digits = Array(String(repeating: "0", count: 2 * count - hex.utf8.count) + hex)
+        self.init(
+            stride(from: 0, to: digits.count, by: 2).compactMap { UInt8(String(digits[$0...($0 + 1)]), radix: 16) })
+    }
+}

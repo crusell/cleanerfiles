@@ -36,6 +36,8 @@ actor FTPSession {
     nonisolated let features: Features
     /// The reply to `SYST`, nil if the server refuses it.
     nonisolated let system: String?
+    /// The text of the greeting, which can name the program of the server.
+    nonisolated let greeting: String
     /// The login folder, as the server names it. nil if it does not tell.
     nonisolated let home: [UInt8]?
 
@@ -61,10 +63,11 @@ actor FTPSession {
     private var keepAlive: Task<Void, Never>?
 
     private init(
-        connection: ControlConnection, agreed: Agreed, isSecure: Bool, mode: FTPDataMode,
+        connection: ControlConnection, greeting: String, agreed: Agreed, isSecure: Bool, mode: FTPDataMode,
         keepsAliveDuringTransfers: Bool, password: Secret?, limits: FTPTimeLimits, clock: any Clock<Duration>
     ) {
         self.connection = connection
+        self.greeting = greeting
         features = agreed.features
         system = agreed.system
         home = agreed.home
@@ -107,12 +110,13 @@ actor FTPSession {
         return line
     }
 
-    /// Sends a command and waits for the reply to it in `body`. The caller has the turn.
-    func exchange<T: Sendable>(_ body: () async throws -> T) async throws -> T {
+    /// Sends a command and waits for the reply to it in `body`, for as long as `limit` or else that of a reply. The
+    /// caller has the turn.
+    func exchange<T: Sendable>(within limit: Duration? = nil, _ body: () async throws -> T) async throws -> T {
         // The turn can come before `leaveQueue`. Nothing has been sent, so the connection stays.
         guard !Task.isCancelled else { throw VFSError.cancelled }
         do {
-            return try await connection.limited(to: limits.reply, by: clock, body)
+            return try await connection.limited(to: limit ?? limits.reply, by: clock, body)
         } catch {
             isOpen = false
             throw error
@@ -215,12 +219,13 @@ extension FTPSession {
                 try await connection.startTLS(
                     TLSSession(context: context, serverHostname: isAddress ? nil : spec.host))
             }
-            try await connection.limited(to: limits.connect, by: clock) {
+            let greeting = try await connection.limited(to: limits.connect, by: clock) {
                 let port: UInt16 = spec.protocol == .ftpsImplicit ? 990 : 21
                 try await connection.open(host: spec.host, port: spec.port ?? port)
                 if spec.protocol == .ftpsImplicit { try await startTLS() }
                 let greeting = try await connection.reply()
                 guard greeting.code == 220 else { throw greeting.loginRefusal(of: "connect") }
+                return greeting.text
             }
 
             var loginTime = limits.login
@@ -257,7 +262,7 @@ extension FTPSession {
                 }
             }
             let session = FTPSession(
-                connection: connection, agreed: agreed, isSecure: spec.protocol != .ftp, mode: mode,
+                connection: connection, greeting: greeting, agreed: agreed, isSecure: spec.protocol != .ftp, mode: mode,
                 keepsAliveDuringTransfers: keepsAliveDuringTransfers, password: password, limits: limits, clock: clock)
             await session.startKeepAlive()
             return session
