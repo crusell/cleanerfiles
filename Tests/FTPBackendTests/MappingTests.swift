@@ -218,12 +218,22 @@ struct Unit_FTP_Mapping {
 
     // MARK: - Reading
 
-    /// A listing would need a data connection, and the one that the refusal left over can get in its way.
+    /// A listing would need a data connection, and the one that the refusal left over can get in its way. `CWD` goes first,
+    /// because some servers tell the size of a folder.
     @Test func aRefusedDownloadIsExplainedWithoutAListing() async throws {
-        let refused = passive + "C: RETR /d/a b\nS: 550 Failed\nC: SIZE /d/a b\n"
-        try await play(old, refused + "S: 550 No\nC: CWD /d/a b\nS: 250 OK\n" + refused + "S: 213 5") { files in
+        let refused = passive + "C: RETR /d/a b\nS: 550 Failed\nC: CWD /d/a b\n"
+        try await play(old, refused + "S: 250 OK\n" + refused + "S: 550 No\nC: SIZE /d/a b\nS: 213 5") { files in
             await expect(.isADirectory(file)) { _ = try await files.openRead(file, offset: 0) }
             await expect(.permissionDenied(file)) { _ = try await files.openRead(file, offset: 0) }
+        }
+    }
+
+    /// An answer that is neither yes nor no is not the reason of the refusal.
+    @Test(arguments: ["C: CWD /d/a b\nS: 450 Busy\n", "C: CWD /d/a b\nS: 550 No\nC: SIZE /d/a b\nS: 501 No\n"])
+    func anOddAnswerLeadsToTheListing(_ odd: String) async throws {
+        let folder = listing("d", "LIST -a", ["drwxr-xr-x 1 u g 1 Jan  1  2020 a b"])
+        try await play(old, passive + "C: RETR /d/a b\nS: 550 Failed\n" + odd + folder) { files in
+            await expect(.isADirectory(file)) { _ = try await files.openRead(file, offset: 0) }
         }
     }
 
@@ -487,7 +497,7 @@ struct Unit_FTP_Mapping {
     /// Whatever the reason of the refusal is, the old file stays.
     @Test func aRefusedRenameOverAFile() async throws {
         let refused = target + move + "S: 550 Failed\n" + source
-        let look = "C: SIZE /d/c\nS: 213 1\n"
+        let look = "C: CWD /d/c\nS: 550 No\nC: SIZE /d/c\nS: 213 1\n"
         try await play(
             old,
             refused + aside + "S: 550 Failed\n" + look

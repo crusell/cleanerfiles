@@ -241,13 +241,16 @@ final class FTPFileSystem: FileSystem {
     /// takes a link that leads nowhere for nothing.
     private func kind(_ path: VFSPath) async throws -> Entry.Kind? {
         guard !hasMLST, session.features.supports("SIZE") else { return try await entry(path)?.kind }
-        return try await quickKind(path)
-    }
-
-    /// Without a listing; nil if that does not tell.
-    private func quickKind(_ path: VFSPath) async throws -> Entry.Kind? {
         if try await size(path) != nil { return .file }
         return try await ask("CWD", path) == nil ? nil : .directory
+    }
+
+    /// Without a listing; nil if that does not tell. `CWD` goes first, because some servers tell the size of a folder.
+    private func quickKind(_ path: VFSPath) async throws -> Entry.Kind? {
+        do {
+            if try await ask("CWD", path) != nil { return .directory }
+            return try await size(path) == nil ? nil : .file
+        } catch let error as VFSError where !error.endsSession { return nil }
     }
 
     /// nil also if the server does not know `SIZE`.
