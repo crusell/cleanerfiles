@@ -103,21 +103,6 @@ struct Transcript_S3_Multipart {
             reply(answer))
     }
 
-    private static func uploads(_ items: (key: String, id: String, time: String)..., more: String = "") -> String {
-        reply(
-            "<ListMultipartUploadsResult>\(more)"
-                + items.map {
-                    "<Upload><Key>\($0.key)</Key><UploadId>\($0.id)</UploadId><Initiated>\($0.time)</Initiated></Upload>"
-                }.joined() + "</ListMultipartUploadsResult>")
-    }
-
-    private static func listed(_ answer: String, after marker: String = "") -> Exchange {
-        // Sorted by name, as the signature wants it.
-        Exchange(
-            "GET /b?encoding-type=url&\(marker)prefix=f&\(marker.isEmpty ? "" : "upload-id-marker=u0&")uploads=", answer
-        )
-    }
-
     private static func parts(_ sizes: Int..., from first: Int = 1, next: Int? = nil) -> String {
         reply(
             "<ListPartsResult>"
@@ -128,10 +113,16 @@ struct Transcript_S3_Multipart {
                 }.joined() + "</ListPartsResult>")
     }
 
-    private static let early = "2026-12-29T10:00:00Z"
-    private static let late = "2026-12-29T10:00:01Z"
-    private static let oneUpload = listed(uploads(("f", "u 1", early)))
-    private static let twoParts = Exchange("GET /b/f?uploadId=u%201", parts(4, 4))
+    /// ListParts of the upload with this id, as it is written in the query.
+    private static func listed(_ answer: String, _ id: String = "u%201") -> Exchange {
+        Exchange("GET /b/f?uploadId=\(id)", answer)
+    }
+
+    private static let twoParts = listed(parts(4, 4))
+
+    private static func resume(at offset: UInt64, of size: UInt64, _ id: String? = "u 1") -> WriteOptions {
+        WriteOptions(mode: .resume(at: offset), expectedSize: size, uploadID: id)
+    }
 
     // MARK: - Writing
 
@@ -165,18 +156,61 @@ struct Transcript_S3_Multipart {
         }
     }
 
+    /// So that the caller can save the id before the first byte is sent. Nothing is stored yet, so abort takes it along.
+    @Test func theUploadIsThereAsSoonAsTheSizeCallsForOne() async throws {
+        // The abort does not wait, so it comes last.
+        try await play(
+            Self.isNew + Self.isNew + [Self.created, Self.aborted("u%201", status(204))], sizes: Self.sizes
+        ) { files async throws in
+            // One part is one PutObject.
+            let small = try await files.openWrite(Self.file, options: WriteOptions(mode: .create, expectedSize: 4))
+            #expect(await small.uploadID == nil)
+            await small.abort()
+            let large = try await files.openWrite(Self.file, options: WriteOptions(mode: .create, expectedSize: 5))
+            #expect(await large.uploadID == "u 1")
+            await large.abort()
+            #expect(await large.uploadID == nil)
+        }
+    }
+
+    @Test func anUploadOfUnknownSizeBeginsWithItsFirstPart() async throws {
+        try await play(Self.isNew + [Self.created, Self.part(1, "0123")], sizes: Self.sizes) { files async throws in
+            let sink = try await files.openWrite(Self.file, options: WriteOptions(mode: .create))
+            #expect(await sink.uploadID == nil)
+            try await sink.write(Data("012".utf8))
+            #expect(await sink.uploadID == nil)
+            try await sink.write(Data("3".utf8))
+            #expect(await sink.uploadID == "u 1")
+            await sink.abort()
+            #expect(await sink.uploadID == "u 1")
+        }
+    }
+
+    /// The content can be shorter than it was said to be. An upload cannot be completed without a part.
+    @Test func aWriteThatEndsBeforeItsFirstPartIsStillMade() async throws {
+        let empty = Exchange("PUT /b/f", headers: ["Content-Length: 0"], status(200))
+        try await play(
+            Self.isNew + [Self.created, Self.part(1, "01")] + Self.isNew + [Self.completed(1)] + Self.isNew
+                + [Self.created, empty, Self.aborted("u%201", status(204))],
+            sizes: Self.sizes
+        ) { files async throws in
+            for text in ["01", ""] {
+                try await files.writeFile(
+                    Self.file, Data(text.utf8), options: WriteOptions(mode: .create, expectedSize: 10))
+            }
+        }
+    }
+
     /// Nothing but the whole parts is sent, and the upload stays.
     @Test func anAbortedWriteKeepsItsParts() async throws {
         try await play(
-            Self.isNew + [
-                Self.created, Self.part(1, "0123"), Self.oneUpload, Exchange("GET /b/f?uploadId=u%201", Self.parts(4)),
-            ],
-            sizes: Self.sizes
+            Self.isNew + [Self.created, Self.part(1, "0123"), Self.listed(Self.parts(4))], sizes: Self.sizes
         ) { files async throws in
             let sink = try await files.openWrite(Self.file, options: WriteOptions(mode: .create, expectedSize: 10))
             try await sink.write(Data("012345".utf8))
             await sink.abort()
-            #expect(try await files.resumableWriteOffset(Self.file) == 4)
+            let id = try #require(await sink.uploadID)
+            #expect(try await files.resumableWriteOffset(Self.file, uploadID: id) == 4)
         }
     }
 
@@ -186,7 +220,10 @@ struct Transcript_S3_Multipart {
             Self.isNew + [Self.created, Self.part(1, "0123", 503), Self.aborted("u%201", status(204))],
             sizes: Self.sizes
         ) { files async throws in
-            await #expect(throws: VFSError.serverBusy) { try await files.writeFile(Self.file, Data("0123".utf8)) }
+            let sink = try await files.openWrite(Self.file, options: WriteOptions(mode: .create))
+            await #expect(throws: VFSError.serverBusy) { try await sink.write(Data("0123".utf8)) }
+            await sink.abort()
+            #expect(await sink.uploadID == nil)
         }
     }
 
@@ -209,9 +246,11 @@ struct Transcript_S3_Multipart {
         try await play(
             Self.isNew + [Self.created, Self.part(1, "0123"), Exchange("HEAD /b/f", status(200))], sizes: Self.sizes
         ) { files async throws in
-            await #expect(throws: VFSError.alreadyExists(Self.file)) {
-                try await files.writeFile(Self.file, Data("0123".utf8))
-            }
+            let sink = try await files.openWrite(Self.file, options: WriteOptions(mode: .create))
+            try await sink.write(Data("0123".utf8))
+            await #expect(throws: VFSError.alreadyExists(Self.file)) { try await sink.finish() }
+            await sink.abort()
+            #expect(await sink.uploadID == "u 1")
         }
     }
 
@@ -239,21 +278,55 @@ struct Transcript_S3_Multipart {
 
     @Test func aWriteGoesOnAfterItsParts() async throws {
         try await play(
-            [Self.noFolder, Self.oneUpload, Self.twoParts, Self.part(3, "89"), Self.noFolder, Self.completed(3)],
-            sizes: Self.sizes
+            [Self.noFolder, Self.twoParts, Self.part(3, "89"), Self.noFolder, Self.completed(3)], sizes: Self.sizes
         ) { files async throws in
-            try await files.writeFile(
-                Self.file, Data("89".utf8), options: WriteOptions(mode: .resume(at: 8), expectedSize: 10))
+            let sink = try await files.openWrite(Self.file, options: Self.resume(at: 8, of: 10))
+            #expect(await sink.uploadID == "u 1")
+            try await sink.write(Data("89".utf8))
+            try await sink.finish()
+        }
+    }
+
+    /// "u2" is another upload of the key, and the newer one. No list of the uploads is asked for, so it cannot count.
+    @Test func theGivenUploadCounts() async throws {
+        try await play(
+            [
+                Self.twoParts, Self.listed(Self.parts(4), "u2"), Self.noFolder, Self.twoParts, Self.part(3, "89"),
+                Self.noFolder, Self.completed(3),
+            ], sizes: Self.sizes
+        ) { files async throws in
+            #expect(try await files.resumableWriteOffset(Self.file, uploadID: "u 1") == 8)
+            #expect(try await files.resumableWriteOffset(Self.file, uploadID: "u2") == 4)
+            try await files.writeFile(Self.file, Data("89".utf8), options: Self.resume(at: 8, of: 10))
         }
     }
 
     /// Another client has aborted it, or Garage when another upload completed.
     @Test func anUploadThatIsGoneCannotGoOn() async throws {
         let gone = Exchange("PUT /b/f?partNumber=3&uploadId=u%201", body: "89", refusal(404, "NoSuchUpload"))
-        try await play([Self.noFolder, Self.oneUpload, Self.twoParts, gone], sizes: Self.sizes) { files async throws in
+        try await play([Self.noFolder, Self.twoParts, gone], sizes: Self.sizes) { files async throws in
             await #expect(throws: Self.cannotResume) {
-                try await files.writeFile(
-                    Self.file, Data("89".utf8), options: WriteOptions(mode: .resume(at: 8), expectedSize: 10))
+                try await files.writeFile(Self.file, Data("89".utf8), options: Self.resume(at: 8, of: 10))
+            }
+        }
+    }
+
+    /// Nothing is made and nothing is aborted.
+    @Test func anUploadThatTheServerDoesNotKnowCannotGoOn() async throws {
+        let unknown = Self.listed(refusal(404, "NoSuchUpload"), "u2")
+        try await play([unknown, Self.noFolder, unknown], sizes: Self.sizes) { files async throws in
+            #expect(try await files.resumableWriteOffset(Self.file, uploadID: "u2") == nil)
+            await #expect(throws: Self.cannotResume) {
+                _ = try await files.openWrite(Self.file, options: Self.resume(at: 8, of: 10, "u2"))
+            }
+        }
+    }
+
+    /// Which upload is the caller's own cannot be told.
+    @Test func withoutAnIdNothingGoesOn() async throws {
+        try await play([], sizes: Self.sizes) { files async throws in
+            await #expect(throws: Self.cannotResume) {
+                _ = try await files.openWrite(Self.file, options: Self.resume(at: 8, of: 10, nil))
             }
         }
     }
@@ -262,83 +335,73 @@ struct Transcript_S3_Multipart {
     @Test func thePartsKeepTheirSize() async throws {
         try await play(
             [
-                Self.noFolder, Self.oneUpload, Exchange("GET /b/f?uploadId=u%201", Self.parts(3)), Self.part(2, "345"),
-                Self.part(3, "6"), Self.noFolder, Self.completed(3),
+                Self.noFolder, Self.listed(Self.parts(3)), Self.part(2, "345"), Self.part(3, "6"), Self.noFolder,
+                Self.completed(3),
             ], sizes: Self.sizes
         ) { files async throws in
-            try await files.writeFile(
-                Self.file, Data("3456".utf8), options: WriteOptions(mode: .resume(at: 3), expectedSize: 7))
+            try await files.writeFile(Self.file, Data("3456".utf8), options: Self.resume(at: 3, of: 7))
         }
     }
 
     /// Every part was there, and only the end was missing.
     @Test func aWholeUploadIsOnlyCompleted() async throws {
         try await play(
-            [
-                Self.noFolder, Self.oneUpload, Exchange("GET /b/f?uploadId=u%201", Self.parts(4, 2)), Self.noFolder,
-                Self.completed(2),
-            ],
-            sizes: Self.sizes
+            [Self.noFolder, Self.listed(Self.parts(4, 2)), Self.noFolder, Self.completed(2)], sizes: Self.sizes
         ) { files async throws in
-            try await files.writeFile(
-                Self.file, Data(), options: WriteOptions(mode: .resume(at: 6), expectedSize: 6))
+            try await files.writeFile(Self.file, Data(), options: Self.resume(at: 6, of: 6))
         }
     }
 
+    /// No part is sent, the upload is not completed and it stays.
     @Test(arguments: [(7, 10), (9, 10), (8, 7)] as [(UInt64, UInt64)])
     func anotherOffsetOrSizeIsRefused(offset: UInt64, size: UInt64) async throws {
-        try await play([Self.noFolder, Self.oneUpload, Self.twoParts], sizes: Self.sizes) { files async throws in
+        try await play([Self.noFolder, Self.twoParts], sizes: Self.sizes) { files async throws in
             await #expect(throws: Self.cannotResume) {
-                _ = try await files.openWrite(
-                    Self.file, options: WriteOptions(mode: .resume(at: offset), expectedSize: size))
+                _ = try await files.openWrite(Self.file, options: Self.resume(at: offset, of: size))
             }
         }
     }
 
-    @Test func theNewestUploadOfTheKeyCounts() async throws {
+    @Test func everyPageOfThePartsIsRead() async throws {
         try await play(
             [
-                Self.listed(
-                    Self.uploads(
-                        ("f", "u0", Self.early),
-                        more:
-                            "<IsTruncated>true</IsTruncated><NextKeyMarker>f</NextKeyMarker><NextUploadIdMarker>u0</NextUploadIdMarker>"
-                    )),
-                Self.listed(
-                    Self.uploads(("f", "u 1", Self.late), ("f/x", "u3", "2027-01-01T00:00:00Z")), after: "key-marker=f&"
-                ),
-                Exchange("GET /b/f?uploadId=u%201", Self.parts(4, next: 1)),
+                Self.listed(Self.parts(4, next: 1)),
                 // A page can be empty and not the last.
                 Exchange("GET /b/f?part-number-marker=1&uploadId=u%201", Self.parts(next: 2)),
                 Exchange("GET /b/f?part-number-marker=2&uploadId=u%201", Self.parts(4, 1, from: 2)),
             ], sizes: Self.sizes
         ) { files async throws in
-            #expect(try await files.resumableWriteOffset(Self.file) == 9)
+            #expect(try await files.resumableWriteOffset(Self.file, uploadID: "u 1") == 9)
         }
     }
 
-    /// No upload, two of the same second, one without parts, one that ended meanwhile, keys that may not look, and stores
-    /// without such a list.
+    /// No parts, an upload that ended meanwhile, keys that may not look, and stores without such a list.
     @Test func thereCanBeNothingToGoOnFrom() async throws {
-        let parts = { Exchange("GET /b/f?uploadId=u%201", $0) }
         try await play(
             [
-                Self.listed(Self.uploads()), Self.listed(Self.uploads(("f", "u 1", Self.late), ("f", "u2", Self.late))),
-                Self.oneUpload, parts(Self.parts()), Self.oneUpload, parts(refusal(404, "NoSuchUpload")),
-                Self.listed(refusal(403, "AccessDenied")), Self.oneUpload, parts(refusal(403, "AccessDenied")),
-                Self.listed(refusal(400, "NotImplemented")), Self.listed(reply(listing([]))),
+                Self.listed(Self.parts()), Self.listed(refusal(404, "NoSuchUpload")),
+                Self.listed(refusal(403, "AccessDenied")), Self.listed(refusal(400, "NotImplemented")),
+                Self.listed(reply(listing([]))),
             ], sizes: Self.sizes
         ) { files async throws in
-            for _ in 1...8 { #expect(try await files.resumableWriteOffset(Self.file) == nil) }
-            #expect(try await files.resumableWriteOffset(path("b")) == nil)
+            for _ in 1...5 { #expect(try await files.resumableWriteOffset(Self.file, uploadID: "u 1") == nil) }
+            for noObject in [VFSPath.root, path("b")] {
+                #expect(try await files.resumableWriteOffset(noObject, uploadID: "u 1") == nil)
+            }
         }
     }
 
     /// The parts are not to be forgotten because the keys have ended.
     @Test func keysThatAreRefusedDoNotMeanThatThereIsNothing() async throws {
-        try await play([Self.listed(refusal(403, "ExpiredToken"))], sizes: Self.sizes) { files async throws in
-            await #expect(throws: VFSError.authenticationFailed(reason: "ExpiredToken")) {
-                _ = try await files.resumableWriteOffset(Self.file)
+        let refused = refusal(403, "ExpiredToken")
+        try await play([Self.listed(refused), Self.aborted("u%201", refused)], sizes: Self.sizes) {
+            files async throws in
+            let error = VFSError.authenticationFailed(reason: "ExpiredToken")
+            await #expect(throws: error) {
+                _ = try await files.resumableWriteOffset(Self.file, uploadID: "u 1")
+            }
+            await #expect(throws: error) {
+                _ = try await files.openWrite(Self.file, options: WriteOptions(mode: .truncate, uploadID: "u 1"))
             }
         }
     }
@@ -349,26 +412,41 @@ struct Transcript_S3_Multipart {
         Exchange("DELETE /b/f?uploadId=\(id)", answer)
     }
 
-    /// The engine drops an upload in this way (protocols.md section 7.4). The object is not touched.
-    @Test func startingOverAbortsTheUpload() async throws {
+    /// The engine drops an upload in this way (protocols.md section 7.4). The object is not touched, and no upload is
+    /// aborted but the one that is named.
+    @Test func startingOverAbortsTheNamedUpload() async throws {
         try await play(
             [
-                Self.oneUpload, Self.twoParts, Self.aborted("u%201", status(204)), Self.noFolder,
-                // Nobody can tell which is the newest, so the engine has not asked about them.
-                Self.listed(Self.uploads(("f", "u 1", Self.late), ("f", "u2", Self.late), ("f", "u3", Self.early))),
-                Self.noFolder,
+                Self.aborted("u%201", status(204)), Self.noFolder,
                 // It is gone already.
-                Self.oneUpload, Self.twoParts, Self.aborted("u%201", refusal(404, "NoSuchUpload")), Self.noFolder,
-                // It is not known to be ours.
-                Self.oneUpload, Exchange("GET /b/f?uploadId=u%201", Self.parts()), Self.noFolder,
+                Self.aborted("u%201", refusal(404, "NoSuchUpload")), Self.noFolder,
                 // These keys may not abort, but they may write.
-                Self.oneUpload, Self.twoParts, Self.aborted("u%201", refusal(403, "AccessDenied")), Self.noFolder,
-            ], sizes: Self.sizes
+                Self.aborted("u%201", refusal(403, "AccessDenied")), Self.noFolder,
+                // None is named.
+                Self.noFolder,
+            ] + Self.isNew, sizes: Self.sizes
         ) { files async throws in
-            for _ in 1...5 {
-                let sink = try await files.openWrite(Self.file, options: WriteOptions(mode: .truncate))
+            let options =
+                [
+                    (.truncate, "u 1"), (.truncate, "u 1"), (.truncate, "u 1"), (.truncate, nil), (.create, "u 1"),
+                ] as [(WriteOptions.Mode, String?)]
+            for (mode, id) in options {
+                let sink = try await files.openWrite(Self.file, options: WriteOptions(mode: mode, uploadID: id))
                 await sink.abort()
             }
+        }
+    }
+
+    /// The old upload goes before the new one is made.
+    @Test func startingOverALargeObjectMakesAnotherUpload() async throws {
+        try await play(
+            [Self.aborted("u2", status(204)), Self.noFolder, Self.created, Self.aborted("u%201", status(204))],
+            sizes: Self.sizes
+        ) { files async throws in
+            let sink = try await files.openWrite(
+                Self.file, options: WriteOptions(mode: .truncate, expectedSize: 10, uploadID: "u2"))
+            #expect(await sink.uploadID == "u 1")
+            await sink.abort()
         }
     }
 
@@ -376,12 +454,12 @@ struct Transcript_S3_Multipart {
     @Test func theUploadGoesAlsoIfTheObjectCannotBeMade() async throws {
         try await play(
             [
-                Self.oneUpload, Self.twoParts, Self.aborted("u%201", status(204)),
+                Self.aborted("u%201", status(204)),
                 Exchange("GET /b?encoding-type=url&list-type=2&max-keys=1&prefix=f%2F", reply(listing(["f/x"]))),
             ], sizes: Self.sizes
         ) { files async throws in
             await #expect(throws: VFSError.isADirectory(Self.file)) {
-                _ = try await files.openWrite(Self.file, options: WriteOptions(mode: .truncate))
+                _ = try await files.openWrite(Self.file, options: WriteOptions(mode: .truncate, uploadID: "u 1"))
             }
         }
     }
@@ -450,9 +528,12 @@ struct Transcript_S3_Multipart {
 
     /// The copy can take hours, and the source would be removed after it.
     @Test func aLargeCopyDoesNotReplaceWhatSomebodyMadeMeanwhile() async throws {
+        let noSourceFolder = Exchange(
+            "GET /b?encoding-type=url&list-type=2&max-keys=1&prefix=s%2F", reply(listing([])))
         try await play(
             Self.isNew + [
-                Self.head, Self.noTags, Self.createdCopy(), Self.copied(1, "0-3"), Self.copied(2, "4-7"),
+                noSourceFolder, Self.head, Self.noTags, Self.createdCopy(), Self.copied(1, "0-3"),
+                Self.copied(2, "4-7"),
                 Self.copied(3, "8-10"),
                 Exchange("HEAD /b/f", status(200)), Self.aborted("u%201", status(204)),
             ], sizes: Self.sizes

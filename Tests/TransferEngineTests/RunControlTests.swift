@@ -335,6 +335,25 @@ struct Unit_Transfer_SchedulerRunControl {
         #expect(control.idleSince == .seconds(1))
     }
 
+    @Test func thereIsNoIdleTimeWhileASinkWithItsOwnLimitsIsSending() {
+        let time = ManualClock()
+        let control = RunControl(speedLimit: nil, now: time.engineClock.now)
+        control.isStreaming = true
+        control.isSending = true
+        #expect(control.idleSince == nil)
+        time.advance(by: .seconds(600))
+        control.isSending = false
+        #expect(control.idleSince == .seconds(600))
+        // Without a write before, nothing starts anew.
+        time.advance(by: .seconds(1))
+        control.isSending = false
+        #expect(control.idleSince == .seconds(600))
+
+        control.isSending = true
+        control.begin(bytesDone: 0, reached: 0)
+        #expect(!control.isSending)
+    }
+
     @Test func whatFollowsTheLastByteIsNotWatched() async throws {
         var (setup, destination) = try await interrupted()
         let time = ManualClock()

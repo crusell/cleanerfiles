@@ -239,7 +239,8 @@ struct Unit_Transfer_PartialDataOwners: SchedulerFixtures {
 
     // MARK: (e) An upload to the final name
 
-    /// The other job has published its file, or has failed too and left the parts of its own upload.
+    /// The other job has published its file, or has failed too and left the parts of its own upload. The uploads of both
+    /// have an id, so nobody is asked about one.
     @Test(arguments: [false, true], [false, true])
     func anotherUploadToTheSameNameStays(restarts: Bool, isPublished: Bool) async throws {
         let scene = try await Scene(far: far, publishes: true)
@@ -248,16 +249,52 @@ struct Unit_Transfer_PartialDataOwners: SchedulerFixtures {
             #expect(try await test.queue.items(of: id)[0].isDirectPartial)
             return id
         } second: { test, id in
+            let key = try path("to/X")
+            let first = try #require(await test.queue.items(of: id)[0].uploadID)
             if !isPublished { scene.error.update { $0 = failure } }
-            let second = try await test.queue.submit(scene.copy("two/X"))
-            let question = try await test.conflicts(1)[0]
-            #expect(question.kind == .partialExists)
-            try await test.answer(question, .startOver)
-            #expect(try await test.ended(second).job.state == (isPublished ? .completed : .failed))
+            let second = try await test.ended(test.queue.submit(scene.copy("two/X")))
+            #expect(second.job.state == (isPublished ? .completed : .failed))
+            #expect(test.conflicts.value.isEmpty)
+            #expect(try await scene.server.resumableWriteOffset(key, uploadID: first) != nil)
             scene.error.update { $0 = nil }
 
-            try await retryAsks(id, isPublished ? .fileExists : .partialExists, scene, in: test)
-            #expect(try await scene.server.content("to/X") == (isPublished ? other : nil))
+            if isPublished {
+                try await retryAsks(id, .fileExists, scene, in: test)
+                #expect(try await scene.server.content("to/X") == other)
+            } else {
+                let upload = try #require(second.items[0].uploadID)
+                #expect(try await test.retry(id).state == .completed)
+                #expect(test.conflicts.value.isEmpty)
+                #expect(try await scene.server.content("to/X") == own)
+                #expect(try await scene.server.resumableWriteOffset(key, uploadID: upload) != nil)
+            }
+        }
+    }
+
+    /// The id of an upload goes with the data that it names: a clean-up that is done forgets both.
+    @Test func aCleanUpForgetsTheUploadIdWithItsData() async throws {
+        let performer = FakePerformer(
+            holds: true,
+            script: { work in
+                var details = ItemDetails(work.item)
+                details.isDirectPartial = true
+                details.uploadID = "upload"
+                try await work.save(details)
+            })
+        try await withQueue(performer: performer) { test in
+            var planned = try file("a")
+            planned.action = .moveByRename
+            let job = try await test.queue.submit(spec(), items: [planned])
+            // The start and what the script saves.
+            await test.writes.wait { $0 >= 3 }
+            try await test.queue.pause(job)
+            await test.passPauseLimit()
+            #expect(try await test.item(of: job, in: .paused).uploadID == "upload")
+            try await test.queue.cancel(job)
+            #expect(await test.queue.wait { $0.isEmpty })
+            #expect(performer.now.discards.count == 1)
+            let item = try await test.item(of: job, in: .cancelled)
+            #expect(!item.isDirectPartial && item.uploadID == nil)
         }
     }
 

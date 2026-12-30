@@ -292,6 +292,81 @@ struct Unit_Transfer_DataPathQueue: SchedulerFixtures {
         #expect(Set(try await memory.tree().keys) == Set(kept + [denied, "from", "to"]))
     }
 
+    /// Nothing can be removed, so everything is copied, and each entry says that its original stays.
+    @Test func aMoveFromAWhollyReadOnlyFileSystemCopiesEverythingAndKeepsIt() async throws {
+        let memory = try await folders(fileFolderAndLink)
+        let before = try await memory.tree("from")
+        let to = try await folders([], id: far)
+        let source = memory.view(capabilities: capabilities { $0.readOnly = true })
+        try await withDataPath(source, to) { test in
+            let ended = try await test.run(
+                .move(sources: try await sources(in: memory), destinationDirectory: .at("to", on: far)))
+            #expect(ended.job.state == .failed)
+            #expect(ended.items.count == 6)
+            // A folder stays because what is in it does.
+            for item in ended.items {
+                #expect(item.item.state == .failed)
+                #expect(item.item.warnings == (item.item.kind == .directory ? [] : ["sourceNotRemoved"]))
+            }
+        }
+        #expect(try await to.tree("to") == before)
+        #expect(try await memory.tree("from") == before)
+    }
+
+    enum Removal: CaseIterable, Sendable { case delete, moveToAnotherFileSystem, moveWithinItsOwn }
+
+    /// Like a bucket of S3: the root is read-only, so the folder in it stays, and nothing in it may go. Retry is no
+    /// way around that.
+    @Test(arguments: Removal.allCases)
+    func aFolderThatCannotGoItselfKeepsEverything(_ removal: Removal) async throws {
+        let memory = InMemoryFileSystem(capabilitiesAt: { path in
+            capabilities { $0.readOnly = path.components.isEmpty }
+        })
+        let all = memory.view(capabilities: .inMemoryDefault)
+        try await TreeBuilder.build(
+            [TreeNode("bucket", .directory(fileFolderAndLink)), TreeNode("other", .directory([]))], in: .root, on: all)
+        let before = try await all.tree()
+        let to = try await folders([], id: far)
+        let recorded = RecordingFileSystem(memory)
+        let sources = [SourceRef(location: try .at("bucket"))]
+        let operation: JobSpec.Operation =
+            switch removal {
+            case .delete: .delete(targets: [try .at("bucket")])
+            case .moveToAnotherFileSystem: .move(sources: sources, destinationDirectory: try .at("to", on: far))
+            case .moveWithinItsOwn: .move(sources: sources, destinationDirectory: try .at("other"))
+            }
+        try await withDataPath(recorded, to) { test in
+            let ended = try await test.run(operation)
+            isRefused(ended, with: .readOnly, topLevel: 1)
+            _ = try await test.retry(ended.job.id)
+            isRefused(try await test.ended(ended.job.id), with: .readOnly, topLevel: 1)
+        }
+        let changing: Set<FaultyFileSystem.Operation> = [.list, .remove, .removeMany, .rename]
+        #expect(recorded.calls.filter { changing.contains($0.operation) } == [])
+        #expect(try await all.tree() == before)
+        #expect(try await to.tree("to") == [:])
+    }
+
+    /// Gone before the first batch of the listing, or after it.
+    @Test(arguments: [0, 1])
+    func aDeleteOfAFolderThatIsGoneWhenItIsListedEndsAsDone(batch: Int) async throws {
+        let memory = try await folders([
+            TreeNode("folder", .directory((0..<700).map { small("f\($0)") })), small("beside"),
+        ])
+        let gone = try path("from/folder")
+        let source = HookedFileSystem(
+            wrapped: memory,
+            beforeBatch: { path, number in
+                guard path == gone, number == batch else { return }
+                try await memory.removeTree(gone)
+                throw VFSError.notFound(gone)
+            })
+        try await withDataPath(source) { test in
+            isDone(try await test.run(.delete(targets: [.at("from")])))
+        }
+        #expect(try await memory.tree() == ["to": .directory])
+    }
+
     // MARK: Pre-flight check (transfers.md section 6.4)
 
     /// The job has ended as refused.
@@ -525,14 +600,19 @@ struct Unit_Transfer_DataPathQueue: SchedulerFixtures {
         return (from, to.view(capabilities: capabilities { $0.sinkPublishesAtomically = true }))
     }
 
-    /// The item has a run, and is cancelled before it comes to whose upload is there: the clean-up must not take it.
+    /// The parts that another client has sent for `key`.
+    private func startUpload(of key: VFSPath, on fileSystem: InMemoryFileSystem) async throws -> String {
+        let sink = try await fileSystem.openWrite(key, options: WriteOptions(mode: .create))
+        try await sink.write(SeededContent(seed: 3).bytes(at: 0, count: 2 * 64 * 1024))
+        await sink.abort()
+        return try #require(await sink.uploadID)
+    }
+
+    /// The item has a run, and is cancelled before it starts an upload: the clean-up must not take the one that is there.
     @Test func aCancelledCopyThatStartedNoUploadLeavesAForeignOne() async throws {
         let (from, memory) = try await foldersForAnUpload()
         let key = try path("to/x")
-        let sink = try await memory.openWrite(key, options: WriteOptions(mode: .create))
-        try await sink.write(SeededContent(seed: 3).bytes(at: 0, count: 2 * 64 * 1024))
-        await sink.abort()
-        let foreign = try #require(await memory.resumableWriteOffset(key))
+        let foreign = try await startUpload(of: key, on: memory)
 
         let atFinalName = Gate()
         var recorded = RecordingFileSystem(memory)
@@ -550,7 +630,7 @@ struct Unit_Transfer_DataPathQueue: SchedulerFixtures {
             #expect(to.calls(.capabilities).count > asked)
             #expect(try await !test.item(of: job, in: .cancelled).isDirectPartial)
         }
-        #expect(try await memory.resumableWriteOffset(key) == foreign)
+        #expect(try await memory.resumableWriteOffset(key, uploadID: foreign) == 2 * 64 * 1024)
         #expect(to.calls(.openWrite).isEmpty)
         #expect(to.openStreams == 0)
     }
@@ -559,6 +639,7 @@ struct Unit_Transfer_DataPathQueue: SchedulerFixtures {
     func aCancelledCopyRemovesItsOwnUpload(isPaused: Bool) async throws {
         let (from, memory) = try await foldersForAnUpload()
         let key = try path("to/x")
+        let foreign = try await startUpload(of: key, on: memory)
         let inFile = Gate()
         let hook = FaultyFileSystem.Fault.hook(.write, atBytes: UInt64(Self.stopsAt), { await inFile.pass() })
         let to = RecordingFileSystem(FaultyFileSystem(memory, faults: [hook]))
@@ -576,11 +657,14 @@ struct Unit_Transfer_DataPathQueue: SchedulerFixtures {
             try await test.queue.cancel(job)
             inFile.open()
             #expect(await test.queue.wait { $0.isEmpty })
-            #expect(try await !test.item(of: job, in: .cancelled).isDirectPartial)
+            let item = try await test.item(of: job, in: .cancelled)
+            #expect(!item.isDirectPartial && item.uploadID == nil)
         }
         // The second opening is the one that drops the parts, and there is none without them.
         #expect(to.calls(.openWrite).map(\.mode) == [.create, .truncate])
-        #expect(try await memory.resumableWriteOffset(key) == nil)
+        let own = try #require(to.options.last?.uploadID)
+        #expect(try await memory.resumableWriteOffset(key, uploadID: own) == nil)
+        #expect(try await memory.resumableWriteOffset(key, uploadID: foreign) == 2 * 64 * 1024)
         #expect(try await memory.tree("to") == [:])
         #expect(to.openStreams == 0)
     }

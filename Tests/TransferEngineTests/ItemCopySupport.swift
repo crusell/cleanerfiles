@@ -181,7 +181,7 @@ extension TransferItem {
         return TransferItem(
             item: item, parentItemID: parentItemID, tempName: tempName, sourceSnapshot: sourceSnapshot, step: step,
             attempts: attempts, removeSourceAfter: removeSourceAfter, isDirectPartial: isDirectPartial,
-            wasInterrupted: wasInterrupted, distrustsPartialData: distrustsPartialData)
+            uploadID: uploadID, wasInterrupted: wasInterrupted, distrustsPartialData: distrustsPartialData)
     }
 }
 

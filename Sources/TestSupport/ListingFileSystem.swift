@@ -242,6 +242,11 @@ public final class ListingFileSystem: FileSystem {
         try await base.remove(path)
     }
 
+    public func remove(_ path: VFSPath, isDirectory: Bool) async throws {
+        trapIfAsked()
+        try await base.remove(path, isDirectory: isDirectory)
+    }
+
     public func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
         trapIfAsked()
         try await base.rename(from, to: to, overwrite: overwrite)
@@ -282,7 +287,7 @@ public final class ListingFileSystem: FileSystem {
         throw VFSError.unsupported(operation: "removeMany")
     }
 
-    public func resumableWriteOffset(_ path: VFSPath) async throws -> UInt64? {
+    public func resumableWriteOffset(_ path: VFSPath, uploadID: String) async throws -> UInt64? {
         trapIfAsked()
         throw VFSError.unsupported(operation: "resumableWriteOffset")
     }

@@ -1,4 +1,15 @@
+import EngineProtocol
 import VFS
+
+/// What `Publication.settle(moveOf:)` has found.
+enum MoveOutcome {
+    /// The final name is as it was before the replacement.
+    case notMoved
+    /// The move is complete but for `old`.
+    case moved
+    /// The move counts as done, but by the weak proof only (`Entry.canBeRenamedCopy`), so `old` stays.
+    case movedUnproven
+}
 
 /// The last step of a copy that was written under a temporary name (transfers.md section 6.3), or a move that replaces
 /// a file where no rename does (section 6.5).
@@ -101,26 +112,29 @@ struct Publication: Sendable {
         return hasFinal && !hasTemporary
     }
 
-    /// The same for an interrupted move, `item`, whose source has the part of the temporary file. True if the move is
-    /// complete but for `old`.
-    func settle(moveOf item: TransferItem) async throws -> Bool {
+    /// The same for an interrupted move, `item`, whose source has the part of the temporary file.
+    func settle(moveOf item: TransferItem) async throws -> MoveOutcome {
         let hasOld = try await fileSystem.entryIfPresent(at: old) != nil
         let current = try await fileSystem.entryIfPresent(at: final)
         if hasOld, current == nil {
             try await fileSystem.rename(old, to: final, overwrite: false)
-            return false
+            return .notMoved
         }
         if try await fileSystem.entryIfPresent(at: temporary) != nil {
             // As above: no name can be given up.
             if hasOld { throw VFSError.alreadyExists(final) }
-            return false
+            return .notMoved
         }
         // The source is gone. Only the file under the final name can say whether the move has taken it there.
         guard let current, let snapshot = item.sourceSnapshot, current.isFileOrLink,
-            (current.kind == .symlink) == (item.item.kind == .symlink), current.size == snapshot.size,
-            current.modified == snapshot.modified
+            (current.kind == .symlink) == (item.item.kind == .symlink)
         else { throw VFSError.sourceChanged }
-        return true
+        if current.size == snapshot.size, current.modified == snapshot.modified { return .moved }
+        // Without the old file beside it, what has the final name can be the old file.
+        guard hasOld else { throw VFSError.sourceChanged }
+        let capabilities = try await fileSystem.capabilities(at: directory)
+        guard current.canBeRenamedCopy(of: snapshot, capabilities) else { throw VFSError.sourceChanged }
+        return .movedUnproven
     }
 
     /// After `settle` has returned true, for a new file that is not what it should be. The old one gets its name back,
@@ -136,7 +150,7 @@ struct Publication: Sendable {
     /// False if it cannot be removed. Throws if that is not known.
     func removeOld() async throws -> Bool {
         do {
-            try await fileSystem.removeIfPresent(old)
+            try await fileSystem.removeIfPresent(old, isDirectory: false)
             return true
         } catch {
             if Self.leavesStateUnknown(error) { throw error }
@@ -149,6 +163,20 @@ struct Publication: Sendable {
         if case VFSError.protocolViolation = error { return true }
         if error is ConflictOutcome { return false }
         return VFSError.isInterruption(error)
+    }
+}
+
+extension Entry {
+    /// The weak proof of a finished rename (transfers.md section 14.3), for where the size and the date are not those of
+    /// `snapshot`, the source: a destination that can set no date can rename by copying, and the copy has a date of its
+    /// own. Never for a folder. Nothing may be removed because of it. `capabilities` are those of the destination
+    /// directory. The dates are compared to the second, which is all that some answers of a server have.
+    func canBeRenamedCopy(of snapshot: Snapshot, _ capabilities: Capabilities) -> Bool {
+        guard !capabilities.setModified, !capabilities.setModifiedOnWrite, isFileOrLink, let size,
+            size == snapshot.size,
+            let modified, modified.zoneKnown, let earlier = snapshot.modified, earlier.zoneKnown
+        else { return false }
+        return modified.seconds >= earlier.seconds
     }
 }
 

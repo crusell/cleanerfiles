@@ -286,15 +286,8 @@ struct Unit_Transfer_DataPathCopy {
             #expect(try await copy.destination.content("to/file") == final, comment)
             #expect(try await copy.destination.names(in: "to") == (final == nil ? [] : ["file"]), comment)
             #expect(try await copy.destination.resumableWriteOffset(copy.setup.to) == nil, comment)
-        } else if copy.way.publishesOnFinish, !copy.way.replaces, next.details.step == .none,
-            try await copy.destination.content("to/file") != nil
-        {
-            // The sink had published when the check of the copy failed. The next run finds a file that it must not
-            // replace without being told to.
-            let outcome = try await raised(comment) { try await next.run(chunkSize: chunk) }
-            #expect(outcome.askedKind == .fileExists, comment)
-            try await copy.checkNothingIsLost(comment)
         } else {
+            // Also after the sink had published: the journal had the step before.
             let details = try await next.run(chunkSize: chunk)
             // Without the warning of the first run, which is no longer true.
             try await copy.checkSuccess(details, comment)

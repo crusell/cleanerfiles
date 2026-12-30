@@ -278,7 +278,10 @@ public protocol FileSystem: Sendable {
     var id: FileSystemID { get }
     /// Capabilities can differ inside one file system (local volumes differ in case
     /// sensitivity, cloning and Trash), so they are asked for a path. Remote backends
-    /// return the same value for every path. Callers cache per volume or per connection.
+    /// return the same value for every path, except `readOnly`, which can be true for a
+    /// folder that can take no new entries and lose none while the folders in it are
+    /// writable (the root of S3, whose entries are buckets). So callers must not keep
+    /// `readOnly` per connection; the other fields they may.
     func capabilities(at path: VFSPath) async throws -> Capabilities
 
     /// Streams the directory in batches so large folders render progressively.
@@ -294,6 +297,9 @@ public protocol FileSystem: Sendable {
 
     func createDirectory(_ path: VFSPath) async throws
     func remove(_ path: VFSPath) async throws                     // file or empty directory
+    /// Removes a file or link, or an empty directory: only what `isDirectory` says. Matters where a file and a folder
+    /// can have one name (S3); another backend may ignore it. The default calls remove(_:).
+    func remove(_ path: VFSPath, isDirectory: Bool) async throws
     /// With `overwrite`, `alreadyExists` means only that both paths are hard links of one file.
     func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws
     func setAttributes(_ path: VFSPath, _ changes: AttributeChanges) async throws
@@ -306,7 +312,7 @@ public protocol FileSystem: Sendable {
     func freeSpace(at path: VFSPath) async throws -> UInt64
     func trash(_ path: VFSPath) async throws -> VFSPath?                   // local only in v1; returns the path in the Trash when known (needed for undo)
     func removeMany(_ paths: [VFSPath]) async throws -> [VFSPath: VFSError] // gated by Capabilities.bulkRemove (S3 DeleteObjects); returns per-path failures
-    func resumableWriteOffset(_ path: VFSPath) async throws -> UInt64?     // bytes of an interrupted write the backend can continue when stat cannot show it (S3 multipart); nil if none
+    func resumableWriteOffset(_ path: VFSPath, uploadID: String) async throws -> UInt64?   // bytes that the interrupted write uploadID holds and that can be continued when stat cannot show them (S3 multipart); nil if none
     func createSymlink(at path: VFSPath, target: String) async throws      // gated by Capabilities.symlinks
 }
 
@@ -325,6 +331,9 @@ public protocol ByteSink: Sendable {
                                          // path again: until it returns, the sink may still cut or remove the file
     var leavesGap: Bool { get async }    // asked after abort; true if what was left must not be continued although its
                                          // length looks right. Default false; a sink that wraps another must pass it on
+    var uploadID: String? { get async }  // names what the sink would leave for .resume(at:), where the backend needs a
+                                         // name for it (S3); nil while there is nothing. Asked after opening, after a
+                                         // write and after abort. Never logged. Default nil; a wrapper must pass it on
 }
 
 public struct WriteOptions: Equatable, Codable, Sendable {
@@ -338,6 +347,8 @@ public struct WriteOptions: Equatable, Codable, Sendable {
     public var modified: Timestamp?      // applied on finish when the backend can
     public var permissions: UInt16?
     public var isDownload: Bool          // LocalFS sets the quarantine attribute
+    public var uploadID: String?         // the caller's own interrupted write, from ByteSink.uploadID: .resume goes on
+                                         // with it, .truncate gives it up; other uploads are never touched
 }
 ```
 
@@ -389,14 +400,14 @@ public struct Capabilities: Equatable, Codable, Sendable {
     public var trash: Bool
     public var freeSpace: Bool
     public var maxConcurrentOperations: Int     // per connection; the pool multiplies connections
-    public var readOnly: Bool
+    public var readOnly: Bool                   // can differ by folder, also on a remote file system (section 4.3)
     public var limited: Bool                    // legacy SCP mode: UI shows a "limited" badge
 }
 ```
 
 UI enables and disables commands from capabilities, never from the backend type.
 
-There is no per-directory writability hint in v1. A drop or paste is validated from `Capabilities` only; a destination that turns out not to accept the operation (for example the root of an S3 connection, where creating an entry would mean creating a bucket) fails item by item with `VFSError.unsupported` before any bytes move ([transfers.md](transfers.md) section 6.4).
+There is no per-directory writability hint in v1. A drop or paste is validated from `Capabilities` only; a destination that turns out not to accept the operation fails item by item before any bytes move: with `VFSError.readOnly` where the folder says so (the root of an S3 connection, where creating an entry would mean creating a bucket), otherwise with the error of the backend ([transfers.md](transfers.md) section 6.4).
 
 Single-entry mutations the UI needs beyond copy and move (new empty file, new symlink, change permissions or modification date, rename) are submitted as small jobs so they are journalled, undoable where local, and reported uniformly. Undo covers local move, rename, trash, new folder, new file, new symlink and attribute change; it never covers remote operations or permanent deletes. The `JobSpec` variants are listed in [transfers.md](transfers.md). Recursive search of remote trees is deferred; v1 search is specified in [local-files.md](local-files.md).
 

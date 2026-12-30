@@ -296,7 +296,8 @@ struct Unit_Transfer_Journal {
                     resultSnapshot: snapshot, wasServerSide: true, verification: .downgraded(reason: "r"),
                     warnings: ["a", "b"], previousAttributes: changes),
                 parentItemID: 7, tempName: undecodable, sourceSnapshot: snapshot, step: .renamedToTemp, attempts: 3,
-                removeSourceAfter: true, isDirectPartial: true, wasInterrupted: true, distrustsPartialData: true)
+                removeSourceAfter: true, isDirectPartial: true, uploadID: "upload", wasInterrupted: true,
+                distrustsPartialData: true)
             var bare = try newItem(journal.makeItemID(), of: plain).item
             bare.source = nil
             bare.destination = nil
@@ -557,9 +558,9 @@ struct Unit_Transfer_Journal {
         try withDirectory { directory in
             _ = try open(directory)
             let observer = try observer(directory)
-            try observer.execute("UPDATE meta SET schema_version = 3, clean_shutdown = 1, last_opened_at = 5.0")
+            try observer.execute("UPDATE meta SET schema_version = 4, clean_shutdown = 1, last_opened_at = 5.0")
             let before = try observer.run("SELECT * FROM meta")
-            #expect(throws: JournalError.unknownSchema(version: 3)) { try open(directory) }
+            #expect(throws: JournalError.unknownSchema(version: 4)) { try open(directory) }
             #expect(try observer.run("SELECT * FROM meta") == before)
         }
     }
@@ -742,7 +743,10 @@ struct Unit_Transfer_Journal {
         }
         let name = try VFSPath.root.appending("part").components[0]
         try add { $0.tempName = name }
-        try add { $0.isDirectPartial = true }
+        try add {
+            $0.isDirectPartial = true
+            $0.uploadID = "upload"
+        }
         for step in [TransferItem.Step.replacing, .copied, .renamedToTemp, .published, .continuing] {
             try add { $0.step = step }
         }
@@ -765,6 +769,7 @@ struct Unit_Transfer_Journal {
             try add(state) {
                 $0.tempName = name
                 $0.isDirectPartial = true
+                $0.uploadID = "upload"
                 $0.step = .copied
                 guard state == .needsDecision else { return }
                 var details = ItemDetails($0)
@@ -799,6 +804,7 @@ struct Unit_Transfer_Journal {
             for index in after.items.indices where gone.contains(after.items[index].item.id) {
                 after.items[index].tempName = nil
                 after.items[index].isDirectPartial = false
+                after.items[index].uploadID = nil
                 after.items[index].distrustsPartialData = false
                 after.items[index].step = .none
                 // Otherwise it would replace what somebody else has written. An open question stays.

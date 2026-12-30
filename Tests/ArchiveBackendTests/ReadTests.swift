@@ -601,7 +601,7 @@ private func text(_ string: String) -> Data { Data(string.utf8) }
         let calls: [(String, () async throws -> Void)] = [
             ("checksum", { _ = try await archive.checksum(file, algorithm: .crc32) }),
             ("freeSpace", { _ = try await archive.freeSpace(at: file) }),
-            ("resumableWriteOffset", { _ = try await archive.resumableWriteOffset(file) }),
+            ("resumableWriteOffset", { _ = try await archive.resumableWriteOffset(file, uploadID: "id") }),
         ]
         for (name, call) in calls {
             await #expect(throws: VFSError.unsupported(operation: name)) { try await call() }

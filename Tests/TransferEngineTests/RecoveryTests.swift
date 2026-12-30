@@ -65,7 +65,7 @@ private func operation(_ sources: [Spot], to folder: Spot, moves: Bool) throws -
 /// One file or link, from one file system to the other.
 private func transfer(
     _ node: Node, _ publishing: Publishing, _ taken: Taken, moves: Bool, downloads: Bool = false,
-    verification: VerificationLevel = .size
+    verification: VerificationLevel = .size, hidesSizes: Bool = false
 ) throws -> RecoveryScenario {
     let source: Spot = downloads ? .server("from/f") : .near("from/f")
     let side = downloads ? Spot.Side.near : .server
@@ -78,14 +78,14 @@ private func transfer(
     if moves { expected.formUnion(steps(.copy, .copied)) }
     if taken.isReplaced, publishing == .plainRename {
         expected.formUnion(steps(.copy, .replacing))
-    } else if isFile, moves != isBySink {
+    } else if isFile, moves || isBySink {
         expected.formUnion(steps(.copy, .published))
     }
     var scenario = RecoveryScenario(
         name: [
             moves ? "move" : "copy", isFile ? "file" : "link", downloads ? "down" : "up", publishing.rawValue,
             taken.rawValue, verification.rawValue,
-        ].joined(separator: " "),
+        ].joined(separator: " ") + (hidesSizes ? " unknown size" : ""),
         tree: [source: node],
         spec: JobSpec(
             operation: try operation([source], to: Spot(side: side, path: "to"), moves: moves),
@@ -93,14 +93,16 @@ private func transfer(
     // Without parts that are kept, or a file here, there is nothing to trust.
     scenario.hasPartialData = isFile && (downloads || publishing != .publishes)
     if downloads { scenario.near = publishing.capabilities } else { scenario.server = publishing.capabilities }
+    scenario.hidesSizes = hidesSizes
+    if isFile, publishing == .keepsParts { scenario.foreignUploads = [final] + numbered.prefix(1) }
     if !taken.isFree { scenario.tree[final] = old }
     if taken == .replacedOnAnswer { scenario.answers = [.fileExists: .replace] }
     scenario.watches = [
         Watch(
             source: moves ? source : nil, final: final, others: numbered, old: taken.isFree ? nil : old, new: node)
     ]
-    // The exceptions of the roadmap: a move to a sink that publishes (A, and B if it keeps both), and one of a link (D).
-    if moves, isBySink || !isFile, !taken.isReplaced {
+    // The exception of the roadmap: a moved link (D).
+    if moves, !isFile, !taken.isReplaced {
         scenario.exceptions = [
             Exception(
                 source: source, made: taken == .keptBoth ? numbered[0] : final,
@@ -126,6 +128,9 @@ private func transfers(_ node: Node, moves: Bool) throws -> [RecoveryScenario] {
             // How a name is chosen depends only on whether the sink publishes.
             if taken == .freeToKeepBoth, publishing == .atomicRename || publishing == .keepsParts { continue }
             result.append(try transfer(new, publishing, taken, moves: moves))
+            if publishing == .keepsParts, taken == .free || taken == .replaced {
+                result.append(try transfer(new, publishing, taken, moves: moves, hidesSizes: true))
+            }
             if taken == .free, publishing.isBySink, !moves {
                 // Whatever the job asks for, the journal says that the file is being published before it is there.
                 result.append(try transfer(new, publishing, taken, moves: moves, verification: .none))
@@ -157,7 +162,7 @@ private let folder: [String: Node] = [
 private func folderTransfer(_ taken: TakenFolder, _ publishing: Publishing, moves: Bool) throws -> RecoveryScenario {
     var expected = steps(.copy, .none, .madeFolder)
     if moves { expected.formUnion(steps(.copy, .copied)) }
-    if moves != publishing.isBySink { expected.formUnion(steps(.copy, .published)) }
+    if moves || publishing.isBySink { expected.formUnion(steps(.copy, .published)) }
     var scenario = RecoveryScenario(
         name: "\(moves ? "move" : "copy") folder \(publishing.rawValue) \(taken.rawValue)",
         server: publishing.capabilities,
@@ -171,6 +176,7 @@ private func folderTransfer(_ taken: TakenFolder, _ publishing: Publishing, move
         scenario.tree.merge([.server("to/d"): .directory, .server("to/d/f"): old, .server("to/d/k"): old]) { $1 }
         scenario.answers = [.directoryExists: .merge, .fileExists: .replace]
         if publishing == .plainRename { scenario.steps.formUnion(steps(.copy, .replacing)) }
+        if publishing == .keepsParts { scenario.foreignUploads = [.server("to/d/f")] }
     case .replaced:
         // It can be the destination seen on another way, so the lister looks.
         scenario.tree[.near("from/d/to")] = .directory
@@ -181,13 +187,13 @@ private func folderTransfer(_ taken: TakenFolder, _ publishing: Publishing, move
         scenario.answers = [.directoryExists: .replaceFolder]
     case .keptBoth: scenario.tree[.server("to/d")] = .directory
     }
-    for path in ["d/f", "d/l", "d/s/g"] where moves && (path == "d/l" || publishing.isBySink) {
-        if taken == .merged, path == "d/f" { continue }
-        let made = (taken == .keptBoth ? "to/d 2" : "to/d") + path.dropFirst()
-        scenario.exceptions.append(
+    if moves {
+        let made = (taken == .keptBoth ? "to/d 2" : "to/d") + "/l"
+        scenario.exceptions = [
             Exception(
-                source: .near("from/" + path), made: .server(made), copy: .server(made + " 2"),
-                asks: scenario.spec.conflictPolicy == .ask))
+                source: .near("from/d/l"), made: .server(made), copy: .server(made + " 2"),
+                asks: scenario.spec.conflictPolicy == .ask)
+        ]
     }
     for path in ["d/f", "d/s/g"] {
         guard let node = folder[path] else { continue }
@@ -278,6 +284,28 @@ private func renaming(_ node: Node, _ rename: Rename, copies: Bool) throws -> Re
     return scenario
 }
 
+/// Within one server whose sinks publish. It copies to a free name itself, which gives the file that name at once, and it
+/// cannot rename. A file that is replaced is streamed.
+private func copyingWithin(_ publishing: Publishing, _ taken: Taken, moves: Bool) throws -> RecoveryScenario {
+    let (source, final) = (Spot.server("from/f"), Spot.server("to/f"))
+    let action = moves ? JobItem.Action.moveByRename : .copy
+    var scenario = RecoveryScenario(
+        name: "\(moves ? "move" : "copy") by the server \(publishing.rawValue) \(taken.rawValue)",
+        server: publishing.capabilities, tree: [source: new],
+        spec: JobSpec(
+            operation: try operation([source], to: .server("to"), moves: moves), conflictPolicy: taken.policy),
+        refusesRenameBetweenFolders: true, steps: steps(action, .none, .published))
+    if moves { scenario.steps.formUnion(steps(action, .copied)) }
+    if !taken.isFree { scenario.tree[final] = old }
+    if publishing == .keepsParts { scenario.foreignUploads = [final] }
+    scenario.watches = [
+        Watch(
+            source: moves ? source : nil, final: final, others: [.server("to/f 2"), .server("to/f 3")],
+            old: taken.isFree ? nil : old, new: new)
+    ]
+    return scenario
+}
+
 /// The actions on single entries (transfers.md sections 6.6, 6.7 and 20.3).
 private func singles() throws -> [RecoveryScenario] {
     let full: [Spot: Node] = [
@@ -307,6 +335,7 @@ private func singles() throws -> [RecoveryScenario] {
     for publishing in [Publishing.atomicRename, .keepsParts, .publishes] {
         add("create file \(publishing.rawValue)", .createFile(at: try Spot.server("to/f").location), .createFile) {
             $0.server = publishing.capabilities
+            if publishing == .keepsParts { $0.foreignUploads = [.server("to/f")] }
         }
     }
     add(
@@ -369,6 +398,11 @@ private func matrix() -> [RecoveryScenario] {
                     result.append(try folderTransfer(taken, publishing, moves: moves))
                 }
             }
+            for taken in [Taken.free, .replaced, .keptBoth] {
+                for publishing in [Publishing.keepsParts, .publishes] {
+                    result.append(try copyingWithin(publishing, taken, moves: moves))
+                }
+            }
         }
         for node in [new, link, .directory] {
             for rename in Rename.allCases {
@@ -394,15 +428,24 @@ struct Unit_Transfer_Recovery {
         let points = whole.losses[0].points
         var problems: [String] = []
         var met: Set<ActionStep> = []
+        var (hasNamed, hasLeft) = (false, false)
         for hasRestarted in scenario.hasPartialData ? [false, true] : [false] {
             let seen = Seen()
             for number in points {
                 guard let outcome = try await run(scenario, [number], hasRestarted, seen) else { continue }
                 met.formUnion(outcome.losses[0].record.steps)
+                if outcome.losses[0].record.uploads.contains(where: { $0 != nil }) { hasNamed = true }
+                if !outcome.trees.uploads.isEmpty { hasLeft = true }
                 problems += check(outcome, whole, scenario).map {
                     "\(number) \(outcome.losses[0].place ?? "-")\(hasRestarted ? " (Mac restarted)" : ""): \($0)"
                 }
             }
+        }
+        // Where an upload is started, one engine is lost with its id in the journal.
+        if hasNamed != whole.hasUploads { problems.append("an id was \(hasNamed ? "" : "not ")in the journal") }
+        // With a known size, the upload is empty until its id is saved, and an empty one is not kept here.
+        if hasLeft != scenario.hidesSizes {
+            problems.append("an upload was \(hasLeft ? "" : "not ")left without an owner")
         }
         if met != scenario.steps { problems.append("steps: \(met) instead of \(scenario.steps)") }
         if !problems.isEmpty { Issue.record("\(points.count) points\n\(problems.joined(separator: "\n"))") }
@@ -451,6 +494,8 @@ struct Unit_Transfer_Recovery {
                 try transfer(new, .plainRename, .replacedOnAnswer, moves: true, verification: .checksum),
                 try transfer(new, .plainRename, .keptBoth, moves: true, downloads: true),
                 try transfer(new, .keepsParts, .free, moves: false),
+                try transfer(new, .keepsParts, .replaced, moves: true, hidesSizes: true),
+                try copyingWithin(.publishes, .free, moves: true),
                 try renaming(new, .replacedPlainly, copies: false),
                 try folderTransfer(.replaced, .plainRename, moves: false),
             ].compactMap(\.self)
@@ -580,9 +625,15 @@ struct Unit_Transfer_Recovery {
         if outcome.items.count != whole.items.count { result.append("\(outcome.items.count) items") }
         let warnings = outcome.items.map(\.item.warnings)
         if warnings != whole.items.map(\.item.warnings) { result.append("warnings: \(warnings)") }
-        if !outcome.trees.temporaries.isEmpty { result.append("left \(outcome.trees.temporaries)") }
+
+        // An engine was lost after an upload had begun and before the journal had its id: nobody can tell whose it is.
+        let unnamed = outcome.losses.last { $0.record.uploads.contains(nil) }?.trees.uploads ?? [:]
+        if outcome.trees.temporaries != Trees(uploads: unnamed).temporaries {
+            result.append("left \(outcome.trees.temporaries)")
+        }
 
         var expected = whole.trees
+        expected.uploads = unnamed
         var questions: [Question] = []
         if let loss = outcome.losses.last {
             for exception in scenario.exceptions where isUndecided(exception, loss) {

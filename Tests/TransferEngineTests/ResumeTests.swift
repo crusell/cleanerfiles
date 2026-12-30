@@ -269,8 +269,9 @@ struct Unit_Transfer_Resume {
         let copy = try await Case(partial)
         let more = bytes(6 * chunk, seed: 6)
         let target = partial == .upload ? copy.setup.to : try path("to/.file.cfmpart")
-        let sink = try await copy.destination.openWrite(target, options: WriteOptions(mode: .truncate))
-        try await sink.write(more)
+        let options = WriteOptions(mode: .resume(at: copy.held), uploadID: copy.setup.details.uploadID)
+        let sink = try await copy.destination.openWrite(target, options: options)
+        try await sink.write(more.dropFirst(Int(copy.held)))
         await sink.abort()
         #expect(try await copy.length == UInt64(more.count))
         try await copy.checkResult(try await copy.run())
@@ -323,8 +324,7 @@ struct Unit_Transfer_Resume {
             if details.sourceSnapshot?.modified == later { withNew.append(try await copy.length) }
         }
         try await copy.checkResult(try await copy.run(), changed)
-        // Of an upload also when it is published.
-        #expect(withNew.values == (partial == .upload ? [nil, nil] : [nil]))
+        #expect(!withNew.values.isEmpty && withNew.values.allSatisfy { $0 == nil })
     }
 
     /// Then nothing is known yet that would make the item start over.
@@ -538,18 +538,15 @@ struct Unit_Transfer_Resume {
         #expect(try await destination.names(in: "to") == [".file.cfmpart"])
     }
 
-    /// Also if the item is cancelled while it looks: the queue then takes the details that it is given, and discards
-    /// the item with them.
+    /// Also if the item is cancelled before it has claimed an upload: the queue then takes the details that it is given,
+    /// and discards the item with them.
     @Test(arguments: [false, true], [false, true])
     func aForeignUploadIsLeftAlone(replaces: Bool, isCancelled: Bool) async throws {
         let source = try await fromAndTo(partSize: chunk)
         try await source.setSource(content, longAgo)
         let destination = try await fromAndTo(far, Partial.upload.capabilities, partSize: chunk)
         if replaces { try await destination.put(old, at: "to/file") }
-        let sink = try await destination.openWrite(
-            path("to/file"), options: WriteOptions(mode: replaces ? .truncate : .create))
-        try await sink.write(foreign)
-        await sink.abort()
+        let other = try await Self.startUpload(on: destination)
 
         let recorded = RecordingFileSystem(destination)
         var setup = ItemCopySetup(source: source, try path("from/file"), destination: recorded, try path("to/file"))
@@ -561,33 +558,31 @@ struct Unit_Transfer_Resume {
                 saved.append(details)
                 throw CancellationError()
             }
+            await #expect(throws: CancellationError.self) { _ = try await setup.run(chunkSize: chunk) }
+            try await setup.discard()
+            #expect(recorded.calls(.openWrite).isEmpty)
+        } else {
+            _ = try await setup.run(chunkSize: chunk)
         }
-        let conflict = try await raised { [setup] in try await setup.run(chunkSize: chunk) }
-        #expect(conflict.askedKind == .partialExists)
-        #expect(setup.saved.values.allSatisfy { !$0.isDirectPartial })
-        try await setup.discard()
-        #expect(recorded.calls(.openWrite).isEmpty)
-        #expect(try await destination.resumableWriteOffset(setup.to) == UInt64(foreign.count))
-        #expect(try await destination.content("to/file") == (replaces ? old : nil))
-
-        guard !isCancelled else { return }
-        var next = setup.again()
-        next.details.conflict = JobItem.ItemConflict(kind: .partialExists, decision: .startOver)
-        let details = try await next.run(chunkSize: chunk)
-        #expect(details.conflict == nil)
-        #expect(try await destination.content("to/file") == content)
-        #expect(try await destination.resumableWriteOffset(setup.to) == nil)
+        #expect(try await destination.content("to/file") == (isCancelled ? replaces ? old : nil : content))
+        #expect(try await destination.resumableWriteOffset(setup.to, uploadID: other) == UInt64(foreign.count))
     }
 
-    /// An empty file is written through the same name, and would drop the parts.
+    /// An empty file is written through the same name.
     @Test func aNewFileLeavesAForeignUploadAlone() async throws {
         let files = try await fromAndTo(far, Partial.upload.capabilities, partSize: chunk)
-        let sink = try await files.openWrite(path("to/file"), options: WriteOptions(mode: .create))
+        let other = try await Self.startUpload(on: files)
+        try await Performing(.createFile, to: (files, "to/file")).run()
+        #expect(try await files.content("to/file") == Data())
+        #expect(try await files.resumableWriteOffset(path("to/file"), uploadID: other) == UInt64(foreign.count))
+    }
+
+    /// What another client leaves for `/to/file`.
+    private static func startUpload(on fileSystem: InMemoryFileSystem) async throws -> String {
+        let sink = try await fileSystem.openWrite(path("to/file"), options: WriteOptions(mode: .truncate))
         try await sink.write(foreign)
         await sink.abort()
-        let new = try Performing(.createFile, to: (files, "to/file"))
-        await #expect(throws: VFSError.alreadyExists(try path("to/file"))) { try await new.run() }
-        #expect(try await files.resumableWriteOffset(path("to/file")) == UInt64(foreign.count))
+        return try #require(await sink.uploadID)
     }
 
     /// The partial file of the first run shows on both sides, so it does not tell that they are one folder.
@@ -657,7 +652,8 @@ struct Unit_Transfer_Resume {
         var setup = ItemCopySetup(source: source, try path("from/file"), destination: recorded, try path("to/file"))
         setup.removesSource = true
         await #expect(throws: VFSError.connectionLost) { _ = try await setup.run(chunkSize: chunk) }
-        #expect(!setup.item.isDirectPartial)
+        #expect(!setup.item.isDirectPartial && setup.item.uploadID == nil)
+        #expect(setup.item.step == .published)
         #expect(try await source.content("from/file") == content)
     }
 

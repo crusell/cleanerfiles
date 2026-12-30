@@ -73,10 +73,11 @@ extension TransferItem {
 
     /// Somebody else writes where the item has partial data, so from now on it is not its own. What the user has decided
     /// was about what was there before, so that goes too, but a question that is open stays. The worst that can follow
-    /// is an orphaned file, which the next item with that name asks about.
+    /// is an orphan: a file, which the next item with that name asks about, or an upload, which stays on the server.
     mutating func forgetPartialData() {
         tempName = nil
         isDirectPartial = false
+        uploadID = nil
         distrustsPartialData = false
         step = .none
         var details = ItemDetails(self)

@@ -1234,19 +1234,20 @@ struct Unit_Transfer_ConflictsPerformer {
     @Test(arguments: [Sink.atomicRename, .publishing])
     private func aDiscardedItemCleansUpUnderItsNewName(_ sink: Sink) async throws {
         let copy = try await Case(.copy, sink, existing: old)
+        let chosen = try path("to/file 2")
+        // Uploads of somebody else that were interrupted, for the old name and for the new one.
+        var uploads: [(name: VFSPath, id: String)] = []
         if sink == .publishing {
-            // An upload of somebody else that was interrupted.
-            let upload = try await copy.destination.openWrite(path("to/file"), options: WriteOptions(mode: .truncate))
-            try await upload.write(foreign + new)
-            await upload.abort()
+            for name in [try path("to/file"), chosen] {
+                let upload = try await copy.destination.openWrite(name, options: WriteOptions(mode: .truncate))
+                try await upload.write(foreign + new)
+                await upload.abort()
+                uploads.append((name, try #require(await upload.uploadID)))
+            }
         } else {
             try await copy.destination.put(foreign, at: "to/.file.cfmpart")
         }
         let before = try await copy.destination.everything()
-        let parts = try await copy.destination.resumableWriteOffset(path("to/file"))
-        #expect((parts != nil) == (sink == .publishing))
-
-        let chosen = try path("to/file 2")
         var performing = copy.performing
         performing.item = renamed(performing.item, to: chosen)
         performing.destination = FaultyFileSystem(
@@ -1255,15 +1256,18 @@ struct Unit_Transfer_ConflictsPerformer {
                 .hook(.write, atBytes: UInt64(chunk)) { [control = performing.control] in control.request(.cancel) }
             ])
         await #expect(throws: CancellationError.self) { try await performing.run(chunkSize: chunk) }
+        let own = performing.savedItem.uploadID
         if sink == .publishing {
-            #expect(try await copy.destination.resumableWriteOffset(chosen) != nil)
+            #expect(try await copy.destination.resumableWriteOffset(chosen, uploadID: try #require(own)) != nil)
         } else {
             #expect(performing.savedItem.tempName?.display == ".file 2.cfmpart")
         }
         try await performing.discard()
         #expect(try await copy.destination.everything() == before)
-        #expect(try await copy.destination.resumableWriteOffset(chosen) == nil)
-        #expect(try await copy.destination.resumableWriteOffset(path("to/file")) == parts)
+        if let own { #expect(try await copy.destination.resumableWriteOffset(chosen, uploadID: own) == nil) }
+        for upload in uploads {
+            #expect(try await copy.destination.resumableWriteOffset(upload.name, uploadID: upload.id) != nil)
+        }
     }
 
     // MARK: Links and spelling

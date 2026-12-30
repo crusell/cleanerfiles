@@ -61,8 +61,9 @@ extension FileSystem {
         do { return try await stat(path, followSymlinks: false) } catch VFSError.notFound { return nil }
     }
 
-    func removeIfPresent(_ path: VFSPath) async throws {
-        do { try await remove(path) } catch VFSError.notFound {}
+    /// Only what `isDirectory` says is removed: in S3 a file and a folder can have one name.
+    func removeIfPresent(_ path: VFSPath, isDirectory: Bool) async throws {
+        do { try await remove(path, isDirectory: isDirectory) } catch VFSError.notFound {}
     }
 
     /// Only the failures: what is not there needs no removal.

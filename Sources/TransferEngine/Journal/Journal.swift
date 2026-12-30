@@ -152,7 +152,10 @@ package final class Journal {
             guard case .integer(let version) = meta[0] else { throw JournalError.unreadable(column: "schema_version") }
             guard case .real(let seconds) = meta[1] else { throw JournalError.unreadable(column: "last_opened_at") }
             switch version {
-            case 1: try migrateFromVersion1()
+            case 1:
+                try migrateFromVersion1()
+                try database.execute(Self.migrationFromVersion2)
+            case 2: try database.execute(Self.migrationFromVersion2)
             case Self.schemaVersion: break
             default: throw JournalError.unknownSchema(version: version)
             }
@@ -755,7 +758,7 @@ package final class Journal {
         "id", "job_id", "parent_item_id", "kind", "action", "source", "destination", "temp_name", "source_snapshot",
         "size", "bytes_done", "state", "step", "attempts", "remove_source_after", "last_error", "conflict",
         "result_path", "was_server_side", "verification", "warnings", "previous_attributes", "result_snapshot",
-        "direct_partial", "was_interrupted", "distrusts_partial_data",
+        "direct_partial", "was_interrupted", "distrusts_partial_data", "upload_id",
     ]
 
     private static let saveItem: String = {
@@ -795,6 +798,7 @@ package final class Journal {
             Value(entry.isDirectPartial),
             Value(entry.wasInterrupted),
             Value(entry.distrustsPartialData),
+            entry.uploadID.map { .text($0) } ?? .null,
         ]
     }
 
@@ -817,7 +821,17 @@ package final class Journal {
             tempName: try row.optional("temp_name", row.decoded),
             sourceSnapshot: try row.optional("source_snapshot", row.decoded), step: try row.named("step"),
             attempts: try row.int("attempts"), removeSourceAfter: try row.bool("remove_source_after"),
-            isDirectPartial: try row.bool("direct_partial"), wasInterrupted: try row.bool("was_interrupted"),
+            isDirectPartial: try row.bool("direct_partial"), uploadID: try row.optional("upload_id", row.text),
+            wasInterrupted: try row.bool("was_interrupted"),
             distrustsPartialData: try row.bool("distrusts_partial_data"))
+    }
+}
+
+extension Row {
+    fileprivate func text(_ column: String) throws -> String {
+        guard let index = columns[column], case .text(let text) = values[index] else {
+            throw JournalError.unreadable(column: column)
+        }
+        return text
     }
 }

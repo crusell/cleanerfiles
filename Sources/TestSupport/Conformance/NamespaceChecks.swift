@@ -75,6 +75,23 @@ extension Conformance {
         try await context.expect("remove of a missing path", \.isNotFound) {
             try await fileSystem.remove(file)
         }
+
+        // The form that says the kind. A backend may ignore it, so a wrong one is not tried.
+        try await fileSystem.writeFile(file, bytes(1, 10))
+        try await fileSystem.remove(file, isDirectory: false)
+        try await requireMissing(context, file, "after remove of a file")
+        try await fileSystem.createDirectory(empty)
+        try await fileSystem.remove(empty, isDirectory: true)
+        try await requireMissing(context, empty, "after remove of an empty directory")
+        try await context.expect("remove of a directory that is not empty, as a directory", \.isDirectoryNotEmpty) {
+            try await fileSystem.remove(full, isDirectory: true)
+        }
+        try await context.requireContent(inside, bytes(2, 10))
+        for isDirectory in [false, true] {
+            try await context.expect("remove of a missing path with isDirectory \(isDirectory)", \.isNotFound) {
+                try await fileSystem.remove(file, isDirectory: isDirectory)
+            }
+        }
     }
 
     @Sendable private static func c25(_ context: ConformanceContext) async throws {
@@ -442,6 +459,8 @@ extension Conformance {
             ("createDirectory", { try await fileSystem.createDirectory(new) }),
             ("remove of a file", { try await fileSystem.remove(file) }),
             ("remove of a directory", { try await fileSystem.remove(empty) }),
+            ("remove of a file by its kind", { try await fileSystem.remove(file, isDirectory: false) }),
+            ("remove of a directory by its kind", { try await fileSystem.remove(empty, isDirectory: true) }),
             ("rename", { try await fileSystem.rename(file, to: new, overwrite: true) }),
             (
                 "setAttributes",

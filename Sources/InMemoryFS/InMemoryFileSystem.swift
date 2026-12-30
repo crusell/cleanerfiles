@@ -91,6 +91,11 @@ public struct InMemoryFileSystem: FileSystem {
         try await store.remove(path, capabilitiesAt(path))
     }
 
+    /// Strict, so that a test catches a caller that gives the wrong kind.
+    public func remove(_ path: VFSPath, isDirectory: Bool) async throws {
+        try await store.remove(path, isDirectory: isDirectory, capabilitiesAt(path))
+    }
+
     public func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
         try await store.rename(from, to: to, overwrite: overwrite, capabilitiesAt(from), capabilitiesAt(to))
     }
@@ -135,8 +140,14 @@ public struct InMemoryFileSystem: FileSystem {
         return failures
     }
 
+    /// Not part of `FileSystem`, for tests only: the length of the newest interrupted write of `path`, whoever started
+    /// it.
     public func resumableWriteOffset(_ path: VFSPath) async throws -> UInt64? {
         await store.resumableOffset(path, capabilitiesAt(path))
+    }
+
+    public func resumableWriteOffset(_ path: VFSPath, uploadID: String) async throws -> UInt64? {
+        await store.resumableOffset(path, uploadID: uploadID, capabilitiesAt(path))
     }
 
     public func createSymlink(at path: VFSPath, target: String) async throws {
@@ -192,4 +203,6 @@ private struct InMemorySink: ByteSink {
     func abort() async {
         await store.abort(handle)
     }
+
+    var uploadID: String? { get async { await store.uploadID(handle) } }
 }

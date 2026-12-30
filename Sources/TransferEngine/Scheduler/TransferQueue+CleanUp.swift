@@ -109,6 +109,7 @@ extension TransferQueue {
         clean.tempName = nil
         clean.step = .none
         clean.isDirectPartial = false
+        clean.uploadID = nil
         clean.distrustsPartialData = false
         clean.wasInterrupted = false
         if clean == item || saveEnded(clean, of: record) { release(item, of: record) }

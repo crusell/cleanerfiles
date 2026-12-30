@@ -233,15 +233,24 @@ struct Unit_Transfer_Verification {
         #expect(next.control.bytesDone == UInt64(new.count))
     }
 
-    /// It would remove its source for whatever has the name by then.
-    @Test func aPublishedMoveIsNotTakenForItsOwn() async throws {
+    /// It removes its source only for its own content.
+    @Test(arguments: [false, true])
+    func aPublishedMoveIsComparedInTheNextRun(isReplaced: Bool) async throws {
         var copy = try await Case(.readBack, to: Self.publishing)
         copy.moves = true
         copy.recorded.before = { if $0.operation == .openRead { throw VFSError.connectionLost } }
         await #expect(throws: VFSError.connectionLost) { _ = try await copy.run() }
-        #expect(copy.setup.item.step == .none)
-        await #expect(throws: ConflictOutcome.self) { _ = try await copy.setup.again().run(chunkSize: chunk) }
-        #expect(try await copy.source.content("from/file") == new)
+        #expect(copy.setup.item.step == .published)
+        var next = copy.setup.again()
+        next.destination = copy.destination
+        if isReplaced {
+            try await copy.destination.put(Data(repeating: 0, count: new.count), at: "to/file")
+            let conflict = try await raised { [next] in try await next.run(chunkSize: chunk) }
+            #expect(conflict.askedKind == .fileExists)
+        } else {
+            #expect(try await next.run(chunkSize: chunk).verification == .passed)
+        }
+        #expect(try await copy.source.content("from/file") == (isReplaced ? new : nil))
     }
 
     // MARK: Mismatch

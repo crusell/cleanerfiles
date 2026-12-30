@@ -18,6 +18,7 @@ package final class RunControl: Sendable {
         var isVerifying = false
         var isStreaming = false
         var isWaitingForLimit = false
+        var isSending = false
         /// The last time something moved, or could again.
         var activeAt: Duration = .zero
     }
@@ -82,6 +83,7 @@ package final class RunControl: Sendable {
             state.furthestByte = reached
             state.isVerifying = false
             state.isStreaming = false
+            state.isSending = false
         }
     }
 
@@ -134,10 +136,25 @@ package final class RunControl: Sendable {
         }
     }
 
-    /// Since when nothing has moved. Nil while the item is not streaming, holds, or waits for the speed limit.
+    /// A write is going on into a sink that limits its own requests in time.
+    package var isSending: Bool {
+        get { condition.withLock { state.isSending } }
+        set {
+            let time = now()
+            condition.withLock {
+                // In one step, so that the watchdog never sees the old time without the write.
+                if state.isSending, !newValue { state.activeAt = time }
+                state.isSending = newValue
+            }
+        }
+    }
+
+    /// Since when nothing has moved. Nil while the item is not streaming, holds, waits for the speed limit, or is sending
+    /// into a sink with limits of its own.
     package var idleSince: Duration? {
         condition.withLock {
-            state.isStreaming && !state.isHolding && !state.isWaitingForLimit ? state.activeAt : nil
+            state.isStreaming && !state.isHolding && !state.isWaitingForLimit && !state.isSending
+                ? state.activeAt : nil
         }
     }
 
@@ -202,6 +219,8 @@ package struct ItemDetails: Sendable, Equatable {
     package var warnings: [String]
     package var conflict: JobItem.ItemConflict?
     package var isDirectPartial: Bool
+    /// See `TransferItem.uploadID`.
+    package var uploadID: String?
     package var verification: JobItem.Verification
     /// See `TransferItem.distrustsPartialData`.
     package var distrustsPartialData: Bool
@@ -216,6 +235,7 @@ package struct ItemDetails: Sendable, Equatable {
         warnings = item.item.warnings
         conflict = item.item.conflict
         isDirectPartial = item.isDirectPartial
+        uploadID = item.uploadID
         verification = item.item.verification
         distrustsPartialData = item.distrustsPartialData
     }

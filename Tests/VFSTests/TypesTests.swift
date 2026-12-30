@@ -161,7 +161,8 @@ struct Unit_VFS_Types {
             for decoded in try roundTrips(mode) {
                 #expect(decoded == mode)
             }
-            let full = WriteOptions(mode: mode, expectedSize: 12, modified: stamp, permissions: 0o600)
+            let full = WriteOptions(
+                mode: mode, expectedSize: 12, modified: stamp, permissions: 0o600, isDownload: true, uploadID: "id")
             for value in [full, WriteOptions(mode: mode)] {
                 for decoded in try roundTrips(value) {
                     #expect(decoded == value)

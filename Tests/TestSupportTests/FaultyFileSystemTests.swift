@@ -38,7 +38,7 @@ private func perform(_ operation: FaultyFileSystem.Operation, on fs: FaultyFileS
     case .freeSpace: _ = try await fs.freeSpace(at: .root)
     case .trash: _ = try await fs.trash(path("f"))
     case .removeMany: _ = try await fs.removeMany([path("f")])
-    case .resumableWriteOffset: _ = try await fs.resumableWriteOffset(path("f"))
+    case .resumableWriteOffset: _ = try await fs.resumableWriteOffset(path("f"), uploadID: "id")
     case .createSymlink: try await fs.createSymlink(at: path("link"), target: "f")
     case .read:
         let source = try await fs.openRead(path("f"), offset: 0)
@@ -85,6 +85,26 @@ struct Unit_VFS_FaultyFileSystem {
         if !once.contains(operation) {
             try await perform(operation, on: fs)
         }
+    }
+
+    @Test func forwardsTheKindTheUploadIDAndTheNameOfASink() async throws {
+        var capabilities = Capabilities.inMemoryDefault
+        capabilities.sinkPublishesAtomically = true
+        let base = InMemoryFileSystem(capabilities: capabilities, partSize: 4)
+        try await base.createDirectory(path("d"))
+        let fs = FaultyFileSystem(base, faults: [.failCall(.remove, number: 3, with: .serverBusy)])
+
+        let sink = try await fs.openWrite(path("u"), options: WriteOptions(mode: .create))
+        try await sink.write(Data("abcd".utf8))
+        await sink.abort()
+        let id = try #require(await sink.uploadID)
+        #expect(try await fs.resumableWriteOffset(path("u"), uploadID: id) == 4)
+
+        // Both forms of remove are counted as one operation.
+        let directory = try path("d")
+        await #expect(throws: VFSError.isADirectory(directory)) { try await fs.remove(directory, isDirectory: false) }
+        try await fs.remove(directory, isDirectory: true)
+        await #expect(throws: VFSError.serverBusy) { try await fs.remove(directory) }
     }
 
     @Test func forwardsTheIdentifier() {

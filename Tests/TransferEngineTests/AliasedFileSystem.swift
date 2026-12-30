@@ -146,6 +146,12 @@ struct AliasedFileSystem: FileSystem {
         try await pass(.remove, path) { try await store.remove($0) }
     }
 
+    func remove(_ path: VFSPath, isDirectory: Bool) async throws {
+        try await pass(Call(operation: .remove, paths: [path], isDirectory: isDirectory)) {
+            try await store.remove($0[0], isDirectory: isDirectory)
+        }
+    }
+
     func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
         try await pass(Call(operation: .rename, paths: [from, to], overwrite: overwrite)) { paths in
             guard areOnOneVolume(from, to) else { throw VFSError.unsupported(operation: "rename") }
@@ -198,8 +204,10 @@ struct AliasedFileSystem: FileSystem {
         }
     }
 
-    func resumableWriteOffset(_ path: VFSPath) async throws -> UInt64? {
-        try await pass(.resumableWriteOffset, path) { try await store.resumableWriteOffset($0) }
+    func resumableWriteOffset(_ path: VFSPath, uploadID: String) async throws -> UInt64? {
+        try await pass(.resumableWriteOffset, path) {
+            try await store.resumableWriteOffset($0, uploadID: uploadID)
+        }
     }
 
     func createSymlink(at path: VFSPath, target: String) async throws {
