@@ -71,19 +71,13 @@ private struct Bench {
     init(_ server: LoopbackSSHServer, files: Int) throws {
         self.server = server
         self.files = files
-        root = "\(server.root)/c"
+        root = try server.makeClientFolder()
         source = "\(server.root)/source"
-        for folder in [root, "\(root)/home", "\(root)/home/.ssh", "\(root)/run", source] {
-            try FileManager.default.createDirectory(
-                atPath: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        }
+        try FileManager.default.createDirectory(atPath: source, withIntermediateDirectories: false)
         let content = Data((0..<fileSize).map { UInt8(truncatingIfNeeded: $0 &* 31) })
         for index in 0..<files {
             try content.write(to: URL(filePath: "\(source)/file-\(index)"))
         }
-        let key = try String(contentsOfFile: "\(server.root)/host_key.pub", encoding: .utf8)
-        try "[\(server.host)]:\(server.port) \(key)"
-            .write(toFile: "\(root)/known_hosts", atomically: true, encoding: .utf8)
         try """
         Host *
           IdentityFile \(server.plainKeyPath)
@@ -127,13 +121,7 @@ private struct Bench {
         let target = try makeTarget("engine-\(run)")
         defer { try? FileManager.default.removeItem(atPath: target) }
 
-        var spec = ConnectionSpec(name: "n", protocol: .sftp, host: server.host)
-        spec.port = server.port
-        spec.user = server.user
-        var options = SFTPOptions()
-        options.ssh.authentication = .key
-        options.ssh.privateKeyPath = server.plainKeyPath
-        spec.options = .sftp(options)
+        let spec = server.spec()
         let id = spec.id
 
         let registry = BackendRegistry()

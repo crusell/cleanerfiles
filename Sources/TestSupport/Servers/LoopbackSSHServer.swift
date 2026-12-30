@@ -28,7 +28,7 @@
             let listener = listener
             try await onDedicatedThread {
                 // `internal-sftp` runs in a child of the session process and names itself so.
-                let table = try Self.processTable()
+                let table = try processTable()
                 let descendants = Self.descendants(of: listener, in: table)
                 let servers = table.filter {
                     descendants.contains($0.pid) && $0.arguments.hasSuffix("@internal-sftp")
@@ -41,7 +41,7 @@
         package func processes() async throws -> Set<pid_t> {
             let listener = listener
             return try await onDedicatedThread {
-                Self.descendants(of: listener, in: try Self.processTable()).union([listener])
+                Self.descendants(of: listener, in: try processTable()).union([listener])
             }
         }
 
@@ -51,17 +51,17 @@
         ) async throws -> Result {
             // Neither of the two threads is cancelled with the test, so starting and ending are never left half done.
             let (server, relay) = try await onDedicatedThread { try start(delay: delay) }
-            let result: Swift.Result<Result, any Error>
-            do {
-                result = .success(try await body(server))
-            } catch {
-                result = .failure(error)
-            }
-            let ended = await Swift.Result {
+            @Sendable func finish() async throws {
                 try await onDedicatedThread { try end(listener: server.listener, root: server.root, relay: relay) }
             }
-            let value = try result.get()
-            try ended.get()
+            let value: Result
+            do {
+                value = try await body(server)
+            } catch {
+                try? await finish()
+                throw error
+            }
+            try await finish()
             return value
         }
 
@@ -228,7 +228,7 @@
                 }
                 let deadline = ContinuousClock.now + .seconds(10)
                 while !left.isEmpty, ContinuousClock.now < deadline {
-                    left.formIntersection(try processTable().map(\.pid))
+                    left = left.filter { kill($0, 0) == 0 }
                     if !left.isEmpty { waitOnThisThread(until: .now + .milliseconds(20)) }
                 }
                 if left.isEmpty { return }
@@ -238,26 +238,7 @@
 
         // MARK: Processes
 
-        private struct Entry {
-            let pid: pid_t
-            let parent: pid_t
-            let arguments: String
-        }
-
-        private static func processTable() throws -> [Entry] {
-            try output(of: "/bin/ps", ["-axww", "-o", "pid=,ppid=,args="], environment: [:])
-                .split(separator: "\n").compactMap { line in
-                    let fields = line.split(separator: " ", maxSplits: 2)
-                    guard fields.count == 3, let pid = pid_t(fields[0]), let parent = pid_t(fields[1]) else {
-                        return nil
-                    }
-                    // `sshd` pads a title that it has set with spaces.
-                    let arguments = fields[2].trimmingCharacters(in: .whitespaces)
-                    return Entry(pid: pid, parent: parent, arguments: arguments)
-                }
-        }
-
-        private static func descendants(of ancestor: pid_t, in table: [Entry]) -> Set<pid_t> {
+        private static func descendants(of ancestor: pid_t, in table: [RunningProcess]) -> Set<pid_t> {
             let children = Dictionary(grouping: table, by: \.parent)
             var found: Set<pid_t> = []
             var next = [ancestor]
@@ -286,16 +267,6 @@
                 throw Failure(description: "\(program) ended with status \(process.terminationStatus)")
             }
             return String(decoding: data, as: UTF8.self)
-        }
-    }
-
-    extension Result where Failure == any Error {
-        fileprivate init(_ body: () async throws -> Success) async {
-            do {
-                self = .success(try await body())
-            } catch {
-                self = .failure(error)
-            }
         }
     }
 #endif

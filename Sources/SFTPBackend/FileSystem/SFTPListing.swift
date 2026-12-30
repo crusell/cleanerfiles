@@ -25,9 +25,7 @@ actor SFTPListing {
     private var replies: [SFTPPendingReply] = []
     /// What counts for the limit: every name, and a reply without one counts too, so that they cannot go on for ever.
     private var count = 0
-    /// `.` and `..`, which every server sends.
-    private(set) var folderEntries = 0
-    /// Names that no path can hold.
+    /// Names that no path can hold, without `.` and `..`, which every server sends.
     private(set) var unsafeNames = 0
 
     init(_ pipeline: SFTPPipeline, _ directory: VFSPath, limit: Int = maximumEntries, log: Log) {
@@ -113,11 +111,7 @@ actor SFTPListing {
         return names.compactMap { item in
             let name = FileName(raw: Data(item.filename))
             guard name.isPathComponent else {
-                if name.raw.elementsEqual(".".utf8) || name.raw.elementsEqual("..".utf8) {
-                    folderEntries += 1
-                } else {
-                    unsafeNames += 1
-                }
+                if !name.raw.elementsEqual(".".utf8), !name.raw.elementsEqual("..".utf8) { unsafeNames += 1 }
                 return nil
             }
             return Entry(name: name, item.attributes)

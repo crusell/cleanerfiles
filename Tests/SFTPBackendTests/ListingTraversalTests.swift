@@ -25,7 +25,6 @@ struct Unit_Security_ListingTraversal {
         #expect(paths.map(\.sftpBytes) == [bytes("/folder/good"), bytes("/folder/...")])
         #expect(paths.allSatisfy { $0.parent == folder })
         #expect(await listing.unsafeNames == Self.unsafe.count)
-        #expect(await listing.folderEntries == 2)
         // Once, with the number and without a name.
         #expect(setup.lines.values.count == 1)
         #expect(setup.warnings == ["Left 7 names out of a listing that no path can hold"])
@@ -38,7 +37,6 @@ struct Unit_Security_ListingTraversal {
         let listing = setup.listing(.root)
         for try await _ in listing.entries { Issue.record("a batch without an entry") }
         #expect(await listing.unsafeNames == 0)
-        #expect(await listing.folderEntries == 2)
         #expect(setup.lines.values.isEmpty)
     }
 

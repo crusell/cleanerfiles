@@ -25,27 +25,11 @@ struct Unit_Engine_SFTPLink {
 
         init(_ server: LoopbackSSHServer) throws {
             self.server = server
-            root = "\(server.root)/c"
-            for folder in ["", "/home", "/home/.ssh", "/run"] {
-                try FileManager.default.createDirectory(
-                    atPath: root + folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-            }
-            let key = try String(contentsOfFile: "\(server.root)/host_key.pub", encoding: .utf8)
-            try "[\(server.host)]:\(server.port) \(key)"
-                .write(toFile: "\(root)/known_hosts", atomically: true, encoding: .utf8)
+            root = try server.makeClientFolder()
             context = BackendContext(ssh: SSHPoolHarness.settings(root, knownHosts: "known_hosts"))
         }
 
-        func spec() -> ConnectionSpec {
-            var spec = ConnectionSpec(name: "n", protocol: .sftp, host: server.host)
-            spec.port = server.port
-            spec.user = server.user
-            var options = SFTPOptions()
-            options.ssh.authentication = .key
-            options.ssh.privateKeyPath = server.plainKeyPath
-            spec.options = .sftp(options)
-            return spec
-        }
+        func spec() -> ConnectionSpec { server.spec() }
 
         func processes() async throws -> [RunningProcess] { try await runningProcesses(under: "\(root)/") }
 
