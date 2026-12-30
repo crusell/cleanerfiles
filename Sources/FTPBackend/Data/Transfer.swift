@@ -79,13 +79,16 @@ extension FTPSession {
             observe(last, on: connection, of: data, request)
         } catch {
             // `observe` has not been called.
-            var error = error
-            if let opened {
-                error = await failure(vfsError(error), reply: refusal, of: request, on: connection, opened)
-                opened.end(.connectionLost)
-                if mode == .passive { hasLeftConnection = true }
+            guard let opened else {
+                endTurn()
+                throw error
             }
+            if mode == .passive { hasLeftConnection = true }
+            // Before the wait for a handshake, which the next command does not need.
+            let connection = connection
             endTurn()
+            let error = await failure(vfsError(error), reply: refusal, of: request, on: connection, opened)
+            opened.end(.connectionLost)
             throw error
         }
         // The server can dial before or after its first reply, and it answers the TLS handshake only after the command.
@@ -100,7 +103,8 @@ extension FTPSession {
         _ error: VFSError, reply: Reply?, of request: TransferRequest, on connection: ControlConnection,
         _ data: DataConnection
     ) async -> any Error {
-        if error != .cancelled {
+        // After a timeout the certificate has had its time.
+        if error != .cancelled, error != .timedOut {
             try? await withLimit(limits.connect, by: clock, ending: { data.end($0) }, { await data.handshakeEnded() })
         }
         if error == .cancelled || Task.isCancelled { return VFSError.cancelled }

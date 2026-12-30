@@ -104,16 +104,40 @@ struct Unit_FTP_DataCertificate {
         }
     }
 
-    /// Also when the refusal has already given the turn back. The clock stands still.
+    /// The time for the reply was enough for the certificate too.
     @Test(arguments: SecureWay.all.filter { $0.version == .tlsv12 })
-    func disconnectEndsAHandshakeAfterARefusal(way: SecureWay) async throws {
+    func aMissingReplyIsNotFollowedByAWaitForTheHandshake(way: SecureWay) async throws {
+        let clock = ManualClock()
+        var limits = FTPTimeLimits()
+        limits.connect = .seconds(1_000_000)
         let server = try FTPSTransferServer(version: way.version) { _, _ in
-            .init(usesOtherCertificate: true, answersBeforeHandshakeEnds: .hours(1), last: "550 No")
+            .init(first: nil, usesOtherCertificate: true, answersBeforeHandshakeEnds: .hours(1), last: nil)
+        }
+        try await server.run { [limits] server in
+            try await withSecureSession(server, mode: way.mode, limits: limits, clock: clock) { session in
+                let time = Task {
+                    try await waitUntil { server.stoppedHandshakes == 1 }
+                    while true {
+                        try await Task.sleep(for: .milliseconds(1))
+                        clock.advance(by: .seconds(1))
+                    }
+                }
+                defer { time.cancel() }
+                await #expect(throws: VFSError.timedOut) { try await way.transfer(session, [1]) }
+            }
+        }
+    }
+
+    /// The refusal gives the turn back, and `disconnect` still knows the connection. The clock stands still.
+    @Test(arguments: SecureWay.all.filter { $0.version == .tlsv12 }, ["150 Go on", nil])
+    func disconnectEndsAHandshakeAfterARefusal(way: SecureWay, first: String?) async throws {
+        let server = try FTPSTransferServer(version: way.version) { _, _ in
+            .init(first: first, usesOtherCertificate: true, answersBeforeHandshakeEnds: .hours(1), last: "550 No")
         }
         try await server.run { server in
             try await withSecureSession(server, mode: way.mode, clock: ManualClock()) { session in
                 let transfer = Task { try await way.transfer(session, [1]) }
-                while await !session.hasRefusalAfterHandshake() { try await Task.sleep(for: .milliseconds(1)) }
+                try await waitUntil { server.stoppedHandshakes == 1 }
                 // Its turn comes after that of the transfer.
                 try await expectInStep(session)
                 await session.disconnect()
