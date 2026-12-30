@@ -25,7 +25,8 @@ final class S3FileSystem: FileSystem {
     /// the certificate.
     static func connect(
         _ configuration: S3Configuration, id: FileSystemID, limits: S3TimeLimits = S3TimeLimits(),
-        checkServer: HTTPTransport.ServerTrustHook? = nil, sizes: PartSizes = PartSizes(), needCredential: NeedCredential
+        checkServer: HTTPTransport.ServerTrustHook? = nil, sizes: PartSizes = PartSizes(),
+        needCredential: NeedCredential
     ) async throws -> S3FileSystem {
         let secretKey = try await needCredential(
             CredentialRequest(kind: .s3SecretKey, fileSystem: id, prompt: configuration.accessKeyID))

@@ -109,12 +109,14 @@ struct Unit_VFS_Errors {
     }
 
     /// The journal and the other process can hold anything. A wait that makes no sense must not cost the error.
-    @Test(arguments: [
-        ("{}", nil), (#"{"retryAfter":null}"#, nil), (#"{"retryAfter":0}"#, 0), (#"{"retryAfter":2}"#, 2),
-        (#"{"retryAfter":300}"#, 300), (#"{"retryAfter":301}"#, 300), (#"{"retryAfter":-1}"#, nil),
-        (#"{"retryAfter":2.5}"#, nil), (#"{"retryAfter":99999999999999999999}"#, nil), (#"{"retryAfter":"2"}"#, nil),
-        (#"{"retryAfter":{"a":1}}"#, nil), (#"{"retryAfter":[2]}"#, nil), (#"{"later":2}"#, nil),
-    ] as [(String, Int?)])
+    @Test(
+        arguments: [
+            ("{}", nil), (#"{"retryAfter":null}"#, nil), (#"{"retryAfter":0}"#, 0), (#"{"retryAfter":2}"#, 2),
+            (#"{"retryAfter":300}"#, 300), (#"{"retryAfter":301}"#, 300), (#"{"retryAfter":-1}"#, nil),
+            (#"{"retryAfter":2.5}"#, nil), (#"{"retryAfter":99999999999999999999}"#, nil),
+            (#"{"retryAfter":"2"}"#, nil),
+            (#"{"retryAfter":{"a":1}}"#, nil), (#"{"retryAfter":[2]}"#, nil), (#"{"later":2}"#, nil),
+        ] as [(String, Int?)])
     func aDamagedWaitIsReadAsNone(form: String, expected: Int?) throws {
         let decoded = try JSONDecoder().decode(VFSError.self, from: Data(#"{"serverBusy":\#(form)}"#.utf8))
         #expect(decoded == .serverBusy(retryAfter: expected))
@@ -129,7 +131,8 @@ struct Unit_VFS_Errors {
 
     /// As a journal of an earlier build has it.
     @Test func withoutAWaitTheFormIsTheOldOne() throws {
-        #expect(String(decoding: try JSONEncoder().encode(VFSError.serverBusy()), as: UTF8.self) == #"{"serverBusy":{}}"#)
+        #expect(
+            String(decoding: try JSONEncoder().encode(VFSError.serverBusy()), as: UTF8.self) == #"{"serverBusy":{}}"#)
     }
 
     @Test(arguments: [
