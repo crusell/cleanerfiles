@@ -10,20 +10,28 @@ import VFS
 
 extension FTPSession {
     /// `argument` nil sends the command alone, such as LIST. A line break in it is `nameInvalid`, and nothing is sent.
-    func download(_ command: String, _ argument: [UInt8]? = nil) async throws -> any ByteSource {
-        DownloadSource(try await transfer(.download, command, argument))
+    /// `preparations` are sent right before the command, in the same turn. The transfer fails with the error of one that
+    /// is refused.
+    func download(
+        _ command: String, _ argument: [UInt8]? = nil, after preparations: [FTPCommand] = []
+    ) async throws -> any ByteSource {
+        DownloadSource(try await transfer(.download, command, argument, preparations))
     }
 
-    /// `argument` as for `download`.
-    func upload(_ command: String, _ argument: [UInt8]? = nil) async throws -> any ByteSink {
-        UploadSink(try await transfer(.upload, command, argument))
+    /// The arguments as for `download`.
+    func upload(
+        _ command: String, _ argument: [UInt8]? = nil, after preparations: [FTPCommand] = []
+    ) async throws -> any ByteSink {
+        UploadSink(try await transfer(.upload, command, argument, preparations))
     }
 
     private func transfer(
-        _ direction: DataConnection.Direction, _ command: String, _ argument: [UInt8]?
+        _ direction: DataConnection.Direction, _ command: String, _ argument: [UInt8]?,
+        _ preparations: [FTPCommand]
     ) async throws -> RepeatableTransfer {
         let request = TransferRequest(
-            direction: direction, command: command, line: try Self.line(command, argument), isRepeat: false)
+            direction: direction, command: command, line: try Self.line(command, argument),
+            preparations: try preparations.map { ($0, try $0.line) }, isRepeat: false)
         do {
             return RepeatableTransfer(try await start(request))
         } catch is RefusedSession {
@@ -47,9 +55,18 @@ extension FTPSession {
             case .passive: try await connectPassively(data)
             case .active: try await listenActively(data)
             }
+            // Not kept in `refusal`, which is about the command of the transfer.
+            if let (reply, index) = try await exchange(request.preparations), reply.code >= 400,
+                !request.preparations[index].0.canBeRefused
+            {
+                throw reply.refusal(of: request.preparations[index].0.name)
+            }
             // The transfer stays with this control connection, whatever the session has later.
             let connection = connection
-            let (first, last) = try await exchange { try await connection.start(request.line) }
+            // The server can keep the offset of a `REST` for the next transfer.
+            let (first, last) = try await exchange(isPrepared: !request.preparations.isEmpty) {
+                try await connection.start(request.line)
+            }
             guard first.code < 300 else {
                 refusal = first
                 throw first.refusal(of: request.command)
@@ -173,6 +190,8 @@ private struct TransferRequest {
     let direction: DataConnection.Direction
     let command: String
     let line: CommandLine
+    /// Sent right before `line`, also by a repeat: the new control connection knows nothing of the old one.
+    let preparations: [(FTPCommand, CommandLine)]
     /// The one repeat that a transfer can have, over a new control connection.
     var isRepeat: Bool
 

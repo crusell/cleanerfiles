@@ -239,7 +239,7 @@ final class FTPSTransferServer: Sendable {
             case "USER": send("331 Password")
             case "PASS" where server.ignoresLogin(number): break
             case "PASS": send(server.refusesLogin(number) ? "530 Login incorrect" : "230 Logged in")
-            case "PBSZ", "PROT", "TYPE", "NOOP": send("200 OK")
+            case "PBSZ", "PROT", "TYPE", "NOOP", "CWD": send("200 OK")
             case "FEAT": send("211 No features")
             case "SYST": send("215 UNIX Type: L8")
             case "PWD": send("257 \"/\"")

@@ -43,10 +43,11 @@ func transferServer(_ script: String) throws -> TranscriptServer {
 /// Logs in to a server on 127.0.0.1.
 func transferSession(
     port: UInt16, mode: FTPDataMode = .passive, keepsAlive: Bool = true, limits: FTPTimeLimits = FTPTimeLimits(),
-    clock: any Clock<Duration> = SuspendingClock()
+    clock: any Clock<Duration> = SuspendingClock(), asksForUTF8: Bool = true
 ) async throws -> FTPSession {
     try await FTPSession.connect(
-        to: spec(port: port), mode: mode, keepsAliveDuringTransfers: keepsAlive, makeTLSConfiguration: noTLS,
+        to: spec(port: port), mode: mode, keepsAliveDuringTransfers: keepsAlive, asksForUTF8: asksForUTF8,
+        makeTLSConfiguration: noTLS,
         needCredential: { _ in Secret(bytes: "secret".utf8) }, limits: limits, clock: clock)
 }
 
@@ -68,8 +69,19 @@ func playTransfer(
     return try await server.finish()
 }
 
+/// For a text without "." and "..".
+func path(_ text: String) -> VFSPath {
+    try! VFSPath(components: text.split(separator: "/").map { FileName(raw: Data($0.utf8)) })
+}
+
 func expectInStep(_ session: FTPSession) async throws {
     #expect(try await session.command(CommandLine("PWD")).code == 257)
+}
+
+func expect(
+    _ error: VFSError, _ location: SourceLocation = #_sourceLocation, _ body: () async throws -> Void
+) async {
+    await #expect(throws: error, sourceLocation: location) { try await body() }
 }
 
 func readAll(_ source: any ByteSource) async throws -> [UInt8] {

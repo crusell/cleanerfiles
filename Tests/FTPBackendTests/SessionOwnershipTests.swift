@@ -56,6 +56,38 @@ struct Unit_FTP_SessionOwnership {
         }
     }
 
+    /// The new control connection knows nothing of what the old one was told.
+    @Test(arguments: Case.all)
+    func aRepeatSendsThePreparationsAgain(refused: Case) async throws {
+        let way = refused.way
+        let server = try FTPSTransferServer(version: way.version) { control, _ in
+            control == 0 ? refused.answer() : .init(content: Self.content)
+        }
+        let folder = [FTPCommand("CWD", Array("/d".utf8))]
+        try await server.run { server in
+            try await withSecureSession(server, mode: way.mode) { session in
+                if way.isUpload {
+                    let sink = try await session.upload("STOR", Array("a".utf8), after: folder)
+                    // Data that was sent before the refusal would rule out the repeat.
+                    try await waitUntil {
+                        if server.commands.count == 2 { return true }
+                        return await !session.isWaitingForReply
+                    }
+                    try await sink.write(Data(Self.content))
+                    try await sink.finish()
+                } else {
+                    let source = try await session.download("RETR", Array("a".utf8), after: folder)
+                    #expect(try await readAll(source) == Self.content)
+                }
+            }
+            for commands in server.commands {
+                let index = try #require(commands.firstIndex(of: way.command))
+                #expect(commands[index - 1] == "CWD /d")
+            }
+            #expect(server.commands.count == 2)
+        }
+    }
+
     @Test(arguments: Case.all.filter(\.way.isUpload))
     func anEmptyUploadIsRepeated(refused: Case) async throws {
         let way = refused.way

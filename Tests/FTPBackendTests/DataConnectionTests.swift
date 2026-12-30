@@ -1,5 +1,6 @@
 import Foundation
 import NIOCore
+import NIOEmbedded
 import NIOPosix
 import Synchronization
 import TestSupport
@@ -120,20 +121,39 @@ struct Unit_FTP_DataConnection {
         #expect(try await connection.read() == nil)
     }
 
-    /// Once the server has closed the connection, NIO reads all that the kernel holds as soon as one piece is asked for.
+    /// NIO can read all that the kernel holds as soon as one piece is asked for, if the server has closed the connection
+    /// by then. It does so only sometimes, and never on Linux.
     @Test func whatArrivedBeforeTheEndIsKept() async throws {
         let content = transferPattern(200_000)
-        let (connection, server) = try await open(.download)
-        try await onDedicatedThread {
-            try server.write(content, deadline: .now + .seconds(5))
-            server.close()
+        for _ in 0..<10 {
+            let (connection, server) = try await open(.download)
+            try await onDedicatedThread {
+                try server.write(content, deadline: .now + .seconds(5))
+                server.close()
+            }
+            let first = try #require(try await connection.read())
+            // Time for NIO to read on.
+            try await Task.sleep(for: .milliseconds(10))
+            #expect(try await Array(first.readableBytesView) + readAll(connection) == content)
         }
-        let first = try #require(try await connection.read())
-        while try await !connection.loop.submit({ connection.handler.value.isAtEnd }).get() {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(try await connection.loop.submit { connection.handler.value.held.count }.get() > 1)
-        #expect(try await Array(first.readableBytesView) + readAll(connection) == content)
+    }
+
+    /// The same without a socket, so that it happens each time.
+    @Test func piecesThatNobodyAskedForAreKeptUntilTheEnd() throws {
+        let channel = EmbeddedChannel()
+        let handler = DataHandler(.download, loop: channel.embeddedEventLoop, tls: nil)
+        try channel.pipeline.syncOperations.addHandler(handler)
+        channel.pipeline.fireChannelActive()
+        let first = handler.read()
+        for text in ["a", "b", "c"] { channel.pipeline.fireChannelRead(ByteBuffer(string: text)) }
+        channel.pipeline.fireUserInboundEventTriggered(ChannelEvent.inputClosed)
+        channel.embeddedEventLoop.run()
+        #expect(handler.isAtEnd)
+        #expect(handler.held.count == 2)
+        #expect(try first.wait() == ByteBuffer(string: "a"))
+        #expect(try handler.read().wait() == ByteBuffer(string: "b"))
+        #expect(try handler.read().wait() == ByteBuffer(string: "c"))
+        #expect(try handler.read().wait() == nil)
     }
 
     @Test func aResetIsNeverTheEnd() async throws {
