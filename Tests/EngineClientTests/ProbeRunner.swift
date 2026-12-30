@@ -90,21 +90,28 @@ enum ProbeProcess {
 
     /// Starts the probe, with its support and cache paths in a temporary folder, and gives each line of its output to
     /// `onLine`. Blocks its thread until the probe has quit. The probe never outlives the call, also when it throws.
+    /// `preparing` gets the support path before the probe starts; if it throws, no probe starts.
     static func run(
         _ arguments: [String], in bundle: URL, until deadline: ContinuousClock.Instant, input: Pipe? = nil,
-        onLine: (Data) throws -> Void
+        preparing: (URL) throws -> Void = { _ in }, onLine: (Data) throws -> Void
     ) throws -> (processID: pid_t, status: Int32) {
         let folder = FileManager.default.temporaryDirectory.appending(path: "cfm-probe-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
+        let support = folder.appending(path: "support")
+        try preparing(support)
 
         let process = Process()
         let pipe = Pipe()
         process.executableURL = bundle.appending(path: "Contents/MacOS/EngineProbe")
         process.arguments =
             arguments + [
-                "--support", folder.appending(path: "support").path, "--cache", folder.appending(path: "cache").path,
+                "--support", support.path, "--cache", folder.appending(path: "cache").path,
             ]
+        // The probe passes `SSH_AUTH_SOCK` on in its hello, and no test may reach the user's agent.
+        var environment = ProcessInfo.processInfo.environment
+        environment["SSH_AUTH_SOCK"] = nil
+        process.environment = environment
         if let input { process.standardInput = input }
         process.standardOutput = pipe
         try process.run()

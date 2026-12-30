@@ -6,14 +6,14 @@ import VFS
 final class BackendRegistry: Sendable {
     private struct State {
         var fileSystems: [FileSystemID: any FileSystem]
-        var factories: [ConnectionProtocol: BackendFactory] = [:]
+        var factories: [ConnectionProtocol: BackendFactory]
     }
 
     private let state: Mutex<State>
 
     init() {
         let local = LocalFS()
-        state = Mutex(State(fileSystems: [local.id: local]))
+        state = Mutex(State(fileSystems: [local.id: local], factories: [.sftp: SFTPLinks().makeLink]))
     }
 
     /// Replaces a file system with the same id.

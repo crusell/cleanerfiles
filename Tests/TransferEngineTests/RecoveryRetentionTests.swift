@@ -305,6 +305,115 @@ struct Unit_Transfer_RecoveryRetention: SchedulerFixtures {
         }
     }
 
+    // MARK: Removing jobs that are still being cleaned up
+
+    /// A job whose two files have partial data, and are cancelled.
+    private func cancelWithPartialData(in test: TestQueue) async throws -> JobID {
+        let job = try await test.queue.submit(spec(), items: files(2, to: far))
+        try await test.items(of: job) { $0.allSatisfy { $0.tempName != nil } }
+        try await test.queue.cancel(job)
+        return job
+    }
+
+    /// The clock of the queue stands still.
+    @Test func theRemovalWaitsForTheCleanUpAfterACancel() async throws {
+        let gate = Gate()
+        let performer = FakePerformer(holds: true, script: savePart, discard: { _ in await gate.pass() })
+        try await withJournalDirectory { directory in
+            let test = try await open(directory, FakeSessions(), performer)
+            let job = try await cancelWithPartialData(in: test)
+            let isRemoved = Watched(false)
+            let removal = Task { [queue = test.queue] in
+                try await queue.removeJobsAfterCleanUp([job, JobID()])
+                isRemoved.update { $0 = true }
+            }
+            await gate.reached()
+            for _ in 0..<1000 { await Task.yield() }
+            #expect(!isRemoved.value)
+            #expect(try await test.queue.jobIDs() == [job])
+            gate.open()
+            try await removal.value
+            #expect(try await test.queue.jobIDs().isEmpty)
+            #expect(await isIdle(test))
+            #expect(performer.now.discards.count == 2)
+            await test.queue.loseEngine()
+        }
+    }
+
+    /// Another job works all the time, and one of the given jobs can go.
+    @Test func theRemovalDoesNotWaitForAConnection() async throws {
+        let performer = FakePerformer(holds: true, script: savePart)
+        try await withJournalDirectory { directory in
+            let test = try await open(directory, FakeSessions(), performer)
+            let live = try await test.queue.submit(spec(), items: [file("live")])
+            let done = try await test.queue.submit(spec(), items: [])
+            let waiting = try await test.queue.submit(spec(), items: files(2, to: far))
+            try await test.items(of: waiting) { $0.allSatisfy { $0.tempName != nil } }
+            await test.setConnected(false, far)
+            try await test.queue.cancel(waiting)
+            try await test.queue.removeJobsAfterCleanUp([waiting, done, live])
+            #expect(await test.queue.isWorking)
+            #expect(try await test.queue.jobIDs() == [live, waiting])
+            #expect(performer.now.discards.isEmpty)
+            await test.queue.loseEngine()
+        }
+    }
+
+    /// The first call removes it, because its failed item has left something.
+    @Test func aJobThatIsBeingRemovedAlreadyEndsTheWait() async throws {
+        let gate = Gate()
+        let performer = FakePerformer(
+            script: {
+                try await savePart($0)
+                throw VFSError.readOnly
+            }, discard: { _ in await gate.pass() })
+        try await withJournalDirectory { directory in
+            let test = try await open(directory, FakeSessions(), performer)
+            let job = try await test.queue.submit(spec(), items: [file("a")])
+            #expect(try await test.end(of: job).state == .failed)
+            #expect(await isIdle(test))
+            let first = Task { [queue = test.queue] in try await queue.removeJobs([job]) }
+            await gate.reached()
+            let second = Task { [queue = test.queue] in try await queue.removeJobsAfterCleanUp([job]) }
+            for _ in 0..<1000 { await Task.yield() }
+            gate.open()
+            try await second.value
+            try await first.value
+            #expect(try await test.queue.jobIDs().isEmpty)
+            await test.queue.loseEngine()
+        }
+    }
+
+    enum End: CaseIterable, Sendable { case halt, inOrder }
+
+    @Test(arguments: End.allCases)
+    func theEndOfTheQueueEndsTheWait(_ end: End) async throws {
+        let gate = Gate()
+        let performer = FakePerformer(holds: true, script: savePart, discard: { _ in await gate.pass() })
+        try await withJournalDirectory { directory in
+            let test = try await open(directory, FakeSessions(), performer)
+            let job = try await cancelWithPartialData(in: test)
+            await gate.reached()
+            let removal = Task { [queue = test.queue] in try await queue.removeJobsAfterCleanUp([job]) }
+            for _ in 0..<1000 { await Task.yield() }
+            switch end {
+            case .halt:
+                await test.queue.halt(diskFull)
+                gate.open()
+                await #expect(throws: diskFull) { try await removal.value }
+            case .inOrder:
+                let ending = Task { [queue = test.queue] in await queue.endInOrder() }
+                #expect(await test.queue.wait { $0.isEnding })
+                // Only the clean-up of the first file goes on to its end.
+                gate.open()
+                #expect(await ending.value)
+                await #expect(throws: QueueHasShutDown()) { try await removal.value }
+                #expect(performer.now.discards.count == 1)
+            }
+            await test.queue.waitUntilStopped()
+        }
+    }
+
     // MARK: Marker folders of items
 
     enum Place: String, CaseIterable, Sendable {
