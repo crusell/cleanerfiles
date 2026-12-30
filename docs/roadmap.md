@@ -1962,7 +1962,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Depends on**: M6-T06. The product owner provides the AWS test bucket for the `Cloud_` suite (section 6, Q8).
 - **Read first**: `testing.md` sections 2 (L9 row), 3.3, 4.2, 6 (S3 table) and 19 (cloud-weekly row); `protocols.md` section 10.
 - **Acceptance criteria**:
-  - [ ] `swift test --filter 'Integration_S3_Conformance'` passes against `seaweedfs` (and against `garage` with `--profile nightly`), with the subject declaring `sinkPublishesAtomically`, `bulkRemove`, `resumeWrite` and no `setModified`.
+  - [x] `swift test --filter 'Integration_S3_Conformance'` passes against `seaweedfs` (and against `garage` with `--profile nightly`), with the subject declaring `sinkPublishesAtomically`, `bulkRemove`, `resumeWrite` and no `setModified`.
   - [ ] `swift test --filter 'Integration_Transfer_SFTPToS3'` passes on Linux: a tree copied from `sshd-main` to a bucket and back is identical; the upload uses no temporary name; folder delete uses DeleteObjects.
   - [ ] With the four AWS variables set, `swift test --filter 'Cloud_S3_'` passes: signing, a region redirect from a wrong configured region, and a multipart upload of 20 MiB against a real bucket; without the variables the suite is skipped.
 - **Settled**: `ConformanceSubject` got `hasImpliedFolders`, because in S3 a write needs no parent folder and a folder cannot be renamed (`protocols.md` section 7.3); C22, C23 and C26 check that instead (`testing.md` section 4.2). `Sources/S3Backend` needed no change.
