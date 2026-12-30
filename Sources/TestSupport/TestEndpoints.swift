@@ -17,6 +17,7 @@ extension TestServer {
     public static let sshSFTPGo = TestServer(name: "sshSFTPGo", key: "CFM_TEST_SSH_SFTPGO")
     public static let ftpMain = TestServer(name: "ftpMain", key: "CFM_TEST_FTP_MAIN")
     public static let ftpLegacy = TestServer(name: "ftpLegacy", key: "CFM_TEST_FTP_LEGACY")
+    public static let ftpBadPASV = TestServer(name: "ftpBadPASV", key: "CFM_TEST_FTP_BADPASV")
     public static let ftpSFTPGo = TestServer(name: "ftpSFTPGo", key: "CFM_TEST_FTP_SFTPGO")
     public static let ftpProFTPD = TestServer(name: "ftpProFTPD", key: "CFM_TEST_FTP_PROFTPD")
     public static let s3Main = TestServer(name: "s3Main", key: "CFM_TEST_S3_MAIN")

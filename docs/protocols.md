@@ -632,7 +632,7 @@ Each session is its own control connection and logs in with the secret held in e
 | Data connection refused without TLS session reuse (vsftpd, ProFTPD) | Session reuse through the forked swift-nio-ssl, confirmed on TLS 1.2 and 1.3. The newest ticket is offered; both servers also accepted the first one repeatedly. |
 | No TLS session issued (Pure-FTPd 1.0.50 on TLS 1.3) | Full handshake; this server does not require reuse. |
 | `226` for a truncated upload (Pure-FTPd) | Size check after every upload (section 6.4). |
-| `STOR` over a longer file leaves the end of the old one, and `226` follows (ProFTPD 1.3.9g of Alpine) | The size check makes it `connectionLost`. The transfer engine writes to a new name, which is not affected. |
+| `STOR` over a longer file leaves the end of the old one, and `226` follows (ProFTPD 1.3.9g of Alpine) | The size check makes it `connectionLost`, so `.truncate` over a longer file fails there each time. The backend does not remove the old file first, because it would be lost if the upload then failed. The transfer engine writes to a new name, which is not affected. |
 | `\` in a name is taken for `/` (SFTPGo, Windows) | Such a name is `nameInvalid` if the greeting names SFTPGo or `SYST` reports `Windows_NT`. |
 | `PASV` reply carries a private address behind NAT | The reply address is never used; the data connection goes to the control host (section 6.3). |
 | `LIST` with a path argument fails on names with spaces | `CWD` first, `LIST` without a path. |

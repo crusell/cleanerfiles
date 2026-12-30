@@ -1792,6 +1792,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Transcript_FTP_Dialects'` passes with one session transcript each for: a server without `FEAT`; without `MLSD`; without `SIZE`; without `REST`; IIS in MS-DOS and in UNIX listing style; a `421` in the middle of a transfer; active mode with `PORT` and with `EPRT`.
   - [ ] `Integration_FTP_Active` passes on Linux against `vsftpd-active`, or is recorded as transcript-only if the server cannot dial the test process there.
   - [ ] `swift test --filter 'Integration_Transfer_FTPToSFTP'` passes on Linux: a tree copied from `vsftpd-tls12` to `sshd-main` and back is identical.
+- **Done over plain FTP**: `Integration_FTP_Conformance` for `vsftpd-tls12`, `vsftpd-legacy`, `vsftpd-badpasv` and `sftpgo`, and all of `Transcript_FTP_Dialects`, with Pure-FTPd besides. C07 now lets `stat` be finer than the listing: `LIST` gives a day or a minute, `MDTM` a second.
+- **Open**: `vsftpd-tls13`, `vsftpd-implicit` and transfers over TLS wait for `M5-T08`; `Integration_Transfer_FTPToSFTP` waits for the `FileSystem` of `SFTPBackend`; `Integration_FTP_Active` needs a Linux host.
+- **Sources of the dialects**: the head of each transcript names them. The IIS replies come from public client logs; its reply to `REST` and its listing in the UNIX style were not found there. The Pure-FTPd replies come from its source, not from a running server.
 - **Out of scope**: Fault behaviour (`M5-T12`).
 
 #### M5-T12: Fault tier for FTP

@@ -143,16 +143,6 @@ struct Integration_FTP_Basics {
         }
     }
 
-    private func connect(_ server: TestServer) async throws -> FTPFileSystem {
-        let address = try #require(TestEndpoints.current.value(for: server.key)).split(separator: ":")
-        let port = try #require(UInt16(address[1]))
-        let password = try #require(TestEndpoints.password)
-        let session = try await FTPSession.connect(
-            to: spec(port: port, user: try #require(TestEndpoints.user)), makeTLSContext: noTLS,
-            needCredential: { _ in Secret(bytes: password.utf8) })
-        return FTPFileSystem(id: .connection(UUID()), session: session)
-    }
-
     /// Makes a folder in `scratch` and removes it at the end.
     private func inFolder(
         of files: FTPFileSystem,
@@ -168,4 +158,15 @@ struct Integration_FTP_Basics {
             await files.disconnect()
         }
     }
+}
+
+/// Over plain FTP, as the user of the test servers.
+func connect(_ server: TestServer, id: FileSystemID = .connection(UUID())) async throws -> FTPFileSystem {
+    let address = try #require(TestEndpoints.current.value(for: server.key)).split(separator: ":")
+    let port = try #require(UInt16(address[1]))
+    let password = try #require(TestEndpoints.password)
+    let session = try await FTPSession.connect(
+        to: spec(port: port, user: try #require(TestEndpoints.user)), makeTLSContext: noTLS,
+        needCredential: { _ in Secret(bytes: password.utf8) })
+    return FTPFileSystem(id: id, session: session)
 }
