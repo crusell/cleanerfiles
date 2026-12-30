@@ -475,7 +475,9 @@ struct Unit_Transfer_Recovery {
         var left: Set<String> = []
         for scenario in scenarios {
             let whole = try #require(try await run(scenario, [.max]))
-            for number in whole.losses[0].points {
+            // All of them, also those where nothing has changed: calls that run side by side can change places between two
+            // runs, and a marker may be there at one point only.
+            for number in 0...(whole.losses[0].points.last ?? 0) {
                 let outcome = try #require(try await run(scenario, [number]))
                 left.formUnion(outcome.losses[0].trees.nodes.keys.map(\.path).filter { $0.hasSuffix(".cfmmark") })
                 #expect(outcome.trees.temporaries == [], "cut off at \(number)")
