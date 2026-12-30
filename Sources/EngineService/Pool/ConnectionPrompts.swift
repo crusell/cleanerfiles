@@ -21,22 +21,15 @@ final class ConnectionPrompts: Sendable {
     private let sendNotice: @Sendable (ConnectionNotice) -> Void
     private let notes: Notes
 
-    convenience init(
+    init(
         connection: ConnectionID, broker: PromptBroker, isReconnection: Bool,
         sendNotice: @escaping @Sendable (ConnectionNotice) -> Void
-    ) {
-        self.init(connection, broker, isReconnection, sendNotice, Notes())
-    }
-
-    private init(
-        _ connection: ConnectionID, _ broker: PromptBroker, _ isReconnection: Bool,
-        _ sendNotice: @escaping @Sendable (ConnectionNotice) -> Void, _ notes: Notes
     ) {
         self.connection = connection
         self.broker = broker
         self.isReconnection = isReconnection
         self.sendNotice = sendNotice
-        self.notes = notes
+        notes = Notes()
     }
 
     /// Asked in a reconnection too (protocols.md section 2.3 rule 4).
@@ -74,7 +67,15 @@ final class ConnectionPrompts: Sendable {
         /// For the debug connection: the same attempt, whose questions end after `timeout`. Shares `trustRefusal` and
         /// `unsavedHostKeys` with this one.
         func limited(to timeout: Duration) -> ConnectionPrompts {
-            ConnectionPrompts(connection, broker.limited(to: timeout), isReconnection, sendNotice, notes)
+            ConnectionPrompts(self, broker: broker.limited(to: timeout))
+        }
+
+        private init(_ other: ConnectionPrompts, broker: PromptBroker) {
+            connection = other.connection
+            self.broker = broker
+            isReconnection = other.isReconnection
+            sendNotice = other.sendNotice
+            notes = other.notes
         }
     #endif
 

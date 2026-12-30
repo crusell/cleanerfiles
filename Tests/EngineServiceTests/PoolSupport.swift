@@ -289,66 +289,15 @@ final class Gate: Sendable {
     }
 }
 
-/// Time that moves only when the test says so, and that says how long each sleeper wants to sleep.
-final class PoolClock: Sendable {
-    private struct Sleeper {
-        let duration: Duration
-        let deadline: Duration
-        let continuation: CheckedContinuation<Void, any Error>
-    }
-
-    private struct State {
-        var now = Duration.zero
-        var lastID = 0
-        var sleepers: [Int: Sleeper] = [:]
-    }
-
-    private let state = Mutex(State())
-
-    /// What those who sleep now asked for, shortest first.
-    var sleeps: [Duration] { state.withLock { $0.sleepers.values.map(\.duration).sorted() } }
-
+extension ManualClock {
     var engineClock: EngineClock {
         EngineClock(
-            now: { self.state.withLock { $0.now } }, sleep: { try await self.sleep($0) },
+            now: { self.now.offset }, sleep: { try await self.sleep(for: $0) },
             date: { Date(timeIntervalSinceReferenceDate: 0) })
-    }
-
-    func advance(by duration: Duration) {
-        let due = state.withLock { state in
-            state.now += duration
-            let due = state.sleepers.filter { $0.value.deadline <= state.now }
-            for id in due.keys { state.sleepers[id] = nil }
-            return due.values
-        }
-        for sleeper in due { sleeper.continuation.resume() }
     }
 
     func waitForSleep(_ duration: Duration) async throws {
         try await waitUntil { self.sleeps.contains(duration) }
-    }
-
-    private func sleep(_ duration: Duration) async throws {
-        let id = state.withLock { state in
-            state.lastID += 1
-            return state.lastID
-        }
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                state.withLock { state in
-                    if Task.isCancelled {
-                        continuation.resume(throwing: CancellationError())
-                    } else if duration <= .zero {
-                        continuation.resume()
-                    } else {
-                        state.sleepers[id] = Sleeper(
-                            duration: duration, deadline: state.now + duration, continuation: continuation)
-                    }
-                }
-            }
-        } onCancel: {
-            state.withLock { $0.sleepers.removeValue(forKey: id) }?.continuation.resume(throwing: CancellationError())
-        }
     }
 }
 
@@ -356,7 +305,7 @@ final class PoolClock: Sendable {
 final class PoolHarness: Sendable {
     final class SessionKey: Sendable {}
 
-    let clock = PoolClock()
+    let clock = ManualClock()
     let server = FakeServer()
     let app = AppDouble()
     let key = SessionKey()

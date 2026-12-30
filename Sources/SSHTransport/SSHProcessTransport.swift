@@ -144,11 +144,11 @@ public actor SSHProcessTransport: SSHChannelProvider {
     /// Starts nothing. Throws while there is no master that the terminal could use.
     public func terminalInvocation() async throws -> [String] { try current().invocation.terminal() }
 
-    /// Returns why the connection was lost, once its master has ended. Throws `connectionLost` when there is no
+    /// Returns why the connection was lost, once its master has ended, and `connectionLost` when there is no
     /// connection. It does not end by cancelling the task: `disconnect()` brings it about.
-    public func waitForLoss() async throws -> VFSError {
+    public func waitForLoss() async -> VFSError {
         // Not `current()`, which throws the reason when the master has ended already.
-        guard case .connected(let connection) = state else { throw VFSError.connectionLost }
+        guard case .connected(let connection) = state else { return .connectionLost }
         _ = await connection.master.waitForExit()
         return connection.loss ?? .connectionLost
     }

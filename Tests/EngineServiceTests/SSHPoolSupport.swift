@@ -170,26 +170,7 @@ final class SSHPoolHarness: Sendable {
     // MARK: Processes
 
     /// The `ssh` processes of this test: every one has the unique `root` in its arguments.
-    func processes() async throws -> [(pid: pid_t, arguments: String)] {
-        let root = root
-        return try await onDedicatedThread {
-            let process = Process()
-            let output = Pipe()
-            process.executableURL = URL(filePath: "/bin/ps")
-            process.arguments = ["-axww", "-o", "pid=,args="]
-            process.environment = ["LC_ALL": "C"]
-            process.standardOutput = output
-            try process.run()
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            try #require(process.terminationStatus == 0)
-            return String(decoding: data, as: UTF8.self).split(separator: "\n").compactMap { line in
-                let fields = line.split(separator: " ", maxSplits: 1)
-                guard fields.count == 2, fields[1].contains(root), let pid = pid_t(fields[0]) else { return nil }
-                return (pid, String(fields[1]))
-            }
-        }
-    }
+    func processes() async throws -> [RunningProcess] { try await runningProcesses(under: root) }
 
     /// How long after `start` no process of this test was left. Gives up after 5 s.
     func timeUntilNoProcess(since start: ContinuousClock.Instant) async throws -> Duration {

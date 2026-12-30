@@ -212,7 +212,7 @@ final class EngineSession: Sendable {
                 do {
                     answer = try await work()
                 } catch {
-                    answer = .failure(Task.isCancelled ? .cancelled : Self.vfsError(error))
+                    answer = .failure(Task.isCancelled ? .cancelled : VFSError(error, of: "request"))
                 }
                 self.state.withLock { $0.running[id] = nil }
                 reply(answer)
@@ -238,14 +238,18 @@ final class EngineSession: Sendable {
         try Task.checkCancellation()
         return .list(batchCount: batchCount)
     }
+}
 
-    private static func vfsError(_ error: any Error) -> VFSError {
+extension VFSError {
+    /// What crosses to the app. `what` failed, for the log and for the text of an error that is not a `VFSError`.
+    init(_ error: any Error, of what: StaticString) {
         switch error {
-        case let error as VFSError: return error
-        case is CancellationError: return .cancelled
+        case let error as VFSError: self = error
+        case is CancellationError: self = .cancelled
         default:
-            log.error("A request failed with an error of type \(.public(String(reflecting: type(of: error))))")
-            return .other(domain: "EngineService", code: 0, message: "The request failed with an unexpected error.")
+            let type = String(reflecting: type(of: error))
+            log.error("A \(.public("\(what)")) failed with an error of type \(.public(type))")
+            self = .other(domain: "EngineService", code: 0, message: "The \(what) failed with an unexpected error.")
         }
     }
 }

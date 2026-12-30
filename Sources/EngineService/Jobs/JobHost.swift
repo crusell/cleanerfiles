@@ -190,11 +190,10 @@ final class JobHost: Sendable {
 
     /// On the queue, as its events are, so no change of a job comes between the reading and the noting.
     private func noteActiveJobs(of queue: isolated TransferQueue, _ id: Int) {
-        let jobs = try? queue.jobs()
+        let jobs = queue.unendedJobs
         changeState { state in
             guard state.hosted?.id == id else { return }
             state.hosted?.isLookingUpJobs = false
-            guard let jobs else { return }
             state.hosted?.activeJobs = Dictionary(
                 uniqueKeysWithValues: jobs.filter(\.state.isActive).map { ($0.id, $0.spec.operation.fileSystems) })
         }

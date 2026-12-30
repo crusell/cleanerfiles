@@ -19,6 +19,9 @@ struct PoolEnvironment: Sendable {
     var hasJob: @Sendable () -> Bool
     var send: @Sendable (EngineEvent) -> Void
     var statusChanged: @Sendable (SessionStatus) -> Void
+
+    /// Whether something needs the connection although no request runs.
+    var isExempt: Bool { hasTerminal() || hasJob() }
 }
 
 /// The one state of a connection, its link, its browse session and its transfer sessions (architecture.md section 6).
@@ -81,7 +84,6 @@ actor ConnectionPool {
     private var broker: PromptBroker
 
     private var phase = Phase.disconnected(.requested)
-    private var lastReported: ConnectionState?
     private var link: (any BackendLink)?
     /// Counts the links.
     private var linkNumber = 0
@@ -227,7 +229,7 @@ actor ConnectionPool {
                 throw error
             }
         } catch {
-            throw prompts.trustRefusal ?? Self.vfsError(error)
+            throw prompts.trustRefusal ?? VFSError(error, of: "connection")
         }
     }
 
@@ -243,7 +245,7 @@ actor ConnectionPool {
             let error = await link.waitForLoss()
             await self?.linkWasLost(error, epoch)
         }
-        isExempt = environment.hasTerminal() || environment.hasJob()
+        isExempt = environment.isExempt
         idleSince = clock.now()
         report(.connected)
         // A notice goes away when the state changes (ui.md section 8).
@@ -278,9 +280,6 @@ actor ConnectionPool {
     /// Call it before anybody gets a result, because the queue then looks at the status.
     private func report(_ state: ConnectionState) {
         updateStatus()
-        // `connected` is said again to whoever connects again.
-        if case .disconnected = state, state == lastReported { return }
-        lastReported = state
         environment.send(.connectionStateChanged(ConnectionStateChange(connection: spec.id, state: state)))
     }
 
@@ -353,11 +352,7 @@ actor ConnectionPool {
         for browse in [browse].compactMap(\.self) + retired { close(browse.session) }
         browse = nil
         retired = []
-        for transfer in transfers.values {
-            transfer.idleTimer?.cancel()
-            close(transfer.session)
-        }
-        transfers = [:]
+        for id in Array(transfers.keys) { discard(id) }
         if let browseOpening { abandon(browseOpening.task) }
         browseOpening = nil
         let openings = openings
@@ -431,7 +426,7 @@ actor ConnectionPool {
                 browsers.append(caller)
                 begin(link, isForRequest: true)
             } catch {
-                caller.resolve(.failure(Self.vfsError(error)))
+                caller.resolve(.failure(VFSError(error, of: "connection")))
             }
         case .connecting, .reconnecting, .disconnected: caller.resolve(.failure(.connectionLost))
         }
@@ -485,7 +480,7 @@ actor ConnectionPool {
         } catch {
             guard browseOpening?.id == id else { return }
             browseOpening = nil
-            let error = Self.vfsError(error)
+            let error = VFSError(error, of: "connection")
             if error.refusesLogin {
                 return finish(.failed(error), failing: error)
             }
@@ -540,7 +535,7 @@ actor ConnectionPool {
             opening.caller.resolve(.success(lease(id)))
         } catch {
             guard let opening = openings.removeValue(forKey: id) else { return }
-            let error = Self.vfsError(error)
+            let error = VFSError(error, of: "connection")
             if error == .serverBusy {
                 // With none the queue would wait for ever.
                 limit = max(1, transfers.count)
@@ -563,20 +558,20 @@ actor ConnectionPool {
     }
 
     private func lease(_ id: Int) -> TransferSession {
-        transfers[id]!.isLeased = true
-        transfers[id]!.turn = nextID()
-        transfers[id]!.idleTimer?.cancel()
-        let transfer = transfers[id]!
+        var transfer = transfers[id]!
+        transfer.isLeased = true
+        transfer.turn = nextID()
+        transfer.idleTimer?.cancel()
+        transfers[id] = transfer
         return TransferSession(
-            fileSystem: transfer.fileSystem, close: { await self.giveBack(id, turn: transfer.turn) })
+            fileSystem: transfer.fileSystem, close: { [turn = transfer.turn] in await self.giveBack(id, turn: turn) })
     }
 
     /// Does nothing the second time, or when the link has gone.
     private func giveBack(_ id: Int, turn: Int) {
         guard var transfer = transfers[id], transfer.isLeased, transfer.turn == turn else { return }
         if transfer.isBroken || transfer.requests.isRunning {
-            transfers[id] = nil
-            close(transfer.session)
+            discard(id)
         } else {
             transfer.isLeased = false
             transfer.turn = nextID()
@@ -591,9 +586,7 @@ actor ConnectionPool {
     }
 
     private func closeUnused(_ id: Int, turn: Int) {
-        guard let transfer = transfers[id], transfer.turn == turn else { return }
-        transfers[id] = nil
-        close(transfer.session)
+        if transfers[id]?.turn == turn { discard(id) }
     }
 
     private func transferSession(_ id: Int, failedWith error: VFSError) {
@@ -601,10 +594,14 @@ actor ConnectionPool {
         if transfer.isLeased {
             transfers[id]!.isBroken = true
         } else {
-            transfer.idleTimer?.cancel()
-            transfers[id] = nil
-            close(transfer.session)
+            discard(id)
         }
+    }
+
+    private func discard(_ id: Int) {
+        guard let transfer = transfers.removeValue(forKey: id) else { return }
+        transfer.idleTimer?.cancel()
+        close(transfer.session)
     }
 
     // MARK: Single sessions that end
@@ -692,7 +689,7 @@ actor ConnectionPool {
         }
         guard isConnected else { return }
         let wasExempt = isExempt
-        isExempt = environment.hasTerminal() || environment.hasJob()
+        isExempt = environment.isExempt
         if wasExempt, !isExempt { idleSince = clock.now() }
         disconnectIfIdle()
     }
@@ -709,7 +706,7 @@ actor ConnectionPool {
         let now = clock.now()
         if deadline <= now {
             // The pool may not have heard of the latest.
-            isExempt = environment.hasTerminal() || environment.hasJob()
+            isExempt = environment.isExempt
             if !isExempt { finish(.idle, failing: .connectionLost) }
             return
         }
@@ -747,16 +744,6 @@ actor ConnectionPool {
         _ failed: @escaping @Sendable (isolated ConnectionPool, VFSError) -> Void
     ) -> @Sendable (VFSError) -> Void {
         { [weak self, queue] error in queue.async { [weak self] in self?.assumeIsolated { failed($0, error) } } }
-    }
-
-    private static func vfsError(_ error: any Error) -> VFSError {
-        switch error {
-        case let error as VFSError: return error
-        case is CancellationError: return .cancelled
-        default:
-            log.error("A connection failed with an error of type \(.public(String(reflecting: type(of: error))))")
-            return .other(domain: "EngineService", code: 0, message: "The connection failed with an unexpected error.")
-        }
     }
 }
 

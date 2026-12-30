@@ -16,7 +16,7 @@ struct Unit_Engine_PoolRouting: JobFixtures {
     private static let content = Data("from afar".utf8)
 
     let fixture = EngineFixture.current!
-    private let clock = PoolClock()
+    private let clock = ManualClock()
     private let server = FakeServer()
     private let reads = ReadGate()
     private let engine: Engine
