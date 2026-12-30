@@ -85,6 +85,11 @@ struct Unit_FTP_DataCertificate {
         try await server.run { [limits] server in
             try await withSecureSession(server, mode: way.mode, limits: limits, clock: clock) { session in
                 let time = Task {
+                    try await waitUntil { server.stoppedHandshakes == 1 }
+                    // After `150` the limit runs already, so the refusal must have come. The clock stands still until then.
+                    while first != nil, await !session.hasRefusalAfterHandshake() {
+                        try await Task.sleep(for: .milliseconds(1))
+                    }
                     while true {
                         try await Task.sleep(for: .milliseconds(1))
                         clock.advance(by: .seconds(1))
@@ -95,6 +100,27 @@ struct Unit_FTP_DataCertificate {
                     try await way.transfer(session, [1])
                 }
                 try await expectInStep(session)
+            }
+        }
+    }
+
+    /// Also when the refusal has already given the turn back. The clock stands still.
+    @Test(arguments: SecureWay.all.filter { $0.version == .tlsv12 })
+    func disconnectEndsAHandshakeAfterARefusal(way: SecureWay) async throws {
+        let server = try FTPSTransferServer(version: way.version) { _, _ in
+            .init(usesOtherCertificate: true, answersBeforeHandshakeEnds: .hours(1), last: "550 No")
+        }
+        try await server.run { server in
+            try await withSecureSession(server, mode: way.mode, clock: ManualClock()) { session in
+                let transfer = Task { try await way.transfer(session, [1]) }
+                while await !session.hasRefusalAfterHandshake() { try await Task.sleep(for: .milliseconds(1)) }
+                // Its turn comes after that of the transfer.
+                try await expectInStep(session)
+                await session.disconnect()
+                await #expect(throws: VFSError.other(domain: "ftp", code: 550, message: "No")) {
+                    try await transfer.value
+                }
+                try await waitUntil { server.closedDataConnections == 1 }
             }
         }
     }
@@ -151,5 +177,13 @@ struct Unit_FTP_DataCertificate {
             #expect(server.commands.count == 1)
             #expect(server.uploads == (way.isUpload ? [.init(bytes: content, endedInOrder: true)] : []))
         }
+    }
+}
+
+extension FTPSession {
+    /// The refusal has come and waits for the end of the handshake.
+    fileprivate func hasRefusalAfterHandshake() async -> Bool {
+        guard let data = openingData.values.first else { return false }
+        return (try? await data.loop.submit { data.handler.value.errorAfterHandshake != nil }.get()) ?? false
     }
 }

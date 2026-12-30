@@ -37,7 +37,7 @@ final class DataHandler: ChannelInboundHandler {
     /// The server has begun its part of the TLS handshake.
     fileprivate var hasServerHello = false
     /// What ends the connection when the TLS handshake that is under way has ended.
-    private var errorAfterHandshake: VFSError?
+    private(set) var errorAfterHandshake: VFSError?
     /// Upload: what the kernel had not taken at the last look.
     private var unsent = 0
     /// Upload: `finish()` has closed the connection.

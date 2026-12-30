@@ -42,6 +42,9 @@ extension FTPSession {
     /// Throws `RefusedSession` or a `VFSError`. In both cases this attempt gives its own turn back.
     fileprivate func start(_ request: TransferRequest) async throws -> Transfer {
         try await takeTurn()
+        lastID += 1
+        let id = lastID
+        defer { openingData[id] = nil }
         let transfer: Transfer
         var opened: DataConnection?
         var refusal: Reply?
@@ -51,7 +54,7 @@ extension FTPSession {
             // Before the first command: without its TLS an FTPS session sends nothing.
             let data = DataConnection(request.direction, on: connection.loop, tls: try dataTLS())
             opened = data
-            runningData = data
+            openingData[id] = data
             switch mode {
             case .passive: try await connectPassively(data)
             case .active: try await listenActively(data)
