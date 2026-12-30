@@ -2,6 +2,7 @@ import Darwin
 import Diagnostics
 import EngineProtocol
 import Synchronization
+import TransferEngine
 import VFS
 
 private let log = Log(.engineService)
@@ -46,13 +47,20 @@ final class EngineSession: Sendable {
 
         let id = message.id
         let backends = engine.backends
+        let jobs = engine.jobs
         func unsupported(_ operation: String) { reply(.failure(.unsupported(operation: operation))) }
 
         // No `default`, so that a new request must be handled here.
         switch message.request {
         case .hello(let hello):
-            engine.store(hello)
-            reply(.hello(HelloReply(processID: getpid())))
+            let isAccepted = state.withLock { state in
+                // Nobody would detach the transport of a session that has ended.
+                if state.hasEnded { return false }
+                engine.store(hello)
+                jobs.begin(hello, session: ObjectIdentifier(self), transport: transport)
+                return true
+            }
+            reply(isAccepted ? .hello(HelloReply(processID: getpid())) : .failure(.cancelled))
         case .updateSettings(let settings):
             engine.store(settings)
             reply(.done)
@@ -81,22 +89,57 @@ final class EngineSession: Sendable {
             run(id, reply) {
                 .capabilities(try await backends.fileSystem(location.fileSystem).capabilities(at: location.path))
             }
-        case .submit: unsupported("submit")
-        case .pause: unsupported("pause")
-        case .resume: unsupported("resume")
-        case .cancel: unsupported("cancel")
-        case .resolveConflict: unsupported("resolveConflict")
+        case .submit(let spec):
+            command(id, reply) { .jobID(try await $0.submit(spec)) }
+        case .pause(let job):
+            command(id, reply) {
+                try await $0.pause(job)
+                return .done
+            }
+        case .resume(let job):
+            command(id, reply) {
+                try await $0.resume(job)
+                return .done
+            }
+        case .cancel(let job):
+            command(id, reply) {
+                try await $0.cancel(job)
+                return .done
+            }
+        case .resolveConflict(let resolution):
+            command(id, reply) {
+                try await $0.resolveConflict(resolution)
+                return .done
+            }
         case .syncCompare: unsupported("syncCompare")
         case .fetchToCache: unsupported("fetchToCache")
         case .removeFromCache: unsupported("removeFromCache")
         case .openTerminalInfo: unsupported("openTerminalInfo")
-        case .measureTree: unsupported("measureTree")
+        case .measureTree(let location):
+            run(id, reply) { [transport] in
+                let fileSystem = try backends.fileSystem(location.fileSystem)
+                let size = try await TreeMeasurement().size(of: location.path, on: fileSystem) { size in
+                    transport.send(.event(.measureTreeProgress(MeasureTreeProgress(requestID: id, size: size))))
+                }
+                return .treeSize(size)
+            }
         case .listSSHConfigHosts: unsupported("listSSHConfigHosts")
-        case .listJobs: unsupported("listJobs")
-        case .jobItems: unsupported("jobItems")
-        case .retryFailed: unsupported("retryFailed")
-        case .removeJobs: unsupported("removeJobs")
-        case .reorder: unsupported("reorder")
+        case .listJobs:
+            run(id, reply) { try await jobs.read { .jobs(try await $0.jobs()) } }
+        case .jobItems(let job, let page):
+            run(id, reply) { try await jobs.read { .jobItems(try await $0.items(of: job, page: page)) } }
+        case .retryFailed(let job):
+            command(id, reply) {
+                try await $0.retryFailed(job)
+                return .done
+            }
+        case .removeJobs(let ids):
+            accept(id, reply) { jobs.enqueueRemoval(of: ids) }
+        case .reorder(let job, let other):
+            command(id, reply) {
+                try await $0.reorder(job, before: other)
+                return .done
+            }
         case .syncPlanPage: unsupported("syncPlanPage")
         case .discardSyncPlan: unsupported("discardSyncPlan")
         case .probeFullDiskAccess: unsupported("probeFullDiskAccess")
@@ -113,27 +156,46 @@ final class EngineSession: Sendable {
         case .recentLog: unsupported("recentLog")
         case .terminalOpened: unsupported("terminalOpened")
         case .terminalClosed: unsupported("terminalClosed")
-        case .prepareShutdown: unsupported("prepareShutdown")
+        case .prepareShutdown:
+            accept(id, reply) { jobs.shutDown() }
         }
     }
 
-    /// Cancels everything that runs for this session.
+    /// Cancels everything that runs for this session. The commands for the queue that it has accepted still run.
     func end() {
         let running = state.withLock { state in
             state.hasEnded = true
             return state.running.values
         }
         for request in running { request.task.cancel() }
+        engine.jobs.detach(session: ObjectIdentifier(self))
     }
 
-    /// Runs `work` in a task that `cancelRequest` and `end` can cancel from the moment this returns.
     private func run(
         _ id: RequestID, _ reply: @escaping @Sendable (Reply) -> Void, connecting: ConnectionID? = nil,
-        _ work: @escaping @Sendable () async throws -> Reply
+        _ work: @escaping JobHost.Work
+    ) {
+        accept(id, reply, connecting: connecting) { work }
+    }
+
+    /// The queue performs the commands of all sessions in the order in which they arrive.
+    private func command(
+        _ id: RequestID, _ reply: @escaping @Sendable (Reply) -> Void,
+        _ command: @escaping @Sendable (TransferQueue) async throws -> Reply
+    ) {
+        accept(id, reply) { engine.jobs.enqueue(command) }
+    }
+
+    /// Runs the work in a task that `cancelRequest` and `end` can cancel from the moment this returns. `prepare` is
+    /// called before that, and only if the request is accepted.
+    private func accept(
+        _ id: RequestID, _ reply: @escaping @Sendable (Reply) -> Void, connecting: ConnectionID? = nil,
+        _ prepare: () -> JobHost.Work
     ) {
         let refusal: VFSError? = state.withLock { state in
             if state.hasEnded { return .cancelled }
             if state.running[id] != nil { return .protocolViolation(detail: "The request id is already in use.") }
+            let work = prepare()
             // A task that finishes at once waits for this lock before it removes itself.
             let task = Task { [self] in
                 let answer: Reply

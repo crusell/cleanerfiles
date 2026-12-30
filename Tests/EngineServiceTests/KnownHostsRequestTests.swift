@@ -8,27 +8,19 @@ import VFS
 
 @testable import EngineService
 
-@Suite(.tags(.unit, .security), .timeLimit(.minutes(1)))
-final class Unit_Engine_KnownHosts {
-    private let engine = Engine()
+@Suite(.tags(.unit, .security), .engineFixture, .timeLimit(.minutes(1)))
+struct Unit_Engine_KnownHosts {
+    private let engine = EngineFixture.current!.makeEngine()
     private let session: EngineSession
     /// The support folder that the app sends with `hello`.
-    private let support: String
+    private let support = EngineFixture.current!.support
     private var knownHosts: String { "\(support)/known_hosts" }
 
     private let first = TrustedKey(host: "one.test,192.0.2.1", type: "ssh-ed25519", seed: 1, date: 1_800_000_000.5)
     private let second = TrustedKey(host: "[two.test]:2222", type: "ssh-rsa", seed: 2, date: 1_700_000_000)
 
-    init() throws {
+    init() {
         session = engine.makeSession(transport: AppDouble())
-        support = URL(filePath: NSTemporaryDirectory()).appending(path: "engine-kh-\(UUID().uuidString)")
-            .path(percentEncoded: false)
-        try FileManager.default.createDirectory(atPath: support, withIntermediateDirectories: false)
-    }
-
-    deinit {
-        chmod(support, 0o700)
-        try? FileManager.default.removeItem(atPath: support)
     }
 
     @Test func beforeHelloBothAreRefused() async {
@@ -80,6 +72,7 @@ final class Unit_Engine_KnownHosts {
         try prepare([first])
         // The store writes a new file beside the old one.
         try #require(chmod(support, 0o500) == 0)
+        defer { chmod(support, 0o700) }
         await sayHello()
 
         expectPermissionError(await ask(.forgetKnownHost(first.entry)))

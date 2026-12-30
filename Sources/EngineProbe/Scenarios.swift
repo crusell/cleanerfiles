@@ -31,9 +31,7 @@
                 let first = try VFSPath.root.appending(DebugConnection.fileName(0))
                 try await browse(hello, connecting: spec, directory: .root, stat: first)
             case .local(let path):
-                let absolute = URL(filePath: path).standardizedFileURL.path(percentEncoded: false)
-                let components = absolute.split(separator: "/").map { FileName(raw: Data($0.utf8)) }
-                let directory = try VFSPath(components: components)
+                let directory = try location(path).path
                 try await browse(hello, connecting: nil, directory: directory, stat: directory)
             case .cancelList:
                 try await cancelList(hello)
@@ -49,7 +47,32 @@
                 let client = try await connect(hello)
                 defer { client.close() }
                 try await Server(client).run()
+            case .submit(let copy):
+                try await Jobs.submit(hello, from: copy.source, to: copy.destination)
+            case .coalesce(let copy, let jobs):
+                try await Jobs.coalesce(hello, from: copy.source, to: copy.destination, jobs: jobs)
+            case .crashTransfer(let copy, let hold):
+                try await Jobs.crash(hello, from: copy.source, to: copy.destination, hold: hold)
+            case .shutdown(let copy):
+                try await Jobs.shutDown(hello, from: copy.source, to: copy.destination)
+            case .measure(let path):
+                try await Jobs.measure(hello, path: path)
+            case .cancelMeasure:
+                try await cancelMeasure(hello)
+            case .listJobs(let jobs, let sources):
+                try await Jobs.list(hello, jobs: jobs, sources: sources)
             }
+        }
+
+        static func client(_ hello: Hello) -> EngineClient {
+            EngineClient(hello: hello, handler: PromptCoordinator())
+        }
+
+        /// A folder on this Mac.
+        static func location(_ path: String) throws -> Location {
+            let absolute = URL(filePath: path).standardizedFileURL.path(percentEncoded: false)
+            let components = absolute.split(separator: "/").map { FileName(raw: Data($0.utf8)) }
+            return Location(fileSystem: .local, path: try VFSPath(components: components))
         }
 
         /// Opens a session and releases it when it returns.
@@ -96,7 +119,7 @@
 
         /// Opens the connection `spec`, if there is one.
         private static func connect(_ hello: Hello, _ spec: ConnectionSpec? = nil) async throws -> EngineClient {
-            let client = EngineClient(hello: hello, handler: PromptCoordinator())
+            let client = Self.client(hello)
             if let spec { _ = try await client.send(.connect(spec, certificatePin: nil)) }
             return client
         }
@@ -120,21 +143,37 @@
             try Reporter.line("list", ["batchCount": batchCount])
         }
 
-        /// Cancels the task that reads a listing of 100 batches after two of them, and then reads twice how many batches
-        /// the engine has made.
+        /// Cancels a listing of 100 batches after two of them.
         private static func cancelList(_ hello: Hello) async throws {
+            try await cancel(hello, after: 2) { client, root in
+                RemoteFileSystem(id: root.fileSystem, client: client).list(root.path)
+            }
+        }
+
+        /// Cancels the measurement of the same folder at its first progress.
+        private static func cancelMeasure(_ hello: Hello) async throws {
+            try await cancel(hello, after: 1) { client, root in client.measureTree(root) }
+        }
+
+        /// Cancels the task that reads a stream over the 100 batches of a folder after `count` elements, and then reads
+        /// twice how many batches the engine has made.
+        private static func cancel<Element: Sendable>(
+            _ hello: Hello, after count: Int,
+            _ stream: (EngineClient, Location) -> AsyncThrowingStream<Element, any Error>
+        ) async throws {
             let spec = DebugConnection.spec(.init(fileCount: 100_000, batchDelayMilliseconds: 50))
             let client = try await connect(hello, spec)
             defer { client.close() }
             let fileSystem = RemoteFileSystem(id: .connection(spec.id), client: client)
             let counter = try VFSPath.root.appending(DebugConnection.batchCounterName)
+            let elements = stream(client, Location(fileSystem: fileSystem.id, path: .root))
 
-            let (batches, sink) = AsyncStream.makeStream(of: Void.self)
+            let (arrivals, sink) = AsyncStream.makeStream(of: Void.self)
             let consumer = Task {
                 defer { sink.finish() }
                 var received = 0
                 do {
-                    for try await _ in fileSystem.list(.root) {
+                    for try await _ in elements {
                         received += 1
                         sink.yield()
                     }
@@ -142,7 +181,7 @@
                 }
                 return received
             }
-            for await _ in batches.prefix(2) {}
+            for await _ in arrivals.prefix(count) {}
             let start = ContinuousClock.now
             consumer.cancel()
             let received = try await consumer.value

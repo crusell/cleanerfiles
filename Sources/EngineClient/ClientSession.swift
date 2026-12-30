@@ -13,8 +13,9 @@ final class ClientSession: Sendable {
     /// end of the channel a message.
     private let queue: DispatchQueue
 
-    /// `onEvent` gets every event except the batches of listings and `requestCancelled`. `onInterruption` is called once, and not for a `close`
-    /// of this object. The running requests fail after it, so that whoever tries again at once gets a new session.
+    /// `onEvent` gets every event except the batches of listings, `measureTreeProgress` and `requestCancelled`.
+    /// `onInterruption` is called once, and not for a `close` of this object. The running requests fail after it, so that
+    /// whoever tries again at once gets a new session.
     init(
         queue: DispatchQueue = DispatchQueue(label: "org.crusell.cleanerfiles.EngineClient"),
         handler: any EngineRequestHandler,
@@ -41,6 +42,7 @@ final class ClientSession: Sendable {
             { event in
                 switch event {
                 case .listingBatch(let batch): table.receive(batch)
+                case .measureTreeProgress(let progress): table.receive(progress)
                 case .requestCancelled(let id): questions.cancel(id)
                 default: onEvent(event)
                 }
@@ -96,6 +98,19 @@ final class ClientSession: Sendable {
             continuation.onTermination = { _ in self.cancel(id) }
             let request = Request.list(directory, cursor: nil)
             if !table.register(id, .listing(continuation), enqueue: { enqueue(request, id: id) }) {
+                continuation.finish(throwing: VFSError.connectionLost)
+            }
+        }
+    }
+
+    /// Like `list`, for `measureTree`. The default buffering keeps everything: the engine sends at most 4 elements a second
+    /// and a walk ends, while `bufferingNewest(1)` would let the total replace progress that nobody has read.
+    func measureTree(_ root: Location) -> AsyncThrowingStream<TreeSize, any Error> {
+        AsyncThrowingStream { continuation in
+            let id = RequestID()
+            continuation.onTermination = { _ in self.cancel(id) }
+            let request = Request.measureTree(root)
+            if !table.register(id, .measuring(continuation), enqueue: { enqueue(request, id: id) }) {
                 continuation.finish(throwing: VFSError.connectionLost)
             }
         }

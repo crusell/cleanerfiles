@@ -21,7 +21,8 @@ public enum EngineStatus: Sendable, Equatable {
 
 public enum EngineUpdate: Sendable, Equatable {
     case status(EngineStatus)
-    case event(EngineEvent)  // never `listingBatch` or `requestCancelled`, which the client keeps
+    /// Never `listingBatch`, `measureTreeProgress` or `requestCancelled`, which the client keeps.
+    case event(EngineEvent)
 }
 
 /// The app's side of the engine. It lives as long as the app does and replaces its session when the engine has gone, so
@@ -75,7 +76,7 @@ public final class EngineClient: Sendable {
         (updates, sink) = AsyncStream.makeStream()
     }
 
-    /// Does not close the session: a stream of `list` can still hold it.
+    /// Does not close the session: a stream of `list` or `measureTree` can still hold it.
     deinit {
         state.withLock { $0.helloTimer }?.cancel()
         sink.finish()
@@ -86,8 +87,9 @@ public final class EngineClient: Sendable {
     // MARK: Requests
 
     /// Makes a session if there is none. A `.failure` reply is thrown as its `VFSError`. Cancelling the task ends the
-    /// wait at once and sends `cancelRequest`; the engine may have carried out the request already. For `list` use
-    /// `list(_:)`: the batches would be lost here. Never send `hello`: the client does.
+    /// wait at once and sends `cancelRequest`; the engine may have carried out the request already. For `list` and
+    /// `measureTree` use `list(_:)` and `measureTree(_:)`: what comes before the reply would be lost here. Never send
+    /// `hello`: the client does.
     public func send(_ request: Request) async throws -> Reply {
         if case .updateSettings(let settings) = request { state.withLock { $0.hello.settings = settings } }
         return try await currentSession().send(request)
@@ -125,7 +127,7 @@ public final class EngineClient: Sendable {
 
     // MARK: Sessions
 
-    private func currentSession() throws(VFSError) -> ClientSession {
+    func currentSession() throws(VFSError) -> ClientSession {
         let result: Result<ClientSession, VFSError> = state.withLock { state in
             if let session = state.session { return .success(session) }
             guard !state.isClosed, state.status != .stopped else { return .failure(.connectionLost) }
