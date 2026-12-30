@@ -1,4 +1,3 @@
-import Diagnostics
 import Foundation
 import TestSupport
 import Testing
@@ -6,7 +5,8 @@ import VFS
 
 @testable import FTPBackend
 
-/// In that suite, because the tests of one server share its four passive ports and must not run beside each other.
+/// In that suite, because the tests of one server share its four passive ports and must not run beside each other. Other
+/// test targets run before or after this one.
 extension Integration_FTP_Basics {
     /// The conformance suite of `testing.md` section 4.2 over plain FTP, against each server.
     @Suite
@@ -86,15 +86,8 @@ private struct Server {
         // FTP shows links and cannot create them.
         subject.isCompanion = { [links] in $0.kind == .symlink || links.contains($0.name.display) }
         subject.connectErrors = .init(
-            unresolvableHost: { try await Self.connect(to: "cfm-test.invalid", 21) },
-            closedPort: { try await Self.connect(to: "127.0.0.1", 1) })
+            unresolvableHost: { _ = try await transferSession(host: "cfm-test.invalid", port: 21) },
+            closedPort: { _ = try await transferSession(port: 1) })
         return subject
-    }
-
-    private static func connect(to host: String, _ port: UInt16) async throws {
-        var spec = spec(port: port, user: "demo")
-        spec.host = host
-        _ = try await FTPSession.connect(
-            to: spec, makeTLSContext: noTLS, needCredential: { _ in Secret(bytes: "x".utf8) })
     }
 }

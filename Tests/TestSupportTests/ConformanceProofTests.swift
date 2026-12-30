@@ -87,7 +87,7 @@ struct Unit_VFS_ConformanceProof {
         (Timestamp.Precision.minute, Int64(0), true), (.minute, 60, false), (.minute, -60, false), (.second, 0, true),
         (.second, 1, false), (.day, 0, true),
     ])
-    func aCoarserTimeInTheListing(_ precision: Timestamp.Precision, _ error: Int64, passes: Bool) async throws {
+    func aCoarserTimeInTheListing(_ precision: Timestamp.Precision, _ offset: Int64, passes: Bool) async throws {
         let subject = try await InMemorySubjects.fresh(name: "coarse", capabilities: .inMemoryDefault)
         let coarse = InMemorySubjects.wrapping(subject) { base in
             var fileSystem = ForwardingFileSystem(base)
@@ -96,7 +96,7 @@ struct Unit_VFS_ConformanceProof {
                     Task {
                         do {
                             for try await batch in base.list(path) {
-                                continuation.yield(batch.map { Self.rounded($0, precision, error) })
+                                continuation.yield(batch.map { Self.rounded($0, precision, offset) })
                             }
                             continuation.finish()
                         } catch { continuation.finish(throwing: error) }
@@ -109,10 +109,10 @@ struct Unit_VFS_ConformanceProof {
         #expect(outcome.isFailed == !passes, "\(outcome)")
     }
 
-    private static func rounded(_ entry: Entry, _ precision: Timestamp.Precision, _ error: Int64) -> Entry {
+    private static func rounded(_ entry: Entry, _ precision: Timestamp.Precision, _ offset: Int64) -> Entry {
         let time = entry.modified.map {
             Timestamp(
-                seconds: $0.seconds / precision.seconds * precision.seconds + error, nanoseconds: 0,
+                seconds: $0.seconds / precision.seconds * precision.seconds + offset, nanoseconds: 0,
                 precision: precision, zoneKnown: $0.zoneKnown)
         }
         return Entry(

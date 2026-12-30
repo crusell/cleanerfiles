@@ -72,11 +72,6 @@ struct Transcript_FTP_Dialects {
     private func play(
         _ name: String, mode: FTPDataMode = .passive, _ body: (FTPFileSystem) async throws -> Void
     ) async throws -> [UInt8] {
-        let server = try TranscriptServer(Transcript(fixture: "ftp/\(name).transcript"))
-        let files = FTPFileSystem(
-            id: .connection(UUID()), session: try await transferSession(port: server.port, mode: mode))
-        do { try await body(files) } catch { Issue.record(error) }
-        await files.disconnect()
-        return try await server.finish()
+        try await playFiles(Transcript(fixture: "ftp/\(name).transcript"), mode: mode, body)
     }
 }

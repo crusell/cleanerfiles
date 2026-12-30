@@ -854,13 +854,7 @@ private func play(
         S: 257 "/"
 
         """
-    let server = try TranscriptServer(Transcript(name: "inline", text: login + script))
-    let files = FTPFileSystem(
-        id: .connection(UUID()), session: try await transferSession(port: server.port), options: options,
-        temporaryName: { ".aside" })
-    do { try await body(files) } catch { Issue.record(error) }
-    await files.disconnect()
-    try await server.finish()
+    try await playFiles(Transcript(name: "inline", text: login + script), options: options, body)
 }
 
 private func expectUnsupported(

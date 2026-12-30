@@ -1794,6 +1794,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Integration_Transfer_FTPToSFTP'` passes on Linux: a tree copied from `vsftpd-tls12` to `sshd-main` and back is identical.
 - **Done over plain FTP**: `Integration_FTP_Conformance` for `vsftpd-tls12`, `vsftpd-legacy`, `vsftpd-badpasv` and `sftpgo`, and all of `Transcript_FTP_Dialects`, with Pure-FTPd besides. C07 now lets `stat` be finer than the listing: `LIST` gives a day or a minute, `MDTM` a second.
 - **Open**: `vsftpd-tls13`, `vsftpd-implicit` and transfers over TLS wait for `M5-T08`; `Integration_Transfer_FTPToSFTP` waits for the `FileSystem` of `SFTPBackend`; `Integration_FTP_Active` needs a Linux host.
+- **Found**: after a refused transfer the next listing can come back empty with `226`, if a proxy passes the unused data connection on late and the server gives the same passive port again (`protocols.md` section 6.8). The cure belongs in the session: when `EPSV` gives the port of the transfer that was just refused, ask again, a few times at most.
 - **Sources of the dialects**: the head of each transcript names them. The IIS replies come from public client logs; its reply to `REST` and its listing in the UNIX style were not found there. The Pure-FTPd replies come from its source, not from a running server.
 - **Out of scope**: Fault behaviour (`M5-T12`).
 

@@ -543,10 +543,9 @@ final class FTPFileSystem: FileSystem {
         // SFTPGo and ProFTPD say of a file that it does not exist when they are to list it.
         if let meaning, purpose != .list || meaning == .permissionDenied { return meaning.error(at: path) }
         do {
-            // `entry` may list the folder. That needs a data connection, and one that the refusal left over can then take
-            // the place of the new one, if a proxy is slow to pass it on: the server sends the listing into the old one.
-            var kind: Entry.Kind?
-            if !hasMLST { kind = try await quickKind(path) }
+            // Without a listing if possible: the data connection that the refusal left over can take the place of its own
+            // (protocols.md section 6.8).
+            var kind = try await hasMLST ? nil : quickKind(path)
             if kind == nil { kind = try await entry(path)?.kind }
             switch kind {
             case .directory?:
