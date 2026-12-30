@@ -197,3 +197,53 @@ func useRemovalOfMany(_ files: S3FileSystem, in folder: VFSPath) async throws {
     #expect(try await files.removeMany(paths + [missing]) == [:])
     #expect(try await files.entries(folder) == [])
 }
+
+/// An upload that is broken off goes on after the parts that the store holds.
+func useResume(_ files: S3FileSystem, in folder: VFSPath) async throws {
+    let content = SeededContent(seed: 21).bytes(at: 0, count: 11 << 20)
+    let size = UInt64(content.count)
+    let file = try folder.appending("file")
+    let first = try await files.openWrite(file, options: WriteOptions(mode: .create, expectedSize: size))
+    try await first.write(Data(content.prefix(6 << 20)))
+    await first.abort()
+    let id = try #require(await first.uploadID)
+    let held = UInt64(5 << 20)
+    #expect(try await files.resumableWriteOffset(file, uploadID: id) == held)
+
+    let second = try await files.openWrite(
+        file, options: WriteOptions(mode: .resume(at: held), expectedSize: size, uploadID: id))
+    try await second.write(Data(content.dropFirst(Int(held))))
+    try await second.finish()
+    let isSame = try await files.readAll(file) == content
+    #expect(isSame)
+    #expect(try await files.resumableWriteOffset(file, uploadID: id) == nil)
+
+    // One that is given up leaves nothing.
+    let other = try folder.appending("other")
+    let third = try await files.openWrite(other, options: WriteOptions(mode: .create, expectedSize: size))
+    try await third.write(Data(content.prefix(6 << 20)))
+    await third.abort()
+    let given = try #require(await third.uploadID)
+    await (try files.openWrite(other, options: WriteOptions(mode: .truncate, uploadID: given))).abort()
+    #expect(try await files.resumableWriteOffset(other, uploadID: given) == nil)
+}
+
+/// As for an object above 5 GiB. The copy keeps what describes the object.
+func useCopyInRanges(_ files: S3FileSystem, in folder: VFSPath) async throws {
+    let content = SeededContent(seed: 22).bytes(at: 0, count: 11 << 20)
+    let file = try folder.appending("a +%é")
+    var request = try #require(Place(file)).request("PUT")
+    request.headers = [("Content-Type", "text/x-test"), ("x-amz-meta-note", "kept")]
+    request.body = content
+    try await files.client.head(request)
+
+    let copy = try folder.appending("copy")
+    let done = Recorder<UInt64>()
+    try await files.copyWithinFileSystem(file, to: copy) { done.append($0) }
+    #expect(done.values == [5 << 20, 10 << 20, 11 << 20])
+    let isSame = try await files.readAll(copy) == content
+    #expect(isSame)
+    let head = try await files.client.head(try #require(Place(copy)).request("HEAD"))
+    #expect(head["Content-Type"] == "text/x-test")
+    #expect(head["x-amz-meta-note"] == "kept")
+}

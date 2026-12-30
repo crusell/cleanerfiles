@@ -14,6 +14,10 @@ struct Cloud_S3_Signing {
     @Test func uploadInParts() async throws {
         try await store().withFolder(sizes: PartSizes(part: 5 << 20), useUploadInParts)
     }
+    @Test func resume() async throws { try await store().withFolder(sizes: PartSizes(part: 5 << 20), useResume) }
+    @Test func copyInRanges() async throws {
+        try await store().withFolder(sizes: PartSizes(oneCopy: 6 << 20, copyPart: 5 << 20), useCopyInRanges)
+    }
 
     /// The endpoint and the signature start with that region, and the answer of the store corrects both.
     @Test func aWrongRegionIsCorrected() async throws {
@@ -47,6 +51,10 @@ struct Cloud_S3_Backblaze {
     @Test func uploadInParts() async throws {
         try await store().withFolder(sizes: PartSizes(part: 5 << 20), useUploadInParts)
     }
+    @Test func resume() async throws { try await store().withFolder(sizes: PartSizes(part: 5 << 20), useResume) }
+    @Test func copyInRanges() async throws {
+        try await store().withFolder(sizes: PartSizes(oneCopy: 6 << 20, copyPart: 5 << 20), useCopyInRanges)
+    }
 
     @Test(.enabled("nothing to record to") { CloudRecording.directory != nil }) func recording() async throws {
         let store = try store()
@@ -75,6 +83,8 @@ struct Integration_S3_CloudBodies {
         try await store.withFolder(useCodedObject)
         try await store.withFolder(useRemovalOfMany)
         try await store.withFolder(sizes: PartSizes(part: 5 << 20), useUploadInParts)
+        try await store.withFolder(sizes: PartSizes(part: 5 << 20), useResume)
+        try await store.withFolder(sizes: PartSizes(oneCopy: 6 << 20, copyPart: 5 << 20), useCopyInRanges)
 
         let scratch = URL.temporaryDirectory.appending(path: "cfm-recordings-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: scratch) }
