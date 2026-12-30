@@ -2,46 +2,46 @@ import LocalFS
 import Synchronization
 import VFS
 
-/// The file systems that requests can name.
+/// The file systems that need no connection, and what makes the links of the connections.
 final class BackendRegistry: Sendable {
-    private let fileSystems: Mutex<[FileSystemID: any FileSystem]>
+    private struct State {
+        var fileSystems: [FileSystemID: any FileSystem]
+        var factories: [ConnectionProtocol: BackendFactory] = [:]
+    }
+
+    private let state: Mutex<State>
 
     init() {
         let local = LocalFS()
-        fileSystems = Mutex([local.id: local])
+        state = Mutex(State(fileSystems: [local.id: local]))
     }
 
     /// Replaces a file system with the same id.
     func register(_ fileSystem: any FileSystem) {
-        fileSystems.withLock { $0[fileSystem.id] = fileSystem }
+        state.withLock { $0.fileSystems[fileSystem.id] = fileSystem }
     }
 
-    /// For the end of a `connect`. `disconnect` cancels it and then unregisters, so with the check inside the lock a
-    /// connection that was dropped cannot stay open.
-    func registerUnlessCancelled(_ fileSystem: any FileSystem) throws {
-        try fileSystems.withLock {
-            try Task.checkCancellation()
-            $0[fileSystem.id] = fileSystem
-        }
+    /// Replaces the factory of the same protocol.
+    func register(_ protocol: ConnectionProtocol, _ factory: @escaping BackendFactory) {
+        state.withLock { $0.factories[`protocol`] = factory }
     }
 
-    func unregister(_ id: FileSystemID) {
-        fileSystems.withLock { $0[id] = nil }
-    }
+    func has(_ id: FileSystemID) -> Bool { state.withLock { $0.fileSystems[id] != nil } }
 
-    /// Throws `connectionLost` for a connection that is not open, also when a restart of the engine closed it.
+    /// Only those that were registered. `Engine.fileSystem` has the connections too.
     func fileSystem(_ id: FileSystemID) throws -> any FileSystem {
-        if let fileSystem = fileSystems.withLock({ $0[id] }) { return fileSystem }
-        if case .connection = id { throw VFSError.connectionLost }
+        if let fileSystem = state.withLock({ $0.fileSystems[id] }) { return fileSystem }
         throw VFSError.unsupported(operation: "openFileSystem")
     }
 
-    func connect(_ spec: ConnectionSpec, prompts: PromptBroker) async throws {
+    /// Throws for a protocol without a factory, and so for SMB, which macOS mounts (architecture.md section 6).
+    func makeLink(for spec: ConnectionSpec, _ context: BackendContext) throws -> any BackendLink {
         #if DEBUG
-            if let fileSystem = try await debugFileSystem(for: spec, prompts: prompts) {
-                return try registerUnlessCancelled(fileSystem)
-            }
+            if let link = DebugLink(spec) { return link }
         #endif
-        throw VFSError.unsupported(operation: "connect")
+        guard let factory = state.withLock({ $0.factories[spec.protocol] }) else {
+            throw VFSError.unsupported(operation: "connect")
+        }
+        return try factory(spec, context)
     }
 }

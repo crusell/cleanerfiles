@@ -144,25 +144,6 @@ func withSSHTestConnection(
     #expect(try await remainingProcesses(under: test.root) == [])
 }
 
-struct RunningProcess: Equatable {
-    let pid: pid_t
-    let group: pid_t
-    let arguments: String
-}
-
-/// Those with `root` in their arguments.
-func runningProcesses(under root: String) async throws -> [RunningProcess] {
-    let list = try await tool(
-        ["-axww", "-o", "pid=,pgid=,args="], ["LC_ALL": "C"], program: URL(filePath: "/bin/ps"))
-    try #require(list.status == 0)
-    return String(decoding: list.output, as: UTF8.self).split(separator: "\n").compactMap { line in
-        let fields = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
-        guard fields.count == 3, fields[2].contains(root), let pid = pid_t(fields[0]), let group = pid_t(fields[1])
-        else { return nil }
-        return RunningProcess(pid: pid, group: group, arguments: String(fields[2]))
-    }
-}
-
 /// What is left after at most 1 s.
 func remainingProcesses(under root: String) async throws -> [RunningProcess] {
     let end = ContinuousClock.now + .seconds(1)

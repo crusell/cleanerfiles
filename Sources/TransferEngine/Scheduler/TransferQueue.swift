@@ -133,6 +133,9 @@ package actor TransferQueue: ExpansionOwner {
         return try journal.jobs().map(\.job)
     }
 
+    /// The jobs that have not ended, from memory and in no order.
+    package var unendedJobs: [Job] { active.values.map(\.job.job).filter { !$0.state.isTerminal } }
+
     /// Items of the job in discovery order, 200 to a page, the first page is 0. Throws `JournalError.unknownJob`. Works
     /// when `jobs` does.
     package func items(of id: JobID, page: Int) throws -> JobItemPage {

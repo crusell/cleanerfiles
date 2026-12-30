@@ -11,6 +11,7 @@ public final class ManualClock: Clock {
     }
 
     private struct Sleeper {
+        let duration: Duration
         let deadline: Instant
         let continuation: CheckedContinuation<Void, any Error>
     }
@@ -29,6 +30,8 @@ public final class ManualClock: Clock {
     public var now: Instant { state.withLock { $0.now } }
     public var minimumResolution: Duration { .zero }
     public var sleeperCount: Int { state.withLock { $0.sleepers.count } }
+    /// What those who sleep now asked for, shortest first.
+    public var sleeps: [Duration] { state.withLock { $0.sleepers.values.map(\.duration).sorted() } }
 
     public func sleep(until deadline: Instant, tolerance: Duration?) async throws {
         let id = state.withLock { state in
@@ -44,7 +47,8 @@ public final class ManualClock: Clock {
                     } else if deadline <= state.now {
                         continuation.resume()
                     } else {
-                        state.sleepers[id] = Sleeper(deadline: deadline, continuation: continuation)
+                        state.sleepers[id] = Sleeper(
+                            duration: state.now.duration(to: deadline), deadline: deadline, continuation: continuation)
                         let count = state.sleepers.count
                         for waiter in state.waiters where waiter.count <= count {
                             waiter.continuation.resume()

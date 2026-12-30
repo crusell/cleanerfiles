@@ -27,11 +27,21 @@ public struct ConnectionStateChange: Codable, Sendable, Equatable {
 
 /// Informational text from a session that needs no reply, for example "Touch your security key".
 public struct ConnectionNotice: Codable, Sendable, Equatable {
+    public enum Kind: Codable, Sendable, Equatable {
+        /// `text` is what the session said.
+        case text
+        /// The connection stands, but a key that the user trusts could not be saved. `text` is empty, because the
+        /// engine writes none for the user.
+        case hostKeyNotSaved(host: String, port: UInt16)
+    }
+
     public var connection: ConnectionID
+    public var kind: Kind
     public var text: String
 
-    public init(connection: ConnectionID, text: String) {
+    public init(connection: ConnectionID, kind: Kind = .text, text: String = "") {
         self.connection = connection
+        self.kind = kind
         self.text = text
     }
 }

@@ -13,7 +13,7 @@ public enum EngineHost {
     public static let serviceName = engineServiceName
 
     /// Serves the sessions of the listener until the last one has been gone for 2 s and nothing is being transferred any
-    /// more, then ends the transfer queue and the process.
+    /// more, then ends the transfer queue, the connections and the process.
     /// The caller makes the listener, with `peerRequirement`, so that this module does not depend on its host
     /// (ADR 0001, decision 9). Ends with status 1 when the engine cannot start.
     public static func run(makeListener: (@escaping AcceptHandler) throws -> XPCListener) -> Never {
@@ -24,7 +24,9 @@ public enum EngineHost {
         } catch {
             fail("the runtime directory", error)
         }
-        let owner = SessionOwner(engine: Engine(), requirement: peerRequirement) {
+        // Its task is not waited for, because a control master of an earlier run can take 2 s to answer.
+        _ = RuntimeDirectory.removeStale()
+        let owner = SessionOwner(engine: Engine(runtimeDirectory: directory.path), requirement: peerRequirement) {
             directory.remove()
             exit(0)
         }

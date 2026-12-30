@@ -10,8 +10,6 @@
 
     @Suite(.tags(.unit), .timeLimit(.minutes(1)))
     struct Unit_Engine_DebugFileSystem {
-        private let backends = BackendRegistry()
-
         @Test func theTreeHasEveryKindOfNode() async throws {
             let fileSystem = try await connect(
                 DebugConnection.Setup(
@@ -86,6 +84,19 @@
             #expect(try await fileSystem.removeMany([copy]) == [:])
         }
 
+        @Test func theTreeOutlivesAReconnection() async throws {
+            let spec = DebugConnection.spec(DebugConnection.Setup(fileCount: 1))
+            let link = try BackendRegistry().makeLink(for: spec, BackendContext())
+            await #expect(throws: VFSError.connectionLost) { try await link.openSession() }
+            try await link.connect(prompts: Self.prompts(spec.id))
+            let new = try VFSPath.root.appending("new")
+            try await link.openSession().fileSystem.createDirectory(new)
+
+            try await link.connect(prompts: Self.prompts(spec.id))
+
+            #expect(try await link.openSession().fileSystem.stat(new, followSymlinks: false).kind == .directory)
+        }
+
         // MARK: the batch counter
 
         @Test func theCounterHasTheNumberOfBatchesOfAllListings() async throws {
@@ -131,8 +142,15 @@
 
         private func connect(_ setup: DebugConnection.Setup) async throws -> any FileSystem {
             let spec = DebugConnection.spec(setup)
-            try await backends.connect(spec, prompts: PromptBroker(transport: AppDouble()))
-            return try backends.fileSystem(.connection(spec.id))
+            let link = try BackendRegistry().makeLink(for: spec, BackendContext())
+            try await link.connect(prompts: Self.prompts(spec.id))
+            return try await link.openSession().fileSystem
+        }
+
+        private static func prompts(_ id: ConnectionID) -> ConnectionPrompts {
+            ConnectionPrompts(
+                connection: id, broker: PromptBroker(transport: AppDouble()), isReconnection: false,
+                sendNotice: { _ in })
         }
 
         private func batchCount(of fileSystem: any FileSystem) async throws -> UInt64 {

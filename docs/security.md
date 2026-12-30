@@ -264,7 +264,7 @@ What the engine keeps in memory, and for how long:
 | Secret | Kept | Dropped |
 |---|---|---|
 | SSH password, key passphrase, one-time code | Only until the bytes are written to the askpass socket. | Immediately afterwards. A reconnect asks the app again. |
-| FTP and FTPS password | While the connection is connecting, connected or reconnecting, because each pooled session logs in separately. | When the connection becomes `disconnected`, when the app disconnects it, or when the engine exits. |
+| FTP and FTPS password | While the connection is connecting, connected or reconnecting, because each pooled session logs in separately. | When the connection becomes `disconnected` (also as idle), when the app disconnects it, or when the engine exits. The pool's link holds it until then, also while the connection is idle. |
 | WebDAV password | Same as FTP. `URLSession` is configured as ephemeral with no credential storage, no cookie persistence and no disk cache; credentials are supplied per challenge with persistence `forSession`: `URLSession` holds them in memory until the connection's session is invalidated, and no other session gets them (spike S11). With `none` each request is challenged again, which sends a `PUT` body twice or costs a round trip, and a few parallel Digest uploads failed with the right password. | Same as FTP. |
 | S3 secret access key and session token | Same as FTP. | Same as FTP. |
 | Archive password | As long as the file system of the archive, for all its entries. libarchive has a copy while its reader is open, and frees it without overwriting it. | When it proves wrong, when the file system is released, or when the engine exits. |
@@ -273,7 +273,7 @@ Secrets cross XPC only inside the reply to `needCredential`. In engine code a se
 
 ### 5.6 The askpass channel
 
-The engine creates one **runtime directory** at start: a directory with a random name and mode 0700 inside the per-user temporary directory that `confstr(_CS_DARWIN_USER_TEMP_DIR)` returns. Short file names inside it keep socket paths under the 104-byte limit of a Unix socket address. It holds askpass sockets, control sockets, the generated `-F` files and the scratch files of Connect Once. The engine removes it on exit and removes stale ones from earlier runs at start. The name is `cfm-<process id>-<6 random characters>`: short, because a ControlPath may be at most 86 bytes. Stale ones are directories with such a name that belong to this user and whose process is no longer running, such as that of an engine that launchd killed together with its client.
+The engine creates one **runtime directory** at start: a directory with a random name and mode 0700 inside the per-user temporary directory that `confstr(_CS_DARWIN_USER_TEMP_DIR)` returns. Short file names inside it keep socket paths under the 104-byte limit of a Unix socket address. It holds askpass sockets, control sockets, the generated `-F` files and the scratch files of Connect Once. The engine removes it on exit. At start it removes stale ones from earlier runs: empty ones before it accepts a session, because launchd can end it at any moment, and the others in the background, after it has asked every ControlMaster in them to exit (`ssh -O exit`). The name is `cfm-<process id>-<6 random characters>`: short, because a ControlPath may be at most 86 bytes. Stale ones are directories with such a name that belong to this user and whose process is no longer running, such as that of an engine that launchd killed together with its client.
 
 For each SSH connection attempt the engine:
 
@@ -578,7 +578,7 @@ Two Info.plist settings matter although they are not entitlements. The engine se
 
 `XPCPeerRequirement.isFromSameTeam` refuses an ad hoc signed peer, even when both sides are ad hoc (spike S13). CI has no certificate and signs ad hoc, so with the requirement no XPC test could run there. Therefore (decided 2026-12-28):
 
-- The compile-time flag `CFM_ADHOC_PEERS` drops the peer requirement in `EngineClient` and `EngineService`.
+- The compile-time flag `CFM_ADHOC_PEERS` drops the peer requirement in `EngineClient` and `EngineService`, and the check of the signature of `cfm-askpass` (section 5.6), because an ad hoc signature has no team. The token and the process group are still checked.
 - Only `scripts/bundle.sh` sets it, and only when `BUNDLE_CONFIG=debug` and the identity is ad hoc (`CODESIGN_IDENTITY=-`). It is never set for a release configuration, whatever the signature. An ad hoc release bundle, as CI and `scripts/release.sh --no-notarize` can produce, therefore starts but cannot talk to its engine. The script first unsets an inherited value. `Package.swift` passes the flag to debug configurations only, and a compile error (`#error`) stops any build that has the flag without `DEBUG`.
 - Code compiled with the flag contains the marker text `CFM_ADHOC_PEERS`. `scripts/release.sh` searches the app and engine executables for it and stops if it is there (roadmap task `M9-T08`). `scripts/bundle.sh` makes the same search in every bundle that must check its peers. If it finds the text it deletes the bundle and stops before signing. `Unit_Security_BundleScript` tests each of these guards, the release and debug bundles from their built executables.
 

@@ -240,9 +240,12 @@ struct Unit_Engine_Routing {
     }
 
     @Test func disconnectRemovesTheConnection() async throws {
-        let id = ConnectionID()
-        engine.backends.register(InMemoryFileSystem(id: .connection(id)))
+        let server = FakeServer()
+        engine.backends.register(.sftp) { _, context in try server.makeLink(pin: context.certificatePin) }
         await sayHello()
+        let spec = ConnectionSpec(protocol: .sftp, host: "example.org")
+        let id = spec.id
+        #expect(await ask(.connect(spec, certificatePin: nil)) == .done)
 
         #expect(await ask(.capabilities(root(.connection(id)))) == .capabilities(.inMemoryDefault))
         #expect(await ask(.disconnect(id)) == .done)
@@ -278,7 +281,7 @@ struct Unit_Engine_Routing {
             await sayHello()
             let spec = DebugConnection.spec(DebugConnection.Setup(prompts: [.credential]))
             async let connect = ask(.connect(spec, certificatePin: nil))
-            await transport.firstMessage()
+            try await waitUntil { [transport] in transport.questionCount == 1 }
             #expect(await ask(.disconnect(ConnectionID())) == .done, "Another connection")
             #expect(!transport.log.values.contains(.reply(.failure(.cancelled))))
             #expect(await ask(.disconnect(spec.id)) == .done)
@@ -286,14 +289,20 @@ struct Unit_Engine_Routing {
             #expect(await ask(.capabilities(root(.connection(spec.id)))) == .failure(.connectionLost))
         }
 
+        /// They share one attempt, and so one question.
         @Test func disconnectEndsEveryConnectOfItsConnection() async throws {
             await sayHello()
             let spec = DebugConnection.spec(DebugConnection.Setup(prompts: [.credential]))
-            async let first = ask(.connect(spec, certificatePin: nil))
-            async let second = ask(.connect(spec, certificatePin: nil))
-            try await waitUntil { transport.log.values.count == 3 }  // the reply to `hello` and two questions
+            let replies = Recorder<Reply>()
+            for _ in 0..<2 {
+                let connect = RequestMessage(id: RequestID(), request: .connect(spec, certificatePin: nil))
+                session.receive(connect) { replies.append($0) }
+            }
+            try await waitUntil { [transport] in transport.questionCount == 1 }
             #expect(await ask(.disconnect(spec.id)) == .done)
-            #expect(await [first, second] == [.failure(.cancelled), .failure(.cancelled)])
+            try await waitUntil { replies.values.count == 2 }
+            #expect(replies.values == [.failure(.cancelled), .failure(.cancelled)])
+            #expect(transport.questionCount == 1)
         }
 
         @Test func disconnectLeavesTheQuestionsOfOtherConnectionsAlone() async throws {
@@ -313,15 +322,18 @@ struct Unit_Engine_Routing {
             #expect(await keptReply == .done)
         }
 
-        /// `disconnect` cancels first and unregisters then, so a file system that comes later must be refused.
         @Test func aCancelledConnectRegistersNothing() async throws {
+            await sayHello()
             let spec = DebugConnection.spec(fileCount: 1)
-            let task = Task { [backends = engine.backends, transport] in
-                withUnsafeCurrentTask { $0?.cancel() }
-                try await backends.connect(spec, prompts: PromptBroker(transport: transport))
+            let id = RequestID()
+            let replies = Recorder<Reply>()
+            session.receive(RequestMessage(id: id, request: .connect(spec, certificatePin: nil))) {
+                replies.append($0)
             }
-            await #expect(throws: CancellationError.self) { try await task.value }
-            #expect(throws: VFSError.connectionLost) { try engine.backends.fileSystem(.connection(spec.id)) }
+            session.receive(RequestMessage(id: RequestID(), request: .cancelRequest(id))) { _ in }
+            try await waitUntil { !replies.values.isEmpty }
+            #expect(replies.values == [.failure(.cancelled)])
+            #expect(await ask(.capabilities(root(.connection(spec.id)))) == .failure(.connectionLost))
         }
 
         @Test func cancellingADelayedListingStopsTheDebugConnection() async throws {
@@ -340,7 +352,7 @@ struct Unit_Engine_Routing {
 
             let id = RequestID()
             async let listing = ask(.list(location, cursor: nil), id: id)
-            await transport.firstMessage()
+            try await waitUntil { [transport] in !transport.batches.isEmpty }
             #expect(await ask(.cancelRequest(id)) == .done)
             let first = try await batchCount()
             try await Task.sleep(for: .milliseconds(300))  // a listing that went on would add about 6
@@ -407,7 +419,6 @@ private final class TransportDouble: EngineTransport {
     }
 
     let log = Recorder<Item>()
-    private let (arrivals, sink) = AsyncStream.makeStream(of: Void.self)
 
     var batches: [ListingBatch] {
         log.values.compactMap {
@@ -415,10 +426,11 @@ private final class TransportDouble: EngineTransport {
         }
     }
 
-    func send(_ message: EngineMessage) {
-        log.append(.message(message))
-        sink.yield()
+    var questionCount: Int {
+        log.values.count { if case .message(let message) = $0 { message.isRequest } else { false } }
     }
+
+    func send(_ message: EngineMessage) { log.append(.message(message)) }
 
     /// Nobody answers.
     func ask<Answer: Codable & Sendable>(
@@ -426,9 +438,6 @@ private final class TransportDouble: EngineTransport {
     ) {
         send(.request(id: id, request))
     }
-
-    /// Waits until the engine has sent a message. Call it once.
-    func firstMessage() async { _ = await arrivals.first { true } }
 }
 
 /// A file system whose listing is written by the test.

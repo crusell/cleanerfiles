@@ -2,21 +2,43 @@
     import EngineProtocol
     import Foundation
     import InMemoryFS
+    import Synchronization
     import VFS
 
-    extension BackendRegistry {
+    /// The connection of `DebugConnection`. All its sessions have one file system, which also outlives a reconnection.
+    final class DebugLink: BackendLink {
+        private let connection: ConnectionSpec
+        private let setup: DebugConnection.Setup
+        private let fileSystem = Mutex<DebugFileSystem?>(nil)
+
         /// nil when `spec` is an ordinary connection.
-        func debugFileSystem(
-            for spec: ConnectionSpec, prompts: PromptBroker
-        ) async throws -> (any FileSystem)? {
+        init?(_ spec: ConnectionSpec) {
             guard let setup = DebugConnection.setup(of: spec) else { return nil }
+            connection = spec
+            self.setup = setup
+        }
+
+        func connect(prompts: ConnectionPrompts) async throws {
             let limit = setup.promptTimeoutMilliseconds.map { Duration.milliseconds($0) }
-            try await ask(setup.prompts, for: spec, limit.map(prompts.limited) ?? prompts)
+            try await ask(limit.map(prompts.limited) ?? prompts)
+            guard fileSystem.withLock({ $0 == nil }) else { return }
+            let new = try await makeFileSystem()
+            fileSystem.withLock { $0 = new }
+        }
+
+        func openSession() async throws -> BackendSession {
+            guard let fileSystem = fileSystem.withLock({ $0 }) else { throw VFSError.connectionLost }
+            return BackendSession(fileSystem: fileSystem, close: {})
+        }
+
+        func close() async {}
+
+        private func makeFileSystem() async throws -> DebugFileSystem {
             var capabilities = Capabilities.inMemoryDefault
             capabilities.readOnly = setup.isReadOnly
             // The engine forwards the batches of a backend as they are, so this is the size the app sees.
             let fileSystem = InMemoryFileSystem(
-                id: .connection(spec.id), capabilities: capabilities, listBatchSize: 1_000)
+                id: .connection(connection.id), capabilities: capabilities, listBatchSize: 1_000)
             let writable = fileSystem.view(capabilities: .inMemoryDefault)
             for index in 0..<setup.fileCount {
                 let path = try VFSPath.root.appending(DebugConnection.fileName(index))
@@ -27,21 +49,17 @@
         }
 
         /// Asks what a real backend would ask, and accepts only the answers in `DebugConnection`.
-        private func ask(
-            _ questions: [DebugConnection.Prompt], for spec: ConnectionSpec, _ prompts: PromptBroker
-        ) async throws {
-            for prompt in questions {
+        private func ask(_ prompts: ConnectionPrompts) async throws {
+            for prompt in setup.prompts {
                 switch prompt {
                 case .credential:
-                    let request = CredentialRequest(
-                        kind: .password, fileSystem: .connection(spec.id), prompt: "Password:")
-                    let secret = try await prompts.needCredential(request)
+                    let secret = try await prompts.needCredential(.password, prompt: "Password:")
                     guard secret.withUnsafeBytes({ $0.elementsEqual(DebugConnection.password.utf8) }) else {
                         throw VFSError.authenticationFailed(reason: "The password is wrong.")
                     }
                 case .hostKey:
                     let request = HostKeyRequest(
-                        connection: spec.id, host: spec.host, port: 22, keyType: "ssh-ed25519",
+                        connection: connection.id, host: connection.host, port: 22, keyType: "ssh-ed25519",
                         fingerprint: "SHA256:debug",
                         state: .unknown)
                     guard try await prompts.confirmHostKey(request) == .trust else {
@@ -49,7 +67,8 @@
                     }
                 case .certificate:
                     let request = CertificateRequest(
-                        connection: spec.id, host: spec.host, port: 443, chain: [], problem: .untrustedIssuer)
+                        connection: connection.id, host: connection.host, port: 443, chain: [],
+                        problem: .untrustedIssuer)
                     guard try await prompts.confirmCertificate(request) == .accept else {
                         throw VFSError.certificateRejected(reason: "The certificate was not accepted.")
                     }
