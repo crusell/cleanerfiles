@@ -108,7 +108,7 @@ func inFolder(
 
 /// By key: a folder without a marker is gone with its last object, but SeaweedFS goes on listing it, so that a walk
 /// through the folders fails.
-private func removeObjects(_ client: S3Client, in folder: VFSPath) async throws {
+func removeObjects(_ client: S3Client, in folder: VFSPath) async throws {
     let place = try #require(Place(folder))
     var keys: [Data] = []
     var token: String?

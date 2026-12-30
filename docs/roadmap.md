@@ -1958,7 +1958,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 #### M6-T07: `S3Backend` passes the `FileSystem` conformance suite; real AWS
 
 - **Goal**: The S3 backend passes the conformance suite against SeaweedFS and its signing and redirects work against real AWS.
-- **Modules and files**: `Tests/S3BackendTests/` (`Integration_S3_Conformance`, `Cloud_S3_Signing`, `Integration_Transfer_SFTPToS3`); fixes in `Sources/S3Backend/`.
+- **Modules and files**: `Tests/S3BackendTests/` (`Integration_S3_Conformance`, `Cloud_S3_Signing`, `Cloud_S3_Backblaze`, `Integration_S3_CloudBodies`, `Integration_Transfer_SFTPToS3`), `scripts/test-cloud`; fixes in `Sources/S3Backend/`.
 - **Depends on**: M6-T06. The product owner provides the AWS test bucket for the `Cloud_` suite (section 6, Q8).
 - **Read first**: `testing.md` sections 2 (L9 row), 3.3, 4.2, 6 (S3 table) and 19 (cloud-weekly row); `protocols.md` section 10.
 - **Acceptance criteria**:
@@ -1966,9 +1966,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Integration_Transfer_SFTPToS3'` passes on Linux: a tree copied from `sshd-main` to a bucket and back is identical; the upload uses no temporary name; folder delete uses DeleteObjects.
   - [ ] With the four AWS variables set, `swift test --filter 'Cloud_S3_'` passes: signing, a region redirect from a wrong configured region, and a multipart upload of 20 MiB against a real bucket; without the variables the suite is skipped.
 - **Settled**: `ConformanceSubject` got `hasImpliedFolders`, because in S3 a write needs no parent folder and a folder cannot be renamed (`protocols.md` section 7.3); C22, C23 and C26 check that instead (`testing.md` section 4.2). `Sources/S3Backend` needed no change.
-- **Open**: `Integration_Transfer_SFTPToS3` needs the SFTP file system of `M3-T16`. `Cloud_S3_Signing` is written and is skipped without its variables; it has not passed against AWS. With the endpoint changed by hand its tests passed on SeaweedFS and Garage, the correction of the region included. The recorded XML of AWS is missing.
+- **Open**: `Integration_Transfer_SFTPToS3` needs the SFTP file system of `M3-T16`. `Cloud_S3_Signing` (AWS) and `Cloud_S3_Backblaze` (B2) are written and are skipped without their variables; neither has run against its provider. The same tests pass on SeaweedFS and Garage (`Integration_S3_CloudBodies`), except the correction of a wrong region at AWS. The product owner runs them with `scripts/test-cloud` (`testing.md` section 18). The recorded XML of AWS is missing.
 - **Note**: this task closes the AWS part of `M0-S10`: all operations, a session token, a full and a ranged read of an object stored with `Content-Encoding: gzip`, and recorded XML for `Fixtures/s3/`.
-- **Out of scope**: R2 and B2 (manual checklist, `M9-T10`).
+- **Out of scope**: R2, and the manual checklist for B2 (`M9-T10`).
 
 #### M6-T08: Fault tier for S3
 
