@@ -357,4 +357,48 @@ struct Unit_Engine_PoolSessions {
         try await harness.stat(id)
         #expect(harness.server.opened == 2)
     }
+
+    // MARK: Errors that end a session
+
+    enum Role: CaseIterable {
+        case browse, leased, idle
+    }
+
+    @Test(
+        arguments: Role.allCases,
+        [
+            ("garbled", VFSError.protocolViolation(detail: "garbled")), ("slow", .timedOut), ("gone", .connectionLost),
+        ])
+    func aSessionThatEndedIsClosedOnceAndNeverUsedAgain(role: Role, failure: (name: String, error: VFSError))
+        async throws
+    {
+        let harness = PoolHarness()
+        let id = try await harness.connected()
+        let old: Int
+        switch role {
+        case .browse:
+            old = 1
+            await #expect(throws: failure.error) { try await harness.stat(id, failure.name) }
+            try await harness.stat(id)
+        case .leased, .idle:
+            old = 2
+            let lease = try await harness.openTransfers(1, id)[0]
+            if role == .idle { await lease.close() }
+            await #expect(throws: failure.error) {
+                try await lease.fileSystem.stat(.named(failure.name), followSymlinks: false)
+            }
+            await lease.close()
+            let next = try await harness.openTransfers(1, id)[0]
+            _ = try await next.fileSystem.stat(.root, followSymlinks: false)
+        }
+        let requests = harness.server.state.withLock { $0.requests }
+        #expect(requests.last == old + 1, "\(requests)")
+        try await waitUntil { harness.server.state.withLock { $0.closeCalls } == [old] }
+        try await harness.settle()
+        #expect(harness.server.state.withLock { $0.closeCalls } == [old])
+        // The link was not taken for lost.
+        #expect(harness.states(id) == Self.connected)
+        #expect(harness.server.links.count == 1)
+        #expect(harness.server.connects == 1)
+    }
 }

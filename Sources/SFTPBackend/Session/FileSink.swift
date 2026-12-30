@@ -6,7 +6,7 @@ import VFS
 private let log = Log(.sftpBackend)
 
 /// Paths whose length is no proof of their content. Outlives the sessions of a connection.
-final class SFTPGapRecord: Sendable {
+package final class SFTPGapRecord: Sendable {
     private enum Entry: Equatable {
         /// This sink was given up, and its ending still waits for replies.
         case unsettled(by: ObjectIdentifier)
@@ -15,7 +15,7 @@ final class SFTPGapRecord: Sendable {
 
     private let entries = Mutex<[[UInt8]: Entry]>([:])
 
-    init() {}
+    package init() {}
 
     /// Then the file must not be continued by its length.
     func contains(_ path: VFSPath) -> Bool {

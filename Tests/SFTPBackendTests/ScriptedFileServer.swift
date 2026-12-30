@@ -20,6 +20,8 @@ final class ScriptedFileServer: Sendable {
     fileprivate struct File {
         var content = Data()
         var permissions: UInt32 = 0o644
+        /// S_IFMT. The content of a link is its target.
+        var type: UInt32 = 0o100000
         var times = SFTPAttributes.Times(accessed: 1_000, modified: 1_000)
 
         mutating func resize(to size: Int) {
@@ -42,6 +44,9 @@ final class ScriptedFileServer: Sendable {
         var lastFile = 0
         var lastConnection = 0
         var handles: [Handle: Int] = [:]
+        /// What READDIR still has to give, by the handle of OPENDIR.
+        var listings: [Handle: [SFTPName]] = [:]
+        var namesPerReply = 100
         var held: [(request: SFTPRequest, reply: SFTPReply, channel: ScriptedChannel)] = []
         var violations: [String] = []
         var override: (@Sendable (SFTPRequest) -> Override?)?
@@ -73,6 +78,25 @@ final class ScriptedFileServer: Sendable {
     /// Makes or replaces a file.
     func put(_ path: [UInt8], _ content: Data, permissions: UInt32 = 0o644) {
         state.withLock { $0.create(path, File(content: content, permissions: permissions)) }
+    }
+
+    func putFolder(_ path: [UInt8]) {
+        state.withLock { $0.create(path, File(permissions: 0o755, type: 0o040000)) }
+    }
+
+    /// `target` is followed only if it is absolute.
+    func putLink(_ path: [UInt8], to target: String) {
+        state.withLock { $0.create(path, File(content: Data(target.utf8), permissions: 0o777, type: 0o120000)) }
+    }
+
+    /// Every path but the root, sorted.
+    var paths: [String] {
+        state.withLock { $0.paths.keys.map { String(decoding: $0, as: UTF8.self) } }.sorted()
+    }
+
+    /// `.` and `..` count. 100 at the start.
+    func setNamesPerReply(_ count: Int) {
+        state.withLock { $0.namesPerReply = count }
     }
 
     /// Sends held replies in the order of `places`, which count in `held` as it is now.
@@ -139,7 +163,7 @@ final class ScriptedFileServer: Sendable {
     }
 
     private static func attributes(of file: File) -> SFTPAttributes {
-        SFTPAttributes(size: UInt64(file.content.count), permissions: 0o100000 | file.permissions, times: file.times)
+        SFTPAttributes(size: UInt64(file.content.count), permissions: file.type | file.permissions, times: file.times)
     }
 }
 
@@ -159,21 +183,23 @@ extension ScriptedFileServer.State {
         switch request {
         case .open(_, let path, let flags, let attributes):
             if let file = paths[path] {
-                if flags.contains([.create, .exclusive]) { return status(.failure) }
+                // As OpenSSH, which opens a folder for reading.
+                let isFolder = files[file]?.type == 0o040000
+                if flags.contains([.create, .exclusive]) || isFolder && flags.contains(.write) {
+                    return status(.failure)
+                }
                 if flags.contains(.truncate) { write(to: file) { $0.content = Data() } }
             } else {
                 guard flags.contains(.create) else { return status(.noSuchFile) }
                 create(path, .init(permissions: (attributes.permissions ?? 0o644) & 0o7777))
             }
-            var handle = ScriptedFileServer.Handle(connection: connection, number: 0)
-            while handles[handle] != nil { handle = .init(connection: connection, number: handle.number + 1) }
-            handles[handle] = paths[path]
-            return .handle(id: id, handle: handle.bytes)
+            return .handle(id: id, handle: open(paths[path], connection).bytes)
         case .close(_, let handle):
             guard let open = find(handle, connection), handles.removeValue(forKey: open) != nil else {
                 violations.append("CLOSE of a handle that is not open")
                 return status(.failure)
             }
+            listings[open] = nil
             return ok
         case .read(_, let handle, let offset, let length):
             guard let file = file(handle, connection, "READ") else { return status(.failure) }
@@ -198,11 +224,77 @@ extension ScriptedFileServer.State {
             if let times = attributes.times { files[file]?.times = times }
             return ok
         case .remove(_, let path):
-            return paths.removeValue(forKey: path) == nil ? status(.noSuchFile) : ok
+            guard let file = paths[path] else { return status(.noSuchFile) }
+            if files[file]?.type == 0o040000 { return status(.failure) }
+            paths[path] = nil
+            return ok
+        case .opendir(_, let path):
+            guard let folder = follow(path), folder.type == 0o040000 else { return status(.noSuchFile) }
+            let handle = open(paths[path] ?? 0, connection)
+            let names = ([".", ".."].map { ($0, folder) } + children(of: path).map { ($0.name, $0.file) })
+            listings[handle] = names.map { name, file in
+                SFTPName(
+                    filename: Array(name.utf8), longname: bytes("not to be read"),
+                    attributes: ScriptedFileServer.attributes(of: file))
+            }
+            return .handle(id: id, handle: handle.bytes)
+        case .readdir(_, let bytes):
+            guard let handle = find(bytes, connection), let names = listings[handle] else {
+                violations.append("READDIR with a handle that is not open")
+                return status(.failure)
+            }
+            guard !names.isEmpty else { return status(.endOfFile) }
+            listings[handle] = Array(names.dropFirst(namesPerReply))
+            return .name(id: id, names: Array(names.prefix(namesPerReply)))
+        case .lstat(_, let path):
+            guard let file = item(path) else { return status(.noSuchFile) }
+            return .attributes(id: id, attributes: ScriptedFileServer.attributes(of: file))
+        case .stat(_, let path):
+            guard let file = follow(path) else { return status(.noSuchFile) }
+            return .attributes(id: id, attributes: ScriptedFileServer.attributes(of: file))
+        case .setstat(_, let path, let attributes):
+            guard let file = paths[path] else { return status(.noSuchFile) }
+            if let permissions = attributes.permissions { files[file]?.permissions = permissions & 0o7777 }
+            if let times = attributes.times { files[file]?.times = times }
+            return ok
+        case .mkdir(_, let path, _):
+            guard item(path) == nil else { return status(.failure) }
+            create(path, .init(permissions: 0o755, type: 0o040000))
+            return ok
+        case .rmdir(_, let path):
+            guard let file = item(path), file.type == 0o040000 else { return status(.noSuchFile) }
+            guard children(of: path).isEmpty else { return status(.failure) }
+            paths[path] = nil
+            return ok
+        case .rename(_, let from, let to):
+            guard paths[from] != nil else { return status(.noSuchFile) }
+            guard item(to) == nil else { return status(.failure) }
+            move(from, to)
+            return ok
+        case .readlink(_, let path):
+            guard let file = item(path), file.type == 0o120000 else { return status(.badMessage) }
+            let target = SFTPName(filename: Array(file.content), longname: [], attributes: SFTPAttributes())
+            return .name(id: id, names: [target])
+        case .symlink(_, let target, let link):
+            // The order of OpenSSH.
+            guard item(link) == nil else { return status(.failure) }
+            create(link, .init(content: Data(target), permissions: 0o777, type: 0o120000))
+            return ok
         case .extended(_, let name, let body):
             switch try? SFTPExtendedRequest(name: name, body: body) {
             case .fsync(let handle):
                 return file(handle, connection, "fsync") == nil ? status(.failure) : ok
+            case .posixRename(let from, let to):
+                guard paths[from] != nil else { return status(.noSuchFile) }
+                move(from, to)
+                return ok
+            case .copyData(let source, _, _, let target, _):
+                guard let source = file(source, connection, "copy-data"),
+                    let target = file(target, connection, "copy-data")
+                else { return status(.failure) }
+                let content = files[source, default: .init()].content
+                write(to: target) { $0.content = content }
+                return ok
             case .statvfs:
                 let statistics = SFTPFileSystemStatistics(
                     blockSize: 4096, fragmentSize: 4096, blocks: 1 << 20, freeBlocks: 1 << 19,
@@ -212,6 +304,41 @@ extension ScriptedFileServer.State {
             default: return status(.unsupported)
             }
         default: return status(.unsupported)
+        }
+    }
+
+    private mutating func open(_ file: Int?, _ connection: Int) -> ScriptedFileServer.Handle {
+        var handle = ScriptedFileServer.Handle(connection: connection, number: 0)
+        while handles[handle] != nil { handle = .init(connection: connection, number: handle.number + 1) }
+        handles[handle] = file
+        return handle
+    }
+
+    /// The root is always there.
+    private func item(_ path: [UInt8]) -> ScriptedFileServer.File? {
+        path == bytes("/") ? .init(permissions: 0o755, type: 0o040000) : paths[path].flatMap { files[$0] }
+    }
+
+    private func follow(_ path: [UInt8]) -> ScriptedFileServer.File? {
+        guard let file = item(path), file.type == 0o120000 else { return item(path) }
+        return item(Array(file.content))
+    }
+
+    /// Sorted by name.
+    private func children(of path: [UInt8]) -> [(name: String, file: ScriptedFileServer.File)] {
+        let prefix = path == bytes("/") ? path : path + bytes("/")
+        return paths.compactMap { child, file in
+            let name = child.dropFirst(prefix.count)
+            guard child.starts(with: prefix), !name.isEmpty, !name.contains(UInt8(ascii: "/")) else { return nil }
+            return (String(decoding: name, as: UTF8.self), files[file, default: .init()])
+        }.sorted { $0.0 < $1.0 }
+    }
+
+    /// With all that is in it. Replaces what is at `to`.
+    private mutating func move(_ from: [UInt8], _ to: [UInt8]) {
+        for (path, file) in paths where path == from || path.starts(with: from + bytes("/")) {
+            paths[path] = nil
+            paths[to + path.dropFirst(from.count)] = file
         }
     }
 

@@ -390,6 +390,69 @@ struct Unit_Engine_Jobs: JobFixtures {
         #expect(try await client.jobs().map(\.id) == [other])
     }
 
+    /// Sleeps end only when they are cancelled.
+    private var stoppedClock: EngineClock {
+        EngineClock(now: { .zero }, sleep: { _ in try await Task.sleep(for: .seconds(3_600)) }, date: { Date() })
+    }
+
+    /// A job that was cancelled and is to be removed, while its copy waits at the gate.
+    private func removeCancelledJob(_ client: Client, _ gate: CopyGate) async throws -> Client.Pending {
+        let id = try await client.submit(smallCopy("a"))
+        try await waitUntil { gate.entered == 1 }
+        #expect(await client.ask(.cancel(id)) == .done)
+        return client.post(.removeJobs([id]))
+    }
+
+    @Test func aRemovalIsAnsweredWhenTheCleanUpHasEndedAndNotByTheClock() async throws {
+        let engine = fixture.makeEngine(clock: stoppedClock)
+        let gate = CopyGate(ignoresCancel: true)
+        defer { gate.open() }
+        try gate.install(in: engine)
+        let client = sayHello(engine)
+        let remove = try await removeCancelledJob(client, gate)
+        // The answer to this comes after the removal has begun.
+        #expect(try await client.jobs().count == 1)
+        #expect(!remove.isAnswered)
+
+        gate.open()
+        try await waitUntil { remove.isAnswered }
+        #expect(await remove.reply == .done)
+        #expect(try await client.jobs().isEmpty)
+    }
+
+    /// The copy never stops, and still nobody waits for ever.
+    @Test func aHaltAnswersARemovalThatWaits() async throws {
+        let engine = fixture.makeEngine(clock: stoppedClock)
+        let gate = CopyGate(ignoresCancel: true)
+        defer { gate.open() }
+        try gate.install(in: engine)
+        let client = sayHello(engine)
+        let other = try await client.submit(copyFromAfar())
+        let remove = try await removeCancelledJob(client, gate)
+        _ = try await engine.jobs.read {
+            await $0.refuseWrites()
+            return .done
+        }
+        #expect(!remove.isAnswered)
+
+        #expect(await client.ask(.pause(other)) == .failure(.insufficientSpace))
+        try await waitUntil { remove.isAnswered }
+        #expect(await remove.reply == .failure(.insufficientSpace))
+    }
+
+    @Test func prepareShutdownAnswersARemovalThatWaits() async throws {
+        let engine = fixture.makeEngine()
+        let gate = CopyGate(ignoresCancel: true)
+        defer { gate.open() }
+        try gate.install(in: engine)
+        let client = sayHello(engine)
+        let remove = try await removeCancelledJob(client, gate)
+
+        #expect(await client.ask(.prepareShutdown) == .done)
+        try await waitUntil { remove.isAnswered }
+        #expect(await remove.reply == notOpen)
+    }
+
     @Test(arguments: [99, 100])
     func theLastOfManyMovesGivesTheOrder(moves: Int) async throws {
         let engine = fixture.makeEngine()

@@ -801,8 +801,14 @@ extension VFSError {
         self != .serverBusy && self != .cancelled && (isRetryable || concernsConnection)
     }
 
-    /// After such a request the session may be of no use: FTP closes its control connection after a cancelled one.
-    fileprivate var breaksSession: Bool { self == .connectionLost || self == .timedOut || self == .cancelled }
+    /// After such a request the session may be of no use: FTP closes its control connection after a cancelled one, and
+    /// nothing more is read from a server that broke the protocol. It says nothing about the link.
+    fileprivate var breaksSession: Bool {
+        switch self {
+        case .connectionLost, .timedOut, .cancelled, .protocolViolation: true
+        default: false
+        }
+    }
 }
 
 /// Counts what is going on in one session.

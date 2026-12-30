@@ -16,9 +16,9 @@ public func runningProcesses(under root: String) async throws -> [RunningProcess
         process.arguments = ["-axww", "-o", "pid=,pgid=,args="]
         process.environment = ["LC_ALL": "C"]
         process.standardOutput = output
-        try process.run()
+        let ended = try startAndWatch(process)
         let list = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        ended.wait()
         guard process.terminationStatus == 0 else {
             throw VFSError.other(domain: "ps", code: Int(process.terminationStatus), message: "ps failed")
         }
@@ -30,4 +30,13 @@ public func runningProcesses(under root: String) async throws -> [RunningProcess
         else { return nil }
         return RunningProcess(pid: pid, group: group, arguments: String(fields[2]))
     }
+}
+
+/// Starts `process` and returns what is signalled when it has ended. `waitUntilExit` turns a run loop, and on a
+/// thread without a running one it has been seen never to return.
+package func startAndWatch(_ process: Process) throws -> DispatchSemaphore {
+    let ended = DispatchSemaphore(value: 0)
+    process.terminationHandler = { _ in ended.signal() }
+    try process.run()
+    return ended
 }

@@ -31,30 +31,50 @@
         private struct State {
             var waiters: [RequestID: Waiter] = [:]
             var end: (any Error)?  // why the probe no longer answers
+            var answers: [RequestID: Task<Void, Never>] = [:]  // to questions, as long as they are worked on
+        }
+
+        /// The answer to a question of the engine. A secret in it crosses a pipe in clear text, so only secrets that a
+        /// test has generated.
+        typealias Answering = @Sendable (EngineRequest) async -> ProbeUserAnswer
+
+        /// What the app does while it has no sheets (`PromptCoordinator`).
+        static let refusing: Answering = { question in
+            switch question {
+            case .needCredential: .noSecret
+            case .confirmHostKey: .hostKey(.cancel)
+            case .confirmCertificate: .certificate(.cancel)
+            }
         }
 
         private let state = Mutex(State())
+        private let answering: Answering
         private let input: FileHandle
         /// Keeps the commands in order, and keeps a blocking write away from the concurrency pool.
         private let writer = DispatchQueue(label: "ProbeSession")
 
-        private init(input: FileHandle) {
+        private init(input: FileHandle, answering: @escaping Answering) {
             self.input = input
+            self.answering = answering
             // Writing to a probe that has quit must not end the test process.
             _ = fcntl(input.fileDescriptor, F_SETNOSIGPIPE, 1)
         }
 
         /// The probe has quit when this returns or throws. After `deadline` it is stopped, and what waits for it fails.
+        /// `preparing` gets the support folder of the probe before it starts.
         static func run(
-            in bundle: URL, deadline: Duration = .seconds(100), _ body: (ProbeSession) async throws -> Void
+            in bundle: URL, deadline: Duration = .seconds(100), answering: @escaping Answering = refusing,
+            preparing: @escaping @Sendable (URL) throws -> Void = { _ in },
+            _ body: (ProbeSession) async throws -> Void
         ) async throws {
             let pipe = Pipe()
-            let session = ProbeSession(input: pipe.fileHandleForWriting)
+            let session = ProbeSession(input: pipe.fileHandleForWriting, answering: answering)
             let probe = Task {
                 do {
                     let status = try await onDedicatedThread {
                         try ProbeProcess.run(
-                            ["serve"], in: bundle, until: .now + deadline, input: pipe, onLine: session.receive
+                            ["serve"], in: bundle, until: .now + deadline, input: pipe, preparing: preparing,
+                            onLine: session.receive
                         ).status
                     }
                     session.end(Ended(status: status))
@@ -109,12 +129,14 @@
 
         /// The probe quits when its standard input ends.
         private func close() {
+            for answer in state.withLock({ Array($0.answers.values) }) { answer.cancel() }
             writer.async { [input] in try? input.close() }
         }
 
         private func end(_ error: any Error) {
             let waiters = state.withLock { state in
                 state.end = error
+                for answer in state.answers.values { answer.cancel() }
                 defer { state.waiters = [:] }
                 return state.waiters
             }
@@ -127,6 +149,15 @@
             }
             // Nobody waits for the answers to `cancel`.
             switch answer.content {
+            case .question(let question):
+                state.withLock { state in
+                    // A task that finishes at once waits for this lock before it removes itself.
+                    state.answers[answer.id] = Task {
+                        let reply = await self.answering(question)
+                        self.write(ProbeCommand(id: RequestID(), call: .answer(answer.id, reply)))
+                        self.state.withLock { $0.answers[answer.id] = nil }
+                    }
+                }
             case .batch(let entries):
                 if case .listing(let continuation)? = state.withLock({ $0.waiters[answer.id] }) {
                     continuation.yield(entries)
