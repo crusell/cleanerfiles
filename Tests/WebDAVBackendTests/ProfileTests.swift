@@ -101,5 +101,7 @@ struct Unit_WebDAV_Profiles {
         #expect(ChunkedUpload.chunkSize(for: 64 << 20) == 32 << 20)
         #expect(ChunkedUpload.chunkSize(for: 10_000 * (32 << 20)) == 32 << 20)
         #expect(ChunkedUpload.chunkSize(for: 10_000 * (32 << 20) + 1) == 32 << 20 + 1)
+        // What a server states need not be possible.
+        #expect(ChunkedUpload.chunkSize(for: .max) == UInt64.max / 10_000 + 1)
     }
 }

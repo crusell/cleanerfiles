@@ -66,7 +66,8 @@ func play(
     try await withServer(exchanges) { port in
         let client = try WebDAVClient(configuration(port: port, root: root)) { secret("password") }
         let files = WebDAVFileSystem(
-            id: .local, client: client, profile: profile, hasFreeSpace: true, uploadName: { "new" })
+            id: .local, client: client, profile: profile, hasFreeSpace: true, uploadName: { "new" },
+            uploadPause: .milliseconds(1))
         defer { files.disconnect() }
         try await body(files)
     }

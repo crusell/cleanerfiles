@@ -331,6 +331,13 @@ struct Transcript_WebDAV_Operations {
                 try await transfer(method, files, to: path("g"))
             }
         }
+        // A server can refuse for another reason before it looks at the form, which may then be one that it does not take.
+        let normal = "http://127.0.0.1:*"
+        let last = [go("/dav/g", 400), go(normal, 201), Self.isFile("f"), go(normal, 201)]
+        try await play(first + [go("/dav/g", 404), Self.isFile("f")] + last) { files async throws in
+            await #expect(throws: VFSError.serverBusy) { try await transfer(method, files, to: path("g")) }
+            for _ in 0..<2 { try await transfer(method, files, to: path("g")) }
+        }
         // Without a `502` it is not about the address.
         try await play([Self.isFile("f"), go("http://127.0.0.1:*", 400)]) { files async throws in
             await #expect(throws: VFSError.other(domain: "webdav", code: 400, message: "HTTP 400")) {

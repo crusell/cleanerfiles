@@ -59,7 +59,8 @@ struct Transcript_WebDAV_NextcloudChunks {
             try await write(files)
         }
         let old = Self.there(size: 1)
-        try await play([old] + Self.chunks + [old, Self.move(["Overwrite: T"], status(204))]) { files async throws in
+        let replaced = status(204, "X-OC-MTime: accepted")
+        try await play([old] + Self.chunks + [old, Self.move(["Overwrite: T"], replaced)]) { files async throws in
             try await write(files, .truncate)
         }
     }
@@ -68,7 +69,9 @@ struct Transcript_WebDAV_NextcloudChunks {
     @Test func otherFilesGoInOnePiece() async throws {
         let date = "X-OC-Mtime: 1500000000"
         for size in [UInt64(1), nil] {
-            let put = Exchange("PUT /\(Self.root)/f", [date, "If-None-Match: *"], body: "x", status(201))
+            let put = Exchange(
+                "PUT /\(Self.root)/f", [date, "If-None-Match: *"], body: "x",
+                status(201, "X-OC-MTime: accepted"))
             try await play([Self.none, put]) { files async throws in
                 try await files.writeFile(
                     Self.f, Data("x".utf8),
@@ -94,8 +97,30 @@ struct Transcript_WebDAV_NextcloudChunks {
             try await WebDAVBackendTests.play([Self.none, put], root: Self.root, profile: profile) {
                 files async throws in
                 let date = Timestamp(seconds: Int64(seconds), nanoseconds: 0, precision: .second, zoneKnown: true)
-                try await files.writeFile(Self.f, Data(), options: WriteOptions(mode: .create, modified: date))
+                let options = WriteOptions(mode: .create, modified: date)
+                guard profile == .nextcloud else { return try await files.writeFile(Self.f, Data(), options: options) }
+                await #expect(throws: VFSError.attributesNotSet) {
+                    try await files.writeFile(Self.f, Data(), options: options)
+                }
             }
+        }
+    }
+
+    /// The file is complete, so `abort` leaves it.
+    @Test func aDateThatIsNotTakenIsReported() async throws {
+        let put = Exchange("PUT /\(Self.root)/f", ["X-OC-Mtime: 1500000000"], status(201))
+        let isLost = VFSError.attributesNotSet
+        for profile in [WebDAVProfile.nextcloud, .ownCloud] {
+            try await WebDAVBackendTests.play([Self.none, put], root: Self.root, profile: profile) {
+                files async throws in
+                await #expect(throws: isLost) {
+                    try await files.writeFile(
+                        Self.f, Data(), options: WriteOptions(mode: .create, modified: Self.modified))
+                }
+            }
+        }
+        try await play([Self.none] + Self.chunks + [Self.move([], status(201))]) { files async throws in
+            await #expect(throws: isLost) { try await write(files) }
         }
     }
 
@@ -156,12 +181,20 @@ struct Transcript_WebDAV_NextcloudChunks {
         let isGone = look("\(Self.uploads)/", status(404))
         let lost = [Self.none] + Self.chunks + [Self.move([], status(504)), isBusy, isGone]
         try await play(lost + [Self.there(size: Self.size)]) { files async throws in try await write(files) }
+        // Too busy to answer for a while.
+        let isSlow = look("\(Self.uploads)/", status(503))
+        let busy = Array(repeating: isSlow, count: ChunkedUpload.mostFailures - 1)
+        let answers = busy + [isBusy] + busy + [isGone, Self.there(size: Self.size)]
+        try await play([Self.none] + Self.chunks + [Self.move([], status(504))] + answers) { files async throws in
+            try await write(files)
+        }
         let other = Self.there(size: 1)
         try await play(lost + [other, Self.clear, other]) { files async throws in
             await #expect(throws: VFSError.serverBusy) { try await write(files) }
         }
         // The server itself cannot be reached.
-        let down = [Self.none] + Self.chunks + [Self.move([], status(502)), look("\(Self.uploads)/", status(502))]
+        let noAnswer = Array(repeating: look("\(Self.uploads)/", status(502)), count: ChunkedUpload.mostFailures)
+        let down = [Self.none] + Self.chunks + [Self.move([], status(502))] + noAnswer
         try await play(down + [Self.clear, look("/\(Self.root)/f", status(502))]) { files async throws in
             await #expect(throws: VFSError.serverBusy) { try await write(files) }
         }
@@ -173,7 +206,7 @@ struct Transcript_WebDAV_NextcloudChunks {
         try await play([Self.none] + Self.chunks + [folder, Self.clear]) { files async throws in
             await #expect(throws: VFSError.isADirectory(Self.f)) { try await write(files, .truncate) }
         }
-        let made = [Self.there(size: 1), Self.move(["Overwrite: T"], status(204))]
+        let made = [Self.there(size: 1), Self.move(["Overwrite: T"], status(204, "X-OC-MTime: accepted"))]
         try await play([Self.none] + Self.chunks + made) { files async throws in try await write(files, .truncate) }
     }
 
