@@ -103,9 +103,9 @@ macOS can keep a sign-in and use it in place of a wrong password; the test of th
 | Name | Control port | Passive ports | What it is for |
 |---|---|---|---|
 | `tls12` | 2121 | 21100-21103 | plain FTP and explicit TLS 1.2; data connections must resume the TLS session |
-| `tls13` | 2122 | 21110-21113 | explicit TLS 1.3 only; the same rule |
+| `tls13` | 2122, no proxy | 21110-21113, no proxies | explicit TLS 1.3 only; the same rule |
 | `noreuse` | 2123 | 21120-21123 | accepts a data connection with a full handshake |
-| `implicit` | 2990 | 21130-21133 | TLS from the first byte |
+| `implicit` | 2990, no proxy | 21130-21133, no proxies | TLS from the first byte |
 | `legacy` | 2124 | 21140-21143 | plain FTP; `legacy` in the login directory has names that are not UTF-8 |
 | `badpasv` | 2125, no proxy | 21150-21153, no proxies | answers `PASV` with 10.0.0.1, where nothing is |
 | `active` | 2126 | none | active mode, on Linux hosts only; the tests are at `CFM_TEST_FTP_ACTIVE_ADDRESS` |
@@ -118,7 +118,8 @@ ProFTPD runs as `proftpd` (2131, 21200-21203) and, with implicit TLS, as `proftp
 
 A server writes its passive port into its reply, so the server, its proxy and the published port have the same number, and
 the proxy is named `<proxy of the control port>-<port>`. A toxic on one of them leaves the control connection alone.
-vsftpd and ProFTPD leave names that start with a dot out of `LIST`.
+vsftpd and ProFTPD leave names that start with a dot out of `LIST`. `tls13` and `implicit` have no proxies, because
+toxiproxy can cut the end off an upload with TLS 1.3 (`docs/testing.md` section 8.1).
 
 **`record`** asks the servers that run, so Garage, Nextcloud and ProFTPD need the nightly profile. It writes into
 `Sources/TestSupport/Fixtures/`, whose `README.md` describes the files:
