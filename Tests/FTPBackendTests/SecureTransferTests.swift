@@ -185,6 +185,8 @@ struct SecureWay: Sendable, CustomTestStringConvertible {
     }
     static let downloads = all.filter { !$0.isUpload }
     static let uploads = all.filter(\.isUpload)
+    /// For `Answer.answersBeforeHandshakeEnds`.
+    static let tls12 = all.filter { $0.version == .tlsv12 }
 
     var command: String { isUpload ? "STOR a" : "RETR a" }
     var testDescription: String { "\(command), \(mode), \(version)" }

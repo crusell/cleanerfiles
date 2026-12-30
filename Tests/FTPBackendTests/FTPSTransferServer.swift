@@ -26,6 +26,8 @@ final class FTPSTransferServer: Sendable {
         /// TLS 1.2, a full handshake: sends `last` before the end of the handshake, which follows after this time. As if
         /// the client saw the two connections in that order.
         var answersBeforeHandshakeEnds: TimeAmount? = nil
+        /// Ends that time at once when it is set.
+        var endsHandshake: Flag? = nil
         /// After the handshake the server does nothing until this is set.
         var waitsFor: Flag? = nil
         /// `RETR` and `LIST`.
@@ -332,7 +334,9 @@ final class FTPSTransferServer: Sendable {
                 let gate = try? pipeline.context(handlerType: Gate.self), let handler = gate.handler as? Gate
             else { return finish(answer) }
             end.transfer = DataEnd.Transfer(answer: answer, isUpload: isUpload, control: self)
-            handler.beforeEnd = answer.answersBeforeHandshakeEnds.map { delay in (delay, { end.answerLast() }) }
+            handler.beforeEnd = answer.answersBeforeHandshakeEnds.map { delay in
+                (delay, answer.endsHandshake, { end.answerLast() })
+            }
             handler.open(answer.handshake, answer.usesOtherCertificate ? server.otherContext : tls, gate)
         }
 
@@ -369,7 +373,7 @@ final class FTPSTransferServer: Sendable {
         private var held = ByteBuffer()
         private var isChecked = false
         /// Runs once, when the client's last part of the handshake has come. That part waits a little longer.
-        var beforeEnd: (delay: TimeAmount, run: () -> Void)?
+        var beforeEnd: (delay: TimeAmount, isOver: Flag?, run: () -> Void)?
         private var holdsEnd = false
 
         init(server: FTPSTransferServer, opened: EventLoopPromise<any Channel>?) {
@@ -401,16 +405,25 @@ final class FTPSTransferServer: Sendable {
                 holdsEnd = true
                 server.state.withLock { $0.stoppedHandshakes += 1 }
                 beforeEnd.run()
-                context.eventLoop.assumeIsolated().scheduleTask(in: beforeEnd.delay) {
-                    self.holdsEnd = false
-                    context.fireChannelRead(self.wrapInboundOut(self.held))
-                    context.fireChannelReadComplete()
-                }
+                endHandshake(context, at: .now() + beforeEnd.delay, or: beforeEnd.isOver)
             } else if handshake == .complete, !holdsEnd {
                 return context.fireChannelRead(data)
             }
             held.writeBuffer(&bytes)
             if handshake == .alert { alert(context.channel) }
+        }
+
+        private func endHandshake(_ context: ChannelHandlerContext, at time: NIODeadline, or isOver: Flag?) {
+            guard context.channel.isActive else { return }
+            guard isOver?.isSet == true || time <= .now() else {
+                context.eventLoop.assumeIsolated().scheduleTask(in: .milliseconds(1)) {
+                    self.endHandshake(context, at: time, or: isOver)
+                }
+                return
+            }
+            holdsEnd = false
+            context.fireChannelRead(wrapInboundOut(held))
+            context.fireChannelReadComplete()
         }
 
         func open(_ handshake: Answer.Handshake, _ tls: NIOSSLContext, _ context: ChannelHandlerContext) {

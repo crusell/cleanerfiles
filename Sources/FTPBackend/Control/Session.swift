@@ -69,7 +69,7 @@ actor FTPSession {
     /// when the next transfer has the turn.
     var openingData: [Int: DataConnection] = [:]
     private var isBusy = false
-    var lastID = 0
+    private var lastID = 0
     /// The commands that wait for their turn.
     private var queue: [(id: Int, turn: CheckedContinuation<Void, any Error>)] = []
     private var keepAlive: Task<Void, Never>?
@@ -161,7 +161,9 @@ actor FTPSession {
 
     // MARK: - Turns
 
-    func takeTurn() async throws {
+    /// Returns a number that nobody else gets.
+    @discardableResult
+    func takeTurn() async throws -> Int {
         lastID += 1
         let id = lastID
         try await withTaskCancellationHandler {
@@ -179,6 +181,7 @@ actor FTPSession {
         } onCancel: {
             Task { await self.leaveQueue(id) }
         }
+        return id
     }
 
     private func leaveQueue(_ id: Int) {

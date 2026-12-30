@@ -41,9 +41,7 @@ extension FTPSession {
 
     /// Throws `RefusedSession` or a `VFSError`. In both cases this attempt gives its own turn back.
     fileprivate func start(_ request: TransferRequest) async throws -> Transfer {
-        try await takeTurn()
-        lastID += 1
-        let id = lastID
+        let id = try await takeTurn()
         defer { openingData[id] = nil }
         let transfer: Transfer
         var opened: DataConnection?
@@ -87,9 +85,15 @@ extension FTPSession {
             // Before the wait for a handshake, which the next command does not need.
             let connection = connection
             endTurn()
-            let error = await failure(vfsError(error), reply: refusal, of: request, on: connection, opened)
+            let error = vfsError(error)
+            // The reply can come before the certificate, but after a timeout that has had its time.
+            if error != .cancelled, error != .timedOut {
+                try? await withLimit(
+                    limits.connect, by: clock, ending: { opened.end($0) }, { await opened.handshakeEnded() })
+            }
+            let final = await failure(error, reply: refusal, of: request, on: connection, opened)
             opened.end(.connectionLost)
-            throw error
+            throw final
         }
         // The server can dial before or after its first reply, and it answers the TLS handshake only after the command.
         // From here on the final reply gives the turn back.
@@ -103,10 +107,6 @@ extension FTPSession {
         _ error: VFSError, reply: Reply?, of request: TransferRequest, on connection: ControlConnection,
         _ data: DataConnection
     ) async -> any Error {
-        // After a timeout the certificate has had its time.
-        if error != .cancelled, error != .timedOut {
-            try? await withLimit(limits.connect, by: clock, ending: { data.end($0) }, { await data.handshakeEnded() })
-        }
         if error == .cancelled || Task.isCancelled { return VFSError.cancelled }
         // No reply may hide it, or the transfer would be repeated.
         if let rejection = await data.certificateError() { return rejection }

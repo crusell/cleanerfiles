@@ -54,7 +54,7 @@ struct Unit_FTP_DataCertificate {
     }
 
     /// The client reads the reply before the end of the handshake, although the certificate has come.
-    @Test(arguments: SecureWay.all.filter { $0.version == .tlsv12 }, ["425 No session", "426 Aborted", "421 Bye"])
+    @Test(arguments: SecureWay.tls12, ["425 No session", "426 Aborted", "421 Bye"])
     func aReplyDuringTheHandshakeDoesNotHideTheCertificate(way: SecureWay, last: String) async throws {
         let server = try FTPSTransferServer(version: way.version) { _, transfer in
             .init(
@@ -74,11 +74,12 @@ struct Unit_FTP_DataCertificate {
     }
 
     /// The wait for the end of the handshake has the limit of a connection.
-    @Test(arguments: SecureWay.all.filter { $0.version == .tlsv12 }, ["150 Go on", nil])
+    @Test(arguments: SecureWay.tls12, ["150 Go on", nil])
     func aHandshakeThatDoesNotEndDoesNotHoldTheRefusal(way: SecureWay, first: String?) async throws {
         let clock = ManualClock()
         var limits = FTPTimeLimits()
         limits.reply = .seconds(1_000_000)
+        limits.abort = .seconds(1_000_000)
         let server = try FTPSTransferServer(version: way.version) { _, _ in
             .init(first: first, usesOtherCertificate: true, answersBeforeHandshakeEnds: .hours(1), last: "550 No")
         }
@@ -105,7 +106,7 @@ struct Unit_FTP_DataCertificate {
     }
 
     /// The time for the reply was enough for the certificate too.
-    @Test(arguments: SecureWay.all.filter { $0.version == .tlsv12 })
+    @Test(arguments: SecureWay.tls12)
     func aMissingReplyIsNotFollowedByAWaitForTheHandshake(way: SecureWay) async throws {
         let clock = ManualClock()
         var limits = FTPTimeLimits()
@@ -129,7 +130,7 @@ struct Unit_FTP_DataCertificate {
     }
 
     /// The refusal gives the turn back, and `disconnect` still knows the connection. The clock stands still.
-    @Test(arguments: SecureWay.all.filter { $0.version == .tlsv12 }, ["150 Go on", nil])
+    @Test(arguments: SecureWay.tls12, ["150 Go on", nil])
     func disconnectEndsAHandshakeAfterARefusal(way: SecureWay, first: String?) async throws {
         let server = try FTPSTransferServer(version: way.version) { _, _ in
             .init(first: first, usesOtherCertificate: true, answersBeforeHandshakeEnds: .hours(1), last: "550 No")
@@ -150,7 +151,7 @@ struct Unit_FTP_DataCertificate {
     }
 
     /// Nothing waits for the end of the handshake then. The clock stands still.
-    @Test(arguments: SecureWay.all.filter { $0.version == .tlsv12 }, ["150 Go on", nil])
+    @Test(arguments: SecureWay.tls12, ["150 Go on", nil])
     func disconnectEndsAHandshakeThatDoesNotEnd(way: SecureWay, first: String?) async throws {
         let server = try FTPSTransferServer(version: way.version) { _, _ in
             .init(first: first, usesOtherCertificate: true, answersBeforeHandshakeEnds: .hours(1), last: nil)
@@ -167,13 +168,19 @@ struct Unit_FTP_DataCertificate {
     }
 
     /// A caller can then still tell what was refused, as for a resume.
-    @Test(arguments: SecureWay.all.filter { $0.version == .tlsv12 })
+    @Test(arguments: SecureWay.tls12)
     func aRefusalDuringTheHandshakeFailsTheOpening(way: SecureWay) async throws {
+        let endsHandshake = Flag()
         let server = try FTPSTransferServer(version: way.version) { _, _ in
-            .init(answersBeforeHandshakeEnds: .milliseconds(50), last: "554 No")
+            .init(answersBeforeHandshakeEnds: .hours(1), endsHandshake: endsHandshake, last: "554 No")
         }
         try await server.run { server in
             try await withSecureSession(server, mode: way.mode, reusesTLSSession: false) { session in
+                let end = Task {
+                    while await !session.hasRefusalAfterHandshake() { try await Task.sleep(for: .milliseconds(1)) }
+                    endsHandshake.set()
+                }
+                defer { end.cancel() }
                 await #expect(throws: VFSError.other(domain: "ftp", code: 554, message: "No")) {
                     if way.isUpload {
                         _ = try await session.upload("STOR", Array("a".utf8))
