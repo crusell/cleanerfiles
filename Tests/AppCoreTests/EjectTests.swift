@@ -180,6 +180,22 @@ struct Unit_App_Eject {
         #expect(model.prompt == nil && volumes.calls.values == ejected)
     }
 
+    @Test("If the queue halts before the jobs have ended, the eject fails and can be tried again")
+    func haltedQueue() async throws {
+        let id = UUID()
+        try await transfers.load([try onVolume(id, .running)], from: engine)
+        eject()
+        model.confirm()
+        try await engine.next(.cancel(id)).reply(.done)
+        try await engine.settle()
+        #expect(model.prompt == nil)
+        _ = transfers.receive(.queueProblem(.journalUnavailable(.insufficientSpace)))
+        #expect(model.prompt?.prompt == .failed(volume: "USB", .insufficientSpace))
+        #expect(volumes.calls.values.isEmpty)
+        model.confirm()
+        #expect(model.prompt?.prompt == .cancelTransfers(volume: "USB", jobs: 1))
+    }
+
     @Test("A job that has left the queue meanwhile does not stop the eject")
     func goneJob() async throws {
         let id = UUID()

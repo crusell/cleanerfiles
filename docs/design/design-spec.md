@@ -442,8 +442,8 @@ Mockup: [06-transfers.html](mockups/06-transfers.html).
 
 ### 12.1 Where transfers show up
 
-1. **Toolbar item**: idle shows `arrow.up.arrow.down`; active shows a determinate ring of overall progress and the active count; a failed or waiting-for-decision transfer adds an orange dot. Click: popover summary. The Dock icon shows the same overall progress bar.
-2. **Popover summary** (glass, 320 wide): up to five most relevant rows (needs decision first, then active, then failed), each with name, direction, thin progress bar and speed or time left; a "Show All" link opens the panel.
+1. **Toolbar item**: idle shows `arrow.up.arrow.down`; active shows a determinate ring of overall progress and the active count; a failed or waiting-for-decision transfer, or a problem of the queue itself, adds an orange dot. Click: popover summary. The Dock icon shows the same overall progress bar.
+2. **Popover summary** (glass, 320 wide): up to five most relevant rows (needs decision first, then active, then failed), each with name, direction, thin progress bar and speed or time left; above them the title of each banner that the panel shows; a "Show All" link opens the panel.
 3. **Bottom panel, Transfers tab**: the full queue.
 4. **Row accessories** in panes (section 8.2).
 5. **Notification** when a batch finishes or needs a decision while Cleaner is in the background (setting).

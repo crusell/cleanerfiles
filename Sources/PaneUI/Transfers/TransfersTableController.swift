@@ -151,6 +151,7 @@ public final class TransfersTableController: NSViewController {
             take(loaded.items, of: id)
             rebuild()
             updateRows(of: [id])
+        case .problem: break
         }
     }
 

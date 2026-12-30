@@ -298,6 +298,30 @@ struct Unit_App_QuitGate {
         #expect(calls.values == [.reply(false), .hide, .forward, .forward])
     }
 
+    @Test("A queue that has halted brings the app forward once, and it still quits when the jobs have ended")
+    func haltedQueue() async throws {
+        try await waitToQuit()
+        let problem = EngineEvent.queueProblem(.journalUnavailable(.insufficientSpace))
+        #expect(transfers.receive(problem))
+        #expect(calls.values == [.reply(false), .hide, .forward])
+        #expect(transfers.receive(problem))
+        #expect(calls.values == [.reply(false), .hide, .forward] && gate.isWaitingToQuit)
+        // A new session has opened the queue again.
+        transfers.engineChanged(to: .starting)
+        change(.completed, revision: 1)
+        try await engine.settle()
+        #expect(calls.values == [.reply(false), .hide, .forward, .terminate])
+    }
+
+    @Test("So does an engine that no longer tells what the jobs do")
+    func unreadableList() async throws {
+        try await waitToQuit()
+        async let loaded: Void = transfers.load()
+        try await engine.next(.listJobs).fail(.timedOut)
+        await loaded
+        #expect(calls.values == [.reply(false), .hide, .forward] && gate.isWaitingToQuit)
+    }
+
     /// Waits to quit, and the user has asked to quit again.
     private func askAgain() async throws -> [Call] {
         try await waitToQuit()

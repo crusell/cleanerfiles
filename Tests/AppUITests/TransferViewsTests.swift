@@ -49,25 +49,30 @@ struct Unit_App_TransferViews {
 
     @Test("The toolbar item gives icon, ring, count, dot and accessibility text")
     func toolbarItem() {
-        let idle = TransfersToolbarContent(totals: TransferTotals(), failed: 0, needsDecision: false)
+        let idle = TransfersToolbarContent(totals: TransferTotals(), failed: 0, needsDecision: false, hasProblem: false)
         #expect(idle.progress == nil && idle.count == 0 && !idle.showsDot)
         expectText(idle.value)
 
         var totals = TransferTotals(activeJobs: 3, fraction: 0.44)
-        let active = TransfersToolbarContent(totals: totals, failed: 0, needsDecision: false)
+        let active = TransfersToolbarContent(totals: totals, failed: 0, needsDecision: false, hasProblem: false)
         #expect(active.progress == 0.44 && active.count == 3 && !active.showsDot)
         #expect(active.value.contains("3") && active.value.contains("44"))
 
         totals = TransferTotals(needsAttention: true)
-        let failed = TransfersToolbarContent(totals: totals, failed: 2, needsDecision: false)
+        let failed = TransfersToolbarContent(totals: totals, failed: 2, needsDecision: false, hasProblem: false)
         #expect(failed.progress == nil && failed.showsDot)
         #expect(failed.value.contains("2"))
 
         totals = TransferTotals(activeJobs: 1, needsAttention: true)
-        let decision = TransfersToolbarContent(totals: totals, failed: 0, needsDecision: true)
+        let decision = TransfersToolbarContent(totals: totals, failed: 0, needsDecision: true, hasProblem: false)
         #expect(decision.progress == 0 && decision.showsDot)
-        #expect(Set([idle.value, active.value, failed.value, decision.value]).count == 4)
-        for content in [idle, active, failed, decision] { expectText(content.value) }
+
+        let problem = TransfersToolbarContent(
+            totals: TransferTotals(), failed: 0, needsDecision: false, hasProblem: true)
+        #expect(problem.progress == nil && problem.showsDot)
+        let all = [idle, active, failed, decision, problem]
+        #expect(Set(all.map(\.value)).count == all.count)
+        for content in all { expectText(content.value) }
     }
 
     @Test("The popover has at most five rows: decisions, then active, then failed")
@@ -86,6 +91,16 @@ struct Unit_App_TransferViews {
         }
         #expect(rows[1].fraction == 0.4 && rows[2].fraction == nil)
         #expect(rendered(TransfersPopover(transfers: model, showAll: {})).height > 0)
+    }
+
+    @Test("The popover names a problem of the queue")
+    func popoverProblem() async {
+        let model = await FakeEngine().model([])
+        let height = rendered(TransfersPopover(transfers: model, showAll: {})).height
+        for problem in [QueueProblem.journalUnavailable(.readOnly), .cacheUnavailable(.readOnly)] {
+            _ = model.receive(.queueProblem(problem))
+        }
+        #expect(rendered(TransfersPopover(transfers: model, showAll: {})).height > height)
     }
 
     // MARK: - Panel

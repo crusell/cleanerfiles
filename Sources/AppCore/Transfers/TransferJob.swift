@@ -102,6 +102,8 @@ public enum TransferChange: Equatable, Sendable {
     case jobs(Set<JobID>)
     /// The loaded items of this job.
     case items(JobID)
+    /// There is a new problem.
+    case problem
 }
 
 public enum TransferProblem: Equatable, Sendable {
@@ -112,7 +114,9 @@ public enum TransferProblem: Equatable, Sendable {
     /// `listJobs` failed; the rows are what was known before.
     case listUnavailable(VFSError)
 
-    var isJournalUnavailable: Bool { if case .journalUnavailable = self { true } else { false } }
+    /// Why the queue has halted.
+    var journalError: VFSError? { if case .journalUnavailable(let error) = self { error } else { nil } }
+    var isJournalUnavailable: Bool { journalError != nil }
 
     /// There is at most one of each kind.
     func isSameKind(as other: TransferProblem) -> Bool {

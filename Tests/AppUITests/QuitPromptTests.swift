@@ -79,6 +79,13 @@ struct Unit_App_QuitPrompt {
         #expect(quit.gate.question == nil && quit.closed == 0)
     }
 
+    @Test("A window that is hidden already comes back too, behind those hidden after it")
+    func hiddenWindows() {
+        let windows = (0..<3).map { _ in NSWindow() }
+        #expect(AppDelegate.hidden([], before: windows) == windows)
+        #expect(AppDelegate.hidden([windows[2]], before: windows) == [windows[2], windows[0], windows[1]])
+    }
+
     @Test("The text follows the number of jobs")
     func count() async throws {
         let quit = await Quit(running)

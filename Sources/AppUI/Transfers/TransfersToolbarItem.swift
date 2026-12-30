@@ -13,10 +13,10 @@ struct TransfersToolbarContent: Equatable {
     /// For VoiceOver and the help tag.
     let value: String
 
-    init(totals: TransferTotals, failed: Int, needsDecision: Bool) {
+    init(totals: TransferTotals, failed: Int, needsDecision: Bool, hasProblem: Bool) {
         count = totals.activeJobs
         progress = count > 0 ? totals.fraction ?? 0 : nil
-        showsDot = totals.needsAttention
+        showsDot = totals.needsAttention || hasProblem
         var parts: [String] = []
         if count > 0 {
             let done = (progress ?? 0).formatted(.percent.precision(.fractionLength(0)).rounded(rule: .down))
@@ -25,6 +25,7 @@ struct TransfersToolbarContent: Equatable {
         }
         if failed > 0 { parts.append(String(localized: "transfers.value.failed \(failed)", bundle: .module)) }
         if needsDecision { parts.append(String(localized: "transfers.value.decision", bundle: .module)) }
+        if hasProblem { parts.append(String(localized: "transfers.value.problem", bundle: .module)) }
         value =
             parts.isEmpty
             ? String(localized: "transfers.value.idle", bundle: .module) : parts.formatted(.list(type: .and))
@@ -47,7 +48,7 @@ struct TransfersToolbarItem: View {
     private func button(_ transfers: TransferQueueModel) -> some View {
         let content = TransfersToolbarContent(
             totals: transfers.coarseTotals, failed: transfers.count(.failed),
-            needsDecision: transfers.needsDecision)
+            needsDecision: transfers.needsDecision, hasProblem: !transfers.problems.isEmpty)
         return Button {
             showsSummary.toggle()
         } label: {
@@ -112,7 +113,16 @@ struct TransfersPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             let rows = Self.rows(of: transfers)
-            if rows.isEmpty {
+            let problems = transfers.problems.map { TransfersBanner($0).title }
+            // The panel says more and has the buttons.
+            ForEach(problems, id: \.self) { title in
+                Label {
+                    Text(title)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                }
+            }
+            if rows.isEmpty, problems.isEmpty {
                 Text(TransfersEmptyState.title).foregroundStyle(.secondary)
             }
             ForEach(rows) { row in

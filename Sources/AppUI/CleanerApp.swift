@@ -50,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var quitGate: QuitGate = QuitGate(transfers: engine.transfers, engine: engine.jobs)
     private var quitPrompt: QuitPrompt?
     private var dockProgress: DockProgress?
-    /// Ordered out while the app waits to quit.
+    /// Ordered out while the app waits to quit, front to back.
     private var hiddenWindows: [NSWindow] = []
     private var keyMonitor: Any?
 
@@ -103,8 +103,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let application = NSApplication.shared
         // Front to back. A miniaturised window is not among the ordered ones.
         let shown = application.orderedWindows.filter(\.isVisible) + application.windows.filter(\.isMiniaturized)
-        hiddenWindows = shown.filter(\.canBecomeMain)
-        for window in hiddenWindows { window.orderOut(nil) }
+        let hiding = shown.filter(\.canBecomeMain)
+        hiddenWindows = Self.hidden(hiding, before: hiddenWindows)
+        for window in hiding { window.orderOut(nil) }
+    }
+
+    /// The user can choose to wait again while windows are hidden, which then have to come back too.
+    static func hidden(_ windows: [NSWindow], before earlier: [NSWindow]) -> [NSWindow] {
+        windows + earlier.filter { !windows.contains($0) }
     }
 
     private func showWindows() {

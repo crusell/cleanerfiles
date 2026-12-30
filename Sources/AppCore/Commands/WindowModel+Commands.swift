@@ -64,7 +64,7 @@ extension WindowModel {
         }
     }
 
-    /// The items as they are selected now, in one job. `submit` logs a failure.
+    /// The items as they are selected now, in one job. The transfer panel says why the engine does not take it.
     private func copyToOtherPane() {
         let tab = tab
         let sources = tab.selectedEntries.compactMap(tab.path(of:)).map {
@@ -74,7 +74,15 @@ extension WindowModel {
         let destination = pane(activePane.other).currentTab.location
         let spec = JobSpec(
             operation: .copy(sources: sources, destinationDirectory: destination), conflictPolicy: .ask)
-        Task { try? await transfers.submit(spec) }
+        Task { [weak self] in
+            do {
+                try await transfers.submit(spec)
+            } catch {
+                self?.bottomPanel.tab = .transfers
+                // Finds out whether the queue can be read at all.
+                await transfers.load()
+            }
+        }
     }
 
     private func go(to location: Location, in side: PaneSide? = nil) {

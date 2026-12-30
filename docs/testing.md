@@ -608,6 +608,8 @@ The probe is in `Contents/MacOS/` because launchd does not find the bundled XPC 
 
 A test that kills the engine must know its age. launchd holds the relaunch of an engine that ended less than 10 s after its start until those 10 s have passed (architecture.md section 5.1), so a test of the 2 s recovery limit first lets the engine run for at least 10 s, and any other test that restarts the engine allows 15 s.
 
+The limits of `XPC_Engine_CrashRelaunch` and `XPC_Engine_EventCoalescing` hold on a Mac that does little else. If one of them fails while builds or other tests run, repeat the suite alone before looking for a fault.
+
 Pure logic that does not need a second process (message encoding, protocol version check, the event coalescer with an injected clock) is in `Unit_Engine_*`. `Unit_Engine_XPCPeer` uses the real XPC types over an anonymous listener inside the test process: refusal of another team, the end of a session, a reply after the end, and the release of a closed session.
 
 | Suite | Check |

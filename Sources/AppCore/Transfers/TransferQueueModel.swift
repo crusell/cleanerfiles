@@ -308,6 +308,16 @@ import VFS
         }
     }
 
+    /// The queue has halted or cannot be read, so the end of a job may never be heard of.
+    var isOutOfReach: Bool {
+        problems.contains {
+            switch $0 {
+            case .journalUnavailable, .listUnavailable: true
+            case .journalReplaced, .cacheUnavailable, .engineStopped: false
+            }
+        }
+    }
+
     private var hasUnfinished: Bool { finishedCount < order.count }
 
     private func loseEngine() {
@@ -338,6 +348,7 @@ import VFS
             if problems[index] != problem { problems[index] = problem }
         } else {
             problems.append(problem)
+            notify(.problem)
         }
     }
 

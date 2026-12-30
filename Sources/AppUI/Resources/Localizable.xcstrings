@@ -1597,6 +1597,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No active transfers" } }
       }
     },
+    "transfers.value.problem" : {
+      "comment" : "Part of the value of the toolbar item.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "there is a problem with the transfer queue" } }
+      }
+    },
     "window.subtitle %@ %@" : {
       "comment" : "Subtitle of a window. The first argument is the name of the volume, the second the free space on it, such as “120 GB”.",
       "extractionState" : "manual",

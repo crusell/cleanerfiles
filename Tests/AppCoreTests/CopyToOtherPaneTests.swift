@@ -48,6 +48,26 @@ struct Unit_App_CopyToOtherPane {
         #expect(engine.requests == [.submit(spec)])
     }
 
+    @Test("The transfer panel opens only if the engine does not take the job")
+    func refused() async throws {
+        tab.selection.select(name("file"))
+        window.perform(.copyToOtherPane)
+        try await until { !engine.requests.isEmpty }
+        guard case .submit(let spec)? = engine.requests.first else { throw NotMet() }
+        try await engine.next(.submit(spec)).reply(.jobID(UUID()))
+        try await engine.next(.listJobs).reply(.jobs([]))
+        try await engine.settle()
+        #expect(window.bottomPanel.tab == nil)
+
+        window.perform(.copyToOtherPane)
+        try await engine.next(.submit(spec)).fail(.timedOut)
+        // Its answer is the reason that the panel shows.
+        try await engine.next(.listJobs).fail(.timedOut)
+        try await engine.settle()
+        #expect(window.bottomPanel.tab == .transfers)
+        #expect(window.transfers?.problems == [.listUnavailable(.timedOut)])
+    }
+
     @Test("From the second pane it goes to the first")
     func otherDirection() async throws {
         window.panes.second.currentTab.navigate(to: try location("a"))

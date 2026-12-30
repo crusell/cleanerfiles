@@ -16,7 +16,7 @@ If an item with the same name is already at the destination, CleanerFiles does n
 
 - Choose **View › Show Transfers** or press ⇧⌘J to show the transfer panel below the panes. The same again hides it and gives the focus back to the pane.
 - Use **All**, **Active**, **Failed** and **Done** to choose which transfers the panel lists. A paused transfer is only under **All**. **Done** also has the cancelled ones.
-- The button in the toolbar shows how far the active transfers are and how many there are. An orange dot means that a transfer has failed or needs a decision. Click the button for a short list, and **Show All** for the panel.
+- The button in the toolbar shows how far the active transfers are and how many there are. An orange dot means that a transfer has failed or needs a decision, or that there is a problem with the list of transfers itself. Click the button for a short list, and **Show All** for the panel.
 - The icon in the Dock has a bar while transfers are active.
 
 ## In the transfer panel
@@ -40,13 +40,13 @@ A failed item does not stop the rest of the transfer. When it has ended, press *
 
 A full disk pauses the whole transfer, and its row says that the destination is full. Make room, then resume the transfer. The file that it was on is copied again from the start.
 
-If the panel says that the list of transfers could not be read, or that the transfer service has stopped, choose **Try Again** in the panel.
+If CleanerFiles cannot start a copy, the transfer panel opens. If it says that the list of transfers could not be read, that the transfer queue is not available, or that the transfer service has stopped, choose **Try Again** in the panel.
 
 ## Quit while transfers are active
 
 When you quit while a transfer is running or waiting its turn, CleanerFiles asks what to do:
 
-- **Quit When Transfers Finish** hides the windows and quits when nothing is active any more. Click the icon in the Dock to see the windows again. They also come back when a transfer needs a decision. If you quit again while CleanerFiles waits, it asks again.
+- **Quit When Transfers Finish** hides the windows and quits when nothing is active any more. Click the icon in the Dock to see the windows again. They also come back when a transfer needs a decision, or when there is a problem with the list of transfers. If you quit again while CleanerFiles waits, it asks again.
 - **Quit Now** pauses the running transfers and quits. A file that was half copied may start again from the beginning.
 - **Cancel** keeps CleanerFiles open and the transfers running.
 

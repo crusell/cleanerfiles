@@ -27,7 +27,8 @@ import Observation
     /// that: it waits there for the reply, and no other task of the main actor runs meanwhile, so none could reply.
     @ObservationIgnored public var onTerminate: (() -> Void)?
     @ObservationIgnored public var onHideWindows: (() -> Void)?
-    /// A transfer needs a decision while the app waits to quit, or the user no longer wants to quit.
+    /// While the app waits to quit, a transfer needs a decision or the queue is out of reach. Or the user no longer
+    /// wants to quit.
     @ObservationIgnored public var onBringForward: (() -> Void)?
 
     @ObservationIgnored private let transfers: TransferQueueModel
@@ -41,6 +42,8 @@ import Observation
     @ObservationIgnored private var terminating: Task<Void, Never>?
     /// The jobs that needed a decision when the queue last changed while the app waited.
     @ObservationIgnored private var needingDecision: Set<JobID> = []
+    /// Likewise whether the queue was out of reach.
+    @ObservationIgnored private var wasOutOfReach = false
 
     public init(transfers: TransferQueueModel, engine: JobEngine, clock: any Clock<Duration> = ContinuousClock()) {
         self.transfers = transfers
@@ -77,6 +80,7 @@ import Observation
             terminating?.cancel()
             terminating = nil
             needingDecision = []
+            wasOutOfReach = false
             onReply?(false)
             onHideWindows?()
             queueChanged()
@@ -102,8 +106,9 @@ import Observation
         }
         guard isWaitingToQuit, !isEnding else { return }
         let needing = Set(transfers.jobsNeedingDecision)
-        let isNew = !needing.isSubset(of: needingDecision)
-        needingDecision = needing
+        let isOutOfReach = transfers.isOutOfReach
+        let isNew = !needing.isSubset(of: needingDecision) || isOutOfReach && !wasOutOfReach
+        (needingDecision, wasOutOfReach) = (needing, isOutOfReach)
         if isNew { onBringForward?() }
         if activeJobs == 0 { terminateSoon() }
     }

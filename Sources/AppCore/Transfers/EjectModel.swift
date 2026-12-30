@@ -130,6 +130,9 @@ import VFS
             } else if transfers?.isWaitingForEngine == true {
                 // Nobody knows whether the engine has got the request before it went.
                 show(.failed(volume: attempt.name, .connectionLost), for: attempt)
+            } else if let error = transfers?.problems.lazy.compactMap(\.journalError).first {
+                // Nothing ends the jobs any more.
+                show(.failed(volume: attempt.name, error), for: attempt)
             } else {
                 waiting.append((attempt, jobs))
             }
