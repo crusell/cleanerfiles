@@ -100,7 +100,7 @@
             records.reserveCapacity(count)
             var rest = buffer[...]
             for _ in 0..<count {
-                var start = Fields(bytes: rest)
+                var start = RecordFields(bytes: rest)
                 guard let length = Int(exactly: try start.next(UInt32.self)), length <= rest.count else {
                     throw malformed
                 }
@@ -111,7 +111,7 @@
         }
 
         private static func record(_ bytes: Slice<UnsafeRawBufferPointer>) throws -> BulkRecord {
-            var fields = Fields(bytes: bytes)
+            var fields = RecordFields(bytes: bytes)
             _ = try fields.next(UInt32.self)  // the length
             let returned = try fields.next(attribute_set_t.self)
             // The place of what follows an attribute that was not requested is unknown.
@@ -153,7 +153,7 @@
     }
 
     /// Reads one record from front to back.
-    private struct Fields {
+    struct RecordFields {
         var bytes: Slice<UnsafeRawBufferPointer>
 
         mutating func next(_ count: Int) throws -> Slice<UnsafeRawBufferPointer> {

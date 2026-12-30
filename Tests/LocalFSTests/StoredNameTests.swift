@@ -84,7 +84,7 @@
             try await disk.createDirectory(other)
             try await disk.writeFile(directory.appending("Target"), Data("x".utf8))
             let link = try directory.appending("Link")
-            try #require(symlink("Target", DiskFileSystem.filePath(link)) == 0)
+            try await disk.createSymlink(at: link, target: "Target")
             #expect(try await name(directory.appending("link")) == "Link")
             #expect(try await name(directory.appending("link"), followSymlinks: true) == "Link")
             try hardLink(link, other.appending("lINK"))

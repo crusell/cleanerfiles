@@ -28,15 +28,19 @@ func listPortably(
                 if code != 0 { throw posixError(code, directory) }
                 return nil
             }
-            // The record can be shorter than `dirent`, so the name is read where it is.
-            let start = (UnsafeRawPointer(record) + MemoryLayout<dirent>.offset(of: \.d_name)!)
-                .assumingMemoryBound(to: CChar.self)
-            let name = Data(bytes: start, count: strlen(start))
+            let name = recordName(record)
             if name == Data(".".utf8) || name == Data("..".utf8) { continue }
             let known = ItemAttributes(name: name, kind: Entry.Kind(directoryRecord: record.pointee.d_type))
             if let item = try attributes(of: name, in: descriptor, directory, orKnown: known) { return item }
         }
     }
+}
+
+/// The record can be shorter than `dirent`, so the name is read where it is.
+func recordName(_ record: UnsafeMutablePointer<dirent>) -> Data {
+    let start = (UnsafeRawPointer(record) + MemoryLayout<dirent>.offset(of: \.d_name)!)
+        .assumingMemoryBound(to: CChar.self)
+    return Data(bytes: start, count: strlen(start))
 }
 
 /// Both listers open a directory in this way.
@@ -113,7 +117,8 @@ func entry(at path: VFSPath, followSymlinks: Bool) throws -> Entry {
     let volume = try VolumeFacts(path: followSymlinks ? path : path.parent ?? .root)
     var maker = EntryMaker(directory: path.parent, volume: volume)
     #if canImport(Darwin)
-        let name = storedName(path) ?? Data("/".utf8)
+        // The volume of a followed item can be another one than that of its name.
+        let name = storedName(path, ignoresCase: followSymlinks ? nil : !volume.caseSensitive) ?? Data("/".utf8)
     #else
         let name = path.components.last?.raw ?? Data("/".utf8)
     #endif
