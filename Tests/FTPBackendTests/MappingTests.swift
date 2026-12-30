@@ -218,6 +218,15 @@ struct Unit_FTP_Mapping {
 
     // MARK: - Reading
 
+    /// A listing would need a data connection, and the one that the refusal left over can get in its way.
+    @Test func aRefusedDownloadIsExplainedWithoutAListing() async throws {
+        let refused = passive + "C: RETR /d/a b\nS: 550 Failed\nC: SIZE /d/a b\n"
+        try await play(old, refused + "S: 550 No\nC: CWD /d/a b\nS: 250 OK\n" + refused + "S: 213 5") { files in
+            await expect(.isADirectory(file)) { _ = try await files.openRead(file, offset: 0) }
+            await expect(.permissionDenied(file)) { _ = try await files.openRead(file, offset: 0) }
+        }
+    }
+
     @Test func aLateRefusalOfADownload() async throws {
         let refused = passive + "C: RETR /d/a b\nS: 150 Go\nD: close\n"
         try await play(old, refused + "S: 550 Permission denied") { files in
@@ -478,7 +487,7 @@ struct Unit_FTP_Mapping {
     /// Whatever the reason of the refusal is, the old file stays.
     @Test func aRefusedRenameOverAFile() async throws {
         let refused = target + move + "S: 550 Failed\n" + source
-        let look = listing("d", "LIST -a", [line("c", 1)]) + "C: SIZE /d/c\nS: 213 1\nC: MDTM /d/c\nS: 550 No\n"
+        let look = "C: SIZE /d/c\nS: 213 1\n"
         try await play(
             old,
             refused + aside + "S: 550 Failed\n" + look

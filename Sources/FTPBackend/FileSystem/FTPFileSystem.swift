@@ -241,6 +241,11 @@ final class FTPFileSystem: FileSystem {
     /// takes a link that leads nowhere for nothing.
     private func kind(_ path: VFSPath) async throws -> Entry.Kind? {
         guard !hasMLST, session.features.supports("SIZE") else { return try await entry(path)?.kind }
+        return try await quickKind(path)
+    }
+
+    /// Without a listing; nil if that does not tell.
+    private func quickKind(_ path: VFSPath) async throws -> Entry.Kind? {
         if try await size(path) != nil { return .file }
         return try await ask("CWD", path) == nil ? nil : .directory
     }
@@ -538,7 +543,12 @@ final class FTPFileSystem: FileSystem {
         // SFTPGo and ProFTPD say of a file that it does not exist when they are to list it.
         if let meaning, purpose != .list || meaning == .permissionDenied { return meaning.error(at: path) }
         do {
-            switch try await entry(path)?.kind {
+            // `entry` may list the folder. That needs a data connection, and one that the refusal left over can then take
+            // the place of the new one, if a proxy is slow to pass it on: the server sends the listing into the old one.
+            var kind: Entry.Kind?
+            if !hasMLST { kind = try await quickKind(path) }
+            if kind == nil { kind = try await entry(path)?.kind }
+            switch kind {
             case .directory?:
                 if purpose == .read || purpose == .write { return .isADirectory(path) }
                 if purpose == .create { return .alreadyExists(path) }

@@ -6,40 +6,44 @@ import VFS
 
 @testable import FTPBackend
 
-/// The conformance suite of `testing.md` section 4.2 over plain FTP, against each server. Serialised, because the tests of
-/// one server share its four passive ports.
-@Suite(.serialized, .tags(.ftp), .timeLimit(.minutes(2)))
-struct Integration_FTP_Conformance {
-    @Test(.requires(.ftpMain), arguments: Conformance.checks)
-    func vsftpd(_ check: ConformanceCheck) async throws { try await verify(check, Server(endpoint: .ftpMain)) }
+/// In that suite, because the tests of one server share its four passive ports and must not run beside each other.
+extension Integration_FTP_Basics {
+    /// The conformance suite of `testing.md` section 4.2 over plain FTP, against each server.
+    @Suite
+    struct Integration_FTP_Conformance {
+        @Test(.requires(.ftpMain), arguments: Conformance.checks)
+        func vsftpd(_ check: ConformanceCheck) async throws { try await verify(check, Server(endpoint: .ftpMain)) }
 
-    @Test(.requires(.ftpLegacy), arguments: Conformance.checks)
-    func vsftpdLegacy(_ check: ConformanceCheck) async throws { try await verify(check, Server(endpoint: .ftpLegacy)) }
+        @Test(.requires(.ftpLegacy), arguments: Conformance.checks)
+        func vsftpdLegacy(_ check: ConformanceCheck) async throws {
+            try await verify(check, Server(endpoint: .ftpLegacy))
+        }
 
-    @Test(.requires(.ftpBadPASV), arguments: Conformance.checks)
-    func vsftpdBadPASV(_ check: ConformanceCheck) async throws {
-        try await verify(check, Server(endpoint: .ftpBadPASV))
-    }
+        @Test(.requires(.ftpBadPASV), arguments: Conformance.checks)
+        func vsftpdBadPASV(_ check: ConformanceCheck) async throws {
+            try await verify(check, Server(endpoint: .ftpBadPASV))
+        }
 
-    @Test(.requires(.ftpSFTPGo), arguments: Conformance.checks)
-    func sftpgo(_ check: ConformanceCheck) async throws { try await verify(check, .sftpgo) }
+        @Test(.requires(.ftpSFTPGo), arguments: Conformance.checks)
+        func sftpgo(_ check: ConformanceCheck) async throws { try await verify(check, .sftpgo) }
 
-    /// With the reason that each check gives.
-    private static let skipped = [
-        "C09": "no symlinks", "C25": "no symlinks", "C34": "the file system is writable",
-        "C45": "the sink does not publish atomically, so C18 applies",
-    ]
+        /// With the reason that each check gives.
+        private static let skipped = [
+            "C09": "no symlinks", "C25": "no symlinks", "C34": "the file system is writable",
+            "C45": "the sink does not publish atomically, so C18 applies",
+        ]
 
-    private func verify(_ check: ConformanceCheck, _ server: Server) async throws {
-        let id = FileSystemID.connection(UUID())
-        let files = try await connect(server.endpoint, id: id)
-        try await withCleanup {
-            #expect(files.capabilities(at: .root) == server.capabilities)
-            let expected = Self.skipped[check.id].map { ConformanceOutcome.skipped($0) } ?? .passed
-            let subject = try server.subject(for: check, id, files)
-            #expect(await check.verify(subject) == expected)
-        } cleanup: {
-            await files.disconnect()
+        private func verify(_ check: ConformanceCheck, _ server: Server) async throws {
+            let id = FileSystemID.connection(UUID())
+            let files = try await connect(server.endpoint, id: id)
+            try await withCleanup {
+                #expect(files.capabilities(at: .root) == server.capabilities)
+                let expected = Self.skipped[check.id].map { ConformanceOutcome.skipped($0) } ?? .passed
+                let subject = try server.subject(for: check, id, files)
+                #expect(await check.verify(subject) == expected)
+            } cleanup: {
+                await files.disconnect()
+            }
         }
     }
 }

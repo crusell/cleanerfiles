@@ -636,6 +636,7 @@ Each session is its own control connection and logs in with the secret held in e
 | `\` in a name is taken for `/` (SFTPGo, Windows) | Such a name is `nameInvalid` if the greeting names SFTPGo or `SYST` reports `Windows_NT`. |
 | `PASV` reply carries a private address behind NAT | The reply address is never used; the data connection goes to the control host (section 6.3). |
 | `LIST` with a path argument fails on names with spaces | `CWD` first, `LIST` without a path. |
+| The data connection of a refused transfer reaches the server late, through a proxy, and takes the place of the next one on the same port: an empty listing, and `226` | Seen with vsftpd behind toxiproxy, whose four ports repeat often. After a refusal `SIZE` and `CWD` tell what is there; a listing is asked for only if they do not. |
 | `LIST -a` treated as a file name | Automatic fallback to `LIST`, or set `ftp.listCommand`. |
 | `MDTM` returns local time on some servers | Not corrected in v1; `MLSD` is preferred when available. |
 | `226` late or missing after a transfer | Reply timeout, then the session is dropped; the transfer engine verifies size on retry. |
