@@ -227,11 +227,12 @@ struct Unit_App_EventRouter {
     }
 
     /// The engine can be back before the listing has heard from its own reader that it failed.
-    @Test func aListingOnTheMacThatIsUnderWayFailsAtOnce() async throws {
-        let refreshing = try await loadedListing(on: .local)
-        let loading = try await loadedListing(on: .local)
+    @Test func aListingInAnArchiveOnTheMacThatIsUnderWayFailsAtOnce() async throws {
+        let id = FileSystemID.archive(container: Location(fileSystem: .local, path: .root))
+        let refreshing = try await loadedListing(on: id)
+        let loading = try await loadedListing(on: id)
         refreshing.refresh()
-        loading.list(.root, on: InMemoryFileSystem(id: .local))
+        loading.list(.root, on: InMemoryFileSystem(id: id))
 
         router.receive(.status(.interrupted))
         for listing in [refreshing, loading] {
@@ -240,6 +241,20 @@ struct Unit_App_EventRouter {
         #expect(refreshing.entries.count == 1, "The rows stay")
         router.receive(.status(.running(HelloReply(processID: 1))))
         #expect(refreshing.state == .loading && loading.state == .loading)
+    }
+
+    /// The app reads them itself (architecture.md section 2).
+    @Test(arguments: [EngineStatus.interrupted, .stopped])
+    func aLocalFolderIsReadWithoutTheEngine(_ status: EngineStatus) async throws {
+        let refreshing = try await loadedListing(on: .local)
+        let loading = try await loadedListing(on: .local)
+        refreshing.refresh()
+        loading.list(.root, on: InMemoryFileSystem(id: .local))
+
+        router.receive(.status(status))
+        #expect(refreshing.state == .loaded && loading.state == .loading)
+        try await waitUntil { await loading.state == .loaded }
+        try await waitUntil { await !refreshing.isRefreshing }
     }
 
     @Test(arguments: [EngineStatus.idle, .starting, .waiting, .running(HelloReply(processID: 1))])

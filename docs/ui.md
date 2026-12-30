@@ -57,7 +57,7 @@ Rules:
 | Activity | `Window("Activity", id: "activity")` | Single instance, opened with Window › Activity (section 9.11). |
 | Command palette | Not a scene: a child `NSPanel` of the main window that opened it. | Section 9.10. |
 
-An `NSApplicationDelegate` adaptor handles what SwiftUI scenes cannot: `applicationShouldTerminateAfterLastWindowClosed` returns false; `applicationShouldTerminate` returns `.terminateLater` while the quit confirmation for active transfers or pending remote-edit uploads is open (architecture.md section 2 rule 5); URL-scheme events from the extensions (section 12); and the Dock progress indicator.
+An `NSApplicationDelegate` adaptor handles what SwiftUI scenes cannot: `applicationShouldTerminateAfterLastWindowClosed` returns false; `applicationShouldTerminate` returns `.terminateLater` while the quit confirmation for active transfers or pending remote-edit uploads is open (architecture.md section 2 rule 5); URL-scheme events from the extensions (section 12); the Dock progress indicator; and a click on the Dock icon while the windows are hidden until the transfers finish. It also owns `AppEngine`.
 
 ### 1.3 View and controller hierarchy
 
@@ -90,6 +90,8 @@ flowchart TD
 ```
 
 Only one of the three file view controllers exists per pane at a time. Each brings its own scroll view, and changing the view mode removes the old controller with its scroll view as a whole, adds the new one, and re-applies selection and scroll anchor from the model. **The `documentView` of a populated table is never replaced**: in spike S14 that call twice did not return and grew to 9.4 GB. The trigger is unknown; a memory-capped regression test guards the switch (roadmap task `M4-T08`).
+
+The bottom panel is made when first shown and keeps its height while hidden. In a window too low for both, the panel gives way so that the panes keep 160 pt (321 pt stacked), by a non-required constraint: `minimumThickness` on the pane area item made AppKit loop in layout.
 
 ### 1.4 State ownership
 
@@ -241,7 +243,7 @@ classDiagram
   TabModel "1" *-- "1" Selection
 ```
 
-App-wide models, also in `AppCore`, one instance each: `TransferQueueModel`, `PreparedTransfersModel`, `PromptCoordinator`, `ConnectionListModel`, `RemoteEditRegistry`, `QuickLookCache`, `SettingsModel`, `KeyBindingTable`, `ErrorPresenter`. One `EngineEventRouter` receives every event from `EngineClient` and forwards it to the model that owns that state. Connection states, connection notices and the state of the engine itself are in `ConnectionStates`, from which the panes also learn that they wait for the background service. The router tells the listings of a connection when its state changes. When the engine has gone, it disconnects every open connection and its listings. Listings on the Mac keep their rows; one that failed with the engine is read again when the engine is back.
+App-wide models, also in `AppCore`, one instance each: `TransferQueueModel`, `PreparedTransfersModel`, `PromptCoordinator`, `ConnectionListModel`, `RemoteEditRegistry`, `QuickLookCache`, `SettingsModel`, `KeyBindingTable`, `ErrorPresenter`. `AppEngine` owns the engine client, the queue model and the router and asks for the queue at launch; `QuitGate` and `EjectModel` follow the queue model. One `EngineEventRouter` receives every event from `EngineClient` and forwards it to the model that owns that state. Connection states, connection notices and the state of the engine itself are in `ConnectionStates`, from which the panes also learn that they wait for the background service. The router tells the listings of a connection when its state changes. When the engine has gone, it disconnects every open connection and its listings. Listings on the Mac keep their rows; one that failed with the engine is read again when the engine is back.
 
 How views observe: SwiftUI views read `@Observable` models directly. AppKit controllers use `withObservationTracking` for low-volume properties (view mode, sort, density). Listing changes do not go through observation, because the data source needs each insert exactly once and in order: the file view controller consumes `ListingModel.changes` in a task that it owns, that does not keep it alive and that ends with it.
 
@@ -273,7 +275,7 @@ Undo: each main window has one `UndoManager` (20 levels, not persisted). When an
 ### 1.6 State restoration
 
 - Each main window's `WindowID` is the scene value. SwiftUI's own scene restoration is off: it brings back the frames but not the scene values (macOS 27.2.1). `AppCore` stores and restores the windows, whatever System Settings says about closing windows when quitting.
-- `AppCore` writes a Codable `WindowSnapshot` per window to `UserDefaults` under `window.<WindowID>`, 1 s after a change, together with all changes in that second: the frame, layout, active pane, split position, density, text size, tab bar, hidden files and sidebar visibility, and for each tab its `Location` with a bookmark, view mode, sort, columns, the last 20 history entries of each direction, the scroll anchor (name of the top visible row) and up to 1,000 selected names over all its history entries. The windows open in the order in which they were last used, so that the same one is in front. Panels and the inspector follow with the tasks that add them.
+- `AppCore` writes a Codable `WindowSnapshot` per window to `UserDefaults` under `window.<WindowID>`, 1 s after a change, together with all changes in that second: the frame, layout, active pane, split position, density, text size, tab bar, hidden files and sidebar visibility, and for each tab its `Location` with a bookmark, view mode, sort, columns, the last 20 history entries of each direction, the scroll anchor (name of the top visible row) and up to 1,000 selected names over all its history entries. The windows open in the order in which they were last used, so that the same one is in front. The bottom panel's tab and height are stored too (optional, so that older snapshots open); the inspector follows with the task that adds it.
 - A snapshot is deleted when its window is closed by the user. It is kept on quit, which also writes the last changes.
 - On launch `AppCore` opens one window per stored snapshot, or a new one when there is none. The setting "New windows open with" comes with `M4-T12`. When launch arguments name the folders, the app opens one window with them, and restores and stores nothing.
 - A restored tab is looked at only when it is first shown: until then its folder is neither read nor searched for. If the folder is gone, local-files.md section 10 says where the tab goes, and the status bar says why.
@@ -401,7 +403,7 @@ From architecture.md section 9: a 100,000-entry local folder shows its first row
 | Budget | Target | Spike S14 (M1, 16 GB, 85 Hz) |
 |---|---|---|
 | One listing batch of 1,000 rows on the main actor, list scrolled away from the top | p95 at most 33 ms, no single batch above 50 ms | p95 about 28 ms, maximum 40 ms (self-drawn cells) |
-| One update of the transfers table | 8 ms | 5.9 to 7.4 ms with 7 visible rows; the margin is thin |
+| One update of the transfers table | 8 ms | 5.9 to 7.4 ms with 7 visible rows; the margin is thin. The real view (`M2-T20`, shared Mac under load): 8 rows median 4.1 ms, 16 rows median 7.4 ms, p95 above 8 ms |
 | Scrolling 100,000 rows | at most 1% of frames missed | none at 60 pt per frame, up to 6% at 600 pt |
 | Re-sort of 100,000 entries | 300 ms | 95 to 168 ms |
 | Select All on 100,000 rows | 50 ms | 36 to 38 ms |
@@ -459,7 +461,7 @@ This table is the complete default set ("CleanerFiles" preset). It is taken from
 | (context) | Open context menu for the selection | ⌃↩ |
 | (context) | Cancel loading or a long operation | Esc and ⌘. |
 
-Keys that depend on focus, not in the table above: in the Transfers table, Space pauses or resumes, ⌫ cancels or removes, ↩ reveals the destination. In the terminal, ⌘K clears scrollback, ⌘F finds in scrollback and ⌃⇥ cycles sessions. In the palette, ↑ ↓ move, ↩ runs, ⌘↩ runs in the other pane, ⌘1 to ⌘9 pick by position. F-keys need fn held when the keyboard is set to use them as media keys.
+Keys that depend on focus, not in the table above: in the Transfers table, Space pauses or resumes, ⌫ cancels or removes, ↩ reveals the destination, and → and ← expand and collapse a job. Copy to Other Pane works between two local folders (else "not available yet", read-only destination or nothing selected). Pause All, Resume All and Clear Completed are disabled when there is no job for them. In the terminal, ⌘K clears scrollback, ⌘F finds in scrollback and ⌃⇥ cycles sessions. In the palette, ↑ ↓ move, ↩ runs, ⌘↩ runs in the other pane, ⌘1 to ⌘9 pick by position. F-keys need fn held when the keyboard is set to use them as media keys.
 
 ⇧⌘? is the system's own shortcut for opening the Help menu, so CleanerFiles Help has no key of its own.
 
@@ -522,7 +524,7 @@ SwiftUI brings a menu in line with the app only when the menu opens, but AppKit 
 
 ### 3.4 Focus rules
 
-- Focus regions of a main window, in cycle order: sidebar, first pane, second pane, bottom panel, inspector. Focus Next Region and Focus Previous Region move between visible regions. The sidebar and the panes are built; the bottom panel and the inspector follow with `M4-T15`. Their keys are left to a text field.
+- Focus regions of a main window, in cycle order: sidebar, first pane, second pane, bottom panel, inspector. Focus Next Region and Focus Previous Region move between visible regions. The sidebar, the panes and the bottom panel are regions; the inspector follows with `M4-T15`. Their keys are left to a text field.
 - Active pane: the pane whose file view is first responder, or was the last file view to be first responder while focus is in another region. Commands apply to the active pane. A left click anywhere in a pane, or ⇥ from a file view, makes it active. `PaneViewController` sees the click through a local event monitor before the clicked view does, so it also counts when the view keeps the click to itself (table header, SwiftUI state view) or when the file view has the focus already.
 - When the active pane changes while a file view has the focus, the focus moves to the file view of the new one. A focus elsewhere, such as in a text field, stays.
 - ⇥ switches panes only while a file view has focus, including with Full Keyboard Access on. Everywhere else ⇥ moves between controls as usual.
@@ -666,7 +668,7 @@ Each surface below gives its behaviour contract, the `AppCore` model behind it, 
 
 | Surface | Model | Engine messages and jobs | Mechanics | Design |
 |---|---|---|---|---|
-| Transfer panel, popover, toolbar item | `TransferQueueModel` | `listJobs`, `jobItems(JobID, page)`, `pause`, `resume`, `cancel(JobID)`, `retryFailed(JobID)`, `reorder(JobID, before:)`, `removeJobs([JobID])`; events `jobProgress`, `jobStateChanged`, `queueProblem` | transfers.md | DS 12.1, 12.2 |
+| Transfer panel, popover, toolbar item | `TransferQueueModel` | `listJobs`, `jobItems(JobID, page)`, `pause`, `resume`, `cancel(JobID)`, `retryFailed(JobID)`, `reorder(JobID, before:)`, `removeJobs([JobID])`, `submit(JobSpec)`; events `jobProgress`, `jobStateChanged`, `conflictRaised`, `queueProblem` | transfers.md | DS 12.1, 12.2 |
 | Prepared transfers and saved lists | `PreparedTransfersModel` | `submit(JobSpec)`, one per operation and destination, at Go | transfers.md section 5.1 | DS 12.2 |
 | Conflict and resume sheets | `ConflictModel` | event `conflictRaised`; reply `resolveConflict` | transfers.md | DS 12.3, 12.4 |
 | Folder sync | `SyncSessionModel` | `syncCompare(SyncSpec)`, `cancelRequest(requestID)`, `syncPlanPage(PlanID, page)`, `discardSyncPlan(PlanID)`; event `syncCompareProgress`; `submit(JobSpec)` with the `syncExecution` operation for the reviewed plan | transfers.md section 18 | DS 13 |
@@ -698,9 +700,11 @@ An earlier draft of this document listed commands that had no engine operation a
 
 ### 9.1 Transfer UI
 
-`TransferQueueModel` is app-wide and mirrors the engine's queue: it is filled from the reply to `listJobs` at launch and after an engine restart, kept up to date only from `jobStateChanged` and `jobProgress` events, and never guesses state. Every main window's panel and popover show the same queue. Row actions send `pause`, `resume` or `cancel` for the `JobID`; Retry sends `retryFailed(JobID)`; dragging a waiting job sends `reorder(JobID, before:)`; Clear Completed sends `removeJobs` with every terminal job, and removing one finished row sends it with that job (transfers.md section 5). The items beneath a job row are fetched with `jobItems(JobID, page)`. Progress views update at the rate the engine sends (10 per second per job; architecture.md section 9). The totals in the toolbar ring, the Dock icon and the panel header have no event of their own: the model adds up the `jobProgress` of each job. Fetch-to-cache jobs for Quick Look are filtered out. The table is an `NSTableView` in `PaneUI` (`TransfersTableController`), wrapped by `AppUI` for the bottom panel, with one expandable row per job and its items beneath, loaded when the row is expanded (section 14, D3). A progress event updates the visible cells in place and never reloads a row; budget in section 2.7. The number of simultaneous transfers is a per-connection option with default 4 and range 1 to 8 (architecture.md section 6); Settings › Transfers sets the default for new connections (section 14, D4).
+`TransferQueueModel` is app-wide and mirrors the engine's queue: it is filled from the reply to `listJobs` at launch and after an engine restart, kept up to date only from `jobStateChanged` and `jobProgress` events, and never guesses state. An event whose `revision` is not higher than that of the row is ignored; a job that a reply lacks is dropped unless an event of it came after the request. Events do not repeat a `listJobs` that failed. When the engine goes, rows keep their state and lose their progress. Failed includes jobs completed with errors, Done includes cancelled ones, a paused job is only in All. Every main window's panel and popover show the same queue. Row actions send `pause`, `resume` or `cancel` for the `JobID`; Retry sends `retryFailed(JobID)`; dragging a waiting job sends `reorder(JobID, before:)`; Clear Completed sends `removeJobs` with every terminal job, and removing one finished row sends it with that job (transfers.md section 5). The items beneath a job row are fetched with `jobItems(JobID, page)`. Progress views update at the rate the engine sends (10 per second per job; architecture.md section 9). The totals in the toolbar ring, the Dock icon and the panel header have no event of their own: the model adds up the `jobProgress` of each job. Fetch-to-cache jobs for Quick Look are filtered out. The table is an `NSTableView` in `PaneUI` (`TransfersTableController`), wrapped by `AppUI` for the bottom panel, with one expandable row per job and its items beneath, loaded when the row is expanded (section 14, D3). A progress event updates the visible cells in place and never reloads a row; the events that arrive before the next layout are written in one pass; budget in section 2.7. Copy to Other Pane opens the panel only if the engine does not take the job; the banners of the panel say why. A problem of the queue also gives the toolbar item its dot, and the popover names it. The tooltip of a failed row and Show Details give the technical name of the error (the case, or domain and code); it is an identifier and is not in the String Catalog. Active and finished rows show "From → To" before the state. Reveal opens the folder that the job or item went to. A waiting row can be dragged among the waiting rows. Item rows are read on expanding and when the job ends. The number of simultaneous transfers is a per-connection option with default 4 and range 1 to 8 (architecture.md section 6); Settings › Transfers sets the default for new connections (section 14, D4).
 
-Quitting with active jobs asks first and offers Quit When Transfers Finish, Quit Now and Cancel (architecture.md section 2 rule 5). What each choice does, and the `prepareShutdown` request the app sends before it exits, are in transfers.md section 16.
+Quitting with active jobs asks first and offers Quit When Transfers Finish, Quit Now and Cancel (architecture.md section 2 rule 5; `QuitGate`). The alert does not block the main actor. While the app waits to quit, its windows are ordered out, not closed, and a click on the Dock icon shows them, as do a needed decision and a queue that has halted or cannot be read. What each choice does, and the `prepareShutdown` request the app sends before it exits, are in transfers.md section 16.
+
+If the queue cannot be read, also because the engine cannot be started or does not answer `hello`, the panel shows a banner with Try Again, which asks again and so launches the engine. An engine that crashes before the first reply is asked again at once, until the rule of three crashes stops it.
 
 ### 9.2 Conflict dialog
 

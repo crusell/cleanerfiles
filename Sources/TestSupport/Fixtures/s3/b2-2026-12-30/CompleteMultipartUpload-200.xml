@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+    <Bucket>examplebucket</Bucket>
+    <ETag>"81485c0e873d222199469076b60f30e9-1"</ETag>
+    <Key>cfm-cloud-A22F61FA-D08B-4CDB-8608-2B9B26ADF1A6/parts</Key>
+    <Location>/examplebucket/cfm-cloud-A22F61FA-D08B-4CDB-8608-2B9B26ADF1A6/parts</Location>
+</CompleteMultipartUploadResult>

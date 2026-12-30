@@ -93,6 +93,22 @@ final class Unit_App_Restoration {
         #expect(WindowSnapshot(again) == WindowSnapshot(window))
     }
 
+    @Test("The bottom panel comes back, and a snapshot of a version without it still opens")
+    func bottomPanel() throws {
+        let window = model(try location("a"), try location("c"))
+        window.bottomPanel = BottomPanelState(tab: .transfers, height: 321)
+        #expect(try relaunched(window).bottomPanel == window.bottomPanel)
+
+        let data = try JSONEncoder().encode(WindowSnapshot(window))
+        var object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object.removeValue(forKey: "bottomPanel") != nil)
+        let id = UUID()
+        defaults.set(try JSONSerialization.data(withJSONObject: object), forKey: "window.\(id.uuidString)")
+        let again = try windows().window(id).model
+        #expect(again.panes.first.currentTab.location == (try location("a")))
+        #expect(again.bottomPanel == BottomPanelState())
+    }
+
     @Test("Everything of a tab comes back but the filter")
     func tab() throws {
         let window = model(try location("a"), try location("c"))

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+    <CommonPrefixes>
+        <Prefix>cfm-cloud-A22F61FA-D08B-4CDB-8608-2B9B26ADF1A6/inner/</Prefix>
+    </CommonPrefixes>
+    <Contents>
+        <ETag>"d41d8cd98f00b204e9800998ecf8427e"</ETag>
+        <Key>cfm-cloud-A22F61FA-D08B-4CDB-8608-2B9B26ADF1A6/</Key>
+        <LastModified>2026-12-30T08:51:57.543Z</LastModified>
+        <Size>0</Size>
+        <StorageClass>STANDARD</StorageClass>
+    </Contents>
+    <Contents>
+        <ETag>"93b885adfe0da089cdf634904fd59f71"</ETag>
+        <Key>cfm-cloud-A22F61FA-D08B-4CDB-8608-2B9B26ADF1A6/a%20b%2B%C3%A5.txt</Key>
+        <LastModified>2026-12-30T08:51:57.633Z</LastModified>
+        <Size>1</Size>
+        <StorageClass>STANDARD</StorageClass>
+    </Contents>
+    <Contents>
+        <ETag>"5f363e0e58a95f06cbe9bbc662c5dfb6"</ETag>
+        <Key>cfm-cloud-A22F61FA-D08B-4CDB-8608-2B9B26ADF1A6/plain.txt</Key>
+        <LastModified>2026-12-30T08:51:58.564Z</LastModified>
+        <Size>5242880</Size>
+        <StorageClass>STANDARD</StorageClass>
+    </Contents>
+    <Delimiter>/</Delimiter>
+    <EncodingType>url</EncodingType>
+    <IsTruncated>false</IsTruncated>
+    <MaxKeys>1000</MaxKeys>
+    <Name>examplebucket</Name>
+    <Prefix>cfm-cloud-A22F61FA-D08B-4CDB-8608-2B9B26ADF1A6/</Prefix>
+    <KeyCount>4</KeyCount>
+</ListBucketResult>

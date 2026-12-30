@@ -137,6 +137,15 @@ struct Unit_VFS_ConformanceProof {
         #expect(await outcome { $0.resumeWrite = false }.isFailed)
     }
 
+    /// The in-memory file system has real folders, so it may not call them implied.
+    @Test(arguments: ["C22", "C23", "C26"])
+    func impliedFoldersAreCheckedAndNotTakenOnTrust(_ id: String) async throws {
+        var subject = try await InMemorySubjects.fresh(name: "folders", capabilities: .inMemoryDefault)
+        #expect(await (try check(id)).run(subject) == .passed)
+        subject.hasImpliedFolders = true
+        #expect(await (try check(id)).run(subject).isFailed)
+    }
+
     // MARK: - Interrupted writes
 
     /// The in-memory file system as it stands passes these checks too, as the s3 subject.

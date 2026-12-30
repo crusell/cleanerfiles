@@ -11,8 +11,11 @@ public protocol PaneChromeProvider {
     /// The bar above the file view while the tab is searched. Asked once per search bar that appears; the view follows
     /// the search itself. nil: no bar.
     func searchBar(in folder: PaneFolder) -> NSViewController?
+    /// The content of the panel below the panes. Asked when the panel is first shown. nil: no panel.
+    func bottomPanel(in window: MainWindow) -> NSViewController?
 }
 
 extension PaneChromeProvider {
     public func searchBar(in folder: PaneFolder) -> NSViewController? { nil }
+    public func bottomPanel(in window: MainWindow) -> NSViewController? { nil }
 }

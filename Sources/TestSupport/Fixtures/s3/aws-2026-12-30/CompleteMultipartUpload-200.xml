@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Location>https://s3.example/cfm-cloud-313DA1DA-AD32-42DC-9781-EF751A57BA9A%2Fparts</Location><Bucket>examplebucket</Bucket><Key>cfm-cloud-313DA1DA-AD32-42DC-9781-EF751A57BA9A/parts</Key><ETag>"81485c0e873d222199469076b60f30e9-1"</ETag><ChecksumCRC64NVME>vqf3hRLTlJw=</ChecksumCRC64NVME><ChecksumType>FULL_OBJECT</ChecksumType></CompleteMultipartUploadResult>

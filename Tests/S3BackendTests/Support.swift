@@ -12,6 +12,8 @@ struct Exchange {
     let text: String
 
     init(_ request: String, headers: [String] = [], body: String? = nil, _ answer: String) {
+        // AWS reads the body of a form as a part of the query that is signed, and URLSession calls every body a form.
+        let headers = headers + (request.hasPrefix("POST") && body != nil ? ["Content-Type: application/xml"] : [])
         text =
             "C: \(request) HTTP/1.1\nC: Authorization: *\nC: Accept-Encoding: identity\n"
             + headers.map { "C: \($0)\n" }.joined() + "C:\n"
@@ -91,18 +93,52 @@ func withFolder(
     let files = try await connect(server, addressing, sizes: sizes)
     defer { files.disconnect() }
     #expect(try await files.entries(.root).map(\.name.display).contains("cfmtest"))
-    let folder = path("cfmtest/basics-\(UUID().uuidString)")
+    try await inFolder(of: files, bucket: "cfmtest", body)
+}
+
+func inFolder(
+    of files: S3FileSystem, bucket: String, _ body: (S3FileSystem, VFSPath) async throws -> Void
+) async throws {
+    let folder = path("\(bucket)/basics-\(UUID().uuidString)")
     try await files.createDirectory(folder)
     try await withCleanup {
         try await body(files, folder)
     } cleanup: {
-        try? await files.removeTree(folder)
+        try await removeObjects(files.client, in: folder)
     }
 }
 
-func connect(
-    _ server: TestServer, _ addressing: Addressing = .pathStyle, secret: String? = nil, sizes: PartSizes = PartSizes()
-) async throws -> S3FileSystem {
+/// By key: a folder without a marker is gone with its last object, but SeaweedFS goes on listing it, so that a walk
+/// through the folders fails.
+func removeObjects(_ client: S3Client, in folder: VFSPath) async throws {
+    let place = try #require(Place(folder))
+    var keys: [Data] = []
+    var token: String?
+    repeat {
+        var request = S3Request(method: "GET", bucket: place.bucket)
+        request.query = [
+            ("list-type", Data("2".utf8)), ("encoding-type", Data("url".utf8)), ("prefix", place.prefix),
+        ]
+        if let token { request.query.append(("continuation-token", Data(token.utf8))) }
+        let page = try ObjectListing(await client.document(request))
+        keys += page.objects.map(\.key)
+        token = page.nextToken
+    } while token != nil
+    try await inParallel(keys) { try await client.head(Place(bucket: place.bucket, key: $0).request("DELETE")) }
+}
+
+func inParallel<Item: Sendable>(_ items: [Item], _ body: @escaping @Sendable (Item) async throws -> Void) async throws {
+    try await withThrowingTaskGroup { group in
+        for worker in 0..<16 {
+            group.addTask {
+                for index in stride(from: worker, to: items.count, by: 16) { try await body(items[index]) }
+            }
+        }
+        try await group.waitForAll()
+    }
+}
+
+func localConfiguration(_ server: TestServer, _ addressing: Addressing = .pathStyle) throws -> S3Configuration {
     let address = try #require(TestEndpoints.current.value(for: server.key))
     let port = try #require(address.split(separator: ":").last)
     let host = addressing == .pathStyle ? "127.0.0.1" : "s3.localhost"
@@ -110,6 +146,13 @@ func connect(
         endpoint: try #require(URL(string: "http://\(host):\(port)")),
         accessKeyID: try #require(TestEndpoints.s3AccessKey))
     configuration.usesPathStyle = addressing == .pathStyle
+    return configuration
+}
+
+func connect(
+    _ server: TestServer, _ addressing: Addressing = .pathStyle, secret: String? = nil, sizes: PartSizes = PartSizes()
+) async throws -> S3FileSystem {
+    let configuration = try localConfiguration(server, addressing)
     let key = try secret ?? #require(TestEndpoints.s3SecretKey)
     return try await S3FileSystem.connect(configuration, id: .connection(UUID()), sizes: sizes) { _ in
         Secret(bytes: Array(key.utf8))

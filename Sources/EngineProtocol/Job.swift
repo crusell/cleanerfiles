@@ -65,11 +65,15 @@ public struct Job: Codable, Sendable, Equatable {
     public var startedAt: Date?
     public var finishedAt: Date?
     public var summary: JobSummary?  // set once the job is terminal
+    /// The number of state changes that this engine process had sent when the value was made. It only grows while the
+    /// process lives, and starts again with a new process. A `JobStateChange` is older than a listed job, or already
+    /// contained in it, if `change.revision <= job.revision`.
+    public var revision: UInt64
 
     public init(
         id: JobID, spec: JobSpec, priorityClass: JobPriorityClass, queuePosition: Int, groupID: UUID?,
         state: JobState, pauseReason: JobPauseReason?, counters: JobCounters, createdAt: Date, startedAt: Date?,
-        finishedAt: Date?, summary: JobSummary?
+        finishedAt: Date?, summary: JobSummary?, revision: UInt64 = 0
     ) {
         self.id = id
         self.spec = spec
@@ -83,6 +87,7 @@ public struct Job: Codable, Sendable, Equatable {
         self.startedAt = startedAt
         self.finishedAt = finishedAt
         self.summary = summary
+        self.revision = revision
     }
 }
 
@@ -208,10 +213,12 @@ public struct JobStateChange: Codable, Sendable, Equatable {
     public var counters: JobCounters
     public var changedDirectories: [Location]  // since the previous event, so panes can refresh
     public var summary: JobSummary?  // on the terminal event
+    /// The number of state changes that this engine process has sent, with this one; see `Job.revision`.
+    public var revision: UInt64
 
     public init(
         jobID: JobID, state: JobState, pauseReason: JobPauseReason?, counters: JobCounters,
-        changedDirectories: [Location], summary: JobSummary?
+        changedDirectories: [Location], summary: JobSummary?, revision: UInt64 = 0
     ) {
         self.jobID = jobID
         self.state = state
@@ -219,6 +226,7 @@ public struct JobStateChange: Codable, Sendable, Equatable {
         self.counters = counters
         self.changedDirectories = changedDirectories
         self.summary = summary
+        self.revision = revision
     }
 }
 

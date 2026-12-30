@@ -54,9 +54,10 @@ public final class EngineEventRouter {
         }
     }
 
-    /// Every session of the engine has gone with it. A connection that was disconnected before keeps its reason. What is
-    /// on the Mac has no session: its rows stay, and only a listing that is under way fails. It is told here, because the
-    /// engine can be back before the listing hears of the failure from its reader, and then nothing would start it again.
+    /// Every session of the engine has gone with it. A connection that was disconnected before keeps its reason. The
+    /// app reads local folders without the engine. An archive on the Mac has no session: its rows stay, and only a listing
+    /// that is under way fails. It is told here, because the engine can be back before the listing hears of the failure
+    /// from its reader, and then nothing would start it again.
     private func engineHasGone() {
         let state = ConnectionState.disconnected(.engineRestarted)
         let lost = connections.states.filter { !$0.value.isDisconnected }.keys
@@ -64,7 +65,7 @@ public final class EngineEventRouter {
         for (fileSystem, listing) in listings() {
             if let connection = fileSystem.connectionID {
                 if lost.contains(connection) { listing.connectionStateChanged(state) }
-            } else if listing.state != .loaded || listing.isRefreshing {
+            } else if fileSystem != .local, listing.state != .loaded || listing.isRefreshing {
                 listing.connectionStateChanged(.disconnected(.failed(.connectionLost)))
             }
         }
