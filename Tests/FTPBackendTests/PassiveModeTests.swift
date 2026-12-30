@@ -197,9 +197,13 @@ struct Transcript_FTP_PassiveMode {
     }
 
     @Test func aLostControlConnectionEndsTheData() async throws {
-        try await playTransfer(retrieve + "D: hello\nS[delay=200]: close\nR: end") { session in
+        let clock = ManualClock()
+        // The server closes only after the first bytes have been read.
+        try await playTransfer(retrieve + "D: hello\nC: NOOP\nS: close\nR: end", clock: clock) { session in
             let source = try await session.download("RETR", name)
             #expect(try await source.read(upTo: 100)?.count == 7)
+            await clock.waitForSleeper()
+            clock.advance(by: .seconds(30))
             await #expect(throws: VFSError.connectionLost) { _ = try await readAll(source) }
         }
     }
