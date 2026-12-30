@@ -70,7 +70,7 @@ private struct SeededFolder: TestTrait, TestScoping {
             try await inParallel(objects) { place, content in
                 try await ObjectUploads(client: files.client, place: place).put(content)
             }
-            try await Self.$current.withValue(folder, operation: body)
+            try await Self.$current.withValue(folder) { try await body() }
         }
     }
 
