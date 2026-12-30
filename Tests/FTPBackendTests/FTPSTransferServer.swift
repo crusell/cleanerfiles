@@ -55,6 +55,7 @@ final class FTPSTransferServer: Sendable {
         var openedDataConnections = 0
         var closedDataConnections = 0
         var clearTextConnections = 0
+        var stoppedHandshakes = 0
         var isClosed = false
         /// Every listener and connection.
         var channels: [any Channel] = []
@@ -129,6 +130,8 @@ final class FTPSTransferServer: Sendable {
     /// How many data connections the client has opened, and how many of them are closed.
     var openedDataConnections: Int { state.withLock { $0.openedDataConnections } }
     var closedDataConnections: Int { state.withLock { $0.closedDataConnections } }
+    /// How many handshakes `answersBeforeHandshakeEnds` has held back.
+    var stoppedHandshakes: Int { state.withLock { $0.stoppedHandshakes } }
 
     // MARK: - Channels
 
@@ -396,6 +399,7 @@ final class FTPSTransferServer: Sendable {
             if handshake == .complete, let beforeEnd, bytes.readableBytesView.dropFirst(5).first == 0x10 {
                 self.beforeEnd = nil
                 holdsEnd = true
+                server.state.withLock { $0.stoppedHandshakes += 1 }
                 beforeEnd.run()
                 context.eventLoop.assumeIsolated().scheduleTask(in: beforeEnd.delay) {
                     self.holdsEnd = false

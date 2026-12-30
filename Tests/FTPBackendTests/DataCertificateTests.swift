@@ -74,13 +74,13 @@ struct Unit_FTP_DataCertificate {
     }
 
     /// The wait for the end of the handshake has the limit of a connection.
-    @Test(arguments: SecureWay.all.filter { $0.version == .tlsv12 })
-    func aHandshakeThatDoesNotEndDoesNotHoldTheRefusal(way: SecureWay) async throws {
+    @Test(arguments: SecureWay.all.filter { $0.version == .tlsv12 }, ["150 Go on", nil])
+    func aHandshakeThatDoesNotEndDoesNotHoldTheRefusal(way: SecureWay, first: String?) async throws {
         let clock = ManualClock()
         var limits = FTPTimeLimits()
         limits.reply = .seconds(1_000_000)
         let server = try FTPSTransferServer(version: way.version) { _, _ in
-            .init(first: nil, usesOtherCertificate: true, answersBeforeHandshakeEnds: .hours(1), last: "550 No")
+            .init(first: first, usesOtherCertificate: true, answersBeforeHandshakeEnds: .hours(1), last: "550 No")
         }
         try await server.run { [limits] server in
             try await withSecureSession(server, mode: way.mode, limits: limits, clock: clock) { session in
@@ -96,6 +96,44 @@ struct Unit_FTP_DataCertificate {
                 }
                 try await expectInStep(session)
             }
+        }
+    }
+
+    /// Nothing waits for the end of the handshake then. The clock stands still.
+    @Test(arguments: SecureWay.all.filter { $0.version == .tlsv12 }, ["150 Go on", nil])
+    func disconnectEndsAHandshakeThatDoesNotEnd(way: SecureWay, first: String?) async throws {
+        let server = try FTPSTransferServer(version: way.version) { _, _ in
+            .init(first: first, usesOtherCertificate: true, answersBeforeHandshakeEnds: .hours(1), last: nil)
+        }
+        try await server.run { server in
+            try await withSecureSession(server, mode: way.mode, clock: ManualClock()) { session in
+                let transfer = Task { try await way.transfer(session, [1]) }
+                try await waitUntil { server.stoppedHandshakes == 1 }
+                await session.disconnect()
+                await #expect(throws: VFSError.connectionLost) { try await transfer.value }
+                try await waitUntil { server.closedDataConnections == 1 }
+            }
+        }
+    }
+
+    /// A caller can then still tell what was refused, as for a resume.
+    @Test(arguments: SecureWay.all.filter { $0.version == .tlsv12 })
+    func aRefusalDuringTheHandshakeFailsTheOpening(way: SecureWay) async throws {
+        let server = try FTPSTransferServer(version: way.version) { _, _ in
+            .init(answersBeforeHandshakeEnds: .milliseconds(50), last: "554 No")
+        }
+        try await server.run { server in
+            try await withSecureSession(server, mode: way.mode, reusesTLSSession: false) { session in
+                await #expect(throws: VFSError.other(domain: "ftp", code: 554, message: "No")) {
+                    if way.isUpload {
+                        _ = try await session.upload("STOR", Array("a".utf8))
+                    } else {
+                        _ = try await session.download("RETR", Array("a".utf8))
+                    }
+                }
+                try await expectInStep(session)
+            }
+            #expect(server.uploads.allSatisfy { $0.bytes.isEmpty })
         }
     }
 
