@@ -69,6 +69,7 @@ open -n build/CleanerFiles.app --args -leftFolder ~/Documents -rightFolder ~/Dow
 | `swift test` | Runs the tests that need no server |
 | `scripts/test-servers up` | Starts the test servers in containers (Docker Engine 25 or later); see [Test servers](Tests/Servers/README.md) |
 | `scripts/test-fault` | Runs the fault tests against those servers and repeats a failed test once |
+| `scripts/test-cloud` | Runs the S3 tests against your own test bucket at AWS or Backblaze B2 |
 | `scripts/lint` | Checks the formatting |
 
 `bundle.sh` signs with the identity `Apple Development`. Set `CODESIGN_IDENTITY` to use another one, or to `-` to sign ad hoc. All commands are in [Testing](docs/testing.md).

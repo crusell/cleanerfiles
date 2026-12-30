@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<CopyObjectResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+    <ETag>"5f363e0e58a95f06cbe9bbc662c5dfb6"</ETag>
+    <LastModified>2026-12-30T08:52:00.547Z</LastModified>
+</CopyObjectResult>

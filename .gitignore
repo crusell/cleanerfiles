@@ -6,6 +6,7 @@ build/
 *.xcodeproj/xcuserdata/
 Tests/Servers/.generated/
 Tests/Servers/.env.generated
+/.env.cloud-*
 TemporaryDirectory.*/
 /_Users_*.lock
 /_private_tmp_*.lock
