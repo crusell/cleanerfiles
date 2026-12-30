@@ -1,0 +1,21 @@
+# http/webdav-busy.transcript: a server that is overloaded and says when to come back (RFC 9110, sections 10.2.3 and 15.6.4), then answers.
+# Source: written by hand from the RFC. Not from a running server.
+
+C: PROPFIND /dav/f HTTP/1.1
+C: Depth: 0
+C:
+S: HTTP/1.1 503 Service Unavailable
+S: Retry-After: 2
+S: Content-Type: text/plain
+S: Content-Length: {length}
+S:
+S: Slow down
+
+C: PROPFIND /dav/f HTTP/1.1
+C: Depth: 0
+C:
+S: HTTP/1.1 207 Multi-Status
+S: Content-Type: application/xml; charset=utf-8
+S: Content-Length: {length}
+S:
+S: <D:multistatus xmlns:D="DAV:"><D:response><D:href>/dav/f</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>5</D:getcontentlength></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>

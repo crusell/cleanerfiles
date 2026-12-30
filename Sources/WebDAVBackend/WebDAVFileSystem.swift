@@ -44,10 +44,11 @@ final class WebDAVFileSystem: FileSystem {
     /// Returns when the server has shown the folder of the URL. Asks for the password if the server does. Without
     /// `checkServer` the system decides on the certificate.
     static func connect(
-        _ configuration: WebDAVConfiguration, id: FileSystemID, checkServer: HTTPTransport.ServerTrustHook? = nil,
+        _ configuration: WebDAVConfiguration, id: FileSystemID, limits: WebDAVTimeLimits = WebDAVTimeLimits(),
+        checkServer: HTTPTransport.ServerTrustHook? = nil,
         needCredential: @escaping NeedCredential
     ) async throws -> WebDAVFileSystem {
-        let client = try WebDAVClient(configuration, checkServer: checkServer) {
+        let client = try WebDAVClient(configuration, limits: limits, checkServer: checkServer) {
             try await needCredential(CredentialRequest(kind: .password, fileSystem: id, prompt: configuration.user))
         }
         do {

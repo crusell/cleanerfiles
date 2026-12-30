@@ -64,13 +64,27 @@ func play(
     _ body: (WebDAVFileSystem) async throws -> Void
 ) async throws {
     try await withServer(exchanges) { port in
-        let client = try WebDAVClient(configuration(port: port, root: root)) { secret("password") }
-        let files = WebDAVFileSystem(
-            id: .local, client: client, profile: profile, hasFreeSpace: true, refusesBackslash: refusesBackslash,
-            uploadName: { "new" }, uploadPause: .milliseconds(1))
-        defer { files.disconnect() }
-        try await body(files)
+        try await withFiles(port, root, profile, refusesBackslash, body)
     }
+}
+
+/// Plays `Fixtures/transcripts/http/<name>.transcript`, with the root at `/dav/`.
+func play(fixture name: String, _ body: (WebDAVFileSystem) async throws -> Void) async throws {
+    try await withServer(HTTPTranscriptServer(fixture: "http/\(name).transcript")) { port in
+        try await withFiles(port, "dav", .generic, false, body)
+    }
+}
+
+private func withFiles(
+    _ port: UInt16, _ root: String, _ profile: WebDAVProfile, _ refusesBackslash: Bool,
+    _ body: (WebDAVFileSystem) async throws -> Void
+) async throws {
+    let client = try WebDAVClient(configuration(port: port, root: root)) { secret("password") }
+    let files = WebDAVFileSystem(
+        id: .local, client: client, profile: profile, hasFreeSpace: true, refusesBackslash: refusesBackslash,
+        uploadName: { "new" }, uploadPause: .milliseconds(1))
+    defer { files.disconnect() }
+    try await body(files)
 }
 
 func withServer(_ exchanges: [Exchange], _ body: (UInt16) async throws -> Void) async throws {
@@ -78,6 +92,10 @@ func withServer(_ exchanges: [Exchange], _ body: (UInt16) async throws -> Void) 
     let server =
         exchanges.isEmpty
         ? nil : try HTTPTranscriptServer(name: "inline", text: exchanges.map(\.text).joined(separator: "\n"))
+    try await withServer(server, body)
+}
+
+func withServer(_ server: HTTPTranscriptServer?, _ body: (UInt16) async throws -> Void) async throws {
     let result: Result<Void, any Error>
     do { result = .success(try await body(server?.port ?? 1)) } catch { result = .failure(error) }
     try await server?.finish()

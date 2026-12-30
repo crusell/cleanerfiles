@@ -1,0 +1,19 @@
+# http/webdav-elsewhere.transcript: a redirect to another host, which gets neither the request nor the password (RFC 9110, section 15.4.9).
+# Source: written by hand from the RFC. Not from a running server.
+
+# The client cannot know whether /dav/f is a folder, so a redirect makes it ask once more with a slash at the end.
+C: PROPFIND /dav/f HTTP/1.1
+C: Depth: 0
+C:
+S: HTTP/1.1 308 Permanent Redirect
+S: Location: http://other.invalid/dav/f
+S: Content-Length: 0
+S:
+
+C: PROPFIND /dav/f/ HTTP/1.1
+C: Depth: 0
+C:
+S: HTTP/1.1 308 Permanent Redirect
+S: Location: http://other.invalid/dav/f/
+S: Content-Length: 0
+S:

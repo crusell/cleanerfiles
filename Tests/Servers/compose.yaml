@@ -263,6 +263,7 @@ services:
     pull_policy: never
     mem_limit: 1500m
     environment: *user-environment
+    tmpfs: ["/srv/full:size=16m,mode=1777"] # served as /full/, for the full disk of the fault tier
     volumes:
       - "./config/httpd/httpd.conf:/usr/local/apache2/conf/httpd.conf:ro"
       - "./config/httpd/listening.pl:/cfm/listening.pl:ro"
