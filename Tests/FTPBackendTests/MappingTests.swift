@@ -63,11 +63,12 @@ struct Unit_FTP_Mapping {
         }
     }
 
-    /// The entries would come twice.
+    /// The entries would come twice. The delay lets the client take the first batch before the refusal.
     @Test func aListingThatBreaksOffIsNotRepeated() async throws {
         let lines = (0..<1500).map { "D: " + line("n\($0)", 1) + "\n" }.joined()
         try await play(
-            old, passive + "C: CWD /d\nS: 250 OK\nC: LIST -a\nS: 150 Go\n" + lines + "D: close\nS: 551 Failed"
+            old,
+            passive + "C: CWD /d\nS: 250 OK\nC: LIST -a\nS: 150 Go\n" + lines + "D: close\nS[delay=2000]: 551 Failed"
         ) { files in
             await expect(.other(domain: "ftp", code: 551, message: "Failed")) { _ = try await files.entries(path("d")) }
         }
@@ -648,7 +649,7 @@ struct Unit_FTP_Mapping {
     @Test(
         arguments: [
             (FTPOptions.Encoding.utf8, "é", [0xC3, 0xA9], nil), (.windows1252, "€", [0x80], "я"),
-            (.iso8859_1, "é", [0xE9], "€"), (.cp437, "é", [0x82], "я"), (.windows1251, "я", [0xFF], "é"),
+            (.latin1, "é", [0xE9], "€"), (.cp437, "é", [0x82], "я"), (.windows1251, "я", [0xFF], "é"),
             (.shiftJIS, "表", [0x95, 0x5C], "é"), (.gbk, "中", [0xD6, 0xD0], "\u{1F600}"),
             (.big5, "中", [0xA4, 0xA4], "\u{1F600}"), (.eucKR, "한", [0xC7, 0xD1], "\u{1F600}"),
         ] as [(FTPOptions.Encoding, String, [UInt8], String?)])

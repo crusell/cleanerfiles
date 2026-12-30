@@ -4,13 +4,14 @@ import Foundation
 struct FTPOptions: Sendable {
     /// `ftp.encoding`, of the names on a server that does not offer UTF8.
     enum Encoding: String, CaseIterable, Sendable {
-        case utf8, windows1252, iso8859_1, cp437, windows1251, shiftJIS, gbk, big5, eucKR
+        case utf8, windows1252, cp437, windows1251, shiftJIS, gbk, big5, eucKR
+        case latin1 = "iso8859_1"
 
         var encoding: String.Encoding {
             switch self {
             case .utf8: .utf8
             case .windows1252: .windowsCP1252
-            case .iso8859_1: .isoLatin1
+            case .latin1: .isoLatin1
             case .windows1251: .windowsCP1251
             case .shiftJIS: .shiftJIS
             // Foundation has no names for these. The numbers are those of Core Foundation with the highest bit set.
