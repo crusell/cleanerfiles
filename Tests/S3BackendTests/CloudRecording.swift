@@ -99,7 +99,8 @@ struct CloudRecorder {
         try await write("CompleteMultipartUpload", complete)
 
         try await write("Error-NoSuchKey", request("GET", named("none")))
-        // The upload has ended.
+        // The upload has ended, or ends here.
+        _ = try await send(request("DELETE", parts, [("uploadId", id)]))
         try await write("Error-NoSuchUpload", request("GET", parts, [("uploadId", id)]))
         listing.query = list
         try await write("Error-WrongSecret", listing, secretKey: Secret(bytes: "wrong".utf8))
@@ -149,6 +150,8 @@ struct CloudRecorder {
             headers: Dictionary((request.headers + added).map { ($0.name, $0.value) }) { _, last in last },
             body: request.body.map { .data($0) })
         message.followsRedirects = false
+        // As `S3Client` does.
+        if request.method == "POST", request.body != nil { message.headers["Content-Type"] = "application/xml" }
         let response = try await transport.send(message)
         var body = Data()
         while let part = try await response.body.read(upTo: 64 << 10) { body += part }

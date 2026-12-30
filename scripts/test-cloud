@@ -38,6 +38,13 @@ read -r -p "Region (such as $([ "$provider" = aws ] && echo eu-north-1 || echo e
 case $region in
 '' | *[!a-z0-9-]*) echo "test-cloud: a region has only lower-case letters, digits and hyphens" >&2; exit 1 ;;
 esac
+# Before the keys: a region of the other provider is an easy mistake.
+if [ "$provider" = b2 ]; then
+    case $region in
+    *-[0-9][0-9][0-9]) ;;
+    *) echo "test-cloud: a B2 region ends in three digits, such as eu-central-003" >&2; exit 1 ;;
+    esac
+fi
 read -rs -p "Key ID (not shown): " key_id; echo
 need "$key_id" "the key ID"
 read -rs -p "Secret key (not shown): " secret; echo

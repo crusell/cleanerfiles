@@ -193,6 +193,8 @@ final class S3Client: Sendable {
         message.followsRedirects = false
         // Some server or proxy would otherwise code what is stored without a coding.
         message.headers["Accept-Encoding"] = "identity"
+        // URLSession calls the body of a POST a form otherwise, and AWS takes a form for a part of the signed query.
+        if request.method == "POST", request.body != nil { message.headers["Content-Type"] = "application/xml" }
         message.isDownload = request.isDownload
         if request.isSlow {
             message.replyTimeout = .seconds(120)

@@ -12,6 +12,8 @@ struct Exchange {
     let text: String
 
     init(_ request: String, headers: [String] = [], body: String? = nil, _ answer: String) {
+        // AWS reads the body of a form as a part of the query that is signed, and URLSession calls every body a form.
+        let headers = headers + (request.hasPrefix("POST") && body != nil ? ["Content-Type: application/xml"] : [])
         text =
             "C: \(request) HTTP/1.1\nC: Authorization: *\nC: Accept-Encoding: identity\n"
             + headers.map { "C: \($0)\n" }.joined() + "C:\n"
