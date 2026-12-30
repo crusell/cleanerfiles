@@ -1965,6 +1965,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Integration_S3_Conformance'` passes against `seaweedfs` (and against `garage` with `--profile nightly`), with the subject declaring `sinkPublishesAtomically`, `bulkRemove`, `resumeWrite` and no `setModified`.
   - [ ] `swift test --filter 'Integration_Transfer_SFTPToS3'` passes on Linux: a tree copied from `sshd-main` to a bucket and back is identical; the upload uses no temporary name; folder delete uses DeleteObjects.
   - [ ] With the four AWS variables set, `swift test --filter 'Cloud_S3_'` passes: signing, a region redirect from a wrong configured region, and a multipart upload of 20 MiB against a real bucket; without the variables the suite is skipped.
+- **Settled**: `ConformanceSubject` got `hasImpliedFolders`, because in S3 a write needs no parent folder and a folder cannot be renamed (`protocols.md` section 7.3); C22, C23 and C26 check that instead (`testing.md` section 4.2). `Sources/S3Backend` needed no change.
+- **Open**: `Integration_Transfer_SFTPToS3` needs the SFTP file system of `M3-T16`. `Cloud_S3_Signing` is written and is skipped without its variables; it has not passed against AWS. With the endpoint changed by hand its tests passed on SeaweedFS and Garage, the correction of the region included. The recorded XML of AWS is missing.
 - **Note**: this task closes the AWS part of `M0-S10`: all operations, a session token, a full and a ranged read of an object stored with `Content-Encoding: gzip`, and recorded XML for `Fixtures/s3/`.
 - **Out of scope**: R2 and B2 (manual checklist, `M9-T10`).
 
