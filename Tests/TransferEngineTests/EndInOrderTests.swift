@@ -451,6 +451,33 @@ struct Unit_Transfer_EndInOrder: SchedulerFixtures {
         }
     }
 
+    /// `removeJobs` right after a cancel relies on this. The run is still held then.
+    @Test func aHeldCopyThatIsCancelledIsWork() async throws {
+        let near = try await memory([])
+        try await near.make(["from": .directory, "from/f": .file(content), "to": .directory])
+        let gate = Gate()
+        var recorded = RecordingFileSystem(near)
+        recorded.reports = [chunk, 2 * chunk]
+        recorded.before = { if $0.operation == .copyWithinFileSystem { await Task { await gate.pass() }.value } }
+        let copy = JobSpec(
+            operation: .copy(
+                sources: [SourceRef(location: try .at("from/f"))], destinationDirectory: try .at("to")))
+        let sessions = FakeSessions([recorded])
+        try await withJournalDirectory { directory in
+            let test = try await openQueue(in: directory, sessions: sessions, itemPerformer: DataPath())
+            let id = try await test.queue.submit(copy)
+            await gate.reached()
+            try await test.queue.pause(id)
+            gate.open()
+            #expect(await test.queue.wait { $0.runs.contains { $0.isHeld } })
+            #expect(await !test.queue.isWorking)
+            #expect(try await test.queue.worksAfterCancelling(id))
+            #expect(await test.queue.wait { $0.active[id] == nil })
+            #expect(await !test.queue.isWorking)
+            await test.queue.endForTest()
+        }
+    }
+
     // MARK: Completed jobs
 
     /// One job for each end, 10 s apart: two that are completed, then one with some failures, with only failures and
@@ -533,5 +560,13 @@ struct Unit_Transfer_EndInOrder: SchedulerFixtures {
                 _ = try await test.queue.items(of: unknown, page: 0)
             }
         }
+    }
+}
+
+extension TransferQueue {
+    /// In one step, so that the run cannot end in between.
+    fileprivate func worksAfterCancelling(_ id: JobID) throws -> Bool {
+        try cancel(id)
+        return isWorking
     }
 }

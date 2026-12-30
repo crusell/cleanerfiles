@@ -12,13 +12,15 @@ extension TransferQueue {
     /// wait for the user or for a connection.
     package var isWorking: Bool {
         active.values.contains { record in
+            let state = record.job.job.state
+            // What a job that has ended still has is stopping or cleans up, a held run too.
+            if state.isTerminal { return record.task != nil }
             // A held run does nothing: its job is paused, or others have the slots.
             if record.runs.contains(where: { !$0.isHeld }) || record.cleanUp != nil || record.markerSweep != nil {
                 return true
             }
             // A lister without room goes on when items have ended, and those are looked at by themselves.
             if record.lister != nil, record.expansion?.isWaitingForRoom != true { return true }
-            let state = record.job.job.state
             return !record.deadlines.isEmpty && state != .paused && state != .waitingForConnection
         }
     }

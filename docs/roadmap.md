@@ -1183,7 +1183,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `disconnect` closes every session and child process within 1 s.
 - **Note from `M2-T13`**: Fill `SessionStatus.canRemoveMany` from `Capabilities.bulkRemove` and from nothing else. For each file the engine asks `capabilities(at:)` once and looks up the final name, the source and the temporary name one after the other. Measure target P3 with a real delay; then answer capabilities from memory and make those calls at the same time.
 - **Note from `M3-T07`**: Pass `engine.knownHosts` to `SSHTransportSettings(knownHosts:)` and implement `confirmHostKey` and `hostKeyNotSaved` of `SSHPromptHandler`. Give `connectionNotice` a kind for a key that could not be saved, so that the app has its own text for it. `hostKeyNotSaved` is called before the state becomes `connected`, and a notice goes away when the state changes (`ui.md` section 8), so send it after that change.
-- **Notes from `M2-T19`**: Replace `JobSessions`, call `sessionsChanged` and close the sessions in `prepareShutdown`. `JobHost.startRemoval` reads `queue.journal` directly and looks again every 200 ms for a clean-up that has ended; a method of the queue should replace both.
+- **Notes from `M2-T19`**: Replace `JobSessions`, call `sessionsChanged` and close the sessions in `prepareShutdown`. `JobHost.startRemoval` still looks again every 200 ms for a clean-up that has ended; a method of the queue that waits for it should replace this.
 - **Out of scope**: SFTP itself (the pool is tested with a fake backend and with raw exec channels).
 
 #### M3-T11: Credential and host-key prompts end to end
