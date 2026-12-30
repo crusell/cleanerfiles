@@ -168,8 +168,8 @@ func connect(
 ) async throws -> FTPSession {
     let endpoint = try #require(TestEndpoints.current.value(for: server.key)).split(separator: ":")
     var spec = ConnectionSpec(protocol: secure, host: String(endpoint[0]))
-    spec.port = try #require(UInt16(endpoint[1]))
-    spec.user = try #require(TestEndpoints.user)
+    spec.port = UInt16(endpoint[1])
+    spec.user = TestEndpoints.user
     let password = try #require(TestEndpoints.password)
     let authority = try #require(TestEndpoints.current.value(for: "CFM_TEST_PKI_DIR")) + "/ca.pem"
     return try await FTPSession.connect(

@@ -162,7 +162,7 @@ final class FTPFileSystem: FileSystem {
 
     private func list(
         _ command: ListingParser.Command, _ yield: ([Entry]) -> Void, onLines: () -> Void = {},
-        from open: () async throws -> any ByteSource
+        isRepeat: Bool = false, from open: () async throws -> any ByteSource
     ) async throws {
         let source = try await open()
         var parser = ListingParser(command, encoding: encoding, timeZone: options.serverTimeZone, now: Date())
@@ -183,10 +183,9 @@ final class FTPFileSystem: FileSystem {
             await source.close()
             throw error
         }
-        // The listing can have gone into the connection that a refused transfer left. One with lines does not clear the
-        // mark: the connection can still come.
-        if parser.readLines == 0, await session.forgetLeftConnection() {
-            return try await list(command, yield, onLines: onLines, from: open)
+        // The listing can have gone into the connection that a refused transfer left.
+        if parser.readLines == 0, !isRepeat, await session.hasLeftConnection {
+            return try await list(command, yield, onLines: onLines, isRepeat: true, from: open)
         }
         if parser.unsafeNames + parser.skippedLines > 0 {
             log.warning(

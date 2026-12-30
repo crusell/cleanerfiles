@@ -285,18 +285,15 @@ struct Unit_FTP_Mapping {
     func anEmptyListingAfterARefusalIsAskedForAgain(_ refusal: String) async throws {
         let empty = facts(of: "d", [])
         let one = facts(of: "d", ["type=file;size=1; x"])
-        let refused = passive + refusal
-        let script = refused + one + empty + one + empty + refused + empty + empty
+        let script = passive + refusal + one + empty + one + empty + empty + empty + one
         try await play([facts, "REST STREAM"], script) { files async throws in
             let folder = path("d")
             let offset: UInt64 = refusal.contains("REST") ? 1 : 0
             await expect(.permissionDenied(file)) { _ = try await files.openRead(file, offset: offset) }
-            // It can wait for longer than one listing.
             for _ in 1...2 { #expect(try await files.entries(folder).map(\.name.display) == ["x"]) }
-            // Each refusal leaves one connection.
+            // An empty folder proves nothing about the next one: the connection can still come.
             #expect(try await files.entries(folder).isEmpty)
-            await expect(.permissionDenied(file)) { _ = try await files.openRead(file, offset: offset) }
-            #expect(try await files.entries(folder).isEmpty)
+            #expect(try await files.entries(folder).map(\.name.display) == ["x"])
         }
     }
 

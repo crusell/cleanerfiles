@@ -62,8 +62,8 @@ actor FTPSession {
     var refusesEPSV = false
     /// The same of `EPRT`, where `PORT` can be sent.
     var refusesEPRT = false
-    /// A transfer was refused after its passive data connection was open. The server can take that connection for the next
-    /// transfer, if a proxy passes it on late (protocols.md section 6.8).
+    /// A transfer was refused after its passive data connection was open. The server can take that connection for a later
+    /// transfer, if a proxy passes it on late (protocols.md section 6.8). Never false again: nothing shows when it is gone.
     var hasLeftConnection = false
     private var isBusy = false
     private var lastID = 0
@@ -152,12 +152,6 @@ actor FTPSession {
         isOpen = false
         keepAlive?.cancel()
         connection.end(.connectionLost, politely: true)
-    }
-
-    /// Whether a refused transfer has left a data connection since the last call.
-    func forgetLeftConnection() -> Bool {
-        defer { hasLeftConnection = false }
-        return hasLeftConnection
     }
 
     // MARK: - Turns
