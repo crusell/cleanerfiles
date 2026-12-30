@@ -10,12 +10,24 @@ struct DataConnection: Sendable {
     let loop: any EventLoop
     let handler: NIOLoopBoundBox<DataHandler>
 
-    init(_ direction: Direction, on loop: any EventLoop) {
-        self.loop = loop
-        handler = .makeBoxSendingValue(DataHandler(direction, loop: loop), eventLoop: loop)
+    /// For the decision whether a failed transfer may be repeated. Still valid after the connection has ended.
+    struct State: Sendable, Equatable {
+        /// The TCP connection was open once.
+        var isConnected = false
+        /// Download: a byte of the file has arrived. Upload: a byte was handed over for sending, sent or not.
+        var hasCarriedData = false
+        /// The server ended TLS with an alert.
+        var hasAlert = false
     }
 
-    /// Passive mode.
+    /// With `tls`, which is the one of the control connection, nothing is sent or accepted in clear text. It has no
+    /// default, so that nobody can forget it.
+    init(_ direction: Direction, on loop: any EventLoop, tls: TLSSession?) {
+        self.loop = loop
+        handler = .makeBoxSendingValue(DataHandler(direction, loop: loop, tls: tls), eventLoop: loop)
+    }
+
+    /// Passive mode. Returns when TCP is open, also with TLS: the server answers the handshake only after the command.
     func connect(to address: SocketAddress) async throws {
         try await loop.flatSubmit { [handler] in handler.value.connect(to: address) }.get()
     }
@@ -26,12 +38,24 @@ struct DataConnection: Sendable {
         try await loop.flatSubmit { [handler] in handler.value.listen(on: address, for: peer) }.get()
     }
 
-    /// Waits until the connection is open. Returns at once after `connect`.
+    /// Waits until data can flow: TCP is open and, with TLS, the handshake has completed and the certificate was checked.
     func opened() async throws {
         try await loop.flatSubmit { [handler] in handler.value.opened() }.get()
     }
 
-    /// Download: the next bytes, at most 64 KiB. nil only at an orderly end of the connection.
+    func state() async -> State {
+        (try? await loop.submit { [handler] in handler.value.state }.get()) ?? State()
+    }
+
+    /// The error that has ended the connection, if it is a rejected certificate. No reply of the server may hide it: the
+    /// transfer would be repeated as if the connection had been lost.
+    func certificateError() async -> VFSError? {
+        let error = try? await loop.submit { [handler] in handler.value.error }.get()
+        return error?.isCertificateRejection == true ? error : nil
+    }
+
+    /// Download: the next bytes, at most 64 KiB, with TLS one record more. nil only at an orderly end of the
+    /// connection, which with TLS is close_notify.
     func read() async throws -> ByteBuffer? {
         try await loop.flatSubmit { [handler] in handler.value.read() }.get()
     }
@@ -46,14 +70,14 @@ struct DataConnection: Sendable {
         (try? await loop.submit { [handler] in handler.value.hasMoved() }.get()) ?? false
     }
 
-    /// Upload: closes the connection in order after every write was flushed.
+    /// Upload: closes the connection in order after every write was flushed. With TLS that is close_notify and then the
+    /// sending side of TCP; the socket closes when the server closes its side.
     func finish() async throws {
         try await loop.flatSubmit { [handler] in handler.value.finish() }.get()
     }
 
     /// Closes the socket, the listener and every attempt at once. The first error stays, and every later call fails with
-    /// it. Does nothing once `finish()` has closed the connection; before that it also fails a `finish()` that is
-    /// waiting.
+    /// it. Once `finish()` has succeeded it stays a success; before that this also fails a `finish()` that is waiting.
     func end(_ error: VFSError) {
         // On the loop it must not wait for a later turn, in which bytes or an end could come first.
         if loop.inEventLoop {
@@ -61,5 +85,11 @@ struct DataConnection: Sendable {
         } else {
             loop.execute { [handler] in handler.value.end(error) }
         }
+    }
+}
+
+extension VFSError {
+    var isCertificateRejection: Bool {
+        if case .certificateRejected = self { true } else { false }
     }
 }

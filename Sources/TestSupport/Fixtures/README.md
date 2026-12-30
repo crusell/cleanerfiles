@@ -3,7 +3,7 @@
 Read through `Fixtures`. The subdirectories of `docs/testing.md` section 4.5 are created by the task that adds their first file:
 
 - `listings/` (FTP)
-- `transcripts/`
+- `transcripts/`: scripted sessions (`testing.md` section 4.3). A transcript that follows a real server names its source and licence at the top.
 - `sftp/` (packet captures)
 - `sigv4/`: the test vectors of AWS for Signature Version 4, unmodified, with their licence (Apache-2.0); see its README.
 - `s3/<server>-<version>/` (S3): XML documents of real servers; see below.

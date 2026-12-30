@@ -1,0 +1,78 @@
+# ftp/without-rest.transcript
+# A server without REST: a download cannot be resumed, an upload goes on with APPE.
+# Source: our own test server vsftpd 3.0.5, dialogue of 2026-12-30; the features were taken out and the files are made up.
+# Licence: this project's own
+
+S: 220 (vsFTPd 3.0.5)
+C: USER demo
+S: 331 Please specify the password.
+C: PASS *
+S: 230 Login successful.
+C: FEAT
+S: 211-Features:
+S:  EPRT
+S:  EPSV
+S:  MDTM
+S:  PASV
+S:  SIZE
+S:  TVFS
+S:  UTF8
+S: 211 End
+C: OPTS UTF8 ON
+S: 200 Always in UTF8 mode.
+C: TYPE I
+S: 200 Switching to Binary mode.
+C: SYST
+S: 215 UNIX Type: L8
+C: PWD
+S: 257 "/" is the current directory
+
+# The folder.
+C: EPSV
+S: 229 Entering Extended Passive Mode (|||{dataport}|)
+C: CWD /pub
+S: 250 Directory successfully changed.
+C: LIST -a
+S: 150 Here comes the directory listing.
+D: -rw-r--r--    1 1000     1000            7 Jan 01  2020 notes.txt
+D: drwxr-xr-x    2 1000     1000         4096 Jan 01  2020 reports
+D: close
+S: 226 Directory send OK.
+
+# A download, and its rest from byte 2.
+C: EPSV
+S: 229 Entering Extended Passive Mode (|||{dataport}|)
+C: RETR /pub/notes.txt
+S: 150 Opening BINARY mode data connection for /pub/notes.txt (7 bytes).
+D: hello
+D: close
+S: 226 Transfer complete.
+
+# A new file, first 5 bytes and then 2 more.
+C: SIZE /pub/new.txt
+S: 550 Could not get file size.
+C: CWD /pub/new.txt
+S: 550 Failed to change directory.
+C: EPSV
+S: 229 Entering Extended Passive Mode (|||{dataport}|)
+C: STOR /pub/new.txt
+S: 150 Ok to send data.
+R: 5
+R: end
+S: 226 Transfer complete.
+C: SIZE /pub/new.txt
+S: 213 5
+C: SIZE /pub/new.txt
+S: 213 5
+C: EPSV
+S: 229 Entering Extended Passive Mode (|||{dataport}|)
+C: APPE /pub/new.txt
+S: 150 Ok to send data.
+R: 2
+R: end
+S: 226 Transfer complete.
+C: SIZE /pub/new.txt
+S: 213 7
+
+C: DELE /pub/new.txt
+S: 250 Delete operation successful.

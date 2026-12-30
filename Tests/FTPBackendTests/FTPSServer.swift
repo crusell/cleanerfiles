@@ -12,21 +12,40 @@ final class FTPSServer: Sendable {
         let isEncrypted: Bool
     }
 
+    /// What a hook lets the server do with a command instead of what it does anyway.
+    enum Answer {
+        case reply(String)
+        /// From this command on the server answers nothing, not even the end of TLS.
+        case silence
+    }
+
+    /// Gets the number of the control connection, from 0, and the command. nil is nothing special.
+    typealias Hook = @Sendable (_ connection: Int, _ command: String) -> Answer?
+
     private let received = Recorder<Line>()
+    private let receivedByConnection = Mutex<[[Line]]>([])
     private let ended = Mutex(false)
-    private let refused: Set<String>
-    private let lastCommand: String?
+    private let hook: Hook
 
     /// Every other command is accepted. After `lastCommand` the server answers nothing, not even the end of TLS.
     init(refusing refused: Set<String> = [], silentAfter lastCommand: String? = nil) {
-        self.refused = refused
-        self.lastCommand = lastCommand
+        hook = { _, command in
+            if command == lastCommand { return .silence }
+            return refused.contains(command) ? .reply("534 Refused") : nil
+        }
+    }
+
+    init(answering hook: @escaping Hook) {
+        self.hook = hook
     }
 
     /// Whether the client has closed the socket. Only for a server that has fallen silent.
     var hasEnded: Bool { ended.withLock { $0 } }
 
     var lines: [Line] { received.values }
+
+    /// The same lines, for each control connection that the server has accepted.
+    var linesByConnection: [[Line]] { receivedByConnection.withLock { $0 } }
 
     /// Runs `body` while this server listens.
     func run(
@@ -37,14 +56,23 @@ final class FTPSServer: Sendable {
             accept: { channel, context in
                 let pipeline = channel.pipeline.syncOperations
                 if isImplicit { try pipeline.addHandler(NIOSSLServerHandler(context: context)) }
-                try pipeline.addHandler(Handler(server: self, context: context, isEncrypted: isImplicit))
+                let number = self.receivedByConnection.withLock { connections in
+                    connections.append([])
+                    return connections.count - 1
+                }
+                let handler = Handler(server: self, number: number, context: context, isEncrypted: isImplicit)
+                try pipeline.addHandler(handler)
             }, body)
     }
 
-    private func reply(to line: Line) -> String {
+    private func answer(to line: Line, on connection: Int) -> Answer {
         received.append(line)
-        if refused.contains(line.text) { return "534 Refused" }
-        return switch line.text.prefix(4) {
+        receivedByConnection.withLock { $0[connection].append(line) }
+        return hook(connection, line.text) ?? .reply(usualReply(to: line.text))
+    }
+
+    private func usualReply(to command: String) -> String {
+        switch command.prefix(4) {
         case "AUTH": "234 Go on"
         case "USER": "331 Password"
         case "PASS": "230 Logged in"
@@ -76,12 +104,14 @@ final class FTPSServer: Sendable {
         typealias OutboundOut = ByteBuffer
 
         private let server: FTPSServer
+        private let number: Int
         private let context: NIOSSLContext
         private var isEncrypted: Bool
         private var input = ByteBuffer()
 
-        init(server: FTPSServer, context: NIOSSLContext, isEncrypted: Bool) {
+        init(server: FTPSServer, number: Int, context: NIOSSLContext, isEncrypted: Bool) {
             self.server = server
+            self.number = number
             self.context = context
             self.isEncrypted = isEncrypted
         }
@@ -93,8 +123,7 @@ final class FTPSServer: Sendable {
             input.writeBuffer(&bytes)
             while let bytes = try? input.readLine() {
                 let line = Line(text: String(decoding: bytes, as: UTF8.self), isEncrypted: isEncrypted)
-                let reply = server.reply(to: line)
-                if line.text == server.lastCommand {
+                guard case .reply(let reply) = server.answer(to: line, on: number) else {
                     try? context.pipeline.syncOperations.addHandler(Silence(server: server), position: .first)
                     return
                 }

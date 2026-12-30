@@ -1,0 +1,106 @@
+# ftp/pure-ftpd.transcript
+# Pure-FTPd. It refuses OPTS UTF8 ON, and gives folders a fact of their own, `sizd`.
+# Source: github.com/jedisct1/pure-ftpd, version 1.0.55, the texts in src/ftpd.c, src/ls.c and src/messages_en.h
+# Licence: ISC
+# Copyright 2001-2027 Frank Denis
+# Taken: 2026-12-30. Put together from the source, not recorded; the files are made up.
+
+S: 220---------- Welcome to Pure-FTPd [privsep] ----------
+S: 220-You are user number 1 of 50 allowed.
+S: 220-Local time is now 10:15. Server port: 21.
+S: 220 You will be disconnected after 15 minutes of inactivity.
+C: USER demo
+S: 331 User demo OK. Password required
+C: PASS *
+S: 230 OK. Current directory is /
+C: FEAT
+S: 211-Extensions supported:
+S:  UTF8
+S:  EPRT
+S:  IDLE
+S:  MDTM
+S:  SIZE
+S:  MFMT
+S:  REST STREAM
+S:  MLST type*;size*;sizd*;modify*;UNIX.mode*;UNIX.uid*;UNIX.gid*;unique*;
+S:  MLSD
+S:  PRET
+S:  TVFS
+S:  ESTA
+S:  PASV
+S:  EPSV
+S:  ESTP
+S: 211 End.
+C: OPTS UTF8 ON
+S: 504 Unknown command
+C: TYPE I
+S: 200 TYPE is now 8-bit binary
+C: SYST
+S: 215 UNIX Type: L8
+C: PWD
+S: 257 "/" is your current location
+
+# The folder.
+C: EPSV
+S: 229 Extended Passive mode OK (|||{dataport}|)
+C: MLSD /pub
+S: 150 Accepted data connection
+D: type=cdir;sizd=4096;modify=20200101000000;UNIX.mode=0755;UNIX.uid=1000;UNIX.gid=1000;unique=801g1a; .
+D: type=pdir;sizd=4096;modify=20200101000000;UNIX.mode=0755;UNIX.uid=1000;UNIX.gid=1000;unique=801g2; ..
+D: type=file;size=7;modify=20200101000000;UNIX.mode=0644;UNIX.uid=1000;UNIX.gid=1000;unique=801g2a; notes.txt
+D: type=dir;sizd=4096;modify=20200101000000;UNIX.mode=0755;UNIX.uid=1000;UNIX.gid=1000;unique=801g2b; reports
+D: close
+S: 226 4 matches total
+
+# A download, and its rest from byte 2.
+C: EPSV
+S: 229 Extended Passive mode OK (|||{dataport}|)
+C: RETR /pub/notes.txt
+S: 150 Accepted data connection
+D: hello
+D: close
+S: 226 File successfully transferred
+C: EPSV
+S: 229 Extended Passive mode OK (|||{dataport}|)
+C: REST 2
+S: 350 Restarting at 2
+C: RETR /pub/notes.txt
+S: 150 Accepted data connection
+D: llo
+D: close
+S: 226 File successfully transferred
+
+# A new file, first 5 bytes and then 2 more.
+C: MLST /pub/new.txt
+S: 550 Can't check for file existence
+C: EPSV
+S: 229 Extended Passive mode OK (|||{dataport}|)
+C: STOR /pub/new.txt
+S: 150 Accepted data connection
+R: 5
+R: end
+S: 226 File successfully transferred
+C: MLST /pub/new.txt
+S: 250-Begin
+S:  type=file;size=5;modify=20200101000000;UNIX.mode=0644;UNIX.uid=1000;UNIX.gid=1000;unique=801g2c; /pub/new.txt
+S: 250 End.
+C: MLST /pub/new.txt
+S: 250-Begin
+S:  type=file;size=5;modify=20200101000000;UNIX.mode=0644;UNIX.uid=1000;UNIX.gid=1000;unique=801g2c; /pub/new.txt
+S: 250 End.
+C: EPSV
+S: 229 Extended Passive mode OK (|||{dataport}|)
+C: REST 5
+S: 350 Restarting at 5
+C: STOR /pub/new.txt
+S: 150 Accepted data connection
+R: 2
+R: end
+S: 226 File successfully transferred
+C: MLST /pub/new.txt
+S: 250-Begin
+S:  type=file;size=7;modify=20200101000000;UNIX.mode=0644;UNIX.uid=1000;UNIX.gid=1000;unique=801g2c; /pub/new.txt
+S: 250 End.
+
+C: DELE /pub/new.txt
+S: 250 Deleted /pub/new.txt

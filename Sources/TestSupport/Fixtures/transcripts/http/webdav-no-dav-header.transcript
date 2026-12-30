@@ -1,0 +1,9 @@
+# http/webdav-no-dav-header.transcript: a web server without WebDAV: no DAV header, and an Allow header without PROPFIND.
+# Source: written by hand from the RFC. Not from a running server.
+
+C: OPTIONS /dav/ HTTP/1.1
+C:
+S: HTTP/1.1 200 OK
+S: Allow: GET, HEAD, OPTIONS
+S: Content-Length: 0
+S:

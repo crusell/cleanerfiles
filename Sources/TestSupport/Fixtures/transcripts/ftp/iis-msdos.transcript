@@ -1,0 +1,94 @@
+# ftp/iis-msdos.transcript
+# IIS with listings in the MS-DOS style, which is its default.
+# Source: client logs of IIS in the public issues 68, 179, 850, 1396 and 1820 of github.com/robinrodricks/FluentFTP.
+# Licence: none is stated for the logs; only the fixed texts of the server are taken, and names and dates are made up.
+# Taken: 2026-12-30
+# Not in those logs, so in our own words: the reply to REST.
+
+S: 220 Microsoft FTP Service
+C: USER demo
+S: 331 Password required
+C: PASS *
+S: 230 User logged in.
+C: FEAT
+S: 211-Extended features supported:
+S:  LANG EN*
+S:  UTF8
+S:  AUTH TLS;TLS-C;SSL;TLS-P;
+S:  PBSZ
+S:  PROT C;P;
+S:  CCC
+S:  HOST
+S:  SIZE
+S:  MDTM
+S:  REST STREAM
+S: 211 END
+C: OPTS UTF8 ON
+S: 200 OPTS UTF8 command successful - UTF8 encoding now ON.
+C: TYPE I
+S: 200 Type set to I.
+C: SYST
+S: 215 Windows_NT
+C: PWD
+S: 257 "/" is current directory.
+
+# The folder.
+C: EPSV
+S: 229 Entering Extended Passive Mode (|||{dataport}|)
+C: CWD /pub
+S: 250 CWD command successful.
+C: LIST -a
+S: 125 Data connection already open; Transfer starting.
+D: 01-01-20  12:00AM                    7 notes.txt
+D: 01-01-20  12:00AM       <DIR>          reports
+D: close
+S: 226 Transfer complete.
+
+# A download, and its rest from byte 2.
+C: EPSV
+S: 229 Entering Extended Passive Mode (|||{dataport}|)
+C: RETR /pub/notes.txt
+S: 125 Data connection already open; Transfer starting.
+D: hello
+D: close
+S: 226 Transfer complete.
+C: EPSV
+S: 229 Entering Extended Passive Mode (|||{dataport}|)
+C: REST 2
+S: 350 Restarting at 2.
+C: RETR /pub/notes.txt
+S: 125 Data connection already open; Transfer starting.
+D: llo
+D: close
+S: 226 Transfer complete.
+
+# A new file, first 5 bytes and then 2 more.
+C: SIZE /pub/new.txt
+S: 550 The system cannot find the file specified. 
+C: CWD /pub/new.txt
+S: 550 The system cannot find the file specified. 
+C: EPSV
+S: 229 Entering Extended Passive Mode (|||{dataport}|)
+C: STOR /pub/new.txt
+S: 125 Data connection already open; Transfer starting.
+R: 5
+R: end
+S: 226 Transfer complete.
+C: SIZE /pub/new.txt
+S: 213 5
+C: SIZE /pub/new.txt
+S: 213 5
+C: EPSV
+S: 229 Entering Extended Passive Mode (|||{dataport}|)
+C: REST 5
+S: 350 Restarting at 5.
+C: STOR /pub/new.txt
+S: 125 Data connection already open; Transfer starting.
+R: 2
+R: end
+S: 226 Transfer complete.
+C: SIZE /pub/new.txt
+S: 213 7
+
+C: DELE /pub/new.txt
+S: 250 DELE command successful.
