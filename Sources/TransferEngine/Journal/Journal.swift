@@ -826,12 +826,3 @@ package final class Journal {
             distrustsPartialData: try row.bool("distrusts_partial_data"))
     }
 }
-
-extension Row {
-    fileprivate func text(_ column: String) throws -> String {
-        guard let index = columns[column], case .text(let text) = values[index] else {
-            throw JournalError.unreadable(column: column)
-        }
-        return text
-    }
-}

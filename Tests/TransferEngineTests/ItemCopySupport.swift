@@ -280,6 +280,14 @@ extension FileSystem {
         try await setAttributes(path(text), AttributeChanges(modified: modified))
     }
 
+    /// The unfinished upload that another client leaves for `text`. Returns its id.
+    func leaveUpload(_ data: Data, at text: String, mode: WriteOptions.Mode = .truncate) async throws -> String {
+        let sink = try await openWrite(path(text), options: WriteOptions(mode: mode))
+        try await sink.write(data)
+        await sink.abort()
+        return try #require(await sink.uploadID)
+    }
+
     /// Nil if nothing is there.
     func content(_ text: String) async throws -> Data? {
         do { return try await readAll(path(text)) } catch VFSError.notFound { return nil }

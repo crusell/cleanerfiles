@@ -600,19 +600,12 @@ struct Unit_Transfer_DataPathQueue: SchedulerFixtures {
         return (from, to.view(capabilities: capabilities { $0.sinkPublishesAtomically = true }))
     }
 
-    /// The parts that another client has sent for `key`.
-    private func startUpload(of key: VFSPath, on fileSystem: InMemoryFileSystem) async throws -> String {
-        let sink = try await fileSystem.openWrite(key, options: WriteOptions(mode: .create))
-        try await sink.write(SeededContent(seed: 3).bytes(at: 0, count: 2 * 64 * 1024))
-        await sink.abort()
-        return try #require(await sink.uploadID)
-    }
-
     /// The item has a run, and is cancelled before it starts an upload: the clean-up must not take the one that is there.
     @Test func aCancelledCopyThatStartedNoUploadLeavesAForeignOne() async throws {
         let (from, memory) = try await foldersForAnUpload()
         let key = try path("to/x")
-        let foreign = try await startUpload(of: key, on: memory)
+        let foreign = try await memory.leaveUpload(
+            SeededContent(seed: 3).bytes(at: 0, count: 2 * 64 * 1024), at: "to/x", mode: .create)
 
         let atFinalName = Gate()
         var recorded = RecordingFileSystem(memory)
@@ -639,7 +632,8 @@ struct Unit_Transfer_DataPathQueue: SchedulerFixtures {
     func aCancelledCopyRemovesItsOwnUpload(isPaused: Bool) async throws {
         let (from, memory) = try await foldersForAnUpload()
         let key = try path("to/x")
-        let foreign = try await startUpload(of: key, on: memory)
+        let foreign = try await memory.leaveUpload(
+            SeededContent(seed: 3).bytes(at: 0, count: 2 * 64 * 1024), at: "to/x", mode: .create)
         let inFile = Gate()
         let hook = FaultyFileSystem.Fault.hook(.write, atBytes: UInt64(Self.stopsAt), { await inFile.pass() })
         let to = RecordingFileSystem(FaultyFileSystem(memory, faults: [hook]))

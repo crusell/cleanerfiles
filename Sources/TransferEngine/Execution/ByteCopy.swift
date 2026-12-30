@@ -13,8 +13,8 @@ package func copyBytes(
     var total: UInt64 = 0
     while let chunk = try await source.read(upTo: chunkSize) {
         try await control.willWrite(chunk.count)
-        control.isSending = sinkHasOwnLimits
-        defer { control.isSending = false }
+        if sinkHasOwnLimits { control.isSending = true }
+        defer { if sinkHasOwnLimits { control.isSending = false } }
         try await sink.write(chunk)
         total += UInt64(chunk.count)
         control.didWrite(chunk.count)

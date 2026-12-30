@@ -699,6 +699,7 @@ private struct Attempt {
         {
             throw VFSError.insufficientSpace
         }
+        let keepsUpload = resume(capabilities).keepsUpload
         let mode = offset.map { .resume(at: $0) } ?? (replaces && !isTemporary ? .truncate : WriteOptions.Mode.create)
         let options = attributes.adding(
             to: WriteOptions(
@@ -729,7 +730,7 @@ private struct Attempt {
                     throw VFSError.unsupported(operation: "resume")
                 }
             } else {
-                output = try await create(isTemporary, check, keepsUpload: resume(capabilities).keepsUpload) {
+                output = try await create(isTemporary, check, keepsUpload: keepsUpload) {
                     try await destination.openWrite(target, options: options)
                 }
             }
@@ -746,7 +747,7 @@ private struct Attempt {
                     try await start
                     + TransferEngine.copyBytes(
                         from: input, to: output, chunkSize: chunkSize, control: work.control,
-                        sinkHasOwnLimits: resume(capabilities).keepsUpload,
+                        sinkHasOwnLimits: keepsUpload,
                         afterWrite: { try await noteUpload(of: output) })
                 work.control.isStreaming = false
                 if offset != nil {

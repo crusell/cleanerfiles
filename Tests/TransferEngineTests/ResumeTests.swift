@@ -546,7 +546,7 @@ struct Unit_Transfer_Resume {
         try await source.setSource(content, longAgo)
         let destination = try await fromAndTo(far, Partial.upload.capabilities, partSize: chunk)
         if replaces { try await destination.put(old, at: "to/file") }
-        let other = try await Self.startUpload(on: destination)
+        let other = try await destination.leaveUpload(Self.foreign, at: "to/file")
 
         let recorded = RecordingFileSystem(destination)
         var setup = ItemCopySetup(source: source, try path("from/file"), destination: recorded, try path("to/file"))
@@ -571,18 +571,10 @@ struct Unit_Transfer_Resume {
     /// An empty file is written through the same name.
     @Test func aNewFileLeavesAForeignUploadAlone() async throws {
         let files = try await fromAndTo(far, Partial.upload.capabilities, partSize: chunk)
-        let other = try await Self.startUpload(on: files)
+        let other = try await files.leaveUpload(Self.foreign, at: "to/file")
         try await Performing(.createFile, to: (files, "to/file")).run()
         #expect(try await files.content("to/file") == Data())
         #expect(try await files.resumableWriteOffset(path("to/file"), uploadID: other) == UInt64(foreign.count))
-    }
-
-    /// What another client leaves for `/to/file`.
-    private static func startUpload(on fileSystem: InMemoryFileSystem) async throws -> String {
-        let sink = try await fileSystem.openWrite(path("to/file"), options: WriteOptions(mode: .truncate))
-        try await sink.write(foreign)
-        await sink.abort()
-        return try #require(await sink.uploadID)
     }
 
     /// The partial file of the first run shows on both sides, so it does not tell that they are one folder.

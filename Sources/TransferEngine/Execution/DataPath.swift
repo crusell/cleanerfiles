@@ -398,8 +398,7 @@ private struct MoveByRename {
             let outcome = try await exchange.settle(moveOf: work.item)
             if outcome != .notMoved {
                 // By the weak proof only, the old file stays.
-                var isOldRemoved = false
-                if outcome == .moved { isOldRemoved = try await exchange.removeOld() }
+                let isOldRemoved = outcome == .moved ? try await exchange.removeOld() : false
                 if !isOldRemoved { details.warn(ItemWarning.replacedFileNotRemoved) }
                 end()
                 return true

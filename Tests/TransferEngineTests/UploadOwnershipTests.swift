@@ -28,14 +28,6 @@ private func publishing(_ change: (inout Capabilities) -> Void = { _ in }) -> Ca
 }
 
 extension InMemoryFileSystem {
-    /// What another client leaves for `/to/file`.
-    fileprivate func startUpload(_ data: Data = twoParts) async throws -> String {
-        let sink = try await openWrite(path("to/file"), options: WriteOptions(mode: .truncate))
-        try await sink.write(data)
-        await sink.abort()
-        return try #require(await sink.uploadID)
-    }
-
     fileprivate func length(of upload: String?) async throws -> UInt64? {
         guard let upload else { return nil }
         return try await resumableWriteOffset(path("to/file"), uploadID: upload)
@@ -131,7 +123,7 @@ struct Unit_Transfer_UploadOwnership {
         try await first.interrupt()
         let own = try #require(first.setup.item.uploadID)
         #expect(try await first.destination.length(of: own) == UInt64(2 * chunk))
-        let other = try await first.destination.startUpload()
+        let other = try await first.destination.leaveUpload(twoParts, at: "to/file")
         if isOwnGone {
             let options = WriteOptions(mode: .truncate, uploadID: own)
             await (try await first.destination.openWrite(path("to/file"), options: options)).abort()
@@ -150,7 +142,7 @@ struct Unit_Transfer_UploadOwnership {
     @Test(arguments: [false, true])
     func anUploadThatWasThereBeforeIsLeftAlone(replaces: Bool) async throws {
         let copy = try await Case(Way(replaces: replaces))
-        let other = try await copy.destination.startUpload()
+        let other = try await copy.destination.leaveUpload(twoParts, at: "to/file")
         try await copy.checkIsDone(try await copy.run())
         #expect(copy.recorded.calls(.resumableWriteOffset) == [])
         #expect(try await copy.destination.length(of: other) == UInt64(2 * chunk))
@@ -195,10 +187,10 @@ struct Unit_Transfer_UploadOwnership {
 
     @Test func aCancelledItemDropsOnlyItsOwnUpload() async throws {
         let copy = try await Case(Way(replaces: true))
-        let before = try await copy.destination.startUpload()
+        let before = try await copy.destination.leaveUpload(twoParts, at: "to/file")
         try await copy.interrupt()
         let own = try #require(copy.setup.item.uploadID)
-        let after = try await copy.destination.startUpload()
+        let after = try await copy.destination.leaveUpload(twoParts, at: "to/file")
         try await copy.setup.discard()
         #expect(try await copy.destination.length(of: own) == nil)
         for other in [before, after] {
@@ -213,7 +205,7 @@ struct Unit_Transfer_UploadOwnership {
         var copy = try await Case()
         copy.setup.details.isDirectPartial = true
         copy.setup.details.sourceSnapshot = Snapshot(size: UInt64(content.count), modified: longAgo, etag: nil)
-        let other = try await copy.destination.startUpload()
+        let other = try await copy.destination.leaveUpload(twoParts, at: "to/file")
         if isDiscarded {
             try await copy.setup.discard()
             #expect(copy.recorded.calls(.openWrite) == [])

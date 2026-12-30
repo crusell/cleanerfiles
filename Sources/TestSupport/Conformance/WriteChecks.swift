@@ -378,24 +378,12 @@ extension Conformance {
 
     // MARK: - Helpers
 
+    /// Returns the `uploadID` of the sink after the write and after `abort`.
+    @discardableResult
     private static func abortedWrite(
-        _ context: ConformanceContext, _ path: VFSPath, _ data: Data, expectedSize: Int
-    ) async throws {
-        let options = WriteOptions(mode: .create, expectedSize: UInt64(expectedSize))
-        let sink = try await context.fileSystem.openWrite(path, options: options)
-        do {
-            try await sink.write(Data(data))
-        } catch {
-            await sink.abort()
-            throw error
-        }
-        await sink.abort()
-    }
-
-    /// Writes `data`, aborts and returns the id of the upload, which the sink has once a part is stored.
-    private static func interruptedUpload(
-        _ context: ConformanceContext, _ path: VFSPath, _ data: Data, mode: WriteOptions.Mode, expectedSize: Int
-    ) async throws -> String {
+        _ context: ConformanceContext, _ path: VFSPath, _ data: Data, mode: WriteOptions.Mode = .create,
+        expectedSize: Int
+    ) async throws -> (written: String?, aborted: String?) {
         let options = WriteOptions(mode: mode, expectedSize: UInt64(expectedSize))
         let sink = try await context.fileSystem.openWrite(path, options: options)
         let written: String?
@@ -407,7 +395,14 @@ extension Conformance {
             throw error
         }
         await sink.abort()
-        let aborted = await sink.uploadID
+        return (written, await sink.uploadID)
+    }
+
+    /// Writes `data`, aborts and returns the id of the upload, which the sink has once a part is stored.
+    private static func interruptedUpload(
+        _ context: ConformanceContext, _ path: VFSPath, _ data: Data, mode: WriteOptions.Mode, expectedSize: Int
+    ) async throws -> String {
+        let (written, aborted) = try await abortedWrite(context, path, data, mode: mode, expectedSize: expectedSize)
         try context.require(written != nil, "a sink that has stored a part has no uploadID")
         try context.require(aborted == written, "abort changed the uploadID of a sink that keeps parts")
         return written ?? ""
