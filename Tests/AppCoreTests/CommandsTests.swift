@@ -1,9 +1,11 @@
-import AppCore
+import EngineProtocol
 import Foundation
 import Observation
 import TestSupport
 import Testing
 import VFS
+
+@testable import AppCore
 
 /// Changes files in the active pane, the other one, or both.
 private let changesActivePane: [Command] = [
@@ -450,7 +452,7 @@ struct Unit_App_Commands {
             "Select All", "Move Focus Row Up", "Down", "Toggle Focus Row", "Cancel loading or a long operation",
             "Home", "Desktop", "Documents", "Downloads", "Go to Folder…", "Same Folder in Other Pane",
             "Focus Next Region", "Focus Previous Region", "CleanerFiles Help", "Keyboard Shortcuts",
-            "Find", "Filter in Pane", "Show Parent Folder Row",
+            "Find", "Filter in Pane", "Show Parent Folder Row", "Transfers",
         ]
         for (item, commands) in CommandRow.commands where !works.contains(item) {
             for command in commands {
@@ -460,5 +462,40 @@ struct Unit_App_Commands {
         }
         #expect(tab.location == (try location("a", "b")))
         #expect(pane.tabs.count == 1)
+    }
+
+    // MARK: - Commands of the transfer queue
+
+    @Test("The commands of the queue are not available without one, and say with one whether there is a job for them")
+    func transfers() async throws {
+        let queue: [Command] = [.pauseAllTransfers, .resumeAllTransfers, .clearCompletedTransfers]
+        for command in queue + [.copyToOtherPane] {
+            #expect(window.state(of: command) == .disabled(.notAvailableYet))
+        }
+
+        let engine = JobEngineDouble()
+        let transfers = TransferQueueModel(engine: engine.engine)
+        let window = WindowModel(
+            first: PaneModel(tab: TabModel(location: try location("a"))),
+            second: PaneModel(tab: TabModel(location: try location("b"))), transfers: transfers)
+        #expect(window.state(of: .copyToOtherPane) == .disabled(.nothingSelected))
+        for command in queue { #expect(window.state(of: command) == .disabled(.nothingToCancel)) }
+
+        let id = UUID()
+        for (state, enabled, request) in [
+            (JobState.running, Command.pauseAllTransfers, Request.pause(id)),
+            (.paused, .resumeAllTransfers, .resume(id)),
+            (.completed, .clearCompletedTransfers, .removeJobs([id])),
+            (.failed, .clearCompletedTransfers, .removeJobs([id])),
+        ] {
+            try await transfers.load([transferJob(id, state)], from: engine)
+            for command in queue {
+                #expect(
+                    window.state(of: command) == (command == enabled ? .enabled : .disabled(.nothingToCancel)),
+                    "\(command.id), \(state)")
+            }
+            window.perform(enabled)
+            try await engine.next(request).fail(.cancelled)
+        }
     }
 }

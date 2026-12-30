@@ -37,6 +37,7 @@ struct MainWindowView: View {
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
         .onChange(of: hasRoomForSidebar, initial: true) { window.model.hasRoomForSidebar = $1 }
         .focusedSceneValue(\.mainWindow, window.model)
+        .modifier(EjectAlerts(window: window))
         .onAppear {
             for id in others() { openWindow(id: Self.sceneID, value: id) }
         }
@@ -66,6 +67,56 @@ private struct WindowTitle: ViewModifier {
         content
             .navigationTitle(folder.title)
             .navigationSubtitle(folder.subtitle)
+    }
+}
+
+/// What an eject asks or says, in the window that asked for it. Apart from the window, as `WindowTitle` is.
+private struct EjectAlerts: ViewModifier {
+    let window: MainWindow
+
+    func body(content: Content) -> some View {
+        let eject = window.eject
+        let prompt = eject.prompt.flatMap { $0.window == window.model.id ? $0.prompt : nil }
+        let alert = prompt.map(EjectAlertContent.init)
+        // The buttons answer the prompt. The system also clears the binding after `confirm`, and the next prompt must
+        // not be dismissed by that.
+        content.alert(
+            alert?.title ?? "", isPresented: Binding(get: { prompt != nil }, set: { _ in }), presenting: alert
+        ) { alert in
+            Button(alert.confirm, role: alert.isDestructive ? .destructive : nil) { eject.confirm() }
+            Button(String(localized: "eject.cancel", bundle: .module), role: .cancel) { eject.dismiss() }
+        } message: { alert in
+            Text(alert.message)
+        }
+    }
+}
+
+/// The texts of one prompt of `EjectModel`.
+struct EjectAlertContent: Equatable {
+    let title: String
+    let message: String
+    /// The button beside Cancel.
+    let confirm: String
+    let isDestructive: Bool
+
+    init(_ prompt: EjectModel.Prompt) {
+        switch prompt {
+        case .cancelTransfers(let volume, let jobs):
+            title = String(localized: "eject.transfers.title \(jobs)", bundle: .module)
+            message = String(localized: "eject.transfers.text \(volume)", bundle: .module)
+            confirm = String(localized: "eject.transfers.confirm", bundle: .module)
+            isDestructive = true
+        case .inUse(let volume):
+            title = String(localized: "eject.failed.title \(volume)", bundle: .module)
+            message = String(localized: "eject.inUse.text \(volume)", bundle: .module)
+            confirm = String(localized: "eject.tryAgain", bundle: .module)
+            isDestructive = false
+        case .failed(let volume, let error):
+            title = String(localized: "eject.failed.title \(volume)", bundle: .module)
+            message = error.transferReason ?? String(localized: "eject.failed.text", bundle: .module)
+            confirm = String(localized: "eject.tryAgain", bundle: .module)
+            isDestructive = false
+        }
     }
 }
 

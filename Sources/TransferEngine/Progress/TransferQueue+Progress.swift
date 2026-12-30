@@ -1,5 +1,6 @@
 import EngineProtocol
 import Foundation
+import Synchronization
 import VFS
 
 /// `jobProgress` and `jobStateChanged` (transfers.md section 12). Without `onEvent` nothing here keeps or does
@@ -11,6 +12,13 @@ import VFS
 extension TransferQueue {
     /// While a job runs, the directories that no state change has taken along are sent this often at most.
     private static let directoryInterval: Duration = .seconds(1)
+
+    /// How many state changes this process has sent. Not one for each queue: after a halt or an orderly end the next
+    /// queue of the process goes on with it.
+    private static let sentStateChanges = Atomic<UInt64>(0)
+
+    /// For `Job.revision`. A queue without `onEvent` sends no change that a job could be older than.
+    var revision: UInt64 { onEvent == nil ? 0 : Self.sentStateChanges.load(ordering: .relaxed) }
 
     /// Call after every change of a job that the journal has.
     func report(_ record: ActiveJob) {
@@ -49,7 +57,8 @@ extension TransferQueue {
             changedDirectories: record.progress.changedDirectories.sorted {
                 Self.sortKey($0).lexicographicallyPrecedes(Self.sortKey($1)) { $0.lexicographicallyPrecedes($1) }
             },
-            summary: job.summary)
+            summary: job.summary,
+            revision: Self.sentStateChanges.wrappingAdd(1, ordering: .relaxed).newValue)
         record.progress.changedDirectories = []
         record.progress.lastStateChange = now
         send(coalescer.stateChanged(change, at: now))

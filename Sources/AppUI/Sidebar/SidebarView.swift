@@ -102,7 +102,7 @@ struct SidebarView: View {
                 .contextMenu {
                     if item.canEject {
                         Button {
-                            Task { await sidebar.eject(path) }
+                            window.eject.eject(path, name: item.name, from: model.id)
                         } label: {
                             Text("sidebar.eject", bundle: .module)
                         }

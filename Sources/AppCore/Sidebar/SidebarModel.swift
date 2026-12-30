@@ -161,7 +161,7 @@ public final class SidebarModel {
         }
     }
 
-    // MARK: - Opening and ejecting
+    // MARK: - Opening
 
     /// Where the item leads now. Stores the new place of a favourite that was renamed or moved. nil when there is no such
     /// folder, and the item then says so.
@@ -192,13 +192,6 @@ public final class SidebarModel {
         }
     }
 
-    public func eject(_ volume: VFSPath) async {
-        do {
-            try await services.eject(volume)
-        } catch {
-            log.warning("Cannot eject a volume: \(.public(String(reflecting: type(of: error))))")
-        }
-    }
 }
 
 extension FolderServices {

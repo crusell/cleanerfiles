@@ -442,8 +442,8 @@ Mockup: [06-transfers.html](mockups/06-transfers.html).
 
 ### 12.1 Where transfers show up
 
-1. **Toolbar item**: idle shows `arrow.up.arrow.down`; active shows a determinate ring of overall progress and the active count; a failed or waiting-for-decision transfer adds an orange dot. Click: popover summary. The Dock icon shows the same overall progress bar.
-2. **Popover summary** (glass, 320 wide): up to five most relevant rows (needs decision first, then active, then failed), each with name, direction, thin progress bar and speed or time left; a "Show All" link opens the panel.
+1. **Toolbar item**: idle shows `arrow.up.arrow.down`; active shows a determinate ring of overall progress and the active count; a failed or waiting-for-decision transfer, or a problem of the queue itself, adds an orange dot. Click: popover summary. The Dock icon shows the same overall progress bar.
+2. **Popover summary** (glass, 320 wide): up to five most relevant rows (needs decision first, then active, then failed), each with name, direction, thin progress bar and speed or time left; above them the title of each banner that the panel shows; a "Show All" link opens the panel.
 3. **Bottom panel, Transfers tab**: the full queue.
 4. **Row accessories** in panes (section 8.2).
 5. **Notification** when a batch finishes or needs a decision while Cleaner is in the background (setting).
@@ -452,13 +452,14 @@ Mockup: [06-transfers.html](mockups/06-transfers.html).
 
 Header: tab control; filter segmented control (All, Active, Failed, Done, each with a count); total speed and time left; Pause All / Resume All; Clear Completed; close.
 
-Table (`NSOutlineView`, 30 pt rows, opaque): columns direction icon, Name, From → To (or the state text), Progress (bar and percentage), Speed, Time Left, row actions. A multi-item operation is one group row (bold, disclosure triangle, aggregate progress) with its files beneath. Rows are selectable; Space pauses or resumes; ⌫ removes or cancels (with confirmation if active); Return reveals the destination.
+Table (`NSTableView` with expandable rows, 30 pt rows, opaque): columns direction icon, Name, From → To (or the state text), Progress (bar and percentage), Speed, Time Left, row actions. A multi-item operation is one group row (bold, disclosure triangle, aggregate progress) with its files beneath. Rows are selectable; Space pauses or resumes; ⌫ removes or cancels (with confirmation if active); Return reveals the destination.
 
 | Row state | Progress bar | State text (in From → To column, secondary unless noted) | Row action |
 |---|---|---|---|
 | Waiting | none | "Waiting" | cancel |
-| Active | accent, determinate | "2.0 of 3.2 MB" | pause |
+| Active | accent, determinate | "From → To · 2.0 of 3.2 MB" | pause |
 | Paused (user) | grey | "Paused" | resume |
+| Paused (destination full, or after a restart) | grey | "Paused: the destination is full", "Paused after a restart" | resume |
 | Paused (offline) | grey | "Waiting for connection" | none (resumes itself) |
 | Needs decision | none | orange "Needs decision: file exists" | "Resolve…" |
 | Failed | red at the reached fraction | red "Failed: reason" | "Retry" |

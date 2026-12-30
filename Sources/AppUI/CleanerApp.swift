@@ -33,15 +33,25 @@ public struct CleanerApp: App {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let windows = MainWindows(
+    /// The engine and the windows need each other, so each gets the other when it is first asked for. Nothing is launched
+    /// before `start`.
+    private(set) lazy var engine: AppEngine = AppEngine(
+        listings: { [weak self] in self?.windows.openListings ?? [] },
+        directoriesChanged: { [weak self] in self?.windows.directoriesChanged($0) })
+    private(set) lazy var windows: MainWindows = MainWindows(
         arguments: CommandLine.arguments,
         // The first one is "None".
         tags: Array(NSWorkspace.shared.fileLabels.dropFirst()),
-        defaults: .standard
+        defaults: .standard, transfers: engine.transfers
     ) { url in
         // Tells the user itself when no app can open the file.
         NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
     }
+    private lazy var quitGate: QuitGate = QuitGate(transfers: engine.transfers, engine: engine.jobs)
+    private var quitPrompt: QuitPrompt?
+    private var dockProgress: DockProgress?
+    /// Ordered out while the app waits to quit, front to back.
+    private var hiddenWindows: [NSWindow] = []
     private var keyMonitor: Any?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -57,12 +67,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return event
         }
+        quitGate.onReply = { NSApplication.shared.reply(toApplicationShouldTerminate: $0) }
+        // Not from a task of the main actor: `terminate` waits for the reply, and no other such task could run. The run
+        // loop calls this.
+        quitGate.onTerminate = {
+            NSApplication.shared.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
+        }
+        quitGate.onHideWindows = { [weak self] in self?.hideWindows() }
+        quitGate.onBringForward = { [weak self] in self?.showWindows() }
+        quitPrompt = QuitPrompt(gate: quitGate)
+        dockProgress = DockProgress(transfers: engine.transfers)
+        engine.start()
+    }
+
+    /// After `.terminateLater` AppKit runs the run loop in the mode of a modal panel. That mode is one of the common
+    /// modes, so the main queue is served: the alert, the events of the engine and the reply to `prepareShutdown`.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        quitGate.shouldTerminate() == .now ? .terminateNow : .terminateLater
     }
 
     /// The windows close after this.
     func applicationWillTerminate(_ notification: Notification) { windows.appWillQuit() }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// A click on the Dock icon.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard !hiddenWindows.isEmpty else { return true }
+        showWindows()
+        return false
+    }
+
+    /// Ordered out, not closed: a window that is closed is not restored.
+    private func hideWindows() {
+        let application = NSApplication.shared
+        // Front to back. A miniaturised window is not among the ordered ones.
+        let shown = application.orderedWindows.filter(\.isVisible) + application.windows.filter(\.isMiniaturized)
+        let hiding = shown.filter(\.canBecomeMain)
+        hiddenWindows = Self.hidden(hiding, before: hiddenWindows)
+        for window in hiding { window.orderOut(nil) }
+    }
+
+    /// The user can choose to wait again while windows are hidden, which then have to come back too.
+    static func hidden(_ windows: [NSWindow], before earlier: [NSWindow]) -> [NSWindow] {
+        windows + earlier.filter { !windows.contains($0) }
+    }
+
+    private func showWindows() {
+        guard !hiddenWindows.isEmpty else { return }
+        // The front one last.
+        for window in hiddenWindows.reversed() { window.makeKeyAndOrderFront(nil) }
+        hiddenWindows = []
+        NSApplication.shared.activate()
+    }
 }
 
 extension NSEvent {

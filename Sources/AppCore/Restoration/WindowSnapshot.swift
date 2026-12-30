@@ -38,6 +38,8 @@ struct WindowSnapshot: Codable, Equatable {
     var showsTabBar: Bool
     var showsHiddenFiles: Bool
     var sidebarVisible: Bool
+    /// nil in a snapshot of a version that had no bottom panel.
+    var bottomPanel: BottomPanelState?
     var first: Pane
     var second: Pane
 
@@ -60,6 +62,7 @@ struct WindowSnapshot: Codable, Equatable {
         showsTabBar = window.showsTabBar
         showsHiddenFiles = window.showsHiddenFiles
         sidebarVisible = window.sidebarVisible
+        bottomPanel = window.bottomPanel
         first = Pane(window.panes.first)
         second = Pane(window.panes.second)
     }
@@ -101,11 +104,11 @@ extension WindowSnapshot.Tab {
 extension WindowModel {
     convenience init(
         _ snapshot: WindowSnapshot, id: WindowID, homeFolder: VFSPath, recentFolders: RecentFolders,
-        settings: SettingsModel
+        settings: SettingsModel, transfers: TransferQueueModel? = nil
     ) {
         self.init(
             id: id, first: PaneModel(snapshot.first), second: PaneModel(snapshot.second), homeFolder: homeFolder,
-            recentFolders: recentFolders, settings: settings)
+            recentFolders: recentFolders, settings: settings, transfers: transfers)
         frame = snapshot.frame
         layout = snapshot.layout
         activePane = snapshot.activePane
@@ -116,5 +119,6 @@ extension WindowModel {
         showsTabBar = snapshot.showsTabBar
         showsHiddenFiles = snapshot.showsHiddenFiles
         sidebarVisible = snapshot.sidebarVisible
+        if let panel = snapshot.bottomPanel { bottomPanel = panel }
     }
 }

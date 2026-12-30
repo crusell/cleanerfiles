@@ -128,9 +128,13 @@ package actor TransferQueue: ExpansionOwner {
     }
 
     /// Every job in the journal, in queue order. Works also when the queue has halted, but not after `endInOrder`.
+    /// Without an `await`, so that every change sent so far is in the jobs and has at most their revision.
     package func jobs() throws -> [Job] {
         if let haltError = haltError as? QueueHasShutDown { throw haltError }
-        return try journal.jobs().map(\.job)
+        var jobs = try journal.jobs().map(\.job)
+        let revision = revision
+        for index in jobs.indices { jobs[index].revision = revision }
+        return jobs
     }
 
     /// The jobs that have not ended, from memory and in no order.

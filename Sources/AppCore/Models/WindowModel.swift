@@ -39,6 +39,16 @@ public final class WindowModel {
     var showsSidebar: Bool { sidebarVisible && hasRoomForSidebar }
     /// Follows the focus, and setting it moves the focus.
     public var sidebarHasFocus = false
+    /// Hiding it moves the focus to the active pane.
+    public var bottomPanel = BottomPanelState() {
+        didSet {
+            guard oldValue.tab != nil, bottomPanel.tab == nil else { return }
+            bottomPanelHasFocus = false
+            onFocusFileView?()
+        }
+    }
+    /// Follows the focus, and setting it moves the focus, as `sidebarHasFocus` does.
+    public var bottomPanelHasFocus = false
     /// The part of the pane area that the first pane has when both show, from 0 to 1.
     public var paneSplit = 0.5
     /// The place and size on the screen, as AppKit writes them. Set by whoever shows the window.
@@ -63,16 +73,20 @@ public final class WindowModel {
     let homeFolder: VFSPath
     public let recentFolders: RecentFolders
     public let settings: SettingsModel
+    /// The queue of the app. nil without an engine.
+    public let transfers: TransferQueueModel?
 
     public init(
         id: WindowID = WindowID(), first: PaneModel, second: PaneModel, homeFolder: VFSPath = LocalFS.homeFolder,
-        recentFolders: RecentFolders = RecentFolders(), settings: SettingsModel = SettingsModel()
+        recentFolders: RecentFolders = RecentFolders(), settings: SettingsModel = SettingsModel(),
+        transfers: TransferQueueModel? = nil
     ) {
         self.id = id
         panes = (first, second)
         self.homeFolder = homeFolder
         self.recentFolders = recentFolders
         self.settings = settings
+        self.transfers = transfers
     }
 
     public func pane(_ side: PaneSide) -> PaneModel {
@@ -122,16 +136,31 @@ public final class WindowModel {
         onFocusFileView?()
     }
 
-    /// Moves the focus by `step` among the visible regions: the sidebar and the panes. The bottom panel and the
-    /// inspector come with their views.
+    private enum Region: Equatable {
+        case sidebar
+        case pane(PaneSide)
+        case bottomPanel
+    }
+
+    /// Moves the focus by `step` among the visible regions: the sidebar, the panes and the bottom panel. The inspector
+    /// comes with its view.
     func moveFocus(by step: Int) {
-        let regions = (showsSidebar ? [nil] : []) + visiblePanes.map(Optional.some)
-        let current = regions.firstIndex(of: sidebarHasFocus ? nil : activePane) ?? 0
-        if let side = regions[(current + step + regions.count) % regions.count] {
+        let regions =
+            (showsSidebar ? [Region.sidebar] : []) + visiblePanes.map(Region.pane)
+            + (bottomPanel.tab == nil ? [] : [.bottomPanel])
+        let focused: Region = sidebarHasFocus ? .sidebar : bottomPanelHasFocus ? .bottomPanel : .pane(activePane)
+        let current = regions.firstIndex(of: focused) ?? 0
+        switch regions[(current + step + regions.count) % regions.count] {
+        case .pane(let side):
             activePane = side
             onFocusFileView?()
-        } else {
+            bottomPanelHasFocus = false
+        case .sidebar:
+            bottomPanelHasFocus = false
             sidebarHasFocus = true
+        case .bottomPanel:
+            sidebarHasFocus = false
+            bottomPanelHasFocus = true
         }
     }
 

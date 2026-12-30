@@ -16,6 +16,15 @@ struct PaneChrome: PaneChromeProvider {
         return controller
     }
 
+    func bottomPanel(in window: MainWindow) -> NSViewController? {
+        guard let transfers = window.model.transfers else { return nil }
+        let model = TransfersPanelModel(window: window, transfers: transfers)
+        let controller = NSHostingController(rootView: BottomPanelView(model: model))
+        // The slot sets the size.
+        controller.sizingOptions = []
+        return controller
+    }
+
     func searchBar(in folder: PaneFolder) -> NSViewController? {
         guard folder.tab.search != nil else { return nil }
         let controller = NSHostingController(rootView: SearchBar(folder: folder))

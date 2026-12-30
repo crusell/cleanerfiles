@@ -9,12 +9,14 @@ public final class MainWindow {
     public let folders: (first: PaneFolder, second: PaneFolder)
     public let sidebar: SidebarModel
     public let searchField: SearchFieldModel
+    /// The same one in all windows.
+    public let eject: EjectModel
     private let services: FolderServices
     private let openFile: @MainActor (URL) -> Void
     private let store: WindowStore?
 
     init(
-        model: WindowModel, services: FolderServices, sidebar: SidebarModel, store: WindowStore?,
+        model: WindowModel, services: FolderServices, sidebar: SidebarModel, eject: EjectModel, store: WindowStore?,
         openFile: @escaping @MainActor (URL) -> Void
     ) {
         self.model = model
@@ -25,6 +27,7 @@ public final class MainWindow {
         )
         self.services = services
         self.sidebar = sidebar
+        self.eject = eject
         searchField = SearchFieldModel(window: model)
         self.openFile = openFile
         model.onOpen = { [weak self] in self?.openSelection() }
@@ -40,7 +43,10 @@ public final class MainWindow {
     public func didBecomeKey() { store?.becameKey(model.id) }
 
     /// The user has closed the window, or the app quits.
-    public func willClose() { store?.closed(model.id) }
+    public func willClose() {
+        store?.closed(model.id)
+        eject.windowClosed(model.id)
+    }
 
     public enum Target: Sendable { case activePane, newTab, otherPane }
 
@@ -117,14 +123,17 @@ public final class MainWindows {
     private let recentFolders = RecentFolders()
     private let settings: SettingsModel
     private let services: FolderServices
+    private let transfers: TransferQueueModel?
     private let openFile: @MainActor (URL) -> Void
+    private lazy var eject = EjectModel(
+        transfers: transfers, leave: { [weak self] in self?.leave(volume: $0) }, eject: services.eject)
 
     /// `tags` are the names of the system's labels, and `openFile` opens a file in its default app. AppCore does not
     /// import AppKit. The windows are kept in `defaults`, but not when the arguments name the folders to open. The
     /// settings are kept there in either case.
     public init(
         arguments: [String], services: FolderServices = .system, tags: [String] = [], defaults: UserDefaults? = nil,
-        openFile: @escaping @MainActor (URL) -> Void
+        transfers: TransferQueueModel? = nil, openFile: @escaping @MainActor (URL) -> Void
     ) {
         launchFolders = LaunchFolders(arguments: arguments, homeFolder: services.homeFolder)
         store = launchFolders == nil ? defaults.map { WindowStore($0) } : nil
@@ -132,6 +141,7 @@ public final class MainWindows {
         settings = SettingsModel(defaults)
         sidebar = SidebarModel(services: services, tags: tags)
         self.services = services
+        self.transfers = transfers
         self.openFile = openFile
     }
 
@@ -152,7 +162,8 @@ public final class MainWindows {
     public func window(_ id: WindowID) -> MainWindow {
         if let window = windows[id]?.window { return window }
         let window = MainWindow(
-            model: model(id), services: services, sidebar: sidebar, store: store, openFile: openFile)
+            model: model(id), services: services, sidebar: sidebar, eject: eject, store: store,
+            openFile: openFile)
         windows = windows.filter { $0.value.window != nil }
         windows[id] = Weak(window: window)
         return window
@@ -161,7 +172,8 @@ public final class MainWindows {
     private func model(_ id: WindowID) -> WindowModel {
         if let snapshot = store?.snapshot(of: id) {
             return WindowModel(
-                snapshot, id: id, homeFolder: services.homeFolder, recentFolders: recentFolders, settings: settings)
+                snapshot, id: id, homeFolder: services.homeFolder, recentFolders: recentFolders, settings: settings,
+                transfers: transfers)
         }
         defer { launchFolders = nil }
         func pane(_ path: VFSPath?) -> PaneModel {
@@ -169,6 +181,36 @@ public final class MainWindows {
         }
         return WindowModel(
             id: id, first: pane(launchFolders?.left), second: pane(launchFolders?.right),
-            homeFolder: services.homeFolder, recentFolders: recentFolders, settings: settings)
+            homeFolder: services.homeFolder, recentFolders: recentFolders, settings: settings,
+            transfers: transfers)
+    }
+
+    // MARK: - All windows
+
+    private var open: [MainWindow] { windows.values.compactMap(\.window) }
+
+    private var openTabs: [TabModel] { open.flatMap { $0.model.panes.first.tabs + $0.model.panes.second.tabs } }
+
+    /// The listings of every tab, those of its columns too, with the file system of its folder.
+    public var openListings: [(fileSystem: FileSystemID, listing: ListingModel)] {
+        openTabs.flatMap { tab in tab.listings.map { (tab.location.fileSystem, $0) } }
+    }
+
+    /// Reads these folders again in every pane that shows one of them.
+    public func directoriesChanged(_ directories: [Location]) {
+        let directories = Set(directories)
+        for window in open {
+            window.folders.first.directoriesChanged(directories)
+            window.folders.second.directoriesChanged(directories)
+        }
+    }
+
+    /// Sends every tab that is on the volume with this mount point to the home folder.
+    func leave(volume: VFSPath) {
+        let home = Location(fileSystem: .local, path: services.homeFolder)
+        for tab in openTabs
+        where tab.location.fileSystem == .local && tab.location.path.components.starts(with: volume.components) {
+            tab.navigate(to: home)
+        }
     }
 }

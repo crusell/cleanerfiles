@@ -114,6 +114,16 @@ public final class EngineClient: Sendable {
         }
     }
 
+    /// Ends the session, but not the client: the next request makes a new one, whose `hello` opens a queue again that
+    /// has halted. Running requests fail with `cancelled`. This is not a crash, so the status becomes `idle`. Does
+    /// nothing without a session, so also after `close` and while `stopped`.
+    public func renewSession() {
+        let session = state.withLock { state in
+            state.session == nil ? nil : end(&state, as: .idle)
+        }
+        session?.close()
+    }
+
     /// Ends the client. Running requests fail with `cancelled`, later ones with `connectionLost`. More than one call is
     /// fine.
     public func close() {

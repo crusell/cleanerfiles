@@ -120,6 +120,14 @@ public final class PaneFolder {
         visit.refresh.request()
     }
 
+    /// A job has changed these folders. A pane that is hidden reads its folder again when it is shown.
+    func directoriesChanged(_ directories: Set<Location>) {
+        if isVisible, let visit, isCurrent(visit), visit.search == nil, directories.contains(visit.location) {
+            visit.refresh.request()
+        }
+        columnListings.refresh(in: directories)
+    }
+
     /// The folder that the user typed for the current tab. Does not look whether it exists.
     public func path(typed text: String) async throws -> VFSPath {
         let location = tab.location
@@ -181,7 +189,8 @@ public final class PaneFolder {
             Task { [weak folder] in folder?.followColumns() }
         }
         let isVisible = window.visiblePanes.contains(side)
-        columnListings.follow(isVisible ? tab.folderColumns.filter { !$0.isActive } : [])
+        let columns = isVisible ? tab.folderColumns.filter { !$0.isActive } : []
+        columnListings.follow(columns)
     }
 
     /// Whether the pane still shows this visit. Also right after a navigation that `follow` has not dealt with yet.
