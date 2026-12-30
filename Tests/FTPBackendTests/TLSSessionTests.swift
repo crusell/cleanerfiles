@@ -69,7 +69,7 @@ struct Unit_FTP_TLSSession {
     @Test(arguments: [TLSVersion.tlsv12, .tlsv13])
     func aDataConnectionWithAnotherCertificateFails(version: TLSVersion) async throws {
         try await TLSServer.with(version) { server in
-            try await TLSServer.with(version) { other in
+            try await TLSServer.with(version, hasOwnCertificate: true) { other in
                 var configuration = server.clientConfiguration()
                 configuration.trustRoots = .certificates([server.certificate, other.certificate])
                 let session = try TLSSession(configuration: configuration, serverHostname: "localhost")

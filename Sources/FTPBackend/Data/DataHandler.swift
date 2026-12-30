@@ -168,7 +168,7 @@ final class DataHandler: ChannelInboundHandler {
         isAtEnd = false
         fail(error)
         // Also after `finish()`, when the socket still waits for the server.
-        closeSocket()
+        context?.closeWithoutTLS()
     }
 
     /// Closes everything. Returns the error that stays, which is the first one.
@@ -179,18 +179,12 @@ final class DataHandler: ChannelInboundHandler {
         self.error = error
         listener?.close(promise: nil)
         listener = nil
-        closeSocket()
+        context?.closeWithoutTLS()
         connecting.fail(error)
         opening.fail(error)
         reader?.fail(error)
         reader = nil
         return error
-    }
-
-    private func closeSocket() {
-        // From its own context the close does not pass through the TLS handler, which would wait for the server.
-        let tls = try? context?.pipeline.syncOperations.context(handlerType: NIOSSLClientHandler.self)
-        (tls ?? context)?.close(promise: nil)
     }
 
     // MARK: - Events of the channel

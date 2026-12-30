@@ -417,7 +417,7 @@ struct Unit_FTP_ControlTLS {
     func everythingAfterAUTHTLSIsEncrypted(protocol: ConnectionProtocol) async throws {
         let server = FTPSServer()
         try await server.run(isImplicit: `protocol` == .ftpsImplicit) { tls in
-            let session = try await connect(`protocol`, to: tls)
+            let session = try await logIn(`protocol`, to: tls)
             await session.disconnect()
         }
         var expected = [
@@ -431,7 +431,7 @@ struct Unit_FTP_ControlTLS {
         let server = FTPSServer(refusing: ["PROT P"])
         try await server.run(isImplicit: false) { tls in
             await #expect(throws: VFSError.unsupported(operation: "PROT P")) {
-                _ = try await connect(.ftpsExplicit, to: tls)
+                _ = try await logIn(.ftpsExplicit, to: tls)
             }
         }
         #expect(server.lines.last?.text == "PROT P")
@@ -445,7 +445,7 @@ struct Unit_FTP_ControlTLS {
             configuration.trustRoots = .certificates([])
             let trustsNothing = configuration
             let error = await #expect(throws: VFSError.self) {
-                _ = try await connect(`protocol`, to: tls, configuration: trustsNothing)
+                _ = try await logIn(`protocol`, to: tls, configuration: trustsNothing)
             }
             #expect(error == .certificateRejected(reason: "the certificate could not be verified"))
         }
@@ -457,7 +457,7 @@ struct Unit_FTP_ControlTLS {
         let server = FTPSServer()
         try await server.run(isImplicit: false) { tls in
             await #expect(throws: VFSError.certificateRejected(reason: "the certificate could not be verified")) {
-                _ = try await connect(.ftpsExplicit, to: tls, host: "127.0.0.1")
+                _ = try await logIn(.ftpsExplicit, to: tls, host: "127.0.0.1")
             }
         }
         #expect(!server.lines.contains { $0.text != "AUTH TLS" })
@@ -477,7 +477,7 @@ struct Unit_FTP_ControlTLS {
     @Test func cancellationDoesNotWaitForTheEndOfTLS() async throws {
         let server = FTPSServer(silentAfter: "NOOP")
         try await server.run(isImplicit: true) { tls in
-            let session = try await connect(.ftpsImplicit, to: tls)
+            let session = try await logIn(.ftpsImplicit, to: tls)
             let command = Task { try await session.command(CommandLine("NOOP")) }
             try await waitUntil { server.lines.last?.text == "NOOP" }
             let time = try await ContinuousClock().measure {
@@ -511,17 +511,18 @@ struct Unit_FTP_ControlTLS {
         #expect(time < .seconds(1))
         await #expect(throws: VFSError.cancelled) { try await task.value }
     }
+}
 
-    private func connect(
-        _ protocol: ConnectionProtocol, to server: TLSServer, host: String = "localhost",
-        configuration: TLSConfiguration? = nil
-    ) async throws -> FTPSession {
-        let configuration = configuration ?? server.clientConfiguration()
-        var spec = spec(`protocol`, port: UInt16(server.port))
-        spec.host = host
-        return try await FTPSession.connect(
-            to: spec, makeTLSConfiguration: { configuration }, needCredential: { _ in Secret(bytes: "secret".utf8) })
-    }
+/// Logs in as `demo`, and trusts the certificate of `server` if `configuration` does not say otherwise.
+func logIn(
+    _ protocol: ConnectionProtocol, to server: TLSServer, host: String = "localhost",
+    configuration: TLSConfiguration? = nil
+) async throws -> FTPSession {
+    let configuration = configuration ?? server.clientConfiguration()
+    var spec = spec(`protocol`, port: UInt16(server.port))
+    spec.host = host
+    return try await FTPSession.connect(
+        to: spec, makeTLSConfiguration: { configuration }, needCredential: { _ in Secret(bytes: "secret".utf8) })
 }
 
 func spec(_ protocol: ConnectionProtocol = .ftp, port: UInt16, user: String = "demo") -> ConnectionSpec {

@@ -149,9 +149,7 @@ final class ControlHandler: ChannelInboundHandler {
         transfer?.last.fail(error)
         transfer = nil
         for channel in attempts { channel.close(promise: nil) }
-        // From its own context the close does not pass through the TLS handler, which would wait for the server.
-        let tls = try? context?.pipeline.syncOperations.context(handlerType: NIOSSLClientHandler.self)
-        if let tls, !politely { tls.close(promise: nil) } else { context?.close(promise: nil) }
+        if politely { context?.close(promise: nil) } else { context?.closeWithoutTLS() }
     }
 
     private func failed<T>(_ error: VFSError) -> EventLoopFuture<T> {

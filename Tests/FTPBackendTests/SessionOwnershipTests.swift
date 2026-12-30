@@ -239,13 +239,7 @@ struct Unit_FTP_SessionOwnership {
     @Test func a522ToAnAddressCommandIsNoRefusedSession() async throws {
         let server = FTPSServer { ["EPSV", "PASV"].contains($1) ? .reply("522 Use (1)") : nil }
         try await server.run(isImplicit: false) { tls in
-            var spec = ConnectionSpec(protocol: .ftpsExplicit, host: "localhost")
-            spec.port = UInt16(tls.port)
-            spec.user = "demo"
-            let configuration = tls.clientConfiguration()
-            let session = try await FTPSession.connect(
-                to: spec, makeTLSConfiguration: { configuration },
-                needCredential: { _ in .init(bytes: "secret".utf8) })
+            let session = try await logIn(.ftpsExplicit, to: tls)
             await #expect(throws: VFSError.other(domain: "ftp", code: 522, message: "Use (1)")) {
                 _ = try await session.download("RETR", Array("a".utf8))
             }

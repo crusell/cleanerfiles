@@ -1,3 +1,4 @@
+import NIOCore
 import NIOSSL
 import Synchronization
 import VFS
@@ -68,4 +69,13 @@ package final class TLSSession: Sendable {
 
     /// Test hook: how many data connections have resumed the session.
     package var resumedConnections: Int { resumed.load(ordering: .relaxed) }
+}
+
+extension ChannelHandlerContext {
+    /// Closes the socket at once. From the context of the TLS handler the close does not pass through that handler, which
+    /// would wait for the server.
+    func closeWithoutTLS() {
+        let tls = try? pipeline.syncOperations.context(handlerType: NIOSSLClientHandler.self)
+        (tls ?? self).close(promise: nil)
+    }
 }

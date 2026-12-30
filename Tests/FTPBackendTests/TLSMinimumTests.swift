@@ -34,11 +34,6 @@ struct Unit_FTP_TLSMinimum {
         var configuration = TLSConfiguration.makeClientConfiguration()
         configuration.trustRoots = .certificates([server.certificate])
         configuration.minimumTLSVersion = .tlsv1
-        let allowsTLS10 = configuration
-        var spec = spec(`protocol`, port: UInt16(server.port))
-        spec.host = "localhost"
-        return try await FTPSession.connect(
-            to: spec, makeTLSConfiguration: { allowsTLS10 },
-            needCredential: { _ in Secret(bytes: "secret".utf8) })
+        return try await logIn(`protocol`, to: server, configuration: configuration)
     }
 }

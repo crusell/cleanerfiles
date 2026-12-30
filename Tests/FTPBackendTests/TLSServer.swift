@@ -11,16 +11,19 @@ struct TLSServer {
     let version: TLSVersion
     let port: Int
 
-    /// Runs `body` with a server that speaks only `version` and has a new certificate for `localhost`. `accept` gives
-    /// each connection its handlers.
+    /// Of every server without a certificate of its own, because a new key takes longer than most tests.
+    private static let shared = Result { try newCertificate() }
+
+    /// Runs `body` with a server that speaks only `version` and has a certificate for `localhost`. `accept` gives each
+    /// connection its handlers.
     static func with(
-        _ version: TLSVersion,
+        _ version: TLSVersion, hasOwnCertificate: Bool = false,
         accept: @escaping @Sendable (any Channel, NIOSSLContext) throws -> Void = { channel, context in
             try channel.pipeline.syncOperations.addHandlers(NIOSSLServerHandler(context: context), Greeter())
         },
         _ body: (TLSServer) async throws -> Void
     ) async throws {
-        let (certificate, key) = try newCertificate()
+        let (certificate, key) = try hasOwnCertificate ? newCertificate() : shared.get()
         let context = try serverContext(certificate, key, version)
         let channel = try await ServerBootstrap(group: .singletonMultiThreadedEventLoopGroup)
             .childChannelInitializer { channel in
@@ -56,7 +59,7 @@ struct TLSServer {
         return configuration
     }
 
-    /// Made for each server, because no private key is checked in (testing.md section 21).
+    /// Made at run time, because no private key is checked in (testing.md section 21).
     static func newCertificate() throws -> (NIOSSLCertificate, NIOSSLPrivateKey) {
         let directory = FileManager.default.temporaryDirectory.appending(path: "tls-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

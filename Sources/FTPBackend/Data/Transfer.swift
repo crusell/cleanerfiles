@@ -326,10 +326,8 @@ private actor RepeatableTransfer {
         isOver = true
     }
 
-    /// Closes the data connection at once, or ends the repeat. After that no command of this transfer is sent. Returns
-    /// the attempt that was the last one.
-    @discardableResult
-    func end() async -> Transfer {
+    /// Closes the data connection at once, or ends the repeat. After that no command of this transfer is sent.
+    func end() async {
         isOver = true
         var last = transfer
         if let repetition {
@@ -338,7 +336,13 @@ private actor RepeatableTransfer {
             if let late = try? await repetition.value { last = late }
         }
         last.abandon(.cancelled)
-        return last
+        transfer = last
+    }
+
+    /// `end`, and waits for the final reply or the end of the control connection.
+    func abort() async {
+        await end()
+        _ = try? await transfer.last.get()
     }
 
     private func run<T: Sendable>(_ body: (Transfer) async throws -> T) async throws -> T {
@@ -441,7 +445,7 @@ private actor UploadSink: ByteSink {
     }
 
     func abort() async {
-        _ = try? await transfer.end().last.get()
+        await transfer.abort()
     }
 
     /// The first failure stays, so that nothing is sent after a gap.
