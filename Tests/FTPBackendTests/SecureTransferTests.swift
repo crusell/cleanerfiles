@@ -202,15 +202,13 @@ struct SecureWay: Sendable, CustomTestStringConvertible {
     }
 }
 
-/// Logs in to `server` over implicit FTPS, runs `body` and disconnects. Its certificates name localhost only.
+/// Logs in to `server` over implicit FTPS, runs `body` and disconnects.
 func withSecureSession(
     _ server: FTPSTransferServer, mode: FTPDataMode = .passive, reusesTLSSession: Bool = true,
     limits: FTPTimeLimits = FTPTimeLimits(), clock: any Clock<Duration> = SuspendingClock(),
     _ body: (FTPSession) async throws -> Void
 ) async throws {
-    var spec = ConnectionSpec(protocol: .ftpsImplicit, host: "localhost")
-    spec.port = UInt16(server.port)
-    spec.user = "demo"
+    let spec = spec(.ftpsImplicit, port: UInt16(server.port))
     let configuration = server.clientConfiguration
     let session = try await FTPSession.connect(
         to: spec, mode: mode, makeTLSConfiguration: { configuration },
