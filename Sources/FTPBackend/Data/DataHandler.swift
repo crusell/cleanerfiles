@@ -32,6 +32,8 @@ final class DataHandler: ChannelInboundHandler {
     private var reader: EventLoopPromise<ByteBuffer?>?
     /// Download: the server has closed the connection in order.
     private(set) var isAtEnd = false
+    /// The server has begun its part of the TLS handshake.
+    fileprivate var hasServerHello = false
     /// Upload: what the kernel had not taken at the last look.
     private var unsent = 0
     /// Upload: `finish()` has closed the connection.
@@ -105,7 +107,7 @@ final class DataHandler: ChannelInboundHandler {
         try options?.setOption(.maxMessagesPerRead, value: 1)
         try options?.setOption(.recvAllocator, value: FixedSizeRecvByteBufferAllocator(capacity: Self.pieceSize))
         // In front, so that no byte passes without TLS. In active mode the client is still the TLS client.
-        if let tls { try channel.pipeline.syncOperations.addHandler(tls.dataHandler()) }
+        if let tls { try channel.pipeline.syncOperations.addHandlers(ServerHello(self), tls.dataHandler()) }
         try channel.pipeline.syncOperations.addHandler(self)
     }
 
@@ -113,6 +115,13 @@ final class DataHandler: ChannelInboundHandler {
         // The connection can have been opened before the error.
         if let error { return loop.makeFailedFuture(error) }
         return opening.futureResult
+    }
+
+    /// Succeeds when no TLS handshake is under way: at once if the server has not begun it, or else when it has ended in
+    /// whatever way.
+    func handshakeEnded() -> EventLoopFuture<Void> {
+        guard hasServerHello, error == nil else { return loop.makeSucceededVoidFuture() }
+        return opening.futureResult.recover { _ in }
     }
 
     // MARK: - Transfer
@@ -255,5 +264,19 @@ final class DataHandler: ChannelInboundHandler {
         // Even if it is not the first error.
         if isAlertFromServer(error) { state.hasAlert = true }
         fail(dataError(error))
+    }
+}
+
+/// In front of the TLS handler, which does not tell when the server begins the handshake.
+private final class ServerHello: ChannelInboundHandler {
+    typealias InboundIn = ByteBuffer
+
+    private let handler: DataHandler
+
+    init(_ handler: DataHandler) { self.handler = handler }
+
+    func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+        handler.hasServerHello = true
+        context.fireChannelRead(data)
     }
 }

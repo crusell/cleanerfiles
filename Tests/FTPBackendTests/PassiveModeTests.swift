@@ -93,9 +93,8 @@ struct Transcript_FTP_PassiveMode {
     }
 
     @Test func aRefusedDataConnectionLeavesTheSessionUsable() async throws {
-        let listener = try LoopbackSocket.listen()
-        listener.close()
-        try await playTransfer(announcing(listener) + transferPWD) { session in
+        // The kernel gives this port to nobody, unlike one that was just closed. A lower one is not accepted.
+        try await playTransfer("C: EPSV\nS: 229 Entering (|||1024|)\n" + transferPWD) { session in
             await #expect(throws: VFSError.connectionRefused) { _ = try await session.download("RETR", name) }
             try await expectInStep(session)
         }

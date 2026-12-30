@@ -23,6 +23,9 @@ final class FTPSTransferServer: Sendable {
         var handshake = Handshake.complete
         /// A second certificate for the same name, with its own context, so the handshake is a full one.
         var usesOtherCertificate = false
+        /// TLS 1.2, a full handshake: sends `last` before the end of the handshake, which follows after this time. As if
+        /// the client saw the two connections in that order.
+        var answersBeforeHandshakeEnds: TimeAmount? = nil
         /// After the handshake the server does nothing until this is set.
         var waitsFor: Flag? = nil
         /// `RETR` and `LIST`.
@@ -326,6 +329,7 @@ final class FTPSTransferServer: Sendable {
                 let gate = try? pipeline.context(handlerType: Gate.self), let handler = gate.handler as? Gate
             else { return finish(answer) }
             end.transfer = DataEnd.Transfer(answer: answer, isUpload: isUpload, control: self)
+            handler.beforeEnd = answer.answersBeforeHandshakeEnds.map { delay in (delay, { end.answerLast() }) }
             handler.open(answer.handshake, answer.usesOtherCertificate ? server.otherContext : tls, gate)
         }
 
@@ -361,6 +365,9 @@ final class FTPSTransferServer: Sendable {
         private var handshake: Answer.Handshake?
         private var held = ByteBuffer()
         private var isChecked = false
+        /// Runs once, when the client's last part of the handshake has come. That part waits a little longer.
+        var beforeEnd: (delay: TimeAmount, run: () -> Void)?
+        private var holdsEnd = false
 
         init(server: FTPSTransferServer, opened: EventLoopPromise<any Channel>?) {
             self.server = server
@@ -385,7 +392,19 @@ final class FTPSTransferServer: Sendable {
                     return
                 }
             }
-            if handshake == .complete { return context.fireChannelRead(data) }
+            // A handshake record that begins with ClientKeyExchange.
+            if handshake == .complete, let beforeEnd, bytes.readableBytesView.dropFirst(5).first == 0x10 {
+                self.beforeEnd = nil
+                holdsEnd = true
+                beforeEnd.run()
+                context.eventLoop.assumeIsolated().scheduleTask(in: beforeEnd.delay) {
+                    self.holdsEnd = false
+                    context.fireChannelRead(self.wrapInboundOut(self.held))
+                    context.fireChannelReadComplete()
+                }
+            } else if handshake == .complete, !holdsEnd {
+                return context.fireChannelRead(data)
+            }
             held.writeBuffer(&bytes)
             if handshake == .alert { alert(context.channel) }
         }
@@ -403,6 +422,7 @@ final class FTPSTransferServer: Sendable {
                 }
                 guard held.readableBytes > 0 else { return }
                 context.fireChannelRead(wrapInboundOut(held))
+                held.clear()
                 context.fireChannelReadComplete()
             case .alert: alert(context.channel)
             case .silent: break
@@ -521,7 +541,7 @@ final class FTPSTransferServer: Sendable {
             channel.closeFuture.assumeIsolated().whenComplete { _ in self.answerLast() }
         }
 
-        private func answerLast() {
+        func answerLast() {
             guard !isAnswered, let transfer else { return }
             isAnswered = true
             if transfer.isUpload, let limit = transfer.answer.takesOnly, bytes.count < limit { return }

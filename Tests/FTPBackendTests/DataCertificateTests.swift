@@ -53,6 +53,52 @@ struct Unit_FTP_DataCertificate {
         }
     }
 
+    /// The client reads the reply before the end of the handshake, although the certificate has come.
+    @Test(arguments: SecureWay.all.filter { $0.version == .tlsv12 }, ["425 No session", "426 Aborted", "421 Bye"])
+    func aReplyDuringTheHandshakeDoesNotHideTheCertificate(way: SecureWay, last: String) async throws {
+        let server = try FTPSTransferServer(version: way.version) { _, transfer in
+            .init(
+                first: transfer == 0 ? "150 Go on" : nil, usesOtherCertificate: true,
+                answersBeforeHandshakeEnds: .milliseconds(50),
+                last: last, endsControl: last.hasPrefix("421"))
+        }
+        try await server.run { server in
+            try await withSecureSession(server, mode: way.mode) { session in
+                for _ in 0..<(last.hasPrefix("421") ? 1 : 2) {
+                    await #expect(throws: Self.rejected) { try await way.transfer(session, [1]) }
+                }
+            }
+            #expect(server.commands.count == 1)
+            #expect(server.uploads.allSatisfy { $0.bytes.isEmpty })
+        }
+    }
+
+    /// The wait for the end of the handshake has the limit of a connection.
+    @Test(arguments: SecureWay.all.filter { $0.version == .tlsv12 })
+    func aHandshakeThatDoesNotEndDoesNotHoldTheRefusal(way: SecureWay) async throws {
+        let clock = ManualClock()
+        var limits = FTPTimeLimits()
+        limits.reply = .seconds(1_000_000)
+        let server = try FTPSTransferServer(version: way.version) { _, _ in
+            .init(first: nil, usesOtherCertificate: true, answersBeforeHandshakeEnds: .hours(1), last: "550 No")
+        }
+        try await server.run { [limits] server in
+            try await withSecureSession(server, mode: way.mode, limits: limits, clock: clock) { session in
+                let time = Task {
+                    while true {
+                        try await Task.sleep(for: .milliseconds(1))
+                        clock.advance(by: .seconds(1))
+                    }
+                }
+                defer { time.cancel() }
+                await #expect(throws: VFSError.other(domain: "ftp", code: 550, message: "No")) {
+                    try await way.transfer(session, [1])
+                }
+                try await expectInStep(session)
+            }
+        }
+    }
+
     @Test(arguments: SecureWay.all)
     func aFullHandshakeWithTheSameCertificateSucceeds(way: SecureWay) async throws {
         let content = transferPattern(1 << 20)

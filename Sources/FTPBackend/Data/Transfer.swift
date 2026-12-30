@@ -96,6 +96,9 @@ extension FTPSession {
         _ error: VFSError, reply: Reply?, of request: TransferRequest, on connection: ControlConnection,
         _ data: DataConnection
     ) async -> any Error {
+        if error != .cancelled {
+            try? await withLimit(limits.connect, by: clock, ending: { data.end($0) }, { await data.handshakeEnded() })
+        }
         if error == .cancelled || Task.isCancelled { return VFSError.cancelled }
         // No reply may hide it, or the transfer would be repeated.
         if let rejection = await data.certificateError() { return rejection }
@@ -180,15 +183,13 @@ extension FTPSession {
         }
         last.whenComplete { [weak self] result in
             keepAlive.cancel()
-            // In the next turn of the loop: the certificate that the server gets refused for can have come together with
-            // the reply, and its error must be the first one.
-            let endData = { @Sendable (error: VFSError) in data.loop.execute { data.end(error) } }
+            // A certificate that is rejected must give the first error, and the two connections have no common order.
             switch result {
-            case .success(let reply) where reply.code >= 300: endData(reply.refusal(of: request.command))
+            case .success(let reply) where reply.code >= 300: data.endAfterHandshake(reply.refusal(of: request.command))
             // Does nothing if the upload has closed the data connection. If not, the file cannot be complete.
             // At once, because the upload could otherwise still end in order.
             case .success: if request.direction == .upload { data.end(.connectionLost) }
-            case .failure(let error): endData(vfsError(error))
+            case .failure(let error): data.endAfterHandshake(vfsError(error))
             }
             let isLost = if case .failure = result { true } else { false }
             Task { await self?.endTransfer(isLost: isLost) }

@@ -54,6 +54,18 @@ struct DataConnection: Sendable {
         return error?.isCertificateRejection == true ? error : nil
     }
 
+    /// Waits for the end of a TLS handshake that the server has begun. The certificate is known only then.
+    func handshakeEnded() async {
+        try? await loop.flatSubmit { [handler] in handler.value.handshakeEnded() }.get()
+    }
+
+    /// `end`, after a handshake that the server has begun, but before anything can be sent or received.
+    func endAfterHandshake(_ error: VFSError) {
+        loop.execute { [handler] in
+            handler.value.handshakeEnded().assumeIsolated().whenComplete { _ in handler.value.end(error) }
+        }
+    }
+
     /// Download: the next bytes, at most 64 KiB, with TLS one record more. nil only at an orderly end of the
     /// connection, which with TLS is close_notify.
     func read() async throws -> ByteBuffer? {

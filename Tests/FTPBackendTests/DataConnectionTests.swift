@@ -17,11 +17,10 @@ struct Unit_FTP_DataConnection {
     // MARK: - Opening
 
     @Test func aRefusedConnectionIsReportedAsRefused() async throws {
-        let listener = try LoopbackSocket.listen()
-        listener.close()
         let connection = makeConnection(.download)
         await #expect(throws: VFSError.connectionRefused) {
-            try await connection.connect(to: loopback(port: listener.port))
+            // The kernel gives this port to nobody, unlike one that was just closed.
+            try await connection.connect(to: loopback(port: 1))
         }
         await #expect(throws: VFSError.connectionRefused) { try await connection.opened() }
     }
