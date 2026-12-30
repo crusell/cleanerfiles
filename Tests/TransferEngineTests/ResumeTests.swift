@@ -546,7 +546,7 @@ struct Unit_Transfer_Resume {
         try await source.setSource(content, longAgo)
         let destination = try await fromAndTo(far, Partial.upload.capabilities, partSize: chunk)
         if replaces { try await destination.put(old, at: "to/file") }
-        let other = try await destination.leaveUpload(Self.foreign, at: "to/file")
+        let other = try await destination.leaveUpload(foreign, at: "to/file")
 
         let recorded = RecordingFileSystem(destination)
         var setup = ItemCopySetup(source: source, try path("from/file"), destination: recorded, try path("to/file"))
@@ -571,7 +571,7 @@ struct Unit_Transfer_Resume {
     /// An empty file is written through the same name.
     @Test func aNewFileLeavesAForeignUploadAlone() async throws {
         let files = try await fromAndTo(far, Partial.upload.capabilities, partSize: chunk)
-        let other = try await files.leaveUpload(Self.foreign, at: "to/file")
+        let other = try await files.leaveUpload(foreign, at: "to/file")
         try await Performing(.createFile, to: (files, "to/file")).run()
         #expect(try await files.content("to/file") == Data())
         #expect(try await files.resumableWriteOffset(path("to/file"), uploadID: other) == UInt64(foreign.count))

@@ -63,9 +63,13 @@ struct Resume: Sendable {
     func dropUpload(_ id: String?) async throws {
         guard keepsUpload, let id else { return }
         // Starting over drops the parts, and without `finish` the published object stays (protocols.md section 7.4).
-        let sink = try await publication.fileSystem.openWrite(
-            publication.final, options: WriteOptions(mode: .truncate, uploadID: id))
-        await sink.abort()
+        do {
+            let sink = try await publication.fileSystem.openWrite(
+                publication.final, options: WriteOptions(mode: .truncate, uploadID: id))
+            await sink.abort()
+        } catch VFSError.isADirectory {
+            // A folder has taken the name meanwhile. The upload is given up before that is found out.
+        }
     }
 }
 

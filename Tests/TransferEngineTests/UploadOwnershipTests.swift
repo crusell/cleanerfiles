@@ -199,6 +199,24 @@ struct Unit_Transfer_UploadOwnership {
         #expect(try await copy.destination.content("to/file") == old)
     }
 
+    /// Another client makes a folder of the name while the item waits.
+    @Test(arguments: [false, true])
+    func anUploadWhoseNameAFolderHasTakenIsDropped(isDiscarded: Bool) async throws {
+        let copy = try await Case()
+        try await copy.interrupt()
+        let own = try #require(copy.setup.item.uploadID)
+        try await copy.destination.createDirectory(path("to/file"))
+        if isDiscarded {
+            try await copy.setup.discard()
+        } else {
+            let next = copy.again()
+            _ = try await raised { try await next.run() }
+            #expect(next.setup.item.uploadID == nil)
+        }
+        #expect(try await copy.destination.length(of: own) == nil)
+        #expect(try await copy.destination.stat(path("to/file"), followSymlinks: false).kind == .directory)
+    }
+
     /// From a journal of version 2, or after a crash between the opening and the save.
     @Test(arguments: [false, true])
     func aClaimWithoutAnIDTouchesNoUpload(isDiscarded: Bool) async throws {

@@ -253,6 +253,10 @@ actor InMemoryStore {
             resolved = try resolve(path, followLast: true, capabilities)
         }
         try permit(resolved, path)
+        // First, as on S3: the upload goes also if a directory has taken the name.
+        if options.mode == .truncate, let number = options.uploadID.flatMap({ upload($0, of: resolved.path) }) {
+            uploads[number] = nil
+        }
         if resolved.node?.kind == .directory { throw VFSError.isADirectory(path) }
         guard let parent = resolved.parent else { throw VFSError.isADirectory(path) }
 
@@ -263,8 +267,7 @@ actor InMemoryStore {
             if resolved.node != nil { throw VFSError.alreadyExists(path) }
             // Every upload is left alone, except by a view that cannot resume writes: such a server keeps none.
             if !capabilities.resumeWrite { uploads = uploads.filter { $0.value.path != resolved.path } }
-        case .truncate:
-            if let number = options.uploadID.flatMap({ upload($0, of: resolved.path) }) { uploads[number] = nil }
+        case .truncate: break
         case .resume(let offset):
             let current: Data
             if capabilities.sinkPublishesAtomically {
