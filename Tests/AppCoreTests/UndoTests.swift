@@ -9,7 +9,7 @@ import VFS
 @testable import AppCore
 
 /// A window, and an engine that takes every job at once and ends it when the test says so.
-@MainActor private final class Bench {
+@MainActor class UndoBench {
     private(set) var specs: [JobSpec] = []
     private var jobs: [Job] = []
     var ids: [JobID] { jobs.map(\.id) }
@@ -32,7 +32,7 @@ import VFS
     var undo: UndoModel { window.undo }
 
     init() throws {
-        @MainActor final class Link { weak var bench: Bench? }
+        @MainActor final class Link { weak var bench: UndoBench? }
         let link = Link()
         transfers = TransferQueueModel(
             engine: JobEngine(
@@ -126,6 +126,7 @@ import VFS
     func press(_ command: Command) async throws -> JobID {
         let count = jobs.count
         window.perform(command)
+        try await until { jobs.count > count }
         try await settle()
         try #require(jobs.count == count + 1)
         return jobs[count].id
@@ -133,6 +134,8 @@ import VFS
 
     func reason(_ command: Command) -> CommandState.DisabledReason? { window.state(of: command).disabledReason }
 }
+
+private typealias Bench = UndoBench
 
 private func place(_ names: [String]) throws -> VFSPath { try VFSPath(components: names.map(name)) }
 

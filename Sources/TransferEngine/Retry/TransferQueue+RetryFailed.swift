@@ -13,7 +13,7 @@ extension TransferQueue {
         let ended = try journal.itemsOfSummary(of: id)
 
         // Its lister may not have returned yet. Then nothing of the job may be made twice.
-        let record = active[id] ?? makeRecord(of: job)
+        let record = try active[id] ?? makeRecord(of: job)
         active[id] = record
         record.tally = OutcomeTally(ended)
         // Also if there was nothing to do.

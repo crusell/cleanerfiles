@@ -85,4 +85,7 @@ extension Snapshot {
         guard let etag, let otherTag = other.etag else { return true }
         return etag == otherTag
     }
+
+    /// Nothing but the size and the date, also if both lack one of them.
+    func hasSizeAndDate(of entry: Entry) -> Bool { size == entry.size && modified == entry.modified }
 }

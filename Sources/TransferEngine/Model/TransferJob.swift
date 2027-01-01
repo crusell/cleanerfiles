@@ -201,6 +201,14 @@ package struct TransferJob: Sendable, Equatable {
         item.attempts = 0
     }
 
+    /// For a renamed item whose job was cancelled: whether it keeps its new name is known only after the job has ended. No
+    /// transition leads from one of these states to the other.
+    package mutating func correct(_ item: inout TransferItem, to state: JobItem.State) {
+        count(item.item, by: -1)
+        item.item.state = state
+        count(item.item, by: 1)
+    }
+
     package mutating func finishExpansion() {
         job.counters.expansionComplete = true
     }

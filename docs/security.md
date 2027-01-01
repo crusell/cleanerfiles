@@ -541,7 +541,7 @@ This section is the specification that `ConnectionStore` implements; the decisio
 
 No record of any type carries a secret, a host key, a TLS certificate exception, a plain-text warning acknowledgement, the "Sync with iCloud" switch itself (the existence of the record is the switch), or anything from section 11.1. A test compares the field names a fully populated item produces with the table above. A record whose `schemaVersion` is higher than this build knows is left untouched and not applied.
 
-**Sending and receiving.** A local create or edit of a synced item sets `modifiedAt` and `modifiedBy` and queues the record; queued changes are sent 2 s after the last edit and survive a relaunch. Changes are fetched at launch, when the app becomes active, and on the push notification for the zone. A received record is validated exactly like an imported connection (section 4.6): a record with an unknown protocol or a field that fails `ConnectionSpec` validation is ignored and counted, never applied. A received change never rewrites an endpoint binding (section 5.3), and a change of protocol, host, port or user raises the "Changed on another device" flag (section 4.6). A received record for an item that does not exist locally creates it with the switch on.
+**Sending and receiving.** A local create or edit of a synced item sets `modifiedAt` and `modifiedBy` and queues the record; queued changes are sent 2 s after the last edit and survive a relaunch. Changes are fetched at launch, when the Mac wakes, when the app becomes active, and on the push notification for the zone. A push is only a hint: spike S6 saw them arrive 4 to 8 minutes late, and once not within 10 minutes. The server can also send a Mac its own records again; a record that is already known changes nothing. A received record is validated exactly like an imported connection (section 4.6): a record with an unknown protocol or a field that fails `ConnectionSpec` validation is ignored and counted, never applied. A received change never rewrites an endpoint binding (section 5.3), and a change of protocol, host, port or user raises the "Changed on another device" flag (section 4.6). A received record for an item that does not exist locally creates it with the switch on.
 
 **Conflict rule: the last writer wins, per record.** When the same record was changed on two Macs, the version with the later `modifiedAt` replaces the other as a whole; there is no merging of single fields. If the two dates are equal, the version with the greater `modifiedBy` string wins, so both Macs decide alike. The field `modifiedAt` is used, not the date on which CloudKit stored the record, because a Mac that was offline uploads an old edit late and that edit must not win. A Mac whose clock is wrong can therefore make an older edit win; this is accepted for v1.
 
@@ -557,14 +557,14 @@ No record of any type carries a secret, a host key, a TLS certificate exception,
 
 ## 13. Entitlements per bundle target
 
-Every target is signed with the Developer ID certificate, the hardened runtime and a secure timestamp. Extensions are sandboxed; the app, the engine and askpass are not. Exact CloudKit entitlement keys in a Developer ID profile are **[UNVERIFIED]** (spike S6).
+Every target is signed with the Developer ID certificate, the hardened runtime and a secure timestamp. Extensions are sandboxed; the app, the engine and askpass are not. The keys of the app below are verified for a development profile (spike S6); in a Developer ID profile they are **[UNVERIFIED]**.
 
 | Target | Entitlement | Reason |
 |---|---|---|
 | App | `com.apple.application-identifier`, `com.apple.developer.team-identifier` | Identity that the provisioning profile authorises; required for the two rows below. |
 | App | `keychain-access-groups` = `W6GD3S4634.org.crusell.cleanerfiles` | Data protection keychain, local and synchronizable items. |
-| App | `com.apple.developer.icloud-services` (CloudKit), `com.apple.developer.icloud-container-identifiers`, `com.apple.developer.icloud-container-environment` (Production) | CloudKit private database for connection metadata. |
-| App | `com.apple.developer.aps-environment` | Push notifications that tell the app a CloudKit record changed. |
+| App | `com.apple.developer.icloud-services` (CloudKit), `com.apple.developer.icloud-container-identifiers`, `com.apple.developer.icloud-container-environment` (Production; `Development` in a development build) | CloudKit private database for connection metadata. |
+| App | `com.apple.developer.aps-environment` (`development` in a development build) | Push notifications that tell the app a CloudKit record changed. |
 | App | `com.apple.security.application-groups` = `group.org.crusell.cleanerfiles` | Only if [ADR 0015](adr/0015-finder-mounting-deferred-extensions-scope.md) uses an app group to talk to the extensions. Whether macOS wants the team-prefixed form `W6GD3S4634.org.crusell.cleanerfiles` instead is settled by spike S7. |
 | Engine | None beyond its signed identity | Not sandboxed, so network and subprocess use need no entitlement. It must not have a keychain access group or any iCloud entitlement. |
 | `cfm-askpass` | None | It only reads its environment and talks to one socket. |

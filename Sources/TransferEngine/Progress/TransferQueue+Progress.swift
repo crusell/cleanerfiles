@@ -49,7 +49,7 @@ extension TransferQueue {
         send(coalescer.offer(progress(of: record, at: now), at: now))
     }
 
-    private func sendStateChange(of record: ActiveJob) {
+    func sendStateChange(of record: ActiveJob) {
         let job = record.job.job
         let now = clock.now()
         let change = JobStateChange(

@@ -138,7 +138,7 @@ struct Publication: Sendable {
         guard let current, let snapshot = item.sourceSnapshot, current.isFileOrLink,
             (current.kind == .symlink) == (item.item.kind == .symlink)
         else { throw VFSError.sourceChanged }
-        if current.size == snapshot.size, current.modified == snapshot.modified { return .moved }
+        if snapshot.hasSizeAndDate(of: current) { return .moved }
         // Without the old file beside it, what has the final name can be the old file.
         guard hasOld else { throw VFSError.sourceChanged }
         let capabilities = try await fileSystem.capabilities(at: directory)
