@@ -146,6 +146,12 @@ public final class MainWindows {
     private let conflicts: ConflictModel?
     private let coordinator: PromptCoordinator?
     private let openFile: @MainActor (URL) -> Void
+    /// Read from its file when the first window opens.
+    private lazy var prepared = transfers.map { transfers in
+        PreparedTransfersModel(
+            transfers: transfers, store: services.transferLists(), fileSystem: services.fileSystem,
+            savedConnections: { [sidebar] in try? await sidebar.savedConnections() })
+    }
     private lazy var eject = EjectModel(
         transfers: transfers, leave: { [weak self] in self?.leave(volume: $0) }, eject: services.eject)
 
@@ -192,6 +198,7 @@ public final class MainWindows {
         let window = MainWindow(
             model: model(id), services: services, sidebar: sidebar, eject: eject, store: store,
             prompts: prompts, conflicts: conflicts, coordinator: coordinator, openFile: openFile)
+        window.model.prepared = prepared
         windows = windows.filter { $0.value.window != nil }
         windows[id] = Weak(window: window)
         return window

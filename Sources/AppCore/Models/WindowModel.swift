@@ -77,6 +77,8 @@ public final class WindowModel {
     public let settings: SettingsModel
     /// The queue of the app. nil without an engine.
     public let transfers: TransferQueueModel?
+    /// Those of the app. nil without an engine.
+    public internal(set) var prepared: PreparedTransfersModel?
     public let fileCommands: FileCommandsModel
     public let undo: UndoModel
 

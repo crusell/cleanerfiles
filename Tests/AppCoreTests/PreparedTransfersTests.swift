@@ -1,0 +1,437 @@
+import ConnectionStore
+import EngineProtocol
+import Foundation
+import InMemoryFS
+import TestSupport
+import Testing
+import VFS
+
+@testable import AppCore
+
+/// The app with its two folders /left and /right, a store in a temporary folder and an engine that waits for answers.
+@MainActor private final class Journey {
+    let engine = JobEngineDouble()
+    let files = InMemoryFileSystem(id: .local)
+    let transfers: TransferQueueModel
+    let folder: URL
+    let window: WindowID = UUID()
+    private(set) var prepared: PreparedTransfersModel
+    private var connections: Set<ConnectionID>? = []
+
+    init() async throws {
+        folder = FileManager.default.temporaryDirectory.appending(path: "cfm-prepared-\(UUID().uuidString)")
+        for names in [["left"], ["right"], ["third"]] {
+            try await files.createDirectory(VFSPath(components: names.map(name)))
+        }
+        for file in ["a", "b", "c"] { try await files.writeFile(location("left", file).path, Data()) }
+        transfers = TransferQueueModel(engine: engine.engine)
+        prepared = PreparedTransfersModel(transfers: transfers, store: nil)
+        try await restart()
+    }
+
+    /// A new app on the same files.
+    func restart(connections: Set<ConnectionID>? = []) async throws {
+        prepared = PreparedTransfersModel(
+            transfers: transfers, store: TransferListStore(directory: folder),
+            fileSystem: { [files] in $0 == .local ? files : nil }, savedConnections: { connections })
+        prepared.isOneVolume = { _, _ in true }
+        await prepared.saved()
+    }
+
+    func remove() { try? FileManager.default.removeItem(at: folder) }
+
+    var specs: [JobSpec] { engine.requests.compactMap { if case .submit(let spec) = $0 { spec } else { nil } } }
+
+    /// Presses Go, and the engine answers each submit in turn: nil takes the job.
+    func go(_ answers: VFSError?...) async throws {
+        let going = Task { await prepared.go(from: window) }
+        for answer in answers {
+            let call = try await engine.nextSubmit()
+            if let answer { call.fail(answer) } else { call.reply(.jobID(UUID())) }
+        }
+        let listing = Task {
+            while !Task.isCancelled { try await engine.next(.listJobs).reply(.jobs([])) }
+        }
+        await going.value
+        listing.cancel()
+    }
+}
+
+@MainActor private func withJourney(_ body: (Journey) async throws -> Void) async throws {
+    let journey = try await Journey()
+    defer { journey.remove() }
+    try await body(journey)
+}
+
+private func entry(
+    _ operation: PreparedTransfer.Operation, _ file: String, to folder: String, in fileSystem: FileSystemID = .local
+) throws -> PreparedTransfer {
+    PreparedTransfer(
+        operation: operation, source: try location("left", file), destination: try location(folder, in: fileSystem))
+}
+
+private func sources(_ names: String...) throws -> [SourceRef] {
+    try names.map { SourceRef(location: try location("left", $0)) }
+}
+
+@MainActor
+@Suite(.tags(.unit, .app), .timeLimit(.minutes(1)))
+struct Unit_App_PreparedTransfers {
+    // MARK: - Collecting
+
+    @Test func preparingSubmitsNothingAndKeepsAnEntryOnce() async throws {
+        try await withJourney { journey in
+            let prepared = journey.prepared
+            let (a, b) = (try location("left", "a"), try location("left", "b"))
+            prepared.add(.copy, [a, b], to: try location("right"))
+            prepared.add(.copy, [b, a], to: try location("right"))
+            #expect(prepared.entries == [try entry(.copy, "a", to: "right"), try entry(.copy, "b", to: "right")])
+            // Another operation or folder is another entry.
+            prepared.add(.move, [a], to: try location("right"))
+            prepared.add(.copy, [a], to: try location("third"))
+            #expect(prepared.entries.count == 4 && prepared.groups.count == 3)
+            try await journey.engine.settle()
+            #expect(journey.engine.requests.isEmpty)
+        }
+    }
+
+    @Test func aGroupCanChangeItsOperationAndItsFolder() async throws {
+        try await withJourney { journey in
+            let prepared = journey.prepared
+            prepared.add(.copy, [try location("left", "a"), try location("left", "b")], to: try location("right"))
+            prepared.add(.move, [try location("left", "a")], to: try location("right"))
+            prepared.setOperation(.move, of: try #require(prepared.groups.first).id)
+            #expect(prepared.entries == [try entry(.move, "a", to: "right"), try entry(.move, "b", to: "right")])
+            prepared.setDestination(try location("third"), of: try #require(prepared.groups.first).id)
+            #expect(prepared.entries == [try entry(.move, "a", to: "third"), try entry(.move, "b", to: "third")])
+            prepared.remove([try entry(.move, "a", to: "third")])
+            #expect(prepared.entries == [try entry(.move, "b", to: "third")])
+        }
+    }
+
+    // MARK: - Go
+
+    @Test func goMakesOneJobForEachOperationAndFolder() async throws {
+        try await withJourney { journey in
+            let prepared = journey.prepared
+            let (a, b, c) = (try location("left", "a"), try location("left", "b"), try location("left", "c"))
+            prepared.add(.copy, [a], to: try location("right"))
+            prepared.add(.move, [b], to: try location("right"))
+            prepared.add(.copy, [b], to: try location("third"))
+            prepared.add(.copy, [c], to: try location("right"))
+            prepared.add(.move, [c], to: try location("third"))
+            prepared.add(.copy, [a], to: try location("fourth"))
+            prepared.policy = .overwriteIfNewer
+            try await journey.go(nil, nil, nil, nil, nil)
+            let expected: [JobSpec.Operation] = [
+                .copy(sources: try sources("a", "c"), destinationDirectory: try location("right")),
+                .move(sources: try sources("b"), destinationDirectory: try location("right")),
+                .copy(sources: try sources("b"), destinationDirectory: try location("third")),
+                .move(sources: try sources("c"), destinationDirectory: try location("third")),
+                .copy(sources: try sources("a"), destinationDirectory: try location("fourth")),
+            ]
+            #expect(journey.specs == expected.map { JobSpec(operation: $0, conflictPolicy: .overwriteIfNewer) })
+            #expect(prepared.entries.isEmpty && prepared.reasons.isEmpty)
+        }
+    }
+
+    @Test(arguments: PreparedTransfers.Policy.allCases)
+    func thePolicyIsThatOfTheJobs(policy: PreparedTransfers.Policy) async throws {
+        try await withJourney { journey in
+            journey.prepared.add(.copy, [try location("left", "a")], to: try location("right"))
+            journey.prepared.policy = policy
+            try await journey.go(nil)
+            #expect(journey.specs.map(\.conflictPolicy.rawValue) == [policy.rawValue])
+        }
+    }
+
+    /// So that the window can undo its moves.
+    @Test func theJobsAreThoseOfTheWindow() async throws {
+        try await withJourney { journey in
+            journey.prepared.add(.move, [try location("left", "a")], to: try location("right"))
+            let going = Task { await journey.prepared.go(from: journey.window) }
+            let id = UUID()
+            try await journey.engine.nextSubmit().reply(.jobID(id))
+            await going.value
+            #expect(journey.transfers.origin(of: id) == journey.window)
+        }
+    }
+
+    @Test func whatCannotStartStaysWithItsReason() async throws {
+        try await withJourney { journey in
+            let (known, deleted) = (ConnectionID(), ConnectionID())
+            try await journey.restart(connections: [known])
+            let prepared = journey.prepared
+            let gone = try entry(.copy, "gone", to: "right")
+            let noConnection = try entry(.copy, "a", to: "w", in: .connection(deleted))
+            let noSource = PreparedTransfer(
+                operation: .copy, source: try location("x", in: .connection(deleted)),
+                destination: try location("right"))
+            for entry in [
+                gone, try entry(.copy, "a", to: "right"), noConnection,
+                try entry(.copy, "b", to: "w", in: .connection(known)), noSource,
+            ] { prepared.add(entry.operation, [entry.source], to: entry.destination) }
+            try await journey.go(nil, nil)
+            #expect(
+                journey.specs.map(\.operation) == [
+                    .copy(sources: try sources("a"), destinationDirectory: try location("right")),
+                    .copy(sources: try sources("b"), destinationDirectory: try location("w", in: .connection(known))),
+                ])
+            #expect(prepared.entries == [gone, noConnection, noSource])
+            #expect(
+                prepared.reasons == [
+                    gone: .sourceIsMissing, noConnection: .connectionWasDeleted, noSource: .connectionWasDeleted,
+                ])
+
+            // It is looked at again.
+            try await journey.files.writeFile(gone.source.path, Data())
+            try await journey.go(nil)
+            #expect(prepared.entries == [noConnection, noSource])
+        }
+    }
+
+    /// Without the list of connections nobody can say that one was deleted. The engine finds out.
+    @Test func anUnknownListOfConnectionsHoldsNothingBack() async throws {
+        try await withJourney { journey in
+            try await journey.restart(connections: nil)
+            journey.prepared.add(.copy, [try location("left", "a")], to: try location("w", in: .connection(UUID())))
+            try await journey.go(nil)
+            #expect(journey.prepared.entries.isEmpty)
+        }
+    }
+
+    @Test func aMoveBetweenVolumesStays() async throws {
+        try await withJourney { journey in
+            let prepared = journey.prepared
+            let right = try location("right").path
+            prepared.isOneVolume = { _, folder in folder == right }
+            for folder in ["right", "third", "nowhere"] {
+                prepared.add(.move, [try location("left", "a")], to: try location(folder))
+            }
+            prepared.add(.copy, [try location("left", "a")], to: try location("third"))
+            try await journey.go(nil, nil)
+            #expect(
+                prepared.reasons == [
+                    try entry(.move, "a", to: "third"): .needsOneVolume,
+                    try entry(.move, "a", to: "nowhere"): .destinationIsMissing,
+                ])
+            #expect(journey.specs.count == 2 && prepared.entries.count == 2)
+        }
+    }
+
+    @Test func whatTheEngineDoesNotTakeStays() async throws {
+        try await withJourney { journey in
+            let prepared = journey.prepared
+            prepared.add(.copy, [try location("left", "a")], to: try location("right"))
+            prepared.add(.copy, [try location("left", "b")], to: try location("third"))
+            try await journey.go(.timedOut, nil)
+            #expect(prepared.entries == [try entry(.copy, "a", to: "right")])
+            #expect(prepared.reasons == [try entry(.copy, "a", to: "right"): .notAccepted(.timedOut)])
+            try await journey.go(nil)
+            #expect(prepared.entries.isEmpty && prepared.reasons.isEmpty)
+        }
+    }
+
+    @Test func goTwiceSubmitsOnce() async throws {
+        try await withJourney { journey in
+            let prepared = journey.prepared
+            prepared.add(.copy, [try location("left", "a")], to: try location("right"))
+            let first = Task { await prepared.go(from: journey.window) }
+            let second = Task { await prepared.go(from: UUID()) }
+            let call = try await journey.engine.nextSubmit()
+            #expect(prepared.isStarting)
+            // Collecting goes on meanwhile, and is for the next Go.
+            prepared.add(.copy, [try location("left", "b")], to: try location("right"))
+            await prepared.go(from: journey.window)
+            call.reply(.jobID(UUID()))
+            await first.value
+            await second.value
+            try await journey.engine.settle()
+            #expect(journey.specs.count == 1 && !prepared.isStarting)
+            #expect(prepared.entries == [try entry(.copy, "b", to: "right")])
+        }
+    }
+
+    @Test func whatIsRemovedDuringTheLookIsNotStarted() async throws {
+        try await withJourney { journey in
+            let prepared = journey.prepared
+            for file in ["a", "b"] { prepared.add(.move, [try location("left", file)], to: try location("right")) }
+            let removed = try entry(.move, "a", to: "right")
+            prepared.isOneVolume = { _, _ in
+                await MainActor.run { prepared.remove([removed]) }
+                return true
+            }
+            try await journey.go(nil)
+            #expect(
+                journey.specs.map(\.operation) == [
+                    .move(sources: try sources("b"), destinationDirectory: try location("right"))
+                ])
+        }
+    }
+
+    @Test func whatIsRemovedDuringASubmitIsNotStarted() async throws {
+        try await withJourney { journey in
+            let prepared = journey.prepared
+            for folder in ["right", "third"] {
+                prepared.add(.copy, [try location("left", "a"), try location("left", "b")], to: try location(folder))
+            }
+            prepared.add(.copy, [try location("left", "c")], to: try location("fourth"))
+            let going = Task { await prepared.go(from: journey.window) }
+            let call = try await journey.engine.nextSubmit()
+            prepared.policy = .skip
+            prepared.remove([try entry(.copy, "a", to: "third"), try entry(.copy, "c", to: "fourth")])
+            call.reply(.jobID(UUID()))
+            try await journey.engine.nextSubmit().reply(.jobID(UUID()))
+            await going.value
+            try await journey.engine.settle()
+            #expect(
+                journey.specs == [
+                    JobSpec(
+                        operation: .copy(
+                            sources: try sources("a", "b"), destinationDirectory: try location("right")),
+                        conflictPolicy: .ask),
+                    JobSpec(
+                        operation: .copy(sources: try sources("b"), destinationDirectory: try location("third")),
+                        conflictPolicy: .ask),
+                ])
+        }
+    }
+
+    // MARK: - The file
+
+    @Test func whatIsPreparedIsThereAfterARestart() async throws {
+        try await withJourney { journey in
+            journey.prepared.add(.copy, [try location("left", "a")], to: try location("right"))
+            journey.prepared.policy = .skip
+            await journey.prepared.saved()
+            try await journey.restart()
+            #expect(journey.prepared.entries == [try entry(.copy, "a", to: "right")])
+            #expect(journey.prepared.policy == .skip && journey.prepared.problem == nil)
+            try await journey.go(nil)
+            await journey.prepared.saved()
+            try await journey.restart()
+            #expect(journey.prepared.entries.isEmpty)
+        }
+    }
+
+    /// The first key press can be faster than the disk.
+    @Test func whatIsPreparedBeforeTheFileWasReadIsAdded() async throws {
+        try await withJourney { journey in
+            journey.prepared.add(.copy, [try location("left", "a")], to: try location("right"))
+            await journey.prepared.saved()
+            let next = PreparedTransfersModel(
+                transfers: journey.transfers, store: TransferListStore(directory: journey.folder))
+            next.add(.copy, [try location("left", "b"), try location("left", "a")], to: try location("right"))
+            await next.saved()
+            #expect(next.entries == [try entry(.copy, "a", to: "right"), try entry(.copy, "b", to: "right")])
+            try await journey.restart()
+            #expect(journey.prepared.entries.count == 2)
+        }
+    }
+
+    @Test func aProblemWithTheFileIsReported() async throws {
+        try await withJourney { journey in
+            let file = journey.folder.appending(path: "transfer-lists.json")
+            try FileManager.default.createDirectory(at: journey.folder, withIntermediateDirectories: true)
+            try Data("{".utf8).write(to: file)
+            try await journey.restart()
+            #expect(journey.prepared.problem == .damaged(setAsideAs: "transfer-lists damaged.json"))
+            journey.prepared.dismissProblem()
+            #expect(journey.prepared.problem == nil)
+
+            let newer = Data(#"{"schemaVersion":9,"content":{}}"#.utf8)
+            try newer.write(to: file)
+            try await journey.restart()
+            #expect(journey.prepared.problem == .newerVersion)
+            journey.prepared.add(.copy, [try location("left", "a")], to: try location("right"))
+            await journey.prepared.saved()
+            #expect(try Data(contentsOf: file) == newer)
+        }
+    }
+
+    @Test func aSaveThatFailsIsReportedUntilOneSucceeds() async throws {
+        try await withJourney { journey in
+            // A file where the folder should be.
+            try Data().write(to: journey.folder)
+            journey.prepared.add(.copy, [try location("left", "a")], to: try location("right"))
+            await journey.prepared.saved()
+            #expect(journey.prepared.problem == .notSaved && journey.prepared.entries.count == 1)
+            try FileManager.default.removeItem(at: journey.folder)
+            journey.prepared.add(.copy, [try location("left", "b")], to: try location("right"))
+            await journey.prepared.saved()
+            #expect(journey.prepared.problem == nil)
+        }
+    }
+
+    // MARK: - Commands
+
+    private func window(_ journey: Journey) async throws -> WindowModel {
+        let model = WindowModel(
+            first: PaneModel(tab: TabModel(location: try location("left"))),
+            second: PaneModel(tab: TabModel(location: try location("right"))), transfers: journey.transfers)
+        model.prepared = journey.prepared
+        let tab = model.panes.first.currentTab
+        let changes = tab.listing.changes
+        tab.listing.list(tab.location.path, on: journey.files)
+        try await shownNames(changes) { $0.state == .loaded }
+        return model
+    }
+
+    @Test func theCommandsPrepareWhatIsSelectedAndShowThePanel() async throws {
+        try await withJourney { journey in
+            let window = try await window(journey)
+            #expect(window.state(of: .prepareCopyToOtherPane) == .disabled(.nothingSelected))
+            #expect(window.state(of: .startPreparedTransfers) == .disabled(.nothingPrepared))
+            window.panes.first.currentTab.selection = Selection(names: [name("a"), name("b")])
+            #expect(window.state(of: .prepareMoveToOtherPane) == .enabled)
+            window.perform(.prepareCopyToOtherPane)
+            window.perform(.prepareMoveToOtherPane)
+            #expect(
+                journey.prepared.entries == [
+                    try entry(.copy, "a", to: "right"), try entry(.copy, "b", to: "right"),
+                    try entry(.move, "a", to: "right"), try entry(.move, "b", to: "right"),
+                ])
+            #expect(window.bottomPanel.tab == .transfers && !window.bottomPanelHasFocus)
+            #expect(window.state(of: .startPreparedTransfers) == .enabled)
+            try await journey.engine.settle()
+            #expect(journey.engine.requests.isEmpty)
+        }
+    }
+
+    @Test func startShowsThePanelOnlyIfSomethingStays() async throws {
+        try await withJourney { journey in
+            let window = try await window(journey)
+            journey.prepared.add(.copy, [try location("left", "a")], to: try location("right"))
+            window.perform(.startPreparedTransfers)
+            let id = UUID()
+            try await journey.engine.nextSubmit().reply(.jobID(id))
+            try await until { !journey.prepared.isStarting }
+            #expect(window.bottomPanel.tab == nil && journey.transfers.origin(of: id) == window.id)
+
+            journey.prepared.add(.copy, [try location("left", "gone")], to: try location("right"))
+            window.perform(.startPreparedTransfers)
+            try await until { window.bottomPanel.tab == .transfers }
+            #expect(journey.prepared.reasons.count == 1)
+        }
+    }
+
+    @Test func aFolderOnAServerIsNotAvailableYet() async throws {
+        try await withJourney { journey in
+            let window = try await window(journey)
+            window.panes.first.currentTab.selection = Selection(names: [name("a")])
+            window.panes.second.currentTab.navigate(to: try location("w", in: .connection(UUID())))
+            #expect(window.state(of: .prepareCopyToOtherPane) == .disabled(.notAvailableYet))
+        }
+    }
+
+    @Test func allWindowsShareThem() throws {
+        let files = InMemoryFileSystem(id: .local)
+        let transfers = TransferQueueModel(engine: JobEngineDouble().engine)
+        let windows = MainWindows(arguments: [], services: testServices(files), transfers: transfers) { _ in }
+        let (first, second) = (windows.window(UUID()), windows.window(UUID()))
+        #expect(first.model.prepared != nil && first.model.prepared === second.model.prepared)
+        let none = MainWindows(arguments: [], services: testServices(files)) { _ in }.window(UUID())
+        #expect(none.model.prepared == nil)
+        #expect(none.model.state(of: .startPreparedTransfers) == .disabled(.notAvailableYet))
+    }
+}

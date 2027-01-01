@@ -18,6 +18,8 @@ public struct FolderServices: Sendable {
     /// Opens the stored connections and favourites, with these favourites when none were ever stored. For one caller:
     /// two libraries on the same files would overwrite each other's changes.
     package var library: @Sendable ([FavouriteFolder]) throws -> ConnectionLibrary
+    /// The file of the prepared transfers, for one caller. nil when they are not kept.
+    package var transferLists: @Sendable () -> TransferListStore?
     /// Unmounts the volume with this mount point.
     package var eject: @Sendable (VFSPath) async throws -> Void
     /// Searches the local volumes until the reader of the stream is cancelled.
@@ -33,6 +35,7 @@ public struct FolderServices: Sendable {
         library: @escaping @Sendable ([FavouriteFolder]) throws -> ConnectionLibrary = { _ in
             throw VFSError.unsupported(operation: "library")
         },
+        transferLists: @escaping @Sendable () -> TransferListStore? = { nil },
         eject: @escaping @Sendable (VFSPath) async throws -> Void = { _ in
             throw VFSError.unsupported(operation: "eject")
         },
@@ -45,6 +48,7 @@ public struct FolderServices: Sendable {
         self.homeFolder = homeFolder
         self.findFolder = findFolder
         self.library = library
+        self.transferLists = transferLists
         self.eject = eject
         self.search = search
     }
@@ -62,6 +66,7 @@ public struct FolderServices: Sendable {
                 try ConnectionLibrary(
                     directory: ConnectionLibrary.defaultDirectory, defaultFavourites: favourites)
             },
+            transferLists: { TransferListStore(directory: ConnectionLibrary.defaultDirectory) },
             eject: { path in
                 let list = VolumeList()
                 guard let volume = await list.volumes().first(where: { $0.path == path }) else {
