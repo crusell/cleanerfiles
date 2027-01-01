@@ -44,9 +44,10 @@
             case .prompts:
                 try await Prompts.run(hello)
             case .serve:
-                let client = try await connect(hello)
+                let relay = Relay()
+                let client = EngineClient(hello: hello, handler: relay)
                 defer { client.close() }
-                try await Server(client).run()
+                try await Server(client, relay: relay).run()
             case .submit(let copy):
                 try await Jobs.submit(hello, from: copy.source, to: copy.destination)
             case .coalesce(let copy, let jobs):

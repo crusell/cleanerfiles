@@ -32,6 +32,11 @@ extension VFSError {
                 message: ServerText.cleaned(String(decoding: text?.message ?? [], as: UTF8.self)))
         }
     }
+
+    /// FAILURE, with which OpenSSH answers most errors.
+    var isFailure: Bool {
+        if case .other("sftp", 4, _) = self { true } else { false }
+    }
 }
 
 extension SFTPPipeline {
@@ -78,14 +83,49 @@ extension SFTPPipeline {
         return try await openedHandle(reply, path: path)
     }
 
-    private nonisolated func openedHandle(_ reply: SFTPReply, path: VFSPath) async throws -> [UInt8] {
+    /// OPENDIR. In a cancelled task the caller has to close the handle if it gets one.
+    nonisolated func openFolder(_ path: VFSPath) async throws -> [UInt8] {
+        let bytes = path.sftpBytes
+        let reply = try await request { .opendir(id: $0, path: bytes) }
+        do {
+            return try await openedHandle(reply, path: path, operation: "OPENDIR")
+        } catch let error as VFSError where error == .notFound(path) || error.isFailure {
+            // OpenSSH says of a file that it does not exist. OPENDIR follows links, so STAT does too.
+            guard case .success(let found) = try await look(path, followSymlinks: true),
+                found.permissions != nil, found.kind != .directory
+            else { throw error }
+            throw VFSError.notADirectory(path)
+        }
+    }
+
+    /// LSTAT, or STAT. What the server refuses is a `failure`; throws only when the session has ended or the caller is
+    /// cancelled.
+    nonisolated func look(
+        _ path: VFSPath, followSymlinks: Bool = false
+    ) async throws -> Result<SFTPAttributes, VFSError> {
+        let bytes = path.sftpBytes
+        let operation = followSymlinks ? "STAT" : "LSTAT"
+        let reply = try await request { followSymlinks ? .stat(id: $0, path: bytes) : .lstat(id: $0, path: bytes) }
+        switch reply {
+        case .attributes(_, let attributes):
+            return .success(attributes)
+        case .status(_, let code, let text) where code != .ok:
+            return .failure(VFSError(code, text, path: path, operation: operation))
+        default:
+            throw await violation("SFTP reply of the wrong type to \(operation)")
+        }
+    }
+
+    private nonisolated func openedHandle(
+        _ reply: SFTPReply, path: VFSPath, operation: String = "OPEN"
+    ) async throws -> [UInt8] {
         switch reply {
         case .handle(_, let handle):
             return handle
         case .status(_, let code, let text) where code != .ok:
-            throw VFSError(code, text, path: path, operation: "OPEN")
+            throw VFSError(code, text, path: path, operation: operation)
         default:
-            throw await violation("SFTP reply of the wrong type to OPEN")
+            throw await violation("SFTP reply of the wrong type to \(operation)")
         }
     }
 
@@ -99,6 +139,13 @@ extension SFTPPipeline {
         default:
             throw await violation("SFTP reply of the wrong type to FSTAT")
         }
+    }
+
+    /// A request that is answered with a STATUS only, as checkStatus takes it.
+    nonisolated func change(
+        _ path: VFSPath, _ operation: String, isSlow: Bool = false, _ make: @Sendable (UInt32) -> SFTPRequest
+    ) async throws {
+        try await checkStatus(try await request(isSlow: isSlow, make), path: path, operation: operation)
     }
 
     /// For a request that is answered with a STATUS only. Returns for OK and throws the mapped error for every other
@@ -119,9 +166,10 @@ extension SFTPPipeline {
 
     /// Sends CLOSE and does not wait for it, for a handle whose CLOSE can tell nothing: one that was only read or that
     /// nobody wrote to. In a task of its own, because a cancelled task can send nothing. The caller calls it once per
-    /// handle.
-    nonisolated func closeFile(_ handle: [UInt8]) {
+    /// handle. `replies`: to requests with the handle that need not be sent any more.
+    nonisolated func closeFile(_ handle: [UInt8], withdrawing replies: [SFTPPendingReply] = []) {
         Task {
+            if !replies.isEmpty { await withdraw(replies) }
             guard let reply = try? await request({ .close(id: $0, handle: handle) }) else { return }
             // What a STATUS says changes nothing here.
             if case .status = reply { return }

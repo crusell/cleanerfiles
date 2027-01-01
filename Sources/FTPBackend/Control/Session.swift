@@ -65,6 +65,9 @@ actor FTPSession {
     /// A passive transfer failed before it began. The server can take its data connection for a later transfer, if a
     /// proxy passes it on late (protocols.md section 6.8). Never false again: nothing shows when it is gone.
     var hasLeftConnection = false
+    /// The data connections that no caller has yet. One whose transfer was refused can still be in its TLS handshake
+    /// when the next transfer has the turn.
+    var openingData: [Int: DataConnection] = [:]
     private var isBusy = false
     private var lastID = 0
     /// The commands that wait for their turn.
@@ -152,11 +155,15 @@ actor FTPSession {
         isOpen = false
         keepAlive?.cancel()
         connection.end(.connectionLost, politely: true)
+        // Or they could wait for the end of the handshake.
+        for data in openingData.values { data.end(.connectionLost) }
     }
 
     // MARK: - Turns
 
-    func takeTurn() async throws {
+    /// Returns a number that nobody else gets.
+    @discardableResult
+    func takeTurn() async throws -> Int {
         lastID += 1
         let id = lastID
         try await withTaskCancellationHandler {
@@ -174,6 +181,7 @@ actor FTPSession {
         } onCancel: {
             Task { await self.leaveQueue(id) }
         }
+        return id
     }
 
     private func leaveQueue(_ id: Int) {

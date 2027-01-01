@@ -43,6 +43,9 @@ final class JobHost: Sendable {
         var hosted: Hosted?
         /// The last command. Each waits for the one before it.
         var last: Task<Void, Never>?
+        /// The removals that have not been answered. All are of one queue: the next one opens only when the tasks that
+        /// they wait for have ended.
+        var removals: [UUID: Answer] = [:]
 
         var activeFileSystems: Set<FileSystemID> {
             guard let hosted, !hosted.isOver else { return [] }
@@ -117,7 +120,9 @@ final class JobHost: Sendable {
                 onConflict: { [weak self] in self?.send(.conflictRaised($0)) },
                 onEvent: { [weak self] event in
                     switch event {
-                    case .queueProblem(.journalUnavailable): self?.noteFailure(of: id)
+                    case .queueProblem(.journalUnavailable(let error)):
+                        self?.noteFailure(of: id)
+                        self?.endRemovals(with: error)
                     case .jobStateChanged(let change): self?.noteState(change.state, of: change.jobID)
                     default: break
                     }
@@ -260,7 +265,7 @@ final class JobHost: Sendable {
 
     /// Like the other commands, but those after it do not wait for the clean-ups, which can take long.
     func enqueueRemoval(of jobs: [JobID]) -> Work {
-        enqueue { [clock] queue, answer in await Self.startRemoval(of: jobs, from: queue, clock, answer) }
+        enqueue { [self] queue, answer in await startRemoval(of: jobs, from: queue, answer) }
     }
 
     private func enqueue(_ command: @escaping @Sendable (TransferQueue, Answer) async throws -> Void) -> Work {
@@ -281,25 +286,28 @@ final class JobHost: Sendable {
     }
 
     /// Has begun on the queue when it returns, so that a later command cannot overtake it.
-    private static func startRemoval(
-        of jobs: [JobID], from queue: isolated TransferQueue, _ clock: EngineClock, _ answer: Answer
-    ) {
+    private func startRemoval(of jobs: [JobID], from queue: isolated TransferQueue, _ answer: Answer) {
+        let id = UUID()
+        state.withLock { $0.removals[id] = answer }
         Task.immediate {
+            defer { state.withLock { $0.removals[id] = nil } }
             do {
-                while true {
-                    // `removeJobs` leaves out a job that was cancelled just now, until that has been cleaned up. If the
-                    // queue has nothing to do, that waits for a connection.
-                    let hasMore = queue.isWorking && queue.isCleaningUp(anyOf: jobs)
-                    try await queue.removeJobs(jobs)
-                    guard hasMore else { break }
-                    try await clock.sleep(.milliseconds(200))
-                }
+                try await queue.removeJobsAfterCleanUp(jobs)
                 answer.yield(.done)
                 answer.finish()
             } catch {
                 answer.finish(throwing: Self.vfsError(error))
             }
         }
+    }
+
+    /// The queue is over. What a removal still waits for may never end.
+    private func endRemovals(with error: VFSError) {
+        let removals = state.withLock { state in
+            defer { state.removals = [:] }
+            return state.removals.values
+        }
+        for answer in removals { answer.finish(throwing: error) }
     }
 
     /// Does not wait in line, only for the opening. Works also when the queue has halted.
@@ -381,6 +389,7 @@ final class JobHost: Sendable {
             if await !queue.endInOrder(removingCompleted: removes) {
                 log.warning("The transfer queue did not end in order. The next opening recovers it.")
             }
+            endRemovals(with: Self.notOpen)
         }
         state.hosted?.ending = ending
         return ending

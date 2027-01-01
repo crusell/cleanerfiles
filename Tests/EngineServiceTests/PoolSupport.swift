@@ -40,6 +40,10 @@ final class FakeServer: Sendable {
         var lastSession = 0
         var open: Set<Int> = []
         var closed: [Int] = []
+        /// Every call of the `close` of a session, also a second one.
+        var closeCalls: [Int] = []
+        /// The session of every request, in order.
+        var requests: [Int] = []
         var broken: Set<Int> = []
         var pins: [Data?] = []
     }
@@ -118,6 +122,7 @@ final class FakeLink: BackendLink {
     }
 
     private func close(_ id: Int) async {
+        server.set { $0.closeCalls.append(id) }
         if let gate = server.state.withLock({ $0.closingGate }) { await gate.waitDeaf() }
         end(id)
     }
@@ -155,7 +160,8 @@ private struct SilentLink: BackendLink {
     func close() async { await link.close() }
 }
 
-/// `stat` of "hang" waits until it is cancelled, "gone" loses the session and "slow" times out.
+/// `stat` of "hang" waits until it is cancelled, "gone" loses the session, "slow" times out and "garbled" gets a reply
+/// that nobody can read.
 struct FakeFileSystem: FileSystem {
     let server: FakeServer
     let session: Int
@@ -163,6 +169,7 @@ struct FakeFileSystem: FileSystem {
 
     private func check() throws {
         try server.state.withLock { state in
+            state.requests.append(session)
             if !state.open.contains(session) || state.broken.contains(session) { throw VFSError.connectionLost }
         }
     }
@@ -184,6 +191,7 @@ struct FakeFileSystem: FileSystem {
             server.set { $0.broken.insert(session) }
             throw VFSError.connectionLost
         case "slow": throw VFSError.timedOut
+        case "garbled": throw VFSError.protocolViolation(detail: "garbled")
         default: break
         }
         return try await InMemoryFileSystem().stat(.root, followSymlinks: false)
