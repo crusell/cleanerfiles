@@ -24,6 +24,10 @@ import VFS
     let transfers: TransferQueueModel
     let window: WindowModel
     private let obstacle = Recorder<UndoObstacle?>()
+    private let gone = Recorder<Set<VFSPath>>()
+    private let away = Recorder<Set<VFSPath>>()
+    /// The disk answers after this.
+    let onLook = Recorder<@Sendable (UndoNeeds) async -> Void>()
 
     var undo: UndoModel { window.undo }
 
@@ -39,11 +43,25 @@ import VFS
             first: PaneModel(tab: TabModel(location: root)), second: PaneModel(tab: TabModel(location: root)),
             transfers: transfers)
         link.bench = self
-        undo.findObstacle = { [obstacle] _ in obstacle.values.last ?? nil }
+        undo.look = { [obstacle, gone, away, onLook] needs in
+            await onLook.values.last?(needs)
+            let items = Set(needs.items.map(\.path))
+            let gone = items.intersection(gone.values.last ?? [])
+            let missing = gone.union(items.intersection(away.values.last ?? []))
+            return UndoFinding(
+                missing: missing, gone: gone,
+                obstacle: missing == items ? .itemsAreMissing : obstacle.values.last ?? nil)
+        }
     }
 
     /// What the disk says from now on.
     func setObstacle(_ new: UndoObstacle?) { obstacle.append(new) }
+
+    /// These items do not exist from now on.
+    func setGone(_ paths: [String]...) throws { gone.append(Set(try paths.map { try place($0) })) }
+
+    /// These items are not there now, and can come back.
+    func setAway(_ paths: [String]...) throws { away.append(Set(try paths.map { try place($0) })) }
 
     private func answer(_ request: Request) async throws -> Reply {
         switch request {
@@ -115,12 +133,13 @@ import VFS
     func reason(_ command: Command) -> CommandState.DisabledReason? { window.state(of: command).disabledReason }
 }
 
+private func place(_ names: [String]) throws -> VFSPath { try VFSPath(components: names.map(name)) }
+
 private func item(
     _ action: JobItem.Action, _ from: [String], _ to: [String]? = nil, result: [String]? = nil,
     state: JobItem.State = .done, kind: JobItem.Kind = .file, error: VFSError? = nil,
     decision: ConflictDecision? = nil
 ) throws -> JobItem {
-    func place(_ names: [String]) throws -> VFSPath { try VFSPath(components: names.map(name)) }
     return JobItem(
         id: 0, jobID: UUID(), kind: kind, action: action,
         source: Location(fileSystem: .local, path: try place(from)),
@@ -294,7 +313,7 @@ struct Unit_App_Undo {
             arguments: [], services: testServices(InMemoryFileSystem(id: .local)), transfers: bench.transfers
         ) { _ in }
         let window = windows.window(UUID())
-        window.model.undo.findObstacle = { _ in nil }
+        window.model.undo.look = { _ in UndoFinding() }
         try await bench.run(
             try move("x"), [item(.moveByRename, ["a", "x"], ["b", "x"])], from: window.model.id)
         #expect(window.model.undo.undo != nil)
@@ -310,7 +329,7 @@ struct Unit_App_Undo {
         ) { _ in }
         let window = windows.window(UUID())
         let obstacle = Recorder<UndoObstacle?>()
-        window.model.undo.findObstacle = { _ in obstacle.values.last ?? nil }
+        window.model.undo.look = { _ in UndoFinding(obstacle: obstacle.values.last ?? nil) }
         try await bench.run(
             try move("x"), [item(.moveByRename, ["a", "x"], ["b", "x"])], from: window.model.id)
         #expect(window.model.state(of: .undo) == .enabled)
@@ -568,6 +587,200 @@ struct Unit_App_Undo {
         #expect(bench.reason(.undo) == nil)
     }
 
+    @Test func aStepWhoseItemsAreGoneMakesWay() async throws {
+        let bench = try Bench()
+        for name in ["x", "y", "z"] {
+            try await bench.run(try move(name), [item(.moveByRename, ["a", name], ["b", name])])
+        }
+        try bench.setGone(["b", "y"], ["b", "z"])
+        bench.undo.checkObstacles()
+        try await bench.settle()
+        bench.end(try await bench.press(.undo), [try item(.moveByRename, ["b", "x"], ["a", "x"])])
+        #expect(bench.specs.last == (try back([SourceRef(location: location("b", "x"))], to: "a")))
+        try await bench.settle()
+        #expect(bench.undo.undo == nil && bench.undo.redo != nil)
+        // And the same for redo.
+        try bench.setGone(["a", "x"])
+        bench.undo.checkObstacles()
+        try await bench.settle()
+        #expect(bench.undo.redo == nil)
+    }
+
+    /// Found out only when the user presses the key.
+    @Test func itemsThatAreGoneAreNotInTheJobAndAreNamed() async throws {
+        let bench = try Bench()
+        try await bench.run(
+            try move("x", "y"), try ["x", "y"].map { try item(.moveByRename, ["a", $0], ["b", $0]) })
+        try bench.setGone(["b", "x"])
+        let job = try await bench.press(.undo)
+        #expect(bench.specs.last == (try back([SourceRef(location: location("b", "y"))], to: "a")))
+        bench.end(job, [try item(.moveByRename, ["b", "y"], ["a", "y"])])
+        try await bench.settle()
+        #expect(
+            bench.window.fileCommands.prompt?.kind
+                == .undoFailed(.undo, names: ["x"], .notFound(try place(["b", "x"]))))
+        #expect(bench.undo.undo == nil && bench.undo.redo == UndoOffer(kind: .move, count: 1))
+
+        bench.window.fileCommands.dismiss(try #require(bench.window.fileCommands.prompt).id)
+        try bench.setGone(["a", "y"])
+        bench.window.perform(.redo)
+        try await bench.settle()
+        #expect(bench.specs.count == 2 && bench.undo.redo == nil)
+        #expect(bench.window.fileCommands.prompt?.kind == .cannotUndo(.redo, .itemsAreMissing))
+    }
+
+    /// Another item can be in the place of one that is away.
+    @Test func whatIsNotThereStaysInTheStepAndNotInTheJob() async throws {
+        let bench = try Bench()
+        try await bench.run(
+            try move("x", "y"), try ["x", "y"].map { try item(.moveByRename, ["a", $0], ["b", $0]) })
+        try bench.setAway(["b", "x"])
+        let job = try await bench.press(.undo)
+        #expect(bench.specs.last == (try back([SourceRef(location: location("b", "y"))], to: "a")))
+        bench.end(job, [try item(.moveByRename, ["b", "y"], ["a", "y"])])
+        try await bench.settle()
+        #expect(
+            bench.window.fileCommands.prompt?.kind
+                == .undoFailed(.undo, names: ["x"], .notFound(try place(["b", "x"]))))
+        #expect(bench.undo.undo == UndoOffer(kind: .move, count: 1, obstacle: .itemsAreMissing))
+        try bench.setAway()
+        bench.undo.checkObstacles()
+        try await bench.settle()
+        _ = try await bench.press(.undo)
+        #expect(bench.specs.last == (try back([SourceRef(location: location("b", "x"))], to: "a")))
+    }
+
+    @Test func aPausedJobDoesNotStopTheRestFromGoingBack() async throws {
+        let bench = try Bench()
+        try await bench.run(
+            try move("x", "y"), try ["x", "y"].map { try item(.moveByRename, ["a", $0], ["b", $0]) })
+        _ = try await bench.transfers.submit(JobSpec(operation: try move("z")), from: bench.window.id)
+        await bench.transfers.listed()
+        try bench.setGone(["b", "x"])
+        let job = try await bench.press(.undo)
+        #expect(bench.specs.last == (try back([SourceRef(location: location("b", "y"))], to: "a")))
+        bench.end(job, [try item(.moveByRename, ["b", "y"], ["a", "y"])])
+        try await bench.settle()
+        // The paused job can still have it.
+        #expect(bench.undo.undo?.count == 1)
+    }
+
+    /// The engine has the job, and its row is still to come.
+    @Test func nothingIsDroppedBeforeTheRowOfAJobIsThere() async throws {
+        let bench = try Bench()
+        try await bench.run(try move("x"), [item(.moveByRename, ["a", "x"], ["b", "x"])])
+        bench.listError = .connectionLost
+        let second = try await bench.transfers.submit(JobSpec(operation: try move("x")), from: bench.window.id)
+        try await bench.settle()
+        #expect(bench.transfers.job(second) == nil)
+        try bench.setGone(["b", "x"])
+        bench.undo.checkObstacles()
+        try await bench.settle()
+        #expect(bench.undo.undo?.count == 1)
+    }
+
+    /// By Clear Completed before the reply to its submit, or with the journal of an engine that crashed.
+    @Test(arguments: [false, true])
+    func aJobThatNeverGetsARowKeepsNoStep(isRemovedBeforeTheReply: Bool) async throws {
+        let bench = try Bench()
+        try await bench.run(try move("x"), [item(.moveByRename, ["a", "x"], ["b", "x"])])
+        if isRemovedBeforeTheReply {
+            bench.onSubmit = { [unowned bench] id in
+                bench.end(id, [], .cancelled)
+                try await bench.settle()
+                bench.forget(id)
+                await bench.transfers.load()
+            }
+        } else {
+            bench.listError = .connectionLost
+        }
+        let second = try await bench.transfers.submit(JobSpec(operation: try move("y")), from: bench.window.id)
+        try await bench.settle()
+        if !isRemovedBeforeTheReply {
+            bench.forget(second)
+            bench.listError = nil
+            await bench.transfers.load()
+        }
+        try bench.setGone(["b", "x"])
+        bench.undo.checkObstacles()
+        try await bench.settle()
+        #expect(bench.undo.undo == nil)
+    }
+
+    @Test func theSecondRoundDoesNotWaitForWhatIsMissing() async throws {
+        let bench = try Bench()
+        try await bench.run(
+            .trash(targets: [try location("a", "d", "y"), try location("a", "d"), try location("a", "z")]),
+            [
+                item(.trash, ["a", "d", "y"], result: ["T", "y"]),
+                item(.trash, ["a", "d"], result: ["T", "d"], kind: .directory),
+                item(.trash, ["a", "z"], result: ["T", "z"]),
+            ])
+        try bench.setAway(["T", "z"])
+        let folder = try await bench.press(.undo)
+        bench.end(folder, [try item(.moveByRename, ["T", "d"], ["a", "d"])])
+        try await bench.settle()
+        #expect(bench.ids.count == 3 && bench.window.fileCommands.prompt == nil)
+        bench.end(bench.ids.last!, [try item(.moveByRename, ["T", "y"], ["a", "d", "y"])])
+        try await bench.settle()
+        #expect(bench.undo.undo?.count == 1)
+        #expect(
+            bench.window.fileCommands.prompt?.kind
+                == .undoFailed(.undo, names: ["z"], .notFound(try place(["T", "z"]))))
+    }
+
+    /// The volume of the next step takes its time, and the menu must not name the one that was dropped.
+    @Test func theNextStepIsOfferedAtOnce() async throws {
+        let bench = try Bench()
+        try await bench.run(try move("x"), [item(.moveByRename, ["a", "x"], ["b", "x"])])
+        try await bench.run(.trash(targets: [try location("a", "y")]), [item(.trash, ["a", "y"], result: ["T", "y"])])
+        let x = try place(["b", "x"])
+        bench.onLook.append { needs in
+            guard needs.items.contains(where: { $0.path == x }) else { return }
+            try? await Task.sleep(for: .seconds(60))
+        }
+        try bench.setGone(["T", "y"])
+        bench.undo.checkObstacles()
+        try await bench.settle()
+        #expect(bench.undo.undo?.kind == .move)
+        bench.onLook.append { _ in }
+        bench.undo.checkObstacles()
+    }
+
+    /// The second job has moved on what the first one moved. Undoing the second brings it back for the first.
+    @Test func nothingIsDroppedWhileAJobOfTheWindowMovesItems() async throws {
+        let bench = try Bench()
+        try await bench.run(try move("x"), [item(.moveByRename, ["a", "x"], ["b", "x"])])
+        let second = try await bench.transfers.submit(
+            JobSpec(
+                operation: .move(
+                    sources: [SourceRef(location: try location("b", "x"))], destinationDirectory: try location("c"))),
+            from: bench.window.id)
+        await bench.transfers.listed()
+        try bench.setGone(["b", "x"])
+        bench.undo.checkObstacles()
+        try await bench.settle()
+        #expect(bench.undo.undo?.count == 1)
+        // The items of the job are still on their way, and the window comes to the front.
+        bench.onItems = { [unowned bench] _ in
+            bench.undo.checkObstacles()
+            try await bench.settle()
+        }
+        bench.end(second, [try item(.moveByRename, ["b", "x"], ["c", "x"])])
+        try await bench.settle()
+        try await bench.settle()
+        let undone = try await bench.press(.undo)
+        #expect(bench.specs.last == (try back([SourceRef(location: location("c", "x"))], to: "b")))
+        bench.undo.checkObstacles()
+        try bench.setGone()
+        bench.end(undone, [try item(.moveByRename, ["c", "x"], ["b", "x"])])
+        try await bench.settle()
+        try await bench.settle()
+        #expect(bench.undo.undo == UndoOffer(kind: .move, count: 1))
+        _ = try await bench.press(.undo)
+        #expect(bench.specs.last == (try back([SourceRef(location: location("b", "x"))], to: "a")))
+    }
+
     /// Another app has changed the folder since it was looked at.
     @Test func whatIsFoundOutLateIsSaid() async throws {
         let bench = try Bench()
@@ -634,15 +847,68 @@ struct Unit_App_Undo {
         try await disk.writeFile(root.appending("to").appending("x"), Data())
         func needs(_ items: [String], to target: VFSPath) throws -> UndoNeeds {
             UndoNeeds(
-                items: try items.map { try root.appending("to").appending($0) },
+                items: try items.map { UndoNeeds.Item(path: try root.appending("to").appending($0)) },
                 folders: [UndoNeeds.Folders(source: try root.appending("to"), target: target)])
         }
         let from = try root.appending("from")
-        #expect(await (try needs(["x"], to: from)).obstacle() == nil)
+        func look(_ items: [String], to target: VFSPath) async throws -> UndoFinding {
+            await (try needs(items, to: target)).look()
+        }
+        let gone = try root.appending("to").appending("gone")
+        #expect(try await look(["x"], to: from) == UndoFinding())
         // One that is left is enough.
-        #expect(await (try needs(["gone", "x"], to: from)).obstacle() == nil)
-        #expect(await (try needs(["gone"], to: from)).obstacle() == .itemsAreMissing)
-        #expect(await (try needs(["x"], to: root.appending("gone"))).obstacle() == .folderIsMissing)
-        #expect(await (try needs(["x"], to: DiskFileSystem.path("/dev"))).obstacle() == .needsOneVolume)
+        #expect(try await look(["gone", "x"], to: from) == UndoFinding(missing: [gone], gone: [gone]))
+        #expect(
+            try await look(["gone"], to: from)
+                == UndoFinding(missing: [gone], gone: [gone], obstacle: .itemsAreMissing))
+        #expect(try await look(["x"], to: root.appending("gone")).obstacle == .folderIsMissing)
+        #expect(try await look(["x"], to: DiskFileSystem.path("/dev")).obstacle == .needsOneVolume)
+    }
+
+    @Test(
+        .scratchDirectory(
+            in: try! DiskFileSystem.path(FileManager.default.temporaryDirectory.path), on: { DiskFileSystem() }))
+    func theDiskTellsAnotherItemFromTheOneThatWasThere() async throws {
+        let (disk, root) = (DiskFileSystem(), try #require(ScratchDirectory.current).path)
+        let folder = try root.appending("to")
+        let (x, link) = (try folder.appending("x"), try folder.appending("link"))
+        try await disk.createDirectory(folder)
+        try await disk.writeFile(x, Data())
+        #expect(symlink("x", DiskFileSystem.filePath(link)) == 0)
+        let numbers = await FileNumber.read([x, link, try folder.appending("gone")])
+        #expect(numbers.count == 2 && numbers[x] != numbers[link])
+        func look(_ path: VFSPath, _ number: FileNumber?) async -> UndoFinding {
+            await UndoNeeds(items: [UndoNeeds.Item(path: path, number: number)]).look()
+        }
+        let number = try #require(numbers[x])
+        #expect(await look(x, number) == UndoFinding())
+        #expect(await look(link, numbers[link]) == UndoFinding())
+        // exFAT, for example, gives an empty file another number when it changes. So the numbers of such a volume are not used.
+        let device = try DiskFileSystem.path("/dev/null")
+        let unstable = try #require(await FileNumber.read([device])[device])
+        #expect(unstable.inode == nil)
+        #expect(await look(x, FileNumber(device: number.device, inode: nil)) == UndoFinding())
+        // The volume is still known by it.
+        let absent = try folder.appending("absent")
+        #expect(
+            await look(absent, unstable) == UndoFinding(missing: [absent], obstacle: .itemsAreMissing))
+        // What could not be read does not count against it.
+        #expect(await look(x, nil) == UndoFinding())
+
+        // The volume came back with another device number, or another volume is in its place.
+        let elsewhere = FileNumber(device: number.device + 1, inode: number.inode)
+        #expect(await look(x, elsewhere) == UndoFinding())
+        #expect(await look(link, elsewhere) == UndoFinding(missing: [link], obstacle: .itemsAreMissing))
+
+        #expect(rename(DiskFileSystem.filePath(x), DiskFileSystem.filePath(try root.appending("old"))) == 0)
+        #expect(await look(x, number) == UndoFinding(missing: [x], gone: [x], obstacle: .itemsAreMissing))
+        #expect(await look(x, elsewhere) == UndoFinding(missing: [x], obstacle: .itemsAreMissing))
+        try await disk.writeFile(x, Data())
+        #expect(await look(x, number) == UndoFinding(missing: [x], gone: [x], obstacle: .itemsAreMissing))
+
+        // Without the folder it can come back.
+        #expect(
+            rename(DiskFileSystem.filePath(folder), DiskFileSystem.filePath(try root.appending("away"))) == 0)
+        #expect(await look(x, number) == UndoFinding(missing: [x], obstacle: .itemsAreMissing))
     }
 }

@@ -17,12 +17,12 @@
         }
 
         private enum Waiter {
-            case reply(CheckedContinuation<Reply, any Error>)
+            case reply(TestSupport.Waiter<Result<Reply, any Error>>)
             case listing(AsyncThrowingStream<[Entry], any Error>.Continuation)
 
             func fail(_ error: any Error) {
                 switch self {
-                case .reply(let continuation): continuation.resume(throwing: error)
+                case .reply(let waiter): waiter.resume(returning: .failure(error))
                 case .listing(let continuation): continuation.finish(throwing: error)
                 }
             }
@@ -97,7 +97,9 @@
 
         /// A `.failure` reply is thrown as its `VFSError`.
         func send(_ call: ProbeCommand.Call) async throws -> Reply {
-            try await withCheckedThrowingContinuation { start(call, id: RequestID(), .reply($0)) }
+            try await cancellableWait(cancelled: .failure(CancellationError())) {
+                start(call, id: RequestID(), .reply($0))
+            }.get()
         }
 
         func list(_ directory: Location) -> AsyncThrowingStream<[Entry], any Error> {
@@ -166,7 +168,7 @@
                 guard let waiter = state.withLock({ $0.waiters.removeValue(forKey: answer.id) }) else { return }
                 switch (waiter, reply) {
                 case (_, .failure(let error)): waiter.fail(error)
-                case (.reply(let continuation), _): continuation.resume(returning: reply)
+                case (.reply(let waiter), _): waiter.resume(returning: .success(reply))
                 case (.listing(let continuation), .done): continuation.finish()
                 case (.listing, _): waiter.fail(VFSError.wrongAnswer(reply))
                 }

@@ -56,7 +56,7 @@ struct Unit_App_CopyToOtherPane {
         guard case .submit(let spec)? = engine.requests.first else { throw NotMet() }
         let job = UUID()
         try await engine.next(.submit(spec)).reply(.jobID(job))
-        try await engine.next(.listJobs).reply(.jobs([]))
+        try await engine.next(.listJobs).reply(.jobs([transferJob(job, .running)]))
         try await engine.settle()
         #expect(window.bottomPanel.tab == nil && window.fileCommands.prompt == nil)
         #expect(window.transfers?.origin(of: job) == window.id)

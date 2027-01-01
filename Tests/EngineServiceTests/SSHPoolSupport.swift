@@ -32,17 +32,8 @@ final class SSHPoolHarness: Sendable {
     init(host: String, port: UInt16, user: String, password: String) throws {
         let root = "/tmp/cfm-\(UUID().uuidString.prefix(8))"
         self.root = root
-        for folder in ["", "/home", "/home/.ssh", "/run"] {
-            try FileManager.default.createDirectory(
-                atPath: root + folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        }
-        try """
-        Host *
-          IdentityAgent none
-          IdentitiesOnly yes
-          IdentityFile \(root)/none
-
-        """.write(toFile: "\(root)/home/.ssh/config", atomically: true, encoding: .utf8)
+        try makeClientFolder(root)
+        try writeClientConfig(root, identityFile: "\(root)/none")
 
         var spec = ConnectionSpec(name: "n", protocol: .sftp, host: host)
         spec.port = port
@@ -201,14 +192,30 @@ func withSSHPool(_ test: SSHPoolHarness, _ body: (SSHPoolHarness) async throws -
     try await test.tearDown()
 }
 
+/// Makes the folder of an `ssh` client with what `SSHPoolHarness.settings` expects in it.
+func makeClientFolder(_ root: String) throws {
+    for folder in ["", "/home", "/home/.ssh", "/run"] {
+        try FileManager.default.createDirectory(
+            atPath: root + folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    }
+}
+
+/// So that `ssh` tries no agent and no key of the real `~/.ssh`.
+func writeClientConfig(_ root: String, identityFile: String) throws {
+    try """
+    Host *
+      IdentityAgent none
+      IdentitiesOnly yes
+      IdentityFile \(identityFile)
+
+    """.write(toFile: "\(root)/home/.ssh/config", atomically: true, encoding: .utf8)
+}
+
 extension LoopbackSSHServer {
     /// Makes a folder for a client of this server below `root`, with a home and a known_hosts file that has its key.
     func makeClientFolder() throws -> String {
         let folder = "\(root)/c"
-        for name in ["", "/home", "/home/.ssh", "/run"] {
-            try FileManager.default.createDirectory(
-                atPath: folder + name, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        }
+        try EngineServiceTests.makeClientFolder(folder)
         let key = try String(contentsOfFile: "\(root)/host_key.pub", encoding: .utf8)
         try "[\(host)]:\(port) \(key)".write(toFile: "\(folder)/known_hosts", atomically: true, encoding: .utf8)
         return folder

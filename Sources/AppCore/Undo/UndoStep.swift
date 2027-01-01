@@ -36,6 +36,9 @@ public enum UndoObstacle: Hashable, Sendable {
         let from: VFSPath
         /// Where the item is after the job.
         let to: VFSPath
+        /// What the item is, as another can have its path later. Undo and redo of a step stay on one volume, where a
+        /// file keeps its number.
+        var number: FileNumber?
     }
 
     private let spec: JobSpec
@@ -47,7 +50,7 @@ public enum UndoObstacle: Hashable, Sendable {
     /// What is done and can be undone.
     private(set) var changes: [Change] { didSet { needs = [:] } }
     /// What was undone and can be done again.
-    private var undone: [Change] = []
+    private var undone: [Change] = [] { didSet { needs = [:] } }
     var obstacle: UndoObstacle?
     /// What each direction needs, as it takes a look at every item to find out.
     private var needs: [UndoDirection: UndoNeeds] = [:]
@@ -65,28 +68,37 @@ public enum UndoObstacle: Hashable, Sendable {
     func add(_ more: [Change]) { changes += more }
 
     /// This job has done it again.
-    func redone(by job: JobID, _ items: [JobItem]) {
+    func redone(by job: JobID, _ items: [JobItem], _ numbers: [VFSPath: FileNumber]) {
         (self.job, undone) = (job, [])
-        changes = Self.changes(spec.operation, items)
+        changes = Self.changes(spec.operation, items, numbers)
+    }
+
+    /// These items no longer exist, so neither direction can have them.
+    func forget(_ gone: Set<VFSPath>, _ direction: UndoDirection) {
+        switch direction {
+        case .undo: changes.removeAll { gone.contains($0.to) }
+        case .redo: undone.removeAll { gone.contains($0.from) }
+        }
     }
 
     /// These items have gone back. One that no longer exists never will, and is forgotten.
-    func takeBack(_ items: [JobItem]) {
+    func takeBack(_ items: [JobItem], _ numbers: [VFSPath: FileNumber]) {
         var (back, lost): ([VFSPath: VFSPath?], Set<VFSPath>) = ([:], [])
         for item in items {
             guard let path = item.source?.path else { continue }
             if item.state == .done {
                 let isMerged = item.conflict?.decision == .merge
-                back[path] = .some(isMerged ? nil : item.resultPath ?? item.destination?.path)
+                back[path] = .some(isMerged ? nil : item.place)
             }
             if item.state == .failed, item.lastError == .notFound(path) { lost.insert(path) }
         }
         // Under another name, or in a folder that was there, redo would take something else.
         undone += changes.filter { back[$0.to] == .some($0.from) }
+            .map { Change(from: $0.from, to: $0.to, number: numbers[$0.from]) }
         changes.removeAll { back.keys.contains($0.to) || lost.contains($0.to) }
     }
 
-    var canBeRedone: Bool { !undone.isEmpty }
+    func isEmpty(_ direction: UndoDirection) -> Bool { direction == .undo ? changes.isEmpty : undone.isEmpty }
 
     /// nil for a job that cannot be undone: only these three, and only between local folders.
     static func kind(of operation: JobSpec.Operation) -> UndoOffer.Kind? {
@@ -101,26 +113,30 @@ public enum UndoObstacle: Hashable, Sendable {
 
     /// Of the items that the job names itself, those that are done. One that went to the Trash without a known place is
     /// left out, and so is a folder that was merged: what was in the other folder before would move with it.
-    static func changes(_ operation: JobSpec.Operation, _ items: [JobItem]) -> [Change] {
+    static func changes(
+        _ operation: JobSpec.Operation, _ items: [JobItem], _ numbers: [VFSPath: FileNumber]
+    ) -> [Change] {
         let named: Set<Location>? =
             if case .move(let sources, _) = operation { Set(sources.map(\.location)) } else { nil }
         return items.compactMap { item in
             guard item.state == .done, item.conflict?.decision != .merge, let source = item.source,
-                named?.contains(source) != false, let to = item.resultPath ?? item.destination?.path
+                named?.contains(source) != false, let to = item.place
             else { return nil }
-            return Change(from: source.path, to: to)
+            return Change(from: source.path, to: to, number: numbers[to])
         }
     }
 
-    func specs(_ direction: UndoDirection) -> [JobSpec] {
+    /// Without the items that are missing.
+    func specs(_ direction: UndoDirection, without missing: Set<VFSPath>) -> [JobSpec] {
         switch direction {
         case .undo:
-            groups.now.map { group in
-                JobSpec(
-                    operation: reverse(group.changes, in: Location(fileSystem: .local, path: group.folder)),
-                    origin: .undo)
+            groups.now.compactMap { group in
+                let changes = group.changes.filter { !missing.contains($0.to) }
+                guard !changes.isEmpty else { return nil }
+                return JobSpec(
+                    operation: reverse(changes, in: Location(fileSystem: .local, path: group.folder)), origin: .undo)
             }
-        case .redo: [again]
+        case .redo: [again(undone.filter { !missing.contains($0.from) })]
         }
     }
 
@@ -144,7 +160,7 @@ public enum UndoObstacle: Hashable, Sendable {
     }
 
     /// The original job, without the items that were not undone: something else can have their names by now.
-    private var again: JobSpec {
+    private func again(_ undone: [Change]) -> JobSpec {
         let paths = Set(undone.map(\.from))
         var spec = spec
         switch spec.operation {
@@ -178,9 +194,10 @@ public enum UndoObstacle: Hashable, Sendable {
         if let known = needs[direction] { return known }
         let pairs =
             direction == .undo
-            ? groups.now.flatMap(\.changes).map { ($0.to, $0.from) } : undone.map { ($0.from, $0.to) }
-        var new = UndoNeeds(items: pairs.map(\.0))
-        for (now, then) in pairs {
+            ? groups.now.flatMap(\.changes).map { ($0.to, $0.from, $0.number) }
+            : undone.map { ($0.from, $0.to, $0.number) }
+        var new = UndoNeeds(items: pairs.map { UndoNeeds.Item(path: $0.0, number: $0.2) })
+        for (now, then, _) in pairs {
             // The system makes the folder of the Trash itself.
             guard let source = now.parent, let target = direction == .redo && kind == .trash ? source : then.parent
             else { continue }
@@ -196,52 +213,134 @@ extension VFSPath {
     fileprivate var last: FileName { components[components.count - 1] }
 }
 
-struct UndoNeeds: Equatable, Sendable {
-    struct Folders: Hashable, Sendable {
-        let source: VFSPath
-        let target: VFSPath
-    }
+extension JobItem {
+    /// Where the item is after the job, as far as known.
+    var place: VFSPath? { resultPath ?? destination?.path }
+}
 
-    var items: [VFSPath]
-    var folders: Set<Folders> = []
+/// Tells a file from another that has its path later.
+struct FileNumber: Hashable, Sendable {
+    let device: dev_t
+    /// nil on a volume whose numbers do not last: exFAT, for example, gives an empty file another whenever it changes.
+    let inode: ino_t?
 
-    /// What cannot be read for another reason than that it is missing does not count: the engine finds out.
-    func obstacle() async -> UndoObstacle? {
-        await withCheckedContinuation { continuation in
-            // A volume that does not answer must not block a thread of the concurrency pool.
-            DispatchQueue.global(qos: .userInitiated).async { continuation.resume(returning: find()) }
-        }
-    }
-
-    private func find() -> UndoObstacle? {
-        var isOneVolume = true
-        for pair in folders {
-            guard case .success(let target) = Self.device(of: pair.target, followsLink: true) else {
-                return .folderIsMissing
+    /// Those of these items that can be read. Does not follow links.
+    static func read(_ paths: [VFSPath]) async -> [VFSPath: FileNumber] {
+        await offMain {
+            var numbers: [VFSPath: FileNumber] = [:]
+            var areLasting: [dev_t: Bool] = [:]
+            for path in paths {
+                guard case .success(let number?) = find(path, followsLink: false) else { continue }
+                let isLasting = areLasting[number.device] ?? isNamedByNumbers(path)
+                areLasting[number.device] = isLasting
+                numbers[path] = isLasting ? number : FileNumber(device: number.device, inode: nil)
             }
-            if case .success(let source?) = Self.device(of: pair.source, followsLink: true), let target {
-                isOneVolume = isOneVolume && source == target
-            }
+            return numbers
         }
-        let isThere = items.contains { item in
-            if case .success = Self.device(of: item, followsLink: false) { true } else { false }
-        }
-        return !isThere ? .itemsAreMissing : isOneVolume ? nil : .needsOneVolume
     }
 
-    private struct Missing: Error {}
+    /// Whether the volume lets an item be named by its numbers.
+    private static func isNamedByNumbers(_ path: VFSPath) -> Bool {
+        var volume = statfs()
+        // The path itself can be a link to another volume.
+        let result = path.parent.flatMap(fileURL)?.withUnsafeFileSystemRepresentation { $0.map { statfs($0, &volume) } }
+        return result == 0 && Int32(bitPattern: volume.f_flags) & MNT_DOVOLFS != 0
+    }
+
+    struct Missing: Error {}
 
     /// nil when it cannot be read.
-    private static func device(of path: VFSPath, followsLink: Bool) -> Result<dev_t?, Missing> {
+    fileprivate static func find(_ path: VFSPath, followsLink: Bool) -> Result<FileNumber?, Missing> {
         var status = stat()
         let error = fileURL(path)?.withUnsafeFileSystemRepresentation { path -> Int32 in
             guard let path else { return EINVAL }
             return fstatat(AT_FDCWD, path, &status, followsLink ? 0 : AT_SYMLINK_NOFOLLOW) == 0 ? 0 : errno
         }
         return switch error {
-        case 0: .success(status.st_dev)
+        case 0: .success(FileNumber(device: status.st_dev, inode: status.st_ino))
         case ENOENT, ENOTDIR: .failure(Missing())
         default: .success(nil)
+        }
+    }
+
+    /// A volume that does not answer must not block a thread of the concurrency pool.
+    fileprivate static func offMain<Value: Sendable>(_ body: @escaping @Sendable () -> Value) async -> Value {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async { continuation.resume(returning: body()) }
+        }
+    }
+}
+
+/// What the disk says about the needs of a step.
+struct UndoFinding: Equatable, Sendable {
+    /// These items are not there. Another one can have the path.
+    var missing: Set<VFSPath> = []
+    /// Those of them that will not come back.
+    var gone: Set<VFSPath> = []
+    var obstacle: UndoObstacle?
+}
+
+struct UndoNeeds: Equatable, Sendable {
+    struct Item: Equatable, Sendable {
+        let path: VFSPath
+        /// nil when it could not be read.
+        var number: FileNumber?
+    }
+
+    struct Folders: Hashable, Sendable {
+        let source: VFSPath
+        let target: VFSPath
+    }
+
+    var items: [Item]
+    var folders: Set<Folders> = []
+
+    /// What cannot be read for another reason than that it is missing does not count: the engine finds out.
+    func look() async -> UndoFinding { await FileNumber.offMain { find() } }
+
+    private func find() -> UndoFinding {
+        var finding = UndoFinding()
+        for item in items {
+            let state = Self.state(of: item)
+            if state != .there { finding.missing.insert(item.path) }
+            if state == .gone { finding.gone.insert(item.path) }
+        }
+        finding.obstacle = obstacle(isThere: items.contains { !finding.missing.contains($0.path) })
+        return finding
+    }
+
+    private func obstacle(isThere: Bool) -> UndoObstacle? {
+        var isOneVolume = true
+        for pair in folders {
+            guard case .success(let target) = FileNumber.find(pair.target, followsLink: true) else {
+                return .folderIsMissing
+            }
+            if case .success(let source?) = FileNumber.find(pair.source, followsLink: true), let target {
+                isOneVolume = isOneVolume && source.device == target.device
+            }
+        }
+        return !isThere ? .itemsAreMissing : isOneVolume ? nil : .needsOneVolume
+    }
+
+    private enum State {
+        case there, gone
+        /// Its folder or its volume is not there, and can come back.
+        case away
+    }
+
+    private static func state(of item: Item) -> State {
+        switch FileNumber.find(item.path, followsLink: false) {
+        case .success(let found):
+            guard let found, let number = item.number, let inode = number.inode, found.inode != inode else {
+                return .there
+            }
+            // A volume can have another device number when it comes back, and another volume can be in its place.
+            return found.device == number.device ? .gone : .away
+        case .failure:
+            guard let folder = item.path.parent,
+                case .success(let found?) = FileNumber.find(folder, followsLink: true)
+            else { return .away }
+            return item.number.map { $0.device == found.device } ?? true ? .gone : .away
         }
     }
 }

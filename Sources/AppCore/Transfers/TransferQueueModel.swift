@@ -150,6 +150,15 @@ import VFS
     /// The window that submitted the job in this run of the app. Recorded when `submit` returns.
     public func origin(of job: JobID) -> WindowID? { origins[job] }
 
+    /// Whether the window has such a job that has not ended, or whose row is still to come.
+    func hasUnfinishedJob(of window: WindowID, where isMeant: (JobSpec.Operation) -> Bool) -> Bool {
+        origins.contains { id, origin in
+            guard origin == window else { return false }
+            guard let job = rows[id]?.job else { return true }
+            return !job.state.isTerminal && isMeant(job.spec.operation)
+        }
+    }
+
     /// A submit with a window is under way, so the origin of a job without one may still become known. Observers are
     /// told when it becomes false, also if the submit failed.
     public var isSubmitting: Bool { submits > 0 }
@@ -516,6 +525,7 @@ import VFS
         for id in rows.keys where newRows[id] == nil { forget(id) }
         gone.formUnion(hidden.subtracting(newHidden))
         for id in unknown.keys where !hasEvent(of: id, since: request) { forget(id) }
+        for id in origins.keys where newRows[id] == nil && !hasEvent(of: id, since: request) { forget(id) }
         if !kept.isEmpty || !unknown.isEmpty { again = again ?? .event }
 
         let isMoved = newOrder != order
@@ -635,7 +645,11 @@ import VFS
             guard case .jobID(let id) = try await engine.send(.submit(spec)) else { throw Self.wrongReply }
             if rows[id] == nil, !hidden.contains(id), !gone.contains(id) { ask(.other) }
             if let window {
-                if !hidden.contains(id) { origins[id] = window }
+                if !hidden.contains(id), !gone.contains(id) {
+                    origins[id] = window
+                    // A reply to an earlier request need not have the job.
+                    eventMarks[id] = sentRequests
+                }
                 submitted([id])
             }
             return id

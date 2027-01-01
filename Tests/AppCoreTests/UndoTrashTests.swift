@@ -57,19 +57,24 @@ struct LocalDisk_Transfer_UndoTrash {
         try await body(window, transfers)
     }
 
-    /// A new folder on the image with a file, which is then moved to the Trash by a job.
-    private func trashFile(in window: WindowModel, _ transfers: TransferQueueModel) async throws -> VFSPath {
+    /// A new folder on the image with files, which are then moved to the Trash by a job. Returns the first.
+    private func trashFile(
+        _ names: [String] = ["file"], in window: WindowModel, _ transfers: TransferQueueModel
+    ) async throws -> VFSPath {
         let mountPoint = try #require(DiskImages.current?.mountPoints[.apfs])
         let folder = try DiskFileSystem.path(mountPoint).appending(UUID().uuidString)
         try await disk.createDirectory(folder)
-        let file = try folder.appending("file")
-        try await disk.writeFile(file, Data("content".utf8))
-        try requireOnTestImage(file)
+        let files = try names.map { try folder.appending($0) }
+        for file in files {
+            try await disk.writeFile(file, Data("content".utf8))
+            try requireOnTestImage(file)
+        }
         _ = try await transfers.submit(
-            JobSpec(operation: .trash(targets: [Location(fileSystem: .local, path: file)])), from: window.id)
-        try await until { window.undo.undo != nil }
-        #expect(!FileManager.default.fileExists(atPath: DiskFileSystem.filePath(file)))
-        return file
+            JobSpec(operation: .trash(targets: files.map { Location(fileSystem: .local, path: $0) })),
+            from: window.id)
+        try await until { window.undo.undo?.count == files.count }
+        for file in files { #expect(content(of: file) == nil) }
+        return files[0]
     }
 
     private func content(of path: VFSPath) -> String? {
@@ -104,6 +109,45 @@ struct LocalDisk_Transfer_UndoTrash {
             try await disk.createDirectory(folder)
             window.undo.checkObstacles()
             try await until { window.state(of: .undo) == .enabled }
+        }
+    }
+
+    /// Where the items of the last job are in the Trash of the image.
+    private func placesInTrash(_ transfers: TransferQueueModel) async throws -> [VFSPath] {
+        let job = try #require(transfers.order.last)
+        let places = try await transfers.allItems(of: job).compactMap(\.resultPath)
+        for place in places { try requireOnTestImage(place) }
+        return places
+    }
+
+    /// As after Empty Trash. The step before it can still be undone.
+    @Test func aStepWhoseItemsAreGoneMakesWayForTheOneBefore() async throws {
+        try await withWindow { window, transfers in
+            let first = try await trashFile(in: window, transfers)
+            let offer = try #require(window.undo.undo)
+            let second = try await trashFile(["one", "two"], in: window, transfers)
+            for place in try await placesInTrash(transfers) { #expect(unlink(DiskFileSystem.filePath(place)) == 0) }
+            window.undo.checkObstacles()
+            try await until { window.undo.undo == offer }
+            window.perform(.undo)
+            try await until { window.undo.redo != nil }
+            #expect(content(of: first) == "content" && content(of: second) == nil)
+            #expect(window.undo.undo == nil)
+        }
+    }
+
+    /// The Trash was emptied, and then another file got the same name in it.
+    @Test func anotherFileInThePlaceOfTheItemStaysThere() async throws {
+        try await withWindow { window, transfers in
+            let file = try await trashFile(in: window, transfers)
+            let place = try #require(try await placesInTrash(transfers).first)
+            #expect(unlink(DiskFileSystem.filePath(place)) == 0)
+            try await disk.writeFile(place, Data("another".utf8))
+            window.perform(.undo)
+            try await until { !window.undo.isUnderWay && transfers.count(.active) == 0 }
+            try await until { window.undo.undo == nil }
+            #expect(content(of: file) == nil && content(of: place) == "another")
+            #expect(window.undo.redo == nil && transfers.order.count == 1)
         }
     }
 }

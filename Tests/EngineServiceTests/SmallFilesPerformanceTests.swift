@@ -144,8 +144,8 @@ private struct Bench {
 
         let job = JobSpec(
             operation: .copy(
-                sources: [SourceRef(location: Location(fileSystem: .local, path: try Self.path(source)))],
-                destinationDirectory: Location(fileSystem: .connection(id), path: try Self.path(target))))
+                sources: [SourceRef(location: Location(fileSystem: .local, path: try DiskFileSystem.path(source)))],
+                destinationDirectory: Location(fileSystem: .connection(id), path: try DiskFileSystem.path(target))))
         let start = ContinuousClock.now
         try await pools.connect(spec, certificatePin: nil, prompts: PromptBroker(transport: transport))()
         try await queue.submit(job)
@@ -174,9 +174,5 @@ private struct Bench {
             try FileManager.default.attributesOfItem(atPath: "\(folder)/\($0)")[.size] as? Int
         }
         #expect(sizes.allSatisfy { $0 == fileSize })
-    }
-
-    private static func path(_ path: String) throws -> VFSPath {
-        try path.split(separator: "/").reduce(.root) { try $0.appending(String($1)) }
     }
 }
