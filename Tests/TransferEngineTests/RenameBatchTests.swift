@@ -44,7 +44,7 @@ private func named(_ names: [(String, String)]) -> [Data: String] {
 }
 
 private func isTemporary(_ path: VFSPath) -> Bool {
-    path.components.last?.display.hasPrefix(".cfm-rename-") == true
+    path.components.last?.display.hasPrefix(FileName.renamePrefix) == true
 }
 
 /// A swap, a cycle of three, an open chain and a plain rename.
@@ -89,6 +89,7 @@ struct Unit_Transfer_RenameBatch: SchedulerFixtures {
         #expect(calls.allSatisfy { $0.overwrite == false })
         let temporary = calls.filter { isTemporary($0.paths[1]) }.compactMap { $0.paths[1].components.last?.display }
         #expect(temporary.count == cycles && Set(temporary).count == cycles)
+        // Spelled out, because the name is stored on disk.
         #expect(temporary.allSatisfy { $0.wholeMatch(of: /\.cfm-rename-[0-9a-f]{8}-[0-9]+/) != nil })
         #expect(calls.count == pairs.count + cycles)
     }
@@ -99,13 +100,13 @@ struct Unit_Transfer_RenameBatch: SchedulerFixtures {
         let job = JobID()
         let digits = job.uuidString.prefix(8).lowercased()
         // The ids of a new journal begin with 1.
-        try await memory.put(Data("foreign".utf8), at: "from/.cfm-rename-\(digits)-1")
+        try await memory.put(Data("foreign".utf8), at: "from/\(FileName.renamePrefix)\(digits)-1")
         try await withDataPath(memory) { test in
             try await test.queue.submit(JobSpec(operation: renameBatch(pairs)), id: job)
             expectDone(try await test.ended(job))
         }
         var expected = after(pairs)
-        expected[Data(".cfm-rename-\(digits)-1".utf8)] = "foreign"
+        expected[Data("\(FileName.renamePrefix)\(digits)-1".utf8)] = "foreign"
         #expect(try await contents(memory) == expected)
     }
 

@@ -14,10 +14,16 @@ extension TransferQueue {
         guard !isEnding, record.cleanUp == nil, nextLeftover(of: record) != nil else { return }
         // Only the end of the queue cancels this task, and it takes no slot.
         record.cleanUp = Task {
-            while !self.isEnding, let item = self.nextLeftover(of: record) {
-                record.beingCleanedUp = item
-                await self.discard(item, of: record)
-                record.beingCleanedUp = nil
+            while !self.isEnding, self.nextLeftover(of: record) != nil {
+                // All in one pass: a search for each of thousands would take quadratic time.
+                for id in record.leftovers.keys.sorted() where !self.isEnding {
+                    guard let item = record.leftovers[id], self.mayCleanUp(item, of: record),
+                        record.claimed[id] != nil || self.claimLeftover(item, of: record)
+                    else { continue }
+                    record.beingCleanedUp = item
+                    await self.discard(item, of: record)
+                    record.beingCleanedUp = nil
+                }
             }
             record.cleanUp = nil
             if record.isOfEarlierQueue { self.unclaimLeftovers(of: record) }
@@ -47,19 +53,21 @@ extension TransferQueue {
 
     /// It has its claim. Nil also after a halt.
     private func nextLeftover(of record: ActiveJob) -> TransferItem? {
+        // Then `mayCleanUp` is false for all of them, and this is asked after every event.
+        if record.renames != nil, !record.runs.isEmpty { return nil }
         // One without a claim either gets it or is no leftover any more.
-        while haltError == nil,
-            let item = record.leftovers.values
-                .filter({
-                    runOfItem[$0.item.id] == nil && isConnected($0.destinations)
-                        // Another item of its cycle can still be running.
-                        && ($0.item.action != .rename || record.runs.isEmpty)
-                })
-                .min(by: { $0.item.id < $1.item.id })
+        while let item = record.leftovers.values.filter({ mayCleanUp($0, of: record) })
+            .min(by: { $0.item.id < $1.item.id })
         {
             if record.claimed[item.item.id] != nil || claimLeftover(item, of: record) { return item }
         }
         return nil
+    }
+
+    private func mayCleanUp(_ item: TransferItem, of record: ActiveJob) -> Bool {
+        haltError == nil && runOfItem[item.item.id] == nil && isConnected(item.destinations)
+            // Another item of its cycle can still be running.
+            && (item.item.action != .rename || record.runs.isEmpty)
     }
 
     /// If somebody else has a claim or data at one of the places, nothing there is provably the item's own. Then this is
@@ -174,7 +182,7 @@ extension TransferItem {
     /// also one that is a directory itself.
     var owesCleanUp: Bool {
         // A failed one has said where its file is, and only Retry goes on from there.
-        if item.action == .rename { return item.state == .cancelled && step == .renamedToTemp }
+        if item.action == .rename { return item.state == .cancelled && holdsTemporaryName }
         guard item.destination != nil, item.action == .copy || item.action == .moveByRename else { return false }
         return wasInterrupted || isCopyOfOneEntry && hasPartialData
     }

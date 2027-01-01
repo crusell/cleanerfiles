@@ -21,6 +21,7 @@ package final class RunControl: Sendable {
         var isSending = false
         /// The last time something moved, or could again.
         var activeAt: Duration = .zero
+        var isCaseSensitive: Bool?
     }
 
     private let speedLimit: SpeedLimit?
@@ -117,6 +118,12 @@ package final class RunControl: Sendable {
 
     /// The new bytes of this attempt (transfers.md section 8).
     package var newBytes: UInt64 { condition.withLock { state.furthestByte - state.reached } }
+
+    /// Whether case counts in the folder of a batch rename, once an item of the run has asked.
+    package var isCaseSensitive: Bool? {
+        get { condition.withLock { state.isCaseSensitive } }
+        set { condition.withLock { state.isCaseSensitive = newValue } }
+    }
 
     /// The written data is being compared.
     package var isVerifying: Bool {

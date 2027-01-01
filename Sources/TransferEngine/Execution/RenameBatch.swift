@@ -60,12 +60,8 @@ struct RenameBatch {
     private mutating func run() async throws {
         if details.step == .renamedToTemp, try await !findParked() { return }
         let isParked = details.step == .renamedToTemp
-        if turn.namesCollide, !isParked {
-            // Every item finds the same, so nothing is renamed.
-            guard try await fileSystem.capabilities(at: from.parent ?? from).caseSensitive else {
-                throw VFSError.newNamesCollide
-            }
-        }
+        // Every item finds the same, so nothing is renamed.
+        if turn.namesCollide, !isParked, try await !isCaseSensitive() { throw VFSError.newNamesCollide }
         switch turn.holder {
         case .failed:
             // Perhaps the plan took a similar name for the same.
@@ -76,12 +72,22 @@ struct RenameBatch {
         case .gone: break
         }
         if !isParked {
+            let hadSnapshot = details.sourceSnapshot != nil
             if try await work.hasRenamed(&details) { return }
             if try await renameDirectly() { return }
-            try await park()
+            // Without an earlier snapshot, this one is from the look that `hasRenamed` has just taken.
+            try await park(hasLooked: !hadSnapshot && details.sourceSnapshot != nil)
         }
         try await fileSystem.rename(try parkedPath(), to: to, overwrite: false)
         details.forgetTemporaryName()
+    }
+
+    /// All items of a batch are in one folder, so one of each run asks.
+    private func isCaseSensitive() async throws -> Bool {
+        if let known = work.control.isCaseSensitive { return known }
+        let isCaseSensitive = try await fileSystem.capabilities(at: from.parent ?? from).caseSensitive
+        work.control.isCaseSensitive = isCaseSensitive
+        return isCaseSensitive
     }
 
     /// False if the item needs a temporary name, because its old and its new name can be one to the file system.
@@ -112,9 +118,12 @@ struct RenameBatch {
         return try (from.parent ?? from).appending(name)
     }
 
-    private mutating func park() async throws {
-        guard let source = try await fileSystem.entryIfPresent(at: from) else { throw VFSError.notFound(from) }
-        details.sourceSnapshot = Snapshot(source)
+    /// `hasLooked` says that the snapshot is of the file as it is now.
+    private mutating func park(hasLooked: Bool = false) async throws {
+        if !hasLooked {
+            guard let source = try await fileSystem.entryIfPresent(at: from) else { throw VFSError.notFound(from) }
+            details.sourceSnapshot = Snapshot(source)
+        }
         details.tempName = try await freeName()
         details.step = .renamedToTemp
         try await work.save(details)
@@ -165,7 +174,7 @@ struct RenameBatch {
     }
 
     private func isSource(_ entry: Entry) -> Bool {
-        details.sourceSnapshot.map { entry.size == $0.size && entry.modified == $0.modified } ?? false
+        details.sourceSnapshot?.hasSizeAndDate(of: entry) ?? false
     }
 
     // MARK: Going back
@@ -175,7 +184,7 @@ struct RenameBatch {
     static func takeBack(
         _ item: TransferItem, _ cycle: [TransferItem], on fileSystem: any FileSystem
     ) async throws -> ParkedFile {
-        guard item.step == .renamedToTemp, let from = item.item.source?.path else { return .isGone }
+        guard item.holdsTemporaryName, let from = item.item.source?.path else { return .isGone }
         let parked = try parkedPath(of: item.tempName, from)
         guard try await fileSystem.entryIfPresent(at: parked) != nil else { return .isGone }
         // One name of the cycle is free: the old one of the last item that was renamed. When that item is back, the old name
@@ -184,7 +193,7 @@ struct RenameBatch {
             guard let old = other.item.source?.path, let new = other.target?.path, let snapshot = other.sourceSnapshot,
                 try await fileSystem.entryIfPresent(at: old) == nil,
                 let renamed = try await fileSystem.entryIfPresent(at: new),
-                renamed.size == snapshot.size, renamed.modified == snapshot.modified
+                snapshot.hasSizeAndDate(of: renamed)
             else { continue }
             try await fileSystem.rename(new, to: old, overwrite: false)
         }
@@ -205,9 +214,4 @@ extension ItemDetails {
         step = .none
         warnings.removeAll { $0 == ItemWarning.keptTemporaryName }
     }
-}
-
-extension FileName {
-    /// Of a file that waits for its new name.
-    static let renamePrefix = hashedPrefix + "rename-"
 }

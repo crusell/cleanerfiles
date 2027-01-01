@@ -7,47 +7,27 @@ import VFS
 
 @testable import AppCore
 
-/// A window, an engine that takes every job at once and ends it when the test says so, and a disk of file numbers for
-/// one local folder. The look at the disk counts an item as there only with the number that the step has for its path.
-@MainActor private final class Bench {
-    private(set) var specs: [JobSpec] = []
-    private var jobs: [Job] = []
-    private var items: [JobID: [JobItem]] = [:]
-    private var revision: UInt64 = 0
+/// A disk of file numbers for one local folder. The look at the disk counts an item as there only with the number that the
+/// step has for its path.
+@MainActor private final class Bench: UndoBench {
     /// Which file is under which path.
-    private(set) var disk: [VFSPath: ino_t] = [:]
-    let transfers: TransferQueueModel
-    let window: WindowModel
-
-    var undo: UndoModel { window.undo }
+    private var disk: [VFSPath: ino_t] = [:]
 
     /// The folder has one file under each of these names.
     init(_ names: [String]) throws {
-        @MainActor final class Link { weak var bench: Bench? }
-        let link = Link()
-        transfers = TransferQueueModel(
-            engine: JobEngine(
-                send: { try await link.bench!.answer($0) },
-                status: { JobEngineDouble.running }, renewSession: {}, allowRelaunch: {}))
-        let root = Location(fileSystem: .local, path: .root)
-        window = WindowModel(
-            first: PaneModel(tab: TabModel(location: root)), second: PaneModel(tab: TabModel(location: root)),
-            transfers: transfers)
+        try super.init()
         for (index, file) in names.enumerated() { disk[try path(file)] = ino_t(index + 1) }
-        link.bench = self
-        undo.readNumbers = { paths in
+        undo.readNumbers = { [weak self] paths in
             await MainActor.run {
                 var numbers: [VFSPath: FileNumber] = [:]
-                for path in paths { numbers[path] = link.bench?.disk[path].map { FileNumber(device: 1, inode: $0) } }
+                for path in paths { numbers[path] = self?.disk[path].map { FileNumber(device: 1, inode: $0) } }
                 return numbers
             }
         }
-        undo.look = { needs in
+        undo.look = { [weak self] needs in
             await MainActor.run {
                 let missing = Set(
-                    needs.items.filter { item in
-                        item.number == nil || link.bench?.disk[item.path] != item.number?.inode
-                    }.map(\.path))
+                    needs.items.filter { $0.number == nil || self?.disk[$0.path] != $0.number?.inode }.map(\.path))
                 return UndoFinding(
                     missing: missing, gone: missing,
                     obstacle: missing.count == needs.items.count ? .itemsAreMissing : nil)
@@ -61,23 +41,8 @@ import VFS
     /// Another program has put another file there.
     func replace(_ file: String) throws { disk[try path(file)] = 1_000_000 }
 
-    private func answer(_ request: Request) async throws -> Reply {
-        switch request {
-        case .submit(let spec):
-            let id = UUID()
-            specs.append(spec)
-            var job = transferJob(id, .running)
-            job.spec = spec
-            jobs.append(job)
-            return .jobID(id)
-        case .listJobs: return .jobs(jobs)
-        case .jobItems(let id, _): return .jobItems(JobItemPage(items: items[id] ?? [], hasMore: false))
-        default: return .done
-        }
-    }
-
-    /// The job ends with these items. Those that are done, or stayed under a temporary name, have moved, all at once.
-    func end(_ id: JobID, _ items: [JobItem], _ state: JobState = .completed) {
+    /// Those that are done, or stayed under a temporary name, have moved, all at once.
+    override func end(_ id: JobID, _ items: [JobItem], _ state: JobState = .completed) {
         let moved = items.compactMap { item -> (VFSPath, VFSPath)? in
             guard let source = item.source?.path, let to = item.state == .done ? item.place : item.resultPath
             else { return nil }
@@ -86,52 +51,19 @@ import VFS
         let files = moved.map { disk[$0.0] }
         for (source, _) in moved { disk[source] = nil }
         for ((_, to), file) in zip(moved, files) { disk[to] = file }
-        revision += 1
-        self.items[id] = items.enumerated().map { index, item in
-            var item = item
-            (item.id, item.jobID) = (JobItemID(index), id)
-            return item
-        }
-        let index = jobs.firstIndex { $0.id == id }!
-        jobs[index].state = state
-        jobs[index].revision = revision
-        _ = transfers.receive(transferChange(id, state, revision: revision))
+        super.end(id, items, state)
     }
 
-    /// For what is not expected to happen, and for the looks at the disk that follow a change.
-    func settle() async throws {
-        for _ in 0..<4 {
-            try await Task.sleep(for: .milliseconds(3))
-            await mainActorTurns()
-        }
-    }
-
-    /// The time limit of the suite ends a wait for what does not come.
-    func wait(until condition: () -> Bool) async throws {
-        while !condition() { try await Task.sleep(for: .milliseconds(3)) }
-        try await settle()
-    }
-
-    /// A batch rename of the user from its submit to its end.
+    /// A batch rename of the user from its submit until it can be undone.
     func rename(_ items: [JobItem], _ pairs: [RenamePair], _ state: JobState = .completed) async throws {
-        let spec = JobSpec(operation: .renameBatch(directory: try location("f"), renames: pairs))
-        let id = try await transfers.submit(spec, from: window.id)
-        await transfers.listed()
-        end(id, items, state)
-    }
-
-    /// Presses the key, and returns the job that came of it.
-    func press(_ command: Command) async throws -> JobID {
-        let count = jobs.count
-        window.perform(command)
-        try await wait { jobs.count > count }
-        try #require(jobs.count == count + 1)
-        return jobs[count].id
+        try await run(.renameBatch(directory: try location("f"), renames: pairs), items, state)
+        try await until { undo.undo != nil }
     }
 
     func endRun(_ id: JobID, _ items: [JobItem], _ state: JobState = .completed) async throws {
         end(id, items, state)
-        try await wait { !undo.isUnderWay }
+        try await until { !undo.isUnderWay }
+        try await settle()
     }
 }
 
@@ -170,7 +102,6 @@ struct Unit_App_UndoBatchRename {
         let all = names + renames.map(\.1).filter { !names.contains($0) }
         let before = try bench.files(all)
         try await bench.rename(try items(renames), pairs(renames))
-        try await bench.wait { bench.undo.undo != nil }
         let after = try bench.files(all)
         #expect(bench.undo.undo == UndoOffer(kind: .rename, count: renames.count))
 
@@ -191,17 +122,14 @@ struct Unit_App_UndoBatchRename {
         #expect(bench.specs.last == (try undoSpec(reversed(renames))))
     }
 
-    @Test func aSwapAndACycleAreOneStep() async throws {
+    /// A swap, a cycle of three, an open chain and a change of case only.
+    @Test func aMixedBatchIsOneStep() async throws {
         try await goesBackAndIsDoneAgain(
-            ["a", "b", "c", "d", "e"], [("a", "b"), ("b", "a"), ("c", "d"), ("d", "e"), ("e", "c")])
-    }
-
-    @Test func anOpenChainIsReversed() async throws {
-        try await goesBackAndIsDoneAgain(["1", "2"], [("1", "2"), ("2", "3")])
-    }
-
-    @Test func aCaseOnlyRenameIsReversed() async throws {
-        try await goesBackAndIsDoneAgain(["a"], [("a", "A")])
+            ["a", "b", "c", "d", "e", "1", "2", "name"],
+            [
+                ("a", "b"), ("b", "a"), ("c", "d"), ("d", "e"), ("e", "c"), ("1", "2"), ("2", "3"),
+                ("name", "NAME"),
+            ])
     }
 
     /// A file that stayed under its temporary name has a result path, and is in neither direction.
@@ -214,7 +142,6 @@ struct Unit_App_UndoBatchRename {
                 item("c", "y", result: ".cfm-rename-2", state: .cancelled),
                 item("d", "z", state: .skipped),
             ], pairs([("a", "w"), ("b", "x"), ("c", "y"), ("d", "z")]), .completedWithErrors)
-        try await bench.wait { bench.undo.undo != nil }
         #expect(bench.undo.undo == UndoOffer(kind: .rename, count: 1))
         let undone = try await bench.press(.undo)
         #expect(bench.specs.last == (try undoSpec([("w", "a")])))
@@ -229,7 +156,6 @@ struct Unit_App_UndoBatchRename {
     @Test func whatFailedInAnUndoCanBeUndoneAgain() async throws {
         let bench = try Bench(["a", "b"])
         try await bench.rename(try items([("a", "x"), ("b", "y")]), pairs([("a", "x"), ("b", "y")]))
-        try await bench.wait { bench.undo.undo != nil }
         let refused = VFSError.permissionDenied(try path("y"))
         try await bench.endRun(
             try await bench.press(.undo), [item("x", "a"), item("y", "b", state: .failed, error: refused)],
@@ -248,7 +174,6 @@ struct Unit_App_UndoBatchRename {
         let bench = try Bench(["a", "b", "c"])
         let renames = [("a", "b"), ("b", "a"), ("c", "z")]
         try await bench.rename(try items(renames), pairs(renames))
-        try await bench.wait { bench.undo.undo != nil }
         try await bench.endRun(
             try await bench.press(.undo),
             [
@@ -268,7 +193,6 @@ struct Unit_App_UndoBatchRename {
         let bench = try Bench(["a", "b"])
         let renames = [("a", "b"), ("b", "a")]
         try await bench.rename(try items(renames), pairs(renames))
-        try await bench.wait { bench.undo.undo != nil }
         try bench.replace("b")
         _ = try await bench.press(.undo)
         #expect(bench.specs.last == (try undoSpec([("a", "b")])))

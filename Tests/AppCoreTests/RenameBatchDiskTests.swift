@@ -3,26 +3,12 @@
     import EngineClient
     import EngineProtocol
     import Foundation
-    import LocalFS
     import TestSupport
     import Testing
     import TransferEngine
     import VFS
 
     @testable import AppCore
-
-    private struct Disk: SessionProvider {
-        func status(of fileSystem: FileSystemID) -> SessionStatus {
-            SessionStatus(
-                isConnected: true, transferSlots: nil, canResumeRead: true, canResumeWrite: true, canRemoveMany: false)
-        }
-
-        func browseSession(_ fileSystem: FileSystemID) async throws -> any FileSystem { LocalFS() }
-
-        func openTransferSession(_ fileSystem: FileSystemID) async throws -> TransferSession {
-            TransferSession(fileSystem: LocalFS()) {}
-        }
-    }
 
     /// A window with the queue of the engine, without the process.
     @MainActor private struct Bench {
@@ -164,32 +150,11 @@
     @MainActor
     struct LocalDisk_Transfer_RenameBatch {
         private func withBench(_ format: VolumeFormat, _ body: (Bench, Folder) async throws -> Void) async throws {
-            let journal = FileManager.default.temporaryDirectory.appending(path: "rename-batch-\(UUID().uuidString)")
-            defer { try? FileManager.default.removeItem(at: journal) }
             let folder = try Folder(format)
             defer { folder.remove() }
-            let (changes, continuation) = AsyncStream.makeStream(of: Job.self)
-            let queue = try await TransferQueue.open(
-                directory: journal, engineBuild: "1", systemBootedAt: .distantPast, sessions: Disk(),
-                settings: EngineSettings(), clock: .system, performer: DataPath(),
-                onJobChange: { continuation.yield($0) })
-            let transfers = TransferQueueModel(
-                engine: JobEngine(
-                    send: { request in
-                        switch request {
-                        case .submit(let spec): .jobID(try await queue.submit(spec))
-                        case .listJobs: .jobs(try await queue.jobs())
-                        case .jobItems(let id, let page): .jobItems(try await queue.items(of: id, page: page))
-                        default: .done
-                        }
-                    }, status: { JobEngineDouble.running }, renewSession: {}, allowRelaunch: {}))
-            let root = Location(fileSystem: .local, path: .root)
-            let window = WindowModel(
-                first: PaneModel(tab: TabModel(location: root)), second: PaneModel(tab: TabModel(location: root)),
-                transfers: transfers)
-            let follower = Task { for await _ in changes { await transfers.load() } }
-            defer { follower.cancel() }
-            try await body(Bench(queue: queue, transfers: transfers, window: window), folder)
+            try await withWindow { window, transfers, queue in
+                try await body(Bench(queue: queue, transfers: transfers, window: window), folder)
+            }
         }
 
         private func expectAllDone(_ job: Job, _ count: Int, sourceLocation: SourceLocation = #_sourceLocation) throws {

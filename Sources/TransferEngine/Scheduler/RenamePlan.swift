@@ -13,8 +13,7 @@ struct RenamePlan {
     private var breakers: Set<JobItemID> = []
     /// Two new names differ only in case.
     private let namesCollide: Bool
-    /// Whether each item that has ended is done.
-    private var outcomes: [JobItemID: Bool] = [:]
+    private var failed: Set<JobItemID> = []
 
     /// `items` are all those of the job that the journal still has. One that is missing was done long ago.
     init(_ items: [TransferItem]) {
@@ -61,7 +60,11 @@ struct RenamePlan {
 
     /// Call when the state of an item has changed.
     mutating func note(_ item: TransferItem) {
-        outcomes[item.item.id] = item.item.state.isTerminal ? item.item.state == .done : nil
+        if item.item.state.isTerminal, item.item.state != .done {
+            failed.insert(item.item.id)
+        } else {
+            failed.remove(item.item.id)
+        }
     }
 
     /// Those that wait for the item.
@@ -73,8 +76,8 @@ struct RenamePlan {
         turn.namesCollide = namesCollide
         turn.breaksCycle = breakers.contains(id)
         if let holder = holders[id] {
-            if let isDone = outcomes[holder] {
-                turn.holder = isDone ? .gone : .failed
+            if failed.contains(holder) {
+                turn.holder = .failed
             } else if let item = live[holder], !item.isParked {
                 turn.holder = .waiting
             }
@@ -95,24 +98,21 @@ struct RenamePlan {
 }
 
 extension TransferItem {
+    /// The file of a batch rename has its temporary name, or can have it.
+    var holdsTemporaryName: Bool { item.action == .rename && step == .renamedToTemp }
+
     /// It is certain that the file has its temporary name, and so has left its old one.
     fileprivate var isParked: Bool {
-        step == .renamedToTemp && !wasInterrupted && item.state != .running && !item.state.isTerminal
+        holdsTemporaryName && !wasInterrupted && item.state != .running && !item.state.isTerminal
     }
 }
 
 extension TransferQueue {
-    /// For a job from the journal. Does nothing for other operations.
-    func loadRenames(of record: ActiveJob) throws {
-        guard record.renames == nil, case .renameBatch = record.job.job.spec.operation else { return }
-        record.renames = RenamePlan(try journal.items(of: record.job.job.id))
-    }
-
     /// An item has thrown `error`, and fails with it. If its file has a temporary name, it gets the old one back. Where that
     /// is not possible, the item says so, and Retry goes on from there.
     func takeBack(after error: any Error, _ id: JobItemID, of run: Run, on fileSystem: (any FileSystem)?) async {
         guard run.control.stop == nil, !run.hasStalled, !VFSError.isInterruption(error), let fileSystem,
-            let item = run.job.items[id], item.item.action == .rename, item.step == .renamedToTemp,
+            let item = run.job.items[id], item.holdsTemporaryName,
             // After an error the step stays, and Retry looks where the file is.
             let file = try? await performer.takeBack(item, [], on: fileSystem), file == .isBack
         else { return }
@@ -127,7 +127,6 @@ extension TransferQueue {
     func takeBackCancelled(
         _ item: TransferItem, of record: ActiveJob, on fileSystem: any FileSystem
     ) async throws -> ParkedFile {
-        try loadRenames(of: record)
         let cycle = try (record.renames?.cycle(of: item.item.id) ?? []).compactMap { try journal.item($0) }
         return try await performer.takeBack(item, cycle, on: fileSystem)
     }

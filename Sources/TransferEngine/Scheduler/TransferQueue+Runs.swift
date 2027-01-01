@@ -566,8 +566,7 @@ extension TransferQueue {
         if let item = record.items[id], !item.item.state.isTerminal, item.item.state != .awaitingChildren {
             let mayGo = item.item.state == .needsDecision || item.claimKeys != keys
             // One with a temporary name waits for others of its batch, which can need what counts as the same name.
-            let waitsForCycle = item.item.action == .rename && item.step == .renamedToTemp
-            guard waitsForCycle || mayGo && !item.hasPartialData && item.step == .none else { return }
+            guard item.holdsTemporaryName || mayGo && !item.hasPartialData && item.step == .none else { return }
         }
         dropClaim(of: id, in: record)
     }
@@ -601,9 +600,7 @@ extension JobChange {
         if state == .waitingForConnection, isConnected { state = .pending }
         if state == .pending, job.job.state == .paused { state = .paused }
         if let details = result.details { save(details, of: id) }
-        if state == .failed, let item = liveItem(id), item.item.action == .rename, item.step == .renamedToTemp,
-            !isNotFound(result.error)
-        {
+        if state == .failed, let item = liveItem(id), item.holdsTemporaryName, !isNotFound(result.error) {
             var details = ItemDetails(item)
             details.warn(ItemWarning.keptTemporaryName)
             save(details, of: id)

@@ -117,8 +117,16 @@ package actor TransferQueue: ExpansionOwner {
             fileSystem: { [sessions] in try await sessions.browseSession($0) })
     }
 
-    /// For a job of the journal that is not in memory.
-    func makeRecord(of job: TransferJob) -> ActiveJob {
+    /// For a job of the journal that is not in memory. With `owing` it had ended, and only these items are cleaned up.
+    func makeRecord(of job: TransferJob, owing items: [TransferItem]? = nil) throws -> ActiveJob {
+        let record = items.map { ActiveJob(job, owing: $0) } ?? makeUnfinishedRecord(of: job)
+        if case .renameBatch = job.job.spec.operation {
+            record.renames = RenamePlan(try journal.items(of: job.job.id))
+        }
+        return record
+    }
+
+    private func makeUnfinishedRecord(of job: TransferJob) -> ActiveJob {
         let isExpanded = !Expansion.fileSystems(of: job.job.spec.operation).isEmpty
         // A lister that came to its end has left no marker.
         let markerMayRemain = !job.job.counters.expansionComplete || job.expansionFailure != nil

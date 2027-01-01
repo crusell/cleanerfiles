@@ -48,8 +48,7 @@ extension TransferQueue {
         return try journal.unfinishedJobs().map { job in
             let id = job.job.id
             let items = (items[id] ?? []).sorted { $0.item.id < $1.item.id }
-            let record = makeRecord(of: job)
-            try loadRenames(of: record)
+            let record = try makeRecord(of: job)
             let expanded = items.filter(\.isExpanded).map(\.item.id)
             record.unlisted = unlisted.intersection(items.map(\.item.id))
             takeOver(job, items, listed: expanded.filter { !unlisted.contains($0) }, by: record)
@@ -76,7 +75,7 @@ extension TransferQueue {
         for (id, items) in Dictionary(grouping: try journal.itemsOwedCleanUp(), by: \.item.jobID)
         where active[id] == nil {
             guard let job = try journal.job(id) else { continue }
-            let record = ActiveJob(job, owing: items)
+            let record = try makeRecord(of: job, owing: items)
             record.isOfEarlierQueue = true
             active[id] = record
         }
