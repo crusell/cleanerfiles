@@ -37,6 +37,7 @@ final class PreviewPlaceholderView: NSView {
         self.onAction = onAction
         super.init(frame: .zero)
         isHidden = true
+        picture.imageScaling = .scaleProportionallyUpOrDown
         picture.setAccessibilityElement(false)
         title.font = .preferredFont(forTextStyle: .title3)
         title.maximumNumberOfLines = 3
