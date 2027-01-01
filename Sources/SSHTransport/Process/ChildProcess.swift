@@ -32,8 +32,15 @@ final class ChildProcess: Sendable {
 
     /// `arguments[0]` is the absolute path of the program. The environment is the whole one. Neither may be logged: the
     /// environment holds the askpass token.
-    init(
+    convenience init(
         _ arguments: [String], environment: [String: String], input: Stream = .pipe, output: Stream = .pipe
+    ) throws(VFSError) {
+        try self.init(arguments.map { Array($0.utf8) }, environment: environment, input: input, output: output)
+    }
+
+    /// As above, with arguments as bytes, each of which reaches the program unchanged.
+    init(
+        _ arguments: [[UInt8]], environment: [String: String], input: Stream = .pipe, output: Stream = .pipe
     ) throws(VFSError) {
         var ours: [Int32] = []
         var theirs: [Int32] = []

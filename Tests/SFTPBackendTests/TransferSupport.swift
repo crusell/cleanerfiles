@@ -107,7 +107,7 @@ private struct CountingProvider: SSHChannelProvider {
     }
 
     func connect(_ spec: ConnectionSpec, prompts: any SSHPromptHandler) async throws { throw Unused() }
-    func openExec(_ command: String) async throws -> any SSHChannel { throw Unused() }
+    func openExec(_ command: [UInt8]) async throws -> any SSHChannel { throw Unused() }
     func terminalInvocation() async throws -> [String] { throw Unused() }
     func disconnect() async {}
 

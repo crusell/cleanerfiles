@@ -28,6 +28,21 @@ struct Integration_SSH_Auth {
         }
     }
 
+    /// The remote shell gets the bytes of a command that is not UTF-8 as they are (M7-T10).
+    @Test func aCommandThatIsNotUTF8ReachesTheServerUnchanged() async throws {
+        let prompts = try password()
+        try await withSSHTestConnection { test in
+            try await test.transport.connect(try .testServer(TestEndpoints.sshMain), prompts: prompts)
+            let name: [UInt8] = [0x61, 0xFF, 0xFE, 0x80, 0xC3, 0x28, 0x7E]
+            let command = Array("printf %s '".utf8) + name + Array("' | od -An -v -tx1".utf8)
+            let channel = try await test.transport.openExec(command)
+            let output = String(decoding: try await channel.readToEnd(), as: UTF8.self)
+            #expect(await channel.close() == 0)
+            let hex = output.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            #expect(hex == name.map { String(format: "%02x", $0) }.joined(separator: " "))
+        }
+    }
+
     @Test(arguments: ["id_ed25519", "id_ecdsa", "id_rsa"])
     func aKeyLogsInWithoutAQuestion(name: String) async throws {
         let prompts = ScriptedPrompts()

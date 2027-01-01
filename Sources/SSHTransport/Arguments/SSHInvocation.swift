@@ -125,13 +125,19 @@ public struct SSHInvocation: Sendable {
         return channel + ["-s", "--", host, name]
     }
 
-    /// `command` is a script for the remote shell. Quoting inside it is the caller's work.
-    public func exec(_ command: String) throws(VFSError) -> [String] {
+    /// `command` is a script for the remote shell, as bytes: it can hold a path that is not UTF-8. `ssh` sends a single
+    /// command argument to the server unchanged. Quoting inside it is the caller's work.
+    public func exec(_ command: [UInt8]) throws(VFSError) -> [[UInt8]] {
         // Without `--`, ssh also takes options from after the host. `--` stops that; the check is a second barrier.
-        guard !command.isEmpty, command.utf8.first != UInt8(ascii: "-"), !command.utf8.contains(0) else {
+        guard !command.isEmpty, command.first != UInt8(ascii: "-"), !command.contains(0) else {
             throw .nameInvalid("command")
         }
-        return channel + ["-o", "SessionType=default", "--", host, command]
+        return (channel + ["-o", "SessionType=default", "--", host]).map { Array($0.utf8) } + [command]
+    }
+
+    /// As `exec(_:)` for a command that is text.
+    public func exec(_ command: String) throws(VFSError) -> [String] {
+        try exec(Array(command.utf8)).map { String(decoding: $0, as: UTF8.self) }
     }
 
     public func terminal() -> [String] {

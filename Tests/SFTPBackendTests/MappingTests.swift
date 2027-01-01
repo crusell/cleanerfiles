@@ -1238,7 +1238,7 @@ private struct ScriptedProvider: SSHChannelProvider {
         names.append(name)
         return channel
     }
-    func openExec(_ command: String) async throws -> any SSHChannel { throw VFSError.unsupported(operation: "exec") }
+    func openExec(_ command: [UInt8]) async throws -> any SSHChannel { throw VFSError.unsupported(operation: "exec") }
     func terminalInvocation() async throws -> [String] { [] }
     func disconnect() async {}
 }

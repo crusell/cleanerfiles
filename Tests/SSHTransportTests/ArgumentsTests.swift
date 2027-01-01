@@ -252,6 +252,18 @@ import VFS
         #expect(try Self.invocation(.ssh(host: "h")).exec(command).suffix(3) == ["--", "h", command])
     }
 
+    /// `ssh` sends the one argument after the host as it is, so a path that is not UTF-8 reaches the server.
+    @Test func aCommandThatIsNotUTF8IsOneElementOfItsBytes() throws {
+        let command: [UInt8] = Array("ls -- '/a".utf8) + [0xFF, 0xC3, 0x28] + Array("'".utf8)
+        let arguments = try Self.invocation(.ssh(host: "h")).exec(command)
+        #expect(arguments.suffix(3) == [Array("--".utf8), Array("h".utf8), command])
+        #expect(
+            arguments.dropLast().map { String(decoding: $0, as: UTF8.self) }
+                == (try Self.invocation(.ssh(host: "h")).exec("true").dropLast()))
+        #expect(throws: VFSError.nameInvalid("command")) { try Self.invocation(.ssh(host: "h")).exec([0x2D, 0xFF]) }
+        #expect(throws: VFSError.nameInvalid("command")) { try Self.invocation(.ssh(host: "h")).exec([0xFF, 0, 0x61]) }
+    }
+
     @Test(arguments: ["", "-s", "a b", "sftp\n", "a%h", "a'b", "ProxyCommand=x", "a/b"])
     func hostileSubsystemsAreRejected(name: String) throws {
         let ssh = try Self.invocation(.ssh(host: "h"))

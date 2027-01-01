@@ -136,7 +136,7 @@ public actor SSHProcessTransport: SSHChannelProvider {
     }
 
     /// As `openSubsystem(_:)`.
-    public func openExec(_ command: String) async throws -> any SSHChannel {
+    public func openExec(_ command: [UInt8]) async throws -> any SSHChannel {
         let connection = try current()
         return try connection.open(try connection.invocation.exec(command))
     }
@@ -364,6 +364,10 @@ final class SSHConnection: Sendable {
     var isEnding: Bool { state.withLock { $0.isEnding } }
 
     fileprivate func open(_ arguments: [String]) throws(VFSError) -> SSHProcessChannel {
+        try open(arguments.map { Array($0.utf8) })
+    }
+
+    fileprivate func open(_ arguments: [[UInt8]]) throws(VFSError) -> SSHProcessChannel {
         let client = try ChildProcess(arguments, environment: environment)
         state.withLock { $0.clients[client.pid] = client }
         Task {
