@@ -3,6 +3,8 @@ import Foundation
 /// A saved or ad-hoc connection (protocols.md section 2.1). It has no field for a secret: passwords, passphrases
 /// and keys belong to the Keychain.
 public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
+    package static let transferSessionRange = 1...8
+
     public private(set) var id: ConnectionID
     public var name: String
     public var `protocol`: ConnectionProtocol
@@ -42,6 +44,14 @@ public struct ConnectionSpec: Identifiable, Hashable, Codable, Sendable {
         var copy = self
         copy.id = id
         return copy
+    }
+
+    /// The folder of `initialPath`, or the root if there is none.
+    package var initialFolder: VFSPath {
+        get throws {
+            let names = (initialPath ?? "").utf8.split(separator: UInt8(ascii: "/"))
+            return try VFSPath(components: names.map { FileName(raw: Data($0)) })
+        }
     }
 
     /// `localFolder`, `ssh.privateKeyPath` and `ssh.agentSocketPath` in `~` form when inside `home`.

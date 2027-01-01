@@ -11,6 +11,7 @@ struct MainWindowView: View {
     @State private var width: CGFloat = 0
     /// While it shows.
     @State private var sidebarWidth: CGFloat = 0
+    private static let minimumInspectorWidth: CGFloat = 220
 
     @Environment(\.openWindow) private var openWindow
     /// The windows to open beside this one.
@@ -30,6 +31,12 @@ struct MainWindowView: View {
         } detail: {
             ContentAreaRepresentable(window: window)
                 .ignoresSafeArea(edges: .bottom)
+                .inspector(isPresented: inspector) {
+                    if let model = window.model.inspector {
+                        InspectorView(inspector: model)
+                            .inspectorColumnWidth(min: Self.minimumInspectorWidth, ideal: 252, max: 360)
+                    }
+                }
                 .modifier(WindowTitle(window: window))
                 // On the split view itself, a second window would get the sidebar button twice, which ends the app.
                 .toolbar(id: "main") {
@@ -39,8 +46,10 @@ struct MainWindowView: View {
         .frame(minWidth: 760, minHeight: 480)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
         .onChange(of: hasRoomForSidebar, initial: true) { window.model.hasRoomForSidebar = $1 }
+        .onChange(of: hasRoomForInspector, initial: true) { window.model.hasRoomForInspector = $1 }
         .focusedSceneValue(\.mainWindow, window.model)
         .modifier(EjectAlerts(window: window))
+        .modifier(TransferListSheets(window: window.model))
         .onAppear {
             for id in others() { openWindow(id: Self.sceneID, value: id) }
         }
@@ -50,6 +59,21 @@ struct MainWindowView: View {
     /// when there is room again.
     private var hasRoomForSidebar: Bool {
         width == 0 || width >= sidebarWidth + ContentSplitViewController.minimumWidth(for: window.model.layout)
+    }
+
+    /// It makes way before the sidebar does, which therefore counts also while it has no room itself.
+    private var hasRoomForInspector: Bool {
+        let panes = ContentSplitViewController.minimumWidth(for: window.model.layout)
+        return width == 0
+            || width >= (window.model.sidebarVisible ? sidebarWidth : 0) + panes + Self.minimumInspectorWidth
+    }
+
+    private var inspector: Binding<Bool> {
+        Binding {
+            window.model.inspectorVisible && hasRoomForInspector
+        } set: {
+            if hasRoomForInspector { window.model.inspectorVisible = $0 }
+        }
     }
 
     private var sidebar: Binding<NavigationSplitViewVisibility> {
@@ -141,7 +165,7 @@ private struct ContentAreaRepresentable: NSViewControllerRepresentable {
     func makeNSViewController(context: Context) -> ContentSplitViewController {
         let controller = ContentSplitViewController(window: window, chrome: PaneChrome(coordinator: window.coordinator))
         context.coordinator.sheets = PromptSheetPresenter(
-            main: window, surroundings: .init(window: { [weak controller] in controller?.view.window }))
+            source: .init(window), surroundings: .init(window: { [weak controller] in controller?.view.window }))
         context.coordinator.alerts = FileCommandAlerts(
             commands: window.model.fileCommands, window: { [weak controller] in controller?.view.window })
         return controller

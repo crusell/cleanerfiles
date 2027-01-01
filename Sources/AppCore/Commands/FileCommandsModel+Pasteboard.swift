@@ -20,7 +20,8 @@ extension FileCommandsModel {
     package func operation(
         for sources: [DropSource], allowed: Set<FileOperation>, choice: OperationChoice, in folder: Location
     ) -> Result<FileOperation, DropRefusal> {
-        guard transfers != nil else { return .failure(.notAvailable) }
+        // A sheet of the window comes first, as for the commands.
+        guard transfers != nil, window?.hasSheet != true else { return .failure(.notAvailable) }
         let hover = hover(of: sources, in: folder)
         return DropFacts(
             placement: hover.placement, isOneVolume: hover.isOneVolume, capabilities: hoverCapabilities[folder] ?? nil,

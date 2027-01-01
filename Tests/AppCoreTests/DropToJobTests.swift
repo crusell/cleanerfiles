@@ -126,6 +126,15 @@ struct Unit_App_DropToJob {
         #expect(fixture.commands.prompt == nil)
     }
 
+    @Test("While the window shows a sheet, it takes no drop")
+    func sheet() throws {
+        let fixture = try DropFixture()
+        fixture.window.hasSheet = true
+        #expect(fixture.badge([a], in: folder) == .failure(.notAvailable))
+        fixture.window.hasSheet = false
+        #expect(fixture.badge([a], in: folder) == .success(.move))
+    }
+
     @Test("Option copies, on one volume too, and looks at no device number")
     func option() async throws {
         let fixture = try DropFixture()

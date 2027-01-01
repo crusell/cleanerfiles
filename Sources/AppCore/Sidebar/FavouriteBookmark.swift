@@ -60,7 +60,10 @@ private struct FolderIdentity: Equatable {
 }
 
 extension VFSPath {
-    fileprivate init?(_ url: URL) {
+    /// The raw bytes of the names, also when they are not UTF-8. nil without an absolute path of a file. Finder can name a
+    /// file by its number; its path is then looked up.
+    public init?(_ url: URL) {
+        guard let url = (url as NSURL).filePathURL, url.path(percentEncoded: false).hasPrefix("/") else { return nil }
         let names = url.withUnsafeFileSystemRepresentation { path in
             path.map { Data(bytes: $0, count: strlen($0)).split(separator: UInt8(ascii: "/")) }
         }

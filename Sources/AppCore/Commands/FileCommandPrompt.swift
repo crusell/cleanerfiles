@@ -11,6 +11,10 @@ public struct FileCommandPrompt: Equatable, Sendable, Identifiable {
         case moveNeedsOneVolume
         /// Another app has not written the files that it promised: none of them, or the rest of them is being moved.
         case promisedFilesMissing(all: Bool)
+        /// Nothing was submitted.
+        case cannotUndo(UndoDirection, UndoObstacle)
+        /// An undo or redo that did not do everything. The names of the items that failed, if it got to them.
+        case undoFailed(UndoDirection, names: [String], VFSError)
     }
 
     public enum DeleteReason: Hashable, Sendable {

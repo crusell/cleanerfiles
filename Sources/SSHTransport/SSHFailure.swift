@@ -51,7 +51,11 @@ enum SSHFailure {
     }
 
     private static func loginRow(_ line: String) -> VFSError? {
-        if line.containsOne(of: "Permission denied (", "Too many authentication failures") {
+        // SFTPGo writes the second one without the capital.
+        if line.containsOne(
+            of:
+                "Permission denied (", "Too many authentication failures", "too many authentication failures")
+        {
             return .authenticationFailed(reason: ServerText.cleaned(line))
         }
         if line.containsOne(

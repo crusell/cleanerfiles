@@ -48,6 +48,9 @@ final class ConnectionPrompts: Sendable {
         return try await broker.confirmCertificate(request)
     }
 
+    /// The pin that came with `connect` is not needed any more (security.md section 7.2). Also in a reconnection.
+    func certificatePinIsStale() { broker.certificatePinIsStale(connection) }
+
     func notice(_ text: String) {
         sendNotice(ConnectionNotice(connection: connection, text: text))
     }

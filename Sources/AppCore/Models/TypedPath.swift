@@ -46,4 +46,12 @@ package struct TypedPath: Equatable, Sendable {
         self.ascents = ascents
         self.names = names
     }
+
+    /// The path of a text from the root or the home folder. nil for one from another folder, or that leads above its
+    /// start.
+    static func absolute(_ text: String, homeFolder: VFSPath) -> VFSPath? {
+        guard let typed = TypedPath(text), typed.start != .folder, typed.ascents == 0 else { return nil }
+        let start = typed.start == .home ? homeFolder : .root
+        return try? typed.names.reduce(start) { try $0.appending($1) }
+    }
 }

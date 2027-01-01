@@ -832,6 +832,23 @@ struct Unit_App_TransferQueueModel {
         #expect(changes == [.jobs([id])])
     }
 
+    @Test func theOriginStaysUntilALaterReplyLacksTheJob() async throws {
+        let (window, id) = (WindowID(), UUID())
+        let model = model
+        let loaded = Task { await model.load() }
+        let early = try await engine.next(.listJobs)
+        let submitted = Task { try await model.submit(JobSpec(operation: .delete(targets: [])), from: window) }
+        try await engine.nextSubmit().reply(.jobID(id))
+        _ = try await submitted.value
+        early.reply(.jobs([]))
+        // The submit has asked for another.
+        let late = try await engine.next(.listJobs)
+        #expect(model.origin(of: id) == window)
+        late.reply(.jobs([]))
+        await loaded.value
+        #expect(model.origin(of: id) == nil)
+    }
+
     @Test func aSubmitThatFailsTellsTheObservers() async throws {
         let model = model
         var changes: [TransferChange] = []

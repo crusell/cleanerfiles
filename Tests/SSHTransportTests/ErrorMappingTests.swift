@@ -77,6 +77,11 @@ private let sessionRefused = "mux_client_request_session: session request failed
             refused("Received disconnect from 192.0.2.1 port 22:2: Too many authentication failures"),
             "Received disconnect from 192.0.2.1 port 22:2: Too many authentication failures",
             "Disconnected from 192.0.2.1 port 22"),
+        // SFTPGo 2.8.0.
+        RecordedFailure(
+            refused("Received disconnect from 192.0.2.1 port 22:2: too many authentication failures"),
+            "Received disconnect from 192.0.2.1 port 22:2: too many authentication failures",
+            "Disconnected from 192.0.2.1 port 22"),
         RecordedFailure(.timedOut, "ssh: connect to host 192.0.2.1 port 22: Connection timed out"),
         RecordedFailure(.connectionLost, "kex_exchange_identification: read: Connection reset by peer"),
         RecordedFailure(.connectionLost, "Connection closed by 192.0.2.1 port 22"),

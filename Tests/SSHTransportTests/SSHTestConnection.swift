@@ -10,6 +10,7 @@ import VFS
 /// Answers what `ssh` asks and records it. Every host key is trusted, unless `decide` says something else.
 final class ScriptedPrompts: SSHPromptHandler {
     private let recorded = Recorder<PromptClass>()
+    private let recordedTexts = Recorder<String>()
     private let recordedRequests = Recorder<HostKeyRequest>()
     private let recordedNotSaved = Recorder<String>()
     private let reply: @Sendable (PromptClass) async -> String?
@@ -26,12 +27,15 @@ final class ScriptedPrompts: SSHPromptHandler {
 
     /// Without those about host keys.
     var questions: [PromptClass] { recorded.values }
+    /// What the user sees of each of `questions`.
+    var texts: [String] { recordedTexts.values }
     var hostKeyRequests: [HostKeyRequest] { recordedRequests.values }
     /// `host:port` of every trusted key that was not saved.
     var notSaved: [String] { recordedNotSaved.values }
 
     func answer(_ question: PromptClass, text: String) async -> Secret? {
         recorded.append(question)
+        recordedTexts.append(text)
         return await reply(question).map { Secret(bytes: $0.utf8) }
     }
 
@@ -62,20 +66,21 @@ struct SSHTestConnection: Sendable {
     var runtimeDirectory: String { "\(root)/run" }
 
     init(
-        connection: ConnectionID = UUID(), loginTimeLimit: Duration = .seconds(50), knownHostsFolder: String? = nil
+        connection: ConnectionID = UUID(), loginTimeLimit: Duration = .seconds(50), knownHostsFolder: String? = nil,
+        authSocket: String? = nil
     ) throws {
         try self.init(
             root: Self.newRoot(), connection: connection, loginTimeLimit: loginTimeLimit,
-            knownHostsFolder: knownHostsFolder)
+            knownHostsFolder: knownHostsFolder, authSocket: authSocket)
     }
 
     static func newRoot() -> String { "/tmp/cfm-\(UUID().uuidString.prefix(8))" }
 
     /// Creates `root`. `knownHostsFolder` is the name of a folder in it for the known_hosts file; it is not created here.
-    /// Without one the file is in `root`.
+    /// Without one the file is in `root`. With `authSocket`, `ssh` may use the agent behind it.
     init(
         root: String, connection: ConnectionID = UUID(), loginTimeLimit: Duration = .seconds(50),
-        knownHostsFolder: String? = nil
+        knownHostsFolder: String? = nil, authSocket: String? = nil
     ) throws {
         self.root = root
         for folder in ["", "/home", "/home/.ssh", "/run"] {
@@ -92,7 +97,7 @@ struct SSHTestConnection: Sendable {
         knownHosts = KnownHostsStore(path: "\(root)/\(knownHostsFolder.map { "\($0)/" } ?? "")known_hosts")
         settings = SSHTransportSettings(
             runtimeDirectory: "\(root)/run", knownHosts: knownHosts, homeDirectory: "\(root)/home",
-            userName: "test", authSocket: nil, askpassPath: askpassTool.path)
+            userName: "test", authSocket: authSocket, askpassPath: askpassTool.path)
         transport = SSHProcessTransport(
             settings: settings, connection: connection, peerCheck: .none, loginTimeLimit: loginTimeLimit)
     }
@@ -116,22 +121,25 @@ struct SSHTestConnection: Sendable {
     /// The `ssh` processes of this test: every one has the unique `root` in its arguments, a jump host's included.
     func processes() async throws -> [RunningProcess] { try await runningProcesses(under: root) }
 
-    /// A copy of a key of the test servers that `ssh` accepts whatever the mode of the original.
-    func key(_ name: String) throws -> String {
-        let directory = try #require(TestEndpoints.keyDirectory)
-        let copy = "\(root)/\(name)"
-        try FileManager.default.copyItem(atPath: "\(directory)/\(name)", toPath: copy)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: copy)
-        return copy
-    }
+    func key(_ name: String) throws -> String { try copyOfKey(name, in: root) }
+}
+
+/// A copy of a key of the test servers that `ssh` accepts whatever the mode of the original.
+func copyOfKey(_ name: String, in folder: String) throws -> String {
+    let directory = try #require(TestEndpoints.keyDirectory)
+    let copy = "\(folder)/\(name)"
+    try FileManager.default.copyItem(atPath: "\(directory)/\(name)", toPath: copy)
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: copy)
+    return copy
 }
 
 /// Ends the connection and removes the folder also when `body` throws.
 func withSSHTestConnection(
-    loginTimeLimit: Duration = .seconds(50), knownHostsFolder: String? = nil,
+    loginTimeLimit: Duration = .seconds(50), knownHostsFolder: String? = nil, authSocket: String? = nil,
     _ body: (SSHTestConnection) async throws -> Void
 ) async throws {
-    let test = try SSHTestConnection(loginTimeLimit: loginTimeLimit, knownHostsFolder: knownHostsFolder)
+    let test = try SSHTestConnection(
+        loginTimeLimit: loginTimeLimit, knownHostsFolder: knownHostsFolder, authSocket: authSocket)
     defer { try? FileManager.default.removeItem(atPath: test.root) }
     do {
         try await body(test)
@@ -163,11 +171,7 @@ enum Route: String, Sendable, Codable, CaseIterable {
         switch self {
         case .direct: return try .testServer(TestEndpoints.sshMain)
         case .jumpHost:
-            let user = try #require(TestEndpoints.user)
-            // Only the bastion can reach this name.
-            return .ssh(
-                host: "sshd-inner", port: 22, user: user, jumpHost: "\(user)@\(try #require(TestEndpoints.sshBastion))",
-                authentication: .password)
+            return try .innerServer(through: TestEndpoints.sshBastion)
         }
     }
 
@@ -185,6 +189,14 @@ extension ConnectionSpec {
         return .ssh(
             proto, host: String(parts[0]), port: UInt16(parts[1]), user: user, authentication: authentication,
             keyPath: keyPath)
+    }
+
+    /// `sshd-inner`, a name that only the bastions can reach. With passwords for both.
+    static func innerServer(through bastion: String?) throws -> ConnectionSpec {
+        let user = try #require(TestEndpoints.user)
+        return .ssh(
+            host: "sshd-inner", port: 22, user: user, jumpHost: "\(user)@\(try #require(bastion))",
+            authentication: .password)
     }
 }
 
@@ -236,14 +248,21 @@ func expectNoAuthenticationAttempt(
 /// Trusts the key and then fails with a wrong password.
 private func failToLogIn(as user: String, at endpoint: String?) async throws {
     try await withSSHTestConnection { test in
-        let error = await #expect(throws: VFSError.self) {
-            try await test.transport.connect(.testServer(endpoint, user: user), prompts: answering("wrong"))
-        }
-        guard case .authenticationFailed = error else {
-            Issue.record("\(String(describing: error))")
-            return
-        }
+        await expectRefusedLogin(on: test, try .testServer(endpoint, user: user), prompts: answering("wrong"))
     }
+}
+
+/// Returns the reason.
+@discardableResult
+func expectRefusedLogin(
+    on test: SSHTestConnection, _ spec: ConnectionSpec, prompts: ScriptedPrompts
+) async -> String? {
+    let error = await #expect(throws: VFSError.self) { try await test.transport.connect(spec, prompts: prompts) }
+    guard case .authenticationFailed(let reason) = error else {
+        Issue.record("\(String(describing: error))")
+        return nil
+    }
+    return reason
 }
 
 /// Whether no process is left in the group.
@@ -265,6 +284,13 @@ func hasEnded(_ id: pid_t) -> Bool { kill(id, 0) == -1 && errno == ESRCH }
 
 /// The `ssh` that serves the channel.
 func processID(of channel: any SSHChannel) throws -> pid_t { try #require(channel as? SSHProcessChannel).pid }
+
+/// Shows that the connection runs commands.
+func expectEcho(on test: SSHTestConnection) async throws {
+    let channel = try await test.transport.openExec("echo in")
+    #expect(try await channel.readToEnd() == Data("in\n".utf8))
+    #expect(await channel.close() == 0)
+}
 
 extension SSHChannel {
     /// Everything up to the end of the output.

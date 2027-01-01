@@ -31,7 +31,10 @@ struct HostKeySheet: View {
         Group {
             if let changed = content.changed {
                 if confirming, changed.obstacle == nil {
-                    confirmationStep(changed)
+                    SheetConfirmation(
+                        title: changed.confirmTitle, text: changed.confirmText, backTitle: changed.backTitle,
+                        confirmTitle: changed.confirmButton, back: { move(toConfirmation: false) },
+                        confirm: { send(.replace) })
                 } else {
                     changedStep(changed)
                 }
@@ -47,11 +50,11 @@ struct HostKeySheet: View {
     private var unknownStep: some View {
         VStack(alignment: .leading, spacing: 12) {
             SheetHeading(content.title)
-            paragraph(content.body)
+            SheetParagraph(content.body)
             VStack(alignment: .leading, spacing: 6) {
-                row(content.addressLabel, content.address)
-                row(content.keyTypeLabel, content.keyType)
-                row(content.fingerprintLabel, content.fingerprint, monospaced: true)
+                SheetRow(label: content.addressLabel, value: content.address)
+                SheetRow(label: content.keyTypeLabel, value: content.keyType)
+                SheetRow(label: content.fingerprintLabel, value: content.fingerprint, isMonospaced: true)
             }
             HStack(spacing: 8) {
                 Button(content.copyFingerprintTitle) { copy(content.fingerprint) }
@@ -65,17 +68,13 @@ struct HostKeySheet: View {
 
     private func changedStep(_ changed: HostKeySheetContent.Changed) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").font(.title2).foregroundStyle(.red)
-                    .accessibilityLabel(content.warningLabel)
-                SheetHeading(content.title)
-            }
-            paragraph(content.body)
+            SheetWarningHeading(label: content.warningLabel, title: content.title)
+            SheetParagraph(content.body)
             // The request does not say of which type the trusted key is.
             key(changed.trustedHeading, type: nil, changed.trustedFingerprint, note: changed.trustedOn)
             key(changed.offeredHeading, type: content.keyType, content.fingerprint, note: nil, isOffered: true)
             if let obstacle = changed.obstacle {
-                paragraph(obstacle).textSelection(.enabled)
+                SheetParagraph(obstacle).textSelection(.enabled)
             }
             HStack(spacing: 8) {
                 if changed.obstacle == nil {
@@ -89,34 +88,8 @@ struct HostKeySheet: View {
         .onEscape(content.disconnectTitle) { send(.cancel) }
     }
 
-    private func confirmationStep(_ changed: HostKeySheetContent.Changed) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SheetHeading(changed.confirmTitle)
-            paragraph(changed.confirmText)
-            HStack(spacing: 8) {
-                Spacer()
-                Button(changed.backTitle) { move(toConfirmation: false) }.keyboardShortcut(.defaultAction)
-                Button(changed.confirmButton, role: .destructive) { send(.replace) }
-            }
-        }
-        .onEscape(changed.backTitle) { move(toConfirmation: false) }
-    }
-
-    private func paragraph(_ text: String) -> some View {
-        Text(verbatim: text).fixedSize(horizontal: false, vertical: true)
-    }
-
-    /// Its texts stay elements of their own: a combined one leaves out a text that can be selected.
-    private func row(_ label: String, _ value: String, monospaced: Bool = false) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(verbatim: label).foregroundStyle(.secondary).frame(width: 80, alignment: .trailing)
-            Text(verbatim: value).monospaced(monospaced).textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
     /// One of the two keys of the changed sheet. The heading says which, so the colour is not needed for that.
-    /// For the elements see `row`.
+    /// For the elements see `SheetRow`.
     private func key(
         _ title: String, type: String?, _ fingerprint: String, note: String?, isOffered: Bool = false
     ) -> some View {

@@ -31,8 +31,8 @@ struct Unit_App_Help {
         #expect(
             topics.map(\.id) == [
                 "two-panes", "browsing", "file-list", "column-view", "icon-view", "search-and-filter", "tabs",
-                "quick-look", "sidebar", "transfers",
-                "file-commands", "existing-items", "passwords-and-host-keys", "hidden-files",
+                "quick-look", "inspector", "sidebar", "transfers", "connections", "file-commands",
+                "existing-items", "passwords-and-host-keys", "hidden-files",
                 "full-disk-access",
                 "keyboard-shortcuts",
             ])
@@ -42,11 +42,15 @@ struct Unit_App_Help {
     func menuItems() throws {
         let root = Location(fileSystem: .local, path: .root)
         // Without a queue the commands of the transfers are not available yet.
+        let transfers = TransferQueueModel(engine: FakeEngine().engine)
         let window = WindowModel(
             first: PaneModel(tab: TabModel(location: root)), second: PaneModel(tab: TabModel(location: root)),
-            transfers: TransferQueueModel(engine: FakeEngine().engine),
+            transfers: transfers,
             // Without one the commands of the pasteboard are not available either.
             pasteboard: PasteboardModel(FakeFilePasteboard()))
+        window.prepared = PreparedTransfersModel(transfers: transfers, store: nil)
+        window.folderSizes = FolderSizes(measureTree: transfers.measureTree)
+        window.inspector = InspectorModel(window: window, services: .system, connections: nil)
         var paths: Set<String> = []
         for menu in MenuBar.Menu.allCases {
             let menuTitle = MenuBar.title(for: "\(menu)")
@@ -54,6 +58,8 @@ struct Unit_App_Help {
                 guard window.state(of: command) != .disabled(.notAvailableYet) else { return }
                 paths.insert((parents + [command.title]).joined(separator: " › "))
             }
+            // The system has these two items itself.
+            if menu == .edit { for command in [Command.undo, .redo] { add(command, [menuTitle]) } }
             for item in MenuBar.groups(in: menu).joined() {
                 switch item {
                 case .command(let command): add(command, [menuTitle])
@@ -93,12 +99,17 @@ struct Unit_App_Help {
         }
         #expect(count > 20)
         #expect(named == ["Edit › Find", "Edit › Filter in Pane", "View › Show Hidden Files"])
-        #expect(ofTransfers.contains("File › Copy to Other Pane"))
+        #expect(
+            ofTransfers.isSuperset(of: [
+                "File › Copy to Other Pane", "File › Prepare Copy to Other Pane", "File › Prepare Move to Other Pane",
+                "Server › Start Prepared Transfers",
+            ]))
         #expect(
             ofFileCommands.isSuperset(of: [
                 "File › Copy to Other Pane", "File › Move to Other Pane", "File › Rename", "File › Duplicate",
                 "File › New Folder", "File › New File", "File › Move to Trash", "File › Delete Immediately…",
                 "Edit › Cut", "Edit › Copy", "Edit › Paste", "Edit › Move Item Here", "Edit › Copy Path",
+                "Edit › Undo", "Edit › Redo",
             ]))
     }
 

@@ -13,6 +13,8 @@ package final class TLSSession: Sendable {
     private let context: NIOSSLContext
     private let serverHostname: String?
     private let offersSession: Bool
+    private let verifyCertificate: CertificateVerifier?
+    private let controlUse: CertificateUse
     private let hasControlConnection = Atomic(false)
     private let received = Mutex<NIOSSLClientSession?>(nil)
     /// The certificate of the server on the control connection.
@@ -22,19 +24,33 @@ package final class TLSSession: Sendable {
     /// `serverHostname` is the name that the certificate is checked against, on every connection. The minimum version
     /// of `configuration` is raised to TLS 1.2 (security.md section 4.1). `offersSession` false is the test hook of
     /// testing.md F12: data connections then offer no session.
-    package init(configuration: TLSConfiguration, serverHostname: String?, offersSession: Bool = true) throws {
+    ///
+    /// `verifyCertificate` decides in place of `configuration`, the host name included, about the certificate of each
+    /// full handshake. It gets `controlUse` for the control connection.
+    package init(
+        configuration: TLSConfiguration, serverHostname: String?, offersSession: Bool = true,
+        verifyCertificate: CertificateVerifier? = nil, controlUse: CertificateUse = .control
+    ) throws {
         var configuration = configuration
+        // With `.none` NIOSSL would trust everybody without asking the verifier. With `.fullVerification` it would check
+        // the host name again and undo a mismatch that the verifier has accepted.
+        if verifyCertificate != nil { configuration.certificateVerification = .noHostnameVerification }
         if configuration.minimumTLSVersion != .tlsv13 { configuration.minimumTLSVersion = .tlsv12 }
         context = try NIOSSLContext(configuration: configuration)
         self.serverHostname = serverHostname
         self.offersSession = offersSession
+        self.verifyCertificate = verifyCertificate
+        self.controlUse = controlUse
     }
+
+    var hasVerifier: Bool { verifyCertificate != nil }
 
     /// The handler for the control connection. The newest session that the server issues on it is kept. A second call
     /// is a fatal error, because data connections could then resume the session of the first control connection.
-    package func controlHandler() throws -> NIOSSLClientHandler {
+    /// `check` takes part only if there is a verifier. End it with the connection.
+    package func controlHandler(_ check: CertificateCheck = CertificateCheck()) throws -> NIOSSLClientHandler {
         precondition(!hasControlConnection.exchange(true, ordering: .relaxed), "Make a new TLSSession")
-        let handler = try NIOSSLClientHandler(context: context, serverHostname: serverHostname)
+        let handler = try handler(check) { [controlUse] chain, verify in try await verify(chain, controlUse) }
         handler.configureSessionResumption(offering: nil) { session in
             self.received.withLock { $0 = session }
         }
@@ -42,11 +58,38 @@ package final class TLSSession: Sendable {
     }
 
     /// The handler for a data connection. It offers the control connection's session, if the server has issued one.
-    /// Call `checkDataConnection` when its handshake has completed.
-    package func dataHandler() throws -> NIOSSLClientHandler {
-        let handler = try NIOSSLClientHandler(context: context, serverHostname: serverHostname)
+    /// Call `checkDataConnection` when its handshake has completed. `check` as for `controlHandler`.
+    package func dataHandler(_ check: CertificateCheck = CertificateCheck()) throws -> NIOSSLClientHandler {
+        let handler = try handler(check) { chain, verify in
+            // An exception covers only the certificate of the control connection (security.md section 7.2).
+            guard let expected = self.controlLeaf.withLock({ $0 }), try chain.first == expected.toDERBytes() else {
+                throw VFSError.otherCertificate
+            }
+            try await verify(chain, .data)
+        }
         if offersSession { handler.configureSessionResumption(offering: received.withLock { $0 }) }
         return handler
+    }
+
+    /// `judge` decides about the chain with the verifier. It does not run for a resumed session.
+    private func handler(
+        _ check: CertificateCheck,
+        _ judge: @escaping @Sendable (_ chain: [[UInt8]], _ verify: CertificateVerifier) async throws -> Void
+    ) throws -> NIOSSLClientHandler {
+        guard let verifyCertificate else {
+            return try NIOSSLClientHandler(context: context, serverHostname: serverHostname)
+        }
+        return try NIOSSLClientHandler(
+            context: context, serverHostname: serverHostname,
+            customVerificationCallback: { chain, decision in
+                check.ask(decision) { try await judge(Self.der(chain), verifyCertificate) }
+            })
+    }
+
+    /// Throws if there is no certificate, or one that has no DER form.
+    static func der(_ chain: [NIOSSLCertificate]) throws -> [[UInt8]] {
+        guard !chain.isEmpty else { throw VFSError.unverifiedCertificate }
+        return try chain.map { try $0.toDERBytes() }
     }
 
     /// Call on the handler's event loop when the handshake of the control connection has completed.
@@ -63,7 +106,7 @@ package final class TLSSession: Sendable {
             return
         }
         guard let expected = controlLeaf.withLock({ $0 }), handler.peerCertificate == expected else {
-            throw VFSError.certificateRejected(reason: "the data connection has another certificate")
+            throw VFSError.otherCertificate
         }
     }
 

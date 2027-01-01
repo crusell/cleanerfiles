@@ -11,12 +11,16 @@ extension FileViewController {
             return isTypedSpace(event) || isReturnAtParentRow(event)
         }
         actions.onMouseDown = { [weak self] in self?.willClick(with: $0) ?? false }
-        actions.onCommand = { [weak self] in self?.perform($0) }
+        // AppKit brings the Edit actions here also from a sheet that has no use for them.
+        actions.onCommand = { [weak self] in
+            if let self, !window.hasSheet { perform($0) }
+        }
         actions.isCommandEnabled = { [weak self] in
-            guard let self else { return false }
+            guard let self, !window.hasSheet else { return false }
             window.pasteboard.refresh()
             return window.state(of: $0).isEnabled
         }
+        actions.undoOffer = { [weak self] in self?.window.undo.offer($0) }
     }
 
     /// Returns whether the key is used. A chord with ⌘ or ⌃ or a function key gets here only when no menu has taken it.

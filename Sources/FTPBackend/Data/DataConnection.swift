@@ -47,11 +47,10 @@ struct DataConnection: Sendable {
         (try? await loop.submit { [handler] in handler.value.state }.get()) ?? State()
     }
 
-    /// The error that has ended the connection, if it is a rejected certificate. No reply of the server may hide it: the
-    /// transfer would be repeated as if the connection had been lost.
+    /// Why the certificate was refused, with the error of the verifier if there is one. No reply of the server may hide
+    /// it: the transfer would be repeated as if the connection had been lost.
     func certificateError() async -> VFSError? {
-        let error = try? await loop.submit { [handler] in handler.value.error }.get()
-        return error?.isCertificateRejection == true ? error : nil
+        try? await loop.submit { [handler] in handler.value.certificateError }.get()
     }
 
     /// Waits for the end of a TLS handshake that the server has begun. The certificate is known only then.

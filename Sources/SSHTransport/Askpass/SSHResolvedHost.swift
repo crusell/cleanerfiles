@@ -11,6 +11,8 @@ public struct SSHResolvedHost: Sendable, Equatable {
     let knownHostsName: String
     /// Absolute paths. One with a `%` token is left out, because `ssh -G` does not expand it.
     let keyPaths: [String]
+    /// `IdentityAgent`, for `SSHAgentSocket`.
+    let identityAgent: String?
     /// Every one is an argument for `SSHInvocation.resolve(jumpHost:)`.
     public let jumpHosts: [String]
     /// The way to this host may lead over hosts that are not in `jumpHosts`: a `ProxyCommand` may run an `ssh` of its
@@ -33,13 +35,14 @@ public struct SSHResolvedHost: Sendable, Equatable {
         self.user = user
         // `ssh -G` leaves capitals in an IPv6 address, but the prompts have none.
         self.name = name.lowercased()
-        port = values["port"]?.first.flatMap(UInt16.init) ?? 22
-        knownHostsName = values["hostkeyalias"] != nil || port == 22 ? self.name : "[\(self.name)]:\(port)"
+        port = values["port"]?.first.flatMap(UInt16.init) ?? SSHOptions.defaultPort
+        knownHostsName = values["hostkeyalias"] != nil ? self.name : KnownHost.pattern(host: self.name, port: port)
         keyPaths = (values["identityfile"] ?? []).compactMap { value in
             let parts = value.split(separator: "%%", omittingEmptySubsequences: false)
             guard !parts.contains(where: { $0.contains("%") }) else { return nil }
             return parts.joined(separator: "%").expandingTilde(to: homeDirectory)
         }
+        identityAgent = values["identityagent"]?.first
         let jumps = (values["proxyjump"] ?? []).filter { $0 != "none" }
             .flatMap { $0.split(separator: ",").map(String.init) }
         jumpHosts = jumps.filter { $0[...].isWord(allowing: "._+@:/[]-") }

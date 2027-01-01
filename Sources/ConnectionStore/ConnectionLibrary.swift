@@ -90,7 +90,7 @@ public actor ConnectionLibrary {
             guard let old = contents.connections.first(where: { $0.id == entry.connectionID }),
                 let edited = new.connections.first(where: { $0.id == entry.connectionID })
             else { return true }
-            return old.protocol == edited.protocol && old.host == edited.host && old.port == edited.port
+            return old.hasAddress(of: edited)
         }
         if stillTrusted != trust {
             try trustFile.save(stillTrusted)
@@ -141,6 +141,24 @@ public actor ConnectionLibrary {
         }
     }
 
+    /// Edits a stored record in one step with the write. nil, and no change, when it is gone. A new group puts it last
+    /// there.
+    package func edit(_ id: ConnectionID, _ body: (inout ConnectionSpec) -> Void) throws -> ConnectionSpec? {
+        try update { contents in
+            guard let position = contents.connections.firstIndex(where: { $0.id == id }) else { return }
+            var spec = contents.connections[position]
+            body(&spec)
+            spec = spec.abbreviatingHome(home)
+            // Also when nothing changed, as in `save`.
+            try spec.validate()
+            if spec.groupID != contents.connections[position].groupID {
+                spec.sortIndex = contents.connections.count { $0.groupID == spec.groupID }
+            }
+            contents.connections[position] = spec
+        }
+        return contents.connections.first { $0.id == id }
+    }
+
     public func deleteConnection(_ id: ConnectionID) throws {
         try update { $0.connections.removeAll { $0.id == id } }
     }
@@ -152,6 +170,20 @@ public actor ConnectionLibrary {
             }
             contents.connections[position].groupID = groupID
             contents.connections.move(position, to: index, by: \.sortIndex) { $0.groupID == groupID }
+        }
+    }
+
+    /// Puts these in this order before `next`, or at the end when it is not in the group. What is gone is left out.
+    public func moveConnections(_ ids: [ConnectionID], toGroup groupID: UUID?, before next: ConnectionID?) throws {
+        try update { contents in
+            for id in ids {
+                guard let position = contents.connections.firstIndex(where: { $0.id == id }) else { continue }
+                contents.connections[position].groupID = groupID
+                let others = contents.connections(in: groupID).filter { $0.id != id }
+                contents.connections.move(
+                    position, to: others.firstIndex { $0.id == next } ?? others.count, by: \.sortIndex
+                ) { $0.groupID == groupID }
+            }
         }
     }
 
@@ -222,6 +254,20 @@ public actor ConnectionLibrary {
         try updateTrust(of: id, operation: "setCertificatePin") { $0.certificateSHA256 = sha256 }
     }
 
+    /// Does nothing unless the connection is saved and still has the protocol, host and port of `spec`, for which the
+    /// certificate was accepted.
+    public func storeCertificatePin(_ sha256: Data, acceptedFor spec: ConnectionSpec) throws {
+        guard sha256.count == 32 else { throw VFSError.unsupported(operation: "storeCertificatePin") }
+        guard contents.connections.contains(where: { $0.id == spec.id && $0.hasAddress(of: spec) }) else { return }
+        try setCertificatePin(sha256, for: spec.id)
+    }
+
+    /// Only if this pin is still the stored one.
+    public func deleteCertificatePin(_ sha256: Data, for id: ConnectionID) throws {
+        guard certificatePin(for: id) == sha256 else { return }
+        try setCertificatePin(nil, for: id)
+    }
+
     public func hasAcknowledgedUnencrypted(_ id: ConnectionID) -> Bool {
         trust.first { $0.connectionID == id }?.acknowledgedUnencrypted ?? false
     }
@@ -251,6 +297,11 @@ public actor ConnectionLibrary {
 }
 
 extension ConnectionSpec {
+    /// The same protocol, host and port: what is trusted for one is trusted for the other.
+    package func hasAddress(of other: ConnectionSpec) -> Bool {
+        `protocol` == other.protocol && host == other.host && port == other.port
+    }
+
     /// Without its place in the library, which validation does not concern.
     fileprivate var unplaced: ConnectionSpec {
         var copy = self

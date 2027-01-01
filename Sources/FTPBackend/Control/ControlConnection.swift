@@ -17,8 +17,23 @@ struct ControlConnection: Sendable {
         try await loop.flatSubmit { [handler] in handler.value.open(host: host, port: Int(port)) }.get()
     }
 
+    /// With a verifier, returns when the certificate has come. Nothing may be sent before `certificateAccepted()`.
     func startTLS(_ session: TLSSession) async throws {
         try await loop.flatSubmit { [handler] in handler.value.startTLS(session) }.get()
+    }
+
+    /// Waits for the verifier, if there is one. Without a time limit, because the user may be asked. A cancellation ends
+    /// the connection.
+    func certificateAccepted() async throws {
+        do {
+            try await withTaskCancellationHandler {
+                try await loop.flatSubmit { [handler] in handler.value.certificateAccepted() }.get()
+            } onCancel: {
+                end(.connectionLost)
+            }
+        } catch {
+            throw Task.isCancelled ? VFSError.cancelled : error
+        }
     }
 
     func reply() async throws -> Reply {

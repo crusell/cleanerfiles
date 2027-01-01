@@ -8,7 +8,7 @@ import VFS
 @testable import AppCore
 
 /// Host keys, the windows of the questions, Review and the renewal of a session. Secrets are in
-/// `Unit_App_CredentialPrompts`.
+/// `Unit_App_CredentialPrompts`, certificates in `Unit_App_CertificatePrompts`.
 @MainActor
 @Suite(.tags(.unit, .app), .timeLimit(.minutes(1)))
 struct Unit_App_PromptCoordinator {
@@ -99,13 +99,10 @@ struct Unit_App_PromptCoordinator {
         #expect(await reply.value == .cancel)
     }
 
-    @Test("A connection that the app did not connect gets cancel, and so does every certificate")
+    @Test("A connection that the app did not connect gets cancel")
     func strangers() async throws {
         #expect(await confirm(hostKey()).value == .cancel)
         try await fixture.connect(spec)
-        let certificate = CertificateRequest(
-            connection: spec.id, host: "example.org", port: 443, chain: [], problem: .untrustedIssuer)
-        #expect(await coordinator.confirmCertificate(certificate) == .cancel)
         fixture.report(spec, .disconnected(.requested))
         #expect(await confirm(hostKey()).value == .cancel)
         #expect(queue.waiting.isEmpty && !coordinator.needsAttention)

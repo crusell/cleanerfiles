@@ -10,6 +10,8 @@ public struct TestServer: Sendable {
 extension TestServer {
     public static let sshMain = TestServer(name: "sshMain", key: "CFM_TEST_SSH_MAIN")
     public static let sshBastion = TestServer(name: "sshBastion", key: "CFM_TEST_SSH_BASTION")
+    public static let sshBastionNoForward = TestServer(name: "sshBastionNoForward", key: "CFM_TEST_SSH_BASTION_NOFWD")
+    public static let sshTOTP = TestServer(name: "sshTOTP", key: "CFM_TEST_SSH_TOTP")
     /// The proxy `ssh-swap`: `sshd-main`, until a test of the fault tier switches it.
     public static let sshSwap = TestServer(name: "sshSwap", key: "CFM_TEST_SSH_SWAP")
     public static let sshNoSFTP = TestServer(name: "sshNoSFTP", key: "CFM_TEST_SSH_NOSFTP")
@@ -22,6 +24,9 @@ extension TestServer {
     public static let ftpNoReuse = TestServer(name: "ftpNoReuse", key: "CFM_TEST_FTP_NOREUSE")
     public static let ftpsImplicit = TestServer(name: "ftpsImplicit", key: "CFM_TEST_FTPS_IMPLICIT")
     public static let ftpLegacy = TestServer(name: "ftpLegacy", key: "CFM_TEST_FTP_LEGACY")
+    public static let ftpSelfSigned = TestServer(name: "ftpSelfSigned", key: "CFM_TEST_FTP_SELFSIGNED")
+    public static let ftpWrongHost = TestServer(name: "ftpWrongHost", key: "CFM_TEST_FTP_WRONGHOST")
+    public static let ftpExpired = TestServer(name: "ftpExpired", key: "CFM_TEST_FTP_EXPIRED")
     public static let ftpBadPASV = TestServer(name: "ftpBadPASV", key: "CFM_TEST_FTP_BADPASV")
     public static let ftpSFTPGo = TestServer(name: "ftpSFTPGo", key: "CFM_TEST_FTP_SFTPGO")
     public static let ftpProFTPD = TestServer(name: "ftpProFTPD", key: "CFM_TEST_FTP_PROFTPD")
