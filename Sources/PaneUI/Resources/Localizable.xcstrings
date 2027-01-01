@@ -155,6 +155,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Path" } }
       }
     },
+    "pane.path.limited" : {
+      "comment" : "Indicator in the path bar of a connection that uses legacy SCP, and its accessibility label. Beside an info symbol.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Limited" } }
+      }
+    },
+    "pane.path.limited.help" : {
+      "comment" : "Help tag of the indicator in the path bar of a connection that uses legacy SCP.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This connection uses SCP, which lists folders through the server’s shell. Transfers can’t resume, and files are copied one at a time." } }
+      }
+    },
     "pane.path.unencrypted" : {
       "comment" : "Indicator in the path bar of a connection without encryption, and its accessibility label. Beside an open lock.",
       "extractionState" : "manual",

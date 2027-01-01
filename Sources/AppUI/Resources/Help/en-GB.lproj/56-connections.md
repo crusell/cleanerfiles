@@ -23,7 +23,7 @@ SFTP and SCP connections have these choices.
 
 ## A server without SFTP
 
-Some servers offer SSH but not SFTP. With **Use SCP when SFTP is not available** on, an SFTP connection to such a server uses SCP instead. The first time, CleanerFiles has to log in twice to find this out, so it may ask for your password or one-time code twice. It then remembers the server until you quit CleanerFiles or change the connection, and logs in once. With the setting off, the connection does not open. To log in once from the start, change the connection's protocol to **SCP**.
+Some servers offer SSH but not SFTP. With **Use SCP when SFTP is not available** on, an SFTP connection to such a server uses SCP instead. The first time, CleanerFiles has to log in twice to find this out, so it may ask for your password or one-time code twice. It then remembers the server until you quit CleanerFiles or change the connection, and logs in once. A pane on such a connection, or on one of type **SCP**, shows **Limited** in its path bar: folders are listed through the server’s shell, transfers can’t resume, and files are copied one at a time. Hold the pointer over **Limited** to read this. With the setting off, the connection does not open. To log in once from the start, change the connection's protocol to **SCP**.
 
 ## FTP and FTPS
 

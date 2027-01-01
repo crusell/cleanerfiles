@@ -38,12 +38,13 @@ import VFS
     }
 
     var bar: PathBarViewController { controller.pathBar }
-    var indicator: UnencryptedIndicatorView { bar.indicator }
+    var indicator: PathIndicatorView { bar.indicator }
 
     /// The whole indicator can be seen, at the trailing edge, and the path and the field end before it.
     func expectShown(sourceLocation: SourceLocation = #_sourceLocation) {
         window.update()
-        let frame = indicator.frame
+        // In the bar's coordinates: the indicator sits in a stack with the one of legacy SCP.
+        let frame = indicator.convert(indicator.bounds, to: bar.view)
         #expect(!indicator.isHiddenOrHasHiddenAncestor, sourceLocation: sourceLocation)
         #expect(bar.view.bounds.width == Self.width && bar.view.bounds.contains(frame), sourceLocation: sourceLocation)
         #expect(frame.maxX == Self.width - 8, sourceLocation: sourceLocation)

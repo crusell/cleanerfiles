@@ -170,7 +170,7 @@ public final class PaneViewController: NSViewController {
     // MARK: - Following the folder
 
     private func observe() {
-        let (tab, location, summary, rootName, connection, isUnencrypted) = withObservationTracking {
+        let (tab, location, summary, rootName, connection, isUnencrypted, isLimited) = withObservationTracking {
             // What the bars show, and the view mode.
             _ = (folder.tab.filter, folder.tab.search, folder.tab.viewMode)
             let connection = folder.connection.map { _ in
@@ -178,7 +178,7 @@ public final class PaneViewController: NSViewController {
             }
             return (
                 folder.tab, folder.tab.location, folder.summary, folder.volumeNames[.root], connection,
-                chrome.isUnencrypted(folder.tab.location.fileSystem)
+                chrome.isUnencrypted(folder.tab.location.fileSystem), folder.tab.capabilities?.limited == true
             )
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
@@ -192,6 +192,7 @@ public final class PaneViewController: NSViewController {
         pathBar.rootName = (location.fileSystem == .local ? rootName : connection?.server) ?? "/"
         pathBar.connection = connection
         pathBar.isUnencrypted = isUnencrypted
+        pathBar.isLimited = isLimited
         statusBar.summary = summary
         showFileView(of: tab)
         dimFileView(for: summary.state)
