@@ -10,12 +10,15 @@ struct AppCommands: Commands {
     @FocusedValue(\.mainWindow) private var window
     @Environment(\.openWindow) private var openWindow
 
+    /// Only SwiftUI can open a window, and the app delegate has no environment.
+    private func connectNewWindow() {
+        windows.onNewWindow = { [openWindow, weak windows] in
+            if let windows { openWindow(id: MainWindowView.sceneID, value: windows.nextWindow()) }
+        }
+    }
+
     var body: some Commands {
-        // Only SwiftUI can open a window, and the app delegate has no environment.
-        let _ =
-            windows.onNewWindow = { [openWindow, weak windows] in
-                if let windows { openWindow(id: MainWindowView.sceneID, value: windows.nextWindow()) }
-            }
+        let _ = connectNewWindow()
         CommandGroup(replacing: .appSettings) { items(.app) }
         CommandGroup(replacing: .newItem) { items(.file) }
         // SwiftUI's Close and Close All.

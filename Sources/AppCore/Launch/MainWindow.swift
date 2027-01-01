@@ -158,6 +158,7 @@ public final class MainWindows {
     /// Opens another window, or the first one if that is not there yet.
     public var onNewWindow: (() -> Void)?
     private var hasOpenedWindow = false
+    private var newWindow = WindowID()
     /// The folder that the next window which opens goes to.
     private var folderForNextWindow: Location?
     private lazy var eject = EjectModel(
@@ -185,8 +186,8 @@ public final class MainWindows {
     }
 
     /// For a window that nobody has asked for: the first of the last run, or a new one. SwiftUI can ask more than once
-    /// for the same window.
-    public func nextWindow() -> WindowID { toRestore.first ?? WindowID() }
+    /// for the same window, and so can `onNewWindow`, so a new one is the same until it has opened.
+    public func nextWindow() -> WindowID { toRestore.first ?? newWindow }
 
     /// The other windows of the last run, once.
     public func otherWindows() -> [WindowID] {
@@ -214,6 +215,7 @@ public final class MainWindows {
 
     private func opened(_ window: MainWindow) {
         hasOpenedWindow = true
+        if window.model.id == newWindow { newWindow = WindowID() }
         guard let folder = folderForNextWindow else { return }
         folderForNextWindow = nil
         window.show(folder)

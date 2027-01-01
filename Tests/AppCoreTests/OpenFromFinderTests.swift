@@ -112,6 +112,16 @@ struct Unit_App_OpenFromFinder {
         #expect(newWindows.values.count == (opensWindow ? 0 : 1))
     }
 
+    @Test("SwiftUI and a request for a new window mean the same window until it has opened")
+    func sameWindow() {
+        let id = windows.nextWindow()
+        #expect(windows.nextWindow() == id)
+        let window = windows.window(id)
+        #expect(windows.nextWindow() == id)
+        window.didOpen()
+        #expect(windows.nextWindow() != id)
+    }
+
     @Test("A file that is named by its number has its path")
     func fileReference() throws {
         let byNumber = try #require((URL(filePath: "/usr/bin") as NSURL).fileReferenceURL())
