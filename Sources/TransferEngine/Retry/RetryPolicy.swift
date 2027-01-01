@@ -1,3 +1,5 @@
+import VFS
+
 /// How often and after what wait a failed item is tried again (transfers.md section 8). Which errors are retried says
 /// `VFSError.isRetryable`.
 package struct RetryPolicy: Sendable {
@@ -25,8 +27,13 @@ package struct RetryPolicy: Sendable {
 
     /// The wait before the next attempt when `attempts` have been made: 1, 2, 4, 8 s times jitter, at most 30 s. Nil if
     /// they are used up.
-    package func delay(after attempts: Int) -> Duration? {
+    ///
+    /// If `error` states a wait of the server, that comes on top, at most `VFSError.maxRetryAfter`. So the server is
+    /// never asked early, and the items that it refused together do not all come back at once.
+    package func delay(after attempts: Int, _ error: VFSError?) -> Duration? {
         guard attempts < Self.maxAttempts else { return nil }
-        return min(.seconds(Double(1 << (attempts - 1)) * jitter()), .seconds(30))
+        let own: Duration = min(.seconds(Double(1 << (attempts - 1)) * jitter()), .seconds(30))
+        guard case .serverBusy(let stated?) = error else { return own }
+        return own + .seconds(min(max(stated, 0), VFSError.maxRetryAfter))
     }
 }

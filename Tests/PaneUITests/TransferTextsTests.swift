@@ -14,7 +14,7 @@ import VFS
             .notFound(path), .alreadyExists(path), .permissionDenied(path), .notADirectory(path), .isADirectory(path),
             .directoryNotEmpty(path), .insufficientSpace, .quotaExceeded, .nameInvalid("a:b"), .readOnly,
             .unsupported(operation: marker), .authenticationFailed(reason: marker), .hostKeyRejected,
-            .certificateRejected(reason: marker), .connectionLost, .timedOut, .serverBusy, .hostNotFound("web01"),
+            .certificateRejected(reason: marker), .connectionLost, .timedOut, .serverBusy(), .hostNotFound("web01"),
             .connectionRefused, .protocolViolation(detail: marker), .other(domain: "ftp", code: 550, message: marker),
         ]
     }()

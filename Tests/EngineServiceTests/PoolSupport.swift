@@ -106,7 +106,7 @@ final class FakeLink: BackendLink {
             state.open.insert(state.lastSession)
             return state.lastSession
         }
-        guard let id else { throw VFSError.serverBusy }
+        guard let id else { throw VFSError.serverBusy() }
         _ = sessions.withLock { $0.insert(id) }
         return BackendSession(fileSystem: FakeFileSystem(server: server, session: id)) { [self] in await close(id) }
     }
@@ -228,6 +228,25 @@ extension VFSPath {
     }
 }
 
+/// The sessions of the fake server, with files in them.
+struct FileLink: BackendLink {
+    let link: any BackendLink
+    let files: any FileSystem
+    let prepare: @Sendable () async throws -> Void
+
+    func connect(prompts: ConnectionPrompts) async throws {
+        try await link.connect(prompts: prompts)
+        try await prepare()
+    }
+
+    func openSession() async throws -> BackendSession {
+        BackendSession(fileSystem: files, close: try await link.openSession().close)
+    }
+
+    func waitForLoss() async -> VFSError { await link.waitForLoss() }
+    func close() async { await link.close() }
+}
+
 /// Holds any number of tasks until it is open.
 final class Gate: Sendable {
     private struct State {
@@ -238,6 +257,12 @@ final class Gate: Sendable {
     }
 
     private let state = Mutex(State())
+
+    static var opened: Gate {
+        let gate = Gate()
+        gate.open()
+        return gate
+    }
 
     var isOpen: Bool { state.withLock { $0.isOpen } }
     var waiterCount: Int { state.withLock { $0.waiting.count } }

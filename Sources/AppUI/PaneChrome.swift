@@ -18,6 +18,10 @@ struct PaneChrome: PaneChromeProvider {
             PromptBanner(connection: connection, window: folder.window.id, coordinator: coordinator))
     }
 
+    func contextMenuTitle(for id: String, hasTrash: Bool) -> String {
+        Command.title(for: id, hasTrash: hasTrash)
+    }
+
     func stateView(for state: PaneState, in folder: PaneFolder) -> NSViewController? {
         guard let content = PaneStateView.Content(state, in: folder) else { return nil }
         let controller = NSHostingController(rootView: PaneStateView(content: content, folder: folder))

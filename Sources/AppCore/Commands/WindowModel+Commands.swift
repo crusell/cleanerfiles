@@ -1,4 +1,3 @@
-import EngineProtocol
 import VFS
 
 extension WindowModel {
@@ -54,34 +53,18 @@ extension WindowModel {
         case .showParentFolderRow: settings.showsParentFolderRow.toggle()
         case .showSidebar: sidebarVisible.toggle()
         case .showTransfers: bottomPanel.tab = bottomPanel.tab == .transfers ? nil : .transfers
-        case .copyToOtherPane: copyToOtherPane()
+        case .newFolder, .newFile, .copyToOtherPane, .moveToOtherPane, .rename, .duplicate, .trashOrDelete,
+            .deleteImmediately:
+            fileCommands.perform(command)
+        case .undo: undo.perform(.undo)
+        case .redo: undo.perform(.redo)
+        case .openContextMenu: onOpenContextMenu?()
         case .pauseAllTransfers: Task { [transfers] in await transfers?.pauseAll() }
         case .resumeAllTransfers: Task { [transfers] in await transfers?.resumeAll() }
         case .clearCompletedTransfers: Task { [transfers] in await transfers?.clearCompleted() }
         case .bigger: changeSize(by: 1)
         case .smaller: changeSize(by: -1)
         default: break
-        }
-    }
-
-    /// The items as they are selected now, in one job. The transfer panel says why the engine does not take it.
-    private func copyToOtherPane() {
-        let tab = tab
-        let sources = tab.selectedEntries.compactMap(tab.path(of:)).map {
-            SourceRef(location: Location(fileSystem: tab.location.fileSystem, path: $0))
-        }
-        guard let transfers, !sources.isEmpty else { return }
-        let destination = pane(activePane.other).currentTab.location
-        let spec = JobSpec(
-            operation: .copy(sources: sources, destinationDirectory: destination), conflictPolicy: .ask)
-        Task { [weak self, id] in
-            do {
-                try await transfers.submit(spec, from: id)
-            } catch {
-                self?.bottomPanel.tab = .transfers
-                // Finds out whether the queue can be read at all.
-                await transfers.load()
-            }
         }
     }
 
@@ -174,7 +157,7 @@ extension WindowModel {
         case .reload, .switchPane, .newWindow, .newTab, .closeTab, .closeWindow, .go, .selectAll, .moveFocusRowUp,
             .moveFocusRowDown, .toggleFocusRow, .home, .desktop, .documents, .downloads, .goToFolder,
             .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion, .filterInPane, .help,
-            .keyboardShortcuts, .bigger, .smaller:
+            .keyboardShortcuts, .bigger, .smaller, .openContextMenu:
             return .enabled
         case .setViewMode(let mode):
             return CommandState(
@@ -214,17 +197,48 @@ extension WindowModel {
         case .open:
             // Not from the kind of the item: the listing is not observable, so a menu would not see the item arrive.
             return tab.selection.names.isEmpty && !isAtParentRow(tab) ? .disabled(.nothingSelected) : .enabled
-        case .copyToOtherPane:
+        case .copyToOtherPane, .moveToOtherPane:
             // Copies to and from servers are M3.
             let areLocal = [tab, pane(activePane.other).currentTab].allSatisfy { $0.location.fileSystem == .local }
-            guard transfers != nil, areLocal else { return .disabled(.notAvailableYet) }
-            return tab.selection.names.isEmpty ? .disabled(.nothingSelected) : .enabled
+            return areLocal ? stateForItems() : .disabled(.notAvailableYet)
+        case .trashOrDelete, .deleteImmediately: return stateForItems()
+        case .duplicate: return tab.showsResults ? stateForFolder() : stateForItems()
+        case .rename:
+            let state = tab.showsResults ? stateForFolder() : stateForItems()
+            return state.isEnabled && tab.selection.names.count > 1 ? .disabled(.severalSelected) : state
+        case .newFolder, .newFile: return stateForFolder()
+        case .undo: return stateForUndo(.undo)
+        case .redo: return stateForUndo(.redo)
         case .pauseAllTransfers: return stateForTransfers { $0.count(.active) }
         case .resumeAllTransfers: return stateForTransfers(\.pausedCount)
         case .clearCompletedTransfers: return stateForTransfers(\.finishedCount)
         default:
             return .disabled(.notAvailableYet)
         }
+    }
+
+    /// Of a command that changes the selected items.
+    private func stateForItems() -> CommandState {
+        if let reason = reasonAgainstChanges { return .disabled(reason) }
+        return tab.selection.names.isEmpty ? .disabled(.nothingSelected) : .enabled
+    }
+
+    /// Of a command that puts an item into the folder.
+    private func stateForFolder() -> CommandState {
+        if let reason = reasonAgainstChanges { return .disabled(reason) }
+        return tab.showsResults ? .disabled(.resultsAreShown) : .enabled
+    }
+
+    private func stateForUndo(_ direction: UndoDirection) -> CommandState {
+        if let reason = reasonAgainstChanges { return .disabled(reason) }
+        guard let offer = undo.offer(direction) else { return .disabled(.nothingToUndo) }
+        if undo.isUnderWay { return .disabled(.undoIsUnderWay) }
+        return CommandState(disabledReason: offer.obstacle.map(CommandState.DisabledReason.cannotUndo))
+    }
+
+    private var reasonAgainstChanges: CommandState.DisabledReason? {
+        if transfers == nil { return .notAvailableYet }
+        return fileCommands.isEditingName ? .nameIsBeingEdited : nil
     }
 
     /// `count`: how many jobs the command would act on.
@@ -238,8 +252,8 @@ extension Command {
     /// The panes in whose folder the command creates, changes or removes something.
     fileprivate func changedPanes(active: PaneSide) -> [PaneSide] {
         switch self {
-        case .newFolder, .newFile, .rename, .batchRename, .duplicate, .trashOrDelete, .extractHere, .cut, .paste,
-            .moveItemHere:
+        case .newFolder, .newFile, .rename, .batchRename, .duplicate, .trashOrDelete, .deleteImmediately, .extractHere,
+            .cut, .paste, .moveItemHere:
             [active]
         case .copyToOtherPane, .prepareCopyToOtherPane, .extractToOtherPane:
             [active.other]

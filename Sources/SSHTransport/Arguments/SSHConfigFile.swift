@@ -32,6 +32,8 @@ public struct SSHConfigFile: Sendable {
             "ForkAfterAuthentication no",
             "LogLevel INFO",
             "ConnectTimeout 20",
+            // A question that comes again tells the app that the answer before it was wrong.
+            "NumberOfPasswordPrompts 3",
             "ServerAliveInterval 30",
             "ServerAliveCountMax 3",
             "UserKnownHostsFile \(knownHosts)",

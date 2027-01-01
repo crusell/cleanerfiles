@@ -82,6 +82,22 @@ struct Unit_Security_InfoPlists {
         #expect(try plist("Engine-Info.plist")[key] as? String == text)
     }
 
+    /// `ui.md` section 12: for files and folders only, and nothing comes back. `NSRequiredContext` must be there, or the
+    /// user would first have to switch the entry on.
+    @Test func theServicesEntryTakesFilesOnly() throws {
+        let services = try #require(try plist("Info.plist")["NSServices"] as? [[String: Any]])
+        let entry = try #require(services.first)
+        #expect(services.count == 1)
+        #expect(
+            Set(entry.keys) == ["NSMenuItem", "NSMessage", "NSPortName", "NSRequiredContext", "NSSendFileTypes"])
+        #expect(entry["NSMenuItem"] as? [String: String] == ["default": "Open in CleanerFiles"])
+        #expect(entry["NSMessage"] as? String == "openInCleanerFiles")
+        #expect(entry["NSPortName"] as? String == "CleanerFiles")
+        #expect((entry["NSRequiredContext"] as? [String: Any])?.isEmpty == true)
+        #expect(entry["NSSendFileTypes"] as? [String] == ["public.item"])
+        #expect(try plist("Engine-Info.plist")["NSServices"] == nil)
+    }
+
     @Test func onlyTheEngineAllowsPlainHTTP() throws {
         let engine = try plist("Engine-Info.plist")["NSAppTransportSecurity"] as? [String: Bool]
         #expect(engine == ["NSAllowsArbitraryLoads": true])

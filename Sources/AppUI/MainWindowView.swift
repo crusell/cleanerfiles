@@ -17,6 +17,7 @@ struct MainWindowView: View {
     private let others: () -> [WindowID]
 
     init(window: MainWindow, others: @escaping () -> [WindowID]) {
+        window.model.fileCommands.names = .localised
         _window = State(initialValue: window)
         self.others = others
     }
@@ -132,6 +133,7 @@ private struct ContentAreaRepresentable: NSViewControllerRepresentable {
 
     final class Coordinator {
         var sheets: PromptSheetPresenter?
+        var alerts: FileCommandAlerts?
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -140,6 +142,8 @@ private struct ContentAreaRepresentable: NSViewControllerRepresentable {
         let controller = ContentSplitViewController(window: window, chrome: PaneChrome(coordinator: window.coordinator))
         context.coordinator.sheets = PromptSheetPresenter(
             main: window, surroundings: .init(window: { [weak controller] in controller?.view.window }))
+        context.coordinator.alerts = FileCommandAlerts(
+            commands: window.model.fileCommands, window: { [weak controller] in controller?.view.window })
         return controller
     }
 

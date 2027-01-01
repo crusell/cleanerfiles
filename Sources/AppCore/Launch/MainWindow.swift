@@ -18,6 +18,9 @@ public final class MainWindow {
     private let services: FolderServices
     private let openFile: @MainActor (URL) -> Void
     private let store: WindowStore?
+    /// Puts the window in front of the others, also when it is in the Dock.
+    public var onBringToFront: (() -> Void)?
+    fileprivate var onOpened: ((MainWindow) -> Void)?
 
     init(
         model: WindowModel, services: FolderServices, sidebar: SidebarModel, eject: EjectModel, store: WindowStore?,
@@ -39,6 +42,7 @@ public final class MainWindow {
         searchField = SearchFieldModel(window: model)
         self.openFile = openFile
         model.onOpen = { [weak self] in self?.openSelection() }
+        model.fileCommands.fileSystem = services.fileSystem
     }
 
     public func folder(_ side: PaneSide) -> PaneFolder {
@@ -49,16 +53,19 @@ public final class MainWindow {
     public func didOpen() {
         store?.opened(model)
         prompts?.windowOpened(model.id)
+        onOpened?(self)
     }
 
     public func didBecomeKey() {
         store?.becameKey(model.id)
         prompts?.windowBecameFront(model.id)
+        model.undo.checkObstacles()
     }
 
     /// The user has closed the window, or the app quits.
     public func willClose() {
         store?.closed(model.id)
+        model.undo.clear()
         eject.windowClosed(model.id)
         prompts?.windowClosed(model.id)
     }
@@ -81,6 +88,13 @@ public final class MainWindow {
             tab.open(location)
         }
         model.onFocusFileView?()
+    }
+
+    /// Goes to the folder in the active pane and brings the window to the front.
+    func show(_ location: Location) {
+        model.perform(.go(location))
+        model.onFocusFileView?()
+        onBringToFront?()
     }
 
     /// The items with a tag are local ones, so the tab under them has to be in a local folder.
@@ -143,6 +157,12 @@ public final class MainWindows {
     private let conflicts: ConflictModel?
     private let coordinator: PromptCoordinator?
     private let openFile: @MainActor (URL) -> Void
+    /// Opens another window, or the first one if that is not there yet.
+    public var onNewWindow: (() -> Void)?
+    private var hasOpenedWindow = false
+    private var newWindow = WindowID()
+    /// The folder that the next window which opens goes to.
+    private var folderForNextWindow: Location?
     private lazy var eject = EjectModel(
         transfers: transfers, leave: { [weak self] in self?.leave(volume: $0) }, eject: services.eject)
 
@@ -170,8 +190,8 @@ public final class MainWindows {
     }
 
     /// For a window that nobody has asked for: the first of the last run, or a new one. SwiftUI can ask more than once
-    /// for the same window.
-    public func nextWindow() -> WindowID { toRestore.first ?? WindowID() }
+    /// for the same window, and so can `onNewWindow`, so a new one is the same until it has opened.
+    public func nextWindow() -> WindowID { toRestore.first ?? newWindow }
 
     /// The other windows of the last run, once.
     public func otherWindows() -> [WindowID] {
@@ -191,9 +211,31 @@ public final class MainWindows {
         let window = MainWindow(
             model: model(id), services: services, sidebar: sidebar, eject: eject, store: store,
             prompts: prompts, conflicts: conflicts, coordinator: coordinator, openFile: openFile)
+        window.onOpened = { [weak self] in self?.opened($0) }
         windows = windows.filter { $0.value.window != nil }
         windows[id] = Weak(window: window)
         return window
+    }
+
+    private func opened(_ window: MainWindow) {
+        hasOpenedWindow = true
+        if window.model.id == newWindow { newWindow = WindowID() }
+        guard let folder = folderForNextWindow else { return }
+        folderForNextWindow = nil
+        window.show(folder)
+    }
+
+    /// Shows what another app has selected (ui.md section 12): the first folder, or else the folder that the first item is
+    /// in. In the active pane of the front window, or in a new window when there is none.
+    public func open(_ items: [URL]) async {
+        guard let path = await services.folder(toShow: items) else { return }
+        let location = Location(fileSystem: .local, path: path)
+        if let id = prompts?.openWindows.first, let window = windows[id]?.window { return window.show(location) }
+        folderForNextWindow = location
+        // An app that has just been launched opens a window by itself. Whether SwiftUI does so for a service too is not
+        // documented.
+        if !hasOpenedWindow { try? await Task.sleep(for: .seconds(1)) }
+        if folderForNextWindow != nil { onNewWindow?() }
     }
 
     private func model(_ id: WindowID) -> WindowModel {

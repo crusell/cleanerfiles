@@ -146,7 +146,7 @@ struct Transcript_WebDAV_NextcloudChunks {
         }
     }
 
-    @Test(arguments: [(507, VFSError.quotaExceeded), (403, .permissionDenied(f)), (503, .serverBusy)])
+    @Test(arguments: [(507, VFSError.quotaExceeded), (403, .permissionDenied(f)), (503, .serverBusy())])
     func aRefusedChunkRemovesTheFolder(code: Int, error: VFSError) async throws {
         try await play([Self.none, Self.make, Self.put(1, Self.chunk, code), Self.clear]) {
             files async throws in
@@ -170,7 +170,7 @@ struct Transcript_WebDAV_NextcloudChunks {
         }
         for (found, removal) in [(Self.size, [Self.remove]), (Self.size - 1, [])] {
             try await play(failed(503) + [Self.there(size: found)] + removal) { files async throws in
-                await #expect(throws: VFSError.serverBusy) { try await write(files) }
+                await #expect(throws: VFSError.serverBusy()) { try await write(files) }
             }
         }
     }
@@ -190,13 +190,13 @@ struct Transcript_WebDAV_NextcloudChunks {
         }
         let other = Self.there(size: 1)
         try await play(lost + [other, Self.clear, other]) { files async throws in
-            await #expect(throws: VFSError.serverBusy) { try await write(files) }
+            await #expect(throws: VFSError.serverBusy()) { try await write(files) }
         }
         // The server itself cannot be reached.
         let noAnswer = Array(repeating: look("\(Self.uploads)/", status(502)), count: ChunkedUpload.mostFailures)
         let down = [Self.none] + Self.chunks + [Self.move([], status(502))] + noAnswer
         try await play(down + [Self.clear, look("/\(Self.root)/f", status(502))]) { files async throws in
-            await #expect(throws: VFSError.serverBusy) { try await write(files) }
+            await #expect(throws: VFSError.serverBusy()) { try await write(files) }
         }
     }
 

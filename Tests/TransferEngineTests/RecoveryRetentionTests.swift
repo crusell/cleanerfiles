@@ -535,7 +535,7 @@ struct Unit_Transfer_RecoveryRetention: SchedulerFixtures {
                 isSweeping.update { $0 = true }
                 await gate.pass()
             }
-            if call.operation == .remove, !isSweeping.value { throw VFSError.serverBusy }
+            if call.operation == .remove, !isSweeping.value { throw VFSError.serverBusy() }
         }
         try await withJournalDirectory { directory in
             let test = try await open(directory, scene.sessions)

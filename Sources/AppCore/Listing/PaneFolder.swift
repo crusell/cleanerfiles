@@ -393,7 +393,10 @@ public final class PaneFolder {
     // MARK: - The summary
 
     private func apply(_ update: ListingUpdate, isPrivacyDenial: Bool) {
-        if let visit, isCurrent(visit) { visit.tab.listingChanged() }
+        if let visit, isCurrent(visit) {
+            visit.tab.listingChanged()
+            window.fileCommands.listingChanged(in: visit.tab)
+        }
         var summary = summary
         summary.state = state(of: update, isPrivacyDenial: isPrivacyDenial)
         summary.itemCount = update.rows.order.count

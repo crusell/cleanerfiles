@@ -145,8 +145,12 @@ public final class TabModel {
                 selection: Selection(names: [left], anchor: left)))
     }
 
+    /// Whether Move to Trash puts items into the Trash and does not delete them. Also while that is not known, and for
+    /// results, which can be on other volumes than the folder: the engine then says what it could not trash.
+    public var movesToTrash: Bool { showsResults || capabilities?.trash != false }
+
     /// The only selected item, if it is shown.
-    private var selectedEntry: Entry? {
+    var selectedEntry: Entry? {
         let rows = listing.rows
         guard selection.names.count == 1, let name = selection.names.first, let index = rows.indexByName[name],
             rows.order.contains(index)

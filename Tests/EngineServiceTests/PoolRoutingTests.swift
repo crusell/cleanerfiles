@@ -301,6 +301,159 @@ struct Unit_Engine_PoolRouting: JobFixtures {
         #expect(engine.jobs.fileSystemsOfActiveJobs().isEmpty)
     }
 
+    // MARK: Jobs that wait for their connection
+
+    /// How a job has come to wait for its connection.
+    enum Wait: CaseIterable {
+        /// It has not started yet.
+        case fromTheStart
+        /// The connection was lost before its session was there.
+        case withoutASession
+        /// The connection was lost in the middle of the file.
+        case withPartialData
+    }
+
+    private struct WaitingJob {
+        let client: Client
+        let id: JobID
+        /// Its destination.
+        let folder: URL
+        /// A job that has not started stays `queued`.
+        let state: JobState
+    }
+
+    /// Time stands still. The pool waits for the delay before its first reconnection.
+    private func waitingJob(_ wait: Wait, replacing older: Data? = nil) async throws -> WaitingJob {
+        let client = sayHello()
+        try await connect(client)
+        var copy = try download("a")
+        let folder = copy.result.deletingLastPathComponent()
+        if let older {
+            try older.write(to: copy.result)
+            copy.spec.conflictPolicy = .overwrite
+        }
+        let id: JobID
+        switch wait {
+        case .fromTheStart:
+            try await loseConnection(client)
+            id = try await client.submit(copy.spec)
+            try await waitForActiveJob()
+        case .withoutASession:
+            let gate = Gate()
+            server.set { $0.openSteps = [.wait(gate)] }
+            id = try await client.submit(copy.spec)
+            try await waitUntil { gate.waiterCount == 1 }
+            try await loseConnection(client)
+        case .withPartialData:
+            reads.hold(after: 1)
+            id = try await client.submit(copy.spec)
+            try await waitUntil { [reads] in reads.waiting > 0 }
+            try await loseConnection(client)
+            reads.fail(.connectionLost)
+        }
+        let state = wait == .fromTheStart ? JobState.queued : .waitingForConnection
+        try await client.wait(for: id, state)
+        reads.open()
+        let names = try content(of: folder).keys.filter { $0 != "far" }
+        #expect(names.count == (wait == .withPartialData ? 1 : 0), "The partial file")
+        #expect(try content(of: folder)["far"] == older)
+        return WaitingJob(client: client, id: id, folder: folder, state: state)
+    }
+
+    private func loseConnection(_ client: Client) async throws {
+        server.links[0].lose()
+        try await waitUntil { [spec] in client.states(spec.id).last == .reconnecting(attempt: 1) }
+    }
+
+    /// After the clean-up of the cancelled job, and still when nothing of the queue runs any more.
+    private func expectContent(_ expected: [String: Data], of job: WaitingJob) async throws {
+        try await waitUntil { (try? content(of: job.folder)) == expected }
+        #expect(try await reply(to: .prepareShutdown, job.client) == .done)
+        #expect(try content(of: job.folder) == expected)
+    }
+
+    /// No timer can have helped.
+    private func expectThatTimeStoodStill(sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(clock.now == ManualClock().now, sourceLocation: sourceLocation)
+        #expect(server.connects == 1, sourceLocation: sourceLocation)
+    }
+
+    @Test(arguments: Wait.allCases)
+    func aWaitingJobIsPausedAtOnce(_ wait: Wait) async throws {
+        let job = try await waitingJob(wait)
+        #expect(try await reply(to: .pause(job.id), job.client) == .done)
+        #expect(try await job.client.job(job.id).state == .paused)
+        expectThatTimeStoodStill()
+    }
+
+    @Test(arguments: Wait.allCases)
+    func aWaitingJobIsCancelledAtOnceAndLeavesNothing(_ wait: Wait) async throws {
+        let job = try await waitingJob(wait)
+        #expect(try await reply(to: .cancel(job.id), job.client) == .done)
+        #expect(try await job.client.job(job.id).state == .cancelled)
+        try await expectContent([:], of: job)
+        expectThatTimeStoodStill()
+    }
+
+    @Test(arguments: Wait.allCases)
+    func aWaitingJobDoesNotHoldUpTheShutdown(_ wait: Wait) async throws {
+        let job = try await waitingJob(wait)
+        #expect(try await reply(to: .prepareShutdown, job.client) == .done)
+        #expect(server.links.map(\.isClosed) == [true])
+        try await withDeadline(.seconds(60)) { [engine] in await engine.beginShutdown().value }
+        #expect(try content(of: job.folder)["far"] == nil)
+        expectThatTimeStoodStill()
+    }
+
+    @Test(arguments: Wait.allCases)
+    func theCancelOfAWaitingJobKeepsTheFileThatItWouldReplace(_ wait: Wait) async throws {
+        let older = Data("older".utf8)
+        let job = try await waitingJob(wait, replacing: older)
+        #expect(try await reply(to: .cancel(job.id), job.client) == .done)
+        #expect(try await job.client.job(job.id).state == .cancelled)
+        try await expectContent(["far": older], of: job)
+        expectThatTimeStoodStill()
+    }
+
+    /// The connection stays away, because the pool has given up or because the app has disconnected.
+    @Test(arguments: Wait.allCases, [true, false])
+    func aWaitingJobDoesNothing(_ wait: Wait, hasGivenUp: Bool) async throws {
+        let job = try await waitingJob(wait)
+        if hasGivenUp {
+            server.set { $0.connectSteps = Array(repeating: .fail(.connectionRefused), count: 6) }
+            try await waitUntil { [clock, spec] in
+                clock.advance(by: .seconds(1))
+                return job.client.states(spec.id).last == .disconnected(.failed(.connectionRefused))
+            }
+        } else {
+            #expect(try await reply(to: .disconnect(spec.id), job.client) == .done)
+        }
+        // A step that nobody takes: `opened` has only the sessions that were opened in the end.
+        server.set { $0.openSteps = [.wait(Gate())] }
+        let opened = server.opened
+        let changes = job.client.stateChanges.count
+
+        for _ in 0..<120 {
+            clock.advance(by: .seconds(30))
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(server.connects == (hasGivenUp ? 7 : 1), "The pool alone has connected")
+        #expect(server.links.count == 1)
+        #expect(server.opened == opened)
+        #expect(server.state.withLock { $0.openSteps.count } == 1)
+        #expect(job.client.stateChanges.count == changes)
+        #expect(try await job.client.job(job.id).state == job.state)
+        guard case .jobItems(let page) = try await reply(to: .jobItems(job.id, page: 0), job.client) else {
+            Issue.record("No items")
+            return
+        }
+        #expect(page.items.allSatisfy { $0.state == .pending || $0.state == .waitingForConnection })
+    }
+
+    private func reply(to request: Request, _ client: Client) async throws -> Reply? {
+        try await withDeadline(.seconds(60)) { await client.ask(request) }
+    }
+
     // MARK: Terminals
 
     @Test(arguments: [false, true])
@@ -457,29 +610,12 @@ extension Client {
     }
 }
 
-/// The sessions of the fake server, with files in them.
-private struct FileLink: BackendLink {
-    let link: any BackendLink
-    let files: any FileSystem
-    let prepare: @Sendable () async throws -> Void
-
-    func connect(prompts: ConnectionPrompts) async throws {
-        try await link.connect(prompts: prompts)
-        try await prepare()
-    }
-
-    func openSession() async throws -> BackendSession {
-        BackendSession(fileSystem: files, close: try await link.openSession().close)
-    }
-
-    func waitForLoss() async -> VFSError { await link.waitForLoss() }
-    func close() async { await link.close() }
-}
-
 /// Holds the reads of the files, or lets them fail.
 private final class ReadGate: Sendable {
     private struct State {
         var isHeld = false
+        /// How many reads may still pass while it is held.
+        var allowed = 0
         var error: VFSError?
         var waiting = 0
     }
@@ -488,7 +624,13 @@ private final class ReadGate: Sendable {
 
     var waiting: Int { state.withLock { $0.waiting } }
 
-    func hold() { state.withLock { $0.isHeld = true } }
+    /// From the read after the next `count` on.
+    func hold(after count: Int = 0) {
+        state.withLock {
+            $0.isHeld = true
+            $0.allowed = count
+        }
+    }
     func fail(_ error: VFSError) { state.withLock { $0.error = error } }
     func open() { state.withLock { $0 = State() } }
 
@@ -496,6 +638,10 @@ private final class ReadGate: Sendable {
         while true {
             let isOpen = try state.withLock { state in
                 if let error = state.error { throw error }
+                if state.isHeld, state.allowed > 0 {
+                    state.allowed -= 1
+                    return true
+                }
                 state.waiting += state.isHeld ? 1 : 0
                 return !state.isHeld
             }

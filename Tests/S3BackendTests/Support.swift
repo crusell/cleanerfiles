@@ -73,6 +73,19 @@ func play(
     var configuration = configuration(port: server?.port ?? 1)
     configuration.bucket = bucket
     configuration.sendsACLHeaders = sendsACLHeaders
+    try await play(server, configuration, sizes, body)
+}
+
+/// Plays `Fixtures/transcripts/http/<name>.transcript`.
+func play(fixture name: String, _ body: (S3FileSystem) async throws -> Void) async throws {
+    let server = try HTTPTranscriptServer(fixture: "http/\(name).transcript")
+    try await play(server, configuration(port: server.port), PartSizes(), body)
+}
+
+private func play(
+    _ server: HTTPTranscriptServer?, _ configuration: S3Configuration, _ sizes: PartSizes,
+    _ body: (S3FileSystem) async throws -> Void
+) async throws {
     let files = S3FileSystem(id: .local, client: client(configuration), sizes: sizes)
     let result: Result<Void, any Error>
     do { result = .success(try await body(files)) } catch { result = .failure(error) }
@@ -150,11 +163,12 @@ func localConfiguration(_ server: TestServer, _ addressing: Addressing = .pathSt
 }
 
 func connect(
-    _ server: TestServer, _ addressing: Addressing = .pathStyle, secret: String? = nil, sizes: PartSizes = PartSizes()
+    _ server: TestServer, _ addressing: Addressing = .pathStyle, id: FileSystemID = .connection(UUID()),
+    limits: S3TimeLimits = S3TimeLimits(), secret: String? = nil, sizes: PartSizes = PartSizes()
 ) async throws -> S3FileSystem {
     let configuration = try localConfiguration(server, addressing)
     let key = try secret ?? #require(TestEndpoints.s3SecretKey)
-    return try await S3FileSystem.connect(configuration, id: .connection(UUID()), sizes: sizes) { _ in
+    return try await S3FileSystem.connect(configuration, id: id, limits: limits, sizes: sizes) { _ in
         Secret(bytes: Array(key.utf8))
     }
 }

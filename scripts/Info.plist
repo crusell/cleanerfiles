@@ -22,6 +22,26 @@
 	<string>1</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>27.0</string>
+	<key>NSServices</key>
+	<array>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>Open in CleanerFiles</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>openInCleanerFiles</string>
+			<key>NSPortName</key>
+			<string>CleanerFiles</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.item</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSDesktopFolderUsageDescription</key>
 	<string>CleanerFiles shows and manages the files in your Desktop folder.</string>
 	<key>NSDocumentsFolderUsageDescription</key>

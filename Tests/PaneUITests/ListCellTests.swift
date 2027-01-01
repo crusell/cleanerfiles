@@ -228,6 +228,68 @@ struct Unit_App_ListCells {
         #expect(cell.accessibilityValue() as? String == "Read me")
     }
 
+    @Test("A busy cell has a spinner and says so; a reused cell has neither")
+    func busy() throws {
+        let cell = ListCellView(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
+        cell.reducesMotion = { false }
+        var busy = content("a.txt", isName: true)
+        busy.hasChevron = true
+        busy.isBusy = true
+        cell.show(busy, metrics: metrics)
+        let spinner = try #require(cell.subviews.first as? NSProgressIndicator)
+        #expect(cell.subviews.count == 1)
+        #expect(spinner.isIndeterminate && spinner.style == .spinning && spinner.controlSize == .small)
+        #expect(cell.bounds.contains(spinner.frame))
+        // Before the chevron, and it stays there when the column is resized.
+        #expect(spinner.frame.maxX <= cell.bounds.maxX - 10)
+        cell.setFrameSize(NSSize(width: 300, height: 24))
+        #expect(spinner.frame.minX > 200 && spinner.frame.maxX <= 290)
+        #expect(cell.accessibilityValue() as? String == "a.txt, Renaming")
+
+        cell.show(content("b.txt", isName: true), metrics: metrics)
+        #expect(cell.subviews.isEmpty)
+        #expect(cell.accessibilityValue() as? String == "b.txt")
+    }
+
+    @Test("With Reduce Motion a busy cell and item show a still symbol")
+    func busyWithoutMotion() {
+        let cell = ListCellView(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
+        cell.reducesMotion = { true }
+        var busy = content("a.txt", isName: true)
+        busy.isBusy = true
+        cell.show(busy, metrics: metrics)
+        #expect(cell.subviews.count == 1)
+        #expect((cell.subviews.first as? NSImageView)?.image != nil)
+
+        let item = IconItemView(frame: NSRect(x: 0, y: 0, width: 112, height: 112))
+        item.reducesMotion = { true }
+        item.show(
+            IconItemView.Content(name: "a.txt", icon: NSImage(), isDimmed: false, isBusy: true),
+            metrics: IconMetrics(iconSize: 64, textSize: 13))
+        #expect(item.subviews.count == 1)
+        #expect((item.subviews.first as? NSImageView)?.image != nil)
+    }
+
+    @Test("A busy item of the icon view has a spinner at the corner of its icon")
+    func busyIcon() throws {
+        let item = IconItemView(frame: NSRect(x: 0, y: 0, width: 112, height: 112))
+        item.reducesMotion = { false }
+        let sizes = IconMetrics(iconSize: 64, textSize: 13)
+        var content = IconItemView.Content(name: "a.txt", icon: NSImage(), isDimmed: false)
+        item.show(content, metrics: sizes)
+        #expect(item.subviews.isEmpty)
+        content.isBusy = true
+        item.show(content, metrics: sizes)
+        let spinner = try #require(item.subviews.first as? NSProgressIndicator)
+        #expect(item.bounds.contains(spinner.frame))
+        #expect(spinner.frame.midX > item.bounds.midX && spinner.frame.maxY <= IconMetrics.padding + sizes.plateSize)
+        #expect(item.accessibilityLabel() == "a.txt, Renaming")
+        content.isBusy = false
+        item.show(content, metrics: sizes)
+        #expect(item.subviews.isEmpty)
+        #expect(item.accessibilityLabel() == "a.txt")
+    }
+
     @Test("Text is centred for every list text size", arguments: 10...18)
     func centred(size: Int) throws {
         let font = NSFont.systemFont(ofSize: CGFloat(size))

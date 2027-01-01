@@ -19,11 +19,19 @@ struct S3Request {
     var isSlow = false
 }
 
+/// As of protocols.md section 2.4. Tests give shorter ones.
+struct S3TimeLimits: Sendable {
+    var reply = Duration.seconds(30)
+    var dataStall = Duration.seconds(60)
+}
+
 /// A response that is not a success.
 struct S3Refusal: Error, Equatable {
     let status: Int
     /// Of the error document. A response to `HEAD` has none.
     var code: String?
+    /// See `HTTPResponse.retryAfter`.
+    var retryAfter: Int?
 }
 
 /// Sends signed requests and corrects the region and the clock (protocols.md section 7.2).
@@ -37,16 +45,19 @@ final class S3Client: Sendable {
     private static let allowedSkew: Int64 = 15 * 60
 
     let configuration: S3Configuration
+    private let limits: S3TimeLimits
     private let transport: HTTPTransport
     private let signer: RequestSigner
     private let now: @Sendable () -> Date
     private let corrections = Mutex(Corrections())
 
     init(
-        _ configuration: S3Configuration, signer: RequestSigner, transport: HTTPTransport,
+        _ configuration: S3Configuration, limits: S3TimeLimits = S3TimeLimits(), signer: RequestSigner,
+        transport: HTTPTransport,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.configuration = configuration
+        self.limits = limits
         self.signer = signer
         self.transport = transport
         self.now = now
@@ -107,7 +118,7 @@ final class S3Client: Sendable {
             }
             // After a HEAD it can have been another reason.
             if !mayCorrectClock, request.method != "HEAD" { keep(offset) }
-            var code = error?.code
+            var refusal = S3Refusal(status: response.status, code: error?.code, retryAfter: response.retryAfter)
             if response.status == 301 || response.status == 307
                 || response.status == 400
                     && (request.method == "HEAD" || error?.code == "AuthorizationHeaderMalformed")
@@ -119,13 +130,16 @@ final class S3Client: Sendable {
                         region = found
                         continue
                     }
-                    code = code ?? answer.code
+                    if refusal.code == nil {
+                        refusal.code = answer.code
+                        refusal.retryAfter = answer.retryAfter
+                    }
                 }
             } else if !mayCorrectRegion {
                 // It was the right one: the refusal is about something else.
                 keep(region, for: request.bucket)
             }
-            throw S3Refusal(status: response.status, code: code)
+            throw refusal
         }
     }
 
@@ -139,23 +153,23 @@ final class S3Client: Sendable {
 
     // MARK: - Corrections
 
-    /// The region of the bucket, or the code of the refusal to tell it.
+    /// The region of the bucket, or the code and the stated time of the refusal to tell it.
     private func region(
         of bucket: Data, _ response: HTTPResponse, _ error: S3Error?, clockOffset: Int64
-    ) async throws -> (region: String?, code: String?) {
-        if let region = Self.named(by: response, error) { return (region, nil) }
+    ) async throws -> (region: String?, code: String?, retryAfter: Int?) {
+        if let region = Self.named(by: response, error) { return (region, nil, nil) }
         // The list of the buckets belongs to none that could be asked about.
-        guard !bucket.isEmpty else { return (nil, nil) }
+        guard !bucket.isEmpty else { return (nil, nil, nil) }
         let question = S3Request(method: "GET", bucket: bucket, query: [("location", Data())])
         let hash = hexadecimal(Digest.of(Data(), .sha256))
         let answer = try await exchange(
             question, hash: hash, region: configuration.region, clockOffset: clockOffset)
         guard answer.status == 200 else {
             let error = try await errorDocument(answer)
-            return (Self.named(by: answer, error), error?.code)
+            return (Self.named(by: answer, error), error?.code, answer.retryAfter)
         }
         let region = try bucketRegion(await contents(of: answer, upTo: XMLTree.maximumSize))
-        return (Self.isRegion(region) ? region : nil, nil)
+        return (Self.isRegion(region) ? region : nil, nil, nil)
     }
 
     private static func named(by response: HTTPResponse, _ error: S3Error?) -> String? {
@@ -197,6 +211,8 @@ final class S3Client: Sendable {
         // URLSession calls the body of a POST a form otherwise, and AWS takes a form for a part of the signed query.
         if request.method == "POST", request.body != nil { message.headers["Content-Type"] = "application/xml" }
         message.isDownload = request.isDownload
+        message.replyTimeout = limits.reply
+        message.dataStall = limits.dataStall
         if request.isSlow {
             message.replyTimeout = .seconds(120)
             message.dataStall = .seconds(120)

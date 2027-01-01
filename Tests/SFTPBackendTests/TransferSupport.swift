@@ -1,11 +1,13 @@
 import EngineProtocol
 import Foundation
+import SSHTransport
+import Synchronization
 import TestSupport
 import Testing
-import TransferEngine
 import VFS
 
 @testable import SFTPBackend
+@testable import TransferEngine
 
 /// One side of a transfer: the session that listings use, what the pool would say of it, and how a transfer gets a
 /// session of its own.
@@ -53,14 +55,24 @@ struct SFTPSide: Sendable {
         }
     }
 
-    var side: TransferSide {
-        let (connection, id) = (connection, files.id)
+    var side: TransferSide { side(countingInto: nil) }
+
+    /// With `sent`, the channels of the transfer sessions count what they are given for the server.
+    func side(countingInto sent: SentBytes?) -> TransferSide {
+        let (connection, id, gaps) = (connection, files.id, files.gaps)
         return TransferSide(
             files: files,
             status: SessionStatus(
                 isConnected: true, transferSlots: 2, canResumeRead: true, canResumeWrite: true, canRemoveMany: false)
         ) {
-            let session = try await connection.openFileSystem(id: id)
+            let session =
+                if let sent {
+                    try await SFTPFileSystem.open(
+                        id: id, on: CountingProvider(connection: connection, sent: sent), options: SFTPOptions(),
+                        gaps: gaps)
+                } else {
+                    try await connection.openFileSystem(id: id)
+                }
             return TransferSession(fileSystem: session) { await session.disconnect() }
         }
     }
@@ -76,7 +88,47 @@ struct SFTPSide: Sendable {
     }
 }
 
-/// A queue with its journal in `journal`.
+/// The bytes that channels were given for the server, requests and data alike.
+final class SentBytes: Sendable {
+    private let total = Mutex<UInt64>(0)
+
+    var count: UInt64 { total.withLock { $0 } }
+
+    func add(_ bytes: Int) { total.withLock { $0 += UInt64(bytes) } }
+}
+
+/// The sftp subsystem of a test connection, which is all that `SFTPFileSystem` asks a provider for.
+private struct CountingProvider: SSHChannelProvider {
+    let connection: SFTPTestConnection
+    let sent: SentBytes
+
+    func openSubsystem(_ name: String) async throws -> any SSHChannel {
+        CountingChannel(channel: try await connection.openChannel(), sent: sent)
+    }
+
+    func connect(_ spec: ConnectionSpec, prompts: any SSHPromptHandler) async throws { throw Unused() }
+    func openExec(_ command: String) async throws -> any SSHChannel { throw Unused() }
+    func terminalInvocation() async throws -> [String] { throw Unused() }
+    func disconnect() async {}
+
+    private struct Unused: Error {}
+}
+
+private struct CountingChannel: SSHChannel {
+    let channel: any SSHChannel
+    let sent: SentBytes
+
+    func write(_ data: Data) async throws {
+        try await channel.write(data)
+        sent.add(data.count)
+    }
+
+    func read(upTo count: Int) async throws -> Data? { try await channel.read(upTo: count) }
+    func readError() async -> Data { await channel.readError() }
+    func close() async -> Int32 { await channel.close() }
+}
+
+/// A queue with its journal in `journal`. When it has ended, another one can be opened with the same journal.
 struct Transfers {
     private let queue: TransferQueue
     private let ends: Recorder<Job>
@@ -98,4 +150,42 @@ struct Transfers {
         }
         try #require(ends.values.last { $0.id == id }?.state == .completed)
     }
+
+    /// Submits the job and does not wait for it.
+    func submit(_ spec: JobSpec, id: JobID) async throws { try await queue.submit(spec, id: id) }
+
+    func pause(_ id: JobID) async throws { try await queue.pause(id) }
+    func resume(_ id: JobID) async throws { try await queue.resume(id) }
+    func cancel(_ id: JobID) async throws { try await queue.cancel(id) }
+
+    /// Waits until the job has `state`, nothing of it runs any more and nothing of it is cleaned up. Throws if it ends in
+    /// another state.
+    func wait(for state: JobState, of id: JobID, within limit: Duration) async throws {
+        let queue = queue
+        try await withDeadline(limit) {
+            while true {
+                let now = try #require(try await queue.jobs().first { $0.id == id }?.state)
+                if now == state, await !queue.isWorking { return }
+                if now.isTerminal { try #require(now == state) }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+    }
+
+    /// Ends the queue in order and waits until it has stopped. What the end in order has returned. Never call it in the
+    /// task of a run, for which it waits.
+    func end() async -> Bool {
+        let isClean = await queue.endInOrder()
+        await queue.waitUntilStopped()
+        return isClean
+    }
+
+    /// Returns when everything that runs has been asked to stop, or when the caller is cancelled.
+    func waitUntilStopIsRequested() async {
+        while await !queue.stopsEveryRun, !Task.isCancelled { await Task.yield() }
+    }
+}
+
+extension TransferQueue {
+    fileprivate var stopsEveryRun: Bool { runs.allSatisfy { $0.control.stop != nil } }
 }

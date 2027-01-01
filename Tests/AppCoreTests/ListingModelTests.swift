@@ -70,7 +70,7 @@ import VFS
     private var hasParked = false
     private var isOpen = false
     private var parked: CheckedContinuation<Void, Never>?
-    private var waiter: CheckedContinuation<Void, Never>?
+    private var waiter: Waiter<Void>?
 
     init(on model: ListingModel) {
         model.beforeCommit = { [self] in await pass() }
@@ -78,7 +78,7 @@ import VFS
 
     func waitUntilParked() async {
         if !hasParked {
-            await withCheckedContinuation { waiter = $0 }
+            await cancellableWait(cancelled: ()) { waiter = $0 }
         }
     }
 

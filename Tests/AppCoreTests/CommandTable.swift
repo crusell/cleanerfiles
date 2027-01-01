@@ -65,6 +65,7 @@ struct CommandRow {
         "Rename": [.rename], "Rename Items…": [.batchRename], "Duplicate": [.duplicate],
         "Extract Here": [.extractHere], "Extract to Other Pane": [.extractToOtherPane], "Open With": [.openWith],
         "Share…": [.share], "Get Info": [.getInfo], "Move to Trash or Delete…": [.trashOrDelete],
+        "Delete Immediately…": [.deleteImmediately],
         "Close Tab": [.closeTab], "Close Window": [.closeWindow],
         "Undo": [.undo], "Redo": [.redo], "Cut": [.cut], "Copy": [.copy], "Paste": [.paste],
         "Move Item Here": [.moveItemHere], "Copy Path": [.copyPath], "Copy URL": [.copyURL],
