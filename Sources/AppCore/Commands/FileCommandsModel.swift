@@ -154,8 +154,11 @@ import VFS
 
     // MARK: - Rename
 
+    /// Not while a committed name is being made: a right click that commits one opens a menu at once.
+    var isEditingName: Bool { rename.map { !committing.contains($0.id) } ?? false }
+
     private func openRename(in tab: TabModel) {
-        guard rename == nil, let entry = tab.selectedEntry else { return }
+        guard !isEditingName, let entry = tab.selectedEntry else { return }
         let edit = RenameEdit(
             id: UUID(), tab: ObjectIdentifier(tab), visit: tab.visit, folder: tab.location, name: entry.name,
             isFolder: entry.isFolder)

@@ -227,7 +227,7 @@ extension WindowModel {
 
     private var reasonAgainstChanges: CommandState.DisabledReason? {
         if transfers == nil { return .notAvailableYet }
-        return fileCommands.rename == nil ? nil : .nameIsBeingEdited
+        return fileCommands.isEditingName ? .nameIsBeingEdited : nil
     }
 
     /// `count`: how many jobs the command would act on.

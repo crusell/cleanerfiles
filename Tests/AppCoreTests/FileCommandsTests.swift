@@ -555,6 +555,22 @@ struct Unit_App_FileCommands {
         #expect(journey.specs.map(\.operation) == (try renamed("a", "c")))
     }
 
+    @Test("While a committed name is made, which a right click can have begun, the other commands work")
+    func commandsDuringCommit() async throws {
+        let journey = try await editing()
+        journey.commands.commitRename("")
+        #expect(journey.model.state(of: .duplicate) == .disabled(.nameIsBeingEdited))
+        journey.commands.commitRename("c")
+        #expect(journey.specs.isEmpty)
+        journey.select("b")
+        for (command, _) in Self.all { #expect(journey.model.state(of: command) == .enabled, "\(command)") }
+        journey.model.perform(.rename)
+        #expect(journey.commands.rename?.name == name("b"))
+        try await until { !journey.specs.isEmpty }
+        #expect(journey.specs.map(\.operation) == (try renamed("a", "c")))
+        #expect(journey.commands.rename?.name == name("b"))
+    }
+
     @Test("A refresh, another order and another selection leave the editor at its item")
     func editorStays() async throws {
         let journey = try await editing()
