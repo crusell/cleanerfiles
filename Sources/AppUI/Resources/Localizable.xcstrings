@@ -2059,6 +2059,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Destination not found" } }
       }
     },
+    "prepared.reason.name" : {
+      "comment" : "Prepared section: why an item was not started; the policy is to replace, and two items for the folder have one name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Another item here has this name" } }
+      }
+    },
     "prepared.reason.notAccepted" : {
       "comment" : "Prepared section: why an item was not started, when nothing more is known",
       "extractionState" : "manual",
@@ -2071,6 +2078,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not found" } }
+      }
+    },
+    "prepared.reason.used" : {
+      "comment" : "Prepared section: why a move was not started; another item of the list still needs the file",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Another item needs this one first" } }
       }
     },
     "prepared.title" : {

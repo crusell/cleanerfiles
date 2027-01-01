@@ -163,6 +163,8 @@ public enum UndoObstacle: Hashable, Sendable {
     private func again(_ undone: [Change]) -> JobSpec {
         let paths = Set(undone.map(\.from))
         var spec = spec
+        // What was replaced without a question the first time need not be what is there now.
+        spec.conflictPolicy = .ask
         switch spec.operation {
         case .move(let sources, let directory):
             spec.operation = .move(

@@ -21,9 +21,9 @@ You can collect files for several folders first and start everything together.
 3. Do the same for other files and folders.
 4. Press **Go** in the panel, or choose **Server › Start Prepared Transfers**. The button in the toolbar has Go too.
 
-Before you press Go, you can change a group from Copy to Move and back, choose another folder with **Change Destination…**, or select items and press ⌫ to take them off the list. That does not touch the files. **If a file exists** says what to do with an item whose name is taken.
+Before you press Go, you can change a group from Copy to Move and back, choose another folder with **Change Destination…**, or select items and press ⌫ to take them off the list. That does not touch the files. **If a file exists** says what to do with an item whose name is taken. It goes back to Ask when the list is empty.
 
-Each file is copied as it is when you press Go. An item that cannot be started stays in the list and says why, for example "Not found". The others start. What is prepared is still there after you quit and open CleanerFiles again.
+Each file is copied as it is when you press Go. An item that cannot be started stays in the list and says why, for example "Not found". The others start. If you both copy and move the same item, the copy starts first and the move stays in the list. Press Go again when the copy is done. What is prepared is still there after you quit and open CleanerFiles again.
 
 For now this works between folders on this Mac, and a move only within one volume. You can undo a move that Go has started, one folder at a time.
 

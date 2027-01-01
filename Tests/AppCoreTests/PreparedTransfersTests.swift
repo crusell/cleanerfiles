@@ -16,14 +16,11 @@ import VFS
     let folder: URL
     let window: WindowID = UUID()
     private(set) var prepared: PreparedTransfersModel
-    private var connections: Set<ConnectionID>? = []
 
     init() async throws {
         folder = FileManager.default.temporaryDirectory.appending(path: "cfm-prepared-\(UUID().uuidString)")
-        for names in [["left"], ["right"], ["third"]] {
-            try await files.createDirectory(VFSPath(components: names.map(name)))
-        }
-        for file in ["a", "b", "c"] { try await files.writeFile(location("left", file).path, Data()) }
+        for folder in ["left", "right", "third"] { try await files.createDirectory(location(folder).path) }
+        for file in ["a", "b", "c", "d", "e"] { try await files.writeFile(location("left", file).path, Data()) }
         transfers = TransferQueueModel(engine: engine.engine)
         prepared = PreparedTransfersModel(transfers: transfers, store: nil)
         try await restart()
@@ -115,19 +112,20 @@ struct Unit_App_PreparedTransfers {
         try await withJourney { journey in
             let prepared = journey.prepared
             let (a, b, c) = (try location("left", "a"), try location("left", "b"), try location("left", "c"))
+            let (d, e) = (try location("left", "d"), try location("left", "e"))
             prepared.add(.copy, [a], to: try location("right"))
             prepared.add(.move, [b], to: try location("right"))
-            prepared.add(.copy, [b], to: try location("third"))
+            prepared.add(.copy, [d], to: try location("third"))
             prepared.add(.copy, [c], to: try location("right"))
-            prepared.add(.move, [c], to: try location("third"))
+            prepared.add(.move, [e], to: try location("third"))
             prepared.add(.copy, [a], to: try location("fourth"))
             prepared.policy = .overwriteIfNewer
             try await journey.go(nil, nil, nil, nil, nil)
             let expected: [JobSpec.Operation] = [
                 .copy(sources: try sources("a", "c"), destinationDirectory: try location("right")),
                 .move(sources: try sources("b"), destinationDirectory: try location("right")),
-                .copy(sources: try sources("b"), destinationDirectory: try location("third")),
-                .move(sources: try sources("c"), destinationDirectory: try location("third")),
+                .copy(sources: try sources("d"), destinationDirectory: try location("third")),
+                .move(sources: try sources("e"), destinationDirectory: try location("third")),
                 .copy(sources: try sources("a"), destinationDirectory: try location("fourth")),
             ]
             #expect(journey.specs == expected.map { JobSpec(operation: $0, conflictPolicy: .overwriteIfNewer) })
@@ -205,17 +203,78 @@ struct Unit_App_PreparedTransfers {
             let prepared = journey.prepared
             let right = try location("right").path
             prepared.isOneVolume = { _, folder in folder == right }
-            for folder in ["right", "third", "nowhere"] {
-                prepared.add(.move, [try location("left", "a")], to: try location(folder))
+            for (file, folder) in [("a", "right"), ("b", "third"), ("c", "nowhere")] {
+                prepared.add(.move, [try location("left", file)], to: try location(folder))
             }
-            prepared.add(.copy, [try location("left", "a")], to: try location("third"))
+            prepared.add(.copy, [try location("left", "d")], to: try location("third"))
             try await journey.go(nil, nil)
             #expect(
                 prepared.reasons == [
-                    try entry(.move, "a", to: "third"): .needsOneVolume,
-                    try entry(.move, "a", to: "nowhere"): .destinationIsMissing,
+                    try entry(.move, "b", to: "third"): .needsOneVolume,
+                    try entry(.move, "c", to: "nowhere"): .destinationIsMissing,
                 ])
             #expect(journey.specs.count == 2 && prepared.entries.count == 2)
+        }
+    }
+
+    /// Of two items on different volumes only one can stay.
+    @Test func aGroupOfMovesCanStartInPart() async throws {
+        try await withJourney { journey in
+            let b = try location("left", "b").path
+            journey.prepared.isOneVolume = { items, _ in !items.contains(b) }
+            journey.prepared.add(
+                .move, [try location("left", "a"), try location("left", "b")], to: try location("right"))
+            try await journey.go(nil)
+            #expect(journey.prepared.reasons == [try entry(.move, "b", to: "right"): .needsOneVolume])
+        }
+    }
+
+    /// One would replace the other without a question.
+    @Test(arguments: PreparedTransfers.Policy.allCases)
+    func twoItemsOfOneNameDoNotReplaceEachOther(policy: PreparedTransfers.Policy) async throws {
+        try await withJourney { journey in
+            let other = try location("third", "A")
+            try await journey.files.writeFile(other.path, Data())
+            let prepared = journey.prepared
+            prepared.add(.copy, [try location("left", "a"), try location("left", "b")], to: try location("right"))
+            prepared.add(.move, [other], to: try location("right"))
+            prepared.policy = policy
+            let replaces = [.overwrite, .overwriteIfNewer].contains(policy)
+            if replaces { try await journey.go(nil) } else { try await journey.go(nil, nil) }
+            #expect(prepared.reasons.count == (replaces ? 2 : 0) && prepared.entries.count == prepared.reasons.count)
+            #expect(prepared.reasons.values.allSatisfy { $0 == .nameIsTaken })
+        }
+    }
+
+    /// The jobs run at the same time, and a move takes the file away from a copy.
+    @Test func aMoveWaitsForWhatNeedsItsItem() async throws {
+        try await withJourney { journey in
+            let prepared = journey.prepared
+            let (a, b, left) = (try location("left", "a"), try location("left", "b"), try location("left"))
+            prepared.add(.move, [a, b], to: try location("right"))
+            prepared.add(.copy, [a], to: try location("third"))
+            prepared.add(.move, [left], to: try location("third"))
+            try await journey.go(nil, nil)
+            #expect(
+                journey.specs.map(\.operation) == [
+                    .move(sources: try sources("b"), destinationDirectory: try location("right")),
+                    .copy(sources: try sources("a"), destinationDirectory: try location("third")),
+                ])
+            #expect(prepared.entries.map(\.source) == [a, left])
+            #expect(prepared.reasons.values.allSatisfy { $0 == .isUsedByAnother } && prepared.reasons.count == 2)
+            // The last one is free now, and then it is the folder that holds the other one.
+            prepared.remove([try entry(.move, "a", to: "right")])
+            try await journey.go(nil)
+            #expect(prepared.entries.isEmpty)
+        }
+    }
+
+    @Test func aChoiceToReplaceIsForOneList() async throws {
+        try await withJourney { journey in
+            journey.prepared.add(.copy, [try location("left", "a")], to: try location("right"))
+            journey.prepared.policy = .overwrite
+            try await journey.go(nil)
+            #expect(journey.prepared.policy == .ask)
         }
     }
 
@@ -326,6 +385,15 @@ struct Unit_App_PreparedTransfers {
             #expect(next.entries == [try entry(.copy, "a", to: "right"), try entry(.copy, "b", to: "right")])
             try await journey.restart()
             #expect(journey.prepared.entries.count == 2)
+
+            // Also when there is no file yet.
+            journey.remove()
+            let first = PreparedTransfersModel(
+                transfers: journey.transfers, store: TransferListStore(directory: journey.folder))
+            first.add(.copy, [try location("left", "c")], to: try location("right"))
+            await first.saved()
+            try await journey.restart()
+            #expect(journey.prepared.entries == [try entry(.copy, "c", to: "right")])
         }
     }
 
@@ -412,6 +480,19 @@ struct Unit_App_PreparedTransfers {
             window.perform(.startPreparedTransfers)
             try await until { window.bottomPanel.tab == .transfers }
             #expect(journey.prepared.reasons.count == 1)
+        }
+    }
+
+    /// ⌘⌫ would move the files themselves to the Trash.
+    @Test func moveToTrashIsNotForThePreparedList() async throws {
+        try await withJourney { journey in
+            let window = try await window(journey)
+            window.panes.first.currentTab.selection = Selection(names: [name("a")])
+            #expect(window.menuState(of: .trashOrDelete) == .enabled)
+            window.preparedListHasFocus = true
+            for command in [Command.trashOrDelete, .deleteImmediately] {
+                #expect(window.menuState(of: command) == .disabled(.keyIsInUse))
+            }
         }
     }
 

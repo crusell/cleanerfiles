@@ -13,6 +13,10 @@ import VFS
         case sourceIsMissing, destinationIsMissing, connectionWasDeleted
         /// Of a move, as for Move to Other Pane.
         case needsOneVolume
+        /// Another entry for the folder has the name, and one would replace the other.
+        case nameIsTaken
+        /// A move, and another entry still needs the item, something in it, or a folder that it is in.
+        case isUsedByAnother
         case notAccepted(VFSError)
     }
 
@@ -44,6 +48,8 @@ import VFS
 
     /// In the order in which they were added, each once.
     public private(set) var entries: [PreparedTransfer] = []
+    public private(set) var groups: [Group] = []
+    /// Ask again once the list is empty, so that a choice to replace is for one list only.
     public var policy = PreparedTransfers.Policy.ask { didSet { if policy != oldValue { changed() } } }
     public private(set) var reasons: [PreparedTransfer: Reason] = [:]
     public private(set) var problem: Problem?
@@ -74,8 +80,6 @@ import VFS
         self.savedConnections = savedConnections
         if let store { loading = Task { await load(store) } }
     }
-
-    public var groups: [Group] { Self.groups(of: entries) }
 
     // MARK: - Collecting
 
@@ -113,6 +117,8 @@ import VFS
         let new = new.filter { seen.insert($0).inserted }
         guard new != entries else { return }
         entries = new
+        groups = Self.groups(of: new)
+        if new.isEmpty { policy = .ask }
         reasons = reasons.filter { seen.contains($0.key) }
         changed()
     }
@@ -148,17 +154,9 @@ import VFS
         reasons = [:]
         let policy = policy.conflictPolicy
 
-        let connections = await savedConnections()
-        var ready: [PreparedTransfer] = []
-        var found: [PreparedTransfer: Reason] = [:]
-        for entry in entries {
-            if let reason = await reason(against: entry, connections) {
-                found[entry] = reason
-            } else {
-                ready.append(entry)
-            }
-        }
+        let found = await obstacles(among: entries, policy)
         addReasons(found)
+        let ready = entries.filter { found[$0] == nil }
         var hasFailed = false
         for group in Self.groups(of: ready) {
             // The user can have removed some meanwhile.
@@ -183,26 +181,103 @@ import VFS
         reasons.merge(new.filter { left.contains($0.key) }) { _, new in new }
     }
 
-    /// Anything else that is wrong the engine finds out, and the row of the job says it.
-    private func reason(against entry: PreparedTransfer, _ connections: Set<ConnectionID>?) async -> Reason? {
-        let needed = [entry.source, entry.destination].compactMap(\.fileSystem.connectionID)
-        if let connections, !connections.isSuperset(of: needed) { return .connectionWasDeleted }
-        if await isMissing(entry.source) { return .sourceIsMissing }
-        if entry.operation == .move, needed.isEmpty,
-            await !isOneVolume([entry.source.path], entry.destination.path)
-        {
-            return await isMissing(entry.destination) ? .destinationIsMissing : .needsOneVolume
+    /// Why some of them cannot start. Anything else that is wrong the engine finds out, and the row of the job says it.
+    private func obstacles(
+        among entries: [PreparedTransfer], _ policy: ConflictPolicy
+    ) async -> [PreparedTransfer: Reason] {
+        var found: [PreparedTransfer: Reason] = [:]
+        if let connections = await savedConnections() {
+            for entry in entries {
+                let needed = [entry.source, entry.destination].compactMap(\.fileSystem.connectionID)
+                if !connections.isSuperset(of: needed) { found[entry] = .connectionWasDeleted }
+            }
         }
-        return nil
+        let missing = await missing(Set(entries.filter { found[$0] == nil }.map(\.source)))
+        for entry in entries where missing.contains(entry.source) { found[entry] = .sourceIsMissing }
+
+        for group in Self.groups(of: entries.filter { found[$0] == nil }) where group.id.operation == .move {
+            let destination = group.id.destination
+            let local = group.entries.filter { $0.source.fileSystem == .local && destination.fileSystem == .local }
+            if await isOneVolume(local.map(\.source.path), destination.path) { continue }
+            let isMissing = await !self.missing([destination]).isEmpty
+            for entry in local {
+                if isMissing {
+                    found[entry] = .destinationIsMissing
+                } else if await !isOneVolume([entry.source.path], destination.path) {
+                    found[entry] = .needsOneVolume
+                }
+            }
+        }
+        let left = entries.filter { found[$0] == nil }
+        return found.merging(Self.clashes(among: left, policy)) { old, _ in old }
     }
 
-    private func isMissing(_ location: Location) async -> Bool {
-        do {
-            _ = try await fileSystem(location.fileSystem)?.stat(location.path, followSymlinks: false)
-            return false
-        } catch {
-            if case .notFound = TransferQueueModel.vfsError(error) { return true }
-            return false
+    /// What would get into the way of another entry, as the jobs run at the same time.
+    private static func clashes(
+        among entries: [PreparedTransfer], _ policy: ConflictPolicy
+    ) -> [PreparedTransfer: Reason] {
+        var found: [PreparedTransfer: Reason] = [:]
+        if policy == .overwrite || policy == .overwriteIfNewer {
+            // The second would replace the first without a question. Case and form of the letters may not matter there.
+            let byTarget = Dictionary(grouping: entries) {
+                Target(folder: $0.destination, name: $0.source.path.name.lowercased())
+            }
+            for same in byTarget.values where same.count > 1 { for entry in same { found[entry] = .nameIsTaken } }
+        }
+        var used = Used()
+        for entry in entries where entry.operation == .copy && found[entry] == nil { used.insert(entry.source) }
+        for entry in entries where entry.operation == .move && found[entry] == nil {
+            if used.overlaps(entry.source) { found[entry] = .isUsedByAnother } else { used.insert(entry.source) }
+        }
+        return found
+    }
+
+    private struct Target: Hashable {
+        var folder: Location
+        var name: String
+    }
+
+    private struct Used {
+        private var items: Set<Location> = []
+        private var folders: Set<Location> = []
+
+        mutating func insert(_ item: Location) {
+            items.insert(item)
+            folders.formUnion(Self.folders(of: item))
+        }
+
+        func overlaps(_ item: Location) -> Bool {
+            items.contains(item) || folders.contains(item) || Self.folders(of: item).contains(where: items.contains)
+        }
+
+        private static func folders(of item: Location) -> [Location] {
+            sequence(first: item.path, next: \.parent).dropFirst().map {
+                Location(fileSystem: item.fileSystem, path: $0)
+            }
+        }
+    }
+
+    /// Several at a time, as each can take a round trip.
+    private func missing(_ locations: Set<Location>) async -> Set<Location> {
+        await withTaskGroup(of: Location?.self) { [fileSystem] tasks in
+            var (rest, missing) = (locations.makeIterator(), Set<Location>())
+            func addNext() {
+                guard let location = rest.next() else { return }
+                tasks.addTask {
+                    do {
+                        _ = try await fileSystem(location.fileSystem)?.stat(location.path, followSymlinks: false)
+                    } catch {
+                        if case .notFound = error as? VFSError { return location }
+                    }
+                    return nil
+                }
+            }
+            for _ in 0..<8 { addNext() }
+            while let found = await tasks.next() {
+                if let found { missing.insert(found) }
+                addNext()
+            }
+            return missing
         }
     }
 
@@ -220,6 +295,7 @@ import VFS
             let (new, old) = (entries, loaded.lists.prepared)
             if policy == .ask { policy = old.policy }
             replaceEntries(with: old.entries + new)
+            changed()
         } catch {
             if case .newerVersion = error as? StoreFileError { problem = .newerVersion } else { problem = .notRead }
             self.store = nil
@@ -228,7 +304,9 @@ import VFS
     }
 
     private var content: TransferListContent {
-        TransferListContent(prepared: PreparedTransfers(entries: entries, policy: policy))
+        var content = kept
+        content.prepared = PreparedTransfers(entries: entries, policy: policy)
+        return content
     }
 
     /// One save at a time, and the last one has everything. One that failed waits for the next change.

@@ -123,7 +123,9 @@ extension WindowModel {
             // Focus Next and Previous Region: any view but a text field has to let the focus go on.
             case .tab where chord.modifiers.contains(.option): keyFocus == .text
             case _ where chord.modifiers.isSubset(of: [.option, .shift]): keyFocus != .fileView
-            case .up, .down, .left, .right, .delete: keyFocus == .text
+            // Move to Trash is for the files of the pane, and not for what is selected in the list.
+            case .delete: keyFocus == .text || preparedListHasFocus
+            case .up, .down, .left, .right: keyFocus == .text
             default: false
             }
         if isTaken { state.disabledReason = .keyIsInUse }

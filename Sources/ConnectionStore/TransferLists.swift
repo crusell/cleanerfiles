@@ -27,7 +27,7 @@ public struct PreparedTransfers: Codable, Equatable, Sendable {
 
 /// One item that is to go to one folder.
 public struct PreparedTransfer: Codable, Hashable, Sendable {
-    public enum Operation: String, Codable, Sendable { case copy, move }
+    public enum Operation: String, Codable, CaseIterable, Sendable { case copy, move }
 
     public var operation: Operation
     public var source: Location

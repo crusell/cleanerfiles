@@ -5,10 +5,7 @@ extension WindowModel {
     /// Adds the selection of the active pane, with the folder of the other one. Nothing else would show that it worked,
     /// so the transfer panel opens.
     func prepare(_ operation: PreparedTransfer.Operation) {
-        let tab = pane(activePane).currentTab
-        let sources = tab.selectedEntries.compactMap(tab.path(of:)).map {
-            Location(fileSystem: tab.location.fileSystem, path: $0)
-        }
+        let sources = pane(activePane).currentTab.selectedLocations
         guard let prepared, !sources.isEmpty else { return }
         prepared.add(operation, sources, to: pane(activePane.other).currentTab.location)
         bottomPanel.tab = .transfers

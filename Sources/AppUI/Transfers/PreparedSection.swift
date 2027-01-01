@@ -11,7 +11,9 @@ struct PreparedSection: View {
 
     @Bindable var prepared: PreparedTransfersModel
     let start: () -> Void
+    var onFocusChange: (Bool) -> Void = { _ in }
 
+    @FocusState private var listHasFocus
     @State private var selection: Set<PreparedTransfer> = []
     /// The group that gets another destination. Set while the user chooses one.
     @State private var changing: Group.ID?
@@ -34,6 +36,9 @@ struct PreparedSection: View {
                     }
                 }
                 .listStyle(.inset)
+                .focused($listHasFocus)
+                .onChange(of: listHasFocus) { onFocusChange(listHasFocus) }
+                .onDisappear { onFocusChange(false) }
                 // No file is touched, so there is no question.
                 .onDeleteCommand { prepared.remove(selection) }
                 .frame(maxHeight: Self.listHeight(groups))
@@ -76,7 +81,7 @@ struct PreparedSection: View {
                 selection: Binding(
                     get: { group.id.operation }, set: { prepared.setOperation($0, of: group.id) })
             ) {
-                ForEach([PreparedTransfer.Operation.copy, .move], id: \.self) { Text(Self.title(of: $0)).tag($0) }
+                ForEach(PreparedTransfer.Operation.allCases, id: \.self) { Text(Self.title(of: $0)).tag($0) }
             } label: {
                 Text("prepared.operation", bundle: .module)
             }
@@ -103,7 +108,7 @@ struct PreparedSection: View {
     static func count(_ count: Int) -> String { String(localized: "prepared.count \(count)", bundle: .module) }
 
     static func destination(of group: Group.ID) -> String {
-        String(localized: "prepared.to \(group.destination.path.typed)", bundle: .module)
+        String(localized: "prepared.to \(VisibleName.isolated(group.destination.path.typed))", bundle: .module)
     }
 
     static func title(of operation: PreparedTransfer.Operation) -> String {
@@ -129,6 +134,8 @@ struct PreparedSection: View {
         case .destinationIsMissing: String(localized: "prepared.reason.destination", bundle: .module)
         case .connectionWasDeleted: String(localized: "prepared.reason.connection", bundle: .module)
         case .needsOneVolume: String(localized: "fileCommand.move.title", bundle: .module)
+        case .nameIsTaken: String(localized: "prepared.reason.name", bundle: .module)
+        case .isUsedByAnother: String(localized: "prepared.reason.used", bundle: .module)
         case .notAccepted(let error):
             error.transferReason ?? String(localized: "prepared.reason.notAccepted", bundle: .module)
         }
@@ -141,8 +148,9 @@ private struct PreparedRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(entry.source.path.name).truncationMode(.middle)
-            Text((entry.source.path.parent ?? .root).typed).foregroundStyle(.secondary).truncationMode(.middle)
+            Text(VisibleName.isolated(entry.source.path.name)).truncationMode(.middle)
+            Text(VisibleName.isolated((entry.source.path.parent ?? .root).typed)).foregroundStyle(.secondary)
+                .truncationMode(.middle)
             Spacer(minLength: 0)
             if let reason {
                 Label(PreparedSection.text(of: reason), systemImage: "exclamationmark.triangle")

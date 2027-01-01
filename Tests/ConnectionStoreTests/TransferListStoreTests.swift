@@ -12,7 +12,6 @@ private func location(_ names: String..., in fileSystem: FileSystemID = .local) 
 
 @Suite(.tags(.unit, .app))
 struct Unit_App_TransferListStore {
-    private struct Crash: Error {}
     private static let file = "transfer-lists.json"
 
     private func lists() throws -> TransferListContent {

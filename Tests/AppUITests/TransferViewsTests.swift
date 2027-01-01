@@ -151,7 +151,8 @@ struct Unit_App_TransferViews {
     @Test("The texts of the Prepared section are in the catalog and differ")
     func preparedTexts() {
         let reasons: [PreparedTransfersModel.Reason] = [
-            .sourceIsMissing, .destinationIsMissing, .connectionWasDeleted, .needsOneVolume,
+            .sourceIsMissing, .destinationIsMissing, .connectionWasDeleted, .needsOneVolume, .nameIsTaken,
+            .isUsedByAnother,
             .notAccepted(.other(domain: "x", code: 1, message: "")),
         ]
         let problems: [PreparedTransfersModel.Problem] = [
@@ -162,7 +163,7 @@ struct Unit_App_TransferViews {
             operation: .copy, destination: TransferSamples.location("/b/c"))
         let lists = [
             reasons.map(PreparedSection.text), PreparedTransfers.Policy.allCases.map(PreparedSection.title),
-            [.copy, .move].map { (operation: PreparedTransfer.Operation) in PreparedSection.title(of: operation) },
+            PreparedTransfer.Operation.allCases.map(PreparedSection.title),
             banners.map(\.text),
             [PreparedSection.go, PreparedSection.count(1), PreparedSection.destination(of: group)],
         ]
