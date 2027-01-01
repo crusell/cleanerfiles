@@ -4,6 +4,7 @@ import VFS
 
 extension SFTPFileSystem {
     package func rename(_ from: VFSPath, to: VFSPath, overwrite: Bool) async throws {
+        try refuseSplitNames(from, to)
         if from == to {
             _ = try await pipeline.look(from).get()
             return

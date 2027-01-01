@@ -12,6 +12,8 @@ package final class SFTPFileSystem: FileSystem {
     let session: SFTPSession
     let log: Log
     let temporaryName: @Sendable () -> String
+    /// As SFTPGo does: `a\b` would be the file `b` in `a`.
+    private let takesBackslashForSlash: Bool
     /// A server answers `copy-data` only when it has copied all that was asked for, so this has to be done within the
     /// limit of a slow reply.
     private let copyLength: UInt64
@@ -25,13 +27,30 @@ package final class SFTPFileSystem: FileSystem {
     ) async throws -> SFTPFileSystem {
         // The session closes the channel when it cannot start.
         let session = try await SFTPSession.open(on: provider.openSubsystem("sftp"))
-        return SFTPFileSystem(id: id, session: session, options: options, gaps: gaps)
+        do {
+            return SFTPFileSystem(
+                id: id, session: session, takesBackslashForSlash: try await takesBackslashForSlash(session.pipeline),
+                options: options, gaps: gaps)
+        } catch {
+            await session.pipeline.close()
+            throw error
+        }
+    }
+
+    /// Such a server says that the path `/\` is the root. Nothing is changed by the question.
+    private static func takesBackslashForSlash(_ pipeline: SFTPPipeline) async throws -> Bool {
+        switch try await pipeline.request({ .realpath(id: $0, path: Array("/\\".utf8)) }) {
+        case .name(_, let names): return names.map(\.filename) == [Array("/".utf8)]
+        case .status: return false
+        default: throw await pipeline.violation("SFTP reply of the wrong type to REALPATH")
+        }
     }
 
     /// `temporaryName` gives a new name for a file that is moved aside. `copyLength` is the most that one `copy-data`
     /// copies.
     init(
-        id: FileSystemID, session: SFTPSession, options: SFTPOptions = SFTPOptions(),
+        id: FileSystemID, session: SFTPSession, takesBackslashForSlash: Bool = false,
+        options: SFTPOptions = SFTPOptions(),
         gaps: SFTPGapRecord = SFTPGapRecord(), log: Log = Log(.sftpBackend), copyLength: UInt64 = 64 << 20,
         temporaryName: @escaping @Sendable () -> String = { ".cfm-\(UUID().uuidString)" }
     ) {
@@ -42,6 +61,7 @@ package final class SFTPFileSystem: FileSystem {
         self.log = log
         self.copyLength = copyLength
         self.temporaryName = temporaryName
+        self.takesBackslashForSlash = takesBackslashForSlash
     }
 
     /// Ends the session and its channel. Can be called more than once.
@@ -59,18 +79,40 @@ package final class SFTPFileSystem: FileSystem {
 
     package func makeName(_ display: String) throws -> FileName {
         let name = FileName(raw: Data(display.precomposedStringWithCanonicalMapping.utf8))
-        guard name.isPathComponent else { throw VFSError.nameInvalid(display) }
+        guard name.isPathComponent, !isRefused(name) else { throw VFSError.nameInvalid(display) }
         return name
+    }
+
+    private func isRefused(_ name: FileName) -> Bool {
+        takesBackslashForSlash && name.raw.contains(UInt8(ascii: "\\"))
+    }
+
+    /// Every operation calls it first for its paths, so a name that the server would take for two is never sent.
+    func refuseSplitNames(_ paths: VFSPath...) throws {
+        if let name = paths.flatMap(\.components).first(where: isRefused) {
+            throw VFSError.nameInvalid(name.display)
+        }
     }
 
     // MARK: - Looking
 
     package func list(_ directory: VFSPath) -> AsyncThrowingStream<[Entry], any Error> {
-        SFTPListing(pipeline, directory, log: log).entries
+        do { try refuseSplitNames(directory) } catch {
+            return AsyncThrowingStream { $0.finish(throwing: error) }
+        }
+        return SFTPListing(pipeline, directory, log: log).entries
     }
 
     package func stat(_ path: VFSPath, followSymlinks: Bool) async throws -> Entry {
-        let attributes = try await pipeline.look(path, followSymlinks: followSymlinks).get()
+        try refuseSplitNames(path)
+        let found = try await pipeline.look(path, followSymlinks: followSymlinks)
+        // SFTPGo says this of a loop of links, of which OpenSSH says that there is nothing.
+        if followSymlinks, case .failure(let error) = found, error.isFailure,
+            case .success(let link) = try await pipeline.look(path), link.kind == .symlink
+        {
+            throw VFSError.notFound(path)
+        }
+        let attributes = try found.get()
         let target = attributes.kind == .symlink ? try await target(of: path) : nil
         return Entry(name: path.components.last ?? FileName(raw: Data("/".utf8)), attributes, symlinkTarget: target)
     }
@@ -102,30 +144,36 @@ package final class SFTPFileSystem: FileSystem {
     // MARK: - Reading and writing
 
     package func openRead(_ path: VFSPath, offset: UInt64) async throws -> any ByteSource {
-        try await explaining(path) { try await session.openRead(path, offset: offset) }
+        try refuseSplitNames(path)
+        return try await explaining(path) { try await session.openRead(path, offset: offset) }
     }
 
     package func openWrite(_ path: VFSPath, options: WriteOptions) async throws -> any ByteSink {
-        try await explaining(path, isNew: options.mode == .create) {
+        try refuseSplitNames(path)
+        return try await explaining(path, isNew: options.mode == .create) {
             try await session.openWrite(
                 path, options: options, syncsOnFinish: self.options.fsyncAfterUpload, gaps: gaps)
         }
     }
 
-    /// OpenSSH answers most failures of OPEN with FAILURE, so LSTAT has to say why. `isNew`: the file must not exist.
+    /// OpenSSH answers most failures of OPEN with FAILURE, so LSTAT has to say why. SFTPGo answers OP_UNSUPPORTED for a
+    /// folder. `isNew`: the file must not exist.
     private func explaining<Opened>(
         _ path: VFSPath, isNew: Bool = false, _ open: () async throws -> Opened
     ) async throws -> Opened {
-        do { return try await open() } catch let error as VFSError where error.isFailure {
+        do { return try await open() } catch let error as VFSError
+            where error.isFailure || error == .unsupported(operation: "OPEN")
+        {
             guard case .success(let found) = try await pipeline.look(path) else { throw error }
             if found.kind == .directory { throw VFSError.isADirectory(path) }
-            throw isNew ? VFSError.alreadyExists(path) : error
+            throw isNew && error.isFailure ? VFSError.alreadyExists(path) : error
         }
     }
 
     // MARK: - Changing
 
     package func createDirectory(_ path: VFSPath) async throws {
+        try refuseSplitNames(path)
         let bytes = path.sftpBytes
         do {
             try await pipeline.change(path, "MKDIR") { .mkdir(id: $0, path: bytes, attributes: SFTPAttributes()) }
@@ -136,10 +184,12 @@ package final class SFTPFileSystem: FileSystem {
     }
 
     package func remove(_ path: VFSPath) async throws {
+        try refuseSplitNames(path)
         try await removeFile(path) { try await removeFolder(path) }
     }
 
     package func remove(_ path: VFSPath, isDirectory: Bool) async throws {
+        try refuseSplitNames(path)
         if !isDirectory { return try await removeFile(path) { throw VFSError.isADirectory(path) } }
         do { try await removeFolder(path) } catch VFSError.notFound {
             // OpenSSH says this of a file too, and the caller would take the file for removed.
@@ -167,7 +217,9 @@ package final class SFTPFileSystem: FileSystem {
         do {
             try await pipeline.change(path, "RMDIR") { .rmdir(id: $0, path: bytes) }
         } catch let error as VFSError where error.isFailure {
-            throw VFSError.directoryNotEmpty(path)
+            // SFTPGo says this of a file too.
+            guard case .success(let found) = try await pipeline.look(path) else { throw error }
+            throw found.kind == .directory ? VFSError.directoryNotEmpty(path) : .notADirectory(path)
         }
     }
 
@@ -187,12 +239,18 @@ package final class SFTPFileSystem: FileSystem {
             permissions: changes.permissions.map { UInt32($0 & 0o7777) },
             times: time.map { .init(accessed: $0, modified: $0) })
         guard attributes != SFTPAttributes() else { return }
+        try refuseSplitNames(path)
+        // Servers change the target of a link instead, which is another file (protocols.md section 4.3).
+        guard try await pipeline.look(path).get().kind != .symlink else {
+            throw VFSError.unsupported(operation: time != nil ? "modified" : "permissions")
+        }
         let bytes = path.sftpBytes
         try await pipeline.change(path, "SETSTAT") { .setstat(id: $0, path: bytes, attributes: attributes) }
     }
 
     package func createSymlink(at path: VFSPath, target: String) async throws {
         guard !target.isEmpty, !target.utf8.contains(0) else { throw VFSError.nameInvalid(target) }
+        try refuseSplitNames(path)
         guard try await existing(path) == nil else { throw VFSError.alreadyExists(path) }
         let (link, extensions) = (path.sftpBytes, session.extensions)
         try await pipeline.change(path, "SYMLINK") {
@@ -204,6 +262,7 @@ package final class SFTPFileSystem: FileSystem {
 
     package func freeSpace(at path: VFSPath) async throws -> UInt64 {
         guard supports(.statvfs) else { throw VFSError.unsupported(operation: "freeSpace") }
+        try refuseSplitNames(path)
         let request = SFTPExtendedRequest.statvfs(path: path.sftpBytes)
         switch try await pipeline.request({ request.request(id: $0) }) {
         case .extendedReply(_, let body):
@@ -224,6 +283,7 @@ package final class SFTPFileSystem: FileSystem {
         _ from: VFSPath, to: VFSPath, progress: (@Sendable (_ bytesDone: UInt64) -> Void)?
     ) async throws {
         guard supports(.copyData) else { throw VFSError.unsupported(operation: "copyWithinFileSystem") }
+        try refuseSplitNames(from, to)
         let source = try await explaining(from) { try await pipeline.openFile(from, .read) }
         defer { pipeline.closeFile(source) }
         let size = try await pipeline.attributes(of: source, path: from).size ?? 0

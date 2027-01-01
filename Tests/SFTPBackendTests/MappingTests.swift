@@ -30,6 +30,65 @@ struct Unit_SFTP_Mapping {
         await expect(.connectionLost) { try await fileSystem.stat(.root, followSymlinks: false) }
     }
 
+    /// The server says it itself: what it makes of the path `/\` is asked when the session opens. SFTPGo answers `/`.
+    @Test(arguments: [("/", true), ("/\\", false), ("/home", false), (nil, false)] as [(String?, Bool)])
+    func aServerThatTakesABackslashForASlashIsKnownByItsAnswer(_ answer: String?, _ isRefused: Bool) async throws {
+        let channel = ScriptedChannel()
+        channel.answer { request in
+            guard case .realpath(let id, bytes("/\\")) = request else { return homeReply(request) }
+            guard let answer else { return .status(id: id, code: .noSuchFile, text: nil) }
+            return .name(id: id, names: [name(answer, SFTPAttributes())])
+        }
+        let fileSystem = try await SFTPFileSystem.open(
+            id: .connection(UUID()), on: ScriptedProvider(channel: channel), options: SFTPOptions(),
+            gaps: SFTPGapRecord())
+        if isRefused {
+            #expect(throws: VFSError.nameInvalid("a\\b")) { try fileSystem.makeName("a\\b") }
+        } else {
+            #expect(try fileSystem.makeName("a\\b").raw == Data("a\\b".utf8))
+        }
+        await fileSystem.disconnect()
+    }
+
+    @Test func aReplyOfAnotherTypeToTheBackslashQuestionEndsTheOpen() async throws {
+        let channel = ScriptedChannel()
+        channel.answer { request in
+            guard case .realpath(let id, bytes("/\\")) = request else { return homeReply(request) }
+            return .data(id: id, data: Data([1]))
+        }
+        await expect(.protocolViolation(detail: "SFTP reply of the wrong type to REALPATH")) {
+            try await SFTPFileSystem.open(
+                id: .connection(UUID()), on: ScriptedProvider(channel: channel), options: SFTPOptions(),
+                gaps: SFTPGapRecord())
+        }
+        #expect(channel.closeCount == 1)
+    }
+
+    /// `a\b` would be the file `b` in the folder `a`.
+    @Test func aNameWithABackslashIsNeverSentToSuchAServer() async throws {
+        let setup = try await MappingSetup(extensions: all, takesBackslashForSlash: true)
+        let fileSystem = setup.fileSystem
+        let refused = VFSError.nameInvalid("a\\b")
+        for bad in [path("/a\\b"), path("/a\\b/file")] {
+            await expect(refused) { try await setup.batches(bad) }
+            await expect(refused) { try await fileSystem.stat(bad, followSymlinks: false) }
+            await expect(refused) { try await fileSystem.openRead(bad, offset: 0) }
+            await expect(refused) { try await fileSystem.openWrite(bad, options: WriteOptions(mode: .create)) }
+            await expect(refused) { try await fileSystem.createDirectory(bad) }
+            await expect(refused) { try await fileSystem.remove(bad) }
+            await expect(refused) { try await fileSystem.remove(bad, isDirectory: false) }
+            await expect(refused) { try await fileSystem.remove(bad, isDirectory: true) }
+            await expect(refused) { try await fileSystem.rename(source, to: bad, overwrite: true) }
+            await expect(refused) { try await fileSystem.rename(bad, to: target, overwrite: false) }
+            await expect(refused) { try await fileSystem.setAttributes(bad, AttributeChanges(permissions: 0)) }
+            await expect(refused) { try await fileSystem.createSymlink(at: bad, target: "a") }
+            await expect(refused) { try await fileSystem.freeSpace(at: bad) }
+            await expect(refused) { try await fileSystem.copyWithinFileSystem(source, to: bad, progress: nil) }
+            await expect(refused) { try await fileSystem.copyWithinFileSystem(bad, to: target, progress: nil) }
+        }
+        #expect(setup.wire == [])
+    }
+
     @Test(arguments: [false, true]) func openLeavesNothingOpenWhenItFails(isCancelled: Bool) async throws {
         let channel = ScriptedChannel(answersHandshake: false)
         let provider = ScriptedProvider(channel: channel)
@@ -214,6 +273,25 @@ struct Unit_SFTP_Mapping {
         await expect(.permissionDenied(path("/file"))) { try await setup.batches(path("/file")) }
     }
 
+    /// SFTPGo opens a file as a folder, and refuses only to read it.
+    @Test func listTellsAFileThatWasOpenedAsAFolder() async throws {
+        let setup = try await MappingSetup()
+        setup.server.put(bytes("/file"), Data())
+        setup.server.putFolder(bytes("/folder"))
+        setup.server.override = { request in
+            switch request {
+            case .opendir(let id, _): .reply(.handle(id: id, handle: [1]))
+            case .readdir(let id, _): .reply(.status(id: id, code: .failure, text: nil))
+            case .close(let id, _): .reply(.status(id: id, code: .ok, text: nil))
+            default: nil
+            }
+        }
+        await expect(.notADirectory(path("/file"))) { try await setup.batches(path("/file")) }
+        try await waitUntil { setup.wire.contains("CLOSE") }
+        #expect(setup.wire.count { $0 == "STAT /file" } == 1)
+        await expect(failure) { try await setup.batches(path("/folder")) }
+    }
+
     // MARK: stat
 
     @Test func statOfAFileIsOneRequest() async throws {
@@ -255,6 +333,23 @@ struct Unit_SFTP_Mapping {
         setup.refuse("READLINK", .noSuchFile)
         await expect(.notFound(path("/link"))) {
             try await setup.fileSystem.stat(path("/link"), followSymlinks: false)
+        }
+    }
+
+    /// SFTPGo answers FAILURE for a loop of links, where OpenSSH says that there is nothing.
+    @Test func aLinkThatCannotBeFollowedLeadsToNothing() async throws {
+        let setup = try await MappingSetup()
+        setup.server.putLink(bytes("/link"), to: "/link")
+        setup.server.put(bytes("/file"), Data())
+        setup.refuse("STAT", .failure)
+        await expect(.notFound(path("/link"))) {
+            try await setup.fileSystem.stat(path("/link"), followSymlinks: true)
+        }
+        try await setup.expectWire(["STAT /link", "LSTAT /link"])
+        await expect(failure) { try await setup.fileSystem.stat(path("/file"), followSymlinks: true) }
+        setup.refuse("STAT", .permissionDenied)
+        await expect(.permissionDenied(path("/link"))) {
+            try await setup.fileSystem.stat(path("/link"), followSymlinks: true)
         }
     }
 
@@ -329,6 +424,18 @@ struct Unit_SFTP_Mapping {
         await expect(.isADirectory(folder)) { try await setup.fileSystem.openRead(folder, offset: 0) }
         setup.refuse("OPEN", .failure)
         await expect(.isADirectory(folder)) { try await setup.fileSystem.openRead(folder, offset: 0) }
+        // As SFTPGo says it.
+        setup.refuse("OPEN", .unsupported)
+        await expect(.isADirectory(folder)) { try await setup.fileSystem.openRead(folder, offset: 0) }
+        for mode in [WriteOptions.Mode.create, .truncate] {
+            await expect(.isADirectory(folder)) {
+                try await setup.fileSystem.openWrite(folder, options: WriteOptions(mode: mode))
+            }
+            await expect(.unsupported(operation: "OPEN")) {
+                try await setup.fileSystem.openWrite(file, options: WriteOptions(mode: mode))
+            }
+        }
+        setup.refuse("OPEN", .failure)
         // LSTAT says nothing that explains these.
         await expect(failure) { try await setup.fileSystem.openRead(file, offset: 0) }
         await expect(failure) {
@@ -429,6 +536,26 @@ struct Unit_SFTP_Mapping {
         try await fileSystem.remove(path("/folder"), isDirectory: true)
         try await fileSystem.remove(path("/file"), isDirectory: false)
         #expect(setup.wire.dropFirst(count) == ["RMDIR /folder", "REMOVE /file"])
+    }
+
+    /// SFTPGo answers FAILURE also when the item is no folder.
+    @Test func aRefusedRMDIRIsExplainedByLSTAT() async throws {
+        let setup = try await MappingSetup()
+        setup.server.put(bytes("/file"), Data())
+        setup.server.putFolder(bytes("/folder"))
+        setup.server.putLink(bytes("/link"), to: "/folder")
+        setup.refuse("RMDIR", .failure)
+        for (name, error) in [
+            ("/file", VFSError.notADirectory(path("/file"))), ("/link", .notADirectory(path("/link"))),
+            ("/folder", .directoryNotEmpty(path("/folder"))),
+            // LSTAT says nothing that explains it.
+            ("/none", failure),
+        ] {
+            let count = setup.wire.count
+            await expect(error) { try await setup.fileSystem.remove(path(name), isDirectory: true) }
+            #expect(setup.wire.dropFirst(count) == ["RMDIR \(name)", "LSTAT \(name)"])
+        }
+        #expect(setup.server.paths == ["/file", "/folder", "/link"])
     }
 
     // MARK: rename
@@ -633,17 +760,41 @@ struct Unit_SFTP_Mapping {
                 SFTPAttributes(permissions: 0o600, times: .init(accessed: .max, modified: .max))
             ),
         ])
-    func setAttributesIsOneSETSTAT(_ changes: AttributeChanges, _ expected: SFTPAttributes) async throws {
+    func setAttributesIsOneSETSTATAfterLSTAT(_ changes: AttributeChanges, _ expected: SFTPAttributes) async throws {
         let setup = try await MappingSetup()
         setup.server.put(bytes("/file"), Data())
         try await setup.fileSystem.setAttributes(path("/file"), changes)
-        guard case .setstat(_, let sent, let attributes) = setup.requests.first else {
+        #expect(setup.wire == ["LSTAT /file", "SETSTAT /file"])
+        guard case .setstat(_, _, let attributes) = setup.requests.last else {
             Issue.record("no SETSTAT")
             return
         }
-        #expect(sent == bytes("/file"))
         #expect(attributes == expected)
-        #expect(setup.wire.count == 1)
+    }
+
+    /// Every server that was tried changes the target of the link instead (protocols.md section 4.3).
+    @Test(
+        arguments: [
+            ("modified", AttributeChanges(modified: time(5))), ("permissions", AttributeChanges(permissions: 0o600)),
+            ("modified", AttributeChanges(modified: time(5), permissions: 0o600)),
+        ], ["/file", "/folder", "/none"])
+    func theAttributesOfALinkAreNeverSet(_ change: (String, AttributeChanges), _ target: String) async throws {
+        let setup = try await MappingSetup()
+        setup.server.put(bytes("/file"), Data())
+        setup.server.putFolder(bytes("/folder"))
+        setup.server.putLink(bytes("/link"), to: target)
+        await expect(.unsupported(operation: change.0)) {
+            try await setup.fileSystem.setAttributes(path("/link"), change.1)
+        }
+        #expect(setup.wire == ["LSTAT /link"])
+    }
+
+    @Test func setAttributesOfNothingSendsNoSETSTAT() async throws {
+        let setup = try await MappingSetup()
+        await expect(.notFound(path("/none"))) {
+            try await setup.fileSystem.setAttributes(path("/none"), AttributeChanges(permissions: 0o600))
+        }
+        #expect(setup.wire == ["LSTAT /none"])
     }
 
     @Test(
@@ -873,7 +1024,7 @@ struct Unit_SFTP_Mapping {
             (.noSuchFile, .notFound(source)),
             (.permissionDenied, .permissionDenied(source)),
             (.failure, .other(domain: "sftp", code: 4, message: #"no\u{1B}"#)),
-            (.badMessage, .protocolViolation(detail: "SFTP server calls LSTAT a bad message")),
+            (.badMessage, .other(domain: "sftp", code: 5, message: #"no\u{1B}"#)),
             (.noConnection, .connectionLost),
             (.connectionLost, .connectionLost),
             (.unsupported, .unsupported(operation: "LSTAT")),
@@ -885,6 +1036,21 @@ struct Unit_SFTP_Mapping {
             .reply(.status(id: request.id ?? 0, code: code, text: .init(message: bytes("no\u{1B}"), language: nil)))
         }
         await expect(expected) { try await setup.fileSystem.stat(source, followSymlinks: false) }
+        #expect(!setup.channel.hasEnded)
+    }
+
+    /// OpenSSH says BAD_MESSAGE of what it cannot do. It is the answer to that one request.
+    @Test func aBadMessageAnswerToARenameLeavesTheSessionUsable() async throws {
+        let setup = try await MappingSetup()
+        setup.server.putFolder(bytes("/folder"))
+        setup.refuse("RENAME /folder /folder/inner", .badMessage)
+        await expect(.other(domain: "sftp", code: 5, message: "")) {
+            try await setup.fileSystem.rename(path("/folder"), to: path("/folder/inner"), overwrite: false)
+        }
+        // The server refused it, not a check of the client.
+        try await setup.expectWire(["LSTAT /folder/inner", "RENAME /folder /folder/inner"])
+        let folder = try await setup.fileSystem.stat(path("/folder"), followSymlinks: false)
+        #expect(folder.kind == .directory)
         #expect(!setup.channel.hasEnded)
     }
 
@@ -918,6 +1084,7 @@ struct Unit_SFTP_Mapping {
     func aReplyOfTheWrongTypeEndsTheSession(_ operation: Operation) async throws {
         let setup = try await MappingSetup(extensions: operation == .rename ? [] : all)
         setup.server.putLink(bytes("/source"), to: "/none")
+        setup.server.put(bytes("/file"), Data())
         setup.server.override = { request in
             guard wire(request).hasPrefix(operation.request) else { return nil }
             return .reply(.data(id: request.id ?? 0, data: Data([1])))
@@ -962,7 +1129,7 @@ struct Unit_SFTP_Mapping {
             case .remove: try await fileSystem.remove(source)
             case .removeFolder: try await fileSystem.remove(source, isDirectory: true)
             case .rename, .posixRename: try await fileSystem.rename(source, to: target, overwrite: true)
-            case .set: try await fileSystem.setAttributes(source, AttributeChanges(permissions: 0o600))
+            case .set: try await fileSystem.setAttributes(path("/file"), AttributeChanges(permissions: 0o600))
             case .copy: try await fileSystem.copyWithinFileSystem(source, to: target, progress: nil)
             case .space: _ = try await fileSystem.freeSpace(at: source)
             case .link: try await fileSystem.createSymlink(at: target, target: "a")
@@ -1072,14 +1239,16 @@ struct MappingSetup: Sendable {
 
     init(
         server: ScriptedFileServer = ScriptedFileServer(), extensions: Set<SFTPExtension> = [],
-        options: SFTPOptions = SFTPOptions(), gaps: SFTPGapRecord = SFTPGapRecord(), clock: ManualClock = ManualClock()
+        options: SFTPOptions = SFTPOptions(), gaps: SFTPGapRecord = SFTPGapRecord(), clock: ManualClock = ManualClock(),
+        takesBackslashForSlash: Bool = false
     ) async throws {
         self.server = server
         let (session, channel) = try await server.session(extensions: extensions, clock: clock)
         self.channel = channel
         first = channel.requests.count
         fileSystem = SFTPFileSystem(
-            id: .connection(UUID()), session: session, options: options, gaps: gaps,
+            id: .connection(UUID()), session: session, takesBackslashForSlash: takesBackslashForSlash,
+            options: options, gaps: gaps,
             log: Log(.sftpBackend, sink: { [lines] in lines.append($0) }), copyLength: 4,
             temporaryName: { "aside" })
     }

@@ -59,7 +59,6 @@ struct SFTPSession: Sendable {
         // The rows of protocols.md section 4.5 that need no path: there is none of the user's here.
         case .status(_, let code, let text):
             switch code {
-            case .badMessage: throw VFSError.protocolViolation(detail: "SFTP server calls REALPATH a bad message")
             case .noConnection, .connectionLost: throw VFSError.connectionLost
             case .unsupported: throw VFSError.unsupported(operation: "realpath")
             default:

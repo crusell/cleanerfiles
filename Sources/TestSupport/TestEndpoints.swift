@@ -14,6 +14,8 @@ extension TestServer {
     public static let sshSwap = TestServer(name: "sshSwap", key: "CFM_TEST_SSH_SWAP")
     public static let sshNoSFTP = TestServer(name: "sshNoSFTP", key: "CFM_TEST_SSH_NOSFTP")
     public static let sshDropbear = TestServer(name: "sshDropbear", key: "CFM_TEST_SSH_DROPBEAR")
+    /// SFTP only, in a chroot.
+    public static let sshChroot = TestServer(name: "sshChroot", key: "CFM_TEST_SSH_CHROOT")
     public static let sshSFTPGo = TestServer(name: "sshSFTPGo", key: "CFM_TEST_SSH_SFTPGO")
     public static let ftpMain = TestServer(name: "ftpMain", key: "CFM_TEST_FTP_MAIN")
     public static let ftpTLS13 = TestServer(name: "ftpTLS13", key: "CFM_TEST_FTP_TLS13")

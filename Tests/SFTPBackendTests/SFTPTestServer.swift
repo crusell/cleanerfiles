@@ -7,58 +7,131 @@ import VFS
 @testable import SFTPBackend
 @testable import SSHTransport
 
-/// Logs in to a server of `TestEndpoints` with a key, opens the sftp subsystem and gives the channel to `body`. Ends the
-/// connection and removes the folder also when `body` throws.
+/// A login to a test server with the generated key. Whoever opens it calls close().
 ///
 /// No `ssh` of it tries an agent or a key of the real `~/.ssh`: `ssh` takes that folder from the password database and
 /// not from `HOME`, so the config of the test's home names a key that does not exist.
-func withSFTPChannel(to server: TestServer, _ body: (any SSHChannel) async throws -> Void) async throws {
-    let endpoint = try #require(TestEndpoints.current.value(for: server.key)).split(separator: ":")
-    let host = String(try #require(endpoint.first))
-    let port = try #require(endpoint.last.flatMap { UInt16($0) })
+final class SFTPTestConnection: Sendable {
+    private let transport: SSHProcessTransport
+    private let options: SFTPOptions
+    /// Holds everything that the connection writes.
+    private let root: String
+    /// One for the connection, also across its sessions.
+    private let gaps = SFTPGapRecord()
 
-    // Short, because the limit for the path of a socket is 104 bytes.
-    let root = "/tmp/cfm-\(UUID().uuidString.prefix(8))"
-    let files = FileManager.default
-    defer { try? files.removeItem(atPath: root) }
-    for folder in ["", "/home", "/home/.ssh", "/run"] {
-        try files.createDirectory(
-            atPath: root + folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    private init(transport: SSHProcessTransport, options: SFTPOptions, root: String) {
+        self.transport = transport
+        self.options = options
+        self.root = root
     }
-    try """
-    Host *
-      IdentityAgent none
-      IdentitiesOnly yes
-      IdentityFile \(root)/none
 
-    """.write(toFile: "\(root)/home/.ssh/config", atomically: true, encoding: .utf8)
-    // A copy, because `ssh` refuses a key that others can read.
-    let key = "\(root)/id_ed25519"
-    try files.copyItem(atPath: "\(try #require(TestEndpoints.keyDirectory))/id_ed25519", toPath: key)
-    try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: key)
+    static func open(to server: TestServer) async throws -> SFTPTestConnection {
+        let endpoint = try #require(TestEndpoints.current.value(for: server.key)).split(separator: ":")
+        let host = String(try #require(endpoint.first))
+        let port = try #require(endpoint.last.flatMap { UInt16($0) })
+        return try await open(host: host, port: port)
+    }
 
-    var spec = ConnectionSpec(name: "n", protocol: .sftp, host: host)
-    spec.port = port
-    spec.user = TestEndpoints.user
-    var options = SFTPOptions()
-    options.ssh.authentication = .key
-    options.ssh.privateKeyPath = key
-    spec.options = .sftp(options)
+    /// Any address, for the connect errors of C46. Leaves nothing behind when it throws.
+    static func open(host: String, port: UInt16) async throws -> SFTPTestConnection {
+        // Short, because the limit for the path of a socket is 104 bytes.
+        let root = "/tmp/cfm-\(UUID().uuidString.prefix(8))"
+        let files = FileManager.default
+        do {
+            for folder in ["", "/home", "/home/.ssh", "/run"] {
+                try files.createDirectory(
+                    atPath: root + folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            }
+            try """
+            Host *
+              IdentityAgent none
+              IdentitiesOnly yes
+              IdentityFile \(root)/none
 
-    let settings = SSHTransportSettings(
-        runtimeDirectory: "\(root)/run", knownHosts: KnownHostsStore(path: "\(root)/known_hosts"),
-        homeDirectory: "\(root)/home", userName: "test", authSocket: nil, askpassPath: askpassTool.path)
-    let transport = SSHProcessTransport(settings: settings, connection: UUID(), peerCheck: .none)
-    do {
-        try await transport.connect(spec, prompts: HostKeyApproval())
-        try await body(try await transport.openSubsystem("sftp"))
-    } catch {
+            """.write(toFile: "\(root)/home/.ssh/config", atomically: true, encoding: .utf8)
+            // A copy, because `ssh` refuses a key that others can read.
+            let key = "\(root)/id_ed25519"
+            try files.copyItem(atPath: "\(try #require(TestEndpoints.keyDirectory))/id_ed25519", toPath: key)
+            try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: key)
+
+            var spec = ConnectionSpec(name: "n", protocol: .sftp, host: host)
+            spec.port = port
+            spec.user = TestEndpoints.user
+            var options = SFTPOptions()
+            options.ssh.authentication = .key
+            options.ssh.privateKeyPath = key
+            spec.options = .sftp(options)
+
+            let settings = SSHTransportSettings(
+                runtimeDirectory: "\(root)/run", knownHosts: KnownHostsStore(path: "\(root)/known_hosts"),
+                homeDirectory: "\(root)/home", userName: "test", authSocket: nil, askpassPath: askpassTool.path)
+            let transport = SSHProcessTransport(settings: settings, connection: UUID(), peerCheck: .none)
+            do {
+                try await transport.connect(spec, prompts: HostKeyApproval())
+            } catch {
+                await transport.disconnect()
+                throw error
+            }
+            return SFTPTestConnection(transport: transport, options: options, root: root)
+        } catch {
+            try? files.removeItem(atPath: root)
+            throw error
+        }
+    }
+
+    func openChannel() async throws -> any SSHChannel {
+        try await transport.openSubsystem("sftp")
+    }
+
+    /// A session of its own on this connection.
+    func openFileSystem(id: FileSystemID) async throws -> SFTPFileSystem {
+        try await SFTPFileSystem.open(id: id, on: transport, options: options, gaps: gaps)
+    }
+
+    /// Ends ssh, checks that no process and no socket is left, and removes the temporary folder.
+    func close() async throws {
         await transport.disconnect()
+        let files = FileManager.default
+        defer { try? files.removeItem(atPath: root) }
+        #expect(try files.contentsOfDirectory(atPath: "\(root)/run") == [])
+        #expect(try await remainingProcesses(under: root) == [])
+    }
+}
+
+/// Logs in to a server of `TestEndpoints`, opens the sftp subsystem and gives the channel to `body`. Closes the
+/// connection also when `body` throws.
+func withSFTPChannel(to server: TestServer, _ body: (any SSHChannel) async throws -> Void) async throws {
+    let connection = try await SFTPTestConnection.open(to: server)
+    do {
+        try await body(try await connection.openChannel())
+    } catch {
+        // The error of the body is the one to report.
+        try? await connection.close()
         throw error
     }
-    await transport.disconnect()
-    #expect(try files.contentsOfDirectory(atPath: "\(root)/run") == [])
-    #expect(try await remainingProcesses(under: root) == [])
+    try await connection.close()
+}
+
+/// Opens a connection and one file system, runs body and closes both, also when body throws.
+func withSFTPFileSystem(
+    on server: TestServer, id: FileSystemID, _ body: (SFTPFileSystem) async throws -> Void
+) async throws {
+    let connection = try await SFTPTestConnection.open(to: server)
+    do {
+        let fileSystem = try await connection.openFileSystem(id: id)
+        do {
+            try await body(fileSystem)
+        } catch {
+            await fileSystem.disconnect()
+            throw error
+        }
+        await fileSystem.disconnect()
+    } catch {
+        // The first error is the one to report.
+        try? await connection.close()
+        throw error
+    }
+    try await connection.close()
 }
 
 /// Accepts the key of the host and refuses every other question.
