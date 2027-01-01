@@ -58,14 +58,26 @@ struct Fault_SFTP_Bandwidth {
                 }
                 let time = await ContinuousClock().measure { await aborted.abort() }
                 #expect(time < .seconds(1))
-                // Not all of it has an answer yet.
-                #expect(await aborted.leavesGap)
+                // Not all of it has an answer yet, which is no gap.
+                #expect(await !aborted.leavesGap)
+                // Refused without a request, which would wait behind the data.
+                await #expect(throws: VFSError.unsupported(operation: "resume")) {
+                    _ = try await files.openWrite(first, options: WriteOptions(mode: .resume(at: 1)))
+                }
 
                 try await rest.value
                 let isSame = try await files.readAll(second) == content
                 #expect(isSame)
                 // The answers came after all, and none was a refusal.
-                try await waitUntil { await !aborted.leavesGap }
+                try await waitUntil {
+                    // As the engine does it: at the size that the server states.
+                    let size = try #require(try await files.stat(first, followSymlinks: false).size)
+                    let options = WriteOptions(mode: .resume(at: size))
+                    guard let resumed = try? await files.openWrite(first, options: options) else { return false }
+                    await resumed.abort()
+                    return true
+                }
+                #expect(await !aborted.leavesGap)
             }
         }
     }

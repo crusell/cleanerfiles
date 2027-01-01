@@ -1,5 +1,6 @@
 import EngineProtocol
 import Foundation
+import InMemoryFS
 import TestSupport
 import Testing
 import VFS
@@ -40,8 +41,11 @@ struct Fault_Transfer_ServerRestart {
                 ? (test.source, test.remoteFolder()) : (test.remoteFolder(), test.back)
             let from = upload ? test.local : try await test.remote()
             let tree = try source.appending("tree")
-            try await makeTree(tree, in: from)
-            let original = try await from.contents(below: source)
+            try await TreeBuilder.build([Self.tree], in: source, on: from)
+            // Not read back from the server.
+            let memory = InMemoryFileSystem()
+            try await TreeBuilder.build([Self.tree], in: .root, on: memory)
+            let original = try await memory.contents(below: .root)
 
             let (sourceID, targetID): (FileSystemID, FileSystemID) =
                 upload ? (.local, test.remoteID) : (test.remoteID, .local)
@@ -69,17 +73,14 @@ struct Fault_Transfer_ServerRestart {
     }
 
     /// 20 folders with 20 small files each, and the large file.
-    private func makeTree(_ tree: VFSPath, in files: any FileSystem) async throws {
-        try await files.createDirectory(tree)
-        try await files.writeFile(
-            try tree.appending("large"), SeededContent(seed: 61).bytes(at: 0, count: Self.largeSize))
-        for number in 0..<20 {
-            let folder = try tree.appending("folder \(number)")
-            try await files.createDirectory(folder)
-            for file in 0..<20 {
-                try await files.writeFile(
-                    try folder.appending("\(file)"), SeededContent(seed: UInt64(file)).bytes(at: 0, count: file * 300))
-            }
-        }
-    }
+    private static let tree = TreeNode(
+        "tree",
+        .directory(
+            [TreeNode("large", .file(size: UInt64(largeSize), seed: 61))]
+                + (0..<20).map { number in
+                    TreeNode(
+                        "folder \(number)",
+                        .directory(
+                            (0..<20).map { TreeNode("\($0)", .file(size: UInt64($0 * 300), seed: UInt64($0))) }))
+                }))
 }

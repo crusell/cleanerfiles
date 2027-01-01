@@ -92,8 +92,10 @@ final class SFTPTestConnection: Sendable {
     }
 
     /// A session of its own on this connection.
-    func openFileSystem(id: FileSystemID) async throws -> SFTPFileSystem {
-        try await SFTPFileSystem.open(id: id, on: transport, options: options, gaps: gaps)
+    func openFileSystem(
+        id: FileSystemID, timeLimits: SFTPTimeLimits = SFTPTimeLimits()
+    ) async throws -> SFTPFileSystem {
+        try await SFTPFileSystem.open(id: id, on: transport, options: options, gaps: gaps, timeLimits: timeLimits)
     }
 
     /// Ends ssh, checks that no process and no socket is left, and removes the temporary folder.
@@ -119,11 +121,12 @@ func withSFTPChannel(to server: TestServer, _ body: (any SSHChannel) async throw
 
 /// Opens a connection and one file system, runs body and closes both, also when body throws.
 func withSFTPFileSystem(
-    on server: TestServer, id: FileSystemID, _ body: (SFTPFileSystem) async throws -> Void
+    on server: TestServer, id: FileSystemID, timeLimits: SFTPTimeLimits = SFTPTimeLimits(),
+    _ body: (SFTPFileSystem) async throws -> Void
 ) async throws {
     let connection = try await SFTPTestConnection.open(to: server)
     try await withCleanup {
-        let fileSystem = try await connection.openFileSystem(id: id)
+        let fileSystem = try await connection.openFileSystem(id: id, timeLimits: timeLimits)
         try await withCleanup {
             try await body(fileSystem)
         } cleanup: {

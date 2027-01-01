@@ -482,7 +482,7 @@ extension Unit_SFTP_FileIO {
         let setup = try await Setup()
         let sink = try await setup.abortedTooEarly()
         #expect(setup.gaps.contains(target))
-        #expect(await sink.leavesGap, "Its ending still waits for replies")
+        #expect(await !sink.leavesGap, "Its ending still waits for replies, and the mark would outlast them")
         let sent = setup.requests.count
         await expect(.unsupported(operation: "resume")) {
             try await setup.open(WriteOptions(mode: .resume(at: 4)))
@@ -510,6 +510,7 @@ extension Unit_SFTP_FileIO {
             }
             try await waitUntil { setup.closes == 2 && setup.server.openHandles == 0 }
             try await setup.expectGap(late == .refusal)
+            #expect(await sink.leavesGap == (late == .refusal))
         case .lost:
             setup.channel.fail(.connectionLost)
             try await waitUntil { !setup.gaps.contains(target) }
@@ -517,6 +518,7 @@ extension Unit_SFTP_FileIO {
             setup.channel.fail(.connectionLost)
             try await setup.channel.waitForEnd()
             try await setup.expectGap(true)
+            #expect(await sink.leavesGap)
         }
         #expect(!setup.kinds.contains("FSETSTAT"))
         #expect(!setup.kinds.contains("REMOVE"))

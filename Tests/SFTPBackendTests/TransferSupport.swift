@@ -160,11 +160,9 @@ struct Transfers {
 
     /// Submits the job and waits for it to complete.
     func run(_ spec: JobSpec) async throws {
-        let (ends, id) = (ends, try await queue.submit(spec))
-        try await withDeadline(.seconds(20)) {
-            while !ends.values.contains(where: { $0.id == id }) { try await Task.sleep(for: .milliseconds(10)) }
-        }
-        try #require(ends.values.last { $0.id == id }?.state == .completed)
+        let id = try await queue.submit(spec)
+        let state = try await end(of: id, within: .seconds(20))
+        try #require(state == .completed)
     }
 
     /// Submits the job and does not wait for it.

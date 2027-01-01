@@ -15,6 +15,9 @@ import VFS
     .tags(.fault, .ssh), .serialized, .timeLimit(.minutes(2)), .faultTier, .requires(.sshMain), .faultReset,
     .serverEvidence("sshd-main"))
 struct Fault_Transfer_Cancellation {
+    /// More than the buffers on the way hold.
+    private static let content = SeededContent(seed: 51).bytes(at: 0, count: 64 * mebibyte)
+
     enum Condition: CaseIterable {
         case healthy, capped, blackholed, paused
 
@@ -33,17 +36,15 @@ struct Fault_Transfer_Cancellation {
 
     @Test(arguments: Condition.allCases, [true, false])
     func aCancelEndsTheJobAndItsProcess(_ condition: Condition, upload: Bool) async throws {
-        // More than the buffers on the way hold.
-        let content = SeededContent(seed: 51).bytes(at: 0, count: 64 * mebibyte)
         let (memory, sent, clients, begun) = (
             InMemoryFileSystem(), SentBytes(), Recorder<pid_t>(), Recorder<Void>()
         )
         try await withFaultFolder { folder in
             let remote = try folder.appending("f")
             if upload {
-                try await memory.writeFile(try inMemory("f"), content)
+                try await memory.writeFile(try inMemory("f"), Self.content)
             } else {
-                try await onTheServer { try await $0.writeFile(remote, content) }
+                try await onTheServer { try await $0.writeFile(remote, Self.content) }
             }
             let sftp = try await SFTPSide.open()
             let journal = FileManager.default.temporaryDirectory.appendingPathComponent("fault-\(UUID().uuidString)")

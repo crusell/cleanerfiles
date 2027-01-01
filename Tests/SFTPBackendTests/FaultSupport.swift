@@ -48,19 +48,7 @@ func removeFaults() async throws {
 
 /// A session with the short limits on a login of its own.
 func withFaultedSession(_ body: (SFTPFileSystem) async throws -> Void) async throws {
-    let connection = try await SFTPTestConnection.open(to: .sshMain)
-    try await withCleanup {
-        let files = try await SFTPFileSystem.open(
-            id: .connection(UUID()), on: CountingProvider(connection: connection), options: SFTPOptions(),
-            gaps: SFTPGapRecord(), timeLimits: faultLimits)
-        try await withCleanup {
-            try await body(files)
-        } cleanup: {
-            await files.disconnect()
-        }
-    } cleanup: {
-        try await connection.close()
-    }
+    try await withSFTPFileSystem(on: .sshMain, id: .connection(UUID()), timeLimits: faultLimits, body)
 }
 
 /// One copy of `f` by the real transfer queue, between memory and a folder of `sshd-main`. Each transfer session has a
@@ -101,7 +89,7 @@ struct FaultedCopy {
     var afterFailure: @Sendable () async throws -> Void = removeFaults
 
     /// Copies `f` from the root of the memory to the folder, or the other way, until the job ends or is paused.
-    func run(upload: Bool, within limit: Duration = .seconds(90)) async throws -> Result {
+    func run(upload: Bool) async throws -> Result {
         let id = FileSystemID.connection(UUID())
         let ends = Recorder<Job>()
         let progress = Recorder<(at: ContinuousClock.Instant, JobProgress)>()
@@ -133,7 +121,7 @@ struct FaultedCopy {
                 let file = Location(fileSystem: source.fileSystem, path: try source.path.appending("f"))
                 try await queue.submit(
                     JobSpec(operation: .copy(sources: [SourceRef(location: file)], destinationDirectory: target)))
-                try await withDeadline(limit) {
+                try await withDeadline(.seconds(90)) {
                     while ends.values.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
                 }
             } cleanup: {
@@ -155,12 +143,12 @@ struct FaultedCopy {
         let onStart: @Sendable () async throws -> Void
         let afterFailure: @Sendable () async throws -> Void
         let errors = Recorder<VFSError>()
-        let starts = Recorder<ContinuousClock.Instant>()
+        let starts = Recorder<Void>()
         let failures = Recorder<ContinuousClock.Instant>()
         private let path = DataPath()
 
         func perform(_ work: ItemWork) async throws -> ItemDetails {
-            starts.append(.now)
+            starts.append(())
             if starts.values.count == 1 { try await onStart() }
             do {
                 return try await path.perform(work)
@@ -247,8 +235,7 @@ struct FaultedCopy {
 /// changed before the run.
 @discardableResult
 func copyWithFault(
-    _ content: Data, upload: Bool, in folder: VFSPath, within limit: Duration = .seconds(90),
-    _ change: (inout FaultedCopy) -> Void
+    _ content: Data, upload: Bool, in folder: VFSPath, _ change: (inout FaultedCopy) -> Void
 ) async throws -> FaultedCopy.Result {
     var copy = FaultedCopy(folder: folder)
     change(&copy)
@@ -258,7 +245,7 @@ func copyWithFault(
     } else {
         try await onTheServer { try await $0.writeFile(remote, content) }
     }
-    let result = try await copy.run(upload: upload, within: limit)
+    let result = try await copy.run(upload: upload)
     try #require(result.state == .completed, "\(result.errors)")
     // Apart, because a failed expectation would print the content.
     if upload {

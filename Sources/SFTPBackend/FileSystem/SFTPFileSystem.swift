@@ -327,7 +327,7 @@ package final class SFTPFileSystem: FileSystem {
         } catch {
             var error = error
             // Before the removal, which frees space.
-            if case VFSError.other("sftp", 4, _) = error, (try? await freeSpace(at: to)) == 0 {
+            if (error as? VFSError)?.isFailure == true, (try? await freeSpace(at: to)) == 0 {
                 error = VFSError.insufficientSpace
             }
             // Both are on their way when the caller hears of the error, so they cannot meet a later file of this name.
