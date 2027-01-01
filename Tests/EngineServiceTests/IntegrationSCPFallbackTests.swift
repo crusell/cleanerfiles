@@ -94,37 +94,71 @@ struct Integration_SCP_Fallback {
             #expect(try await listsTheHome(test))
         }
     }
+}
 
-    // MARK: Helpers
-
-    private func harness(
-        on server: TestServer, adjust: @escaping @Sendable (inout ConnectionSpec) -> Void = { _ in }
-    ) throws -> SSHPoolHarness {
-        let parts = try #require(TestEndpoints.current.value(for: server.key)).split(separator: ":")
-        let links = SFTPLinks { spec, settings in
-            SSHProcessTransport(settings: settings, connection: spec.id, peerCheck: .none)
+/// The fallback over a connection with a round trip of 200 ms, where the server's refusal of the `sftp` channel comes
+/// after `ssh -O check` has answered (protocols.md section 4.2, step 1). Only toxiproxy is reset afterwards.
+@Suite(
+    .tags(.fault, .ssh), .serialized, .timeLimit(.minutes(2)), .faultTier, .requires(.sshNoSFTP),
+    FaultResetTrait(cleanups: [{ try await #require(Toxiproxy.current).reset() }]))
+struct Fault_SCP_Fallback {
+    @Test func aSlowServerWithoutSFTPFallsBack() async throws {
+        try await slowDown("sshd-nosftp")
+        try await withSSHPool(harness(on: .sshNoSFTP)) { test in
+            try await test.connect().value
+            #expect(try await isLimited(test))
+            #expect(test.passwordQuestions == 2)
+            #expect(try await listsTheHome(test))
         }
-        let registry = BackendRegistry()
-        registry.register(.sftp, links.makeLink)
-        registry.register(.scp, links.makeLegacyLink)
-        var options = SSHPoolHarness.Options()
-        options.makeLink = { try registry.makeLink(for: $0, $1) }
-        options.adjustSpec = adjust
-        return try SSHPoolHarness(
-            host: String(parts[0]), port: try #require(UInt16(parts[1])), user: try #require(TestEndpoints.user),
-            password: try #require(TestEndpoints.password), options: options)
     }
 
-    private func isLimited(_ test: SSHPoolHarness) async throws -> Bool {
-        try await test.pools.fileSystem(test.spec.id).capabilities(at: .root).limited
+    @Test(.requires(.sshMain)) func aSlowServerWithSFTPStaysSFTP() async throws {
+        try await slowDown("sshd-main")
+        try await withSSHPool(harness(on: .sshMain)) { test in
+            try await test.connect().value
+            #expect(try await !isLimited(test))
+            #expect(test.passwordQuestions == 1)
+        }
     }
 
-    private func listsTheHome(_ test: SSHPoolHarness) async throws -> Bool {
-        let files = try await test.pools.fileSystem(test.spec.id)
-        var names: [String] = []
-        for try await batch in files.list(try DiskFileSystem.path("/home/test")) { names += batch.map(\.name.display) }
-        return names.contains("seed")
+    /// A round trip of 200 ms.
+    private func slowDown(_ proxy: String) async throws {
+        let toxiproxy = try #require(Toxiproxy.current)
+        for direction in [Toxic.Direction.upstream, .downstream] {
+            try await toxiproxy.add(.latency(.milliseconds(100), direction), to: proxy)
+        }
     }
+}
+
+// MARK: Helpers
+
+private func harness(
+    on server: TestServer, adjust: @escaping @Sendable (inout ConnectionSpec) -> Void = { _ in }
+) throws -> SSHPoolHarness {
+    let parts = try #require(TestEndpoints.current.value(for: server.key)).split(separator: ":")
+    let links = SFTPLinks { spec, settings in
+        SSHProcessTransport(settings: settings, connection: spec.id, peerCheck: .none)
+    }
+    let registry = BackendRegistry()
+    registry.register(.sftp, links.makeLink)
+    registry.register(.scp, links.makeLegacyLink)
+    var options = SSHPoolHarness.Options()
+    options.makeLink = { try registry.makeLink(for: $0, $1) }
+    options.adjustSpec = adjust
+    return try SSHPoolHarness(
+        host: String(parts[0]), port: try #require(UInt16(parts[1])), user: try #require(TestEndpoints.user),
+        password: try #require(TestEndpoints.password), options: options)
+}
+
+private func isLimited(_ test: SSHPoolHarness) async throws -> Bool {
+    try await test.pools.fileSystem(test.spec.id).capabilities(at: .root).limited
+}
+
+private func listsTheHome(_ test: SSHPoolHarness) async throws -> Bool {
+    let files = try await test.pools.fileSystem(test.spec.id)
+    var names: [String] = []
+    for try await batch in files.list(try DiskFileSystem.path("/home/test")) { names += batch.map(\.name.display) }
+    return names.contains("seed")
 }
 
 /// The SFTP options of `spec`, changed.

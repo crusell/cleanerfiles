@@ -44,17 +44,53 @@ final class SFTPLink: BackendLink {
         }
         do {
             try await transport.connect(spec, prompts: prompts)
-            set(isSCP: false)
+            // The server may refuse the master's `sftp` channel only after `ssh -O check` has answered, which ends the
+            // login. The first session shows it.
+            if try await opensSFTP() { return }
+            await transport.disconnect()
         } catch VFSError.other("ssh", _, _) {
-            // The master's `sftp` channel ended after the login without a failure of section 3.6: perhaps a server
-            // without SFTP. Once more with `cat`, which means a second login (roadmap.md section 9, gap 15).
-            try await transport.connect(legacySpec, prompts: prompts)
+            // The refusal came during the login.
+        }
+        // Perhaps a server without SFTP. Once more with `cat`, which means a second login (roadmap.md section 9,
+        // gap 15).
+        try await transport.connect(legacySpec, prompts: prompts)
+        do {
+            try await fallBack(allowed: fallsBack)
+        } catch {
+            await transport.disconnect()
+            throw error
+        }
+    }
+
+    /// On the master with `sftp`. False when the server has no SFTP: the session found no subsystem, or the master
+    /// ended without a failure of section 3.6. Any other failure, the loss of the network among them, is thrown.
+    private func opensSFTP() async throws -> Bool {
+        do {
+            set(isSCP: false, checked: try await openSFTP())
+            return true
+        } catch VFSError.unsupported(operation: "sftp subsystem") {
+            return false
+        } catch {
+            // What the session says of a master that ends meanwhile varies, `connectionLost` among it.
+            if case .other("ssh", _, _) = await lossOfMaster(within: .seconds(2)) { return false }
+            await transport.disconnect()
+            throw error
+        }
+    }
+
+    /// Why the master ended, if it does within `limit`.
+    private func lossOfMaster(within limit: Duration) async -> VFSError? {
+        let end = ContinuousClock.now + limit
+        while true {
             do {
-                try await fallBack(allowed: fallsBack)
+                _ = try await transport.terminalInvocation()
+            } catch let error as VFSError {
+                return error
             } catch {
-                await transport.disconnect()
-                throw error
+                return nil
             }
+            guard ContinuousClock.now < end else { return nil }
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return nil }
         }
     }
 
