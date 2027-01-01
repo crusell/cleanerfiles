@@ -8,6 +8,6 @@ COPY --chmod=755 entrypoint.sh /usr/local/bin/entrypoint.sh
 EXPOSE 22
 ENTRYPOINT ["entrypoint.sh"]
 
-# sshd-nosftp: the legacy scp tests list with GNU ls there.
+# sshd-nosftp: the legacy scp tests list with GNU ls there, and use bash, fish and tcsh as login shells.
 FROM base AS nosftp
-RUN apk add --no-cache coreutils
+RUN apk add --no-cache coreutils bash fish tcsh

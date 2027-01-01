@@ -36,6 +36,28 @@ else
 fi
 chmod 755 "$home"
 
+# --- Users of the legacy scp tests (M7-T10): login shells other than sh, and one whose start-up file prints ---
+# Each is the test user's name with a suffix, with the same password. The main user above is unchanged.
+add_shell_user() {
+    name="$user-$1"
+    shell=$2
+    grep -qx "$shell" /etc/shells || echo "$shell" >>/etc/shells
+    if ! id "$name" >/dev/null 2>&1; then
+        adduser -D -H -u "$3" -h "/home/$name" -s "$shell" "$name"
+    fi
+    echo "$name:$password" | chpasswd 2>/dev/null || fail "could not set the password of $name"
+    install -d -m 755 -o "$name" -g "$name" "/home/$name"
+}
+if [ "$conf" = nosftp ]; then
+    add_shell_user bash /bin/bash 1001
+    add_shell_user fish /usr/bin/fish 1002
+    add_shell_user tcsh /bin/tcsh 1003
+    add_shell_user noisy /bin/bash 1004
+    # bash reads .bashrc when the server runs a command, so this prints before every script, on both streams.
+    printf '%s\n' 'echo "Welcome from .bashrc"' 'echo "A warning from .bashrc" >&2' >"/home/$user-noisy/.bashrc"
+    chown "$user-noisy:$user-noisy" "/home/$user-noisy/.bashrc"
+fi
+
 # --- Keys, as root-owned copies outside the home ---
 install -m 600 "$generated/pki/hostkeys/$conf" /etc/ssh/host_key
 install -m 644 "$generated/keys/authorized_keys" /etc/ssh/authorized_keys
