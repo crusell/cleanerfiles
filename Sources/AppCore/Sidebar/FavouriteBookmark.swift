@@ -60,7 +60,8 @@ private struct FolderIdentity: Equatable {
 }
 
 extension VFSPath {
-    fileprivate init?(_ url: URL) {
+    /// The raw bytes of the names, also when they are not UTF-8.
+    init?(_ url: URL) {
         let names = url.withUnsafeFileSystemRepresentation { path in
             path.map { Data(bytes: $0, count: strlen($0)).split(separator: UInt8(ascii: "/")) }
         }

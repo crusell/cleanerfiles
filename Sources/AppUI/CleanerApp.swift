@@ -18,7 +18,7 @@ public struct CleanerApp: App {
         .windowResizability(.contentMinSize)
         // SwiftUI brings windows back without their identifiers, so `MainWindows` opens them again itself.
         .restorationBehavior(.disabled)
-        .commands { AppCommands(help: help) }
+        .commands { AppCommands(help: help, windows: delegate.windows) }
 
         Window(Text("command.help.help", bundle: .module), id: HelpWindow.sceneID) {
             HelpWindow(model: help)
@@ -78,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quitGate.onHideWindows = { [weak self] in self?.hideWindows() }
         quitGate.onBringForward = { [weak self] in self?.showWindows() }
         quitGate.onEnding = { [prompts = engine.prompts] in prompts.cancelAll() }
+        NSApplication.shared.servicesProvider = self
         promptAttention = PromptAttention(conflicts: engine.conflicts)
         quitPrompt = QuitPrompt(gate: quitGate)
         dockProgress = DockProgress(transfers: engine.transfers)
@@ -85,6 +86,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { [engine, windows] in
             await engine.prepareCredentials(defaults: .standard) { try await windows.savedConnections() }
         }
+    }
+
+    /// "Open in CleanerFiles" in the Services menu, which Finder has in its context menu too. `NSServices` in
+    /// `scripts/Info.plist` has the name of this method.
+    @objc func openInCleanerFiles(
+        _ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString>
+    ) {
+        let items = Self.files(on: pasteboard)
+        showWindows()
+        NSApplication.shared.activate()
+        Task { await windows.open(items) }
+    }
+
+    static func files(on pasteboard: NSPasteboard) -> [URL] {
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+        // Finder can name a file by its number, without a path.
+        return (urls as? [NSURL] ?? []).compactMap(\.filePathURL)
     }
 
     /// After `.terminateLater` AppKit runs the run loop in the mode of a modal panel. That mode is one of the common

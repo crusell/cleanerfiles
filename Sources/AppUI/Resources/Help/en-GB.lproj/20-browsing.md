@@ -8,6 +8,13 @@
 - Choose **Go › Back**, **Go › Forward** or **Go › Enclosing Folder** to move between folders.
 - The **Go** menu also has your home folder, Desktop, Documents and Downloads. **Go › Recent Folders** has the folders you opened last, until you quit CleanerFiles.
 
+## Open a folder from Finder
+
+Right-click a folder in Finder and choose **Open in CleanerFiles**. It can be in the **Services** or **Quick Actions** submenu. The folder opens in the active pane, and CleanerFiles starts if it is not running.
+
+- For a file, CleanerFiles shows the folder that the file is in.
+- If the command is missing, open CleanerFiles once. You can switch it on and off in System Settings, in the list of services under the keyboard shortcuts.
+
 ## Show the enclosing folder as a row
 
 Choose **View › Show Parent Folder Row** to put a row named `..` at the top of every pane, in all windows. Choose it again to take the row away.
