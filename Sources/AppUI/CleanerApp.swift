@@ -100,9 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     static func files(on pasteboard: NSPasteboard) -> [URL] {
-        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
-        // Finder can name a file by its number, without a path.
-        return (urls as? [NSURL] ?? []).compactMap(\.filePathURL)
+        pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
     }
 
     /// After `.terminateLater` AppKit runs the run loop in the mode of a modal panel. That mode is one of the common

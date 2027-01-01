@@ -7,7 +7,7 @@ extension FolderServices {
     func folder(toShow items: [URL]) async -> VFSPath? {
         guard let files = fileSystem(.local) else { return nil }
         var enclosing: VFSPath?
-        for url in items where url.isFileURL && url.path(percentEncoded: false).hasPrefix("/") {
+        for url in items {
             guard let path = VFSPath(url), let entry = try? await files.stat(path, followSymlinks: true) else {
                 continue
             }

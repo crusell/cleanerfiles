@@ -11,16 +11,12 @@ struct Unit_App_ServicesEntry {
         #expect(AppDelegate.instancesRespond(to: NSSelectorFromString("openInCleanerFiles:userData:error:")))
     }
 
-    @Test("Only files are taken from the pasteboard, and a file that is named by its number gets its path")
+    @Test("Only files are taken from the pasteboard")
     func files() throws {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
-        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
-        let byNumber = try #require((folder as NSURL).fileReferenceURL() as NSURL?)
         let site = try #require(NSURL(string: "https://example.org"))
-        pasteboard.writeObjects([site, byNumber, NSURL(fileURLWithPath: "/usr")])
-        #expect(
-            AppDelegate.files(on: pasteboard).map { $0.standardizedFileURL.path }
-                == [folder.standardizedFileURL.path, "/usr"])
+        pasteboard.writeObjects([site, NSURL(fileURLWithPath: "/usr")])
+        #expect(AppDelegate.files(on: pasteboard).map(\.path) == ["/usr"])
     }
 }

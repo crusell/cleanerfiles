@@ -20,7 +20,7 @@ public final class MainWindow {
     private let store: WindowStore?
     /// Puts the window in front of the others, also when it is in the Dock.
     public var onBringToFront: (() -> Void)?
-    fileprivate var onOpened: (() -> Void)?
+    fileprivate var onOpened: ((MainWindow) -> Void)?
 
     init(
         model: WindowModel, services: FolderServices, sidebar: SidebarModel, eject: EjectModel, store: WindowStore?,
@@ -53,7 +53,7 @@ public final class MainWindow {
     public func didOpen() {
         store?.opened(model)
         prompts?.windowOpened(model.id)
-        onOpened?()
+        onOpened?(self)
     }
 
     public func didBecomeKey() {
@@ -206,16 +206,17 @@ public final class MainWindows {
         let window = MainWindow(
             model: model(id), services: services, sidebar: sidebar, eject: eject, store: store,
             prompts: prompts, conflicts: conflicts, coordinator: coordinator, openFile: openFile)
-        window.onOpened = { [weak self, weak window] in
-            guard let self, let window else { return }
-            hasOpenedWindow = true
-            guard let folder = folderForNextWindow else { return }
-            folderForNextWindow = nil
-            window.show(folder)
-        }
+        window.onOpened = { [weak self] in self?.opened($0) }
         windows = windows.filter { $0.value.window != nil }
         windows[id] = Weak(window: window)
         return window
+    }
+
+    private func opened(_ window: MainWindow) {
+        hasOpenedWindow = true
+        guard let folder = folderForNextWindow else { return }
+        folderForNextWindow = nil
+        window.show(folder)
     }
 
     /// Shows what another app has selected (ui.md section 12): the first folder, or else the folder that the first item is

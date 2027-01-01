@@ -111,4 +111,10 @@ struct Unit_App_OpenFromFinder {
         await opening.value
         #expect(newWindows.values.count == (opensWindow ? 0 : 1))
     }
+
+    @Test("A file that is named by its number has its path")
+    func fileReference() throws {
+        let byNumber = try #require((URL(filePath: "/usr/bin") as NSURL).fileReferenceURL())
+        #expect(VFSPath(byNumber) == (try path("usr", "bin")))
+    }
 }
