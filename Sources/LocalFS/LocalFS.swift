@@ -8,6 +8,8 @@ public struct LocalFS: FileSystem {
     let listing: ListingMethod
     let coordination: FileCoordination
     let willBlock: @Sendable (VFSPath) -> Void
+    /// Somebody that this works for has the access to it and to what is below it.
+    private(set) var heldPlace: VFSPath?
     let queue = BlockingQueue()
 
     public init() {
@@ -27,6 +29,12 @@ public struct LocalFS: FileSystem {
     }
 
     public var id: FileSystemID { .local }
+
+    public func withAccessHeld(at path: VFSPath) -> any FileSystem {
+        var copy = self
+        copy.heldPlace = path
+        return copy
+    }
 
     /// The user's home folder, as the system spells it.
     public static let homeFolder =
