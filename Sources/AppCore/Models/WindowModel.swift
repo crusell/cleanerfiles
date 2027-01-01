@@ -90,6 +90,8 @@ public final class WindowModel {
     public var preparedListHasFocus = false
     /// To be shown over the window.
     public var transferListSheet: TransferListSheet?
+    /// Rename Items…, while its sheet is open.
+    public internal(set) var batchRename: BatchRenameModel?
     public let fileCommands: FileCommandsModel
     /// The same one in all windows.
     public let pasteboard: PasteboardModel
