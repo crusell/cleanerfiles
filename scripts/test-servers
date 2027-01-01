@@ -34,9 +34,7 @@ ssh-swap 2207 CFM_TEST_SSH_SWAP
 dropbear 2208 CFM_TEST_SSH_DROPBEAR
 sftpgo 2209 CFM_TEST_SSH_SFTPGO
 vsftpd-tls12 2121 CFM_TEST_FTP_MAIN
-vsftpd-tls13 2122 CFM_TEST_FTP_TLS13
 vsftpd-noreuse 2123 CFM_TEST_FTP_NOREUSE
-vsftpd-implicit 2990 CFM_TEST_FTPS_IMPLICIT
 vsftpd-legacy 2124 CFM_TEST_FTP_LEGACY
 vsftpd-selfsigned 2127 CFM_TEST_FTP_SELFSIGNED
 vsftpd-wronghost 2128 CFM_TEST_FTP_WRONGHOST
@@ -59,7 +57,9 @@ sftpgo-dav 8086 CFM_TEST_DAV_SFTPGO'
 images='sshd-main sshd-nosftp dropbear vsftpd-tls12 samba httpd nginx-dav hacdias pki'
 
 # The same for the servers that have no proxy: <service> <published port> <key in .env.generated>
-direct='vsftpd-badpasv 2125 CFM_TEST_FTP_BADPASV
+direct='vsftpd-tls13 2122 CFM_TEST_FTP_TLS13
+vsftpd-implicit 2990 CFM_TEST_FTPS_IMPLICIT
+vsftpd-badpasv 2125 CFM_TEST_FTP_BADPASV
 samba 4450 CFM_TEST_SMB_MAIN'
 
 # The services that hold files of the test user.

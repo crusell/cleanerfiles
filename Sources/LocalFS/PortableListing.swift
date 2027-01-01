@@ -28,15 +28,19 @@ func listPortably(
                 if code != 0 { throw posixError(code, directory) }
                 return nil
             }
-            // The record can be shorter than `dirent`, so the name is read where it is.
-            let start = (UnsafeRawPointer(record) + MemoryLayout<dirent>.offset(of: \.d_name)!)
-                .assumingMemoryBound(to: CChar.self)
-            let name = Data(bytes: start, count: strlen(start))
+            let name = recordName(record)
             if name == Data(".".utf8) || name == Data("..".utf8) { continue }
             let known = ItemAttributes(name: name, kind: Entry.Kind(directoryRecord: record.pointee.d_type))
             if let item = try attributes(of: name, in: descriptor, directory, orKnown: known) { return item }
         }
     }
+}
+
+/// The record can be shorter than `dirent`, so the name is read where it is.
+func recordName(_ record: UnsafeMutablePointer<dirent>) -> Data {
+    let start = (UnsafeRawPointer(record) + MemoryLayout<dirent>.offset(of: \.d_name)!)
+        .assumingMemoryBound(to: CChar.self)
+    return Data(bytes: start, count: strlen(start))
 }
 
 /// Both listers open a directory in this way.
@@ -105,13 +109,19 @@ func attributes(
     return item
 }
 
-/// Uses the volume of the parent directory for an item that is not followed, as a listing does.
+/// Uses the volume of the parent directory for an item that is not followed, as a listing does. The name is the one
+/// that is stored.
 func entry(at path: VFSPath, followSymlinks: Bool) throws -> Entry {
     var status = stat()
     try posixCall(path) { followSymlinks ? stat($0, &status) : lstat($0, &status) }
     let volume = try VolumeFacts(path: followSymlinks ? path : path.parent ?? .root)
     var maker = EntryMaker(directory: path.parent, volume: volume)
-    let name = path.components.last?.raw ?? Data("/".utf8)
+    #if canImport(Darwin)
+        // The volume of a followed item can be another one than that of its name.
+        let name = storedName(path, ignoresCase: followSymlinks ? nil : !volume.caseSensitive) ?? Data("/".utf8)
+    #else
+        let name = path.components.last?.raw ?? Data("/".utf8)
+    #endif
     let item = ItemAttributes(name: name, status: status)
     #if canImport(Darwin)
         let isAPackage = item.kind == .directory && isPackage(followSymlinks ? resolved(path) : path)

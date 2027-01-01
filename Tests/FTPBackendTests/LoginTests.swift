@@ -170,11 +170,10 @@ struct Transcript_FTP_Login {
     }
 
     @Test func nobodyListens() async throws {
-        let listener = try LoopbackSocket.listen()
-        listener.close()
+        // The kernel gives port 1 to nobody, unlike one that was just closed.
         await #expect(throws: VFSError.connectionRefused) {
             _ = try await FTPSession.connect(
-                to: spec(port: listener.port), makeTLSConfiguration: noTLS,
+                to: spec(port: 1), makeTLSConfiguration: noTLS,
                 needCredential: { _ in throw CancellationError() }
             )
         }

@@ -20,8 +20,12 @@ struct Unit_VFS_FTPServerFiles {
         let ftpd: FTPD
     }
 
-    /// Only this one has no proxies: it answers `PASV` with an address where nothing is.
-    private static let direct = "vsftpd-badpasv"
+    /// It answers `PASV` with an address where nothing is.
+    private static let wrongAddress = "vsftpd-badpasv"
+    /// The servers without proxies, each with its published control port and its own.
+    private static let direct: [String: (host: Int, container: Int)] = [
+        wrongAddress: (host: 2125, container: 21), "vsftpd-tls13": (2122, 21), "vsftpd-implicit": (2990, 990),
+    ]
 
     /// The settings in a file of the vsftpd image.
     private func settings(_ name: String) throws -> [String: String] {
@@ -68,7 +72,7 @@ struct Unit_VFS_FTPServerFiles {
             let first = try #require(settings["pasv_min_port"].flatMap(Int.init), "\(service)")
             let last = try #require(settings["pasv_max_port"].flatMap(Int.init), "\(service)")
             try #require(first <= last, "\(service)")
-            if service != Self.direct { #expect(settings["pasv_address"] == "127.0.0.1", "\(service)") }
+            if service != Self.wrongAddress { #expect(settings["pasv_address"] == "127.0.0.1", "\(service)") }
             ports[service] = first...last
         }
         for (service, lines) in try proFTPDConfigurations() {
@@ -138,7 +142,7 @@ struct Unit_VFS_FTPServerFiles {
     @Test func everyPassivePortHasAProxyWithTheSameNumber() throws {
         let proxies = try ServerFiles.proxies()
         let published = try published()
-        for (service, ports) in try passivePorts() where service != Self.direct {
+        for (service, ports) in try passivePorts() where Self.direct[service] == nil {
             #expect(ports.count == 4, "\(service)")
             for port in ports {
                 let found = proxies.filter { $0.upstream == "\(service):\(port)" }
@@ -169,13 +173,17 @@ struct Unit_VFS_FTPServerFiles {
         #expect(Set(passive).count == passive.count)
     }
 
-    @Test func theServerWithTheWrongAddressIsReachedDirectly() throws {
-        let direct = Self.direct
-        #expect(try configurations()[direct]?["pasv_address"] == "10.0.0.1")
-        #expect(try !ServerFiles.proxies().contains { $0.name.hasPrefix(direct) || $0.upstream.hasPrefix(direct) })
-        let ports = try #require(try passivePorts()[direct])
-        let published = try published().filter { $0.service == direct }
-        #expect(published.contains { $0.host == 2125 && $0.container == 21 })
+    @Test func theServerWithTheWrongAddressNamesIt() throws {
+        #expect(try configurations()[Self.wrongAddress]?["pasv_address"] == "10.0.0.1")
+    }
+
+    @Test(arguments: direct.keys.sorted())
+    func aServerWithoutProxiesIsReachedDirectly(service: String) throws {
+        let control = try #require(Self.direct[service])
+        #expect(try !ServerFiles.proxies().contains { $0.name.hasPrefix(service) || $0.upstream.hasPrefix(service) })
+        let ports = try #require(try passivePorts()[service])
+        let published = try published().filter { $0.service == service }
+        #expect(published.contains { $0.host == control.host && $0.container == control.container })
         for port in ports { #expect(published.contains { $0.host == port && $0.container == port }, "\(port)") }
     }
 }
