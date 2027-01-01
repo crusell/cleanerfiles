@@ -75,7 +75,8 @@ struct Fault_SFTP_Reset {
                         sizes.append(size)
                         await #expect(throws: VFSError.unsupported(operation: "resume")) {
                             try await files.session.openWrite(
-                                partial, options: WriteOptions(mode: .resume(at: size)), syncsOnFinish: false, gaps: gaps)
+                                partial, options: WriteOptions(mode: .resume(at: size)), syncsOnFinish: false,
+                                gaps: gaps)
                         }
                         try await files.remove(filler)
                     }

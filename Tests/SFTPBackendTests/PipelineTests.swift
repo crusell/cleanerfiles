@@ -527,6 +527,23 @@ struct Unit_SFTP_Pipeline {
         #expect(session.channel.requests.count == 2)
     }
 
+    /// Nobody waits for a late reply any more, so `ssh` gets no time to deliver one.
+    @Test(arguments: [false, true]) func closingWithUnansweredRequestsEndsTheChannelAtOnce(isAnswered: Bool)
+        async throws
+    {
+        let session = try await Session()
+        let call = await session.lstat(1)
+        try await session.channel.waitForRequests(2)
+        if isAnswered {
+            session.channel.send(answer(call.id, 1))
+            #expect(try await call.size == 1)
+        }
+        await session.pipeline.close()
+        #expect(session.channel.closeCount == 1)
+        #expect(session.channel.wasCancelled == !isAnswered)
+        if !isAnswered { await expect(.connectionLost) { try await call.task.valueInTime } }
+    }
+
     // MARK: Requests that are started now and waited for later
 
     @Test(arguments: [false, true]) func startedRequestsAreSentInTheirOrder(withPayload: Bool) async throws {
