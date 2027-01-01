@@ -2092,8 +2092,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Read first**: `testing.md` sections 5 (row `Transcript_HTTP_Errors`), 8.1 and 8.2 (F04, F05, F06, F07, F08, F11, F13, F15, F16, F17); `protocols.md` sections 7.5 and 8.4.
 - **Acceptance criteria**:
   - [ ] `CFM_TEST_FAULT=1 swift test --no-parallel --filter 'Fault_WebDAV_'` passes: F04 on `GET` resumes with `Range`; F05 on `PUT` restarts from byte 0 under the retry policy and the result is byte-exact; F07 reports completion only after the HTTP response; F08 detects a short body; F13 against the `*_SELFSIGNED`, `*_WRONGHOST`, `*_EXPIRED`, `CFM_TEST_TLS_12ONLY` and `_13ONLY` endpoints raises `confirmCertificate` with the right reason and sends no credential before the decision (`Fault_WebDAV_Certificates`, on macOS only, because Linux has no server-trust hook; S8); F16 maps `507`.
-  - [ ] `swift test --filter 'Transcript_HTTP_Errors'` passes for both backends: `503 SlowDown`, `Retry-After`, a redirect to another region, `507 Insufficient Storage`, a truncated body, and a server without a `DAV:` header.
-  - [ ] A TLS 1.1-only listener (transcript-independent local server) is refused by `HTTPTransport`.
+  - [x] `swift test --filter 'Transcript_HTTP_Errors'` passes for both backends: `503 SlowDown`, `Retry-After`, a redirect to another region, `507 Insufficient Storage`, a truncated body, and a server without a `DAV:` header.
+  - [x] A TLS 1.1-only listener (transcript-independent local server) is refused by `HTTPTransport` (`Unit_HTTP_ServerTrust`, macOS only).
 - **Out of scope**: Nextcloud-specific faults (nightly).
 - **Done, the WebDAV part**: the six `Fault_WebDAV_` suites against `httpd` and the WebDAV suite of `Transcript_HTTP_Errors`. F04, F05, F11 and F16 go through the real transfer queue, between memory and `httpd`. The fault tests take shorter time limits (`WebDAVTimeLimits`); those of the app are unchanged.
 - **Test server**: `httpd` got a tmpfs of 16 MB at `/full/`. It answers `507` there and keeps nothing.

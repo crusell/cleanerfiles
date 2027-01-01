@@ -110,10 +110,10 @@ struct Unit_Engine_EngineRequests {
         #expect(handler.cancelled.values == [true])
     }
 
-    /// The continuation traps when there are two answers.
+    /// The waiter traps when there are two answers.
     private func answer(_ channel: ChannelDouble, _ request: EngineRequest) async -> EngineRequestAnswer {
-        await withCheckedContinuation { continuation in
-            channel.ask(request) { continuation.resume(returning: $0) }
+        await cancellableWait(cancelled: .credential(.cancelled)) { waiter in
+            channel.ask(request) { waiter.resume(returning: $0) }
         }
     }
 }

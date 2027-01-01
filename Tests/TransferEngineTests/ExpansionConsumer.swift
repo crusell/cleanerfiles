@@ -39,7 +39,7 @@ actor ExpansionConsumer: ExpansionOwner {
     private var order = DirectoryOrder()
     private var waits = 0
     private var hasEnded = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var waiters: [Waiter<Void>] = []
     private var task: Task<Void, any Error>?
 
     /// Continues the job if the journal in `directory` has it already, in the mode `idle` only. `isKnown` false leaves it out of the journal.
@@ -143,10 +143,11 @@ actor ExpansionConsumer: ExpansionOwner {
         task?.cancel()
     }
 
-    /// Returns when `onWait` has been called `count` times in all, or false if the run ended before that.
+    /// Returns when `onWait` has been called `count` times in all, or false if the run ended or
+    /// the task was cancelled before that.
     func listerWaits(_ count: Int) async -> Bool {
-        while waits < count, !hasEnded {
-            await withCheckedContinuation { waiters.append($0) }
+        while waits < count, !hasEnded, !Task.isCancelled {
+            await cancellableWait(cancelled: ()) { waiters.append($0) }
         }
         return waits >= count
     }

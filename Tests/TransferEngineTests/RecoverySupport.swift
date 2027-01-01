@@ -651,19 +651,8 @@ private struct World: Sendable {
 /// Lets three runs of a scenario go on at a time. The suite makes thousands of them, and each blocks a thread of Swift's
 /// pool while it opens and closes journals: all scenarios at once left the other tests hardly a turn. Three take no
 /// longer than all.
-actor RecoveryTurns {
-    static let shared = RecoveryTurns()
-
-    private var free = 3
-    private var waiting: [CheckedContinuation<Void, Never>] = []
-
-    func take() async {
-        if free > 0 { free -= 1 } else { await withCheckedContinuation { waiting.append($0) } }
-    }
-
-    func giveBack() {
-        if waiting.isEmpty { free += 1 } else { waiting.removeFirst().resume() }
-    }
+enum RecoveryTurns {
+    static let shared = Turns(3)
 }
 
 extension RecoveryScenario {
