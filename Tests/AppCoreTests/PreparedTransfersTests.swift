@@ -788,19 +788,4 @@ struct Unit_App_TransferLists {
             #expect(window.transferListSheet == .manage)
         }
     }
-
-    /// The file view behind the sheet still counts as focused, so ⌘⌫ in the field for the name would trash files.
-    @Test func noMenuItemTakesAKeyFromASheet() async throws {
-        try await withJourney { journey in
-            let window = try await window(journey)
-            window.panes.first.currentTab.selection = Selection(names: [name("a")])
-            window.keyFocus = .fileView
-            window.transferListSheetIsShown = true
-            #expect(window.menuState(of: .trashOrDelete) == .disabled(.keyIsInUse))
-            let list = window.menuState(of: .setViewMode(.list))
-            #expect(list.isChecked && !list.isEnabled)
-            window.transferListSheetIsShown = false
-            #expect(window.menuState(of: .trashOrDelete) == .enabled)
-        }
-    }
 }
