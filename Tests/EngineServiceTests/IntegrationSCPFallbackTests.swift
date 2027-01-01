@@ -22,6 +22,7 @@ struct Integration_SCP_Fallback {
             try await test.connect().value
             #expect(try await isLimited(test))
             #expect(test.passwordQuestions == 2)
+            #expect(test.hostKeyQuestions == 1)
             #expect(try await listsTheHome(test))
 
             await test.disconnect()
@@ -32,9 +33,19 @@ struct Integration_SCP_Fallback {
     }
 
     @Test(.requires(.sshNoSFTP)) func withoutTheSwitchTheConnectionIsUnsupported() async throws {
-        let test = try harness(on: .sshNoSFTP) { $0.fallBackToSCP = false }
+        let test = try harness(on: .sshNoSFTP) { $0.options = .sftp(sftp($0) { $0.fallBackToSCP = false }) }
         try await withSSHPool(test) { test in
             await #expect(throws: VFSError.unsupported(operation: "sftp subsystem")) { try await test.connect().value }
+        }
+    }
+
+    /// A connection of type SCP cannot ask each time; the fallback of one that does still asks for the password.
+    @Test(.requires(.sshNoSFTP)) func aConnectionThatAsksEachTimeFallsBack() async throws {
+        let test = try harness(on: .sshNoSFTP) { $0.options = .sftp(sftp($0) { $0.ssh.authentication = .askEachTime }) }
+        try await withSSHPool(test) { test in
+            try await test.connect().value
+            #expect(try await isLimited(test))
+            #expect(test.passwordQuestions == 2)
         }
     }
 
@@ -71,8 +82,7 @@ struct Integration_SCP_Fallback {
     }
 
     @Test(.requires(.sshNoSFTP)) func aConnectionOfTypeSCPLogsInOnce() async throws {
-        let test = try harness(on: .sshNoSFTP) { _ in
-        } adjust: { spec in
+        let test = try harness(on: .sshNoSFTP) { spec in
             guard let ssh = spec.options.ssh else { return }
             spec.protocol = .scp
             spec.options = .scp(ssh)
@@ -88,21 +98,18 @@ struct Integration_SCP_Fallback {
     // MARK: Helpers
 
     private func harness(
-        on server: TestServer, options change: @escaping @Sendable (inout SFTPOptions) -> Void = { _ in },
-        adjust: @escaping @Sendable (inout ConnectionSpec) -> Void = { _ in }
+        on server: TestServer, adjust: @escaping @Sendable (inout ConnectionSpec) -> Void = { _ in }
     ) throws -> SSHPoolHarness {
         let parts = try #require(TestEndpoints.current.value(for: server.key)).split(separator: ":")
         let links = SFTPLinks { spec, settings in
             SSHProcessTransport(settings: settings, connection: spec.id, peerCheck: .none)
         }
+        let registry = BackendRegistry()
+        registry.register(.sftp, links.makeLink)
+        registry.register(.scp, links.makeLegacyLink)
         var options = SSHPoolHarness.Options()
-        options.makeLink = { spec, context in
-            spec.protocol == .scp ? try links.makeLegacyLink(spec, context) : try links.makeLink(spec, context)
-        }
-        options.adjustSpec = { spec in
-            spec.options = .sftp(sftp(spec, change))
-            adjust(&spec)
-        }
+        options.makeLink = { try registry.makeLink(for: $0, $1) }
+        options.adjustSpec = adjust
         return try SSHPoolHarness(
             host: String(parts[0]), port: try #require(UInt16(parts[1])), user: try #require(TestEndpoints.user),
             password: try #require(TestEndpoints.password), options: options)

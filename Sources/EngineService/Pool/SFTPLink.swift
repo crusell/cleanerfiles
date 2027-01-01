@@ -7,8 +7,10 @@ import VFS
 /// An SFTP connection, which becomes one of legacy SCP when the server has no SFTP and `ssh.fallBackToSCP` is on
 /// (protocols.md section 4.2, step 1).
 final class SFTPLink: BackendLink {
-    private enum Mode {
-        case sftp, scp
+    private struct State {
+        var isSCP = false
+        /// The session whose opening decided on the fallback, for the pool's first session.
+        var checked: BackendSession?
     }
 
     let transport: SSHProcessTransport
@@ -16,7 +18,7 @@ final class SFTPLink: BackendLink {
     private let options: SFTPOptions
     private let gaps: SFTPGapRecord
     private let memory: NoSFTPMemory
-    private let mode = Mutex(Mode.sftp)
+    private let state = Mutex(State())
 
     init(
         spec: ConnectionSpec, options: SFTPOptions, transport: SSHProcessTransport, gaps: SFTPGapRecord,
@@ -29,9 +31,6 @@ final class SFTPLink: BackendLink {
         self.memory = memory
     }
 
-    /// Whether the sessions are those of legacy SCP.
-    var isLegacySCP: Bool { mode.withLock { $0 == .scp } }
-
     func connect(prompts: ConnectionPrompts) async throws {
         // Starts nothing, and throws unless the master still stands.
         if (try? await transport.terminalInvocation()) != nil { return }
@@ -39,17 +38,17 @@ final class SFTPLink: BackendLink {
         let fallsBack = options.fallBackToSCP
         // Known to have no SFTP: the master carries `cat` from the start, and there is one login.
         if fallsBack, memory.remembers(spec) {
-            try await transport.connect(Self.legacy(spec, options), prompts: prompts)
-            mode.withLock { $0 = .scp }
+            try await transport.connect(legacySpec, prompts: prompts)
+            set(isSCP: true)
             return
         }
         do {
             try await transport.connect(spec, prompts: prompts)
-            mode.withLock { $0 = .sftp }
+            set(isSCP: false)
         } catch VFSError.other("ssh", _, _) {
             // The master's `sftp` channel ended after the login without a failure of section 3.6: perhaps a server
             // without SFTP. Once more with `cat`, which means a second login (roadmap.md section 9, gap 15).
-            try await transport.connect(Self.legacy(spec, options), prompts: prompts)
+            try await transport.connect(legacySpec, prompts: prompts)
             do {
                 try await fallBack(allowed: fallsBack)
             } catch {
@@ -62,25 +61,29 @@ final class SFTPLink: BackendLink {
     /// On a master with `cat`. Remembers the server only when the SCP probe has passed.
     private func fallBack(allowed: Bool) async throws {
         do {
-            let session = try await openSFTP()
             // The server has SFTP after all; the master with `cat` serves it as well.
-            await session.close()
-            mode.withLock { $0 = .sftp }
+            set(isSCP: false, checked: try await openSFTP())
             return
         } catch VFSError.unsupported(operation: "sftp subsystem") where allowed {
         }
-        _ = try await SCPFileSystem.open(id: .connection(spec.id), on: transport)
+        let session = try await openSCP()
         memory.remember(spec)
-        mode.withLock { $0 = .scp }
+        set(isSCP: true, checked: session)
     }
 
-    /// Each session probes the server again (protocols.md section 5.2).
+    private func set(isSCP: Bool, checked: BackendSession? = nil) {
+        state.withLock { $0 = State(isSCP: isSCP, checked: checked) }
+    }
+
+    /// Each session probes the server again (protocols.md section 5.2), except the first after a fallback, whose probe
+    /// has just passed.
     func openSession() async throws -> BackendSession {
-        if isLegacySCP {
-            let fileSystem = try await SCPFileSystem.open(id: .connection(spec.id), on: transport)
-            return BackendSession(fileSystem: fileSystem, close: {})
+        let (isSCP, checked) = state.withLock { state in
+            defer { state.checked = nil }
+            return (state.isSCP, state.checked)
         }
-        return try await openSFTP()
+        if let checked { return checked }
+        return try await isSCP ? openSCP() : openSFTP()
     }
 
     private func openSFTP() async throws -> BackendSession {
@@ -89,31 +92,39 @@ final class SFTPLink: BackendLink {
         return BackendSession(fileSystem: fileSystem, close: { await fileSystem.disconnect() })
     }
 
+    private func openSCP() async throws -> BackendSession {
+        BackendSession(fileSystem: try await SCPFileSystem.open(id: .connection(spec.id), on: transport), close: {})
+    }
+
     func waitForLoss() async -> VFSError { await transport.waitForLoss() }
 
-    func close() async { await transport.disconnect() }
+    func close() async {
+        await state.withLock { $0.checked.take() }?.close()
+        await transport.disconnect()
+    }
 
-    /// The same login, with a master that carries `cat` (protocols.md section 3.2).
-    private static func legacy(_ spec: ConnectionSpec, _ options: SFTPOptions) -> ConnectionSpec {
+    /// The same login, with a master that carries `cat` (protocols.md section 3.2). A connection of type SCP cannot
+    /// ask each time, which is a rule of what the app stores: `ssh` gets the same arguments for a password.
+    private var legacySpec: ConnectionSpec {
+        var ssh = options.ssh
+        if ssh.authentication == .askEachTime { ssh.authentication = .password }
         var legacy = spec
         legacy.protocol = .scp
-        legacy.options = .scp(options.ssh)
+        legacy.options = .scp(ssh)
         return legacy
     }
 }
 
 /// The SFTP connections whose server turned out to have no SFTP, for the life of the engine. A change to what the login
-/// depends on forgets it.
+/// depends on forgets it; the protocol is always SFTP.
 final class NoSFTPMemory: Sendable {
     private struct Login: Hashable {
-        let `protocol`: ConnectionProtocol
         let host: String
         let port: UInt16?
         let user: String?
         let options: ConnectionOptions
 
         init(_ spec: ConnectionSpec) {
-            `protocol` = spec.protocol
             host = spec.host
             port = spec.port
             user = spec.user

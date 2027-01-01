@@ -144,15 +144,10 @@ final class SSHPoolHarness: Sendable {
     /// `SSH_CONNECTION` of every session that was opened: client address and port, server address and port.
     var connectionsOfSessions: [String] { remoteConnections.values }
 
-    /// In a task, with the command given before this returns.
-    func connect() -> Task<Void, any Error> {
-        let work = pools.connect(spec, certificatePin: nil, prompts: broker)
-        return Task { try await work() }
-    }
-
-    /// With another spec of the same connection, as after an edit.
-    func connect(_ changed: ConnectionSpec) -> Task<Void, any Error> {
-        let work = pools.connect(changed, certificatePin: nil, prompts: broker)
+    /// In a task, with the command given before this returns. `changed` is another spec of the same connection, as after
+    /// an edit.
+    func connect(_ changed: ConnectionSpec? = nil) -> Task<Void, any Error> {
+        let work = pools.connect(changed ?? spec, certificatePin: nil, prompts: broker)
         return Task { try await work() }
     }
 
