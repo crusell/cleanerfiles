@@ -64,7 +64,7 @@ func spawn(
     let envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
     defer { for string in argv + envp { free(string) } }
     var pid = pid_t()
-    let code = posix_spawn(&pid, argv[0], &actions, &attributes, argv, envp)
+    let code = posix_spawn(&pid, argv[0]!, &actions, &attributes, argv, envp)
     guard code == 0 else { throw .posix(code) }
     return pid
 }
