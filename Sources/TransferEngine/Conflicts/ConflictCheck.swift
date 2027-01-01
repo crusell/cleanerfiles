@@ -64,7 +64,7 @@ struct ConflictCheck: Sendable {
 
     /// Before the item has written to the file, the snapshot is that of the lister, which can know the date less exactly than `stat`, or not.
     private func isSourceUnchanged(_ details: ItemDetails) -> Bool {
-        guard let earlier = details.sourceSnapshot else { return true }
+        guard let earlier = details.sourceSnapshot, earlier != .unwritten else { return true }
         let current = Snapshot(source)
         if details.step == .continuing { return earlier.isSameVersion(as: current) }
         guard earlier.size == current.size else { return false }

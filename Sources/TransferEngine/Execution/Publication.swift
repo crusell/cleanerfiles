@@ -40,6 +40,15 @@ struct Publication: Sendable {
         old = try directory.appending(name.oldName)
     }
 
+    /// The item has written nothing under its temporary name (`Snapshot.unwritten`), so what has content there is not its
+    /// own: another Mac uses the same name for the same file.
+    func isOfOther(_ details: ItemDetails) async throws -> Bool {
+        guard let tempName = details.tempName, details.sourceSnapshot == .unwritten,
+            let partial = try await fileSystem.entryIfPresent(at: directory.appending(tempName))
+        else { return false }
+        return partial.kind != .file || partial.size != 0
+    }
+
     /// Gives the complete temporary file its final name. Returns the details that are then true.
     ///
     /// Not to be cancelled: without an atomic rename the final name is empty for a moment.

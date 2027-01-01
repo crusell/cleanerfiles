@@ -61,7 +61,7 @@ package struct ItemCopy: Sendable {
                 try await destination.removeIfPresent(publication.old, isDirectory: false)
             }
         }
-        if let tempName = item.tempName {
+        if let tempName = item.tempName, try await !publication.isOfOther(ItemDetails(item)) {
             try await destination.removeIfPresent(publication.directory.appending(tempName), isDirectory: false)
         }
     }
@@ -118,6 +118,11 @@ private struct Attempt {
 
     mutating func run() async throws {
         let wasCopied = details.step == .copied
+        // Then it is asked about like any other.
+        if try await publication.isOfOther(details) {
+            details.tempName = nil
+            try await work.save(details)
+        }
         if try await !isPublished() {
             try await copyOrRaiseConflict()
         } else {
@@ -836,7 +841,7 @@ private struct Attempt {
 
     /// Runs the call that creates the file. The journal has the temporary name before the file exists, and forgets it
     /// if the file was not made: then one with that name belongs to somebody else. The same for an upload whose parts
-    /// are kept.
+    /// are kept. If only the answer is missing, the file can be there, and it is empty.
     private mutating func create<Created: Sendable>(
         _ isTemporary: Bool, _ check: ConflictCheck, keepsUpload: Bool = false,
         _ call: @Sendable () async throws -> Created
@@ -860,6 +865,12 @@ private struct Attempt {
         try await work.save(details)
         do {
             return try await call()
+        } catch let error as VFSError
+            where isTemporary && !isLink && [.connectionLost, .timedOut, .cancelled].contains(error)
+        {
+            details.sourceSnapshot = .unwritten
+            try? await work.save(details)
+            throw error
         } catch {
             if isTemporary || details.isDirectPartial {
                 details.tempName = nil
