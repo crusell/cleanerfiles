@@ -239,7 +239,7 @@ The binding is the text `v1|<protocol>|<host in lower case>|<port>|<user>`; for 
 
 | Event | Action |
 |---|---|
-| User ticks "Remember in Keychain" and the server accepts the secret | Add or update the item. A secret is stored only after a successful authentication, never before. |
+| User ticks "Remember in Keychain" and the server accepts the secret | Add or update the item. A secret is stored only after a successful authentication, never before. A later request for a password or passphrase in the same attempt discards the secret typed before it, because `ssh` may have given up on it; a later one-time code does not. So a passphrase is not remembered for a login that then also asks for a password. From the third request for the same secret in one attempt, answers of the Keychain counted, "Remember in Keychain" is hidden: `ssh` asks at most three times and may then log in another way, so a wrong third answer could not be told from a right one. |
 | Stored secret is rejected by the server | The item is kept; the user is prompted. It is replaced only if a newly typed secret succeeds and "Remember" is ticked. |
 | "Sync with iCloud" turned on for a connection | Add the synchronizable item, read it back, then delete the local item. |
 | "Sync with iCloud" turned off | Add the local item, read it back, then delete the synchronizable item. The deletion propagates, so the user's other Macs will ask for the secret again. |
@@ -256,7 +256,7 @@ Migration: version 1 is the first schema, so there is nothing to migrate from. T
 The engine asks the app with the engine-initiated request `needCredential(kind, fileSystem, prompt)`. The app applies these checks before answering, because the engine is the process most exposed to hostile data:
 
 1. The file system must be a connection that the app itself asked the engine to connect, and that connection must currently be connecting, reconnecting or connected. For `archivePassword` it is an archive; the app must have opened that archive, and when the archive is on the Mac there is no connection to check.
-2. The app answers from the Keychain at most once per kind per connection attempt. A second request in the same attempt means the stored secret was rejected, so the app prompts the user. `s3SecretKey` and `s3SessionToken` are two kinds that one sheet answers; the token is never in the Keychain.
+2. The app answers from the Keychain at most once per kind per connection attempt. A second request in the same attempt means the stored secret was rejected, so the app prompts the user. An attempt begins with a `connect` of the app and with each change to `connecting` or `reconnecting`. A further `connect` while the connection is connecting belongs to the same attempt, unless the engine begins anew (it then reports `connecting` after another state). A secret that may not be used is not read either: after the passphrase of one key has come from the Keychain, that of a second key is asked of the user. `s3SecretKey` and `s3SessionToken` are two kinds that one sheet answers; the token is never in the Keychain.
 3. The binding check in section 5.3 passes.
 
 What the engine keeps in memory, and for how long:
@@ -343,7 +343,7 @@ If ssh cannot write the app-owned file it connects anyway and prints `Failed to 
 
 A decision holds for the later attempts of the same connect call, for the same host and fingerprint only. If one connect call has both a key to trust and one for Connect Once, the trusted key is copied from the scratch file to the app-owned file.
 
-**Decision on the default button.** "Trust and Connect" is the default. Reasons: saving the key is the only thing that makes a later substitution detectable, so the safest outcome for the following years is that the key gets saved; most users cannot verify a fingerprint, and a stricter default (no default button, or a typed confirmation) adds friction without adding verification and trains people to click through, which weakens the changed-key warning that matters more; "Connect Once" as a default would leave every later connection as exposed as the first. The remaining risk is an accidental Return typed while the sheet appears. To remove it, **the sheet ignores all button activation, keyboard and mouse, for 0.75 seconds after it appears**, and it is never raised for a background connection. The same guard applies to the changed-key sheet and the certificate sheet.
+**Decision on the default button.** "Trust and Connect" is the default. Reasons: saving the key is the only thing that makes a later substitution detectable, so the safest outcome for the following years is that the key gets saved; most users cannot verify a fingerprint, and a stricter default (no default button, or a typed confirmation) adds friction without adding verification and trains people to click through, which weakens the changed-key warning that matters more; "Connect Once" as a default would leave every later connection as exposed as the first. The remaining risk is an accidental Return typed while the sheet appears. To remove it, **the sheet ignores all button activation, keyboard and mouse, for 0.75 seconds after it appears**, and it is never raised for a background connection. The same guard applies to the changed-key sheet, again at each of its two steps, and to the certificate sheet.
 
 ### 6.3 Changed key
 
@@ -353,7 +353,7 @@ The text is the same in `OpenSSH_10.5p1` of macOS 27.2.1 and `OpenSSH_10.2p1` of
 
 The text is only a claim, because a server on the way can print it. The engine reads it only when every host-key question of the attempt was approved. It asks the user only when the host is the target or a resolved jump host, the file is one that we named, and, for the app-owned file, the line in it holds another key of that host and type. A hashed or pattern line in the app-owned file gives `hostKeyRejected` without a question. A changed key is asked about once per host and connect call.
 
-The sheet (design-spec section 11.2) says that Cleaner did not connect, and shows the trusted key with the date it was trusted and the offered key.
+The sheet (design-spec section 11.2) says that CleanerFiles did not connect, and shows the trusted key with the date it was trusted and the offered key.
 
 | Button | Key | Effect |
 |---|---|---|
