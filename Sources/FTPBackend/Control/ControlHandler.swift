@@ -207,7 +207,7 @@ final class ControlHandler: ChannelInboundHandler {
 
     private func receive(_ reply: Reply) {
         // Also comes unasked, when the server closes an idle connection.
-        if reply.code == 421 { return end(isLoggedIn ? .connectionLost : .serverBusy) }
+        if reply.code == 421 { return end(isLoggedIn ? .connectionLost : .serverBusy()) }
         // The server answers in order: what a transfer left unanswered comes before the reply to the next command.
         if !isTransferring, unansweredNOOPs > 0 {
             if reply.code >= 200 { unansweredNOOPs -= 1 }

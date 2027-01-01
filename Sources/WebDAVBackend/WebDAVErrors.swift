@@ -4,6 +4,8 @@ import VFS
 /// A status that is not a success, of a response or inside a multistatus.
 struct WebDAVRefusal: Error, Equatable {
     let status: Int
+    /// See `HTTPResponse.retryAfter`.
+    var retryAfter: Int?
 }
 
 /// The table of protocols.md section 8.4. `target` is where a `MOVE` or `COPY` goes.
@@ -27,7 +29,7 @@ func vfsError(
     case 409: return .notFound(target ?? path)
     case 412: return .alreadyExists(target ?? path)
     // 502 and 504 come from a proxy in front of the server.
-    case 429, 502, 503, 504: return .serverBusy
+    case 429, 502, 503, 504: return .serverBusy(retryAfter: refusal.retryAfter)
     // Of the user, not of the disk.
     case 507 where profile.isCloud: return .quotaExceeded
     case 507: return .insufficientSpace

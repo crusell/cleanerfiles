@@ -159,7 +159,7 @@ struct Unit_SFTP_Session {
 
     @Test(
         arguments: Step.allCases,
-        [nil, .serverBusy, .other(domain: "ssh", code: 255, message: "text")] as [VFSError?])
+        [nil, .serverBusy(), .other(domain: "ssh", code: 255, message: "text")] as [VFSError?])
     func theEndOfTheChannelFailsTheEstablishment(at step: Step, readError: VFSError?) async throws {
         let channel = ScriptedChannel(answersHandshake: false)
         let task = try await opening(upTo: step, on: channel)

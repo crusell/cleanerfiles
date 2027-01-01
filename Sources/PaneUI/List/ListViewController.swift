@@ -72,6 +72,7 @@ public final class ListViewController: FileViewController {
     public override func viewDidLayout() {
         super.viewDidLayout()
         if isColumn { table.sizeToFit() }
+        placeRenameEditor()
         loadIcons()
         parentRowMayHaveMoved()
     }
@@ -94,7 +95,7 @@ public final class ListViewController: FileViewController {
                 text: field == .kind ? kinds.text(for: entry) : text.text(for: field, of: entry),
                 icon: isName ? icon(for: entry) : nil,
                 isName: isName, isDimmed: isName && entry.isHidden, alignment: field.alignment,
-                hasChevron: isColumn && entry.isFolder),
+                hasChevron: isColumn && entry.isFolder, isBusy: isName && isBusy(entry.name)),
             metrics: metrics)
     }
 
@@ -114,6 +115,16 @@ public final class ListViewController: FileViewController {
     }
 
     override var iconSize: CGFloat { metrics.iconSize }
+
+    override var nameFont: NSFont { metrics.nameFont }
+
+    /// From the text of the name to the end of its column. The field draws its text a little inside its frame.
+    override func nameRect(ofRow row: Int) -> NSRect {
+        let column = table.column(withIdentifier: ColumnSpec.Field.name.identifier)
+        let cell = table.frameOfCell(atColumn: column, row: row)
+        let inset = metrics.iconSize + 1
+        return NSRect(x: cell.minX + inset, y: cell.minY, width: max(0, cell.width - inset), height: cell.height)
+    }
 
     override func moveSideways(isForward: Bool, _ modifiers: KeyChord.Modifiers) -> Bool {
         guard modifiers.isEmpty, let onSideways else { return false }
@@ -142,6 +153,7 @@ public final class ListViewController: FileViewController {
             showSort()
             showMetrics()
         }
+        placeRenameEditor()
     }
 
     private func showMetrics() {
@@ -274,6 +286,7 @@ extension ListViewController: NSTableViewDelegate {
 
     /// Called for reused row views too.
     public func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
+        raiseRenameEditorLater()
         guard dataSource.allRows.contains(row) else { return }
         rowView.setAccessibilityIdentifier(
             dataSource.listedEntry(at: row).map { "pane.list.row." + $0.name.display } ?? "pane.list.parentRow")
@@ -286,9 +299,11 @@ extension ListViewController: NSTableViewDelegate {
         tab.shownColumns = table.tableColumns.compactMap { column in
             columns.first { $0.field.identifier == column.identifier }
         }
+        placeRenameEditor()
     }
 
     public func tableViewColumnDidResize(_ notification: Notification) {
+        placeRenameEditor()
         guard !isChangingView, !isColumn, let column = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
             let index = tab.shownColumns.firstIndex(where: { $0.field.identifier == column.identifier })
         else { return }

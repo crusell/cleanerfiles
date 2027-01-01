@@ -206,7 +206,7 @@ struct Integration_SSH_Auth {
                 open.append(channel)
             }
             let refused = try await test.transport.openExec("echo in; cat")
-            await #expect(throws: VFSError.serverBusy) { try await refused.read(upTo: 1) }
+            await #expect(throws: VFSError.serverBusy()) { try await refused.read(upTo: 1) }
             for channel in open { #expect(await channel.close() == 0) }
             #expect(try await run("echo in", on: test) == .init(output: "in\n", status: 0))
         }

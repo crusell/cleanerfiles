@@ -59,6 +59,7 @@ package final class IconViewController: FileViewController {
     package override func viewDidLayout() {
         super.viewDidLayout()
         if !isLaidOut { keepTopRow(showLineLength) }
+        placeRenameEditor()
         loadIcons()
         parentRowMayHaveMoved()
     }
@@ -104,6 +105,7 @@ package final class IconViewController: FileViewController {
             showLineLength()
         }
         loadIcons()
+        placeRenameEditor()
         parentRowMayHaveMoved()
     }
 
@@ -120,7 +122,9 @@ package final class IconViewController: FileViewController {
             let entry = dataSource.entry(at: row)
             let icon = thumbnails.cached(for: entry) ?? icon(for: entry)
             item.icon.show(
-                IconItemView.Content(name: entry.name.display, icon: icon, isDimmed: entry.isHidden), metrics: metrics)
+                IconItemView.Content(
+                    name: entry.name.display, icon: icon, isDimmed: entry.isHidden, isBusy: isBusy(entry.name)),
+                metrics: metrics)
         }
         item.icon.isEmphasized = grid.isEmphasized
         item.icon.isFocusRow = isFocusRow(row)
@@ -137,6 +141,16 @@ package final class IconViewController: FileViewController {
     }
 
     override var iconSize: CGFloat { metrics.iconSize }
+
+    override var nameFont: NSFont { metrics.font }
+    override var nameAlignment: NSTextAlignment { .center }
+
+    /// The first line of the name, below the icon.
+    override func nameRect(ofRow row: Int) -> NSRect {
+        let item = grid.frame(ofRow: row)
+        let top = item.minY + IconMetrics.padding + metrics.plateSize + 4
+        return NSRect(x: item.minX + 2, y: top, width: item.width - 4, height: metrics.font.lineHeight)
+    }
 
     override func forgetIcons() {
         super.forgetIcons()
@@ -201,6 +215,7 @@ extension IconViewController: NSCollectionViewDataSource, NSCollectionViewDelega
         _ collectionView: NSCollectionView, willDisplay item: NSCollectionViewItem,
         forRepresentedObjectAt indexPath: IndexPath
     ) {
+        raiseRenameEditorLater()
         guard dataSource.allRows.contains(indexPath.item), let item = item as? IconItem else { return }
         configure(item, at: indexPath.item)
     }

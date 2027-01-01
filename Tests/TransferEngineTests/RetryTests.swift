@@ -81,9 +81,42 @@ struct Unit_Transfer_Retry: SchedulerFixtures {
         }
     }
 
+    /// The attempts are the same as without it.
+    @Test func aBusyServerIsNotAskedBeforeTheTimeThatItStated() async throws {
+        let performer = FakePerformer { _ in throw VFSError.serverBusy(retryAfter: 60) }
+        try await withQueue(performer: performer, retry: RetryPolicy(stallLimit: nil, jitter: { 0.75 })) { test in
+            let job = try await test.queue.submit(spec(), items: files(1))
+            for own in [1.0, 2, 4, 8] { await test.passExactly(.seconds(60 + own * 0.75)) }
+            #expect(try await test.end(of: job).state == .failed)
+            #expect(try await test.queue.items(of: job)[0].item.lastError == .serverBusy(retryAfter: 60))
+            #expect(performer.now.starts.count == 5)
+            await test.isAtRest()
+        }
+    }
+
+    /// No time passes on the clock of the queue here.
+    @Test(arguments: [false, true])
+    func anItemThatWaitsLongForABusyServerStopsAtOnce(isCancelled: Bool) async throws {
+        let performer = FakePerformer { _ in throw VFSError.serverBusy(retryAfter: 300) }
+        try await withQueue(performer: performer) { test in
+            let job = try await test.queue.submit(spec(), items: files(1))
+            try await test.item(of: job, in: .retryWait)
+            await test.time.waitForSleeper()
+            if !isCancelled {
+                try await test.queue.pause(job)
+                #expect(try await test.state(of: job) == .paused)
+            }
+            try await test.queue.cancel(job)
+            #expect(try await test.end(of: job).state == .cancelled)
+            await test.isAtRest()
+            #expect(performer.now.starts.count == 1)
+            #expect(test.time.engineClock.now() == .zero)
+        }
+    }
+
     /// The last five would wait for ever if they waited for a connection that is there.
     @Test(arguments: [
-        VFSError.connectionLost, .serverBusy, .authenticationFailed(reason: ""), .hostKeyRejected,
+        VFSError.connectionLost, .serverBusy(), .authenticationFailed(reason: ""), .hostKeyRejected,
         .certificateRejected(reason: ""), .hostNotFound("host"), .connectionRefused,
     ])
     func everyInterruptionWhileConnectedIsBounded(error: VFSError) async throws {
@@ -121,7 +154,7 @@ struct Unit_Transfer_Retry: SchedulerFixtures {
 
     @Test func anItemThatSucceedsLaterKeepsNoError() async throws {
         let attempts = Attempts()
-        let performer = FakePerformer { if attempts.next($0) < 3 { throw VFSError.serverBusy } }
+        let performer = FakePerformer { if attempts.next($0) < 3 { throw VFSError.serverBusy() } }
         try await withQueue(performer: performer) { test in
             let job = try await test.queue.submit(spec(), items: files(1))
             for delay in 1...2 { await test.passExactly(.seconds(delay)) }
@@ -465,7 +498,7 @@ struct Unit_Transfer_Retry: SchedulerFixtures {
             calls.update { $0 += 1 }
             guard calls.value == 1 else { return [:] }
             if all { throw VFSError.timedOut }
-            return [items[1].item.id: .serverBusy]
+            return [items[1].item.id: .serverBusy()]
         })
         let sessions = FakeSessions()
         sessions.setStatus(of: far, canRemoveMany: true)
@@ -1004,6 +1037,51 @@ struct Unit_Transfer_Retry: SchedulerFixtures {
             let end = try await test.end(of: job)
             #expect(end.state == .completed && end.counters.itemsDone == 4)
             #expect(failures.value == 9)
+            await test.isAtRest()
+        }
+    }
+
+    @Test func aListingWaitsForABusyServerAsLongAsItStated() async throws {
+        let calls = Watched(0)
+        let source = HookedFileSystem(
+            wrapped: try await memory([TreeNode("a", .directory([small("x")]))]),
+            beforeBatch: { _, _ in
+                calls.update { $0 += 1 }
+                if calls.value == 1 { throw VFSError.serverBusy(retryAfter: 60) }
+            })
+        try await withQueue(sessions: FakeSessions([source])) { test in
+            let job = try await test.queue.submit(copy("a"))
+            await test.time.waitForSleeper()
+            test.time.advanceToNextSleeper()
+            #expect(try await test.end(of: job).state == .completed)
+            #expect(test.time.engineClock.now() == .seconds(61))
+            await test.isAtRest()
+        }
+    }
+
+    /// As the items do.
+    @Test func aListingKeepsWaitingForABusyServerOverAPause() async throws {
+        let calls = Watched(0)
+        let source = HookedFileSystem(
+            wrapped: try await memory([TreeNode("a", .directory([small("x")]))]),
+            beforeBatch: { _, _ in
+                calls.update { $0 += 1 }
+                if calls.value == 1 { throw VFSError.serverBusy(retryAfter: 60) }
+            })
+        try await withQueue(sessions: FakeSessions([source])) { test in
+            let job = try await test.queue.submit(copy("a"))
+            // A run that is paused would have a timer too.
+            try await test.item(of: job, in: .awaitingChildren)
+            await test.time.waitForSleeper()
+            test.time.advance(by: .seconds(20))
+            try await test.queue.pause(job)
+            try await test.queue.resume(job)
+            // Without the wait nothing would sleep.
+            try await withDeadline(.seconds(10)) { await test.time.waitForSleeper() }
+            #expect(calls.value == 1)
+            test.time.advanceToNextSleeper()
+            #expect(try await test.end(of: job).state == .completed)
+            #expect(test.time.engineClock.now() == .seconds(61))
             await test.isAtRest()
         }
     }

@@ -88,7 +88,7 @@ actor S3ObjectSink: ByteSink {
     private func reporting(_ body: () async throws -> Void) async throws {
         do { try await body() } catch let refusal as S3Refusal where refusal.code == "NoSuchUpload" {
             // Somebody has aborted it, or Garage when another upload completed. A new one can be tried again.
-            throw isContinuing ? VFSError.unsupported(operation: "resume") : .serverBusy
+            throw isContinuing ? VFSError.unsupported(operation: "resume") : .serverBusy()
         } catch {
             throw vfsError(error, at: path, "write")
         }

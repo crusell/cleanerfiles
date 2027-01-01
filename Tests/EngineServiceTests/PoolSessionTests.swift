@@ -20,7 +20,7 @@ struct Unit_Engine_PoolSessions {
         #expect(harness.server.opened == 1)
         let leases = try await harness.openTransfers(2, id)
         #expect(harness.server.opened == 3)
-        await #expect(throws: VFSError.serverBusy) { try await harness.openTransfers(1, id) }
+        await #expect(throws: VFSError.serverBusy()) { try await harness.openTransfers(1, id) }
         // The pool refused it, not the server.
         #expect(harness.status(id).transferSlots == 2)
         await leases[0].close()
@@ -67,7 +67,7 @@ struct Unit_Engine_PoolSessions {
         let second = try await harness.openTransfers(1, id)[0]
         // It is the same session, but no longer this lease.
         await first.close()
-        await #expect(throws: VFSError.serverBusy) { try await harness.openTransfers(1, id) }
+        await #expect(throws: VFSError.serverBusy()) { try await harness.openTransfers(1, id) }
         await second.close()
         _ = try await harness.openTransfers(1, id)
     }
@@ -106,7 +106,7 @@ struct Unit_Engine_PoolSessions {
         let id = try await harness.connected()
         let leases = try await harness.openTransfers(2, id)
         #expect(harness.status(id).transferSlots == 4)
-        await #expect(throws: VFSError.serverBusy) { try await harness.openTransfers(1, id) }
+        await #expect(throws: VFSError.serverBusy()) { try await harness.openTransfers(1, id) }
         #expect(harness.status(id).transferSlots == 2)
         #expect(harness.states(id) == Self.connected)
         for lease in leases { await lease.close() }
@@ -129,10 +129,10 @@ struct Unit_Engine_PoolSessions {
         let spec = PoolHarness.spec()
         harness.server.set { $0.sessionLimit = 1 }
         try await harness.connect(spec).value
-        await #expect(throws: VFSError.serverBusy) { try await harness.openTransfers(1, spec.id) }
+        await #expect(throws: VFSError.serverBusy()) { try await harness.openTransfers(1, spec.id) }
         // Never below one: with none the queue would wait for ever.
         #expect(harness.status(spec.id).transferSlots == 1)
-        await #expect(throws: VFSError.serverBusy) { try await harness.openTransfers(1, spec.id) }
+        await #expect(throws: VFSError.serverBusy()) { try await harness.openTransfers(1, spec.id) }
         #expect(harness.status(spec.id).transferSlots == 1)
         await harness.pools.disconnect(spec.id)()
         try await harness.connect(spec).value
@@ -146,8 +146,8 @@ struct Unit_Engine_PoolSessions {
         harness.server.set { $0.openSteps = gates.map { .waitDeaf($0) } }
         let openings = (0..<2).map { _ in Task { try await harness.pools.openTransferSession(.connection(id)) } }
         try await waitUntil { gates.allSatisfy { $0.waiterCount == 1 } }
-        harness.server.set { $0.openSteps = [.fail(.serverBusy)] }
-        await #expect(throws: VFSError.serverBusy) { try await harness.openTransfers(1, id) }
+        harness.server.set { $0.openSteps = [.fail(.serverBusy())] }
+        await #expect(throws: VFSError.serverBusy()) { try await harness.openTransfers(1, id) }
         #expect(harness.status(id).transferSlots == 1)
         for gate in gates { gate.open() }
         for opening in openings { _ = try await opening.value }
@@ -304,8 +304,8 @@ struct Unit_Engine_PoolSessions {
         let harness = PoolHarness()
         let id = try await harness.connected()
         await #expect(throws: VFSError.timedOut) { try await harness.stat(id, "slow") }
-        harness.server.set { $0.openSteps = [.fail(.serverBusy)] }
-        await #expect(throws: VFSError.serverBusy) { try await harness.stat(id) }
+        harness.server.set { $0.openSteps = [.fail(.serverBusy())] }
+        await #expect(throws: VFSError.serverBusy()) { try await harness.stat(id) }
         try await harness.stat(id)
         #expect(harness.states(id) == Self.connected)
         // The limit is that of the transfer sessions.

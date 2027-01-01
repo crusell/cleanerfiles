@@ -221,7 +221,7 @@ struct Transcript_S3_Multipart {
             sizes: Self.sizes
         ) { files async throws in
             let sink = try await files.openWrite(Self.file, options: WriteOptions(mode: .create))
-            await #expect(throws: VFSError.serverBusy) { try await sink.write(Data("0123".utf8)) }
+            await #expect(throws: VFSError.serverBusy()) { try await sink.write(Data("0123".utf8)) }
             await sink.abort()
             #expect(await sink.uploadID == nil)
         }
@@ -237,7 +237,7 @@ struct Transcript_S3_Multipart {
             sizes: Self.sizes
         ) { files async throws in
             let write = { @Sendable in try await files.writeFile(Self.file, Data("0123".utf8)) }
-            if isThere { try await write() } else { await #expect(throws: VFSError.serverBusy) { try await write() } }
+            if isThere { try await write() } else { await #expect(throws: VFSError.serverBusy()) { try await write() } }
         }
     }
 
@@ -261,7 +261,7 @@ struct Transcript_S3_Multipart {
                 + [Self.completed(1, "<Error><Code>NoSuchUpload</Code></Error>"), Exchange("HEAD /b/f", status(404))],
             sizes: Self.sizes
         ) { files async throws in
-            await #expect(throws: VFSError.serverBusy) { try await files.writeFile(Self.file, Data("0123".utf8)) }
+            await #expect(throws: VFSError.serverBusy()) { try await files.writeFile(Self.file, Data("0123".utf8)) }
         }
     }
 
@@ -270,7 +270,7 @@ struct Transcript_S3_Multipart {
         let gone = Exchange("PUT /b/f?partNumber=2&uploadId=u%201", body: "45", refusal(404, "NoSuchUpload"))
         try await play(Self.isNew + [Self.created, Self.part(1, "0123"), gone], sizes: Self.sizes) {
             files async throws in
-            await #expect(throws: VFSError.serverBusy) { try await files.writeFile(Self.file, Data("012345".utf8)) }
+            await #expect(throws: VFSError.serverBusy()) { try await files.writeFile(Self.file, Data("012345".utf8)) }
         }
     }
 

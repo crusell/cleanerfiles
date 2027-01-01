@@ -523,7 +523,7 @@ actor ConnectionPool {
         if let id = transfers.filter({ !$0.value.isLeased }).max(by: { $0.value.turn < $1.value.turn })?.key {
             return lease(id)
         }
-        guard transfers.count + openings.count < limit else { throw VFSError.serverBusy }
+        guard transfers.count + openings.count < limit else { throw VFSError.serverBusy() }
         let id = nextID()
         let caller = Promise<TransferSession>()
         openings[id] = Opening(caller: caller, task: Task { await self.openTransferSession(id, link) })
@@ -555,7 +555,7 @@ actor ConnectionPool {
         } catch {
             guard let opening = openings.removeValue(forKey: id) else { return }
             let error = VFSError(error, of: "connection")
-            if error == .serverBusy {
+            if case .serverBusy = error {
                 // With none the queue would wait for ever.
                 limit = max(1, transfers.count)
                 updateStatus()
@@ -784,7 +784,8 @@ extension VFSError {
 
     /// Of a session that could not be opened, once `refusesLogin` is ruled out: the server cannot be reached.
     fileprivate var canMeanLoss: Bool {
-        self != .serverBusy && self != .cancelled && (isRetryable || concernsConnection)
+        if case .serverBusy = self { return false }
+        return self != .cancelled && (isRetryable || concernsConnection)
     }
 
     /// After such a request the session may be of no use: FTP closes its control connection after a cancelled one, and

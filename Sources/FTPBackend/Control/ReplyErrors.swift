@@ -13,7 +13,7 @@ extension Reply {
         case 500, 501, 502, 504: .unsupported(operation: command)
         case 503: .protocolViolation(detail: "the FTP server refused the order of the commands")
         case 425, 426, 530: .connectionLost
-        case 450: .serverBusy
+        case 450: .serverBusy()
         case 452: .insufficientSpace
         case 552: .quotaExceeded
         default: asError

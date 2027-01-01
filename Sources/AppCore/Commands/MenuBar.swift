@@ -22,7 +22,7 @@ public enum MenuBar {
                 commands(
                     .copyToOtherPane, .moveToOtherPane, .prepareCopyToOtherPane, .prepareMoveToOtherPane, .rename,
                     .batchRename, .duplicate, .extractHere, .extractToOtherPane),
-                commands(.getInfo, .share, .trashOrDelete),
+                commands(.getInfo, .share, .trashOrDelete, .deleteImmediately),
                 commands(.closeTab, .closeWindow),
             ]
         case .edit:
@@ -35,7 +35,7 @@ public enum MenuBar {
         case .view:
             [
                 commands(.setViewMode(.icons), .setViewMode(.list), .setViewMode(.columns)),
-                [.submenu("view.sortBy", [SortKey.name, .modified, .created, .size, .kind].map(Command.sortBy))]
+                [sortBy]
                     + commands(.showHiddenFiles, .showParentFolderRow)
                     + [.submenu("view.density", Density.allCases.map(Command.setDensity))]
                     + commands(.bigger, .smaller),
@@ -63,6 +63,38 @@ public enum MenuBar {
             ]
         case .window: [commands(.showPreviousTab, .showNextTab, .moveTabToOtherPane, .moveTabToNewWindow)]
         case .help: [commands(.help, .keyboardShortcuts)]
+        }
+    }
+
+    private static let sortBy = Item.submenu(
+        "view.sortBy", [SortKey.name, .modified, .created, .size, .kind].map(Command.sortBy))
+
+    /// What a context menu was opened on.
+    public enum ContextTarget: Hashable, Sendable {
+        case items(isLocal: Bool)
+        case emptySpace
+    }
+
+    /// The items of a context menu, in the order of design-spec.md section 9.1.
+    public static func contextGroups(for target: ContextTarget) -> [[Item]] {
+        switch target {
+        case .items(let isLocal):
+            [
+                commands(.open, .openWith) + (isLocal ? [] : commands(.editInExternalEditor)) + commands(.quickLook),
+                commands(.copyToOtherPane, .moveToOtherPane),
+                commands(.rename, .extractHere, .duplicate),
+                commands(.copy, .copyPath) + (isLocal ? [] : commands(.copyURL)),
+                commands(.getInfo),
+                commands(.share),
+                commands(.trashOrDelete),
+            ]
+        case .emptySpace:
+            [
+                commands(.newFolder, .newFile),
+                commands(.paste),
+                commands(.setViewMode(.icons), .setViewMode(.list), .setViewMode(.columns)) + [sortBy],
+                commands(.openTerminalHere),
+            ]
         }
     }
 

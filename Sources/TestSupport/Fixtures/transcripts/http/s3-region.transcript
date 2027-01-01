@@ -1,0 +1,21 @@
+# http/s3-region.transcript: a bucket in another region. Only the header names it, as at Amazon (measured 2026-12-30). The next request is signed for it.
+# Source: written by hand from what Amazon answered. Not a recording.
+
+C: GET /b/f?response-content-encoding=identity HTTP/1.1
+C: Authorization: AWS4-HMAC-SHA256 Credential=user/20010909/us-east-1/s3/aws4_request*
+C:
+S: HTTP/1.1 301 Moved Permanently
+S: x-amz-bucket-region: eu-north-1
+S: Content-Type: application/xml
+S: Content-Length: {length}
+S:
+S: <?xml version="1.0" encoding="UTF-8"?><Error><Code>PermanentRedirect</Code><Message>Use the other endpoint.</Message></Error>
+
+C: GET /b/f?response-content-encoding=identity HTTP/1.1
+C: Authorization: AWS4-HMAC-SHA256 Credential=user/20010909/eu-north-1/s3/aws4_request*
+C:
+S: HTTP/1.1 200 OK
+S: Content-Type: application/octet-stream
+S: Content-Length: 5
+S:
+S: {bytes 5}

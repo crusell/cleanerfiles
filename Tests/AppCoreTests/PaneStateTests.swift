@@ -108,7 +108,7 @@ struct Unit_App_PaneState {
             $0.connection = .disconnected(.failed(.connectionLost))
         }
         #expect(shown == .offline)
-        for error in [VFSError.hostNotFound("example.test"), .connectionRefused, .timedOut, .serverBusy] {
+        for error in [VFSError.hostNotFound("example.test"), .connectionRefused, .timedOut, .serverBusy()] {
             #expect(state(.disconnected(.failed(error)), on: remote) == .offline)
         }
     }

@@ -106,7 +106,7 @@ final class FakeLink: BackendLink {
             state.open.insert(state.lastSession)
             return state.lastSession
         }
-        guard let id else { throw VFSError.serverBusy }
+        guard let id else { throw VFSError.serverBusy() }
         _ = sessions.withLock { $0.insert(id) }
         return BackendSession(fileSystem: FakeFileSystem(server: server, session: id)) { [self] in await close(id) }
     }

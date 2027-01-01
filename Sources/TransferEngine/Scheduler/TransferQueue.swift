@@ -382,8 +382,11 @@ package actor TransferQueue: ExpansionOwner {
         expansion.onWait = { if record.runs.isEmpty { self.schedule() } }
         defer { expansion.onWait = {} }
         while true {
-            let delay: Duration
             do {
+                if let deadline = record.listerDeadline {
+                    do { try await clock.sleep(max(.zero, deadline - clock.now())) } catch { return }
+                    record.listerDeadline = nil
+                }
                 return try await expansion.run(on: self)
             } catch {
                 if Task.isCancelled || record.job.job.state.isTerminal { return }
@@ -397,12 +400,11 @@ package actor TransferQueue: ExpansionOwner {
                     return
                 }
                 record.listerAttempts += 1
-                guard let next = retry.delay(after: record.listerAttempts) else {
+                guard let next = retry.delay(after: record.listerAttempts, known) else {
                     return failExpansion(of: record, with: error)
                 }
-                delay = next
+                record.listerDeadline = clock.now() + next
             }
-            do { try await clock.sleep(delay) } catch { return }
         }
     }
 
@@ -475,6 +477,8 @@ final class ActiveJob {
     var listerWaits = false
     /// How often the lister has failed since it last saved something.
     var listerAttempts = 0
+    /// When the lister may ask again after a failure, also if it was stopped meanwhile.
+    var listerDeadline: Duration?
     /// An earlier queue has asked the open questions. The journal does not have their entries.
     var hasLostQuestions = false
     /// Of all items that have ended, and of the error of the lister if no item has it.

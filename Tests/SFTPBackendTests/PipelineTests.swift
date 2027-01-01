@@ -774,7 +774,7 @@ struct Unit_SFTP_Pipeline {
 
     @Test(
         arguments: [
-            (nil, .connectionLost), (.serverBusy, .serverBusy),
+            (nil, .connectionLost), (.serverBusy(), .serverBusy()),
             (
                 .other(domain: "ssh", code: 255, message: "text of the command"),
                 .other(domain: "ssh", code: 255, message: "text of the command")
@@ -795,10 +795,10 @@ struct Unit_SFTP_Pipeline {
         let session = try await Session()
         let first = await session.lstat(1)
         try await session.channel.waitForRequests(2)
-        session.channel.failWrites(.serverBusy)
+        session.channel.failWrites(.serverBusy())
         let second = await session.lstat(2)
-        for call in [first, second] { await expect(.serverBusy) { try await call.task.valueInTime } }
-        try await session.expectEnded(with: .serverBusy)
+        for call in [first, second] { await expect(.serverBusy()) { try await call.task.valueInTime } }
+        try await session.expectEnded(with: .serverBusy())
     }
 
     enum Violation: CaseIterable { case unknownID, idThatWasNotSent, secondVersion, malformedPacket }
@@ -829,7 +829,7 @@ struct Unit_SFTP_Pipeline {
         let error = VFSError.protocolViolation(detail: "found by a caller")
         await session.pipeline.fail(error)
         // Only the first failure counts.
-        await session.pipeline.fail(.serverBusy)
+        await session.pipeline.fail(.serverBusy())
         await expect(error) { try await call.task.valueInTime }
         try await session.expectEnded(with: error)
     }
