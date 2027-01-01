@@ -68,11 +68,7 @@ final class IconItemView: NSView {
         self.metrics = metrics
         toolTip = content.name
         setAccessibilityIdentifier("pane.icons.item." + content.name)
-        if content.isBusy != (accessory != nil) {
-            accessory?.removeFromSuperview()
-            accessory = content.isBusy ? BusyAccessory.make(reducesMotion: reducesMotion()) : nil
-            accessory.map(addSubview)
-        }
+        BusyAccessory.update(&accessory, isBusy: content.isBusy, reducesMotion: reducesMotion(), in: self)
         placeAccessory()
         needsDisplay = true
     }

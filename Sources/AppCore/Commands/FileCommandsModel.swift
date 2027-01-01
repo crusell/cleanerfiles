@@ -1,5 +1,6 @@
 import EngineProtocol
 import Foundation
+import LocalFS
 import Observation
 import VFS
 
@@ -9,9 +10,8 @@ import VFS
     /// From the String Catalog of AppUI. English defaults, for tests.
     @ObservationIgnored public var names = NewItemNames()
     /// The oldest one that waits for an answer.
-    public var prompt: FileCommandPrompt? { prompts.first?.prompt }
-    /// `targets`: what a confirmation deletes.
-    private var prompts: [(prompt: FileCommandPrompt, targets: [Location])] = []
+    public var prompt: FileCommandPrompt? { prompts.first }
+    private var prompts: [FileCommandPrompt] = []
     /// The open editor. At most one per window.
     public private(set) var rename: RenameEdit?
     /// The tab of `rename`.
@@ -130,17 +130,17 @@ import VFS
 
     /// Submits the delete of a confirmation. Does nothing for a prompt that is not the shown one, or for a failure.
     public func confirm(_ id: FileCommandPrompt.ID) {
-        guard let (prompt, targets) = prompts.first, prompt.id == id, case .confirmDelete = prompt.kind else { return }
+        guard let prompt, prompt.id == id, case .confirmDelete = prompt.kind else { return }
         prompts.removeFirst()
-        submit(.delete(targets: targets), for: .delete)
+        submit(.delete(targets: prompt.targets), for: .delete)
     }
 
     public func dismiss(_ id: FileCommandPrompt.ID) {
-        prompts.removeAll { $0.prompt.id == id }
+        prompts.removeAll { $0.id == id }
     }
 
     private func confirmDelete(of targets: [Location], _ reason: FileCommandPrompt.DeleteReason) {
-        let names = targets.map { $0.path.components.last?.display ?? "/" }
+        let names = targets.map(\.path.name)
         show(.confirmDelete(names: names, reason: reason), targets)
     }
 
@@ -149,7 +149,7 @@ import VFS
     }
 
     private func show(_ kind: FileCommandPrompt.Kind, _ targets: [Location] = []) {
-        prompts.append((FileCommandPrompt(id: UUID(), kind: kind), targets))
+        prompts.append(FileCommandPrompt(id: UUID(), kind: kind, targets: targets))
     }
 
     // MARK: - Rename
@@ -266,9 +266,13 @@ import VFS
         }
     }
 
-    /// Whether a rename of this item is under way: its row has the spinner.
-    package func isRenaming(_ name: FileName, in folder: Location) -> Bool {
-        changes.values.contains { !$0.isDone && $0.kind == .rename(from: name) && $0.folder == folder }
+    /// The items of the folder whose rename is under way: their rows have the spinner.
+    package func namesInRename(in folder: Location) -> Set<FileName> {
+        Set(
+            changes.values.compactMap { change in
+                guard !change.isDone, change.folder == folder, case .rename(let name) = change.kind else { return nil }
+                return name
+            })
     }
 
     // MARK: - New items
@@ -333,27 +337,15 @@ import VFS
         // Every other job has its row in the transfer panel, which says what has failed.
         guard let change = followed.change else { return }
         if job.state == .completed, job.counters.itemsSkipped == 0 {
-            Task { await succeeded(change, job.id) }
+            // Under the name asked for: a rename or a new item whose name is taken fails.
+            changes[change]?.isDone = true
+            dealWithRows()
         } else {
             changes[change] = nil
             if hasFailed {
                 show(followed.failure, job.summary?.frequentErrors.first?.error ?? Self.unknownError)
             }
         }
-    }
-
-    /// Keep Both can have given the item another name than the one asked for, so the job is asked. Without its answer
-    /// nothing is selected: the item with that name could be another one.
-    private func succeeded(_ change: UUID, _ job: JobID) async {
-        guard let items = try? await transfers?.allItems(of: job) else {
-            changes[change] = nil
-            return
-        }
-        if let name = items.first.flatMap({ $0.resultPath ?? $0.destination?.path })?.components.last {
-            changes[change]?.name = name
-        }
-        changes[change]?.isDone = true
-        dealWithRows()
     }
 
     private static let unknownError = VFSError.other(
@@ -391,38 +383,15 @@ import VFS
             changes[id] = nil
             // A filter can leave it out, and a name with a dot hides it.
             guard rows.order.contains(index) else { continue }
-            if case .rename(let old) = change.kind {
-                // The view drops the old name from the selection when its row goes.
-                guard tab.selection.names.isSubset(of: [old]), !tab.isAtParentRow else { continue }
-                tab.selection.select(change.name)
-            } else {
-                tab.selection.select(change.name)
-                // An editor in a pane that is not active would take the keys from the other one.
-                if change.kind == .newFolder, let window, window.pane(window.activePane).currentTab === tab {
-                    openRename(in: tab)
-                }
+            // The view drops the old name from the selection when its row goes.
+            if case .rename(let old) = change.kind, !tab.selection.names.isSubset(of: [old]) || tab.isAtParentRow {
+                continue
+            }
+            tab.selection.select(change.name)
+            // An editor in a pane that is not active would take the keys from the other one.
+            if change.kind == .newFolder, let window, window.pane(window.activePane).currentTab === tab {
+                openRename(in: tab)
             }
         }
     }
-}
-
-/// By the device numbers, because a folder can be reached through a symbolic link. An item that is a link counts itself.
-/// False also when one of them cannot be read.
-private func areOnOneVolume(_ items: [VFSPath], _ folder: VFSPath) async -> Bool {
-    await withCheckedContinuation { continuation in
-        // A volume that does not answer must not block a thread of the concurrency pool.
-        DispatchQueue.global(qos: .userInitiated).async {
-            let device = deviceNumber(folder, followsLink: true)
-            continuation.resume(
-                returning: device != nil && items.allSatisfy { deviceNumber($0, followsLink: false) == device })
-        }
-    }
-}
-
-private func deviceNumber(_ path: VFSPath, followsLink: Bool) -> dev_t? {
-    let bytes = path.components.reduce(into: Data()) { $0 += Data("/".utf8) + $1.raw }
-    // An empty path is the root.
-    let name = (bytes.isEmpty ? Data("/".utf8) : bytes).map { CChar(bitPattern: $0) } + [0]
-    var status = stat()
-    return fstatat(AT_FDCWD, name, &status, followsLink ? 0 : AT_SYMLINK_NOFOLLOW) == 0 ? status.st_dev : nil
 }

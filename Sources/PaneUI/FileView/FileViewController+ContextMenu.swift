@@ -48,6 +48,8 @@ extension FileViewController {
         return true
     }
 
+    package func emptySpaceMenu() -> NSMenu? { contextMenu(atRow: nil) }
+
     /// The menu for this row, or with nil for empty space, after the pane has become active and the selection is that
     /// which the menu acts on. nil while a refused name keeps the editor.
     func contextMenu(atRow row: Int?) -> NSMenu? {
@@ -58,22 +60,20 @@ extension FileViewController {
         if !folder.isActive { onUse?() }
         typeSelect = TypeSelect()
 
-        var isParentRow = false
-        let target: MenuBar.ContextTarget
-        if let row, dataSource.isParentRow(row) {
-            isParentRow = true
+        let isParentRow = row.map(dataSource.isParentRow) ?? false
+        if isParentRow {
             tab.goToParentRow()
-            target = .items(isLocal: tab.location.fileSystem == .local)
-        } else if let row {
-            let name = dataSource.entry(at: row).name
-            tab.leaveParentRow()
-            if !folder.selection.names.contains(name) { folder.selection.select(name) }
-            target = .items(isLocal: tab.location.fileSystem == .local)
         } else {
             tab.leaveParentRow()
-            folder.selection = Selection()
-            target = .emptySpace
+            if let row {
+                let name = dataSource.entry(at: row).name
+                if !folder.selection.names.contains(name) { folder.selection.select(name) }
+            } else {
+                folder.selection = Selection()
+            }
         }
+        let target: MenuBar.ContextTarget =
+            row == nil ? .emptySpace : .items(isLocal: tab.location.fileSystem == .local)
         followSelection()
         showFocusRow()
         view.window?.makeFirstResponder(content)

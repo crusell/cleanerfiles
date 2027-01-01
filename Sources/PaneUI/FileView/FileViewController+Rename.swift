@@ -19,8 +19,7 @@ extension FileViewController {
 
     func observeBusyNames() {
         track(for: self) {
-            // Reads the jobs that are under way, whatever name is asked for.
-            _ = window.fileCommands.isRenaming(FileName(raw: Data()), in: folder.location)
+            _ = window.fileCommands.namesInRename(in: folder.location)
         } onChange: { controller in
             Task { [weak controller] in
                 controller?.observeBusyNames()
@@ -30,7 +29,7 @@ extension FileViewController {
     }
 
     func isBusy(_ name: FileName) -> Bool {
-        window.fileCommands.isRenaming(name, in: folder.location)
+        window.fileCommands.namesInRename(in: folder.location).contains(name)
     }
 
     /// The edit, if it is one of the rows of this view.

@@ -115,24 +115,8 @@ private final class Engine: Sendable {
             button.action = #selector(Target.pressed)
         }
         let window = alert.window
-        let event = try #require(
-            NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
-                context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false,
-                keyCode: 53))
-        withExtendedLifetime(target) { #expect(window.performKeyEquivalent(with: event)) }
+        withExtendedLifetime(target) { window.pressEscape() }
         #expect(!window.isVisible)
-    }
-
-    /// Long enough for a loaded machine.
-    func wait(
-        _ what: Comment, sourceLocation: SourceLocation = #_sourceLocation, until condition: () -> Bool
-    ) async throws {
-        let deadline = ContinuousClock.now + .seconds(20)
-        while !condition() {
-            try #require(ContinuousClock.now < deadline, what, sourceLocation: sourceLocation)
-            try await Task.sleep(for: .milliseconds(5))
-        }
     }
 
     /// Lets what is under way happen, before something is expected not to have happened.
@@ -197,19 +181,19 @@ struct Unit_App_FileCommandAlerts {
         ])
         fixture.tab.selection = Selection(names: [FileName(raw: Data("a".utf8))])
         fixture.commands.perform(.trashOrDelete)
-        try await fixture.wait("The job") { fixture.transfers.job(job) != nil }
+        try await wait("The job") { fixture.transfers.job(job) != nil }
         _ = fixture.transfers.receive(
             .jobStateChanged(
                 JobStateChange(
                     jobID: job, state: .failed, pauseReason: nil, counters: Engine.counters, changedDirectories: [],
                     summary: nil, revision: 1)))
-        try await fixture.wait("An alert") { fixture.alert != nil }
+        try await wait("An alert") { fixture.alert != nil }
         let alert = try #require(fixture.alert)
         expectSafeButtons(alert)
         #expect(alert.messageText.contains("can’t be moved to the Trash"))
         #expect(fixture.engine.submitted.map(\.operation) == [.trash(targets: [source])])
         fixture.shown.last?.respond(.alertSecondButtonReturn)
-        try await fixture.wait("The delete") { fixture.engine.submitted.count == 2 }
+        try await wait("The delete") { fixture.engine.submitted.count == 2 }
         #expect(fixture.engine.submitted.last?.operation == .delete(targets: [source]))
     }
 
@@ -233,7 +217,7 @@ struct Unit_App_FileCommandAlerts {
         } close: { _ in
         }
         try await fixture.ask(.deleteImmediately)
-        try await fixture.wait("The sheet") { window.attachedSheet != nil }
+        try await wait("The sheet") { window.attachedSheet != nil }
         let sheet = try #require(window.attachedSheet)
         defer { window.endSheet(sheet) }
 
@@ -250,7 +234,7 @@ struct Unit_App_FileCommandAlerts {
                 context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
                 keyCode: key == "\r" ? 36 : 53))
         sheet.sendEvent(event)
-        try await fixture.wait("The answer") { fixture.commands.prompt == nil && window.attachedSheet == nil }
+        try await wait("The answer") { fixture.commands.prompt == nil && window.attachedSheet == nil }
         try await fixture.settle()
         #expect(fixture.engine.submitted.isEmpty)
         withExtendedLifetime(alerts) {}
@@ -290,8 +274,8 @@ struct Unit_App_FileCommandAlerts {
         #expect(fixture.shown.count == 1, "One at a time")
         let first = try #require(fixture.shown.first)
         first.respond(.alertSecondButtonReturn)
-        try await fixture.wait("The second question") { fixture.shown.count == 2 }
-        try await fixture.wait("The delete") { fixture.engine.submitted.count == 1 }
+        try await wait("The second question") { fixture.shown.count == 2 }
+        try await wait("The delete") { fixture.engine.submitted.count == 1 }
         let targets = try ["a", "b"].map { Location(fileSystem: .local, path: try VFSPath.root.appending($0)) }
         #expect(fixture.engine.submitted.map(\.operation) == [.delete(targets: targets)])
         // Once more from the alert that has been answered.
@@ -307,7 +291,7 @@ struct Unit_App_FileCommandAlerts {
         let first = try #require(fixture.shown.first)
         let prompt = try #require(fixture.commands.prompt)
         fixture.commands.dismiss(prompt.id)
-        try await fixture.wait("Closed") { fixture.closed.count == 1 }
+        try await wait("Closed") { fixture.closed.count == 1 }
         #expect(fixture.closed.first === first.alert)
         first.respond(.alertSecondButtonReturn)
         try await fixture.settle()

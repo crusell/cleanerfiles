@@ -579,12 +579,17 @@ import VFS
         var items: [JobItem] = []
         var (page, hasMore) = (0, true)
         while hasMore {
-            guard case .jobItems(let new) = try await engine.send(.jobItems(job, page: page)) else {
-                throw Self.wrongReply
-            }
+            let new = try await itemPage(page, of: job)
             items += new.items
             hasMore = new.hasMore
             page += 1
+        }
+        return items
+    }
+
+    private func itemPage(_ page: Int, of job: JobID) async throws -> JobItemPage {
+        guard case .jobItems(let items) = try await engine.send(.jobItems(job, page: page)) else {
+            throw Self.wrongReply
         }
         return items
     }
@@ -608,9 +613,7 @@ import VFS
         let request = lastItemRequest
         itemRequests[job] = request
         do {
-            guard case .jobItems(let new) = try await engine.send(.jobItems(job, page: page)) else {
-                throw Self.wrongReply
-            }
+            let new = try await itemPage(page, of: job)
             guard itemRequests[job] == request else { return }
             itemRequests[job] = nil
             let before = page == 0 ? [] : items[job]?.items ?? []

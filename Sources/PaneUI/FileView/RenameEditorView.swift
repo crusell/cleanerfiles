@@ -29,6 +29,8 @@ package final class RenameEditorView: NSView {
     private var isEndingEditing = false
     private let stemLength: Int
     private let reason = NSTextField(wrappingLabelWithString: "")
+    private let symbol = NSImageView(
+        image: NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil) ?? NSImage())
     private let box = NSBox()
 
     package init(name: String, isFolder: Bool, font: NSFont, alignment: NSTextAlignment) {
@@ -60,9 +62,6 @@ package final class RenameEditorView: NSView {
         box.isHidden = true
         reason.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         reason.isSelectable = false
-        let symbol = NSImageView(
-            image: NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
-                ?? NSImage())
         symbol.contentTintColor = .systemOrange
         symbol.setAccessibilityElement(false)
         symbol.frame = NSRect(x: Self.inset, y: Self.inset, width: Self.symbolWidth, height: Self.symbolWidth)
@@ -107,7 +106,7 @@ package final class RenameEditorView: NSView {
         let x = field.alignment == .center ? (bounds.width - size.width) / 2 : 0
         box.frame = NSRect(origin: NSPoint(x: x, y: height + Self.gap), size: size)
         let textX = 2 * Self.inset + Self.symbolWidth
-        box.contentView?.subviews.first?.frame.origin.y = size.height - Self.inset - Self.symbolWidth
+        symbol.frame.origin.y = size.height - Self.inset - Self.symbolWidth
         reason.frame = NSRect(
             x: textX, y: Self.inset, width: size.width - textX - Self.inset, height: size.height - 2 * Self.inset)
     }

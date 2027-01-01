@@ -1,5 +1,6 @@
 import AppCore
 import AppKit
+import Credentials
 import EngineClient
 import EngineProtocol
 import Foundation
@@ -120,8 +121,11 @@ final class FileCommandApp {
                 try await files.writeFile(path("left", name), Data())
             }
         }
+        let coordinator = PromptCoordinator(
+            prompts: PromptQueue(), connections: ConnectionStates(),
+            credentials: CredentialStore(keychain: InMemoryKeychain()))
         appEngine = AppEngine(
-            jobs: jobs.engine, updates: jobs.updates.stream,
+            jobs: jobs.engine, updates: jobs.updates.stream, coordinator: coordinator,
             listings: { [holder] in holder.windows?.openListings ?? [] },
             directoriesChanged: { [holder] in holder.windows?.directoriesChanged($0) })
         var services = quietServices(files)

@@ -71,11 +71,7 @@ package final class ListCellView: NSTableCellView {
         self.content = content
         self.metrics = metrics
         font = content.isName ? metrics.nameFont : metrics.detailFont
-        if content.isBusy != (accessory != nil) {
-            accessory?.removeFromSuperview()
-            accessory = content.isBusy ? BusyAccessory.make(reducesMotion: reducesMotion()) : nil
-            accessory.map(addSubview)
-        }
+        BusyAccessory.update(&accessory, isBusy: content.isBusy, reducesMotion: reducesMotion(), in: self)
         placeAccessory()
         needsDisplay = true
     }
@@ -164,8 +160,18 @@ package final class ListCellView: NSTableCellView {
 enum BusyAccessory {
     static let size: CGFloat = 16
 
+    /// Adds or removes it when that has changed.
+    static func update(
+        _ accessory: inout NSView?, isBusy: Bool, reducesMotion: @autoclosure () -> Bool, in view: NSView
+    ) {
+        guard isBusy != (accessory != nil) else { return }
+        accessory?.removeFromSuperview()
+        accessory = isBusy ? make(reducesMotion: reducesMotion()) : nil
+        accessory.map(view.addSubview)
+    }
+
     /// With Reduce Motion a still symbol instead of the spinner.
-    static func make(reducesMotion: Bool) -> NSView {
+    private static func make(reducesMotion: Bool) -> NSView {
         let view: NSView
         if reducesMotion {
             let symbol = NSImage(systemSymbolName: "hourglass", accessibilityDescription: nil)

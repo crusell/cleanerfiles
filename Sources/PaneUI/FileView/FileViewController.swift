@@ -15,6 +15,8 @@ package protocol FileView: NSViewController {
     var contextMenuHost: ContextMenuHost? { get set }
     /// For ⌃↩.
     func openContextMenu() -> Bool
+    /// For a click on empty space.
+    func emptySpaceMenu() -> NSMenu?
     /// To be called before the view goes: an open rename ends and nothing is submitted.
     func endRename()
 }
@@ -119,11 +121,6 @@ public class FileViewController: NSViewController, FileView {
         takeBaseline()
         observeRename()
         observeBusyNames()
-    }
-
-    public override func viewDidLayout() {
-        super.viewDidLayout()
-        placeRenameEditor()
     }
 
     // MARK: - What the views do differently

@@ -1,3 +1,4 @@
+import Credentials
 import EngineClient
 import EngineProtocol
 import Foundation
@@ -24,8 +25,6 @@ private final class Journey {
     private let holder = Holder()
     private let updates = AsyncStream.makeStream(of: EngineUpdate.self)
     private var jobs: [JobID: Job] = [:]
-    /// What the engine says a job has done, for one that does not go the plain way.
-    var items: [JobID: [JobItem]] = [:]
     private var revision: UInt64 = 0
 
     var model: WindowModel { window.model }
@@ -52,8 +51,12 @@ private final class Journey {
         capabilities.trash = trash
         capabilities.readOnly = readOnly
         files = filling.view(capabilities: capabilities)
+        let coordinator = PromptCoordinator(
+            prompts: PromptQueue(), connections: ConnectionStates(),
+            credentials: CredentialStore(keychain: InMemoryKeychain()))
         engine = AppEngine(
-            jobs: double.engine, updates: updates.stream, listings: { [holder] in holder.windows?.openListings ?? [] },
+            jobs: double.engine, updates: updates.stream, coordinator: coordinator,
+            listings: { [holder] in holder.windows?.openListings ?? [] },
             directoriesChanged: { [holder] in holder.windows?.directoriesChanged($0) })
         let windows = MainWindows(
             arguments: ["CleanerFiles", "-leftFolder", "/left", "-rightFolder", "/right"],
@@ -94,15 +97,6 @@ private final class Journey {
         throws
     {
         revision += 1
-        // The names of what a job has made or renamed are asked for once it has succeeded.
-        switch jobs[id]?.spec.operation {
-        case .makeDirectory, .createFile, .renameBatch:
-            if state == .completed {
-                let page = JobItemPage(items: items[id] ?? [], hasMore: false)
-                _ = Task { try await double.next(.jobItems(id, page: 0)).reply(.jobItems(page)) }
-            }
-        default: break
-        }
         jobs[id] = nil
         let summary = JobSummary(
             warned: 0, frequentErrors: error.map { [JobSummary.ErrorCount(error: $0, count: 1)] } ?? [], warnings: [])
@@ -618,15 +612,15 @@ struct Unit_App_FileCommands {
         let journey = try await editing()
         let folder = try location("left")
         journey.commands.commitRename("c")
-        try await until { journey.commands.isRenaming(name("a"), in: folder) }
+        try await until { journey.commands.namesInRename(in: folder).contains(name("a")) }
         let job = try await journey.accept()
-        #expect(journey.commands.isRenaming(name("a"), in: folder))
-        #expect(!journey.commands.isRenaming(name("b"), in: folder))
-        #expect(!journey.commands.isRenaming(name("a"), in: try location("right")))
+        #expect(journey.commands.namesInRename(in: folder).contains(name("a")))
+        #expect(!journey.commands.namesInRename(in: folder).contains(name("b")))
+        #expect(!journey.commands.namesInRename(in: try location("right")).contains(name("a")))
         try await journey.files.rename(path("left", "a"), to: path("left", "c"), overwrite: false)
         try journey.finish(job)
         try await until { journey.left.selection.names == [name("c")] }
-        #expect(!journey.commands.isRenaming(name("a"), in: folder))
+        #expect(!journey.commands.namesInRename(in: folder).contains(name("a")))
         #expect(journey.commands.rename == nil)
     }
 
@@ -729,27 +723,6 @@ struct Unit_App_FileCommands {
         #expect(isSelected == (place == .otherPane || place == .otherEdit))
     }
 
-    @Test("Where Keep Both has chosen another name, that item is selected and renamed, not the one with the name")
-    func keptBoth() async throws {
-        let journey = try await Journey()
-        journey.model.perform(.newFolder)
-        let job = try await journey.accept()
-        // Another program has taken the name since the folder was listed.
-        try await journey.files.createDirectory(path("left", "untitled folder"))
-        try await journey.files.createDirectory(path("left", "untitled folder 2"))
-        journey.items[job] = [
-            JobItem(
-                id: 1, jobID: job, kind: .directory, action: .makeDirectory, source: nil,
-                destination: try location("left", "untitled folder"), size: 0, bytesDone: 0, state: .done,
-                lastError: nil, conflict: nil, resultPath: try path("left", "untitled folder 2"), resultSnapshot: nil,
-                wasServerSide: false, verification: .notRun, warnings: [], previousAttributes: nil)
-        ]
-        try journey.finish(job)
-        try await until { journey.commands.rename != nil }
-        #expect(journey.commands.rename?.name == name("untitled folder 2"))
-        #expect(journey.left.selection.names == [name("untitled folder 2")])
-    }
-
     // MARK: - Failures
 
     @Test("A submit that fails gives a prompt and opens the transfer panel", arguments: all.map(\.command))
@@ -763,7 +736,7 @@ struct Unit_App_FileCommands {
         let prompt = try #require(journey.commands.prompt)
         #expect(prompt.kind == .failed(failure, .timedOut))
         #expect(journey.model.bottomPanel.tab == .transfers)
-        #expect(!journey.commands.isRenaming(name("a"), in: try location("left")))
+        #expect(!journey.commands.namesInRename(in: try location("left")).contains(name("a")))
         journey.commands.confirm(prompt.id)
         #expect(journey.commands.prompt == prompt, "There is nothing to confirm")
         journey.commands.dismiss(prompt.id)
@@ -792,7 +765,7 @@ struct Unit_App_FileCommands {
         try await journey.double.settle()
         let hasPrompt = [.rename, .newFolder, .newFile].contains(failure)
         #expect(journey.commands.prompt?.kind == (hasPrompt ? .failed(failure, error) : nil))
-        #expect(!journey.commands.isRenaming(name("a"), in: try location("left")))
+        #expect(!journey.commands.namesInRename(in: try location("left")).contains(name("a")))
         #expect(journey.commands.rename == nil)
         #expect(journey.left.selection.names == [name("a")])
     }
@@ -802,7 +775,7 @@ struct Unit_App_FileCommands {
         let journey = try await editing()
         journey.commands.commitRename("c")
         try journey.finish(try await journey.accept(), .cancelled)
-        try await until { !journey.commands.isRenaming(name("a"), in: try! location("left")) }
+        try await until { !journey.commands.namesInRename(in: try! location("left")).contains(name("a")) }
         #expect(journey.commands.prompt == nil)
     }
 
@@ -823,11 +796,11 @@ struct Unit_App_FileCommands {
         journey.model.perform(.rename)
         journey.commands.commitRename("d")
         _ = try await journey.accept()
-        #expect(journey.commands.isRenaming(name("a"), in: try location("left")))
+        #expect(journey.commands.namesInRename(in: try location("left")).contains(name("a")))
         async let loaded: Void = journey.engine.transfers.load()
         try await journey.double.next(.listJobs).reply(.jobs([]))
         await loaded
-        #expect(!journey.commands.isRenaming(name("a"), in: try location("left")))
+        #expect(!journey.commands.namesInRename(in: try location("left")).contains(name("a")))
     }
 
     @Test("A row does not stay busy for a job that gets no row", arguments: [true, false])
@@ -842,10 +815,10 @@ struct Unit_App_FileCommands {
             try await journey.double.next(.listJobs).reply(.jobs([]))
             try await journey.double.settle()
         }
-        #expect(journey.commands.isRenaming(name("a"), in: try location("left")))
+        #expect(journey.commands.namesInRename(in: try location("left")).contains(name("a")))
         call.reply(.jobID(id))
         if !isRead { try await journey.double.next(.listJobs).fail(.timedOut) }
-        try await until { !journey.commands.isRenaming(name("a"), in: try! location("left")) }
+        try await until { !journey.commands.namesInRename(in: try! location("left")).contains(name("a")) }
         #expect(journey.commands.prompt == nil)
         try await journey.expectSubmits(1)
     }

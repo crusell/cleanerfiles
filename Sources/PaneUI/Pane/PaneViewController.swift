@@ -107,7 +107,7 @@ public final class PaneViewController: NSViewController {
         }
 
         // A state view lies over the file view, and passes a right click on to this one.
-        (container as? ContainerView)?.onMenu = { [weak self] in self?.emptySpaceMenu() }
+        (container as? ContainerView)?.onMenu = { [weak self] in self?.fileViewController?.emptySpaceMenu() }
 
         pane.setAccessibilityElement(true)
         pane.setAccessibilityRole(.group)
@@ -367,13 +367,6 @@ public final class PaneViewController: NSViewController {
     /// ⌃↩.
     func openContextMenu() {
         _ = fileViewController?.openContextMenu()
-    }
-
-    private func emptySpaceMenu() -> NSMenu? {
-        let fileView =
-            (fileViewController as? ColumnViewController)?.activeColumn.list
-            ?? fileViewController as? FileViewController
-        return fileView?.contextMenu(atRow: nil)
     }
 
     func focusFileView() {

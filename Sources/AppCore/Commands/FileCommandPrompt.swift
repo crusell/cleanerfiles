@@ -22,6 +22,8 @@ public struct FileCommandPrompt: Equatable, Sendable, Identifiable {
 
     public let id: UUID
     public let kind: Kind
+    /// What a confirmation deletes.
+    let targets: [Location]
 }
 
 /// Which command has failed.
