@@ -40,6 +40,16 @@ public final class MainWindow {
         self.openFile = openFile
         model.onOpen = { [weak self] in self?.openSelection() }
         model.fileCommands.fileSystem = services.fileSystem
+        model.fileCommands.mountPoints = { [weak folder = folders.first] in
+            folder.map { Set($0.volumeNames.keys) } ?? []
+        }
+        model.fileCommands.isConnected = { [coordinator] in
+            switch $0 {
+            case .local: true
+            case .connection(let id): coordinator?.connections.states[id] == .connected
+            case .archive: false
+            }
+        }
     }
 
     public func folder(_ side: PaneSide) -> PaneFolder {
@@ -63,6 +73,9 @@ public final class MainWindow {
         eject.windowClosed(model.id)
         prompts?.windowClosed(model.id)
     }
+
+    /// Where the favourite leads now. nil when the folder is missing.
+    package func favouriteFolder(_ id: SidebarItem.ID) async -> Location? { await sidebar.locate(id) }
 
     public enum Target: Sendable { case activePane, newTab, otherPane }
 
@@ -143,6 +156,8 @@ public final class MainWindows {
     private let prompts: PromptQueue?
     private let conflicts: ConflictModel?
     private let coordinator: PromptCoordinator?
+    private let pasteboard: PasteboardModel
+    private let staging: DropStaging?
     private let openFile: @MainActor (URL) -> Void
     private lazy var eject = EjectModel(
         transfers: transfers, leave: { [weak self] in self?.leave(volume: $0) }, eject: services.eject)
@@ -153,7 +168,8 @@ public final class MainWindows {
     public init(
         arguments: [String], services: FolderServices = .system, tags: [String] = [], defaults: UserDefaults? = nil,
         transfers: TransferQueueModel? = nil, prompts: PromptQueue? = nil, conflicts: ConflictModel? = nil,
-        coordinator: PromptCoordinator? = nil, openFile: @escaping @MainActor (URL) -> Void
+        coordinator: PromptCoordinator? = nil, pasteboard: PasteboardModel = PasteboardModel(),
+        staging: DropStaging? = nil, openFile: @escaping @MainActor (URL) -> Void
     ) {
         launchFolders = LaunchFolders(arguments: arguments, homeFolder: services.homeFolder)
         store = launchFolders == nil ? defaults.map { WindowStore($0) } : nil
@@ -165,6 +181,8 @@ public final class MainWindows {
         self.prompts = prompts
         self.conflicts = conflicts
         self.coordinator = coordinator
+        self.pasteboard = pasteboard
+        self.staging = staging
         self.openFile = openFile
     }
 
@@ -199,7 +217,7 @@ public final class MainWindows {
         if let snapshot = store?.snapshot(of: id) {
             return WindowModel(
                 snapshot, id: id, homeFolder: services.homeFolder, recentFolders: recentFolders, settings: settings,
-                transfers: transfers)
+                transfers: transfers, pasteboard: pasteboard, staging: staging)
         }
         defer { launchFolders = nil }
         func pane(_ path: VFSPath?) -> PaneModel {
@@ -208,7 +226,7 @@ public final class MainWindows {
         return WindowModel(
             id: id, first: pane(launchFolders?.left), second: pane(launchFolders?.right),
             homeFolder: services.homeFolder, recentFolders: recentFolders, settings: settings,
-            transfers: transfers)
+            transfers: transfers, pasteboard: pasteboard, staging: staging)
     }
 
     // MARK: - All windows

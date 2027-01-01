@@ -11,6 +11,9 @@ final class TabStripView: OpaqueBarView {
     private static let tabWidths: ClosedRange<CGFloat> = 90...200
     /// Of "+" and of the overflow menu.
     private static let endWidth: CGFloat = 28
+    /// A drag this near to an end of the tabs scrolls them, by this much for each of its updates.
+    private static let scrollZone: CGFloat = 24
+    private static let scrollStep: CGFloat = 12
 
     private let model: WindowModel
     private let side: PaneSide
@@ -24,12 +27,18 @@ final class TabStripView: OpaqueBarView {
     let newTabButton = NSButton()
     let overflowButton = NSPopUpButton(frame: .zero, pullsDown: true)
     private weak var shownTab: TabModel?
+    /// Set by the pane.
+    var drops: DropController?
+    /// The tab that a drag is over.
+    private weak var draggedOver: TabModel?
+    private let dropHighlight = DropHighlightView()
 
     init(window: WindowModel, side: PaneSide) {
         model = window
         self.side = side
         super.init(frame: .zero)
 
+        registerForDraggedTypes(DropController.types)
         row.onMouseDown = { [weak self] in self?.clickedEmptySpace($0) }
         scrollView.documentView = row
         scrollView.drawsBackground = false
@@ -88,6 +97,8 @@ final class TabStripView: OpaqueBarView {
         tabButtons = tabs.map { unused.removeValue(forKey: ObjectIdentifier($0)) ?? makeButton(for: $0) }
         for button in unused.values {
             button.removeFromSuperview()
+            // No update of the drag need follow.
+            if button.tab === draggedOver { draggingExited(nil) }
         }
         for (index, button) in tabButtons.enumerated() {
             button.title = titles[index]
@@ -155,6 +166,81 @@ final class TabStripView: OpaqueBarView {
         for (index, button) in tabButtons.enumerated() {
             button.frame = NSRect(x: CGFloat(index) * width, y: 2, width: width, height: Self.height - 4)
         }
+    }
+
+    // MARK: - Drops
+
+    override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(info) }
+
+    override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation {
+        scroll(for: info)
+        let button = tabButton(under: info)
+        draggedOver = button?.tab
+        let operation = drops?.update(info, over: button.flatMap { target($0.tab) }) ?? []
+        highlight(operation.isEmpty ? nil : button)
+        return operation
+    }
+
+    override func draggingExited(_ info: (any NSDraggingInfo)?) {
+        endHover()
+        drops?.exited()
+    }
+
+    override func performDragOperation(_ info: any NSDraggingInfo) -> Bool {
+        let target = tabButton(under: info).flatMap { target($0.tab) }
+        endHover()
+        return drops?.perform(info, on: target) ?? false
+    }
+
+    override func draggingEnded(_ info: any NSDraggingInfo) {
+        endHover()
+        drops?.ended()
+    }
+
+    /// nil beside the tabs: on their empty part, on the overflow menu and on "+".
+    private func tabButton(under info: any NSDraggingInfo) -> TabButton? {
+        guard scrollView.frame.contains(convert(info.draggingLocation, from: nil)) else { return nil }
+        let x = row.convert(info.draggingLocation, from: nil).x
+        return tabButtons.first { $0.frame.minX <= x && x < $0.frame.maxX }
+    }
+
+    /// Results come from many folders, so there is none to drop into. A tab that opens stays selected.
+    private func target(_ tab: TabModel) -> DropTarget? {
+        guard tab.search?.showsResults != true else { return nil }
+        return DropTarget(folder: tab.location, id: ObjectIdentifier(tab)) { [weak self, weak tab] in
+            if let self, let tab, let index = index(of: tab) { pane.selectTab(at: index) }
+        }
+    }
+
+    /// AppKit updates a drag that rests too, so there is no timer.
+    private func scroll(for info: any NSDraggingInfo) {
+        let point = convert(info.draggingLocation, from: nil)
+        guard scrollView.frame.contains(point) else { return }
+        let step: CGFloat
+        if point.x < scrollView.frame.minX + Self.scrollZone {
+            step = -Self.scrollStep
+        } else if point.x > scrollView.frame.maxX - Self.scrollZone {
+            step = Self.scrollStep
+        } else {
+            return
+        }
+        let clip = scrollView.contentView
+        let x = min(max(clip.bounds.minX + step, 0), max(row.frame.width - clip.bounds.width, 0))
+        clip.scroll(to: NSPoint(x: x, y: clip.bounds.minY))
+        scrollView.reflectScrolledClipView(clip)
+    }
+
+    private func highlight(_ button: TabButton?) {
+        guard let button else { return dropHighlight.removeFromSuperview() }
+        guard dropHighlight.superview !== button else { return }
+        dropHighlight.frame = button.bounds
+        dropHighlight.autoresizingMask = [.width, .height]
+        button.addSubview(dropHighlight)
+    }
+
+    private func endHover() {
+        draggedOver = nil
+        highlight(nil)
     }
 
     // MARK: - Actions
@@ -355,5 +441,22 @@ final class TabButton: NSButton {
                 x: start + iconSize.width + 4, y: bounds.midY - textSize.height / 2,
                 width: width - iconSize.width - 4, height: textSize.height),
             options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    }
+}
+
+/// On a tab or a crumb that a drop would go into (design-spec.md section 8.3). It comes and goes without animation.
+final class DropHighlightView: NSView {
+    private static let ring: CGFloat = 2
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let shape = NSBezierPath(
+            roundedRect: bounds.insetBy(dx: Self.ring / 2, dy: Self.ring / 2), xRadius: 6, yRadius: 6)
+        NSColor.controlAccentColor.withAlphaComponent(0.14).setFill()
+        shape.fill()
+        NSColor.controlAccentColor.setStroke()
+        shape.lineWidth = Self.ring
+        shape.stroke()
     }
 }

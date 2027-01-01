@@ -12,7 +12,11 @@ extension FileViewController {
         }
         actions.onMouseDown = { [weak self] in self?.willClick(with: $0) ?? false }
         actions.onCommand = { [weak self] in self?.perform($0) }
-        actions.isCommandEnabled = { [weak self] in self?.window.state(of: $0).isEnabled ?? false }
+        actions.isCommandEnabled = { [weak self] in
+            guard let self else { return false }
+            window.pasteboard.refresh()
+            return window.state(of: $0).isEnabled
+        }
     }
 
     /// Returns whether the key is used. A chord with ⌘ or ⌃ or a function key gets here only when no menu has taken it.

@@ -7,8 +7,10 @@ public struct FileCommandPrompt: Equatable, Sendable, Identifiable {
         /// Deletes for good when it is confirmed.
         case confirmDelete(names: [String], reason: DeleteReason)
         case failed(FileCommandFailure, VFSError)
-        /// Move to Other Pane between two volumes, which would lose the metadata of folders. Nothing was submitted.
+        /// A move that the user asked for, between two volumes, which would lose the metadata of folders. Nothing was submitted.
         case moveNeedsOneVolume
+        /// Another app has not written the files that it promised: none of them, or the rest of them is being moved.
+        case promisedFilesMissing(all: Bool)
     }
 
     public enum DeleteReason: Hashable, Sendable {
@@ -28,5 +30,5 @@ public struct FileCommandPrompt: Equatable, Sendable, Identifiable {
 
 /// Which command has failed.
 public enum FileCommandFailure: Hashable, Sendable {
-    case copy, move, trash, delete, rename, newFolder, newFile, duplicate
+    case copy, move, trash, delete, rename, newFolder, newFile, duplicate, link
 }

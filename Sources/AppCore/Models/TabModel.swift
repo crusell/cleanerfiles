@@ -2,6 +2,15 @@ import Foundation
 import Observation
 import VFS
 
+/// Where a tab was and what it showed there, to take it back without a trace (`TabModel.goBack(to:)`).
+package struct TabPlace {
+    /// What shows, also of results.
+    fileprivate let shown: HistoryEntry
+    fileprivate let history: NavigationHistory
+    fileprivate let search: TabSearch?
+    fileprivate let filter: String?
+}
+
 /// One tab of a pane: where it is, how it shows it and what is selected (ui.md section 1.4).
 ///
 /// A change of location leaves `listing` idle and without rows. Whoever shows the tab then calls
@@ -116,6 +125,21 @@ public final class TabModel {
             cameFrom = .back
             show(entry)
         }
+    }
+
+    package var place: TabPlace {
+        TabPlace(
+            shown: HistoryEntry(location: location, scrollAnchor: scrollAnchor, selection: selection),
+            history: history, search: search, filter: filter)
+    }
+
+    /// Unlike Back, this leaves no trace of the navigations since then in the history. The folder is listed again, and
+    /// a search runs again.
+    package func goBack(to place: TabPlace) {
+        history = place.history
+        cameFrom = nil
+        show(place.shown, search: place.search, keepsScrollPosition: true)
+        filter = place.filter
     }
 
     /// Whether the folder is still being read, or waits to be, and there is one before it.
@@ -272,13 +296,23 @@ public final class TabModel {
         cameFrom = nil  // so that Esc after a search does not go back a folder
     }
 
-    private func show(_ entry: HistoryEntry) {
+    /// A column that shows the folder already keeps its rows and its scroll position. With `keepsScrollPosition` one
+    /// that is scrolled elsewhere gives way to a new one, because its view would not follow.
+    private func show(_ entry: HistoryEntry, search newSearch: TabSearch? = nil, keepsScrollPosition: Bool = false) {
         visit += 1
         filter = nil
-        let column = folderColumns.first { $0.location == entry.location }
+        var column = folderColumns.first { $0.location == entry.location }
+        if let old = column, keepsScrollPosition, old.scrollAnchor != entry.scrollAnchor {
+            folderColumns.removeAll { $0 === old }
+            old.listing.stop()
+            column = nil
+        }
+        // Results have no columns, and must not come into the listing of one.
+        if newSearch?.showsResults == true { column = nil }
         // Observers are called at each change, so the old folder's rows have to be gone before the location changes.
         if folderColumns.isEmpty { listing.stop() } else { listing = column?.listing ?? newListing() }
-        search = nil
+        search = newSearch
+        search?.note = nil  // of the run before
         capabilities = nil
         bookmark = nil
         isUnchecked = false

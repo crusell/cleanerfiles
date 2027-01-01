@@ -42,8 +42,12 @@ import VFS
     _ condition: () -> Bool, at location: SourceLocation = #_sourceLocation
 ) async throws {
     let deadline = ContinuousClock.now + .seconds(10)
+    // The whole target shares the main thread, and a turn on it can take over a second. So the time alone is no sign
+    // that something does not happen: the condition also gets this many turns.
+    var turns = 0
     while !condition() {
-        try #require(ContinuousClock.now < deadline, "Timed out", sourceLocation: location)
+        turns += 1
+        try #require(turns < 50 || ContinuousClock.now < deadline, "Timed out", sourceLocation: location)
         try await Task.sleep(for: .milliseconds(5))
     }
 }

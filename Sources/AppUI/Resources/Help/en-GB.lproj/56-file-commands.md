@@ -10,6 +10,32 @@ The commands on this page act on what is selected in the active pane. They are a
 
 Move works only within one volume for now. Between two volumes CleanerFiles says so and changes nothing. Copy works between volumes. A copied folder does not take its tags, its access control list and its creation date along.
 
+## Drag and drop
+
+Drag the selected items onto a folder, onto an empty place or a file in a pane, onto a tab, a folder in the path bar or a favourite in the sidebar, or into another window. You can also drag between CleanerFiles and other apps. The status bar of the pane under the pointer says what will happen.
+
+- On the same volume a drag moves the items. To another volume it copies them.
+- Hold Option to copy.
+- Hold Command to move. Between two volumes CleanerFiles refuses this and changes nothing.
+- Hold Control and Option to make symbolic links, where the folder allows links. Elsewhere the two keys change nothing.
+
+Hold the items over a folder, a tab, a folder in the path bar or a favourite, and it opens. When the drag ends, a pane that opened a folder in this way goes back to where it was.
+
+Items that you drop where they already are stay as they are, and a folder cannot be dropped into itself.
+
+## Copy, cut and paste
+
+Select items and choose **Edit › Copy** or **Edit › Cut**. Show the folder that they go into and choose **Edit › Paste**.
+
+- After Copy, Paste copies. After Cut, Paste moves. The rows of cut items are dimmed.
+- **Edit › Move Item Here** always moves what is on the pasteboard.
+- **Edit › Copy Path** puts the paths of the selected items on the pasteboard as text.
+- Press Esc to end a cut. Anything else that is copied, in any app, ends it too.
+
+A move between two volumes is refused, because CleanerFiles would have to copy and then delete, and folders would lose their tags, extended attributes, access control lists and creation dates on the way.
+
+Everything that dragging does can be done from the keyboard, with Copy, Cut and Paste and the commands on this page.
+
 ## Rename
 
 1. Select one item.

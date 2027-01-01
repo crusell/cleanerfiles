@@ -104,11 +104,13 @@ extension WindowSnapshot.Tab {
 extension WindowModel {
     convenience init(
         _ snapshot: WindowSnapshot, id: WindowID, homeFolder: VFSPath, recentFolders: RecentFolders,
-        settings: SettingsModel, transfers: TransferQueueModel? = nil
+        settings: SettingsModel, transfers: TransferQueueModel? = nil, pasteboard: PasteboardModel = PasteboardModel(),
+        staging: DropStaging? = nil
     ) {
         self.init(
             id: id, first: PaneModel(snapshot.first), second: PaneModel(snapshot.second), homeFolder: homeFolder,
-            recentFolders: recentFolders, settings: settings, transfers: transfers)
+            recentFolders: recentFolders, settings: settings, transfers: transfers, pasteboard: pasteboard,
+            staging: staging)
         frame = snapshot.frame
         layout = snapshot.layout
         activePane = snapshot.activePane

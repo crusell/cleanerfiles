@@ -78,11 +78,18 @@ public final class WindowModel {
     /// The queue of the app. nil without an engine.
     public let transfers: TransferQueueModel?
     public let fileCommands: FileCommandsModel
+    /// The same one in all windows.
+    public let pasteboard: PasteboardModel
+    /// Of the drags over this window.
+    package let springLoading: SpringLoading
+    /// Where promised files are received, the same one in all windows. nil where none can be.
+    package let staging: DropStaging?
 
-    public init(
+    package init(
         id: WindowID = WindowID(), first: PaneModel, second: PaneModel, homeFolder: VFSPath = LocalFS.homeFolder,
         recentFolders: RecentFolders = RecentFolders(), settings: SettingsModel = SettingsModel(),
-        transfers: TransferQueueModel? = nil
+        transfers: TransferQueueModel? = nil, pasteboard: PasteboardModel = PasteboardModel(),
+        staging: DropStaging? = nil, springLoading: SpringLoading = SpringLoading()
     ) {
         self.id = id
         panes = (first, second)
@@ -90,6 +97,9 @@ public final class WindowModel {
         self.recentFolders = recentFolders
         self.settings = settings
         self.transfers = transfers
+        self.pasteboard = pasteboard
+        self.staging = staging
+        self.springLoading = springLoading
         fileCommands = FileCommandsModel(transfers: transfers)
         fileCommands.window = self
     }

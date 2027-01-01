@@ -15,6 +15,25 @@ struct IconMetrics: Equatable {
     /// The plate behind the icon of a selected item.
     var plateSize: CGFloat { iconSize + 2 * Self.padding }
 
+    /// The plate of an item with this frame.
+    func plate(in item: NSRect) -> NSRect {
+        NSRect(
+            x: item.minX + ((item.width - plateSize) / 2).rounded(), y: item.minY + Self.padding, width: plateSize,
+            height: plateSize)
+    }
+
+    /// The square that the icon is drawn in.
+    func iconSquare(in item: NSRect) -> NSRect { plate(in: item).insetBy(dx: Self.padding, dy: Self.padding) }
+
+    /// A thumbnail keeps its proportions.
+    static func place(of icon: NSImage, in square: NSRect) -> NSRect {
+        guard icon.size.width > 0, icon.size.height > 0 else { return .zero }
+        let scale = square.width / max(icon.size.width, icon.size.height)
+        let size = NSSize(width: icon.size.width * scale, height: icon.size.height * scale)
+        return NSRect(
+            x: square.midX - size.width / 2, y: square.midY - size.height / 2, width: size.width, height: size.height)
+    }
+
     var itemSize: NSSize {
         NSSize(
             width: max(plateSize, 100) + 12,
@@ -55,6 +74,7 @@ final class IconItemView: NSView {
     var isSelected = false { didSet { redraw(isSelected != oldValue) } }
     var isEmphasized = false { didSet { redraw(isSelected && isEmphasized != oldValue) } }
     var isFocusRow = false { didSet { redraw(isFocusRow != oldValue) } }
+    var isDropTarget = false { didSet { redraw(isDropTarget != oldValue) } }
     /// Made for a busy item only.
     private var accessory: NSView?
     var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
@@ -78,15 +98,9 @@ final class IconItemView: NSView {
         placeAccessory()
     }
 
-    private func plate(_ metrics: IconMetrics) -> NSRect {
-        NSRect(
-            x: ((bounds.width - metrics.plateSize) / 2).rounded(), y: IconMetrics.padding, width: metrics.plateSize,
-            height: metrics.plateSize)
-    }
-
     private func placeAccessory() {
         guard let accessory, let metrics else { return }
-        let plate = plate(metrics)
+        let plate = metrics.plate(in: bounds)
         accessory.frame = NSRect(
             x: plate.maxX - BusyAccessory.size, y: plate.maxY - BusyAccessory.size, width: BusyAccessory.size,
             height: BusyAccessory.size)
@@ -98,7 +112,8 @@ final class IconItemView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let content, let metrics, let context = NSGraphicsContext.current?.cgContext else { return }
-        let plate = plate(metrics)
+        let plate = metrics.plate(in: bounds)
+        if isDropTarget { drawDropTarget() }
         if isSelected {
             NSColor.quaternaryLabelColor.setFill()
             NSBezierPath(roundedRect: plate, xRadius: 8, yRadius: 8).fill()
@@ -110,7 +125,9 @@ final class IconItemView: NSView {
             context.setAlpha(0.5)
             context.beginTransparencyLayer(auxiliaryInfo: nil)
         }
-        drawIcon(content.icon, in: plate.insetBy(dx: IconMetrics.padding, dy: IconMetrics.padding))
+        content.icon.draw(
+            in: IconMetrics.place(of: content.icon, in: metrics.iconSquare(in: bounds)), from: .zero,
+            operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         drawName(content.name, font: metrics.font, below: plate.maxY + 4)
         if content.isDimmed { context.endTransparencyLayer() }
         context.restoreGState()
@@ -123,16 +140,14 @@ final class IconItemView: NSView {
         }
     }
 
-    /// A thumbnail keeps its proportions.
-    private func drawIcon(_ icon: NSImage, in square: NSRect) {
-        guard icon.size.width > 0, icon.size.height > 0 else { return }
-        let scale = square.width / max(icon.size.width, icon.size.height)
-        let size = NSSize(width: icon.size.width * scale, height: icon.size.height * scale)
-        icon.draw(
-            in: NSRect(
-                x: square.midX - size.width / 2, y: square.midY - size.height / 2, width: size.width,
-                height: size.height),
-            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    /// As the table shows a row that takes the drop (design-spec.md section 8.3).
+    private func drawDropTarget() {
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 7, yRadius: 7)
+        NSColor.controlAccentColor.withAlphaComponent(0.14).setFill()
+        shape.fill()
+        shape.lineWidth = 2
+        NSColor.controlAccentColor.setStroke()
+        shape.stroke()
     }
 
     private func drawName(_ name: String, font: NSFont, below top: CGFloat) {

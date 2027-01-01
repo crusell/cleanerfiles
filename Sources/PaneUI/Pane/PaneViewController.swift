@@ -29,6 +29,8 @@ public final class PaneViewController: NSViewController {
     /// Always in the stack, and hidden without a filter: its field keeps the focus while the state views change.
     let filterBar = FilterBarView()
     let statusBar = StatusBarView()
+    /// For every view of the pane that takes or starts a drag.
+    let drops: DropController
     /// Holds the file view, and the state view over it.
     let container: NSView = ContainerView()
     private let stack: NSStackView
@@ -55,6 +57,7 @@ public final class PaneViewController: NSViewController {
         self.folder = folder
         self.chrome = chrome
         sleep = { try await clock.sleep(for: $0) }
+        drops = DropController(window: folder.window, side: folder.side)
         tabStrip = TabStripView(window: folder.window, side: folder.side)
         pathBar = PathBarViewController(window: folder.window, side: folder.side) {
             try await folder.path(typed: $0)
@@ -62,6 +65,9 @@ public final class PaneViewController: NSViewController {
         stack = NSStackView(views: [tabStrip, pathBar.view, filterBar, container, statusBar])
         super.init(nibName: nil, bundle: nil)
         filterBar.isHidden = true
+        tabStrip.drops = drops
+        pathBar.drops = drops
+        drops.onFeedback = { [statusBar] in statusBar.drop = $0 }
     }
 
     @available(*, unavailable)
@@ -106,8 +112,11 @@ public final class PaneViewController: NSViewController {
             part.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
 
-        // A state view lies over the file view, and passes a right click on to this one.
-        (container as? ContainerView)?.onMenu = { [weak self] in self?.fileViewController?.emptySpaceMenu() }
+        // A state view lies over the file view, and passes a right click and a drag on to this one.
+        if let container = container as? ContainerView {
+            container.onMenu = { [weak self] in self?.fileViewController?.emptySpaceMenu() }
+            container.takeDrops(with: drops) { [weak self] in self?.backgroundTarget }
+        }
 
         pane.setAccessibilityElement(true)
         pane.setAccessibilityRole(.group)
@@ -195,6 +204,7 @@ public final class PaneViewController: NSViewController {
         fileView.contextMenuHost = ContextMenuHost(
             activate: { [weak self] in self?.activate() },
             title: { [chrome] in chrome.contextMenuTitle(for: $0, hasTrash: $1) })
+        fileView.drops = drops
         fileViewController = fileView
         addChild(fileView)
         // Under a state view, which can be there already.
@@ -245,6 +255,13 @@ public final class PaneViewController: NSViewController {
             showStateView(chrome.stateView(for: summary.state, in: folder))
             shown = now
         }
+    }
+
+    /// Results come from many folders, so there is none to drop into.
+    private var backgroundTarget: DropTarget? {
+        let tab = folder.tab
+        return tab.search?.showsResults == true
+            ? nil : DropTarget(folder: tab.location, id: "pane.background", open: nil)
     }
 
     // MARK: - The search and filter bars
@@ -386,9 +403,52 @@ public final class PaneViewController: NSViewController {
     }
 }
 
-/// Holds the file view and the state view over it.
+/// Holds the file view and the state view over it, and takes the drags that neither of them takes.
 private final class ContainerView: NSView {
     var onMenu: (() -> NSMenu?)?
+    private var drops: DropController?
+    private var dropTarget: () -> DropTarget? = { nil }
+    private let ring = DropRingView()
+
+    func takeDrops(with drops: DropController, target: @escaping () -> DropTarget?) {
+        self.drops = drops
+        dropTarget = target
+        registerForDraggedTypes(DropController.types)
+    }
+
+    override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(info) }
+
+    override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation {
+        let operation = drops?.update(info, over: dropTarget()) ?? []
+        showRing(!operation.isEmpty)
+        return operation
+    }
+
+    override func draggingExited(_ info: (any NSDraggingInfo)?) {
+        showRing(false)
+        drops?.exited()
+    }
+
+    override func performDragOperation(_ info: any NSDraggingInfo) -> Bool {
+        showRing(false)
+        return drops?.perform(info, on: dropTarget()) ?? false
+    }
+
+    override func draggingEnded(_ info: any NSDraggingInfo) {
+        showRing(false)
+        drops?.ended()
+    }
+
+    /// Above all other views, one of which can have come since the last time.
+    private func showRing(_ isShown: Bool) {
+        guard isShown != (ring.superview != nil) else { return }
+        if isShown {
+            ring.frame = bounds
+            addSubview(ring)
+        } else {
+            ring.removeFromSuperview()
+        }
+    }
 
     /// A right click that no view in it has taken. On a scroller or the preview of a file it is not one on empty space.
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -398,6 +458,30 @@ private final class ContainerView: NSView {
             view = part.superview
         }
         return onMenu?()
+    }
+}
+
+/// Around the whole file view while a drop would go into its folder (design-spec.md section 8.3).
+final class DropRingView: NSView {
+    private static let width: CGFloat = 2
+
+    init() {
+        super.init(frame: .zero)
+        autoresizingMask = [.width, .height]
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.controlAccentColor.setStroke()
+        let path = NSBezierPath(rect: bounds.insetBy(dx: Self.width / 2, dy: Self.width / 2))
+        path.lineWidth = Self.width
+        path.stroke()
     }
 }
 

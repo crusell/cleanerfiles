@@ -1,5 +1,6 @@
 import AppCore
 import AppKit
+import PaneUI
 import SwiftUI
 
 public struct CleanerApp: App {
@@ -43,11 +44,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The first one is "None".
         tags: Array(NSWorkspace.shared.fileLabels.dropFirst()),
         defaults: .standard, transfers: engine.transfers, prompts: engine.prompts, conflicts: engine.conflicts,
-        coordinator: engine.coordinator
+        coordinator: engine.coordinator, pasteboard: pasteboard, staging: .system
     ) { url in
         // Tells the user itself when no app can open the file.
         NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
     }
+    /// Lazy, so that a test that only names this class does not look at the pasteboard of the user.
+    private lazy var pasteboard = PasteboardModel(SystemPasteboard(.general))
     private lazy var quitGate: QuitGate = QuitGate(transfers: engine.transfers, engine: engine.jobs)
     private var quitPrompt: QuitPrompt?
     private var dockProgress: DockProgress?
@@ -62,10 +65,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [pasteboard] event in
             if event.canBeMenuKey {
                 // AppKit calls the monitor on the main thread.
-                MainActor.assumeIsolated { NSApplication.shared.mainMenu?.refresh() }
+                MainActor.assumeIsolated {
+                    // Before the menus, whose Paste depends on it.
+                    pasteboard.refresh()
+                    NSApplication.shared.mainMenu?.refresh()
+                }
             }
             return event
         }
@@ -81,11 +88,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         promptAttention = PromptAttention(conflicts: engine.conflicts)
         quitPrompt = QuitPrompt(gate: quitGate)
         dockProgress = DockProgress(transfers: engine.transfers)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(menuDidBeginTracking), name: NSMenu.didBeginTrackingNotification, object: nil)
         engine.start()
+        Task { await DropStaging.system.removeAbandoned() }
         Task { [engine, windows] in
             await engine.prepareCredentials(defaults: .standard) { try await windows.savedConnections() }
         }
     }
+
+    /// The system tells nobody of a change to the pasteboard, so it is looked at when it can matter.
+    func applicationDidBecomeActive(_ notification: Notification) { pasteboard.refresh() }
+
+    @objc private func menuDidBeginTracking(_ notification: Notification) { pasteboard.refresh() }
 
     /// After `.terminateLater` AppKit runs the run loop in the mode of a modal panel. That mode is one of the common
     /// modes, so the main queue is served: the alert, the events of the engine and the reply to `prepareShutdown`.

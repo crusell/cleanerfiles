@@ -358,7 +358,7 @@ struct Unit_App_FileCommandAlerts {
     @Test(
         "Every failure and every error has a text from the catalog, and none shows raw text",
         arguments: [
-            FileCommandFailure.copy, .move, .trash, .delete, .rename, .newFolder, .newFile, .duplicate,
+            FileCommandFailure.copy, .move, .trash, .delete, .rename, .newFolder, .newFile, .duplicate, .link,
         ])
     func failureTexts(failure: FileCommandFailure) {
         let path = VFSPath.root
@@ -377,6 +377,15 @@ struct Unit_App_FileCommandAlerts {
             #expect(content.confirm == nil && !content.isDestructive)
             #expect(!content.title.contains(raw) && !content.message.contains(raw), "\(error)")
         }
+    }
+
+    @Test("When promised files are missing, the alert says whether any have come, and has nothing to confirm")
+    func promisedFiles() {
+        let none = FileCommandAlertContent(.promisedFilesMissing(all: true))
+        let some = FileCommandAlertContent(.promisedFilesMissing(all: false))
+        #expect(none.title == "The files didn’t arrive" && none.message.contains("Nothing was changed"))
+        #expect(some.title == "Some files didn’t arrive" && some.message.contains("are being moved"))
+        for content in [none, some] { #expect(content.confirm == nil && !content.isDestructive) }
     }
 
     // MARK: - Names and titles
