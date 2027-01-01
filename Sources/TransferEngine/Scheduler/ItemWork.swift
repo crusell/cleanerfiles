@@ -398,5 +398,5 @@ package protocol ItemPerformer: Sendable {
     /// See `RenameBatch.takeBack`.
     func takeBack(
         _ item: TransferItem, _ cycle: [TransferItem], on fileSystem: any FileSystem
-    ) async throws -> ParkedFile
+    ) async throws -> TakenBack
 }

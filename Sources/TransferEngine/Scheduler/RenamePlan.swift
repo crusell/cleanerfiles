@@ -114,7 +114,7 @@ extension TransferQueue {
         guard run.control.stop == nil, !run.hasStalled, !VFSError.isInterruption(error), let fileSystem,
             let item = run.job.items[id], item.holdsTemporaryName,
             // After an error the step stays, and Retry looks where the file is.
-            let file = try? await performer.takeBack(item, [], on: fileSystem), file == .isBack
+            let result = try? await performer.takeBack(item, [], on: fileSystem), result.file == .isBack
         else { return }
         var details = ItemDetails(item)
         details.forgetTemporaryName()
@@ -122,12 +122,55 @@ extension TransferQueue {
         try? save(details, of: id, in: run.job.job.job.id)
     }
 
-    /// For a cancelled item, whose job has no run any more. The cycle is taken back as a whole, because the old name of the
-    /// item can be taken by another one of it.
-    func takeBackCancelled(
+    /// For an item that was cancelled, or that failed and is removed. No run of its job is left. After a cancel the cycle is
+    /// taken back as a whole, because the old name of the item can be taken by another one of it.
+    func takeBackEnded(
         _ item: TransferItem, of record: ActiveJob, on fileSystem: any FileSystem
     ) async throws -> ParkedFile {
-        let cycle = try (record.renames?.cycle(of: item.item.id) ?? []).compactMap { try journal.item($0) }
-        return try await performer.takeBack(item, cycle, on: fileSystem)
+        let others = record.renames?.cycle(of: item.item.id) ?? []
+        let cycle = item.item.state == .cancelled ? try others.compactMap { try journal.item($0) } : []
+        let result = try await performer.takeBack(item, cycle, on: fileSystem)
+        keepDone(cycle.filter { !result.cycle.contains($0.item.id) }, of: record)
+        return result.file
+    }
+
+    /// The file of the item has its new name after all, although the job was cancelled: its cycle is complete.
+    func keepCycle(of id: JobItemID, in record: ActiveJob) {
+        guard haltError == nil, let others = record.renames?.cycle(of: id), !others.isEmpty else { return }
+        do {
+            keepDone(try others.compactMap { try journal.item($0) }, of: record)
+        } catch {
+            halt(error)
+        }
+    }
+
+    /// Items that `JobChange.takeBackCycles` has made `cancelled`, and that keep their new names.
+    private func keepDone(_ items: [TransferItem], of record: ActiveJob) {
+        // Only one that was done says how.
+        var renamed = items.filter { $0.item.state == .cancelled && $0.item.wasServerSide }
+        guard haltError == nil, !renamed.isEmpty else { return }
+        var job = record.job
+        for index in renamed.indices { job.correct(&renamed[index], to: .done) }
+        do {
+            try journal.save(job, items: renamed)
+        } catch {
+            return halt(error)
+        }
+        record.job = job
+        sendStateChange(of: record)
+    }
+}
+
+extension JobChange {
+    /// For a job that is being cancelled. The clean-up gives the items of a cycle whose first file has its temporary name
+    /// their old names back. They count as cancelled from now on, so that nobody takes them for renamed.
+    mutating func takeBackCycles(journal: Journal) throws {
+        guard let renames = record.renames else { return }
+        for (id, item) in record.items where (items[id] ?? item).holdsTemporaryName {
+            for other in renames.cycle(of: id) {
+                guard let item = try items[other] ?? journal.item(other), item.item.state == .done else { continue }
+                takeBackDone(item)
+            }
+        }
     }
 }

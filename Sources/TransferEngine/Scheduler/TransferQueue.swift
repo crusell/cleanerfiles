@@ -189,7 +189,7 @@ package actor TransferQueue: ExpansionOwner {
         }
         let before = record.job.job.state
         for directory in change.discovered { record.reopen(directory.itemID) }
-        for item in change.formerFailures { record.tally.remove(item) }
+        for item in change.formerItems { record.tally.remove(item) }
         if let error = change.expansionError { record.tally.addExpansionError(error) }
         for (id, attempt) in change.failedAttempts {
             record.deadlines[id] = attempt.deadline
@@ -663,8 +663,8 @@ struct JobChange {
     private(set) var reopensExpansion = false
     /// When the items that wait for another attempt may start, and how far they got.
     private(set) var failedAttempts: [JobItemID: (deadline: Duration?, reached: UInt64)] = [:]
-    /// The failed items that it brings back or removes, as they were.
-    private(set) var formerFailures: [JobItem] = []
+    /// The items that had ended and that it brings back, removes or corrects, as they were.
+    private(set) var formerItems: [JobItem] = []
     private(set) var removed: [JobItemID] = []
     /// The questions for the user. `remaining` is still to be counted.
     var raised: [Conflict] = []
@@ -754,7 +754,7 @@ struct JobChange {
         var item = failed
         try job.retry(&item)
         items[item.item.id] = item
-        formerFailures.append(failed.item)
+        formerItems.append(failed.item)
         ended -= 1
         guard item.isExpanded, let source = item.item.source else { return }
         reopenExpansion()
@@ -762,10 +762,18 @@ struct JobChange {
         discovered.append(PendingDirectory(itemID: item.item.id, source: source, depth: depth))
     }
 
+    /// See `takeBackCycles`. `done` has ended before, or in this change.
+    mutating func takeBackDone(_ done: TransferItem) {
+        var item = done
+        job.correct(&item, to: .cancelled)
+        // What ended in this change is not in the tally yet.
+        if items.updateValue(item, forKey: item.item.id) == nil { formerItems.append(done.item) }
+    }
+
     /// The lister looks at the source of a failed top-level item again and makes a new item of it.
     mutating func lookAgain(at failed: TransferItem) {
         job.remove(failed)
-        formerFailures.append(failed.item)
+        formerItems.append(failed.item)
         removed.append(failed.item.id)
         reopenExpansion()
     }
@@ -795,7 +803,7 @@ struct JobChange {
     /// `ActiveJob.tally` as it is after this change.
     var tally: OutcomeTally {
         var tally = record.tally
-        for item in formerFailures { tally.remove(item) }
+        for item in formerItems { tally.remove(item) }
         for item in sortedItems { tally.add(item.item) }
         if let expansionError { tally.addExpansionError(expansionError) }
         return tally

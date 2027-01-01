@@ -94,18 +94,13 @@ extension TransferQueue {
             guard haltError == nil else { return }
             if item.item.action != .rename {
                 try await performer.discard(item, on: fileSystem)
-            } else if try await takeBackCancelled(item, of: record, on: fileSystem) == .stays {
-                // It is still owed. The next start of the queue tries again.
-                var item = item
-                var details = ItemDetails(item)
-                details.warn(ItemWarning.keptTemporaryName)
-                item.apply(details)
-                if saveEnded(item, of: record) { release(item, of: record) }
-                return schedule()
+            } else if try await takeBackEnded(item, of: record, on: fileSystem) == .stays {
+                return leaveParked(item, of: record)
             }
         } catch {
             if haltError != nil { return }
             if (error as? VFSError)?.canMeanLostConnection == true, !isConnected(item.destinations) { return }
+            if item.item.action == .rename { return leaveParked(item, of: record) }
             let path = "/" + destination.path.components.map(\.display).joined(separator: "/")
             log.warning("Could not delete the partial data for \(.path(path)): \(.public(Self.name(of: error)))")
             release(item, of: record)
@@ -115,6 +110,17 @@ extension TransferQueue {
         }
         settle(item, of: record)
         // Others may wait for the destination.
+        schedule()
+    }
+
+    /// The file keeps its temporary name. It is still owed, and the next start of the queue tries again.
+    private func leaveParked(_ item: TransferItem, of record: ActiveJob) {
+        log.warning("A file of a batch rename keeps its temporary name")
+        var item = item
+        var details = ItemDetails(item)
+        details.warn(ItemWarning.keptTemporaryName)
+        item.apply(details)
+        if saveEnded(item, of: record) { release(item, of: record) }
         schedule()
     }
 
@@ -128,12 +134,18 @@ extension TransferQueue {
         let isNothingLeft =
             item.item.action == .rename && !item.hasPartialData
             || result.map { $0.state == .done } ?? !(item.hasPartialData || item.wasInterrupted)
+        if item.item.action == .rename, result?.state == .done { keepCycle(of: id, in: run.job) }
         if isNothingLeft { settle(item, of: run.job) }
     }
 
     /// Nothing of the item is left. The journal first, then memory.
     private func settle(_ item: TransferItem, of record: ActiveJob) {
         var clean = item
+        if item.item.action == .rename {
+            var details = ItemDetails(item)
+            details.forgetTemporaryName()
+            clean.apply(details)
+        }
         clean.tempName = nil
         clean.step = .none
         clean.isDirectPartial = false
@@ -181,8 +193,7 @@ extension TransferItem {
     /// Of an item that was cancelled, or that failed and is removed. An interrupted one can have left a marker folder,
     /// also one that is a directory itself.
     var owesCleanUp: Bool {
-        // A failed one has said where its file is, and only Retry goes on from there.
-        if item.action == .rename { return item.state == .cancelled && holdsTemporaryName }
+        if item.action == .rename { return holdsTemporaryName }
         guard item.destination != nil, item.action == .copy || item.action == .moveByRename else { return false }
         return wasInterrupted || isCopyOfOneEntry && hasPartialData
     }

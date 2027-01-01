@@ -113,7 +113,7 @@ struct FaultedCopy {
 
         func takeBack(
             _ item: TransferItem, _ cycle: [TransferItem], on fileSystem: any FileSystem
-        ) async throws -> ParkedFile { try await path.takeBack(item, cycle, on: fileSystem) }
+        ) async throws -> TakenBack { try await path.takeBack(item, cycle, on: fileSystem) }
     }
 
     private struct Sessions: SessionProvider {

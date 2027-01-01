@@ -342,6 +342,12 @@ struct Unit_Transfer_RenameBatch: SchedulerFixtures {
             let ended = try await test.ended(job)
             #expect(ended.job.state == .cancelled)
             #expect(ended.items.allSatisfy { $0.step == .none && $0.tempName == nil })
+            // Undo goes by the state, so what was taken back must not count as done.
+            let found = try await contents(memory)
+            let done = ended.items.filter { $0.item.state == .done }
+            for item in done { #expect(try found[#require(item.target?.path.components.last).raw] == item.name) }
+            // `ended.job` is from before the clean-up, which can find that a cycle was completed.
+            #expect(try #require(try await test.queue.jobs().first).counters.itemsDone == done.count)
         }
         let found = try await contents(memory)
         #expect(Set(found.values) == Set(mixed.map(\.0)) && found.count == mixed.count)
@@ -373,6 +379,105 @@ struct Unit_Transfer_RenameBatch: SchedulerFixtures {
             #expect(try await test.ended(job).items.allSatisfy { $0.step == .none })
         }
         #expect(try await contents(memory) == after(pairs))
+    }
+
+    /// `c` got a new date with its new name, so it stays there. It is done after all.
+    @Test func whatCannotGoBackCountsAsDone() async throws {
+        let pairs: Pairs = [("a", "b"), ("b", "c"), ("c", "a")]
+        let memory = try await folder(["a", "b", "c"])
+        let gate = Gate()
+        var recorded = RecordingFileSystem(memory)
+        recorded.afterRename = { call in
+            guard call.paths[0].components.last == fileName("c") else { return }
+            let later = Timestamp(seconds: 1_600_000_000, nanoseconds: 0, precision: .nanosecond, zoneKnown: true)
+            try await memory.put(Data("c".utf8), at: "from/a", later)
+        }
+        recorded.before = { call in
+            if call.operation == .rename, call.paths[0].components.last == fileName("b") { await gate.pass() }
+        }
+        try await withDataPath(recorded) { test in
+            let job = try await test.queue.submit(JobSpec(operation: renameBatch(pairs)))
+            await gate.reached()
+            try await test.queue.cancel(job)
+            #expect(try await test.queue.items(of: job).allSatisfy { $0.item.state == .cancelled })
+            gate.open()
+            let ended = try await test.ended(job)
+            #expect(ended.items.map(\.item.state) == [.cancelled, .cancelled, .done])
+            #expect(ended.items[0].item.warnings == [ItemWarning.keptTemporaryName])
+            let after = try #require(try await test.queue.jobs().first)
+            #expect(after.counters.itemsDone == 1)
+        }
+    }
+
+    /// Retry is under way with the last rename of the cycle when the user cancels, and that rename is done all the same.
+    @Test func aCycleThatIsCompleteAfterACancelStaysDone() async throws {
+        let pairs: Pairs = [("a", "b"), ("b", "a")]
+        let memory = try await folder(["a", "b"])
+        let (gate, once) = (Gate(), Once())
+        var recorded = RecordingFileSystem(memory)
+        recorded.afterRename = { call in
+            if call.paths[0].components.last == fileName("b") {
+                try await memory.put(Data("foreign".utf8), at: "from/b")
+            } else if !isTemporary(call.paths[1]), once.first() {
+                await gate.pass()
+            }
+        }
+        try await withDataPath(recorded) { test in
+            let job = try await test.run(renameBatch(pairs)).job.id
+            #expect(try await test.queue.items(of: job)[0].item.warnings == [ItemWarning.keptTemporaryName])
+            try await memory.remove(path("from/b"))
+            try await test.queue.retryFailed(job)
+            await gate.reached()
+            try await test.queue.cancel(job)
+            gate.open()
+            #expect(await test.queue.wait { $0.isEmpty })
+            let items = try await test.queue.items(of: job)
+            #expect(items.map(\.item.state) == [.cancelled, .done])
+            #expect(items.allSatisfy { $0.step == .none && $0.item.warnings == [] })
+            #expect(try #require(try await test.queue.jobs().first).counters.itemsDone == 1)
+        }
+        #expect(try await contents(memory) == after(pairs))
+    }
+
+    @Test func aFileThatCannotBeTakenBackIsReported() async throws {
+        let memory = try await folder(["a", "b"])
+        let gate = Gate()
+        var recorded = RecordingFileSystem(memory)
+        recorded.afterRename = { call in if isTemporary(call.paths[1]) { await gate.pass() } }
+        recorded.before = { call in
+            if call.operation == .rename, isTemporary(call.paths[0]) { throw VFSError.permissionDenied(call.paths[0]) }
+        }
+        try await withDataPath(recorded) { test in
+            let job = try await test.queue.submit(JobSpec(operation: renameBatch([("a", "b"), ("b", "a")])))
+            await gate.reached()
+            try await test.queue.cancel(job)
+            gate.open()
+            let parked = try await test.ended(job).items[0]
+            #expect(parked.step == .renamedToTemp && parked.item.warnings == [ItemWarning.keptTemporaryName])
+            let name = try #require(parked.tempName)
+            #expect(try await contents(memory)[name.raw] == "a")
+        }
+    }
+
+    /// The journal is about to forget the names of the file. It gets the free one of them. What is done stays done.
+    @Test(arguments: ["a", "b"])
+    func aRemovedJobLeavesNoTemporaryName(taken name: String) async throws {
+        let memory = try await folder(["a", "b"])
+        var recorded = RecordingFileSystem(memory)
+        recorded.afterRename = { call in
+            let isNow = name == "a" ? isTemporary(call.paths[1]) : call.paths[0].components.last == fileName("b")
+            if isNow { try await memory.put(Data("foreign".utf8), at: "from/\(name)") }
+        }
+        try await withDataPath(recorded) { test in
+            let job = try await test.run(renameBatch([("a", "b"), ("b", "a")])).job.id
+            #expect(try await test.queue.items(of: job)[0].tempName != nil)
+            try await memory.remove(path("from/\(name)"))
+            try await test.queue.removeJobs([job])
+            #expect(try await test.queue.jobs().isEmpty)
+        }
+        #expect(
+            try await contents(memory)
+                == (name == "a" ? before([("a", "b"), ("b", "a")]) : after([("a", "b"), ("b", "a")])))
     }
 
     /// The connection is lost in the middle of a cycle, and the user cancels. The next engine puts the file back.

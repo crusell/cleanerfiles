@@ -33,6 +33,15 @@ package enum ParkedFile: Sendable, Equatable {
     case isGone
 }
 
+/// What `RenameBatch.takeBack` has done.
+package struct TakenBack: Sendable, Equatable {
+    package var file: ParkedFile
+    /// Those of the cycle that have their old names, also if they had them before.
+    package var cycle: Set<JobItemID> = []
+
+    package init(_ file: ParkedFile) { self.file = file }
+}
+
 /// One item of a batch rename (transfers.md section 20.3).
 ///
 /// No rename here replaces anything. The journal has the temporary name before the file gets it, so that a later run finds
@@ -183,28 +192,44 @@ struct RenameBatch {
     /// the others of a cycle that is taken back with it, each before the one that waited for it.
     static func takeBack(
         _ item: TransferItem, _ cycle: [TransferItem], on fileSystem: any FileSystem
-    ) async throws -> ParkedFile {
-        guard item.holdsTemporaryName, let from = item.item.source?.path else { return .isGone }
+    ) async throws -> TakenBack {
+        var result = TakenBack(.isGone)
+        guard item.holdsTemporaryName, let from = item.item.source?.path else { return result }
         let parked = try parkedPath(of: item.tempName, from)
-        guard try await fileSystem.entryIfPresent(at: parked) != nil else { return .isGone }
+        guard try await fileSystem.entryIfPresent(at: parked) != nil else {
+            // It is the last to go back, so an earlier clean-up that was cut short has taken all of them back.
+            if !cycle.isEmpty, let snapshot = item.sourceSnapshot,
+                let entry = try await fileSystem.entryIfPresent(at: from), snapshot.hasSizeAndDate(of: entry)
+            {
+                result.cycle = Set(cycle.map(\.item.id))
+            }
+            return result
+        }
         // One name of the cycle is free: the old one of the last item that was renamed. When that item is back, the old name
         // of the one before it is free.
         for other in cycle {
-            guard let old = other.item.source?.path, let new = other.target?.path, let snapshot = other.sourceSnapshot,
-                try await fileSystem.entryIfPresent(at: old) == nil,
-                let renamed = try await fileSystem.entryIfPresent(at: new),
-                snapshot.hasSizeAndDate(of: renamed)
+            guard let old = other.item.source?.path, let new = other.target?.path, let snapshot = other.sourceSnapshot
+            else { continue }
+            if let entry = try await fileSystem.entryIfPresent(at: old) {
+                if snapshot.hasSizeAndDate(of: entry) { result.cycle.insert(other.item.id) }
+                continue
+            }
+            guard let renamed = try await fileSystem.entryIfPresent(at: new), snapshot.hasSizeAndDate(of: renamed)
             else { continue }
             try await fileSystem.rename(new, to: old, overwrite: false)
+            result.cycle.insert(other.item.id)
         }
-        // Another one of the cycle can have the old name for good, for example because the server gave it a new date.
-        for name in cycle.isEmpty ? [from] : [from, item.target?.path ?? from] {
+        // Another one of the cycle can have the old name for good, for example because the server gave it a new date. An
+        // item that has not ended has just been refused its new name.
+        for name in item.item.state.isTerminal ? [from, item.target?.path ?? from] : [from] {
             do {
                 try await fileSystem.rename(parked, to: name, overwrite: false)
-                return .isBack
+                result.file = .isBack
+                return result
             } catch VFSError.alreadyExists { continue }
         }
-        return .stays
+        result.file = .stays
+        return result
     }
 }
 

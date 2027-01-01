@@ -38,7 +38,7 @@ package struct DataPath: ItemPerformer {
 
     package func takeBack(
         _ item: TransferItem, _ cycle: [TransferItem], on fileSystem: any FileSystem
-    ) async throws -> ParkedFile {
+    ) async throws -> TakenBack {
         try await RenameBatch.takeBack(item, cycle, on: fileSystem)
     }
 
