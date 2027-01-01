@@ -2,7 +2,7 @@
 
 **A native dual-pane file manager for macOS: your Mac on one side, your servers on the other.**
 
-> **In development.** There is no release yet, and the app only browses local folders. What works today is listed under [Status](#status).
+> **In development.** There is no release yet, and the app works with local folders only. The first releases will be a beta for a while. What works today is listed under [Status](#status).
 
 ## What it will do
 
@@ -34,6 +34,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | "Open in CleanerFiles" for folders and files in Finder's context menu | Done; not yet tried by hand |
 | Optional row `..` at the top of each pane that leads to the enclosing folder (View › Show Parent Folder Row) | Done |
 | File commands on local folders: copy and move to the other pane (F5, F6; a move within one volume), rename in place, duplicate, new folder, new file, Move to Trash, Delete Immediately after a confirmation, and the context menu | Done |
+| Drag and drop of local items between panes, windows, tabs, the path bar, favourites and other apps, and Copy, Cut, Paste, Move Item Here and Copy Path (a move within one volume) | Done; checks at the screen open |
 | Undo and redo of a move, a rename and Move to Trash on this Mac, 20 steps for each window | Done |
 | Renaming many items of a folder at once, with names that swap or move on, in the background engine (no interface yet) | Done |
 | Inspector: the details of the selected items, folder sizes on request, and changes of permissions, tags and the locked flag as jobs of the queue | Done; permissions on a server wait for remote folders in the app |

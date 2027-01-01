@@ -17,6 +17,7 @@ extension FileViewController {
         }
         actions.isCommandEnabled = { [weak self] in
             guard let self, !window.hasSheet else { return false }
+            window.pasteboard.refresh()
             return window.state(of: $0).isEnabled
         }
         actions.undoOffer = { [weak self] in self?.window.undo.offer($0) }

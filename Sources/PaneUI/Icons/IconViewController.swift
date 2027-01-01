@@ -11,6 +11,14 @@ package final class IconViewController: FileViewController {
     private let thumbnails: LocalIcons
     /// For how many items in a line the scroll position is right. A new view of the tab has not been laid out at all.
     private var lineLength = 0
+    /// The item that the mouse went down on. nil when the button is up.
+    private var pressed: FileName?
+    /// The mouse went down on a selected item, and the click would take items out of the selection. They stay selected until
+    /// it goes up, so that all of them can be dragged.
+    private var pendingClick: PendingClick?
+    private enum PendingClick { case select, toggle }
+    /// Around the grid while a drop would go into its folder. It does not scroll.
+    private let dropRing = DropRingView()
 
     package init(
         tab: TabModel, window: WindowModel, icons: LocalIcons = LocalIcons(),
@@ -38,6 +46,11 @@ package final class IconViewController: FileViewController {
         grid.delegate = self
         grid.setAccessibilityIdentifier("pane.icons")
         grid.onClick = { [weak self] in self?.click($0, $1) }
+        grid.onMouseUp = { [weak self] in self?.mouseUp() }
+        grid.onDrag = { [weak self] in self?.drag(with: $0) }
+        grid.onDragUpdated = { [weak self] in self?.dragUpdated($0, over: $1) ?? [] }
+        grid.onDrop = { [weak self] in self?.performDrop($0) ?? false }
+        grid.recogniseDrags()
         grid.onFocusChange = { [weak self] in self?.showEmphasis() }
         grid.onScaleChange = { [weak self] in self?.loadIcons() }
         // A scroll bar that appears makes the grid narrower without a layout of the scroll view.
@@ -121,13 +134,16 @@ package final class IconViewController: FileViewController {
         } else {
             let entry = dataSource.entry(at: row)
             let icon = thumbnails.cached(for: entry) ?? icon(for: entry)
+            let isCut = isCut(entry)
             item.icon.show(
                 IconItemView.Content(
-                    name: entry.name.display, icon: icon, isDimmed: entry.isHidden, isBusy: isBusy(entry.name)),
+                    name: entry.name.display, icon: icon, isDimmed: entry.isHidden || isCut,
+                    spokenText: isCut ? Self.spokenCut(entry.name.display) : nil, isBusy: isBusy(entry.name)),
                 metrics: metrics)
         }
         item.icon.isEmphasized = grid.isEmphasized
         item.icon.isFocusRow = isFocusRow(row)
+        item.icon.isDropTarget = grid.dropRow == row
     }
 
     override func rewriteItems(_ isIncluded: (Int) -> Bool) {
@@ -170,6 +186,17 @@ package final class IconViewController: FileViewController {
     private func click(_ row: Int, _ event: NSEvent) {
         guard !isStale else { return }
         let name = dataSource.entry(at: row).name
+        pressed = name
+        let names = folder.selection.names
+        pendingClick = nil
+        if event.clickCount == 1, names.contains(name) {
+            if event.modifierFlags.contains(.command) {
+                pendingClick = .toggle
+            } else if names.count > 1, !event.modifierFlags.contains(.shift) {
+                pendingClick = .select
+            }
+        }
+        if pendingClick != nil { return }
         if event.modifierFlags.contains(.command) {
             folder.selection.toggle(name, in: dataSource.names)
         } else if event.modifierFlags.contains(.shift) {
@@ -180,6 +207,61 @@ package final class IconViewController: FileViewController {
         followSelection()
         // A second ⌘-click takes the item out of the selection, and Open would open the others.
         if event.clickCount == 2, folder.selection.names.contains(name) { window.perform(.open) }
+    }
+
+    private func mouseUp() {
+        if let pendingClick, let pressed, dataSource.row(of: pressed) != nil {
+            switch pendingClick {
+            case .select: folder.selection.select(pressed)
+            case .toggle: folder.selection.toggle(pressed, in: dataSource.names)
+            }
+            followSelection()
+        }
+        endPress()
+    }
+
+    private func endPress() {
+        pressed = nil
+        pendingClick = nil
+    }
+
+    // MARK: - Dragging
+
+    /// Drags all selected items, or only the pressed one if it is not one of them.
+    private func drag(with recogniser: NSGestureRecognizer) {
+        guard !isStale, let pressed, dataSource.row(of: pressed) != nil else { return }
+        endPress()
+        if !folder.selection.names.contains(pressed) {
+            folder.selection.select(pressed)
+            followSelection()
+        }
+        let rows = grid.shownSelectedRows
+        let visible = grid.fileRows(in: grid.visibleRect)
+        let items = rows.compactMap { draggingItem(forRow: $0, showsIcon: visible.contains($0)) }
+        guard !items.isEmpty, let session = grid.beginDrag(items, with: recogniser, source: self) else { return }
+        dragBegan(session, rows: rows)
+    }
+
+    /// Shows the icon that is there already, and loads none.
+    private func draggingItem(forRow row: Int, showsIcon: Bool) -> NSDraggingItem? {
+        guard let writer = dragWriter(forRow: row) else { return nil }
+        let item = NSDraggingItem(pasteboardWriter: writer)
+        let square = metrics.iconSquare(in: grid.frame(ofRow: row))
+        item.draggingFrame = square
+        if showsIcon, let icon = grid.iconItem(at: row)?.icon.content?.icon {
+            item.imageComponentsProvider = {
+                let component = NSDraggingImageComponent(key: .icon)
+                component.contents = icon
+                component.frame = IconMetrics.place(of: icon, in: NSRect(origin: .zero, size: square.size))
+                return [component]
+            }
+        }
+        return item
+    }
+
+    override func showDropPlace(_ place: DropPlace?) {
+        if case .row(let row) = place { grid.showDropRow(row) } else { grid.showDropRow(nil) }
+        dropRing.show(place == .folder, over: scrollView.contentView.frame, of: scrollView)
     }
 
     /// They go on from line to line. With ⌥ they move the focus, as ⌥↑ and ⌥↓ do.
@@ -194,6 +276,23 @@ package final class IconViewController: FileViewController {
             return false
         }
         return true
+    }
+}
+
+extension IconViewController: NSDraggingSource {
+    package func draggingSession(
+        _ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext
+    ) -> NSDragOperation {
+        Self.dragOperations
+    }
+
+    /// See `FileTable`.
+    package func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
+
+    package func draggingSession(
+        _ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation
+    ) {
+        dragEnded(session)
     }
 }
 

@@ -16,7 +16,8 @@ public final class ListingFileSystem: FileSystem {
         var releases: [Int: [Result<Answer, any Error>]] = [:]
         var pulls: [Int: CheckedContinuation<Answer, any Error>] = [:]
         var cancelled: Set<Int> = []
-        var waiters: [(isMet: @Sendable (State) -> Bool, continuation: CheckedContinuation<Void, Never>)] = []
+        var lastID = 0
+        var waiters: [(id: Int, isMet: @Sendable (State) -> Bool, continuation: CheckedContinuation<Void, Never>)] = []
 
         mutating func takeMetWaiters() -> [CheckedContinuation<Void, Never>] {
             let all = waiters
@@ -96,18 +97,29 @@ public final class ListingFileSystem: FileSystem {
         pull?.resume(with: result)
     }
 
+    /// Also returns when the caller is cancelled.
     private func wait(until isMet: @escaping @Sendable (State) -> Bool) async {
-        await withCheckedContinuation { continuation in
-            let isMetNow = state.withLock { state in
-                let isMetNow = isMet(state)
-                if !isMetNow {
-                    state.waiters.append((isMet, continuation))
+        let id = state.withLock { state in
+            state.lastID += 1
+            return state.lastID
+        }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let goesOn = state.withLock { state in
+                    // Under the lock, because the handler below finds only a registered waiter.
+                    if Task.isCancelled || isMet(state) { return true }
+                    state.waiters.append((id, isMet, continuation))
+                    return false
                 }
-                return isMetNow
+                if goesOn {
+                    continuation.resume()
+                }
             }
-            if isMetNow {
-                continuation.resume()
+        } onCancel: {
+            let waiter = state.withLock { state in
+                state.waiters.firstIndex { $0.id == id }.map { state.waiters.remove(at: $0) }
             }
+            waiter?.continuation.resume()
         }
     }
 

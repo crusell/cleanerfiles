@@ -102,8 +102,8 @@ package final class ListCellView: NSTableCellView {
         if let icon = content.icon {
             let size = metrics.iconSize
             icon.draw(
-                in: NSRect(x: 0, y: (bounds.height - size) / 2, width: size, height: size), from: .zero,
-                operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                in: iconRect(metrics), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
+                hints: nil)
             textRect.origin.x += size + Self.iconGap
             textRect.size.width -= size + Self.iconGap
         }
@@ -128,6 +128,21 @@ package final class ListCellView: NSTableCellView {
 
         if content.isDimmed { context.endTransparencyLayer() }
         context.restoreGState()
+    }
+
+    /// Where the icon is drawn.
+    private func iconRect(_ metrics: ListMetrics) -> NSRect {
+        let size = metrics.iconSize
+        return NSRect(x: 0, y: (bounds.height - size) / 2, width: size, height: size)
+    }
+
+    /// What a drag of the row shows: the icon. AppKit finds none, because the cell draws it itself.
+    package override var draggingImageComponents: [NSDraggingImageComponent] {
+        guard let icon = content?.icon, let metrics else { return [] }
+        let component = NSDraggingImageComponent(key: .icon)
+        component.contents = icon
+        component.frame = iconRect(metrics)
+        return [component]
     }
 
     private func drawChevron() {

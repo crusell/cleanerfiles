@@ -91,16 +91,23 @@ public final class WindowModel {
     /// To be shown over the window.
     public var transferListSheet: TransferListSheet?
     public let fileCommands: FileCommandsModel
+    /// The same one in all windows.
+    public let pasteboard: PasteboardModel
+    /// Of the drags over this window.
+    package let springLoading: SpringLoading
+    /// Where promised files are received, the same one in all windows. nil where none can be.
+    package let staging: DropStaging?
     public let undo: UndoModel
     /// nil until the window has what it needs to read items.
     public internal(set) var inspector: InspectorModel?
     /// Shared by all windows. nil without an engine.
     var folderSizes: FolderSizes?
 
-    public init(
+    package init(
         id: WindowID = WindowID(), first: PaneModel, second: PaneModel, homeFolder: VFSPath = LocalFS.homeFolder,
         recentFolders: RecentFolders = RecentFolders(), settings: SettingsModel = SettingsModel(),
-        transfers: TransferQueueModel? = nil
+        transfers: TransferQueueModel? = nil, pasteboard: PasteboardModel = PasteboardModel(),
+        staging: DropStaging? = nil, springLoading: SpringLoading = SpringLoading()
     ) {
         self.id = id
         panes = (first, second)
@@ -108,8 +115,11 @@ public final class WindowModel {
         self.recentFolders = recentFolders
         self.settings = settings
         self.transfers = transfers
+        self.pasteboard = pasteboard
+        self.staging = staging
+        self.springLoading = springLoading
         fileCommands = FileCommandsModel(transfers: transfers)
-        undo = UndoModel(window: id, transfers: transfers)
+        undo = UndoModel(window: id, transfers: transfers, staging: staging)
         fileCommands.window = self
         undo.onPrompt = { [weak fileCommands] in fileCommands?.show($0) }
     }

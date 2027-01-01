@@ -77,6 +77,7 @@ extension FileViewController {
         followSelection()
         showFocusRow()
         view.window?.makeFirstResponder(content)
+        window.pasteboard.refresh()
         return menu(for: target, isParentRow: isParentRow)
     }
 

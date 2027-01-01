@@ -1,3 +1,4 @@
+import AppCore
 import Diagnostics
 import SwiftUI
 import VFS
