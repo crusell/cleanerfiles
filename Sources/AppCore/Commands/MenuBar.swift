@@ -85,7 +85,7 @@ public enum MenuBar {
             [
                 commands(.open, .openWith) + (isLocal ? [] : commands(.editInExternalEditor)) + commands(.quickLook),
                 commands(.copyToOtherPane, .moveToOtherPane),
-                commands(.rename, .extractHere, .duplicate),
+                commands(.rename, .batchRename, .extractHere, .duplicate),
                 commands(.copy, .copyPath) + (isLocal ? [] : commands(.copyURL)),
                 commands(.getInfo, .calculateSize),
                 commands(.share),

@@ -71,6 +71,7 @@ extension WindowModel {
         case .prepareCopyToOtherPane: prepare(.copy)
         case .prepareMoveToOtherPane: prepare(.move)
         case .startPreparedTransfers: startPrepared()
+        case .batchRename: openBatchRename()
         case .saveTransferList: transferListSheet = .save
         case .openTransferList(let name): openTransferList(name)
         case .manageTransferLists: transferListSheet = .manage
@@ -234,6 +235,11 @@ extension WindowModel {
         case .rename:
             let state = tab.showsResults ? stateForFolder() : stateForItems()
             return state.isEnabled && tab.selection.names.count > 1 ? .disabled(.severalSelected) : state
+        case .batchRename:
+            // Results come from several folders, and a batch renames in one.
+            if tab.showsResults { return .disabled(.resultsAreShown) }
+            let state = stateForItems()
+            return state.isEnabled && tab.selection.names.count < 2 ? .disabled(.oneSelected) : state
         case .newFolder, .newFile: return stateForFolder()
         case .copy, .cut, .paste, .moveItemHere, .copyPath: return stateForPasteboard(command)
         case .startPreparedTransfers: return stateForPrepared
