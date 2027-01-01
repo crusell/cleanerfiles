@@ -63,7 +63,8 @@ struct Fault_SFTP_Reset {
             let result = try await copyWithFault(content, upload: true, in: folder) { copy in
                 let gaps = copy.gaps
                 copy.beforeWrite = { types in
-                    guard cuts.values.isEmpty, types.contains(10 /* FSETSTAT */) else { return }
+                    // FSETSTAT.
+                    guard cuts.values.isEmpty, types.contains(10) else { return }
                     cuts.append(())
                     try await #require(Toxiproxy.current).setEnabled(false, proxy: proxy)
                 }
