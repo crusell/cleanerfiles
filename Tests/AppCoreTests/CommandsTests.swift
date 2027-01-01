@@ -9,7 +9,9 @@ import VFS
 
 /// Changes files in the active pane, the other one, or both.
 private let changesActivePane: [Command] = [
-    .newFolder, .newFile, .rename, .batchRename, .duplicate, .trashOrDelete, .extractHere, .cut, .paste, .moveItemHere,
+    .newFolder, .newFile, .rename, .batchRename, .duplicate, .trashOrDelete, .deleteImmediately, .extractHere, .cut,
+    .paste,
+    .moveItemHere,
 ]
 private let changesOtherPane: [Command] = [.copyToOtherPane, .prepareCopyToOtherPane, .extractToOtherPane]
 private let changesBothPanes: [Command] = [.moveToOtherPane, .prepareMoveToOtherPane]
@@ -453,6 +455,7 @@ struct Unit_App_Commands {
             "Home", "Desktop", "Documents", "Downloads", "Go to Folder…", "Same Folder in Other Pane",
             "Focus Next Region", "Focus Previous Region", "CleanerFiles Help", "Keyboard Shortcuts",
             "Find", "Filter in Pane", "Show Parent Folder Row", "Transfers", "Connections…",
+            "Open context menu for the selection",
         ]
         for (item, commands) in CommandRow.commands where !works.contains(item) {
             for command in commands {

@@ -1,0 +1,21 @@
+# http/s3-slowdown.transcript: a store that asks for fewer requests and says when to come back (RFC 9110, section 10.2.3), then answers.
+# Source: written by hand from the RFC and the error codes of the Amazon S3 API reference. Not from a running server.
+
+C: GET /b/f?response-content-encoding=identity HTTP/1.1
+C: Authorization: *
+C:
+S: HTTP/1.1 503 Slow Down
+S: Retry-After: 2
+S: Content-Type: application/xml
+S: Content-Length: {length}
+S:
+S: <?xml version="1.0" encoding="UTF-8"?><Error><Code>SlowDown</Code><Message>Please reduce your request rate.</Message></Error>
+
+C: GET /b/f?response-content-encoding=identity HTTP/1.1
+C: Authorization: *
+C:
+S: HTTP/1.1 200 OK
+S: Content-Type: application/octet-stream
+S: Content-Length: 5
+S:
+S: {bytes 5}

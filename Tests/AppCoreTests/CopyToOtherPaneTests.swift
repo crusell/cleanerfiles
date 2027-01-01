@@ -48,7 +48,7 @@ struct Unit_App_CopyToOtherPane {
         #expect(engine.requests == [.submit(spec)])
     }
 
-    @Test("The transfer panel opens only if the engine does not take the job")
+    @Test("The transfer panel opens, and a prompt says why, only if the engine does not take the job")
     func refused() async throws {
         tab.selection.select(name("file"))
         window.perform(.copyToOtherPane)
@@ -56,9 +56,9 @@ struct Unit_App_CopyToOtherPane {
         guard case .submit(let spec)? = engine.requests.first else { throw NotMet() }
         let job = UUID()
         try await engine.next(.submit(spec)).reply(.jobID(job))
-        try await engine.next(.listJobs).reply(.jobs([]))
+        try await engine.next(.listJobs).reply(.jobs([transferJob(job, .running)]))
         try await engine.settle()
-        #expect(window.bottomPanel.tab == nil)
+        #expect(window.bottomPanel.tab == nil && window.fileCommands.prompt == nil)
         #expect(window.transfers?.origin(of: job) == window.id)
 
         window.perform(.copyToOtherPane)
@@ -67,6 +67,7 @@ struct Unit_App_CopyToOtherPane {
         try await engine.next(.listJobs).fail(.timedOut)
         try await engine.settle()
         #expect(window.bottomPanel.tab == .transfers)
+        #expect(window.fileCommands.prompt?.kind == .failed(.copy, .timedOut))
         #expect(window.transfers?.problems == [.listUnavailable(.timedOut)])
     }
 

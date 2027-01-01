@@ -60,7 +60,7 @@ struct Unit_Transfer_OutcomeTally {
 
     @Test func atMostFiveGroupsInAnOrderThatDoesNotDependOnWhenTheyCame() {
         let errors: [VFSError] = [
-            .connectionLost, .timedOut, .serverBusy, .readOnly, .hostKeyRejected, .insufficientSpace,
+            .connectionLost, .timedOut, .serverBusy(), .readOnly, .hostKeyRejected, .insufficientSpace,
         ]
         let forwards = tally(errors.map { item(.failed, error: $0) }).summary
         let backwards = tally(errors.reversed().map { item(.failed, error: $0) }).summary

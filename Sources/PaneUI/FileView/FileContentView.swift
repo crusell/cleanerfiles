@@ -17,6 +17,8 @@ package protocol FileContentView: NSView {
     func frame(ofRow row: Int) -> NSRect
     func fileRows(in rect: NSRect) -> Range<Int>
     func scrollToRow(_ row: Int)
+    /// The row under this point; nil for empty space.
+    func row(at point: NSPoint) -> Int?
     /// Draws the ring of the keyboard focus row around this row only.
     func showFocusRow(_ row: Int?)
 }
@@ -32,8 +34,14 @@ package final class FileViewActions {
     var isOwnKey: ((NSEvent) -> Bool)?
     /// Called before the view selects. Returns whether it has used the click, and the view then does nothing.
     var onMouseDown: ((NSEvent) -> Bool)?
+    /// The context menu for a right click.
+    var onMenu: ((NSEvent) -> NSMenu?)?
+    var onControlClick: ((NSEvent) -> Void)?
+    /// VoiceOver's show-menu action. Returns whether there was a menu.
+    var onShowMenu: (() -> Bool)?
     var onCommand: ((Command) -> Void)?
     var isCommandEnabled: ((Command) -> Bool)?
+    var undoOffer: ((UndoDirection) -> UndoOffer?)?
 
     private static let commands: [Selector: Command] = [
         #selector(FileTable.cut): .cut, #selector(FileTable.copy(_:)): .copy, #selector(FileTable.paste): .paste,
@@ -59,6 +67,11 @@ package final class FileViewActions {
 
     /// nil for an action that is not one of a command.
     func validate(_ item: any NSValidatedUserInterfaceItem) -> Bool? {
-        item.action.flatMap { Self.commands[$0] }.map { isCommandEnabled?($0) == true }
+        guard let command = item.action.flatMap({ Self.commands[$0] }) else { return nil }
+        // Where a text has the focus, the window gives the two items their titles, and it does so each time.
+        if let item = item as? NSMenuItem, let direction = UndoDirection(command) {
+            item.title = direction.title(undoOffer?(direction))
+        }
+        return isCommandEnabled?(command) == true
     }
 }

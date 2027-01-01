@@ -150,6 +150,15 @@ import VFS
     /// The window that submitted the job in this run of the app. Recorded when `submit` returns.
     public func origin(of job: JobID) -> WindowID? { origins[job] }
 
+    /// Whether the window has such a job that has not ended, or whose row is still to come.
+    func hasUnfinishedJob(of window: WindowID, where isMeant: (JobSpec.Operation) -> Bool) -> Bool {
+        origins.contains { id, origin in
+            guard origin == window else { return false }
+            guard let job = rows[id]?.job else { return true }
+            return !job.state.isTerminal && isMeant(job.spec.operation)
+        }
+    }
+
     /// A submit with a window is under way, so the origin of a job without one may still become known. Observers are
     /// told when it becomes false, also if the submit failed.
     public var isSubmitting: Bool { submits > 0 }
@@ -419,6 +428,9 @@ import VFS
         await listing?.value
     }
 
+    /// The same without a request of its own.
+    func listed() async { await listing?.value }
+
     private func ask(_ cause: Cause) {
         if cause == .event, isListBlocked { return }
         if listing == nil {
@@ -513,6 +525,7 @@ import VFS
         for id in rows.keys where newRows[id] == nil { forget(id) }
         gone.formUnion(hidden.subtracting(newHidden))
         for id in unknown.keys where !hasEvent(of: id, since: request) { forget(id) }
+        for id in origins.keys where newRows[id] == nil && !hasEvent(of: id, since: request) { forget(id) }
         if !kept.isEmpty || !unknown.isEmpty { again = again ?? .event }
 
         let isMoved = newOrder != order
@@ -571,6 +584,26 @@ import VFS
         await requestItems(of: job, page: loaded.pages, for: .other)
     }
 
+    /// All items of the job, whether its row is open or not. The pages that the panel shows are not touched.
+    func allItems(of job: JobID) async throws -> [JobItem] {
+        var items: [JobItem] = []
+        var (page, hasMore) = (0, true)
+        while hasMore {
+            let new = try await itemPage(page, of: job)
+            items += new.items
+            hasMore = new.hasMore
+            page += 1
+        }
+        return items
+    }
+
+    private func itemPage(_ page: Int, of job: JobID) async throws -> JobItemPage {
+        guard case .jobItems(let items) = try await engine.send(.jobItems(job, page: page)) else {
+            throw Self.wrongReply
+        }
+        return items
+    }
+
     /// The row was collapsed.
     public func forgetItems(of job: JobID) {
         itemRequests[job] = nil
@@ -590,9 +623,7 @@ import VFS
         let request = lastItemRequest
         itemRequests[job] = request
         do {
-            guard case .jobItems(let new) = try await engine.send(.jobItems(job, page: page)) else {
-                throw Self.wrongReply
-            }
+            let new = try await itemPage(page, of: job)
             guard itemRequests[job] == request else { return }
             itemRequests[job] = nil
             let before = page == 0 ? [] : items[job]?.items ?? []
@@ -614,7 +645,11 @@ import VFS
             guard case .jobID(let id) = try await engine.send(.submit(spec)) else { throw Self.wrongReply }
             if rows[id] == nil, !hidden.contains(id), !gone.contains(id) { ask(.other) }
             if let window {
-                if !hidden.contains(id) { origins[id] = window }
+                if !hidden.contains(id), !gone.contains(id) {
+                    origins[id] = window
+                    // A reply to an earlier request need not have the job.
+                    eventMarks[id] = sentRequests
+                }
                 submitted([id])
             }
             return id
@@ -727,7 +762,7 @@ import VFS
 
     private static let wrongReply = VFSError.protocolViolation(detail: "A reply of the wrong type")
 
-    private static func vfsError(_ error: any Error) -> VFSError {
+    static func vfsError(_ error: any Error) -> VFSError {
         if let error = error as? VFSError { return error }
         if error is CancellationError { return .cancelled }
         return .other(domain: "AppCore", code: 0, message: "The request failed with an unexpected error.")

@@ -75,9 +75,9 @@ struct Unit_VFS_FaultyFileSystem {
         try await perform(operation, on: FaultyFileSystem(filled(), faults: []))
 
         let fs = FaultyFileSystem(
-            try await filled(), faults: [.failCall(operation, number: 2, with: .serverBusy)])
+            try await filled(), faults: [.failCall(operation, number: 2, with: .serverBusy())])
         try await perform(operation, on: fs)
-        await #expect(throws: VFSError.serverBusy) { try await perform(operation, on: fs) }
+        await #expect(throws: VFSError.serverBusy()) { try await perform(operation, on: fs) }
         // These change the tree, so they cannot be made a third time.
         let once: [FaultyFileSystem.Operation] = [
             .remove, .rename, .trash, .removeMany, .copyWithinFileSystem, .createSymlink,
@@ -92,7 +92,7 @@ struct Unit_VFS_FaultyFileSystem {
         capabilities.sinkPublishesAtomically = true
         let base = InMemoryFileSystem(capabilities: capabilities, partSize: 4)
         try await base.createDirectory(path("d"))
-        let fs = FaultyFileSystem(base, faults: [.failCall(.remove, number: 3, with: .serverBusy)])
+        let fs = FaultyFileSystem(base, faults: [.failCall(.remove, number: 3, with: .serverBusy())])
 
         let sink = try await fs.openWrite(path("u"), options: WriteOptions(mode: .create))
         try await sink.write(Data("abcd".utf8))
@@ -104,7 +104,7 @@ struct Unit_VFS_FaultyFileSystem {
         let directory = try path("d")
         await #expect(throws: VFSError.isADirectory(directory)) { try await fs.remove(directory, isDirectory: false) }
         try await fs.remove(directory, isDirectory: true)
-        await #expect(throws: VFSError.serverBusy) { try await fs.remove(directory) }
+        await #expect(throws: VFSError.serverBusy()) { try await fs.remove(directory) }
     }
 
     @Test func forwardsTheIdentifier() {

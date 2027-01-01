@@ -154,8 +154,13 @@ enum TransferFixtures {
         at location: SourceLocation = #_sourceLocation, until condition: @MainActor () -> Bool
     ) async throws {
         let deadline = ContinuousClock.now + .seconds(10)
+        // As in `eventually`: a turn on the main thread can take over a second here.
+        var turns = 0
         while !condition() {
-            try #require(ContinuousClock.now < deadline, "The condition was not met in time", sourceLocation: location)
+            turns += 1
+            try #require(
+                turns < 50 || ContinuousClock.now < deadline, "The condition was not met in time",
+                sourceLocation: location)
             try await Task.sleep(for: .milliseconds(1))
             window.update()
         }

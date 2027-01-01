@@ -71,7 +71,7 @@ var targets: [Target] = [
     module("SCPBackend", ["SSHTransport"]),
     module("FTPBackend", ["VFS"] + nio),
     module("HTTPTransport", ["VFS"]),
-    module("S3Backend", ["HTTPTransport"]),
+    module("S3Backend", ["HTTPTransport"], tests: ["TransferEngine"]),
     // The other two for a transfer between two servers.
     module("WebDAVBackend", ["HTTPTransport"], tests: ["FTPBackend", "TransferEngine"]),
     module("TransferEngine", ["VFS", "EngineProtocol"] + sqlite),
@@ -101,7 +101,9 @@ var targets: [Target] = [
         module("EngineClient", ["EngineProtocol"], settings: peerSettings),
         module("ConnectionStore", ["VFS"]),
         module("Credentials", tests: ["VFS"]),
-        module("AppCore", ["EngineClient", "LocalFS", "ConnectionStore", "Credentials"]),
+        // TransferEngine, to undo on a disk what it has done.
+        module(
+            "AppCore", ["EngineClient", "LocalFS", "ConnectionStore", "Credentials"], tests: ["TransferEngine"]),
         module("PaneUI", ["AppCore"], resources: [.process("Resources")]),
         module("TerminalUI", ["AppCore"]),
         module("AppUI", ["PaneUI", "TerminalUI"], resources: [.process("Resources")]),

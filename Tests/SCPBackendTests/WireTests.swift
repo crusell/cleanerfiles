@@ -351,8 +351,8 @@ struct Unit_SCP_Wire {
     }
 
     @Test func otherErrorsOfTheChannelPassThrough() async throws {
-        let read = Channel([.send(started), .end(.serverBusy)], options: .init(status: 127))
-        await expect(.serverBusy) { _ = try await start(upload(1), read) }
+        let read = Channel([.send(started), .end(.serverBusy())], options: .init(status: 127))
+        await expect(.serverBusy()) { _ = try await start(upload(1), read) }
         #expect(read.closeCount == 1)
         let write = Channel([.send(started)], options: .init(status: 127, writeFailure: (after: 0, error: .timedOut)))
         await expect(.timedOut) { _ = try await start(write) }

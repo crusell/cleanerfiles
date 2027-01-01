@@ -405,12 +405,6 @@ struct Integration_SSH_HostKey {
 
     private func trusting() throws -> ScriptedPrompts { answering(try #require(TestEndpoints.password)) }
 
-    private func expectEcho(on test: SSHTestConnection) async throws {
-        let channel = try await test.transport.openExec("echo in")
-        #expect(try await channel.readToEnd() == Data("in\n".utf8))
-        #expect(await channel.close() == 0)
-    }
-
     /// The first question is about an unknown key, and no is an answer to it.
     private func expectAQuestion(on test: SSHTestConnection, _ spec: ConnectionSpec) async throws {
         let prompts = ScriptedPrompts(decide: { _ in .cancel })

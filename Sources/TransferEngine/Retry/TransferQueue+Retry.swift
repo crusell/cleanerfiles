@@ -33,7 +33,7 @@ extension TransferQueue {
     /// Counts the attempt that has just failed. The item fails if it was the last one.
     func count(_ result: inout Run.Result, for item: TransferItem, of run: Run) {
         let number = RetryPolicy.attempts(after: item.attempts, newBytes: run.control.newBytes)
-        let delay = retry.delay(after: number)
+        let delay = retry.delay(after: number, result.error)
         result.attempt = Run.FailedAttempt(
             number: number, deadline: delay.map { clock.now() + $0 }, reached: run.control.furthestByte)
         if delay == nil { result.state = .failed }

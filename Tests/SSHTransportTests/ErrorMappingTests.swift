@@ -48,7 +48,7 @@ private let sessionRefused = "mux_client_request_session: session request failed
             .hostNotFound("nosuch.invalid"),
             "ssh: Could not resolve hostname nosuch.invalid: nodename nor servname provided, or not known"),
         RecordedFailure(.connectionRefused, "ssh: connect to host 127.0.0.1 port 22019: Connection refused"),
-        RecordedFailure(.serverBusy, sessionRefused, source: .channel),
+        RecordedFailure(.serverBusy(), sessionRefused, source: .channel),
 
         // The jump host failed, so the line before the last one says why.
         RecordedFailure(.connectionRefused, "ssh: connect to host 127.0.0.1 port 1: Connection refused", proxyClosed),
@@ -65,7 +65,7 @@ private let sessionRefused = "mux_client_request_session: session request failed
 
         // `ProxyCommand=/usr/bin/false`: the mux client found no master, or one that refused the session.
         RecordedFailure(.connectionLost, proxyClosed, source: .channel),
-        RecordedFailure(.serverBusy, sessionRefused, proxyClosed, source: .channel),
+        RecordedFailure(.serverBusy(), sessionRefused, proxyClosed, source: .channel),
         RecordedFailure(
             .connectionLost, "ssh: connect to host 127.0.0.1 port 1: Connection refused", proxyClosed,
             source: .channel),
@@ -76,6 +76,11 @@ private let sessionRefused = "mux_client_request_session: session request failed
         RecordedFailure(
             refused("Received disconnect from 192.0.2.1 port 22:2: Too many authentication failures"),
             "Received disconnect from 192.0.2.1 port 22:2: Too many authentication failures",
+            "Disconnected from 192.0.2.1 port 22"),
+        // SFTPGo 2.8.0.
+        RecordedFailure(
+            refused("Received disconnect from 192.0.2.1 port 22:2: too many authentication failures"),
+            "Received disconnect from 192.0.2.1 port 22:2: too many authentication failures",
             "Disconnected from 192.0.2.1 port 22"),
         RecordedFailure(.timedOut, "ssh: connect to host 192.0.2.1 port 22: Connection timed out"),
         RecordedFailure(.connectionLost, "kex_exchange_identification: read: Connection reset by peer"),

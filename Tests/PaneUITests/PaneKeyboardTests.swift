@@ -285,6 +285,37 @@ struct Unit_App_PaneKeyboard {
         }
     }
 
+    @Test("Undo and Redo of the Edit menu say what they would do")
+    func undoTitles() {
+        let actions = FileViewActions()
+        var offer: UndoOffer?
+        actions.undoOffer = { _ in offer }
+        func title(_ action: String) -> String {
+            let item = NSMenuItem(title: "old", action: NSSelectorFromString(action), keyEquivalent: "")
+            _ = actions.validate(item)
+            return item.title
+        }
+        #expect(title("undo:") == "Undo" && title("redo:") == "Redo" && title("copy:") == "old")
+        for (kind, count, end) in [
+            (UndoOffer.Kind.move, 1, "Move of 1 Item"), (.move, 3, "Move of 3 Items"), (.rename, 1, "Rename"),
+            (.rename, 2, "Rename of 2 Items"), (.trash, 1, "Move of 1 Item to Trash"),
+            (.trash, 2, "Move of 2 Items to Trash"),
+        ] {
+            offer = UndoOffer(kind: kind, count: count)
+            #expect(title("undo:") == "Undo " + end && title("redo:") == "Redo " + end)
+        }
+    }
+
+    /// Otherwise a text field would show the title of the last undo of files.
+    @Test("The window gives the two items the titles of its text again")
+    func textTitles() {
+        let window = OffscreenWindow(showing: NSViewController())
+        defer { window.close() }
+        let item = NSMenuItem(title: "Undo Move of 3 Items", action: NSSelectorFromString("undo:"), keyEquivalent: "")
+        #expect(!window.validateMenuItem(item))
+        #expect(item.title == "Undo")
+    }
+
     /// Journey 2 of testing.md section 11.
     @Test("↓, ⌘↓, ⌘↑ and ⇥ select, open, go back up and switch the pane")
     func journey() async throws {

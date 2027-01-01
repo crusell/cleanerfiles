@@ -17,7 +17,7 @@ func vfsError(_ error: any Error, at path: VFSPath, _ operation: String) -> VFSE
     case "NoSuchKey", "NoSuchBucket": return .notFound(path)
     case "AccessDenied": return .permissionDenied(path)
     case _ where refusal.isAboutTheKeys: return .authenticationFailed(reason: code)
-    case "SlowDown", "ServiceUnavailable", "InternalError": return .serverBusy
+    case "SlowDown", "ServiceUnavailable", "InternalError": return .serverBusy(retryAfter: refusal.retryAfter)
     case "RequestTimeout": return .timedOut
     case "InvalidBucketName", "KeyTooLongError": return .nameInvalid(path.components.last?.display ?? "")
     case "NotImplemented": return .unsupported(operation: operation)
@@ -29,7 +29,8 @@ func vfsError(_ error: any Error, at path: VFSPath, _ operation: String) -> VFSE
     case 403: return .permissionDenied(path)
     case 408: return .timedOut
     // 502 and 504 come from a proxy in front of the store.
-    case 429, 500, 502, 503, 504: return .serverBusy
+    case 429, 500, 502, 503, 504: return .serverBusy(retryAfter: refusal.retryAfter)
+    case 507: return .insufficientSpace
     case 405, 501: return .unsupported(operation: operation)
     default: return .other(domain: "s3", code: refusal.status, message: code)
     }

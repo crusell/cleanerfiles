@@ -23,6 +23,10 @@ package final class IconGrid: NSCollectionView, FileContentView, NSUserInterface
     }
 
     package override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) {
+            actions.onControlClick?(event)
+            return
+        }
         if actions.onMouseDown?(event) == true { return }
         if let item = indexPathForItem(at: convert(event.locationInWindow, from: nil)) {
             // AppKit does this in the call that is left out here.
@@ -32,6 +36,12 @@ package final class IconGrid: NSCollectionView, FileContentView, NSUserInterface
             super.mouseDown(with: event)
         }
     }
+
+    package override func menu(for event: NSEvent) -> NSMenu? { actions.onMenu?(event) }
+
+    package override func accessibilityPerformShowMenu() -> Bool { actions.onShowMenu?() == true }
+
+    package func row(at point: NSPoint) -> Int? { indexPathForItem(at: point)?.item }
 
     @objc func cut(_ sender: Any?) { actions.onCommand?(.cut) }
     @objc func copy(_ sender: Any?) { actions.onCommand?(.copy) }

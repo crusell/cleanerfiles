@@ -13,9 +13,12 @@ public protocol PaneChromeProvider {
     func searchBar(in folder: PaneFolder) -> NSViewController?
     /// The content of the panel below the panes. Asked when the panel is first shown. nil: no panel.
     func bottomPanel(in window: MainWindow) -> NSViewController?
+    /// The title of a command in the context menu. `hasTrash`: whether the folder has a Trash (Move to Trash or Delete…).
+    func contextMenuTitle(for id: String, hasTrash: Bool) -> String
 }
 
 extension PaneChromeProvider {
     public func searchBar(in folder: PaneFolder) -> NSViewController? { nil }
     public func bottomPanel(in window: MainWindow) -> NSViewController? { nil }
+    public func contextMenuTitle(for id: String, hasTrash: Bool) -> String { id }
 }

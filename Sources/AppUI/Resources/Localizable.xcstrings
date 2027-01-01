@@ -225,6 +225,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy to Other Pane" } }
       }
     },
+    "command.file.delete" : {
+      "comment" : "Title of Move to Trash or Delete… where there is no Trash.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete…" } }
+      }
+    },
+    "command.file.deleteImmediately" : {
+      "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete Immediately…" } }
+      }
+    },
     "command.file.duplicate" : {
       "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
       "extractionState" : "manual",
@@ -2415,6 +2429,230 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Try Again" } }
       }
     },
+    "fileCommand.cancel" : {
+      "comment" : "Button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "fileCommand.delete.confirm" : {
+      "comment" : "Button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete" } }
+      }
+    },
+    "fileCommand.delete.message %@" : {
+      "comment" : "Alert text. %@ is the list of names.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@\n\nYou can’t undo this." } }
+      }
+    },
+    "fileCommand.delete.message.noTrash %@" : {
+      "comment" : "Alert text. %@ is the list of names.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This location has no Trash.\n\n%@\n\nYou can’t undo this." } }
+      }
+    },
+    "fileCommand.delete.more %lld" : {
+      "comment" : "Last entry of a list of names, for those that are not listed.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "and %lld more" } }
+      }
+    },
+    "fileCommand.delete.name %@" : {
+      "comment" : "One name in a list of names.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%@”" } }
+      }
+    },
+    "fileCommand.delete.title.immediately %lld" : {
+      "comment" : "Alert title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Delete %lld item immediately?" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Delete %lld items immediately?" } }
+            }
+          }
+        }
+      }
+    },
+    "fileCommand.delete.title.immediately.one %@" : {
+      "comment" : "Alert title. %@ is a name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete “%@” immediately?" } }
+      }
+    },
+    "fileCommand.delete.title.notTrashed %lld" : {
+      "comment" : "Alert title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld item can’t be moved to the Trash. Delete it immediately?" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld items can’t be moved to the Trash. Delete them immediately?" } }
+            }
+          }
+        }
+      }
+    },
+    "fileCommand.delete.title.notTrashed.one %@" : {
+      "comment" : "Alert title. %@ is a name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%@” can’t be moved to the Trash. Delete it immediately?" } }
+      }
+    },
+    "fileCommand.delete.title.permanent %lld" : {
+      "comment" : "Alert title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Delete %lld item?" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Delete %lld items?" } }
+            }
+          }
+        }
+      }
+    },
+    "fileCommand.delete.title.permanent.one %@" : {
+      "comment" : "Alert title. %@ is a name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Delete “%@”?" } }
+      }
+    },
+    "fileCommand.failed.copy" : {
+      "comment" : "Alert title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t copy" } }
+      }
+    },
+    "fileCommand.failed.delete" : {
+      "comment" : "Alert title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t delete" } }
+      }
+    },
+    "fileCommand.failed.duplicate" : {
+      "comment" : "Alert title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t duplicate" } }
+      }
+    },
+    "fileCommand.failed.move" : {
+      "comment" : "Alert title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t move" } }
+      }
+    },
+    "fileCommand.failed.newFile" : {
+      "comment" : "Alert title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t make a new file" } }
+      }
+    },
+    "fileCommand.failed.newFolder" : {
+      "comment" : "Alert title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t make a new folder" } }
+      }
+    },
+    "fileCommand.failed.redo" : {
+      "comment" : "Alert title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t redo" } }
+      }
+    },
+    "fileCommand.failed.rename" : {
+      "comment" : "Alert title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t rename" } }
+      }
+    },
+    "fileCommand.failed.text" : {
+      "comment" : "Alert text. For an error without a reason of its own.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The operation couldn’t be completed." } }
+      }
+    },
+    "fileCommand.failed.trash" : {
+      "comment" : "Alert title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t move to the Trash" } }
+      }
+    },
+    "fileCommand.failed.undo" : {
+      "comment" : "Alert title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t undo" } }
+      }
+    },
+    "fileCommand.move.text" : {
+      "comment" : "Alert text.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Nothing was changed. To put the items there, use Copy to Other Pane." } }
+      }
+    },
+    "fileCommand.move.title" : {
+      "comment" : "Alert title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Items can’t be moved to another volume yet" } }
+      }
+    },
+    "fileCommand.ok" : {
+      "comment" : "Button.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "OK" } }
+      }
+    },
+    "fileCommand.undo.folderIsMissing" : {
+      "comment" : "Alert text.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The folder that the items would go to no longer exists. Nothing was changed." } }
+      }
+    },
+    "fileCommand.undo.itemsAreMissing" : {
+      "comment" : "Alert text.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The items are no longer where they were. Nothing was changed." } }
+      }
+    },
+    "fileCommand.undo.needsOneVolume" : {
+      "comment" : "Alert text.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The items would have to move to another volume, which CleanerFiles can’t do yet. Nothing was changed." } }
+      }
+    },
     "hostKey.address %@ %@" : {
       "comment" : "Host key sheet: host and port",
       "extractionState" : "manual",
@@ -2672,6 +2910,20 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Window" } }
+      }
+    },
+    "newItem.file" : {
+      "comment" : "Name of a new item until it is renamed.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "untitled file" } }
+      }
+    },
+    "newItem.folder" : {
+      "comment" : "Name of a new item until it is renamed.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "untitled folder" } }
       }
     },
     "quit.cancel" : {

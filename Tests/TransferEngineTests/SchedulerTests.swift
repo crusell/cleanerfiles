@@ -609,10 +609,10 @@ struct Unit_Transfer_Scheduler: SchedulerFixtures {
 
     @Test func aSessionThatCannotBeOpenedIsAnAttemptOfTheFirstItemOfTheBatch() async throws {
         try await withQueue(runningItems: 1) { test in
-            test.sessions.failOpening(of: further, with: VFSError.serverBusy)
+            test.sessions.failOpening(of: further, with: VFSError.serverBusy())
             let job = try await test.queue.submit(spec(), items: files(3, from: far, to: further, size: 10))
             let items = try await test.items(of: job) { $0.map(\.item.state) == [.retryWait, .done, .done] }
-            #expect(items[0].item.lastError == .serverBusy)
+            #expect(items[0].item.lastError == .serverBusy())
             #expect(items.map(\.attempts) == [1, 0, 0])
             await test.passBackOff()
             #expect(try await test.end(of: job).state == .completed)
@@ -653,7 +653,7 @@ struct Unit_Transfer_Scheduler: SchedulerFixtures {
     }
 
     @Test(arguments: [
-        (VFSError.connectionLost, true), (.timedOut, true), (.serverBusy, true), (.connectionRefused, true),
+        (VFSError.connectionLost, true), (.timedOut, true), (.serverBusy(), true), (.connectionRefused, true),
         (.hostNotFound("host"), true), (.cancelled, false), (.readOnly, false),
         (.other(domain: "x", code: 1, message: ""), false),
     ])

@@ -519,6 +519,104 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "—" } }
       }
     },
+    "redo.title" : {
+      "comment" : "Item in the Edit menu when there is nothing to redo.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Redo" } }
+      }
+    },
+    "redo.title.move %lld" : {
+      "comment" : "Item in the Edit menu. The argument is the number of files and folders.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Redo Move of %lld Item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Redo Move of %lld Items" } }
+            }
+          }
+        }
+      }
+    },
+    "redo.title.rename %lld" : {
+      "comment" : "Item in the Edit menu. The argument is the number of files and folders.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Redo Rename" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Redo Rename of %lld Items" } }
+            }
+          }
+        }
+      }
+    },
+    "redo.title.trash %lld" : {
+      "comment" : "Item in the Edit menu. The argument is the number of files and folders.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Redo Move of %lld Item to Trash" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Redo Move of %lld Items to Trash" } }
+            }
+          }
+        }
+      }
+    },
+    "rename.busy" : {
+      "comment" : "What VoiceOver reads for a file or folder while it is being renamed. %@ is its name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@, Renaming" } }
+      }
+    },
+    "rename.field.label" : {
+      "comment" : "Accessibility label of the text field in which an item is renamed. %@ is the old name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name of “%@”" } }
+      }
+    },
+    "rename.problem.empty" : {
+      "comment" : "Under the name that is being typed: it is empty.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Enter a name." } }
+      }
+    },
+    "rename.problem.exists" : {
+      "comment" : "Under the name that is being typed: another item in the folder has it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "An item with this name already exists. Choose another name." } }
+      }
+    },
+    "rename.problem.notAllowed" : {
+      "comment" : "Under the name that is being typed: the server or disk does not accept it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This name is not allowed here. Choose another name." } }
+      }
+    },
+    "rename.problem.null" : {
+      "comment" : "Under the name that is being typed: it has the character with the code 0.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A name cannot contain a null character. Remove it." } }
+      }
+    },
+    "rename.problem.slash" : {
+      "comment" : "Under the name that is being typed: it has a slash.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "A name cannot contain “/”. Remove it." } }
+      }
+    },
     "transfer.action.cancel" : {
       "comment" : "Accessibility label and tooltip of the button of a transfer row. The argument is the name of the row.",
       "extractionState" : "manual",
@@ -1357,6 +1455,55 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Skipped because the destination has no symbolic links." } }
+      }
+    },
+    "undo.title" : {
+      "comment" : "Item in the Edit menu when there is nothing to undo.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Undo" } }
+      }
+    },
+    "undo.title.move %lld" : {
+      "comment" : "Item in the Edit menu. The argument is the number of files and folders.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Undo Move of %lld Item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Undo Move of %lld Items" } }
+            }
+          }
+        }
+      }
+    },
+    "undo.title.rename %lld" : {
+      "comment" : "Item in the Edit menu. The argument is the number of files and folders.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Undo Rename" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Undo Rename of %lld Items" } }
+            }
+          }
+        }
+      }
+    },
+    "undo.title.trash %lld" : {
+      "comment" : "Item in the Edit menu. The argument is the number of files and folders.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Undo Move of %lld Item to Trash" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "Undo Move of %lld Items to Trash" } }
+            }
+          }
+        }
       }
     }
   },

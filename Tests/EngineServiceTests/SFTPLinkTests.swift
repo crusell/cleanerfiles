@@ -125,7 +125,7 @@ struct Unit_Engine_SFTPLink {
 
             let files = try await pool.fileSystem()
             #expect(files.id == .connection(pool.spec.id))
-            let tree = try Self.path(client.server.tree)
+            let tree = try DiskFileSystem.path(client.server.tree)
             var names: Set<String> = []
             for try await batch in files.list(tree) { names.formUnion(batch.map(\.name.display)) }
             #expect(names == ["folder", "seed.txt"])
@@ -154,7 +154,7 @@ struct Unit_Engine_SFTPLink {
     @Test func aLostSessionIsReplacedOnTheSameSSHConnection() async throws {
         try await withPool { client, pool in
             try await pool.connect()
-            let tree = try Self.path(client.server.tree)
+            let tree = try DiskFileSystem.path(client.server.tree)
             _ = try await pool.fileSystem().stat(tree, followSymlinks: false)
             let master = try #require(await pool.masterPID())
 
@@ -185,7 +185,7 @@ struct Unit_Engine_SFTPLink {
             #expect(pool.states[2] == .reconnecting(attempt: 1))
             #expect(await pool.masterPID() != master)
             #expect(pool.links.values.count == 1)
-            let tree = try Self.path(client.server.tree)
+            let tree = try DiskFileSystem.path(client.server.tree)
             _ = try await pool.fileSystem().stat(tree, followSymlinks: false)
         }
     }
@@ -262,9 +262,5 @@ struct Unit_Engine_SFTPLink {
             await pool.disconnect()
             try await waitUntil { (try? await client.processes().isEmpty) == true }
         }
-    }
-
-    private static func path(_ path: String) throws -> VFSPath {
-        try path.split(separator: "/").reduce(.root) { try $0.appending(String($1)) }
     }
 }

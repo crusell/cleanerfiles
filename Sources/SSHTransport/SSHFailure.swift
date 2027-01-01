@@ -34,7 +34,7 @@ enum SSHFailure {
                 // On the master the jump host failed, and an earlier line says why.
                 if source == .master { continue }
                 let wasSessionRefused = lines[..<index].contains { $0.contains("Session open refused by peer") }
-                return wasSessionRefused ? .serverBusy : .connectionLost
+                return wasSessionRefused ? .serverBusy() : .connectionLost
             }
             // A mux client never logs in, so there such a line comes from the remote command.
             if source == .master, let error = loginRow(line) { return error }
@@ -51,7 +51,11 @@ enum SSHFailure {
     }
 
     private static func loginRow(_ line: String) -> VFSError? {
-        if line.containsOne(of: "Permission denied (", "Too many authentication failures") {
+        // SFTPGo writes the second one without the capital.
+        if line.containsOne(
+            of:
+                "Permission denied (", "Too many authentication failures", "too many authentication failures")
+        {
             return .authenticationFailed(reason: ServerText.cleaned(line))
         }
         if line.containsOne(
@@ -79,7 +83,7 @@ enum SSHFailure {
     }
 
     private static func connectionRow(_ line: String) -> VFSError? {
-        if line.containsOne(of: "Session open refused by peer") { return .serverBusy }
+        if line.containsOne(of: "Session open refused by peer") { return .serverBusy() }
         if line.containsOne(of: "Connection reset", "Connection closed by", "Broken pipe", "closed by remote host")
             || (line.containsOne(of: "Timeout, server ") && line.containsOne(of: "not responding"))
         {
