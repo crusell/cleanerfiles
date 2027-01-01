@@ -32,8 +32,9 @@ import VFS
     private struct Run {
         let step: UndoStep
         let direction: UndoDirection
-        /// Those that have not ended. nil until all are submitted.
-        var jobs: [JobID]?
+        /// Those that have not ended.
+        var jobs: [JobID] = []
+        var isSubmitted = false
         /// Without this a job whose row is still to come would count as removed.
         var hadRow: Set<JobID> = []
         /// Of the jobs that have ended.
@@ -85,19 +86,19 @@ import VFS
                 update()
                 onPrompt?(.cannotUndo(direction, obstacle))
             } else {
-                var jobs: [JobID] = []
                 for spec in step.specs(direction) {
                     do {
-                        jobs.append(try await transfers.submit(spec, from: window))
+                        let job = try await transfers.submit(spec, from: window)
+                        if direction == .undo { reverses[job] = Reverse(step: step, original: step.job) }
+                        run?.jobs.append(job)
+                        // It can end, and its row be removed, before the next is accepted.
+                        work()
                     } catch {
                         run?.error = TransferQueueModel.vfsError(error)
                         break
                     }
                 }
-                if direction == .undo {
-                    for job in jobs { reverses[job] = Reverse(step: step, original: step.job) }
-                }
-                run?.jobs = jobs
+                run?.isSubmitted = true
             }
             work()
         }
@@ -136,7 +137,7 @@ import VFS
     /// One after the other, so that the steps are in the order in which the jobs ended.
     private func work() {
         // Progress comes often, and mostly there is nothing to do.
-        guard worker == nil, run?.jobs != nil || !waiting.isEmpty else { return }
+        guard worker == nil, run != nil || !waiting.isEmpty else { return }
         worker = Task {
             while await dealWithNext() {}
             worker = nil
@@ -203,8 +204,7 @@ import VFS
 
     /// Takes the items of each job as soon as it has ended, because the user can remove its row.
     private func follow(_ run: Run, _ transfers: TransferQueueModel) async -> Bool {
-        guard let jobs = run.jobs else { return false }
-        for id in jobs {
+        for id in run.jobs {
             let row = transfers.job(id)?.job
             if row != nil { self.run?.hadRow.insert(id) }
             guard row.map(\.state.isTerminal) ?? run.hadRow.contains(id) else { continue }
@@ -214,11 +214,11 @@ import VFS
             } else {
                 self.run?.isLost = true
             }
-            self.run?.jobs?.removeAll { $0 == id }
+            self.run?.jobs.removeAll { $0 == id }
             waiting.removeAll { $0 == id }
             return true
         }
-        guard jobs.isEmpty else { return false }
+        guard run.isSubmitted, run.jobs.isEmpty else { return false }
         self.run = nil
         finish(run)
         update()

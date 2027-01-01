@@ -72,14 +72,18 @@ public enum UndoObstacle: Hashable, Sendable {
 
     /// These items have gone back. One that no longer exists never will, and is forgotten.
     func takeBack(_ items: [JobItem]) {
-        var (back, lost): (Set<VFSPath>, Set<VFSPath>) = ([], [])
+        var (back, lost): ([VFSPath: VFSPath?], Set<VFSPath>) = ([:], [])
         for item in items {
             guard let path = item.source?.path else { continue }
-            if item.state == .done { back.insert(path) }
+            if item.state == .done {
+                let isMerged = item.conflict?.decision == .merge
+                back[path] = .some(isMerged ? nil : item.resultPath ?? item.destination?.path)
+            }
             if item.state == .failed, item.lastError == .notFound(path) { lost.insert(path) }
         }
-        undone += changes.filter { back.contains($0.to) }
-        changes.removeAll { back.contains($0.to) || lost.contains($0.to) }
+        // Under another name, or in a folder that was there, redo would take something else.
+        undone += changes.filter { back[$0.to] == .some($0.from) }
+        changes.removeAll { back.keys.contains($0.to) || lost.contains($0.to) }
     }
 
     var canBeRedone: Bool { !undone.isEmpty }

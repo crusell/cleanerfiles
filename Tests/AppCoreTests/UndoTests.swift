@@ -445,6 +445,51 @@ struct Unit_App_Undo {
         #expect(bench.undo.redo?.count == 1 && !bench.undo.isUnderWay)
     }
 
+    /// Redo would take what has the old name now, or what was in the folder before.
+    @Test func whatWentBackOtherwiseIsNotRedone() async throws {
+        let bench = try Bench()
+        try await bench.run(
+            .trash(targets: try ["x", "y", "z"].map { try location("a", $0) }),
+            try ["x", "y", "z"].map { try item(.trash, ["a", $0], result: ["T", $0]) })
+        bench.end(
+            try await bench.press(.undo),
+            [
+                try item(.moveByRename, ["T", "x"], ["a", "x"], result: ["a", "x 2"], decision: .keepBoth),
+                try item(.copy, ["T", "y"], ["a", "y"], kind: .directory, decision: .merge),
+                try item(.moveByRename, ["T", "z"], ["a", "z"]),
+            ])
+        try await bench.settle()
+        #expect(bench.undo.undo == nil && bench.undo.redo == UndoOffer(kind: .trash, count: 1))
+        _ = try await bench.press(.redo)
+        #expect(bench.specs.last?.operation == .trash(targets: [try location("a", "z")]))
+    }
+
+    /// Clear Completed while the second of two jobs is still being submitted.
+    @Test func aJobThatIsRemovedDuringTheSubmitsDoesNotBlockUndo() async throws {
+        let bench = try Bench()
+        try await bench.run(
+            .trash(targets: [try location("a", "x"), try location("c", "y")]),
+            [item(.trash, ["a", "x"], result: ["T", "x"]), item(.trash, ["c", "y"], result: ["T", "y"])])
+        let (x, y) = (
+            try item(.moveByRename, ["T", "x"], ["a", "x"]), try item(.moveByRename, ["T", "y"], ["c", "y"])
+        )
+        bench.onSubmit = { [unowned bench] _ in
+            guard bench.ids.count == 3 else { return }
+            let first = bench.ids[1]
+            bench.end(first, [x])
+            try await bench.settle()
+            bench.forget(first)
+            await bench.transfers.load()
+        }
+        bench.window.perform(.undo)
+        try await bench.settle()
+        try await bench.settle()
+        bench.end(bench.ids.last!, [y])
+        try await bench.settle()
+        #expect(!bench.undo.isUnderWay)
+        #expect(bench.undo.undo == nil && bench.undo.redo == UndoOffer(kind: .trash, count: 2))
+    }
+
     /// Clear Completed while the second of two jobs is running.
     @Test func aJobThatEndedAndWasRemovedStillCounts() async throws {
         let bench = try Bench()
