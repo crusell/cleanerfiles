@@ -31,7 +31,9 @@ struct MainWindowView: View {
                 .ignoresSafeArea(edges: .bottom)
                 .modifier(WindowTitle(window: window))
                 // On the split view itself, a second window would get the sidebar button twice, which ends the app.
-                .toolbar(id: "main") { MainToolbar(window: window.model, search: window.searchField) }
+                .toolbar(id: "main") {
+                    MainToolbar(window: window.model, search: window.searchField, coordinator: window.coordinator)
+                }
         }
         .frame(minWidth: 760, minHeight: 480)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
@@ -135,7 +137,7 @@ private struct ContentAreaRepresentable: NSViewControllerRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSViewController(context: Context) -> ContentSplitViewController {
-        let controller = ContentSplitViewController(window: window, chrome: PaneChrome())
+        let controller = ContentSplitViewController(window: window, chrome: PaneChrome(coordinator: window.coordinator))
         context.coordinator.sheets = PromptSheetPresenter(
             main: window, surroundings: .init(window: { [weak controller] in controller?.view.window }))
         return controller

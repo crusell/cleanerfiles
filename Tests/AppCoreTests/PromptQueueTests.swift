@@ -14,6 +14,9 @@ extension PromptAnswer {
     fileprivate var isCancel: Bool {
         if case .cancel = self { true } else { false }
     }
+    fileprivate var isTimedOut: Bool {
+        if case .timedOut = self { true } else { false }
+    }
 }
 
 @MainActor
@@ -39,7 +42,17 @@ struct Unit_App_PromptQueue {
     }
 
     private func password(_ connection: ConnectionID, prompt: String = "Password:") -> PromptRequest {
-        .credential(CredentialRequest(kind: .password, fileSystem: .connection(connection), prompt: prompt))
+        credential(.password, connection, prompt: prompt)
+    }
+
+    private func credential(
+        _ kind: CredentialKind, _ connection: ConnectionID, prompt: String, note: CredentialQuestion.Note? = nil
+    ) -> PromptRequest {
+        .credential(
+            CredentialQuestion(
+                request: CredentialRequest(kind: kind, fileSystem: .connection(connection), prompt: prompt),
+                connection: ConnectionSpec(id: connection, protocol: .sftp, host: "example.org"), keyPath: nil,
+                offersRemember: false, note: note))
     }
 
     /// The question is in the queue when this returns.
@@ -105,15 +118,14 @@ struct Unit_App_PromptQueue {
     @Test("Two identical requests are shown once and both get the answer")
     func identical() async throws {
         let connection = ConnectionID()
-        // The server's text does not make it another question.
-        let tasks = [
-            ask(password(connection), .window(first)), ask(password(connection, prompt: "Again:"), .window(second)),
-        ]
+        // Neither the server's text nor the note makes it another question.
+        let again = credential(.password, connection, prompt: "Again:", note: .rejected)
+        let tasks = [ask(password(connection), .window(first)), ask(again, .window(second))]
         #expect(shown(first) == password(connection) && shown(second) == nil)
         let id = try #require(queue.prompt(in: first)).id
-        queue.answer(id, with: .credential(.secret(Secret(bytes: [1, 2]))))
+        queue.answer(id, with: .credential(Secret(bytes: [1, 2]), remember: true))
         for task in tasks {
-            guard case .credential(.secret(let secret)) = await task.value else {
+            guard case .credential(let secret, remember: true) = await task.value else {
                 Issue.record("No secret")
                 continue
             }
@@ -125,8 +137,7 @@ struct Unit_App_PromptQueue {
     @Test("Credential requests of another kind or connection are other prompts")
     func otherCredentials() async {
         let connection = ConnectionID()
-        let code = PromptRequest.credential(
-            CredentialRequest(kind: .oneTimeCode, fileSystem: .connection(connection), prompt: "Password:"))
+        let code = credential(.oneTimeCode, connection, prompt: "Password:")
         let requests = [password(connection), code, password(ConnectionID())]
         let tasks = requests.map { ask($0, .background) }
         #expect(queue.background.map(\.content) == requests.map { .request($0) })
@@ -208,7 +219,7 @@ struct Unit_App_PromptQueue {
 
     // MARK: - Background requests
 
-    @Test("A background request gets cancel after 2 minutes")
+    @Test("A background request ends after 2 minutes, which is not the same as cancel")
     func limit() async {
         let task = ask(hostKey("a"), .background)
         await clock.waitForSleeper()
@@ -218,7 +229,7 @@ struct Unit_App_PromptQueue {
         await settle()
         #expect(queue.background.count == 1)
         clock.advance(by: .milliseconds(1))
-        #expect(await task.value.isCancel)
+        #expect(await task.value.isTimedOut)
         #expect(queue.background.isEmpty)
     }
 
@@ -232,8 +243,8 @@ struct Unit_App_PromptQueue {
         await settle()
         #expect(clock.sleeperCount == 1)
         clock.advance(by: .seconds(60))
-        #expect(await task.value.isCancel)
-        #expect(await other.value.isCancel)
+        #expect(await task.value.isTimedOut)
+        #expect(await other.value.isTimedOut)
     }
 
     @Test("Review shows the request in that window and ends the limit")
@@ -278,7 +289,7 @@ struct Unit_App_PromptQueue {
         await clock.waitForSleepers(2)
         #expect(clock.sleeps == [.seconds(120), .seconds(120)])
         clock.advance(by: .seconds(120))
-        for task in tasks { #expect(await task.value.isCancel) }
+        for task in tasks { #expect(await task.value.isTimedOut) }
         #expect(shown(second) == c)
         other.cancel()
         _ = await other.value
@@ -409,7 +420,7 @@ struct Unit_App_PromptQueue {
         }
         queue.answer(
             try #require(queue.prompt(in: first)).id,
-            with: .credential(.secret(Secret(bytes: [1], onErase: { _ in erased.append(true) }))))
+            with: .credential(Secret(bytes: [1], onErase: { _ in erased.append(true) }), remember: true))
         await task.value
         #expect(erased.values == [true])
     }

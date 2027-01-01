@@ -1,0 +1,45 @@
+# Passwords and host keys
+
+When CleanerFiles logs in to a server, it may ask you for a secret, or ask whether to trust the server. The question appears as a sheet on the window that started the connection.
+
+## Passwords and key passphrases
+
+Type the password of your account, or the passphrase that protects your key file, and choose **Connect**. **Cancel** ends the attempt. If the server does not accept what you typed, you are asked again.
+
+The server may also ask a question of its own, for example for a one-time code. The sheet shows the server's words in quotation marks. Type the answer and choose **Continue**. A code is never kept: you type it each time.
+
+## Remember in Keychain
+
+Tick **Remember in Keychain** to save a password or passphrase. It is saved only after the server has accepted it and the connection is made, so a wrong one is never saved. If the Keychain cannot be used, you are simply asked again next time.
+
+The box is not shown for a connection that is not saved, or after two wrong tries in a row. A passphrase is also not saved if the same login then asks for a password or another passphrase.
+
+A saved secret is used without asking. If the server rejects it, the sheet appears. If the address or user of the connection has changed since it was saved, the sheet says so and you type the secret again.
+
+## What a host key is
+
+A server shows a host key to prove which computer it is. CleanerFiles checks it each time you connect, so that nobody else can pretend to be your server.
+
+The first time you connect, the sheet shows the server's address, the type of the key and its fingerprint, a short form of the key. Compare the fingerprint with one from the server's administrator. **Copy Fingerprint** helps with that.
+
+- **Trust and Connect** saves the key and connects. If the key changes later, you are warned.
+- **Connect Once** connects without saving the key, so you are asked again next time.
+- **Cancel** does not connect.
+
+The buttons of these sheets are dimmed for a moment when the sheet appears, so that a key you were already pressing does not answer it.
+
+## When a host key has changed
+
+The server may have been reinstalled, or somebody may be trying to intercept your connection. CleanerFiles does not connect. Ask the administrator for the new fingerprint before you go on.
+
+- **Disconnect** changes nothing. **Return** and **Esc** choose it.
+- **Copy Details** copies the server's name and both fingerprints, to send to the administrator.
+- **Replace Trusted Key…** asks once more, and **Cancel** there goes back. Choose **Replace and Connect** only if the administrator has confirmed the new key. The old key is forgotten, and you cannot undo this.
+
+If the old key is in a file that CleanerFiles does not write to, such as `~/.ssh/known_hosts`, there is no button to replace it. The sheet names the file and the line. Correct that file yourself.
+
+## The banner above a pane
+
+A connection that is made in the background shows no sheet. Instead, every pane on that connection has a banner that says the server needs your attention, and the **Transfers** button in the toolbar gets an orange dot. Choose **Review** to see the question. If you have not done so within two minutes, **Review** starts to connect again.
+
+The banner also says when the connection was lost before you answered a question, shows messages that come from the connection, such as a request to touch your security key, and tells you if a trusted key could not be saved.

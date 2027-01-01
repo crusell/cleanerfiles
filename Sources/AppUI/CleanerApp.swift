@@ -42,7 +42,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         arguments: CommandLine.arguments,
         // The first one is "None".
         tags: Array(NSWorkspace.shared.fileLabels.dropFirst()),
-        defaults: .standard, transfers: engine.transfers, prompts: engine.prompts, conflicts: engine.conflicts
+        defaults: .standard, transfers: engine.transfers, prompts: engine.prompts, conflicts: engine.conflicts,
+        coordinator: engine.coordinator
     ) { url in
         // Tells the user itself when no app can open the file.
         NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
@@ -81,6 +82,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quitPrompt = QuitPrompt(gate: quitGate)
         dockProgress = DockProgress(transfers: engine.transfers)
         engine.start()
+        Task { [engine, windows] in
+            await engine.prepareCredentials(defaults: .standard) { try await windows.savedConnections() }
+        }
     }
 
     /// After `.terminateLater` AppKit runs the run loop in the mode of a modal panel. That mode is one of the common

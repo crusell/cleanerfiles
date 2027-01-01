@@ -1,4 +1,5 @@
 import ConnectionStore
+import Credentials
 import EngineClient
 import EngineProtocol
 import Foundation
@@ -8,6 +9,9 @@ import VFS
 @MainActor public final class AppEngine {
     public let transfers: TransferQueueModel
     public let jobs: JobEngine
+    /// Connects, and answers what the engine asks.
+    public let coordinator: PromptCoordinator
+    /// The queue of the coordinator.
     public let prompts: PromptQueue
     public let conflicts: ConflictModel
     private let router: EngineEventRouter
@@ -20,15 +24,17 @@ import VFS
         listings: @escaping () -> [(fileSystem: FileSystemID, listing: ListingModel)],
         directoriesChanged: @escaping ([Location]) -> Void
     ) {
-        let client = EngineClient(hello: .ofApp, handler: PromptCoordinator())
+        let coordinator = PromptCoordinator(
+            prompts: PromptQueue(), connections: ConnectionStates(), credentials: CredentialStore())
+        let client = EngineClient(hello: .ofApp, handler: coordinator)
         self.init(
-            jobs: JobEngine(client), updates: client.updates, listings: listings,
+            jobs: JobEngine(client), updates: client.updates, coordinator: coordinator, listings: listings,
             directoriesChanged: directoriesChanged)
     }
 
-    /// For tests.
+    /// For tests. The coordinator is the one that answers the engine behind `jobs`.
     package init(
-        jobs: JobEngine, updates: AsyncStream<EngineUpdate>,
+        jobs: JobEngine, updates: AsyncStream<EngineUpdate>, coordinator: PromptCoordinator,
         listings: @escaping () -> [(fileSystem: FileSystemID, listing: ListingModel)],
         directoriesChanged: @escaping ([Location]) -> Void
     ) {
@@ -36,9 +42,11 @@ import VFS
         self.updates = updates
         transfers = TransferQueueModel(engine: jobs)
         transfers.onDirectoriesChanged = directoriesChanged
-        prompts = PromptQueue()
+        self.coordinator = coordinator
+        coordinator.send = jobs.send
+        prompts = coordinator.prompts
         conflicts = ConflictModel(transfers: transfers, prompts: prompts)
-        router = EngineEventRouter(connections: ConnectionStates(), listings: listings)
+        router = EngineEventRouter(connections: coordinator.connections, listings: listings)
         router.jobs = transfers
     }
 
@@ -54,6 +62,17 @@ import VFS
             }
         }
         Task { [transfers] in await transfers.load() }
+    }
+
+    /// Once per launch: notes the version of the stored items and deletes those of connections that no longer exist
+    /// (security.md section 5.4). `savedConnections` must throw when they could not be read. The Keychain is asked on the
+    /// actor of the store.
+    public func prepareCredentials(
+        defaults: UserDefaults, savedConnections: @escaping @Sendable () async throws -> Set<UUID>
+    ) async {
+        defaults.set(1, forKey: "credentialsSchemaVersion")
+        // The store logs its errors, and nothing is deleted then.
+        try? await coordinator.credentials.sweepOrphans(savedConnections: savedConnections)
     }
 }
 
