@@ -2,6 +2,15 @@
 
 When CleanerFiles logs in to a server, it may ask you for a secret, or ask whether to trust the server because of its host key or certificate. The question appears as a sheet on the window that started the connection.
 
+## Before a password goes unencrypted
+
+Plain FTP sends your password as it is. Before the first time, before CleanerFiles reads it from the Keychain or asks you to type it, a sheet names the connection and the address and says so.
+
+- **Cancel** does not connect. **Return** and **Esc** choose it.
+- **Connect Anyway** goes on with the login.
+
+For a saved connection, your answer is remembered for this server on this Mac only, and it is not exported. If you change the protocol, host or port of the connection, you are asked again. A connection that is not saved asks every time you connect. An anonymous login has no password, so it is not asked about.
+
 ## Passwords and key passphrases
 
 Type the password of your account, or the passphrase that protects your key file, and choose **Connect**. **Cancel** ends the attempt. If the server does not accept what you typed, you are asked again.
@@ -42,7 +51,7 @@ If the old key is in a file that CleanerFiles does not write to, such as `~/.ssh
 
 ## Certificate warnings
 
-A connection that is protected with TLS has a certificate, with which the server proves which computer it is. This Mac checks it. If the check fails, nothing is sent to log you in, and a sheet gives the reason:
+A connection that is protected with TLS, such as FTPS, has a certificate, with which the server proves which computer it is. This Mac checks it. If the check fails, nothing is sent to log you in, and a sheet gives the reason:
 
 - The issuer is not trusted, or the server signed the certificate itself.
 - The certificate is for another name than the address you connected to.

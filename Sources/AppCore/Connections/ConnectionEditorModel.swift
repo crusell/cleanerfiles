@@ -95,8 +95,9 @@ public final class ConnectionEditorModel {
         case .privateKeyPath: spec.options.ssh?.privateKeyPath ?? ""
         case .agentSocketPath: spec.options.ssh?.agentSocketPath ?? ""
         case .jumpHost: spec.options.ssh?.jumpHost ?? ""
+        case .serverTimeZone: spec.options.ftp?.serverTimeZone ?? ""
         case .protocol, .group, .authentication, .password, .passphrase, .reconnectAutomatically, .useUserConfig,
-            .fallBackToSCP, .fsyncAfterUpload:
+            .fallBackToSCP, .fsyncAfterUpload, .anonymous, .mode, .encoding, .listCommand, .keepAliveDuringTransfers:
             ""
         }
     }
@@ -119,14 +120,15 @@ public final class ConnectionEditorModel {
         case .privateKeyPath: spec.options.changeSSH { $0.privateKeyPath = optional }
         case .agentSocketPath: spec.options.changeSSH { $0.agentSocketPath = text }
         case .jumpHost: spec.options.changeSSH { $0.jumpHost = text }
+        case .serverTimeZone: spec.options.changeFTP { $0.serverTimeZone = text }
         case .protocol, .group, .authentication, .password, .passphrase, .reconnectAutomatically, .useUserConfig,
-            .fallBackToSCP, .fsyncAfterUpload:
+            .fallBackToSCP, .fsyncAfterUpload, .anonymous, .mode, .encoding, .listCommand, .keepAliveDuringTransfers:
             break
         }
         return true
     }
 
-    /// The draft is valid once the typed text is committed, so that it can be tested and connected.
+    /// The draft is valid once the typed text is committed, and a login can begin, so that it can be tested and connected.
     public var isComplete: Bool {
         var new = draft
         for (field, text) in typed where fields.contains(field) {
@@ -134,7 +136,7 @@ public final class ConnectionEditorModel {
         }
         // As `commit` does.
         if !isSaved, draft.name.isEmpty, new.name.isEmpty { new.name = new.host }
-        return new.invalidFields().isEmpty
+        return new.invalidFields().isEmpty && !new.lacksUser
     }
 
     private static func invalidFields(of spec: ConnectionSpec) -> Set<ConnectionEditorField> {
@@ -149,6 +151,8 @@ public final class ConnectionEditorModel {
         case .useUserConfig: draft.options.ssh?.useUserConfig ?? false
         case .fallBackToSCP: draft.options.sftp?.fallBackToSCP ?? false
         case .fsyncAfterUpload: draft.options.sftp?.fsyncAfterUpload ?? false
+        case .anonymous: draft.options.ftp?.anonymous ?? false
+        case .keepAliveDuringTransfers: draft.options.ftp?.keepAliveDuringTransfers ?? false
         default: false
         }
     }
@@ -160,6 +164,8 @@ public final class ConnectionEditorModel {
         case .useUserConfig: new.options.changeSSH { $0.useUserConfig = isOn }
         case .fallBackToSCP: new.options.changeSFTP { $0.fallBackToSCP = isOn }
         case .fsyncAfterUpload: new.options.changeSFTP { $0.fsyncAfterUpload = isOn }
+        case .anonymous: new.options.changeFTP { $0.anonymous = isOn }
+        case .keepAliveDuringTransfers: new.options.changeFTP { $0.keepAliveDuringTransfers = isOn }
         default: return
         }
         change(to: new)
@@ -178,7 +184,10 @@ public final class ConnectionEditorModel {
         case (.scp, var ssh?):
             if !`protocol`.allows(ssh.authentication) { ssh.authentication = .agent }
             new.options = .scp(ssh)
-        default: new.options = .defaults(for: `protocol`)
+        default:
+            new.options = .defaults(for: `protocol`)
+            // FTP and both FTPS have the same options.
+            if let ftp = draft.options.ftp, new.options.ftp != nil { new.options = .ftp(ftp) }
         }
         change(to: new)
     }
@@ -201,7 +210,7 @@ public final class ConnectionEditorModel {
 
     // MARK: - Saving
 
-    private func change(to values: ConnectionSpec) {
+    func change(to values: ConnectionSpec) {
         let old = draft
         let new = values.abbreviatingHome(NSHomeDirectory())
         guard new != old else { return }
@@ -268,7 +277,7 @@ public final class ConnectionEditorModel {
         guard try await library.edit(new.id, { @Sendable record in record = new.placed(as: record) }) != nil else {
             return
         }
-        if let old = stored.flatMap(Self.address), let address = Self.address(of: new), old != address {
+        if let old = stored?.accountReference, let address = new.accountReference, old != address {
             // The store logs a failure. The next connect then asks for the password.
             _ = try? await coordinator.credentials.rebind(old, to: address)
         }
@@ -390,13 +399,6 @@ public final class ConnectionEditorModel {
         return path.hasPrefix("~/") ? NSHomeDirectory() + path.dropFirst() : path
     }
 
-    /// What the password is bound to, whatever the authentication is now: it may become Password again.
-    private static func address(of spec: ConnectionSpec) -> CredentialReference? {
-        var spec = spec
-        spec.options.changeSSH { $0.authentication = .password }
-        return spec.passwordReference
-    }
-
     // MARK: - Host keys
 
     /// The app's own entries for the address of the draft.
@@ -461,7 +463,7 @@ extension ConnectionOptions {
         case .scp(var ssh):
             body(&ssh)
             self = .scp(ssh)
-        case .smb, .none: break
+        case .smb, .ftp, .none: break
         }
     }
 }

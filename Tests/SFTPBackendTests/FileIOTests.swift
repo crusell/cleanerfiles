@@ -278,7 +278,7 @@ private func answering(
 private func expectViolationEnded(
     _ session: SFTPSession, _ channel: ScriptedChannel, sourceLocation: SourceLocation = #_sourceLocation
 ) async throws {
-    try await channel.waitForEnd()
+    try await channel.waitForClose()
     #expect(channel.closeCount == 1, sourceLocation: sourceLocation)
     let error = await #expect(throws: VFSError.self, sourceLocation: sourceLocation) {
         _ = try await session.pipeline.request { .lstat(id: $0, path: []) }

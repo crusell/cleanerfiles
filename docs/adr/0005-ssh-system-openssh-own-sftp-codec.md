@@ -132,7 +132,7 @@ File data is read and written through our codec with pipelining ([protocols.md](
 
 Rejected: ending the session when the clean-up of an abort takes longer than 500 ms (it would end the session's other transfers); waiting for every reply in `abort` (a cancellation returns within 1 s); a mark in the journal within `M3-T15` (it came with `M2-T18`: `ByteSink.leavesGap` and the column `distrusts_partial_data`).
 
-The record ends with the engine process. After an unclean end the journal therefore marks every remote temporary file that was being written, and it starts from zero (`M2-T18`). Open: `SFTPFileSink` does not answer `leavesGap` from the record yet (`M3-T22`, roadmap risk R25).
+The record ends with the engine process. After an unclean end the journal therefore marks every remote temporary file that was being written, and it starts from zero (`M2-T18`). `SFTPFileSink` reports a known gap through `leavesGap` (`M3-T22`); a quit while replies are missing is open ([protocols.md](../protocols.md) section 4.3).
 
 ## Result of M3-T17
 

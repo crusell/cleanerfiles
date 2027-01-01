@@ -69,6 +69,7 @@ import VFS
             case conflict(ConflictSheet)
             case credential(CredentialSheet)
             case hostKey(HostKeySheet)
+            case unencrypted(UnencryptedSheet)
         }
 
         let content: Content
@@ -81,6 +82,7 @@ import VFS
                 case .conflict(let sheet): sheet
                 case .credential(let sheet): sheet
                 case .hostKey(let sheet): sheet
+                case .unencrypted(let sheet): sheet
                 }
             }
             .id(generation)
@@ -159,7 +161,8 @@ import VFS
     private func present(_ question: Question, on parent: NSWindow) {
         var inputGuard: InputGuard?
         switch question.prompt.content {
-        case .request(.hostKey), .request(.certificate): inputGuard = InputGuard(clock: surroundings.clock)
+        case .request(.hostKey), .request(.certificate), .request(.unencrypted):
+            inputGuard = InputGuard(clock: surroundings.clock)
         case .request(.credential), .conflict: break
         }
         guard let content = content(for: question, inputGuard: inputGuard) else { return }
@@ -209,6 +212,12 @@ import VFS
                 CertificateSheet(
                     request: request, inputGuard: inputGuard,
                     answer: { answer($0 == .cancel ? .cancel : .certificate($0)) }))
+        case .request(.unencrypted(let connection, let isSaved)):
+            guard let inputGuard else { return nil }
+            return .unencrypted(
+                UnencryptedSheet(
+                    content: UnencryptedSheetContent(connection, isSaved: isSaved), inputGuard: inputGuard,
+                    answer: { answer($0 ? .connectAnyway : .cancel) }))
         }
     }
 

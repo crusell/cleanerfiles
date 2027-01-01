@@ -20,6 +20,7 @@ struct Unit_VFS_ConnectionValidation {
             var spec = ConnectionSpec(name: "n", protocol: proto, host: "example.com")
             var ssh = SSHOptions()
             var smb = SMBOptions()
+            var ftp = FTPOptions()
             switch field {
             case .name: spec.name = value
             case .host: spec.host = value
@@ -30,6 +31,7 @@ struct Unit_VFS_ConnectionValidation {
             case .agentSocketPath: ssh.agentSocketPath = value
             case .jumpHost: ssh.jumpHost = value
             case .share: smb.share = value
+            case .serverTimeZone: ftp.serverTimeZone = value
             case .port, .maxTransferSessions, .options, .authentication: Issue.record("not a text field")
             }
             switch proto {
@@ -39,6 +41,7 @@ struct Unit_VFS_ConnectionValidation {
                 spec.options = .sftp(options)
             case .scp: spec.options = .scp(ssh)
             case .smb: spec.options = .smb(smb)
+            case .ftp: spec.options = .ftp(ftp)
             default: break
             }
             return spec
@@ -124,6 +127,9 @@ struct Unit_VFS_ConnectionValidation {
             .share, .smb, accepted: ["", "cfmtest", "cfm share", "100% Büro", "C$", "..."],
             rejected: ["a/b", "/", ".", "..", "a\nb", "a\u{0}", "\u{7f}"])
         all += vectors(.host, .ftp, accepted: ["h"], rejected: [""])
+        all += vectors(
+            .serverTimeZone, .ftp, accepted: ["UTC", "Europe/Stockholm", "GMT+0100"],
+            rejected: ["", "Mars/Olympus", "UTC "])
         all += vectors(
             .user, accepted: ["deploy", "DOMAIN\\me", "me@example.com"], rejected: ["", "a\u{2003}b", "a\tb"])
         all += vectors(
@@ -221,6 +227,20 @@ struct Unit_VFS_ConnectionValidation {
         spec.options = .defaults(for: other)
         let fits = ConnectionOptions.defaults(for: proto) == ConnectionOptions.defaults(for: other)
         #expect(spec.invalidFields() == (fits ? [] : [.options]))
+    }
+
+    @Test("SSH options on an FTP connection are invalid", arguments: [ConnectionProtocol.ftp, .ftpsImplicit])
+    func sshOptionsOnFTP(proto: ConnectionProtocol) {
+        var spec = ConnectionSpec(protocol: proto, host: "h")
+        spec.options = .sftp(SFTPOptions())
+        #expect(spec.invalidFields() == [.options])
+        spec.options = .none
+        #expect(spec.invalidFields() == [.options])
+    }
+
+    @Test("An FTP connection without a user is valid")
+    func ftpWithoutUser() {
+        #expect(ConnectionSpec(protocol: .ftp, host: "h").invalidFields() == [])
     }
 
     @Test("A key without a path is not rejected here")

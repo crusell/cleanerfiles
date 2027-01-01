@@ -11,6 +11,7 @@ import VFS
 
 /// An opaque state view over an empty folder.
 private final class StateChrome: PaneChromeProvider {
+    func isUnencrypted(_ fileSystem: FileSystemID) -> Bool { false }
     func banner(for state: PaneState, in folder: PaneFolder, current: NSViewController?) -> NSViewController? { nil }
     func stateView(for state: PaneState, in folder: PaneFolder) -> NSViewController? {
         let controller = NSViewController()

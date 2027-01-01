@@ -324,6 +324,30 @@ struct Transcript_FTP_Login {
         }
     }
 
+    /// The pool asks for a new password after a refusal, and waits after a busy server.
+    @Test(
+        arguments: [
+            ("Sorry, the maximum number of clients (2) for this user are already connected.", true),
+            ("Sorry, the maximum number of clients from your host are already connected.", true),
+            ("Too many connections (8) from this IP", true),
+            ("There are TOO MANY USERS, try again later", true),
+            ("Too many clients logged in", true),
+            ("Maximum number of allowed connections reached", true),
+            ("Connection limit reached", true),
+            ("Too many concurrent sessions", true),
+            ("Login incorrect.", false),
+            ("Not logged in.", false),
+            ("Too many login attempts", false),
+            ("Maximum login attempts exceeded", false),
+            ("Too many failed logins", false),
+            ("Too many authentication failures", false),
+        ], ["USER", "PASS"])
+    func a530ThatIsAboutConnections(_ reply: (text: String, isBusy: Bool), to command: String) async throws {
+        let asked = command == "PASS" ? "S: 331 Password\nC: PASS secret\n" : ""
+        let error = try await failure(of: "S: 220 Ready\nC: USER demo\n\(asked)S: 530 \(reply.text)")
+        #expect(error == (reply.isBusy ? .serverBusy() : .authenticationFailed(reason: reply.text)))
+    }
+
     // MARK: - Keep-alive and the end
 
     @Test func anIdleSessionSendsNOOP() async throws {

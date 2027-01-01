@@ -17,6 +17,7 @@ private func location(_ components: String...) -> Location {
 @MainActor private final class PlainChrome: PaneChromeProvider {
     private(set) var asked = 0
 
+    func isUnencrypted(_ fileSystem: FileSystemID) -> Bool { false }
     func banner(for state: PaneState, in folder: PaneFolder, current: NSViewController?) -> NSViewController? { nil }
 
     func stateView(for state: PaneState, in folder: PaneFolder) -> NSViewController? {
