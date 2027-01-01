@@ -8,7 +8,7 @@ import VFS
 /// Login, channels, failures and the end of a connection, with the system `ssh`, the built `cfm-askpass` and
 /// `sshd-main` of testing.md section 6. Serialised, because it measures times.
 @Suite(
-    .serialized, .tags(.ssh), .requires(.sshMain), .timeLimit(.minutes(2)),
+    .serialized, .tags(.ssh), .requires(.sshMain), .requiresPasswordLogin, .timeLimit(.minutes(2)),
     .serverEvidence("sshd-main", "sshd-bastion", "sshd-inner"))
 struct Integration_SSH_Auth {
     // MARK: Login
