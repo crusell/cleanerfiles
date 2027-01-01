@@ -344,6 +344,13 @@ import VFS
         private static let forcedOnMacOSOnly = ""
     #endif
 
+    @Test func theKeepAliveIntervalIsThatOfTheCaller() throws {
+        let ssh = try Self.invocation(.ssh(host: "h"))
+        let lines = try ssh.configFile(knownHostsFile: Self.knownHosts, keepAliveInterval: .seconds(7)).contents
+            .split(separator: "\n")
+        #expect(lines.filter { $0.hasPrefix("ServerAliveInterval") } == ["ServerAliveInterval 7"])
+    }
+
     static let forcedLines =
         """
         ControlMaster no

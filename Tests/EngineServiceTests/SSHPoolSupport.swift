@@ -28,8 +28,19 @@ final class SSHPoolHarness: Sendable {
     private let remoteConnections = Recorder<String>()
     private let answering: Task<Void, Never>
 
+    /// What a fault test makes shorter, and the session it uses.
+    struct Options {
+        var keepAliveInterval = Duration.seconds(30)
+        var loginTimeLimit = Duration.seconds(50)
+        var reconnectAttempts = EngineSettings().reconnectAttempts
+        /// Of the delays before a reconnection.
+        var delayFactor = 1.0
+        /// nil for a channel to `cat`, whose file system is in memory.
+        var openSession: SSHLink.OpenSession?
+    }
+
     /// The app double trusts every host key and answers every question for a credential with `password`.
-    init(host: String, port: UInt16, user: String, password: String) throws {
+    init(host: String, port: UInt16, user: String, password: String, options testOptions: Options = Options()) throws {
         let root = "/tmp/cfm-\(UUID().uuidString.prefix(8))"
         self.root = root
         try makeClientFolder(root)
@@ -49,16 +60,21 @@ final class SSHPoolHarness: Sendable {
         madeLinks = links
         broker = PromptBroker(transport: app)
         pools = ConnectionPools(
-            localFileSystem: { InMemoryFileSystem() },
+            delayFactor: { testOptions.delayFactor }, localFileSystem: { InMemoryFileSystem() },
             makeLink: { spec, _ in
-                let transport = SSHProcessTransport(settings: settings, connection: spec.id, peerCheck: .none)
+                let transport = SSHProcessTransport(
+                    settings: settings, connection: spec.id, peerCheck: .none,
+                    loginTimeLimit: testOptions.loginTimeLimit, keepAliveInterval: testOptions.keepAliveInterval)
                 let link = SSHLink(spec: spec, transport: transport) { provider in
-                    try await Self.session(on: provider, of: spec.id, connections)
+                    if let openSession = testOptions.openSession { return try await openSession(provider) }
+                    return try await Self.session(on: provider, of: spec.id, connections)
                 }
                 links.append(link)
                 return link
             })
-        pools.begin(session: ObjectIdentifier(key), transport: app, settings: EngineSettings())
+        var engineSettings = EngineSettings()
+        engineSettings.reconnectAttempts = testOptions.reconnectAttempts
+        pools.begin(session: ObjectIdentifier(key), transport: app, settings: engineSettings)
 
         answering = Task { [app] in
             var answered: Set<RequestID> = []

@@ -51,7 +51,8 @@ final class SFTPPoolHarness: Sendable {
     private let sessions = SessionCounter()
     private let slots = Recorder<Int?>()
 
-    fileprivate init() throws {
+    /// `wrapping`: what the transfers use instead of the local file system.
+    fileprivate init(wrapping: @escaping @Sendable (any FileSystem) -> any FileSystem) throws {
         let root = "/tmp/cfm-\(UUID().uuidString.prefix(8))"
         self.root = root
         let data = FileManager.default.temporaryDirectory.appending(path: name)
@@ -71,7 +72,7 @@ final class SFTPPoolHarness: Sendable {
             let context = BackendContext(ssh: SSHPoolHarness.settings(root, knownHosts: "known_hosts"))
             broker = PromptBroker(transport: app)
             pools = ConnectionPools(
-                localFileSystem: { try registry.fileSystem(.local) },
+                localFileSystem: { wrapping(try registry.fileSystem(.local)) },
                 makeLink: { [sessions] spec, _ in
                     CountingLink(link: try registry.makeLink(for: spec, context), sessions: sessions)
                 })
@@ -192,8 +193,11 @@ final class SFTPPoolHarness: Sendable {
 }
 
 /// Connects, makes the folder of the test on the server, and removes everything also when `body` throws.
-func withSFTPPool(_ body: (SFTPPoolHarness) async throws -> Void) async throws {
-    let test = try SFTPPoolHarness()
+func withSFTPPool(
+    wrapping: @escaping @Sendable (any FileSystem) -> any FileSystem = { $0 },
+    _ body: (SFTPPoolHarness) async throws -> Void
+) async throws {
+    let test = try SFTPPoolHarness(wrapping: wrapping)
     try await withCleanup {
         try await test.connect()
         try await test.remote().createDirectory(test.remoteFolder())

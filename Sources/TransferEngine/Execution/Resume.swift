@@ -74,6 +74,10 @@ struct Resume: Sendable {
 }
 
 extension Snapshot {
+    /// In the details of an item with a temporary name: nobody knows whether the file was made, because the answer is
+    /// missing, and nothing was written to it. Replaced when the item starts over. It is no version of any source.
+    static let unwritten = Snapshot(size: nil, modified: nil, etag: "unwritten")
+
     /// Exact, because both describe one file at one source: any tolerance could mix two versions. What is not known
     /// may have changed.
     func isSameVersion(as other: Snapshot) -> Bool {
@@ -82,6 +86,8 @@ extension Snapshot {
         return etag == otherTag
     }
 
-    /// Nothing but the size and the date, also if both lack one of them.
-    func hasSizeAndDate(of entry: Entry) -> Bool { size == entry.size && modified == entry.modified }
+    /// Nothing but the size and the date, also if both lack one of them. `unwritten` has neither, and is no file.
+    func hasSizeAndDate(of entry: Entry) -> Bool {
+        self != .unwritten && size == entry.size && modified == entry.modified
+    }
 }

@@ -31,6 +31,8 @@ final class ScriptedChannel: SSHChannel {
 
         /// Cancelled or closed.
         var hasEnded = false
+        /// Ended by the cancellation of a task, as `ssh` is terminated then.
+        var wasCancelled = false
         var closeCount = 0
         /// Each returns true once it is done.
         var waiters: [@Sendable (inout State) -> Bool] = []
@@ -49,6 +51,7 @@ final class ScriptedChannel: SSHChannel {
     var requests: [SFTPRequest] { state.withLock { $0.requests } }
     var closeCount: Int { state.withLock { $0.closeCount } }
     var hasEnded: Bool { state.withLock { $0.hasEnded } }
+    var wasCancelled: Bool { state.withLock { $0.wasCancelled } }
     /// The most requests without a reply at any time, without INIT. Those of cancelled callers count here too.
     var peakRequests: Int { state.withLock { $0.peakRequests } }
     /// The same for the bytes that these requests carry or ask for.
@@ -68,6 +71,11 @@ final class ScriptedChannel: SSHChannel {
     /// Returns once the channel was closed, or a task within `read` or `write` cancelled.
     func waitForEnd() async throws {
         try await waitInTime { $0.hasEnded ? () : nil }
+    }
+
+    /// A session that fails first cancels what it reads, which ends the channel too, and then closes it.
+    func waitForClose() async throws {
+        try await waitInTime { $0.closeCount > 0 ? () : nil }
     }
 
     // MARK: What the server does
@@ -160,9 +168,15 @@ final class ScriptedChannel: SSHChannel {
     private func endingOnCancel<T: Sendable>(
         _ transfer: @Sendable () async -> Result<T, VFSError>
     ) async throws -> T {
-        let result = await withTaskCancellationHandler(operation: transfer) { change { $0.hasEnded = true } }
+        func cancel() {
+            change { state in
+                state.hasEnded = true
+                state.wasCancelled = true
+            }
+        }
+        let result = await withTaskCancellationHandler(operation: transfer) { cancel() }
         if Task.isCancelled {
-            change { $0.hasEnded = true }
+            cancel()
             throw VFSError.cancelled
         }
         return try result.get()
