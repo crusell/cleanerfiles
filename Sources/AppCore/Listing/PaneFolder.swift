@@ -23,7 +23,7 @@ public final class PaneFolder {
     /// The name of the volume that the local folder is on.
     public var volumeName: String? {
         guard tab.location.fileSystem == .local else { return nil }
-        return Self.volume(of: tab.location.path, in: volumes)?.value.name
+        return tab.location.path.mountPoint(in: volumes.keys).flatMap { volumes[$0]?.name }
     }
     /// Set by whoever sees the activation of the app. AppCore does not import AppKit.
     public var isAppActive = true {
@@ -98,7 +98,9 @@ public final class PaneFolder {
         let sleep: @Sendable (Duration) async throws -> Void = { try await clock.sleep(for: $0) }
         self.now = now
         self.sleep = sleep
-        columnListings = ColumnListings(services: services, remote: remote, now: now, sleep: sleep)
+        columnListings = ColumnListings(services: services, remote: remote, now: now, sleep: sleep) { [weak window] in
+            window?.folderSizes?.drop(around: $0)
+        }
 
         follow(since: .zero)
         followColumns()
@@ -417,7 +419,9 @@ public final class PaneFolder {
         let vanished = before.filter { mounted[$0.key] == nil && $0.key != .root }
         let location = tab.location
         guard location.fileSystem == .local else { return }
-        guard let (mountPoint, volume) = Self.volume(of: location.path, in: vanished) else { return }
+        guard let mountPoint = location.path.mountPoint(in: vanished.keys), let volume = vanished[mountPoint] else {
+            return
+        }
         stopWatching()
         // A volume that is renamed gets another mount point. A second volume with the same UUID was there before.
         let renamed = mounted.first { volume.uuid != nil && $0.value.uuid == volume.uuid && before[$0.key] == nil }
@@ -427,14 +431,6 @@ public final class PaneFolder {
         } else {
             leave(for: services.homeFolder, .volumeGone(name: volume.name))
         }
-    }
-
-    /// The volume with the longest mount point that `path` is in.
-    private static func volume(
-        of path: VFSPath, in volumes: [VFSPath: MountedVolume]
-    ) -> (key: VFSPath, value: MountedVolume)? {
-        volumes.filter { path.components.starts(with: $0.key.components) }
-            .max { $0.key.components.count < $1.key.components.count }
     }
 
     private func leave(for path: VFSPath, _ reason: PaneNote?) {
@@ -448,6 +444,11 @@ public final class PaneFolder {
         if let visit, isCurrent(visit) {
             visit.tab.listingChanged()
             window.fileCommands.listingChanged(in: visit.tab)
+            // The second is a listing from the start, as after a reconnect.
+            if update.isRefreshing || visit.isRecorded && update.state == .loading {
+                window.folderSizes?.drop(around: visit.location)
+            }
+            window.inspector?.listingChanged(in: visit.tab)
         }
         var summary = summary
         summary.state = state(of: update, isPrivacyDenial: isPrivacyDenial)
@@ -665,5 +666,19 @@ extension FolderServices {
             path = parent
         }
         return .root
+    }
+}
+
+extension VFSPath {
+    /// The longest of these that the path is in.
+    func mountPoint(in mountPoints: some Sequence<VFSPath>) -> VFSPath? {
+        var longest: VFSPath?
+        for mountPoint in mountPoints
+        where mountPoint.components.count >= longest?.components.count ?? 0
+            && components.starts(with: mountPoint.components)
+        {
+            longest = mountPoint
+        }
+        return longest
     }
 }

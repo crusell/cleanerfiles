@@ -4,20 +4,46 @@ A connection is a server that you have saved, with the settings for it. Choose *
 
 ## Add a connection
 
-1. Choose the **+** button, then **SFTP** or **SCP**.
+1. Choose the **+** button, then the protocol: **SFTP**, **SCP**, **FTP** or one of the two kinds of **FTPS**.
 2. Type the name or address of the server in **Server**.
 3. Fill in the other fields that you need.
 
 A field is saved when you press Return or leave it. A new connection is saved once all its values are valid. If it has no name, it takes the name of the server. A value that is not valid is not saved, and a message below the field says why. **⌘Z** undoes your changes one at a time until you select another connection, but never a password or passphrase.
 
-If you use a host alias from `~/.ssh/config`, type the alias in **Server** and leave **Use ~/.ssh/config for this host** on. **Server** completes the aliases as you type.
+For SFTP and SCP, if you use a host alias from `~/.ssh/config`, type the alias in **Server** and leave **Use ~/.ssh/config for this host** on. **Server** completes the aliases as you type.
 
 ## Authentication
+
+SFTP and SCP connections have these choices.
 
 - **Password** logs in with the password of your account.
 - **SSH Key** logs in with the private key file that you choose, and its passphrase if it has one.
 - **Agent** uses the keys of your SSH agent.
 - **Ask Each Time** asks you whenever you connect, and remembers nothing. Only SFTP has it.
+
+## FTP and FTPS
+
+- **FTP** is the old protocol without protection. Use it only if the server offers nothing else.
+- **FTPS (Explicit TLS)** connects on port 21 and protects the connection with TLS before it logs in. If the server refuses, CleanerFiles does not connect. It never goes on without protection.
+- **FTPS (Implicit TLS)** is protected from the first moment and normally uses port 990.
+
+The server's administrator can tell you which one to use. An empty **Port** means 21, or 990 for implicit FTPS.
+
+An FTP or FTPS connection logs in with **User** and **Password**. Turn on **Anonymous** for a server that lets anybody in: **User** and **Password** are then hidden, and come back with their values when you turn it off. Without Anonymous, you cannot connect or test until **User** is filled in.
+
+These settings are under **Options**.
+
+- **Mode**: with **Passive**, CleanerFiles opens the connections for files and folder lists. With **Active**, the server connects back to this Mac, which does not work through most home and office routers.
+- **Encoding**: how the server writes file names. Keep **UTF-8** unless names with accented or other special letters look wrong.
+- **Server time zone**: the time zone of the file times in folder lists that do not name one. Type an identifier such as `Europe/Stockholm`, or `UTC`.
+- **List command**: how folders are listed on a server that has no more exact way. **Automatic** tries `LIST -a`, which includes hidden files, and uses `LIST` if the server refuses.
+- **Keep-alive during transfers** sends a small command now and then while a file is transferred, so that the connection is not closed as idle. Turn it off if the server objects.
+
+## When a connection is not encrypted
+
+With plain FTP, your password and your files travel unencrypted, and anybody on the way between this Mac and the server can read them. The editor shows a warning that you cannot close, and **Not encrypted** with an open lock beside **Protocol**. A pane on such a connection shows **Not encrypted** in its path bar. This is so for an anonymous login too.
+
+Before CleanerFiles first uses your password, it also asks you. See the topic Passwords and host keys.
 
 ## Passwords and passphrases
 
@@ -31,9 +57,9 @@ Choose the **+** button, then **New Group…**, to add a group. Drag connections
 
 ## Test a connection
 
-**Test Connection** connects, looks at the initial folder and disconnects again. It opens nothing in your panes. You can test only SFTP and SCP connections. It takes up to 30 seconds, and the time stops while a question waits for you. **Cancel** or any change to the connection ends it. **Test Connection** and **Connect** are dimmed while the server is missing or a value is not valid. Testing a new connection also saves it.
+**Test Connection** connects, looks at the initial folder and disconnects again. It opens nothing in your panes. You can test SFTP, SCP, FTP and FTPS connections. It takes up to 30 seconds, and the time stops while a question waits for you. **Cancel** or any change to the connection ends it. **Test Connection** and **Connect** are dimmed while the server is missing or a value is not valid, and for FTP and FTPS while there is no user and Anonymous is off. Testing a new connection also saves it.
 
-A test always asks for the password or passphrase, also when one is stored in the Keychain. Questions appear as sheets on the Connections window. See the topic Passwords and host keys.
+A test always asks for the password or passphrase, also when one is stored in the Keychain. A test of a plain FTP connection that is not anonymous also shows the warning about encryption every time. Questions appear as sheets on the Connections window. See the topic Passwords and host keys.
 
 ## Connect
 

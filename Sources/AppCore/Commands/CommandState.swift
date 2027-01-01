@@ -9,9 +9,13 @@ public struct CommandState: Equatable, Sendable {
         case resultsAreAList
         /// Rename takes one item.
         case severalSelected
+        /// Rename Items… takes several.
+        case oneSelected
         case nameIsBeingEdited
         /// Results come from many folders, so there is none to put an item into.
         case resultsAreShown
+        /// Paste takes files and folders only.
+        case nothingToPaste
         case nothingToUndo
         /// Or Go is under way.
         case nothingPrepared
@@ -29,6 +33,8 @@ public struct CommandState: Equatable, Sendable {
         case alreadyConnected
         /// It was deleted, or not saved in an earlier run of the app.
         case connectionUnknown
+        /// The window is too narrow.
+        case noRoomForInspector
         case notAvailableYet
     }
 

@@ -12,11 +12,11 @@ A connection that has its star on is also in the sidebar and in **Server › Fav
 
 An address starts with a scheme, followed by the server. It can also name a user, a port and a folder, as in `sftp://user@host.example:2222/var/www`.
 
-Only SFTP can be opened today. For the other kinds the pane says that it cannot be opened yet.
+Only SFTP, FTP and FTPS can be opened today. For the other kinds the pane says that it cannot be opened yet.
 
 - `sftp://` is SFTP.
 - `scp://` is SCP.
-- `ftp://` is FTP, and `ftpes://` or `ftps://` is FTPS.
+- `ftp://` is FTP, and `ftpes://` or `ftps://` is FTPS. With port 990, `ftps://` is implicit FTPS. Without a user the login is anonymous.
 - `s3://` is S3.
 - `https://`, `http://`, `davs://` and `dav://` are WebDAV.
 

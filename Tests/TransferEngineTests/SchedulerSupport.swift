@@ -74,12 +74,15 @@ final class FakeSessions: SessionProvider {
         var open = 0
         var most = 0
         var total = 0
+        /// Of `total`, those that `openSecondTransferSession` has opened.
+        var seconds = 0
     }
 
     private struct State: Sendable {
         var statuses: [FileSystemID: SessionStatus] = [:]
         var fileSystems: [FileSystemID: any FileSystem] = [:]
         var openErrors: [FileSystemID: [any Error]] = [:]
+        var secondErrors: [FileSystemID: [any Error]] = [:]
         var usage: [FileSystemID: Usage] = [:]
     }
 
@@ -87,15 +90,18 @@ final class FakeSessions: SessionProvider {
     private let beforeBrowse: @Sendable (FileSystemID) async throws -> Void
     private let beforeOpen: @Sendable (FileSystemID) async -> Void
     private let onClose: @Sendable (FakeSessions, FileSystemID) async -> Void
+    private let makeSession: @Sendable (any FileSystem) -> any FileSystem
 
     /// `beforeBrowse` runs each time a session for listings and single entries is asked for, `beforeOpen` before a
-    /// transfer session opens and `onClose` when it closes.
+    /// transfer session opens and `onClose` when it closes. `makeSession` makes the file system of each transfer session.
     init(
         _ fileSystems: [any FileSystem] = [],
         beforeBrowse: @escaping @Sendable (FileSystemID) async throws -> Void = { _ in },
         beforeOpen: @escaping @Sendable (FileSystemID) async -> Void = { _ in },
-        onClose: @escaping @Sendable (FakeSessions, FileSystemID) async -> Void = { _, _ in }
+        onClose: @escaping @Sendable (FakeSessions, FileSystemID) async -> Void = { _, _ in },
+        makeSession: @escaping @Sendable (any FileSystem) -> any FileSystem = { $0 }
     ) {
+        self.makeSession = makeSession
         self.beforeBrowse = beforeBrowse
         self.beforeOpen = beforeOpen
         self.onClose = onClose
@@ -107,18 +113,23 @@ final class FakeSessions: SessionProvider {
     /// The queue is not told.
     func setStatus(
         of fileSystem: FileSystemID, isConnected: Bool = true, slots: Int? = 4, canResume: Bool = true,
-        canRemoveMany: Bool = false
+        canRemoveMany: Bool = false, doesOneThingAtATime: Bool = false
     ) {
         state.withLock {
             $0.statuses[fileSystem] = SessionStatus(
                 isConnected: isConnected, transferSlots: slots, canResumeRead: canResume, canResumeWrite: canResume,
-                canRemoveMany: canRemoveMany)
+                canRemoveMany: canRemoveMany, doesOneThingAtATime: doesOneThingAtATime)
         }
     }
 
     /// The next call of `openTransferSession` for `fileSystem` throws `error`.
     func failOpening(of fileSystem: FileSystemID, with error: any Error) {
         state.withLock { $0.openErrors[fileSystem, default: []].append(error) }
+    }
+
+    /// The next call of `openSecondTransferSession` for `fileSystem` throws `error`.
+    func failSecondOpening(of fileSystem: FileSystemID, with error: any Error) {
+        state.withLock { $0.secondErrors[fileSystem, default: []].append(error) }
     }
 
     /// Of transfer sessions.
@@ -148,10 +159,17 @@ final class FakeSessions: SessionProvider {
             usage.most = max(usage.most, usage.open)
             state.usage[fileSystem] = usage
         }
-        return TransferSession(fileSystem: self.fileSystem(fileSystem)) {
+        return TransferSession(fileSystem: makeSession(self.fileSystem(fileSystem))) {
             self.state.withLock { $0.usage[fileSystem]?.open -= 1 }
             await self.onClose(self, fileSystem)
         }
+    }
+
+    func openSecondTransferSession(_ fileSystem: FileSystemID) async throws -> TransferSession {
+        if let error = state.withLock({ $0.secondErrors[fileSystem]?.popLast() }) { throw error }
+        let session = try await openTransferSession(fileSystem)
+        state.withLock { $0.usage[fileSystem]?.seconds += 1 }
+        return session
     }
 
     private func fileSystem(_ id: FileSystemID) -> any FileSystem {
@@ -297,6 +315,10 @@ final class FakePerformer: ItemPerformer {
         state.update { $0.discards.append(Removal(items: [item], fileSystem: destination.id)) }
         try await onDiscard(item)
     }
+
+    func takeBack(
+        _ item: TransferItem, _ cycle: [TransferItem], on fileSystem: any FileSystem
+    ) async throws -> TakenBack { TakenBack(.isGone) }
 
     private func run(_ work: ItemWork) async throws {
         let performance = Performance(item: work.item, phase: work.phase)

@@ -38,6 +38,8 @@ public final class PromptCoordinator: EngineRequestHandler {
     @ObservationIgnored package var allowRelaunch: @Sendable () -> Void = {}
     /// The stored pins. Without it nothing is stored.
     @ObservationIgnored package var certificatePins: (any CertificatePinStore)?
+    /// Without it nothing is stored, and the user is asked at every connect.
+    @ObservationIgnored package var acknowledgements: (any UnencryptedAcknowledgementStore)?
 
     private var targets: [ConnectionID: Target] = [:]
     @ObservationIgnored private var attempts: [ConnectionID: ConnectionAttempt] = [:]
@@ -283,6 +285,12 @@ public final class PromptCoordinator: EngineRequestHandler {
         guard case .connection(let connection) = request.fileSystem, isOpen(connection),
             let target = targets[connection], let attempt = attempts[connection], !attempt.followsOtherValues
         else { return .cancelled }
+        if target.spec.isUnencrypted {
+            // An anonymous login has no secret, so a request for one is refused.
+            guard target.spec.sendsPasswordUnencrypted, await mayGoUnencrypted(target, during: attempt) else {
+                return .cancelled
+            }
+        }
         switch request.kind {
         case .password, .keyPassphrase: return await secret(for: request, of: target, during: attempt)
         case .oneTimeCode:
@@ -294,6 +302,32 @@ public final class PromptCoordinator: EngineRequestHandler {
         // Their sheets come with M6-T14 and M7-T05.
         case .s3SecretKey, .s3SessionToken, .archivePassword: return .cancelled
         }
+    }
+
+    /// Warns before the first password (security.md section 7.4), and before one is read from the Keychain. Once for a
+    /// saved connection, and at every connect for an ad-hoc one.
+    private func mayGoUnencrypted(_ target: Target, during attempt: ConnectionAttempt) async -> Bool {
+        let spec = target.spec
+        if attempt.acceptedUnencrypted?.hasAddress(of: spec) == true { return true }
+        /// After a wait: the login is still the one that asked.
+        func goesOn() -> Bool {
+            !Task.isCancelled && isCurrent(attempt, of: spec.id) && !attempt.followsOtherValues
+                && targets[spec.id]?.spec.forEngine == spec.forEngine
+        }
+        let store = target.isSaved ? acknowledgements : nil
+        if await store?.hasAcknowledgedUnencrypted(spec) != true {
+            let warning = PromptRequest.unencrypted(spec, isSaved: target.isSaved)
+            guard goesOn(), case .connectAnyway = await ask(warning, of: spec.id, during: attempt), goesOn()
+            else { return false }
+            do {
+                try await store?.acknowledgeUnencrypted(acceptedFor: spec)
+            } catch {
+                log.error("Cannot store an acknowledgement: \(.public(String(reflecting: type(of: error))))")
+            }
+        }
+        guard goesOn() else { return false }
+        attempt.acceptedUnencrypted = spec
+        return true
     }
 
     private func secret(
@@ -396,7 +430,7 @@ public final class PromptCoordinator: EngineRequestHandler {
             attempt.remembered = nil
             unanswered.insert(connection)
         case .cancel: attempt.remembered = nil
-        case .credential, .hostKey, .certificate: break
+        case .credential, .hostKey, .certificate, .connectAnyway: break
         }
         return answer
     }
@@ -429,6 +463,7 @@ extension Prompt {
         case .request(.credential(let question)): question.connection.id
         case .request(.hostKey(let request)): request.connection
         case .request(.certificate(let request)): request.connection
+        case .request(.unencrypted(let connection, _)): connection.id
         case .conflict: nil
         }
     }

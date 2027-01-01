@@ -12,7 +12,9 @@ import VFS
 /// Marks its state views, and names the commands by their id.
 private final class MarkedChrome: PaneChromeProvider {
     private(set) var asked: [PaneState] = []
+    var isPlain = false
 
+    func isUnencrypted(_ fileSystem: FileSystemID) -> Bool { isPlain && fileSystem != .local }
     func banner(for state: PaneState, in folder: PaneFolder, current: NSViewController?) -> NSViewController? { nil }
     func contextMenuTitle(for id: String, hasTrash: Bool) -> String { "title of \(id)" }
 
@@ -166,6 +168,20 @@ struct Unit_App_ConnectionBadge {
             hollow(.disconnected(.failed(.cancelled)), "Disconnected"),
         ]
     }()
+
+    @Test("On an unencrypted connection the path ends before the indicator, and that before the badge")
+    func besideTheIndicator() async throws {
+        let servers = try await Servers()
+        defer { servers.close() }
+        servers.chrome.isPlain = true
+        try await servers.show(servers.first)
+        let bar = servers.pathBar
+        try await eventually { !bar.indicator.isHidden }
+        servers.window.update()
+        #expect(bar.badge.frame.maxX == bar.view.bounds.maxX - 8)
+        #expect(bar.indicator.frame.maxX < bar.badge.frame.minX)
+        #expect(bar.pathControl.frame.width > 0 && bar.pathControl.frame.maxX < bar.indicator.frame.minX)
+    }
 
     @Test("Each state has its symbol, colour and text, and pulses only with motion", arguments: cases)
     func appearance(_ expected: Case) {

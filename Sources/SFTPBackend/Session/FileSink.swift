@@ -22,6 +22,11 @@ package final class SFTPGapRecord: Sendable {
         entries.withLock { $0[path.sftpBytes] != nil }
     }
 
+    /// False while that is not known yet.
+    func hasGap(_ path: VFSPath) -> Bool {
+        entries.withLock { $0[path.sftpBytes] == .gap }
+    }
+
     func markUnsettled(_ path: VFSPath, by sink: ObjectIdentifier) {
         entries.withLock { $0[path.sftpBytes] = .unsettled(by: sink) }
     }
@@ -197,6 +202,10 @@ actor SFTPFileSink: ByteSink {
         guard let ending = upload.end() else { return }
         if await !upload.session.pipeline.endsInTime(ending) { upload.giveUp() }
     }
+
+    /// Not while the ending still waits for replies, as after every pause on a slow uplink: the mark in the journal would
+    /// stay when they turn out to be good. Until then SFTPGapRecord refuses to resume (protocols.md section 4.3).
+    var leavesGap: Bool { upload.leavesGap }
 
     /// Waits for the reply to the oldest piece, so the first refusal found is the one with the lowest offset.
     private func acknowledge(_ piece: SFTPUpload.Piece, in phase: SFTPUpload.Phase) async throws {
@@ -389,6 +398,8 @@ private final class SFTPUpload: Sendable {
         // An ending that was faster than the cancellation has left no failure.
         return state.withLock { $0.failure } ?? (Task.isCancelled ? .cancelled : .unsupported(operation: operation))
     }
+
+    var leavesGap: Bool { gaps.hasGap(path) }
 
     // MARK: The ending
 

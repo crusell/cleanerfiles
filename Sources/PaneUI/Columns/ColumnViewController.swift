@@ -22,6 +22,11 @@ package final class ColumnViewController: NSViewController, FileView {
             for column in columns { column.list.contextMenuHost = contextMenuHost }
         }
     }
+    package var drops: DropController? {
+        didSet {
+            for column in columns { column.list.drops = drops }
+        }
+    }
 
     package init(tab: TabModel, window: WindowModel) {
         self.tab = tab
@@ -118,6 +123,7 @@ package final class ColumnViewController: NSViewController, FileView {
     private func makeColumn(_ folder: FolderColumn) -> ColumnView {
         let list = ListViewController(tab: tab, window: window, table: FileTable(), icons: LocalIcons(), column: folder)
         list.contextMenuHost = contextMenuHost
+        list.drops = drops
         let column = ColumnView(folder, list: list)
         list.onRowsChange = { [weak self, weak column] in
             column?.showState()

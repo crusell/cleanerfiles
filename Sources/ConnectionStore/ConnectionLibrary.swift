@@ -268,12 +268,17 @@ public actor ConnectionLibrary {
         try setCertificatePin(nil, for: id)
     }
 
-    public func hasAcknowledgedUnencrypted(_ id: ConnectionID) -> Bool {
-        trust.first { $0.connectionID == id }?.acknowledgedUnencrypted ?? false
+    /// Only if the saved connection still has the protocol, host and port of `spec`.
+    public func hasAcknowledgedUnencrypted(_ spec: ConnectionSpec) -> Bool {
+        contents.connections.contains { $0.id == spec.id && $0.hasAddress(of: spec) }
+            && trust.contains { $0.connectionID == spec.id && $0.acknowledgedUnencrypted }
     }
 
-    public func acknowledgeUnencrypted(_ id: ConnectionID) throws {
-        try updateTrust(of: id, operation: "acknowledgeUnencrypted") { $0.acknowledgedUnencrypted = true }
+    /// Does nothing if the saved connection has another protocol, host or port than `spec`, for which the user accepted
+    /// it.
+    public func acknowledgeUnencrypted(acceptedFor spec: ConnectionSpec) throws {
+        if let saved = contents.connections.first(where: { $0.id == spec.id }), !saved.hasAddress(of: spec) { return }
+        try updateTrust(of: spec.id, operation: "acknowledgeUnencrypted") { $0.acknowledgedUnencrypted = true }
     }
 
     private func updateTrust(of id: ConnectionID, operation: String, _ body: (inout ConnectionTrust) -> Void) throws {

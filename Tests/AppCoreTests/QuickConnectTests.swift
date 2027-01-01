@@ -47,6 +47,11 @@ struct Unit_App_QuickConnect {
 
         var expected = ConnectionSpec(id: connection.id, protocol: `protocol`, host: "example.org")
         expected.port = port
+        // Without a user.
+        if var ftp = expected.options.ftp {
+            ftp.anonymous = true
+            expected.options = .ftp(ftp)
+        }
         #expect(connection == expected)
     }
 
@@ -66,6 +71,11 @@ struct Unit_App_QuickConnect {
         #expect(connection.user == "jo@home")
         #expect(connection.host == "example.org")
         #expect(connection.initialPath == nil)
+    }
+
+    @Test(arguments: [("ftp://example.org", true), ("ftps://example.org:990", true), ("ftp://me@example.org", false)])
+    func anFTPAddressWithoutAUserIsAnonymous(address: String, isAnonymous: Bool) throws {
+        #expect(try parsed(address).options.ftp?.anonymous == isAnonymous)
     }
 
     @Test(arguments: [("sftp://[::1]", UInt16?.none), ("sftp://me@[::1]:2022/a@b", 2022)])

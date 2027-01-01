@@ -1,11 +1,10 @@
-# The programs of `scripts/test-servers up --native`, for macOS on arm64: the versions that compose.yaml pins.
+# The programs of `scripts/test-servers up --native`, for macOS on arm64. toxiproxy has the version that
+# compose.yaml pins. SFTPGo 2.8.0, which compose.yaml pins, has no file for macOS, so this is the newest release with one.
 #
 # url:     the darwin-arm64 file on the release page of the project, a bare binary or a .tar.xz or .tar.gz archive
 #          an archive must hold exactly one executable file with the name in the first column
 # sha256:  the SHA-256 of that file as it is downloaded, so of the archive and not of the program in it
 #
-# MISSING: nobody has downloaded and checked these files yet. Until both columns are filled in, the script stops here.
-#
 # name version url sha256
-toxiproxy 2.13.0 MISSING MISSING
-sftpgo v2.8.0 MISSING MISSING
+toxiproxy 2.13.0 https://github.com/Shopify/toxiproxy/releases/download/v2.13.0/toxiproxy-server-darwin-arm64 21e5d0cbfc4af6e9967f617ee7a1645fa26181220fee3961630311a8de14705c
+sftpgo v2.7.6 https://github.com/drakkan/sftpgo/releases/download/v2.7.6/sftpgo_v2.7.6_macOS_arm64.tar.xz a6417b61789ec5dfb74269a3c9cb94c1c4ce9f2b95831467221e9c75c6fa82f7

@@ -143,6 +143,11 @@ public enum QuickConnect: Equatable, Sendable {
         var connection = ConnectionSpec(protocol: `protocol`, host: String(host))
         connection.port = port
         connection.user = user
+        // An FTP address without a user means an anonymous login.
+        if user == nil, var ftp = connection.options.ftp {
+            ftp.anonymous = true
+            connection.options = .ftp(ftp)
+        }
         if !path.isEmpty, path != "/" {
             guard let decoded = String(path).removingPercentEncoding else { return .invalidURL }
             connection.initialPath = decoded

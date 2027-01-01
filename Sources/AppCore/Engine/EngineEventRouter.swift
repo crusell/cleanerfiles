@@ -20,8 +20,6 @@ public final class EngineEventRouter {
     public weak var jobs: (any EngineEventReceiver)?
     /// `logLine`.
     public weak var activityLog: (any EngineEventReceiver)?
-    /// `measureTreeProgress`.
-    public weak var folderSizes: (any EngineEventReceiver)?
     /// `syncCompareProgress`.
     public weak var sync: (any EngineEventReceiver)?
     /// `certificatePinIsStale`.
@@ -93,10 +91,10 @@ public final class EngineEventRouter {
         case .conflictRaised: route(event, to: jobs, "conflictRaised")
         case .queueProblem: route(event, to: jobs, "queueProblem")
         case .logLine: _ = activityLog?.receive(event)  // logging a dropped line could make another one
-        case .measureTreeProgress: route(event, to: folderSizes, "measureTreeProgress")
         case .syncCompareProgress: route(event, to: sync, "syncCompareProgress")
         case .certificatePinIsStale: route(event, to: certificatePins, "certificatePinIsStale")
-        case .listingBatch: drop("listingBatch")  // `EngineClient` keeps these two
+        case .listingBatch: drop("listingBatch")  // `EngineClient` keeps these three
+        case .measureTreeProgress: drop("measureTreeProgress")
         case .requestCancelled: drop("requestCancelled")
         case .unknown(let name): log.warning("Dropped an unknown event of the engine: \(.public(name))")
         }

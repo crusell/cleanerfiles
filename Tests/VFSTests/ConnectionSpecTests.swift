@@ -52,9 +52,70 @@ struct Unit_VFS_ConnectionSpec {
         #expect(SMBOptions().share == "")
         #expect(smb.port == nil)
         #expect(ConnectionProtocol.allCases.filter(\.isMountedBySystem) == [.smb])
-        for other in [ConnectionProtocol.ftp, .ftpsExplicit, .ftpsImplicit, .s3, .webdav] {
+        for ftp in [ConnectionProtocol.ftp, .ftpsExplicit, .ftpsImplicit] {
+            #expect(ConnectionSpec(protocol: ftp, host: "h").options == .ftp(FTPOptions()))
+        }
+        for other in [ConnectionProtocol.s3, .webdav] {
             #expect(ConnectionSpec(protocol: other, host: "h").options == .none)
         }
+    }
+
+    @Test("The FTP options have the names and defaults of protocols.md section 6.9")
+    func ftpDefaults() throws {
+        let options = try Self.object(FTPOptions())
+        let expected: [String: AnyHashable] = [
+            "ftp.anonymous": false, "ftp.mode": "passive", "ftp.encoding": "utf8", "ftp.serverTimeZone": "UTC",
+            "ftp.listCommand": "automatic", "ftp.keepAliveDuringTransfers": true,
+        ]
+        #expect(options as? [String: AnyHashable] == expected)
+        #expect(
+            FTPOptions.Encoding.allCases.map(\.rawValue) == [
+                "utf8", "windows1252", "iso8859_1", "cp437", "windows1251", "shiftJIS", "gbk", "big5", "eucKR",
+            ])
+        #expect(FTPOptions.Mode.allCases.map(\.rawValue) == ["passive", "active"])
+        #expect(FTPOptions.ListCommand.allCases.map(\.rawValue) == ["automatic", "listAll", "list"])
+    }
+
+    @Test("Every FTP option survives coding", arguments: [ConnectionProtocol.ftp, .ftpsExplicit, .ftpsImplicit])
+    func ftpRoundTrip(proto: ConnectionProtocol) throws {
+        var options = FTPOptions()
+        options.anonymous = true
+        options.mode = .active
+        options.encoding = .latin1
+        options.serverTimeZone = "Europe/Stockholm"
+        options.listCommand = .listAll
+        options.keepAliveDuringTransfers = false
+        var spec = ConnectionSpec(protocol: proto, host: "h")
+        spec.options = .ftp(options)
+        #expect(try JSONDecoder().decode(ConnectionSpec.self, from: JSONEncoder().encode(spec)) == spec)
+    }
+
+    @Test("An FTP record without options takes the defaults", arguments: ["ftp", "ftpsExplicit", "ftpsImplicit"])
+    func ftpWithoutOptions(name: String) throws {
+        #expect(try Self.decode(Self.minimal(name)).options == .ftp(FTPOptions()))
+        let partial = try Self.decode(Self.minimal(name, extra: #","options":{"ftp.mode":"active"}"#))
+        var options = FTPOptions()
+        options.mode = .active
+        #expect(partial.options == .ftp(options))
+    }
+
+    @Test(
+        "Only plain FTP is unencrypted, and an anonymous login sends no password",
+        arguments: ConnectionProtocol.allCases)
+    func unencrypted(proto: ConnectionProtocol) {
+        var spec = ConnectionSpec(protocol: proto, host: "h")
+        #expect(spec.isUnencrypted == (proto == .ftp))
+        #expect(spec.sendsPasswordUnencrypted == (proto == .ftp))
+        var options = FTPOptions()
+        options.anonymous = true
+        spec.options = .ftp(options)
+        #expect(spec.isUnencrypted == (proto == .ftp))
+        #expect(!spec.sendsPasswordUnencrypted)
+    }
+
+    @Test("The default ports")
+    func defaultPorts() {
+        #expect(ConnectionProtocol.allCases.map(\.defaultPort) == [22, 22, 21, 21, 990, nil, nil, 445])
     }
 
     @Test("A planted secret under an unknown key is ignored and never written back")

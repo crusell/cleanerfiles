@@ -17,6 +17,12 @@ struct PaneChrome: PaneChromeProvider {
             PromptBanner(connection: connection, window: folder.window, coordinator: coordinator))
     }
 
+    /// By what the app asked the engine to connect: encryption is never given up silently, so the engine has nothing to
+    /// add.
+    func isUnencrypted(_ fileSystem: FileSystemID) -> Bool {
+        fileSystem.connectionID.flatMap { coordinator?.connection($0) }?.isUnencrypted ?? false
+    }
+
     func contextMenuTitle(for id: String, hasTrash: Bool) -> String {
         Command.title(for: id, hasTrash: hasTrash)
     }

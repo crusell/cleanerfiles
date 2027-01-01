@@ -33,7 +33,8 @@ struct Unit_App_Help {
         #expect(
             topics.map(\.id) == [
                 "two-panes", "browsing", "file-list", "column-view", "icon-view", "search-and-filter", "tabs",
-                "quick-look", "sidebar", "connect-to-a-server", "transfers", "connections", "file-commands",
+                "quick-look", "inspector", "sidebar", "connect-to-a-server", "transfers", "connections",
+                "file-commands",
                 "existing-items", "passwords-and-host-keys", "hidden-files",
                 "full-disk-access",
                 "keyboard-shortcuts",
@@ -47,7 +48,9 @@ struct Unit_App_Help {
         let transfers = TransferQueueModel(engine: FakeEngine().engine)
         let window = WindowModel(
             first: PaneModel(tab: TabModel(location: root)), second: PaneModel(tab: TabModel(location: root)),
-            transfers: transfers)
+            transfers: transfers,
+            // Without one the commands of the pasteboard are not available either.
+            pasteboard: PasteboardModel(FakeFilePasteboard()))
         window.prepared = PreparedTransfersModel(transfers: transfers, store: nil)
         // Without connections the commands of the servers are not available yet.
         let directory = FileManager.default.temporaryDirectory.appending(path: "cfm-help-\(UUID().uuidString)")
@@ -58,6 +61,8 @@ struct Unit_App_Help {
                 prompts: PromptQueue(clock: ManualClock()), connections: ConnectionStates(),
                 credentials: CredentialStore(keychain: InMemoryKeychain())),
             library: Task { library })
+        window.folderSizes = FolderSizes(measureTree: transfers.measureTree)
+        window.inspector = InspectorModel(window: window, services: .system, connections: nil)
         var paths: Set<String> = []
         for menu in MenuBar.Menu.allCases {
             let menuTitle = MenuBar.title(for: "\(menu)")
@@ -79,6 +84,11 @@ struct Unit_App_Help {
                     for command in commands { add(command, parents) }
                 }
             }
+        }
+        // SwiftUI's own items, which the file views answer.
+        for command in [Command.cut, .copy, .paste] {
+            #expect(window.state(of: command) != .disabled(.notAvailableYet))
+            paths.insert([MenuBar.title(for: "edit"), command.title].joined(separator: " › "))
         }
         var named: Set<String> = []
         var ofTransfers: Set<String> = []
@@ -121,6 +131,7 @@ struct Unit_App_Help {
             ofFileCommands.isSuperset(of: [
                 "File › Copy to Other Pane", "File › Move to Other Pane", "File › Rename", "File › Duplicate",
                 "File › New Folder", "File › New File", "File › Move to Trash", "File › Delete Immediately…",
+                "Edit › Cut", "Edit › Copy", "Edit › Paste", "Edit › Move Item Here", "Edit › Copy Path",
                 "Edit › Undo", "Edit › Redo",
             ]))
     }

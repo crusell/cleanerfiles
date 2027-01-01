@@ -538,6 +538,166 @@ struct Unit_Transfer_DataPathCopy {
         #expect(recorded.calls.map(\.operation) == [.capabilities])
     }
 
+    /// SFTPGo: the protocol has links, and only the request shows that the server makes none (protocols.md section 4.6).
+    @Test(arguments: [false, true], [false, true])
+    func aLinkIsSkippedWhereTheServerRefusesToMakeOne(replaces: Bool, removesSource: Bool) async throws {
+        let source = try await fromAndTo(partSize: chunk)
+        try await source.createSymlink(at: path("from/file"), target: "elsewhere")
+        let destination = try await fromAndTo(far, partSize: chunk)
+        if replaces { try await destination.writeFile(path("to/file"), Data("old".utf8)) }
+        var recorded = RecordingFileSystem(destination)
+        recorded.unsupported = [.createSymlink]
+        var setup = try setup(source, recorded)
+        setup.kind = .symlink
+        setup.policy = .overwrite
+        setup.removesSource = removesSource
+        #expect(try await raised { try await setup.run() } == .skip(warning: "symlinkSkipped"))
+        #expect(recorded.calls(.createSymlink).count == 1)
+        #expect(setup.item.tempName == nil)
+        #expect(try await source.names(in: "from") == ["file"])
+        #expect(try await destination.names(in: "to") == (replaces ? ["file"] : []))
+        if replaces { #expect(try await destination.readAll(path("to/file")) == Data("old".utf8)) }
+    }
+
+    enum AfterLostCreate: CaseIterable, Sendable { case run, cancel }
+
+    /// The server has made the temporary file, and the answer is lost. An empty one is ours: the next run goes on
+    /// without a question, and a cancel removes it. What has content is not, because this item has written nothing.
+    @Test(arguments: [VFSError.connectionLost, .timedOut, .cancelled], [false, true])
+    func aTemporaryFileWhoseAnswerIsLostIsOursWhileItIsEmpty(error: VFSError, isFilledByOther: Bool) async throws {
+        for next in AfterLostCreate.allCases {
+            let (_, destination, first) = try await afterLostCreate(error)
+            #expect(try await destination.names(in: "to") == [".file.cfmpart"])
+            if isFilledByOther { try await destination.put(Data("other".utf8), at: "to/.file.cfmpart") }
+
+            var second = first.again()
+            second.destination = destination
+            switch next {
+            case .cancel:
+                try await second.discard()
+                #expect(try await destination.names(in: "to") == (isFilledByOther ? [".file.cfmpart"] : []))
+            case .run where isFilledByOther:
+                let question = try await raised { try await second.run() }
+                #expect(question.askedKind == .partialExists)
+                // Also after the question, a cancel leaves it alone.
+                #expect(second.item.tempName == nil)
+                try await second.discard()
+            case .run:
+                _ = try await second.run()
+                #expect(try await destination.names(in: "to") == ["file"])
+                #expect(try await destination.readAll(path("to/file")) == Data("new".utf8))
+            }
+            if isFilledByOther {
+                #expect(try await destination.readAll(path("to/.file.cfmpart")) == Data("other".utf8))
+            }
+        }
+    }
+
+    /// Where the size is not known, nobody can tell.
+    @Test func aTemporaryFileOfUnknownSizeIsAskedAbout() async throws {
+        let (_, destination, first) = try await afterLostCreate(.connectionLost)
+
+        var unsized = RecordingFileSystem(destination)
+        unsized.stated = { _, entry in
+            Entry(
+                name: entry.name, kind: entry.kind, size: nil, modified: entry.modified, isHidden: entry.isHidden,
+                backendSpecific: entry.backendSpecific)
+        }
+        var second = first.again()
+        second.destination = unsized
+        let question = try await raised { try await second.run() }
+        #expect(question.askedKind == .partialExists)
+        #expect(try await destination.names(in: "to") == [".file.cfmpart"])
+    }
+
+    /// Nothing says any more which version of the source the lister has seen, so what somebody else has put under the
+    /// final name is not continued: its first part can be that of an older version.
+    @Test func aLostCreateContinuesNoFileOfSomebodyElse() async throws {
+        let (_, destination, first) = try await afterLostCreate(.connectionLost)
+        try await destination.put(Data("ol".utf8), at: "to/file")
+        var second = first.again()
+        second.destination = destination
+        second.policy = .resume
+        let question = try await raised { try await second.run() }
+        #expect(question.askedKind == .fileExists)
+        #expect(try await destination.content("to/file") == Data("ol".utf8))
+    }
+
+    /// The server had not made the file, or it is empty. Another Mac makes one of the same name and writes to it while the
+    /// next run is on its way to the removal.
+    @Test(arguments: [false, true])
+    func aFileThatComesDuringTheNextRunIsNotRemoved(wasMade: Bool) async throws {
+        let (_, destination, first) = try await afterLostCreate(.connectionLost)
+        if !wasMade { try await destination.remove(path("to/.file.cfmpart"), isDirectory: false) }
+        // At the first call for the final name, which comes after the first look at the temporary one.
+        let puts = Recorder<Void>()
+        let final = try path("to/file")
+        var late = RecordingFileSystem(destination)
+        late.before = { call in
+            guard call.operation == .stat, call.paths.first == final, puts.values.isEmpty else { return }
+            puts.append(())
+            try await destination.put(Data("other".utf8), at: "to/.file.cfmpart")
+        }
+        var second = first.again()
+        second.destination = late
+        // The policy `ask` would ask about it anyway.
+        second.policy = .overwrite
+        _ = try? await second.run()
+        #expect(puts.values.count == 1)
+        #expect(try await destination.content("to/.file.cfmpart") == Data("other".utf8))
+        try await second.discard()
+        #expect(try await destination.content("to/.file.cfmpart") == Data("other".utf8))
+    }
+
+    /// The next run ends before it gets to the file, with an error that is no interruption. It still knows.
+    @Test func anotherFailureDoesNotMakeTheTemporaryFileOurs() async throws {
+        let (source, destination, first) = try await afterLostCreate(.connectionLost)
+
+        var unreadable = RecordingFileSystem(source)
+        let refusal = VFSError.permissionDenied(first.from)
+        unreadable.before = { if $0.operation == .openRead { throw refusal } }
+        var second = first.again()
+        second.source = unreadable
+        second.destination = destination
+        await #expect(throws: refusal) { _ = try await second.run() }
+        try await destination.put(Data("other".utf8), at: "to/.file.cfmpart")
+        try await second.again().discard()
+        #expect(try await destination.content("to/.file.cfmpart") == Data("other".utf8))
+    }
+
+    /// Any other error says that the file was not made.
+    @Test func aRefusedCreateForgetsTheTemporaryName() async throws {
+        let source = try await fromAndTo(partSize: chunk)
+        try await source.writeFile(path("from/file"), Data("new".utf8))
+        let refusal = VFSError.permissionDenied(try path("to/file"))
+        let first = try await setup(source, losing(refusal, of: fromAndTo(far, partSize: chunk)))
+        await #expect(throws: refusal) { _ = try await first.run() }
+        #expect(first.item.tempName == nil)
+    }
+
+    /// `first` has made its temporary file and got `error` for an answer.
+    private func afterLostCreate(
+        _ error: VFSError
+    ) async throws -> (source: InMemoryFileSystem, destination: InMemoryFileSystem, first: ItemCopySetup) {
+        let source = try await fromAndTo(partSize: chunk)
+        try await source.writeFile(path("from/file"), Data("new".utf8))
+        let destination = try await fromAndTo(far, partSize: chunk)
+        let first = try setup(source, losing(error, of: destination))
+        await #expect(throws: error) { _ = try await first.run() }
+        return (source, destination, first)
+    }
+
+    /// Makes the file that is to be written, and answers with `error`.
+    private func losing(_ error: VFSError, of destination: InMemoryFileSystem) -> RecordingFileSystem {
+        var lossy = RecordingFileSystem(destination)
+        lossy.before = { call in
+            guard call.operation == .openWrite, let target = call.paths.first else { return }
+            try await destination.writeFile(target, Data())
+            throw error
+        }
+        return lossy
+    }
+
     @Test(arguments: [(64 << 20, true), (64 << 20 - 1, false)] as [(UInt64, Bool)])
     func aLargeFileNeedsSpaceBeforeItIsWritten(size: UInt64, isChecked: Bool) async throws {
         let source = SyntheticFileSystem(files: [FileName(raw: Data("big".utf8)): size], seed: 1)

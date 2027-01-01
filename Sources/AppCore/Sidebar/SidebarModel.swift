@@ -225,6 +225,17 @@ extension SidebarModel: CertificatePinStore {
     }
 }
 
+/// As for the pins.
+extension SidebarModel: UnencryptedAcknowledgementStore {
+    public func hasAcknowledgedUnencrypted(_ spec: ConnectionSpec) async -> Bool {
+        await library.value?.hasAcknowledgedUnencrypted(spec) ?? false
+    }
+
+    public func acknowledgeUnencrypted(acceptedFor spec: ConnectionSpec) async throws {
+        try await openLibrary().acknowledgeUnencrypted(acceptedFor: spec)
+    }
+}
+
 extension FolderServices {
     /// They get no bookmark: making one reads folders that macOS protects, before the user has asked for them.
     fileprivate var defaultFavourites: [FavouriteFolder] {

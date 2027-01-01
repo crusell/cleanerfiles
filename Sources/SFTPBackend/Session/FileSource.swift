@@ -142,9 +142,7 @@ actor SFTPFileSource: ByteSource {
             if nextOffset > size, !chunks.isEmpty { return }
             let length = nextOffset < size ? Int(min(UInt64(readLength), size - nextOffset)) : readLength
             guard chunks.reduce(length, { $0 + $1.length }) <= SFTPPipeline.maximumPayload else { return }
-            let task = Task { [pipeline, handle, path, nextOffset] in
-                await pipeline.fetch(length, at: nextOffset, of: handle, path: path)
-            }
+            let task = pipeline.startFetch(length, at: nextOffset, of: handle, path: path)
             chunks.append(Chunk(length: length, task: task))
             nextOffset += UInt64(length)
         }
@@ -159,8 +157,18 @@ private struct Fetched {
 }
 
 extension SFTPPipeline {
+    /// Tasks that one caller starts one after the other send their READs in that order. Not isolated to the caller, whom
+    /// the task would hold.
+    fileprivate nonisolated func startFetch(
+        _ length: Int, at offset: UInt64, of handle: [UInt8], path: VFSPath
+    ) -> Task<Fetched, Never> {
+        Task.immediate { await self.fetch(length, at: offset, of: handle, path: path) }
+    }
+
     /// A server may answer a READ with fewer bytes, so the remainder is asked for until the chunk is full.
-    fileprivate nonisolated func fetch(
+    ///
+    /// Isolated, because another executor on the way could change the order of the calls.
+    fileprivate func fetch(
         _ length: Int, at offset: UInt64, of handle: [UInt8], path: VFSPath
     ) async -> Fetched {
         var fetched = Fetched()

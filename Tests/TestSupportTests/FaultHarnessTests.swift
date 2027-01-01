@@ -240,12 +240,7 @@ struct Fault_SSH_Harness {
 
     @Test func removeFaultsRemovesNetem() async throws {
         let stack = try ComposeStack()
-        do {
-            try await stack.dropPackets()
-        } catch  where "\(error)".contains("qdisc kind is unknown") || "\(error)".contains("No such file or directory")
-        {
-            try Test.cancel("the kernel of the container runtime has no sch_netem: \(error)")
-        }
+        try await stack.dropPacketsOrSkip()
         try await expectSilence(on: connect())
         try await stack.removeFaults()
         #expect(try await !stack.exec(Self.service, ["tc", "qdisc", "show", "dev", "eth0"]).contains("netem"))

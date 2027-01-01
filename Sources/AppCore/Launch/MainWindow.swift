@@ -51,6 +51,18 @@ public final class MainWindow {
             Task { await self.open(connection, isSaved: true) }
         }
         model.fileCommands.fileSystem = services.fileSystem
+        model.fileCommands.mountPoints = { [weak folder = folders.first] in
+            folder.map { Set($0.volumeNames.keys) } ?? []
+        }
+        model.fileCommands.isConnected = { [coordinator] in
+            switch $0 {
+            case .local: true
+            case .connection(let id): coordinator?.connections.states[id] == .connected
+            case .archive: false
+            }
+        }
+        model.inspector = InspectorModel(
+            window: model, services: services, connections: coordinator?.connections)
     }
 
     public func folder(_ side: PaneSide) -> PaneFolder {
@@ -77,6 +89,9 @@ public final class MainWindow {
         eject.windowClosed(model.id)
         prompts?.windowClosed(model.id)
     }
+
+    /// Where the favourite leads now. nil when the folder is missing.
+    package func favouriteFolder(_ id: SidebarItem.ID) async -> Location? { await sidebar.locate(id) }
 
     public enum Target: Sendable { case activePane, newTab, otherPane }
 
@@ -179,6 +194,9 @@ public final class MainWindows {
     private let conflicts: ConflictModel?
     private let coordinator: PromptCoordinator?
     private let remote: RemoteConnections?
+    private let pasteboard: PasteboardModel
+    private let staging: DropStaging?
+    private let springClock: any Clock<Duration>
     private let openFile: @MainActor (URL) -> Void
     /// Read from its file when the first window opens.
     private lazy var prepared = transfers.map { transfers in
@@ -195,6 +213,7 @@ public final class MainWindows {
     private var newWindow = WindowID()
     /// The folder that the next window which opens goes to.
     private var folderForNextWindow: Location?
+    private lazy var folderSizes = transfers.map { FolderSizes(measureTree: $0.measureTree) }
     private lazy var eject = EjectModel(
         transfers: transfers, leave: { [weak self] in self?.leave(volume: $0) }, eject: services.eject)
 
@@ -212,7 +231,9 @@ public final class MainWindows {
     public init(
         arguments: [String], services: FolderServices = .system, tags: [String] = [], defaults: UserDefaults? = nil,
         transfers: TransferQueueModel? = nil, prompts: PromptQueue? = nil, conflicts: ConflictModel? = nil,
-        coordinator: PromptCoordinator? = nil, openFile: @escaping @MainActor (URL) -> Void
+        coordinator: PromptCoordinator? = nil, pasteboard: PasteboardModel = PasteboardModel(),
+        staging: DropStaging? = nil, springClock: any Clock<Duration> = ContinuousClock(),
+        openFile: @escaping @MainActor (URL) -> Void
     ) {
         launchFolders = LaunchFolders(arguments: arguments, homeFolder: services.homeFolder)
         store = launchFolders == nil ? defaults.map { WindowStore($0) } : nil
@@ -226,9 +247,13 @@ public final class MainWindows {
         self.prompts = prompts
         self.conflicts = conflicts
         self.coordinator = coordinator
+        self.pasteboard = pasteboard
+        self.staging = staging
+        self.springClock = springClock
         self.openFile = openFile
         // The sidebar has the app's one connection library open.
         coordinator?.certificatePins = sidebar
+        coordinator?.acknowledgements = sidebar
     }
 
     /// For a window that nobody has asked for: the first of the last run, or a new one. SwiftUI can ask more than once
@@ -257,6 +282,7 @@ public final class MainWindows {
         window.model.isInOpenTab = { [weak self] id in
             self?.openTabs.contains { $0.location.fileSystem.connectionID == id } ?? false
         }
+        window.model.folderSizes = folderSizes
         window.onOpened = { [weak self] in self?.opened($0) }
         windows = windows.filter { $0.value.window != nil }
         windows[id] = Weak(window: window)
@@ -283,10 +309,11 @@ public final class MainWindows {
     }
 
     private func model(_ id: WindowID) -> WindowModel {
+        let springLoading = SpringLoading(clock: springClock)
         if let snapshot = store?.snapshot(of: id) {
             return WindowModel(
                 snapshot, id: id, homeFolder: services.homeFolder, recentFolders: recentFolders, settings: settings,
-                transfers: transfers)
+                transfers: transfers, pasteboard: pasteboard, staging: staging, springLoading: springLoading)
         }
         defer { launchFolders = nil }
         func pane(_ path: VFSPath?) -> PaneModel {
@@ -295,7 +322,7 @@ public final class MainWindows {
         return WindowModel(
             id: id, first: pane(launchFolders?.left), second: pane(launchFolders?.right),
             homeFolder: services.homeFolder, recentFolders: recentFolders, settings: settings,
-            transfers: transfers)
+            transfers: transfers, pasteboard: pasteboard, staging: staging, springLoading: springLoading)
     }
 
     // MARK: - All windows
@@ -314,6 +341,7 @@ public final class MainWindows {
     /// Reads these folders again in every pane that shows one of them.
     public func directoriesChanged(_ directories: [Location]) {
         let directories = Set(directories)
+        for directory in directories { folderSizes?.drop(around: directory) }
         for window in open {
             window.folders.first.directoriesChanged(directories)
             window.folders.second.directoriesChanged(directories)

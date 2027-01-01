@@ -39,17 +39,18 @@ extension TransferQueue {
         }
         guard !ended.isEmpty else { return }
         try loadPartialData()
+        let owing = ended.filter { $0.left.contains(where: \.owesCleanUp) }
+        // Before anything changes, because it can throw.
+        let records = try owing.map { job, left in
+            let record = try makeRecord(of: job, owing: left.filter(\.owesCleanUp))
+            record.isBeingRemoved = true
+            return record
+        }
         // From here to the first `await` in one step, so that nobody else gets a place that is still to be cleaned up.
         // An item does not stand in the way of another one of its job.
         for item in ended.flatMap(\.left) { partialData?.remove(item.item.id) }
-        let owing = ended.filter { $0.left.contains(where: \.owesCleanUp) }
         try removeRows(of: ended.filter { !$0.left.contains(where: \.owesCleanUp) }.map(\.job.job.id))
-        let records = owing.map { job, left in
-            let record = ActiveJob(job, owing: left.filter(\.owesCleanUp))
-            record.isBeingRemoved = true
-            active[job.job.id] = record
-            return record
-        }
+        for record in records { active[record.job.job.id] = record }
         for record in records {
             for (_, item) in record.leftovers.sorted(by: { $0.key < $1.key }) {
                 // False if the place is somebody else's by now.

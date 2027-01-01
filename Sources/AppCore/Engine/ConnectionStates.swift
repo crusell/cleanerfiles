@@ -23,6 +23,11 @@ public final class ConnectionStates {
 
     public init() {}
 
+    /// Whether the engine can use this file system now. One that needs no connection always counts.
+    func isConnected(_ fileSystem: FileSystemID) -> Bool {
+        fileSystem.connectionID.map { states[$0] == .connected } ?? true
+    }
+
     /// Call it before `connect` is sent, because the engine's events for an unknown connection are dropped.
     public func add(_ connection: ConnectionID) {
         states[connection] = .connecting

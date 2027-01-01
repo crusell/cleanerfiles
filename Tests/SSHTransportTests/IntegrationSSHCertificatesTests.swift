@@ -6,7 +6,7 @@ import VFS
 @testable import SSHTransport
 
 /// The certificates of `sshd-main`, signed by the two test authorities.
-@Suite(.tags(.ssh), .requires(.sshMain), .timeLimit(.minutes(1)), .serverEvidence("sshd-main"))
+@Suite(.tags(.ssh), .requires(.sshMain), .requiresPasswordLogin, .timeLimit(.minutes(1)), .serverEvidence("sshd-main"))
 struct Integration_SSH_Certificates {
     /// The server does not know the key itself, so without the certificate it asks for a password.
     @Test(arguments: [true, false])
