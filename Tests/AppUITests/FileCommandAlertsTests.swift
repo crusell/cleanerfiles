@@ -381,7 +381,7 @@ struct Unit_App_FileCommandAlerts {
 
     @Test("An undo that is refused or fails says why, and names what has failed")
     func undoTexts() {
-        for obstacle in [UndoObstacle.folderIsMissing, .itemsAreMissing, .needsOneVolume, .isUnderWay] {
+        for obstacle in [UndoObstacle.folderIsMissing, .itemsAreMissing, .needsOneVolume] {
             let content = FileCommandAlertContent(.cannotUndo(.undo, obstacle))
             #expect(content.title == "Couldn’t undo" && content.confirm == nil)
             expectText(content.message)

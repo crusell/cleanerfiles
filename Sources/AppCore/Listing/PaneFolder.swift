@@ -315,7 +315,6 @@ public final class PaneFolder {
     }
 
     private func appActivityChanged() {
-        if isAppActive { window.undo.checkObstacles() }
         guard isVisible, let visit, isCurrent(visit), visit.location.fileSystem == .local else { return }
         if !isAppActive {
             // A watcher that is still starting is looked at when it has.

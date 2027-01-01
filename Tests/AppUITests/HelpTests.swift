@@ -52,6 +52,8 @@ struct Unit_App_Help {
                 guard window.state(of: command) != .disabled(.notAvailableYet) else { return }
                 paths.insert((parents + [command.title]).joined(separator: " › "))
             }
+            // The system has these two items itself.
+            if menu == .edit { for command in [Command.undo, .redo] { add(command, [menuTitle]) } }
             for item in MenuBar.groups(in: menu).joined() {
                 switch item {
                 case .command(let command): add(command, [menuTitle])
@@ -91,6 +93,7 @@ struct Unit_App_Help {
             ofFileCommands.isSuperset(of: [
                 "File › Copy to Other Pane", "File › Move to Other Pane", "File › Rename", "File › Duplicate",
                 "File › New Folder", "File › New File", "File › Move to Trash", "File › Delete Immediately…",
+                "Edit › Undo", "Edit › Redo",
             ]))
     }
 

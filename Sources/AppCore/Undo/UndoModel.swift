@@ -28,7 +28,9 @@ import VFS
         /// Why one of them was not accepted.
         var error: VFSError?
     }
-    @ObservationIgnored private var run: Run?
+    private var run: Run?
+    /// Until the last undo or redo has ended, there is no other.
+    public var isUnderWay: Bool { run != nil }
 
     /// Jobs whose end has been seen.
     @ObservationIgnored private var ended: Set<JobID> = []
@@ -61,7 +63,6 @@ import VFS
     func perform(_ direction: UndoDirection) {
         guard let transfers, run == nil, let step = step(direction) else { return }
         run = Run(step: step, direction: direction)
-        update()
         Task {
             if let obstacle = await findObstacle(step.needs(direction)) {
                 step.obstacle = obstacle
@@ -118,7 +119,8 @@ import VFS
 
     /// One after the other, so that the steps are in the order in which the jobs ended.
     private func work() {
-        guard worker == nil else { return }
+        // Progress comes often, and mostly there is nothing to do.
+        guard worker == nil, run?.jobs != nil || !waiting.isEmpty else { return }
         worker = Task {
             while await dealWithNext() {}
             worker = nil
@@ -144,15 +146,15 @@ import VFS
         if transfers.origin(of: id) == nil, transfers.isSubmitting { return false }
         waiting.removeFirst()
         guard transfers.origin(of: id) == window, let job = transfers.job(id)?.job, job.spec.origin != .undo,
-            UndoStep.kind(of: job.spec.operation) != nil, let items = try? await transfers.allItems(of: id)
+            let kind = UndoStep.kind(of: job.spec.operation), let items = try? await transfers.allItems(of: id)
         else { return true }
         if let known = steps[id] {
             // Retry has done more of it. After an undo the step is no longer about this job.
             if let step = known.step, step.job == id, isOn(.undo, step) {
-                step.changes = UndoStep.changes(step.spec.operation, items)
+                step.record(items)
                 update()
             }
-        } else if let step = UndoStep(job, items) {
+        } else if let step = UndoStep(job, kind, items) {
             steps = steps.filter { $0.value.step != nil }
             steps[id] = WeakStep(step: step)
             // This also clears what could be redone.
@@ -180,7 +182,7 @@ import VFS
         }
         let failed = items.filter { $0.state == .failed }
         if let error = failed.first?.lastError ?? error, error != .cancelled {
-            let names = failed.compactMap { $0.source?.path.components.last?.display }
+            let names = failed.compactMap { $0.source?.path.name }
             onPrompt?(.undoFailed(run.direction, names: names, error))
         }
         guard items.contains(where: { $0.state == .done }), isOn(run.direction, step) else { return }
@@ -189,7 +191,7 @@ import VFS
         } else {
             step.job = jobs[0]
             steps[jobs[0]] = WeakStep(step: step)
-            step.changes = UndoStep.changes(step.spec.operation, items)
+            step.record(items)
             manager.redo()
             // Done, but it cannot be undone.
             if step.changes.isEmpty { manager.removeAllActions(withTarget: step) }
@@ -221,12 +223,7 @@ import VFS
     }
 
     private func show() {
-        func offer(_ direction: UndoDirection) -> UndoOffer? {
-            var offer = step(direction)?.offer
-            if run != nil { offer?.obstacle = .isUnderWay }
-            return offer
-        }
-        let (newUndo, newRedo) = (offer(.undo), offer(.redo))
+        let (newUndo, newRedo) = (step(.undo)?.offer, step(.redo)?.offer)
         if newUndo != undo { undo = newUndo }
         if newRedo != redo { redo = newRedo }
     }
@@ -237,6 +234,8 @@ import VFS
         check?.cancel()
         check = Task {
             for direction in [UndoDirection.undo, .redo] {
+                // Several calls in a row are one check.
+                guard !Task.isCancelled else { return }
                 guard let step = step(direction) else { continue }
                 let obstacle = await findObstacle(step.needs(direction))
                 guard !Task.isCancelled else { return }

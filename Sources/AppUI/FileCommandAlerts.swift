@@ -136,7 +136,7 @@ struct FileCommandAlertContent: Equatable {
             isDestructive = true
         case .failed(let failure, let error):
             title = Self.failureTitle(failure)
-            message = error.transferReason ?? String(localized: "fileCommand.failed.text", bundle: .module)
+            message = Self.reason(error)
             confirm = nil
             isDestructive = false
         case .moveNeedsOneVolume:
@@ -151,7 +151,7 @@ struct FileCommandAlertContent: Equatable {
             isDestructive = false
         case .undoFailed(let direction, let names, let error):
             title = Self.undoTitle(direction)
-            let reason = error.transferReason ?? String(localized: "fileCommand.failed.text", bundle: .module)
+            let reason = Self.reason(error)
             message = names.isEmpty ? reason : "\(Self.list(names))\n\n\(reason)"
             confirm = nil
             isDestructive = false
@@ -189,6 +189,10 @@ struct FileCommandAlertContent: Equatable {
         return entries.formatted(.list(type: .and, width: .narrow).locale(Locale(identifier: "en-GB")))
     }
 
+    private static func reason(_ error: VFSError) -> String {
+        error.transferReason ?? String(localized: "fileCommand.failed.text", bundle: .module)
+    }
+
     private static func undoTitle(_ direction: UndoDirection) -> String {
         switch direction {
         case .undo: String(localized: "fileCommand.failed.undo", bundle: .module)
@@ -201,7 +205,6 @@ struct FileCommandAlertContent: Equatable {
         case .folderIsMissing: String(localized: "fileCommand.undo.folderIsMissing", bundle: .module)
         case .itemsAreMissing: String(localized: "fileCommand.undo.itemsAreMissing", bundle: .module)
         case .needsOneVolume: String(localized: "fileCommand.undo.needsOneVolume", bundle: .module)
-        case .isUnderWay: String(localized: "fileCommand.undo.isUnderWay", bundle: .module)
         }
     }
 

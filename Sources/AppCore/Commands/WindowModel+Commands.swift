@@ -232,6 +232,7 @@ extension WindowModel {
     private func stateForUndo(_ direction: UndoDirection) -> CommandState {
         if let reason = reasonAgainstChanges { return .disabled(reason) }
         guard let offer = undo.offer(direction) else { return .disabled(.nothingToUndo) }
+        if undo.isUnderWay { return .disabled(.undoIsUnderWay) }
         return CommandState(disabledReason: offer.obstacle.map(CommandState.DisabledReason.cannotUndo))
     }
 

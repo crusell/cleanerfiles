@@ -996,6 +996,8 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'LocalDisk_Transfer_UndoTrash'` passes: trash a file, undo, and the file is back at its original path with identical content; when the original folder no longer exists, Undo is disabled with a reason.
   - [ ] Manual check: Edit, Undo shows the action name (for example "Undo Move of 3 Items").
 - **Notes from `M2-T13`**: (1) `previousAttributes` cannot hold `locked` and `tags`, because `Entry` does not have them, so a change of these cannot be undone yet. (2) `InMemoryFileSystem.setAttributes` follows links and `LocalFS` does not; check C29 does not test links.
+- **What was done with them**: Nothing, as both are about undoing a change of attributes, which is not in the goal. New folder, new file, new symbolic link and attribute change (`transfers.md` section 17) still leave no step; whoever adds them meets both notes.
+- **Note for later tasks**: A job can be undone only if its `submit` names the window. `UndoNeeds` and `areOnOneVolume` in `LocalFS` both look up the volume of a path; they can share it when `M4-T10` lifts the limit to one volume.
 - **Out of scope**: Undo for batch rename (`M4-T06`) and for anything remote (deferred).
 
 #### M2-T25: Prepared transfers

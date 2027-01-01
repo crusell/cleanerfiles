@@ -23,8 +23,9 @@ private struct Disk: SessionProvider {
 }
 
 /// A window with the queue of the engine, without the process. Every item is on a test image, so it goes to the Trash of
-/// that volume and never to the user's.
-@Suite(.tags(.localDisk, .local), .timeLimit(.minutes(2)), DiskImageTrait([.apfs]))
+/// that volume and never to the user's. One after the other: when two items are the first in the Trash of a new volume at
+/// the same time, macOS can say of one that there is no Trash.
+@Suite(.serialized, .tags(.localDisk, .local), .timeLimit(.minutes(2)), DiskImageTrait([.apfs]))
 @MainActor
 struct LocalDisk_Transfer_UndoTrash {
     private let disk = DiskFileSystem()
@@ -46,7 +47,7 @@ struct LocalDisk_Transfer_UndoTrash {
                     case .jobItems(let id, let page): .jobItems(try await queue.items(of: id, page: page))
                     default: .done
                     }
-                }, status: { .running(HelloReply(processID: 1)) }, renewSession: {}, allowRelaunch: {}))
+                }, status: { JobEngineDouble.running }, renewSession: {}, allowRelaunch: {}))
         let root = Location(fileSystem: .local, path: .root)
         let window = WindowModel(
             first: PaneModel(tab: TabModel(location: root)), second: PaneModel(tab: TabModel(location: root)),
@@ -80,15 +81,15 @@ struct LocalDisk_Transfer_UndoTrash {
             let file = try await trashFile(in: window, transfers)
             #expect(window.state(of: .undo) == .enabled)
             window.perform(.undo)
-            try await until { window.undo.redo?.obstacle == nil && window.undo.redo != nil }
+            try await until { window.undo.redo == UndoOffer(kind: .trash, count: 1) }
             #expect(content(of: file) == "content")
             #expect(window.undo.undo == nil)
 
             window.perform(.redo)
-            try await until { window.undo.undo?.obstacle == nil && window.undo.undo != nil }
+            try await until { window.undo.undo == UndoOffer(kind: .trash, count: 1) }
             #expect(content(of: file) == nil)
             window.perform(.undo)
-            try await until { window.undo.redo?.obstacle == nil && window.undo.redo != nil }
+            try await until { window.undo.redo == UndoOffer(kind: .trash, count: 1) }
             #expect(content(of: file) == "content")
         }
     }

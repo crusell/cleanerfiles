@@ -1604,13 +1604,6 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The folder that the items would go to no longer exists. Nothing was changed." } }
       }
     },
-    "fileCommand.undo.isUnderWay" : {
-      "comment" : "Alert text.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The last undo or redo has not finished yet." } }
-      }
-    },
     "fileCommand.undo.itemsAreMissing" : {
       "comment" : "Alert text.",
       "extractionState" : "manual",

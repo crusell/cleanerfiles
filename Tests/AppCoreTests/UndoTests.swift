@@ -29,7 +29,7 @@ import VFS
         transfers = TransferQueueModel(
             engine: JobEngine(
                 send: { try await link.bench!.answer($0) },
-                status: { .running(HelloReply(processID: 1)) }, renewSession: {}, allowRelaunch: {}))
+                status: { JobEngineDouble.running }, renewSession: {}, allowRelaunch: {}))
         let root = Location(fileSystem: .local, path: .root)
         window = WindowModel(
             first: PaneModel(tab: TabModel(location: root)), second: PaneModel(tab: TabModel(location: root)),
@@ -155,7 +155,7 @@ struct Unit_App_Undo {
                         SourceRef(location: location("b", "x")),
                         SourceRef(location: location("b", "y 2"), newName: name("y")),
                     ], to: "a")))
-        #expect(bench.reason(.undo) == .cannotUndo(.isUnderWay))
+        #expect(bench.reason(.undo) == .undoIsUnderWay)
         bench.end(undone, [try item(.moveByRename, ["b", "x"], ["a", "x"])])
         try await bench.settle()
         #expect(bench.undo.undo == nil && bench.undo.redo == UndoOffer(kind: .move, count: 2))
@@ -288,6 +288,24 @@ struct Unit_App_Undo {
         #expect(window.model.undo.undo == nil && window.model.undo.redo == nil)
     }
 
+    /// The user comes back from another app, or from another window.
+    @Test func theWindowInFrontLooksAgain() async throws {
+        let bench = try Bench()
+        let windows = MainWindows(
+            arguments: [], services: testServices(InMemoryFileSystem(id: .local)), transfers: bench.transfers
+        ) { _ in }
+        let window = windows.window(UUID())
+        let obstacle = Recorder<UndoObstacle?>()
+        window.model.undo.findObstacle = { _ in obstacle.values.last ?? nil }
+        try await bench.run(
+            try move("x"), [item(.moveByRename, ["a", "x"], ["b", "x"])], from: window.model.id)
+        #expect(window.model.state(of: .undo) == .enabled)
+        obstacle.append(.itemsAreMissing)
+        window.didBecomeKey()
+        try await bench.settle()
+        #expect(window.model.state(of: .undo) == .disabled(.cannotUndo(.itemsAreMissing)))
+    }
+
     // MARK: - Order of events
 
     /// The queue knows whose job it is only when the submit has returned.
@@ -407,15 +425,13 @@ struct Unit_App_Undo {
 
     // MARK: - The disk
 
-    @Test func theDiskSaysWhatIsMissing() async throws {
-        let scratch = FileManager.default.temporaryDirectory.appending(path: "undo-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: scratch) }
-        for folder in ["from", "to"] {
-            try FileManager.default.createDirectory(
-                at: scratch.appending(path: folder), withIntermediateDirectories: true)
-        }
-        try Data().write(to: scratch.appending(path: "to/x"))
-        let root = try DiskFileSystem.path(scratch.path)
+    @Test(
+        .scratchDirectory(
+            in: try! DiskFileSystem.path(FileManager.default.temporaryDirectory.path), on: { DiskFileSystem() }))
+    func theDiskSaysWhatIsMissing() async throws {
+        let (disk, root) = (DiskFileSystem(), try #require(ScratchDirectory.current).path)
+        for folder in ["from", "to"] { try await disk.createDirectory(root.appending(folder)) }
+        try await disk.writeFile(root.appending("to").appending("x"), Data())
         func needs(_ items: [String], to target: VFSPath) throws -> UndoNeeds {
             UndoNeeds(
                 items: try items.map { try root.appending("to").appending($0) },

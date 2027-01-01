@@ -13,6 +13,8 @@ public struct CommandState: Equatable, Sendable {
         /// Results come from many folders, so there is none to put an item into.
         case resultsAreShown
         case nothingToUndo
+        /// The last undo or redo has not ended.
+        case undoIsUnderWay
         case cannotUndo(UndoObstacle)
         case notAvailableYet
     }

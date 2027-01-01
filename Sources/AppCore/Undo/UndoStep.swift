@@ -28,8 +28,6 @@ public enum UndoObstacle: Hashable, Sendable {
     case itemsAreMissing
     /// A move between volumes copies and deletes, and folders would lose what the copy does not have.
     case needsOneVolume
-    /// The last undo or redo has not ended.
-    case isUnderWay
 }
 
 /// A job of the user that can be undone (transfers.md section 17). It is on one side of the `UndoManager` at a time.
@@ -45,14 +43,23 @@ public enum UndoObstacle: Hashable, Sendable {
     /// The last job that has done it.
     var job: JobID
     /// What that job has changed.
-    var changes: [Change]
+    private(set) var changes: [Change]
     var obstacle: UndoObstacle?
 
-    init?(_ job: Job, _ items: [JobItem]) {
-        guard let kind = Self.kind(of: job.spec.operation) else { return nil }
+    /// What each direction needs, as it takes a look at every item to find out.
+    private var needs: [UndoDirection: UndoNeeds] = [:]
+
+    /// nil if the job has done nothing that can be undone.
+    init?(_ job: Job, _ kind: UndoOffer.Kind, _ items: [JobItem]) {
         (spec, self.job, self.kind) = (job.spec, job.id, kind)
         changes = Self.changes(job.spec.operation, items)
         if changes.isEmpty { return nil }
+    }
+
+    /// What the job has done since, after Retry or a redo.
+    func record(_ items: [JobItem]) {
+        changes = Self.changes(spec.operation, items)
+        needs = [:]
     }
 
     var offer: UndoOffer { UndoOffer(kind: kind, count: changes.count, obstacle: obstacle) }
@@ -61,7 +68,7 @@ public enum UndoObstacle: Hashable, Sendable {
     static func kind(of operation: JobSpec.Operation) -> UndoOffer.Kind? {
         switch operation {
         case .move(let sources, let directory):
-            (sources.map(\.location) + [directory]).allSatisfy { $0.fileSystem == .local } ? .move : nil
+            directory.fileSystem == .local && sources.allSatisfy { $0.location.fileSystem == .local } ? .move : nil
         case .trash(let targets): targets.allSatisfy { $0.fileSystem == .local } ? .trash : nil
         case .renameBatch(let directory, _): directory.fileSystem == .local ? .rename : nil
         default: nil
@@ -70,7 +77,7 @@ public enum UndoObstacle: Hashable, Sendable {
 
     /// Of the items that the job names itself, those that are done. One that went to the Trash without a known place is
     /// left out, and so is a folder that was merged: what was in the other folder before would move with it.
-    static func changes(_ operation: JobSpec.Operation, _ items: [JobItem]) -> [Change] {
+    private static func changes(_ operation: JobSpec.Operation, _ items: [JobItem]) -> [Change] {
         let named: Set<Location>? =
             if case .move(let sources, _) = operation { Set(sources.map(\.location)) } else { nil }
         return items.compactMap { item in
@@ -85,43 +92,44 @@ public enum UndoObstacle: Hashable, Sendable {
         direction == .redo ? [spec] : reverse
     }
 
-    /// One job for each folder that items go back to.
+    /// One job for each folder that items go back to, in the order of the items.
     private var reverse: [JobSpec] {
-        var folders: [VFSPath] = []
-        var byFolder: [VFSPath: [Change]] = [:]
-        for change in changes {
-            guard let folder = change.from.parent else { continue }
-            if byFolder[folder] == nil { folders.append(folder) }
-            byFolder[folder, default: []].append(change)
-        }
-        return folders.map { folder in
-            let changes = byFolder[folder] ?? []
-            let place = Location(fileSystem: .local, path: folder)
+        var byFolder = Dictionary(grouping: changes, by: \.from.parent)
+        return changes.compactMap { change in
+            guard let folder = change.from.parent, let changes = byFolder.removeValue(forKey: folder) else {
+                return nil
+            }
             return JobSpec(
-                operation: kind == .rename
-                    ? .renameBatch(
-                        directory: place, renames: changes.map { RenamePair(from: $0.to.last, to: $0.from.last) })
-                    : .move(
-                        sources: changes.map { change in
-                            SourceRef(
-                                location: Location(fileSystem: .local, path: change.to),
-                                newName: change.to.last == change.from.last ? nil : change.from.last)
-                        }, destinationDirectory: place),
-                origin: .undo)
+                operation: reverse(changes, in: Location(fileSystem: .local, path: folder)), origin: .undo)
         }
+    }
+
+    private func reverse(_ changes: [Change], in folder: Location) -> JobSpec.Operation {
+        if kind == .rename {
+            return .renameBatch(
+                directory: folder, renames: changes.map { RenamePair(from: $0.to.last, to: $0.from.last) })
+        }
+        let sources = changes.map { change in
+            SourceRef(
+                location: Location(fileSystem: .local, path: change.to),
+                newName: change.to.last == change.from.last ? nil : change.from.last)
+        }
+        return .move(sources: sources, destinationDirectory: folder)
     }
 
     /// What has to be there for this direction.
     func needs(_ direction: UndoDirection) -> UndoNeeds {
+        if let known = needs[direction] { return known }
         let pairs = changes.map { direction == .undo ? ($0.to, $0.from) : ($0.from, $0.to) }
-        var needs = UndoNeeds(items: pairs.map(\.0))
+        var new = UndoNeeds(items: pairs.map(\.0))
         for (now, then) in pairs {
             // The system makes the folder of the Trash itself.
             guard let source = now.parent, let target = direction == .redo && kind == .trash ? source : then.parent
             else { continue }
-            needs.folders.insert(UndoNeeds.Folders(source: source, target: target))
+            new.folders.insert(UndoNeeds.Folders(source: source, target: target))
         }
-        return needs
+        needs[direction] = new
+        return new
     }
 }
 
