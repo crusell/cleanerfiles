@@ -558,6 +558,21 @@ struct Unit_SFTP_Mapping {
         #expect(setup.server.paths == ["/file", "/folder", "/link"])
     }
 
+    /// The protocol lets a server leave the kind out.
+    @Test func aRefusedRMDIROfAnItemOfUnknownKindIsAFolderWithContent() async throws {
+        let setup = try await MappingSetup()
+        setup.server.override = { request in
+            switch request {
+            case .rmdir(let id, _): .reply(.status(id: id, code: .failure, text: nil))
+            case .lstat(let id, _): .reply(.attributes(id: id, attributes: SFTPAttributes(size: 20)))
+            default: nil
+            }
+        }
+        await expect(.directoryNotEmpty(path("/folder"))) {
+            try await setup.fileSystem.remove(path("/folder"), isDirectory: true)
+        }
+    }
+
     // MARK: rename
 
     @Test func renameWithoutOverwriteLooksFirst() async throws {

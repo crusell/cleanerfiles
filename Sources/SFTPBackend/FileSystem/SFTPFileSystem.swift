@@ -219,7 +219,8 @@ package final class SFTPFileSystem: FileSystem {
         } catch let error as VFSError where error.isFailure {
             // SFTPGo says this of a file too.
             guard case .success(let found) = try await pipeline.look(path) else { throw error }
-            throw found.kind == .directory ? VFSError.directoryNotEmpty(path) : .notADirectory(path)
+            let isOther = found.permissions != nil && found.kind != .directory
+            throw isOther ? VFSError.notADirectory(path) : .directoryNotEmpty(path)
         }
     }
 
