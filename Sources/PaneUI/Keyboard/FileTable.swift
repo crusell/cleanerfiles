@@ -44,6 +44,52 @@ package class FileTable: NSTableView, FileContentView {
         actions.validate(item) ?? super.validateUserInterfaceItem(item)
     }
 
+    // MARK: - Dragging
+
+    /// AppKit calls this when the mouse has moved far enough with the button down.
+    package override func beginDraggingSession(
+        with items: [NSDraggingItem], event: NSEvent, source: any NSDraggingSource
+    ) -> NSDraggingSession {
+        actions.beginDrag?(items, source) ?? super.beginDraggingSession(with: items, event: event, source: source)
+    }
+
+    /// `DropController` reads the keys itself. Otherwise the system takes out of the mask what the keys do not ask for,
+    /// and can refuse the answer.
+    package override func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
+
+    /// What the data source has said to the movement of a drag that the table is dealing with now.
+    private var dropAnswer: NSDragOperation?
+
+    /// For the data source. After a refusal the table asks again, for the place beside the row: a folder that takes no
+    /// drop would then pass it to the folder that it is in.
+    func answerDrop(_ answer: () -> NSDragOperation) -> NSDragOperation {
+        if let dropAnswer { return dropAnswer }
+        let new = answer()
+        dropAnswer = new
+        return new
+    }
+
+    package override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation {
+        dropAnswer = nil
+        return super.draggingEntered(info)
+    }
+
+    /// The table asks the data source only when the pointer has moved, but a key can have been pressed since, or another
+    /// folder have come under it. It always asks for a drag that enters.
+    package override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation {
+        dropAnswer = nil
+        let operation = super.draggingUpdated(info)
+        return dropAnswer == nil ? super.draggingEntered(info) : operation
+    }
+
+    package override func draggingExited(_ info: (any NSDraggingInfo)?) {
+        super.draggingExited(info)
+        actions.onDragExited?()
+    }
+
+    /// `NSTableView` has no such method to call.
+    package override func draggingEnded(_ info: any NSDraggingInfo) { actions.onDragEnded?() }
+
     // MARK: - Rows
 
     package var shownSelectedRows: IndexSet { selectedRowIndexes }

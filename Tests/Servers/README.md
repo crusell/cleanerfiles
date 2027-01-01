@@ -25,11 +25,12 @@ a time (`/tmp/cfmtest.lock`).
 - `/usr/sbin/sshd` of macOS on port 2201, with its own configuration, `native/sshd_config`. It takes keys only: without
   root, sshd cannot check a password. Remote Login, `~/.ssh` and the ssh-agent play no part, and every session starts in
   the test directory instead of the home.
-- SFTPGo on port 2022, with its REST API on 8087, and toxiproxy on 8474, whose only proxy is 2209 to SFTPGo. Both are
+- SFTPGo with SFTP on port 2022, WebDAV on 10080 and its REST API on 8087, and toxiproxy on 8474, whose proxies are
+  2209 (SFTP) and 8086 (WebDAV) to SFTPGo. Both are
   downloaded once to `.generated/bin/` and checked against the SHA-256 in `native/versions.txt` on every `up`.
 
-`native/versions.txt` is incomplete: nobody has agreed to the download yet, so the addresses and the hashes are missing,
-and `up --native` stops with a message that says so.
+SFTPGo is 2.7.6 here and 2.8.0 in the container, because 2.8.0 has no file for macOS. `docs/testing.md` section 6 says
+what the native servers do differently.
 
 **Nothing confines a session of the native sshd to the login directory.** It runs as the current user, so `/` is the disk of
 this Mac and an absolute path reaches real files. A test that runs against the native servers works only below the login

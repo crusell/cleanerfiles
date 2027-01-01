@@ -15,6 +15,8 @@ struct PartialDataOwners {
 
     /// Does nothing for an item to which it does not matter who writes there.
     mutating func add(_ item: TransferItem) {
+        // Under the temporary name of a rename is the file itself, whoever writes to its new name.
+        guard item.item.action != .rename else { return }
         let id = item.item.id
         let isCancelled = item.item.state == .cancelled
         guard isCancelled ? item.owesCleanUp : item.dependsOnDestination, keys[id] == nil else { return }
@@ -56,7 +58,7 @@ extension TransferItem {
     /// The next run takes what is at the destination for its own: partial data, or the copy for which it removes the
     /// source. A folder that was made only gets its children.
     var reliesOnDestination: Bool {
-        tempName != nil || isDirectPartial || step != .none && step != .madeFolder
+        item.action != .rename && (tempName != nil || isDirectPartial || step != .none && step != .madeFolder)
     }
 
     /// Or the user has agreed that what is there is replaced or continued. That was not about what somebody else

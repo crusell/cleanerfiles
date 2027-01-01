@@ -347,7 +347,28 @@ private func singles() throws -> [RecoveryScenario] {
         permissions: 0o600)
     add("set attributes", .setAttributes(targets: [targets[0], targets[2]], changes: changes), .setAttributes, full)
 
-    // A batch rename that swaps names parks a file under a temporary name first. Nothing writes this row before M4.
+    // All files of a batch look alike: the same size and date. Only the journal can tell which has been renamed.
+    func rename(_ name: String, _ pairs: [(String, String)], parks: Bool = true, insensitive: Bool = false) throws {
+        let pairs = pairs.map {
+            RenamePair(from: FileName(raw: Data($0.0.utf8)), to: FileName(raw: Data($0.1.utf8)))
+        }
+        var tree: [Spot: Node] = [:]
+        for (index, pair) in pairs.enumerated() {
+            tree[.server("from/" + pair.from.display)] = .file(Data("content \(index % 10)".utf8))
+        }
+        add(name, .renameBatch(directory: try Spot.server("from").location, renames: pairs), .rename, tree) {
+            if parks { $0.steps.formUnion(steps(.rename, .renamedToTemp)) }
+            $0.server = capabilities { $0.caseSensitive = !insensitive }
+        }
+    }
+    try rename("swap names", [("a", "b"), ("b", "a")])
+    try rename("cycle and plain names", [("a", "b"), ("x", "y"), ("b", "c"), ("c", "a")])
+    try rename("chain of names", [("1", "2"), ("2", "3"), ("3", "4")], parks: false)
+    try rename("change of case", [("a", "A"), ("b", "B")], parks: false, insensitive: true)
+    try rename("cycle without regard to case", [("a", "B"), ("b", "A")], insensitive: true)
+    try rename("change of Unicode form", [("e\u{301}", "\u{E9}")])
+
+    // A file under a temporary name that another engine gave it.
     let parked = FileName(raw: Data(".parked.cfmtemp".utf8))
     for isPlain in [false, true] {
         add(

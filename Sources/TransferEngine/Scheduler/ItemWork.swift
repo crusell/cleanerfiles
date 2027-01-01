@@ -21,6 +21,7 @@ package final class RunControl: Sendable {
         var isSending = false
         /// The last time something moved, or could again.
         var activeAt: Duration = .zero
+        var isCaseSensitive: Bool?
     }
 
     private let speedLimit: SpeedLimit?
@@ -117,6 +118,12 @@ package final class RunControl: Sendable {
 
     /// The new bytes of this attempt (transfers.md section 8).
     package var newBytes: UInt64 { condition.withLock { state.furthestByte - state.reached } }
+
+    /// Whether case counts in the folder of a batch rename, once an item of the run has asked.
+    package var isCaseSensitive: Bool? {
+        get { condition.withLock { state.isCaseSensitive } }
+        set { condition.withLock { state.isCaseSensitive = newValue } }
+    }
 
     /// The written data is being compared.
     package var isVerifying: Bool {
@@ -284,6 +291,8 @@ package struct ItemWork: Sendable {
     package let resumesAutomatically: Bool
     /// `source` and `destination` are one file system, but each has a session of its own.
     package let hasTwoSessions: Bool
+    /// Only for a rename.
+    package let renameTurn: RenameTurn
 
     package init(
         item: TransferItem, phase: Phase, spec: JobSpec, source: (any FileSystem)?, destination: (any FileSystem)?,
@@ -295,7 +304,8 @@ package struct ItemWork: Sendable {
         willReplaceFolder: @escaping @Sendable (_ folder: Location) async throws -> Void = { _ in },
         isWrittenByOther: @escaping @Sendable () async throws -> Bool = { false },
         hasSkippedChildren: Bool = false, hasFailedChildren: Bool = false, quarantinesDownloads: Bool = true,
-        resumesAutomatically: Bool = true, hasTwoSessions: Bool = false
+        resumesAutomatically: Bool = true, hasTwoSessions: Bool = false,
+        renameTurn: RenameTurn = RenameTurn()
     ) {
         self.item = item
         self.phase = phase
@@ -315,6 +325,7 @@ package struct ItemWork: Sendable {
         self.quarantinesDownloads = quarantinesDownloads
         self.resumesAutomatically = resumesAutomatically
         self.hasTwoSessions = hasTwoSessions
+        self.renameTurn = renameTurn
     }
 }
 
@@ -388,4 +399,8 @@ package protocol ItemPerformer: Sendable {
     func removeMany(_ items: [TransferItem], on fileSystem: any FileSystem) async throws -> [JobItemID: VFSError]
     /// Deletes what a cancelled item has left at its destination.
     func discard(_ item: TransferItem, on destination: any FileSystem) async throws
+    /// See `RenameBatch.takeBack`.
+    func takeBack(
+        _ item: TransferItem, _ cycle: [TransferItem], on fileSystem: any FileSystem
+    ) async throws -> TakenBack
 }

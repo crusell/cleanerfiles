@@ -45,7 +45,9 @@ struct Unit_App_Help {
         let transfers = TransferQueueModel(engine: FakeEngine().engine)
         let window = WindowModel(
             first: PaneModel(tab: TabModel(location: root)), second: PaneModel(tab: TabModel(location: root)),
-            transfers: transfers)
+            transfers: transfers,
+            // Without one the commands of the pasteboard are not available either.
+            pasteboard: PasteboardModel(FakeFilePasteboard()))
         window.prepared = PreparedTransfersModel(transfers: transfers, store: nil)
         window.folderSizes = FolderSizes(measureTree: transfers.measureTree)
         window.inspector = InspectorModel(window: window, services: .system, connections: nil)
@@ -67,6 +69,11 @@ struct Unit_App_Help {
                     for command in commands { add(command, parents) }
                 }
             }
+        }
+        // SwiftUI's own items, which the file views answer.
+        for command in [Command.cut, .copy, .paste] {
+            #expect(window.state(of: command) != .disabled(.notAvailableYet))
+            paths.insert([MenuBar.title(for: "edit"), command.title].joined(separator: " › "))
         }
         var named: Set<String> = []
         var ofTransfers: Set<String> = []
@@ -101,6 +108,7 @@ struct Unit_App_Help {
             ofFileCommands.isSuperset(of: [
                 "File › Copy to Other Pane", "File › Move to Other Pane", "File › Rename", "File › Duplicate",
                 "File › New Folder", "File › New File", "File › Move to Trash", "File › Delete Immediately…",
+                "Edit › Cut", "Edit › Copy", "Edit › Paste", "Edit › Move Item Here", "Edit › Copy Path",
                 "Edit › Undo", "Edit › Redo",
             ]))
     }

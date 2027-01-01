@@ -24,6 +24,7 @@ struct Integration_SFTP_Conformance {
     ]
 
     private func verify(_ check: ConformanceCheck, _ server: Server) async throws {
+        if TestEndpoints.isNative, let reason = server.nativeDifferences[check.id] { try Test.cancel("\(reason)") }
         let id = FileSystemID.connection(UUID())
         try await withSFTPFileSystem(on: server.endpoint, id: id) { files in
             #expect(files.capabilities(at: .root) == server.capabilities)
@@ -44,13 +45,22 @@ private struct Server {
     var refusesToMakeLinks = false
     /// What READLINK gives for a link of the seed directory.
     var seedLinkTarget: @Sendable (String) -> String = { $0 }
+    /// The checks that the server cannot pass as a program of the Mac, with the reasons.
+    var nativeDifferences = [
+        "C33": "the volume of the Mac does not tell names apart by their case, and SFTP cannot say so"
+    ]
 
     static let main = Server(endpoint: .sshMain)
     static let chroot = Server(endpoint: .sshChroot)
     /// Takes a backslash for a slash, and gives the target of a link as a path from its root.
-    static let sftpgo = Server(
-        endpoint: .sshSFTPGo, hasOpenSSHExtensions: false, refusedNames: [FileName(raw: Data("back\\slash".utf8))],
-        refusesToMakeLinks: true, seedLinkTarget: { "/seed/\($0)" })
+    static let sftpgo: Server = {
+        var server = Server(
+            endpoint: .sshSFTPGo, hasOpenSSHExtensions: false,
+            refusedNames: [FileName(raw: Data("back\\slash".utf8))], refusesToMakeLinks: true,
+            seedLinkTarget: { "/seed/\($0)" })
+        server.nativeDifferences["C09"] = "SFTPGo 2.7.6 answers LSTAT of a link to itself with a failure"
+        return server
+    }()
 
     var capabilities: Capabilities {
         Capabilities(
@@ -99,8 +109,10 @@ struct Integration_SFTP_Links {
     @Test(.requires(.sshSFTPGo)) func sftpgo() async throws {
         try await withFolder(on: .sshSFTPGo) { files, folder in
             let seed = try files.session.loginFolder.appending("seed")
+            // The native version cannot look at a link to itself.
+            let links = ["link-good", "link-dangling"] + (TestEndpoints.isNative ? [] : ["link-loop"])
             try await requireRefused(
-                files, links: ["link-good", "link-dangling", "link-loop"].map { try seed.appending($0) },
+                files, links: links.map { try seed.appending($0) },
                 targets: [seed.appending("size-1")])
             try await requireSettable(files, folder.appending("plain"))
         }

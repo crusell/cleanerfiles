@@ -118,14 +118,17 @@ fi
 
 # The same for the native servers. sshd is reached directly.
 native_endpoints='sshd 2201 CFM_TEST_SSH_MAIN
-sftpgo 2209 CFM_TEST_SSH_SFTPGO'
+sftpgo 2209 CFM_TEST_SSH_SFTPGO
+sftpgo-dav 8086 CFM_TEST_DAV_SFTPGO'
 
 # Every port that the native servers listen on: <server> <port>
 native_ports='sshd 2201
 sftpgo 2022
 sftpgo 8087
+sftpgo 10080
 toxiproxy 8474
-toxiproxy 2209'
+toxiproxy 2209
+toxiproxy 8086'
 native_servers=$(cut -d ' ' -f 1 <<<"$native_ports" | uniq)
 
 usage() {
@@ -1303,6 +1306,8 @@ up_native() {
     write_sshd_files
     mkdir -p "$native/sftpgo/data"
     cp "$servers/native/sftpgo.json" "$native/sftpgo/"
+    # It stops without the templates of its web pages and mails, and looks for them in the folder of the configuration.
+    cp -R "${sftpgo_program%/*}/templates" "$native/sftpgo/"
     start sshd /usr/sbin/sshd -D -e -f "$native/sshd/sshd_config"
     # The database and the host keys go to the folder of the configuration, the log to standard output.
     SFTPGO_DEFAULT_ADMIN_USERNAME=admin SFTPGO_DEFAULT_ADMIN_PASSWORD=$CFM_TEST_PASSWORD \
@@ -1364,7 +1369,7 @@ status_native() {
     proxy=$(http "$toxiproxy/proxies/sftpgo" 2>/dev/null) || proxy=
     state=$(proxy_state "$proxy")
     [ -n "$state" ] || state=$(native_health sftpgo)
-    line sftpgo "$state" "127.0.0.1:2209, REST API $sftpgo_admin"
+    line sftpgo "$state" "127.0.0.1:2209, WebDAV 127.0.0.1:8086, REST API $sftpgo_admin"
     return "$unhealthy"
 }
 

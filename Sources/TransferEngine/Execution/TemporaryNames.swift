@@ -8,6 +8,8 @@ extension FileName {
     package static let oldSuffix = ".cfmold"
     /// Of a name that is made from a hash.
     package static let hashedPrefix = ".cfm-"
+    /// Of a file of a batch rename that waits for its new name.
+    static let renamePrefix = hashedPrefix + "rename-"
 
     /// `.<name>.cfmpart`, or `.cfm-<16 hex digits>.cfmpart` if that would exceed 255 bytes.
     package var partName: FileName { temporaryName(Self.partSuffix) }

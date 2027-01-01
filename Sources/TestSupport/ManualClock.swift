@@ -20,7 +20,7 @@ public final class ManualClock: Clock {
         var now = Instant()
         var lastID = 0
         var sleepers: [Int: Sleeper] = [:]
-        var waiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
+        var waiters: [Int: (count: Int, continuation: CheckedContinuation<Void, Never>)] = [:]
     }
 
     private let state = Mutex(State())
@@ -50,10 +50,10 @@ public final class ManualClock: Clock {
                         state.sleepers[id] = Sleeper(
                             duration: state.now.duration(to: deadline), deadline: deadline, continuation: continuation)
                         let count = state.sleepers.count
-                        for waiter in state.waiters where waiter.count <= count {
+                        for waiter in state.waiters.values where waiter.count <= count {
                             waiter.continuation.resume()
                         }
-                        state.waiters.removeAll { $0.count <= count }
+                        state.waiters = state.waiters.filter { $0.value.count > count }
                     }
                 }
             }
@@ -93,17 +93,27 @@ public final class ManualClock: Clock {
         await waitForSleepers(1)
     }
 
-    /// Returns once at least `count` tasks sleep.
+    /// Returns once at least `count` tasks sleep, or when the caller is cancelled.
     public func waitForSleepers(_ count: Int) async {
-        await withCheckedContinuation { continuation in
-            let areSleeping = state.withLock { state in
-                if state.sleepers.count >= count { return true }
-                state.waiters.append((count, continuation))
-                return false
+        let id = state.withLock { state in
+            state.lastID += 1
+            return state.lastID
+        }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let goesOn = state.withLock { state in
+                    // Under the lock, because the handler below finds only a registered waiter.
+                    if Task.isCancelled || state.sleepers.count >= count { return true }
+                    state.waiters[id] = (count, continuation)
+                    return false
+                }
+                if goesOn {
+                    continuation.resume()
+                }
             }
-            if areSleeping {
-                continuation.resume()
-            }
+        } onCancel: {
+            let waiter = state.withLock { $0.waiters.removeValue(forKey: id) }
+            waiter?.continuation.resume()
         }
     }
 }

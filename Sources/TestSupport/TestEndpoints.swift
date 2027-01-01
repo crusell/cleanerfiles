@@ -71,6 +71,8 @@ public struct TestEndpoints: Sendable {
     public static var user: String? { current.value(for: "CFM_TEST_USER") }
     public static var password: String? { current.value(for: "CFM_TEST_PASSWORD") }
     public static var keyDirectory: String? { current.value(for: "CFM_TEST_KEY_DIR") }
+    /// Whether the servers are those of `scripts/test-servers up --native`, which keep their files on a volume of the Mac.
+    public static var isNative: Bool { current.value(for: "CFM_TEST_RUNTIME") == "native" }
     public static var s3AccessKey: String? { current.value(for: "CFM_TEST_S3_ACCESS_KEY") }
     public static var s3SecretKey: String? { current.value(for: "CFM_TEST_S3_SECRET_KEY") }
 
@@ -90,6 +92,11 @@ extension Trait where Self == ConditionTrait {
     /// Skips the suite or test when `server` has no endpoint; fails it when `CFM_TEST_REQUIRE_SERVERS` is `1`.
     public static func requires(_ server: TestServer) -> Self {
         requires(server, endpoints: .current)
+    }
+
+    /// Skips the suite with the native servers, whose sshd takes keys only (`testing.md` section 6).
+    public static var requiresPasswordLogin: Self {
+        .disabled("the native sshd takes no passwords") { TestEndpoints.isNative }
     }
 
     static func requires(_ server: TestServer, endpoints: TestEndpoints) -> Self {

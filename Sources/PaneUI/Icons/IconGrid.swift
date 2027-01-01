@@ -3,7 +3,9 @@ import AppKit
 
 /// The collection view of the icon view. All items are in one section, so a row is an item number. That is not the place
 /// in the listing when there is a parent row (`ListingDataSource`).
-package final class IconGrid: NSCollectionView, FileContentView, NSUserInterfaceValidations {
+package final class IconGrid: NSCollectionView, FileContentView, NSUserInterfaceValidations,
+    NSGestureRecognizerDelegate
+{
     package let actions = FileViewActions()
     /// A click on an item. One beside the items is left to AppKit, which draws a frame to select in.
     var onClick: ((_ row: Int, NSEvent) -> Void)?
@@ -12,7 +14,17 @@ package final class IconGrid: NSCollectionView, FileContentView, NSUserInterface
     /// The window has moved to a display with another scale.
     var onScaleChange: (() -> Void)?
     var onWidthChange: (() -> Void)?
+    var onMouseUp: (() -> Void)?
+    /// The mouse has moved far enough with the button down on an item.
+    var onDrag: ((NSGestureRecognizer) -> Void)?
+    /// For every movement of a drag over the grid, with the row under it. nil for empty space.
+    var onDragUpdated: ((any NSDraggingInfo, _ row: Int?) -> NSDragOperation)?
+    var onDrop: ((any NSDraggingInfo) -> Bool)?
+    /// The row that is shown as the target of a drop.
+    private(set) var dropRow: Int?
     private static let smallChange = 100
+    /// How near to the edge a drag scrolls, and how far with each movement.
+    private static let scrollEdge: CGFloat = 20
 
     package override func keyDown(with event: NSEvent) {
         if actions.onKeyDown?(event) != true { super.keyDown(with: event) }
@@ -37,6 +49,11 @@ package final class IconGrid: NSCollectionView, FileContentView, NSUserInterface
         }
     }
 
+    package override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        onMouseUp?()
+    }
+
     package override func menu(for event: NSEvent) -> NSMenu? { actions.onMenu?(event) }
 
     package override func accessibilityPerformShowMenu() -> Bool { actions.onShowMenu?() == true }
@@ -54,6 +71,77 @@ package final class IconGrid: NSCollectionView, FileContentView, NSUserInterface
 
     package func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
         actions.validate(item) ?? true
+    }
+
+    // MARK: - Dragging
+
+    /// The grid takes its clicks itself, so it also has to see where a drag begins. The mouse down is not delayed: it
+    /// selects.
+    func recogniseDrags() {
+        let recogniser = NSPanGestureRecognizer(target: self, action: #selector(didPan))
+        recogniser.delaysPrimaryMouseButtonEvents = false
+        recogniser.delegate = self
+        addGestureRecognizer(recogniser)
+    }
+
+    /// From empty space AppKit draws a frame to select in, and in the name that is being edited a drag selects text.
+    package func gestureRecognizer(
+        _ recogniser: NSGestureRecognizer, shouldAttemptToRecognizeWith event: NSEvent
+    ) -> Bool {
+        let place = convert(event.locationInWindow, from: nil)
+        return !event.modifierFlags.contains(.control) && row(at: place) != nil
+            && !subviews.contains { $0 is RenameEditorView && $0.frame.contains(place) }
+    }
+
+    @objc private func didPan(_ recogniser: NSPanGestureRecognizer) {
+        if recogniser.state == .began { onDrag?(recogniser) }
+    }
+
+    func beginDrag(
+        _ items: [NSDraggingItem], with recogniser: NSGestureRecognizer, source: any NSDraggingSource
+    ) -> NSDraggingSession? {
+        actions.beginDrag?(items, source) ?? beginDraggingSession(items: items, gesture: recogniser, source: source)
+    }
+
+    /// These do not go to `NSCollectionView`, which asks its delegate only when the pointer has moved: a modifier key
+    /// pressed meanwhile would change nothing.
+    package override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(info) }
+
+    package override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation {
+        scrollAtEdge(info)
+        return onDragUpdated?(info, row(at: convert(info.draggingLocation, from: nil))) ?? []
+    }
+
+    /// As a table does. AppKit sends the movements also while the pointer is still.
+    private func scrollAtEdge(_ info: any NSDraggingInfo) {
+        guard let scrollView = enclosingScrollView else { return }
+        let clip = scrollView.contentView
+        let place = clip.convert(info.draggingLocation, from: nil)
+        var bounds = clip.bounds
+        let (top, bottom) = (bounds.minY + clip.contentInsets.top, bounds.maxY - clip.contentInsets.bottom)
+        if place.y < top + Self.scrollEdge {
+            bounds.origin.y -= Self.scrollEdge
+        } else if place.y > bottom - Self.scrollEdge {
+            bounds.origin.y += Self.scrollEdge
+        } else {
+            return
+        }
+        let origin = clip.constrainBoundsRect(bounds).origin
+        guard origin != clip.bounds.origin else { return }
+        clip.scroll(to: origin)
+        scrollView.reflectScrolledClipView(clip)
+    }
+
+    package override func draggingExited(_ info: (any NSDraggingInfo)?) { actions.onDragExited?() }
+    package override func prepareForDragOperation(_ info: any NSDraggingInfo) -> Bool { true }
+    package override func performDragOperation(_ info: any NSDraggingInfo) -> Bool { onDrop?(info) ?? false }
+    package override func concludeDragOperation(_ info: (any NSDraggingInfo)?) {}
+    package override func draggingEnded(_ info: any NSDraggingInfo) { actions.onDragEnded?() }
+
+    func showDropRow(_ row: Int?) {
+        guard row != dropRow else { return }
+        dropRow = row
+        for path in indexPathsForVisibleItems() { iconItem(at: path.item)?.icon.isDropTarget = path.item == row }
     }
 
     // MARK: - Focus

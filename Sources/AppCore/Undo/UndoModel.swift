@@ -59,6 +59,7 @@ import VFS
 
     @ObservationIgnored private let window: WindowID
     @ObservationIgnored private let transfers: TransferQueueModel?
+    @ObservationIgnored private let staging: DropStaging?
     @ObservationIgnored var onPrompt: ((FileCommandPrompt.Kind) -> Void)?
     /// For tests.
     @ObservationIgnored var look: @Sendable (UndoNeeds) async -> UndoFinding = { await $0.look() }
@@ -66,9 +67,10 @@ import VFS
         await FileNumber.read($0)
     }
 
-    init(window: WindowID, transfers: TransferQueueModel?) {
+    init(window: WindowID, transfers: TransferQueueModel?, staging: DropStaging? = nil) {
         self.window = window
         self.transfers = transfers
+        self.staging = staging
         manager.levelsOfUndo = 20
         manager.groupsByEvent = false
         transfers?.observe(self) { [weak self] in self?.queueChanged($0) }
@@ -167,7 +169,8 @@ import VFS
         // It waits until then, so that nothing is taken for gone that it has moved.
         defer { if run == nil { waiting.removeFirst() } }
         guard transfers.origin(of: id) == window, let job = transfers.job(id)?.job,
-            let kind = UndoStep.kind(of: job.spec.operation), let items = try? await items(of: id, transfers)
+            let kind = UndoStep.kind(of: job.spec.operation), !isFromStaging(job.spec.operation),
+            let items = try? await items(of: id, transfers)
         else { return true }
         let numbers = await numbers(of: items)
         // The user was faster.
@@ -181,6 +184,12 @@ import VFS
         }
         update()
         return true
+    }
+
+    /// Promised files: the user has never seen them where they would go back to, and that folder goes with the job.
+    private func isFromStaging(_ operation: JobSpec.Operation) -> Bool {
+        guard let staging, case .move(let sources, _) = operation else { return false }
+        return sources.contains { staging.holds($0.location) }
     }
 
     /// What the job has done since it last ended.

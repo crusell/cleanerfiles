@@ -19,6 +19,11 @@ final class PathBarViewController: NSViewController {
         }
     }
 
+    /// For spring-loading.
+    private struct CrumbID: Hashable {
+        let folder: Location
+    }
+
     private struct Crumbs: Equatable {
         let titles: [String]
         let isActive: Bool
@@ -39,6 +44,8 @@ final class PathBarViewController: NSViewController {
     }
     /// The field has closed while it had the focus.
     var onEndEditing: (() -> Void)?
+    /// Set by the pane.
+    var drops: DropController?
 
     let pathControl = PathControl()
     let field = NSTextField()
@@ -52,6 +59,7 @@ final class PathBarViewController: NSViewController {
     private(set) var resolving: Task<Void, Never>?
     private var edit: Edit?
     private var shown: Crumbs?
+    private let dropHighlight = DropHighlightView()
 
     var showsActiveRule: Bool { model.activePane == side && increasesContrast() }
 
@@ -87,6 +95,11 @@ final class PathBarViewController: NSViewController {
         pathControl.setDraggingSourceOperationMask([], forLocal: false)
         pathControl.setAccessibilityLabel(String(localized: "pane.path.label", bundle: .module))
         pathControl.setAccessibilityIdentifier("pane.path")
+        pathControl.registerForDraggedTypes(DropController.types)
+        pathControl.onDragUpdate = { [weak self] in self?.dragUpdated($0) ?? [] }
+        pathControl.onDragExit = { [weak self] in self?.dragExited() }
+        pathControl.onDrop = { [weak self] in self?.drop($0) ?? false }
+        pathControl.onDragEnd = { [weak self] in self?.dragEnded() }
 
         field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         field.cell?.isScrollable = true
@@ -165,6 +178,8 @@ final class PathBarViewController: NSViewController {
         // Items that have not changed are left in place: a click may be tracking one.
         guard crumbs != shown else { return }
         shown = crumbs
+        // It belongs to an old item. The next update of the drag puts it on the new one.
+        dropHighlight.removeFromSuperview()
         pathControl.pathItems = crumbs.titles.enumerated().map { index, title in
             let item = NSPathControlItem()
             if index == crumbs.titles.count - 1 {
@@ -192,12 +207,69 @@ final class PathBarViewController: NSViewController {
 
     @objc private func clickedCrumb() {
         let tab = pane.currentTab
-        let components = tab.location.path.components
+        // The last crumb is the current folder.
         guard let clicked = pathControl.clickedPathItem,
-            let index = pathControl.pathItems.firstIndex(where: { $0 === clicked }), index < components.count,
-            let path = try? VFSPath(components: Array(components.prefix(index)))
+            let index = pathControl.pathItems.firstIndex(where: { $0 === clicked }),
+            index < tab.location.path.components.count, let folder = folder(ofCrumb: index)
         else { return }
-        tab.navigate(to: Location(fileSystem: tab.location.fileSystem, path: path))
+        tab.navigate(to: folder)
+    }
+
+    /// The crumbs are the root and then one for each component of the path.
+    private func folder(ofCrumb index: Int) -> Location? {
+        let location = pane.currentTab.location
+        guard index <= location.path.components.count,
+            let path = try? VFSPath(components: Array(location.path.components.prefix(index)))
+        else { return nil }
+        return Location(fileSystem: location.fileSystem, path: path)
+    }
+
+    // MARK: - Drops
+
+    /// The crumb under the drag, by its place. None while the field of Go to Folder is open.
+    private func crumb(under info: any NSDraggingInfo) -> (target: DropTarget, frame: NSRect)? {
+        // The location can have changed before the crumbs have followed.
+        showCrumbs()
+        let point = pathControl.convert(info.draggingLocation, from: nil)
+        guard !pathControl.isHidden, let cell = pathControl.cell as? NSPathCell,
+            let component = cell.pathComponentCell(at: point, withFrame: pathControl.bounds, in: pathControl),
+            let index = cell.pathComponentCells.firstIndex(where: { $0 === component }),
+            let folder = folder(ofCrumb: index)
+        else { return nil }
+        let target = DropTarget(folder: folder, id: CrumbID(folder: folder)) {
+            [model, weak tab = pane.currentTab] in
+            if let tab { model.springLoading.navigate(tab, to: folder) }
+        }
+        return (target, cell.rect(of: component, withFrame: pathControl.bounds, in: pathControl))
+    }
+
+    private func dragUpdated(_ info: any NSDraggingInfo) -> NSDragOperation {
+        let crumb = crumb(under: info)
+        let operation = drops?.update(info, over: crumb?.target) ?? []
+        if let crumb, !operation.isEmpty {
+            dropHighlight.frame = crumb.frame
+            dropHighlight.needsDisplay = true
+            pathControl.addSubview(dropHighlight)
+        } else {
+            dropHighlight.removeFromSuperview()
+        }
+        return operation
+    }
+
+    private func dragExited() {
+        dropHighlight.removeFromSuperview()
+        drops?.exited()
+    }
+
+    private func drop(_ info: any NSDraggingInfo) -> Bool {
+        let target = crumb(under: info)?.target
+        dropHighlight.removeFromSuperview()
+        return drops?.perform(info, on: target) ?? false
+    }
+
+    private func dragEnded() {
+        dropHighlight.removeFromSuperview()
+        drops?.ended()
     }
 
     // MARK: - Go to Folder
@@ -281,9 +353,28 @@ private final class PathBarView: OpaqueBarView {
     }
 }
 
-/// Tells of a click before it tracks it, also of one beside the crumbs.
+/// Tells of a click before it tracks it, also of one beside the crumbs. Drags are for its owner: what `NSPathControl` does
+/// with them, which is to take the dropped file as its path, never runs.
 final class PathControl: NSPathControl {
     var onMouseDown: (() -> Void)?
+    var onDragUpdate: ((any NSDraggingInfo) -> NSDragOperation)?
+    var onDragExit: (() -> Void)?
+    var onDrop: ((any NSDraggingInfo) -> Bool)?
+    var onDragEnd: (() -> Void)?
+
+    override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(info) }
+
+    override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation { onDragUpdate?(info) ?? [] }
+
+    override func draggingExited(_ info: (any NSDraggingInfo)?) { onDragExit?() }
+
+    override func prepareForDragOperation(_ info: any NSDraggingInfo) -> Bool { true }
+
+    override func performDragOperation(_ info: any NSDraggingInfo) -> Bool { onDrop?(info) ?? false }
+
+    override func concludeDragOperation(_ info: (any NSDraggingInfo)?) {}
+
+    override func draggingEnded(_ info: any NSDraggingInfo) { onDragEnd?() }
 
     override func mouseDown(with event: NSEvent) {
         onMouseDown?()

@@ -2,7 +2,7 @@
 
 **A native dual-pane file manager for macOS: your Mac on one side, your servers on the other.**
 
-> **In development.** There is no release yet, and the app only browses local folders. What works today is listed under [Status](#status).
+> **In development.** There is no release yet, and the app works with local folders only. The first releases will be a beta for a while. What works today is listed under [Status](#status).
 
 ## What it will do
 
@@ -22,7 +22,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Technical trials | Under way, see [milestone 0](docs/roadmap.md#milestone-0-spikes) |
 | Package, app bundle, logging and file system types | Done |
 | Archives: listing and reading files in zip, tar and 7z, also zips with a password (no interface yet) | Done |
-| Saved connections: the Connections window with SFTP and SCP forms, groups, Test Connection, Connect, import and export (SCP cannot connect yet, and the hosts of `~/.ssh/config` cannot be imported yet) | Done |
+| Saved connections: the Connections window with SFTP, SCP, FTP and FTPS forms, groups, Test Connection, Connect, import and export (SCP cannot connect yet, and the hosts of `~/.ssh/config` cannot be imported yet) | Done |
 | Messages between the app and its background engine | Done |
 | Background engine: starts, checks who connects, lists local folders, and the app-side client for it, which starts it again after a crash (no interface uses it yet) | Done |
 | Window, pane, tab, history, selection, folder listing, sorting, filtering, commands and keyboard shortcuts: the logic | Done |
@@ -34,14 +34,16 @@ It will need macOS 27 and a Mac with Apple silicon.
 | "Open in CleanerFiles" for folders and files in Finder's context menu | Done; not yet tried by hand |
 | Optional row `..` at the top of each pane that leads to the enclosing folder (View › Show Parent Folder Row) | Done |
 | File commands on local folders: copy and move to the other pane (F5, F6; a move within one volume), rename in place, duplicate, new folder, new file, Move to Trash, Delete Immediately after a confirmation, and the context menu | Done |
+| Drag and drop of local items between panes, windows, tabs, the path bar, favourites and other apps, and Copy, Cut, Paste, Move Item Here and Copy Path (a move within one volume) | Done; checks at the screen open |
 | Undo and redo of a move, a rename and Move to Trash on this Mac, 20 steps for each window | Done |
+| Renaming many items of a folder at once, with names that swap or move on, in the background engine (no interface yet) | Done |
 | Inspector: the details of the selected items, folder sizes on request, and changes of permissions, tags and the locked flag as jobs of the queue | Done; permissions on a server wait for remote folders in the app |
 | Prepared transfers: collect copies and moves to several local folders (⇧F5, ⇧F6), review them in the transfer panel and start them together with Go; they are kept when you quit. Copies can be saved as a named list and sent again later | Done |
 | Transfer queue: job and item model, the journal that keeps the queue through a crash, the expansion of folders into items, the scheduler with priorities, pause, resume, cancel, reordering and the speed limit, and carrying the items out: copy, move, delete, Move to Trash, new folders, files and links, continuing an interrupted copy, recovering after a crash of the engine, trying again after an interruption, asking whether to resume or start over, pausing when the disk is full, answering conflicts, checking each copy, keeping dates, permissions and locks, and running all of it in the background engine, which keeps the queue through a quit or a crash. The transfer panel, the toolbar item, progress on the Dock icon, the question at quit and ejecting a volume in use are in the app; when an item already exists, a sheet asks what to do | Done |
 | Reading and changing local files: write, new folder, rename, delete, attributes, tags, checksums (no interface yet for checksums) | Done |
 | Copying local files and Move to Trash | Done |
 | Watching local folders for changes, and the list of mounted volumes with eject | Done |
-| FTP and FTPS: signing in to a server, TLS, reading server replies and folder listings, data connections in passive and active mode, encrypted for FTPS with the TLS session of the sign-in, and browsing, uploading, downloading with resume, renaming and deleting (not yet usable in the app) | Done |
+| FTP and FTPS: signing in to a server, TLS, reading server replies and folder listings, data connections in passive and active mode, encrypted for FTPS with the TLS session of the sign-in, and browsing, uploading, downloading with resume, renaming and deleting, with a warning before a password travels unencrypted | Done |
 | SSH: logging in through the system's `ssh` with a password, a key, a certificate, an agent or a one-time code, also through a jump host, checking and remembering host keys, and opening channels | Done |
 | Legacy SCP: reading the folder listings of servers without SFTP, the file transfer protocol and the shell commands (no connection yet) | Done |
 | SFTP: the protocol's packets, including the OpenSSH extensions, opening a session on a server, reading and writing files with resume, listing folders, renaming, deleting, copying on the server and setting dates and permissions, all through the background engine (opened from the Connections window) | Done |

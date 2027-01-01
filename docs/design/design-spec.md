@@ -309,7 +309,7 @@ The trailing accessory is a small view in the name cell (`NSTableCellView` subcl
 - Drag image: the dragged icons stacked, with the system count badge.
 - Drop on a folder row, crumb, tab or sidebar item: the target gets a 2 pt accent ring and a 14% accent fill (the standard `NSTableView` drop highlight); spring-loads after 0.6 s.
 - Drop between rows in a pane (into the current folder): 2 pt accent ring inset around the whole file view.
-- Default operation follows Finder: same volume or same server moves; different volume or server copies. ⌥ forces copy (green plus badge), ⌘ forces move, ⌃⌥ makes an alias or symlink (local only). The status bar of the target pane shows the pending action while dragging: `Copy 3 items to "assets" on web01`.
+- Default operation follows Finder: same volume or same server moves; different volume or server copies. ⌥ forces copy (green plus badge), ⌘ forces move, ⌃⌥ makes an alias or symlink (local only). The status bar of the target pane shows the pending action while dragging: `Copy 3 items to "assets" on web01`. For ⌘ over another volume it says `Items can’t be moved to another volume yet`.
 - Invalid target (read-only archive, no permission, S3 bucket list root): no highlight, the cursor shows the system "not allowed" badge, and the status bar says why.
 - Drops from other apps and from Finder are accepted everywhere a pane drop is. Drags to Finder and other apps from remote panes use file promises; a transfer row appears.
 - Use the pasteboard-writer delegate methods and gesture-based dragging, not `mouseDown` overrides.
