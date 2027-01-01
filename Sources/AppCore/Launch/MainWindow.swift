@@ -15,7 +15,7 @@ public final class MainWindow {
     public let prompts: PromptQueue?
     public let conflicts: ConflictModel?
     public let coordinator: PromptCoordinator?
-    private let services: FolderServices
+    let services: FolderServices
     private let openFile: @MainActor (URL) -> Void
     private let store: WindowStore?
 
@@ -146,6 +146,14 @@ public final class MainWindows {
     private lazy var eject = EjectModel(
         transfers: transfers, leave: { [weak self] in self?.leave(volume: $0) }, eject: services.eject)
 
+    /// The model of the Connections window. nil where nothing connects.
+    public private(set) lazy var connections: ConnectionsModel? = coordinator.map { coordinator in
+        ConnectionsModel(
+            list: ConnectionListModel(library: sidebar.library, coordinator: coordinator),
+            test: ConnectionTestModel(coordinator: coordinator), coordinator: coordinator,
+            window: { [weak self] in self?.frontmost })
+    }
+
     /// `tags` are the names of the system's labels, and `openFile` opens a file in its default app. AppCore does not
     /// import AppKit. The windows are kept in `defaults`, but not when the arguments name the folders to open. The
     /// settings are kept there in either case.
@@ -213,6 +221,8 @@ public final class MainWindows {
     // MARK: - All windows
 
     private var open: [MainWindow] { windows.values.compactMap(\.window) }
+
+    private var frontmost: MainWindow? { prompts?.openWindows.lazy.compactMap { self.windows[$0]?.window }.first }
 
     private var openTabs: [TabModel] { open.flatMap { $0.model.panes.first.tabs + $0.model.panes.second.tabs } }
 

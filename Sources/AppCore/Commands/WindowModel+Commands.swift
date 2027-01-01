@@ -174,7 +174,7 @@ extension WindowModel {
         case .reload, .switchPane, .newWindow, .newTab, .closeTab, .closeWindow, .go, .selectAll, .moveFocusRowUp,
             .moveFocusRowDown, .toggleFocusRow, .home, .desktop, .documents, .downloads, .goToFolder,
             .sameFolderInOtherPane, .focusNextRegion, .focusPreviousRegion, .filterInPane, .help,
-            .keyboardShortcuts, .bigger, .smaller:
+            .keyboardShortcuts, .bigger, .smaller, .connections:
             return .enabled
         case .setViewMode(let mode):
             return CommandState(

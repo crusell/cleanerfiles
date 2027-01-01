@@ -49,6 +49,17 @@ public struct FolderServices: Sendable {
         self.search = search
     }
 
+    /// The same services, which also reach the folders of a connection.
+    package func reaching(
+        _ connections: @escaping @Sendable (ConnectionID) -> any FileSystem
+    ) -> FolderServices {
+        var copy = self
+        copy.fileSystem = { [fileSystem] id in
+            if case .connection(let connection) = id { connections(connection) } else { fileSystem(id) }
+        }
+        return copy
+    }
+
     public static let system: FolderServices = {
         let local = LocalFS()
         return FolderServices(

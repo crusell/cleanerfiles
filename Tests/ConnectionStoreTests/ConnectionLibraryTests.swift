@@ -371,6 +371,64 @@ struct Unit_App_ConnectionStoreLibrary {
         #expect(names(try await reload(folder)) == ["new", "edited"])
     }
 
+    @Test("An edit changes the stored record in its place, and a new group puts it last there")
+    func edit() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        let group = ConnectionGroup(name: "g")
+        try await library.save(group)
+        try await library.save(connection("other", group: group.id))
+        let a = connection("a")
+        try await library.save(a)
+        try await library.save(connection("b"))
+
+        let edited = try await library.edit(a.id) {
+            $0.name = "a2"
+            $0.localFolder = "/Users/test/Sites"
+        }
+        var stored = try await reload(folder)
+        #expect(names(stored) == ["a2", "b"])
+        #expect(edited == stored.connections.first { $0.id == a.id })
+        #expect(edited?.localFolder == "~/Sites")
+
+        let moved = try await library.edit(a.id) { $0.groupID = group.id }
+        stored = try await reload(folder)
+        #expect(names(stored, in: group.id) == ["other", "a2"])
+        #expect(names(stored) == ["b"])
+        #expect(moved?.sortIndex == 1)
+    }
+
+    @Test("An edit of a connection that is gone changes nothing")
+    func editGone() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let library = try folder.open()
+        let gone = connection("gone")
+        try await library.save(gone)
+        try await library.deleteConnection(gone.id)
+        let contents = await library.contents
+        #expect(try await library.edit(gone.id) { $0.name = "back" } == nil)
+        #expect(await library.contents == contents)
+        #expect(try await reload(folder) == contents)
+    }
+
+    @Test("An edit to an invalid value is refused, also one that leaves an invalid record as it is")
+    func editInvalid() async throws {
+        let folder = Folder()
+        defer { folder.remove() }
+        let bad = connection("bad", host: "-x")
+        var good = connection("good")
+        good.sortIndex = 1
+        try folder.write("connections.json", encodeStoreData(ConnectionsFile(connections: [bad, good], groups: [])))
+        let library = try folder.open()
+        let contents = await library.contents
+        await #expect(throws: VFSError.nameInvalid("host")) { try await library.edit(good.id) { $0.host = "-x" } }
+        await #expect(throws: VFSError.nameInvalid("host")) { try await library.edit(bad.id) { _ in } }
+        #expect(await library.contents == contents)
+        #expect(try await reload(folder) == contents)
+    }
+
     @Test("A new invalid record is refused and nothing is written")
     func invalidNew() async throws {
         let folder = Folder()

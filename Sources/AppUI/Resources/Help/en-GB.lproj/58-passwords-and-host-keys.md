@@ -12,9 +12,11 @@ The server may also ask a question of its own, for example for a one-time code. 
 
 Tick **Remember in Keychain** to save a password or passphrase. It is saved only after the server has accepted it and the connection is made, so a wrong one is never saved. If the Keychain cannot be used, you are simply asked again next time.
 
-The box is not shown for a connection that is not saved, or after two wrong tries in a row. A passphrase is also not saved if the same login then asks for a password or another passphrase.
+The box is not shown for a connection that is not saved, for a connection whose authentication is **Ask Each Time**, or after two wrong tries in a row. It is also not shown during **Test Connection**. A passphrase is also not saved if the same login then asks for a password or another passphrase.
 
-A saved secret is used without asking. If the server rejects it, the sheet appears. If the address or user of the connection has changed since it was saved, the sheet says so and you type the secret again.
+You can also type a password or passphrase in the Connections window. See the topic Connections.
+
+A saved secret is used without asking, except by **Test Connection**. If the server rejects it, the sheet appears. If the address or user of the connection has changed since it was saved, the sheet says so and you type the secret again.
 
 ## What a host key is
 

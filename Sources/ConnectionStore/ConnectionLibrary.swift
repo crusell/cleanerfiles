@@ -141,6 +141,24 @@ public actor ConnectionLibrary {
         }
     }
 
+    /// Edits a stored record in one step with the write. nil, and no change, when it is gone. A new group puts it last
+    /// there.
+    package func edit(_ id: ConnectionID, _ body: (inout ConnectionSpec) -> Void) throws -> ConnectionSpec? {
+        try update { contents in
+            guard let position = contents.connections.firstIndex(where: { $0.id == id }) else { return }
+            var spec = contents.connections[position]
+            body(&spec)
+            spec = spec.abbreviatingHome(home)
+            // Also when nothing changed, as in `save`.
+            try spec.validate()
+            if spec.groupID != contents.connections[position].groupID {
+                spec.sortIndex = contents.connections.count { $0.groupID == spec.groupID }
+            }
+            contents.connections[position] = spec
+        }
+        return contents.connections.first { $0.id == id }
+    }
+
     public func deleteConnection(_ id: ConnectionID) throws {
         try update { $0.connections.removeAll { $0.id == id } }
     }

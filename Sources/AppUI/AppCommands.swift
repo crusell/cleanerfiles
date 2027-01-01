@@ -40,6 +40,7 @@ struct AppCommands: Commands {
         case .help, .keyboardShortcuts:
             help.show(command == .help ? nil : HelpTopic.keyboardShortcuts)
             openWindow(id: HelpWindow.sceneID)
+        case .connections: openWindow(id: ConnectionsWindow.sceneID)
         // Another window, such as the About panel, has no model.
         case .closeTab where window == nil, .closeWindow where window == nil:
             NSApplication.shared.keyWindow?.performClose(nil)
@@ -102,7 +103,7 @@ struct MenuItems: View {
     private func state(of command: Command) -> CommandState {
         if let window { return window.menuState(of: command) }
         return switch command {
-        case .newWindow, .closeTab, .closeWindow, .help, .keyboardShortcuts: .enabled
+        case .newWindow, .closeTab, .closeWindow, .connections, .help, .keyboardShortcuts: .enabled
         default: .disabled(.notAvailableYet)
         }
     }
