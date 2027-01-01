@@ -560,7 +560,7 @@ One `NSPasteboardItem` (or writer) per dragged entry:
 | Local file or folder | Also `public.file-url`. |
 | Remote entry or archive member | Also an `NSFilePromiseProvider` whose `fileType` is the content type from the file extension, or `public.folder` for a directory. An extension whose type is not data gives `public.data`. |
 
-Source operation masks: local entries allow copy, move and link; remote entries allow copy only when dragged to another application, so a remote source is never deleted by an external drop. The mask is asked for at each drag, from the folder that the view then shows. Dropping on the Dock's Trash is not supported.
+Source operation masks: local entries allow copy, move and link; remote entries allow copy only when dragged to another application, so a remote source is never deleted by an external drop. The mask is that of the folder in which the drag began, also when spring-loading opens another one in the same tab. Dropping on the Dock's Trash is not supported.
 
 ### 4.2 Dragging remote files out: `NSFilePromiseProvider`
 
@@ -570,7 +570,7 @@ Source operation masks: local entries allow copy, move and link; remote entries 
 - `filePromiseProvider(_:writePromiseTo:)` submits a copy `JobSpec` whose source is the entry's `Location` and whose destination is the local folder and file name of the URL the system passed. Its conflict policy is Ask, its origin is the window of the drag, and it has `destinationIsHeld` (local-files.md section 5.1). The engine fetches the file, and the promise ends with the job. A folder promise copies the whole tree.
 - `operationQueue(for:)` returns a dedicated background `OperationQueue`, never the main queue, so the receiving application is not blocked on our main thread. A running job does not hold the queue.
 
-The other application is told that the file is there only when the job has completed and the item was not skipped. A job that was cancelled, or whose item was skipped in a question, ends the promise with `CocoaError.userCancelled`; every other end with `CocoaError.fileWriteUnknown`, without the text of a server. What a folder that failed halfway has written stays, as for any other copy.
+The other application is told that the file is there only when the job has completed and the item was not skipped. A job that was cancelled, or whose item was skipped in a question, ends the promise with `CocoaError.userCancelled`, one that Keep Both has given another name with `CocoaError.fileWriteFileExists`, because the other application would take the old file; every other end with `CocoaError.fileWriteUnknown`, without the text of a server. The job goes to the folder itself when the URL names it through a symbolic link. A dragged link arrives as a link, as in any other copy. When the engine takes none of the jobs of a drag, one alert says so. What a folder that failed halfway has written stays, as for any other copy.
 
 There is one job per promised top-level item. The jobs appear in the Transfers panel like any other transfer.
 

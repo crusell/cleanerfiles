@@ -602,6 +602,22 @@ struct Unit_App_DropToJob {
         #expect(ends.values == [isThere ? .completed : nil])
     }
 
+    @Test("A job whose row was missed has gone also when only other rows change")
+    func onEndMissed() async throws {
+        let (fixture, ends, other) = (try DropFixture(), Recorder<JobState?>(), UUID())
+        let transfers = try #require(fixture.window.transfers)
+        try await transfers.load([transferJob(other, .running)], from: fixture.double)
+        let task = submit(fixture, ends)
+        try await fixture.double.nextSubmit().reply(.jobID(UUID()))
+        try await fixture.double.next(.listJobs).fail(.timedOut)
+        _ = await task.value
+        try await fixture.double.settle()
+        #expect(ends.values.isEmpty)
+        try await transfers.load([transferJob(other, .paused, revision: 1)], from: fixture.double)
+        try await until { !ends.values.isEmpty }
+        #expect(ends.values == [nil])
+    }
+
     @Test("A job that the engine does not take gives no identifier, a reason and no end")
     func notTaken() async throws {
         let (fixture, ends) = (try DropFixture(), Recorder<JobState?>())

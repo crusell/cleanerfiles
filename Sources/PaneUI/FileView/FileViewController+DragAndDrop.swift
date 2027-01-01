@@ -15,7 +15,8 @@ enum DropPlace: Equatable {
 extension FileViewController {
     /// What other apps, and the Dock with its Trash, may do with an item of a server: never move or delete it.
     func dragOperations(for context: NSDraggingContext) -> NSDragOperation {
-        context == .withinApplication || folder.location.fileSystem == .local ? [.copy, .move, .link] : .copy
+        let isLocal = (draggedFileSystem ?? folder.location.fileSystem) == .local
+        return context == .withinApplication || isLocal ? [.copy, .move, .link] : .copy
     }
 
     func connectDragAndDrop() {
@@ -65,6 +66,7 @@ extension FileViewController {
         // There can be 100,000 of them, and their writers have just been made.
         let locations = rows.compactMap { offered[$0] ?? draggedEntry(ofRow: $0).flatMap(location) }
         offered = [:]
+        draggedFileSystem = locations.first?.fileSystem
         drops?.began(
             locations, sequenceNumber: session.draggingSequenceNumber,
             changeCount: session.draggingPasteboard.changeCount)
@@ -73,6 +75,7 @@ extension FileViewController {
     func dragEnded(_ session: NSDraggingSession) {
         drops?.sourceEnded(sequenceNumber: session.draggingSequenceNumber)
         dragSource = nil
+        draggedFileSystem = nil
     }
 
     // MARK: - Dropping

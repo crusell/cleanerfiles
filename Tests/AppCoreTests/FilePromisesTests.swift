@@ -13,13 +13,14 @@ private final class PromisedItem {
     let double = JobEngineDouble()
     let transfers: TransferQueueModel
     let item: Location
-    let url = URL(filePath: "/target/renamed 2.txt")
+    let url: URL
     let id = UUID()
     /// nil once it has been closed.
     var window: WindowModel?
-    private let commands: FileCommandsModel
+    let commands: FileCommandsModel
 
-    init() throws {
+    init(at url: URL = URL(filePath: "/target/renamed 2.txt")) throws {
+        self.url = url
         let server = FileSystemID.connection(UUID())
         item = try location("a.txt", in: server)
         transfers = TransferQueueModel(engine: double.engine)
@@ -45,6 +46,20 @@ private final class PromisedItem {
         job.counters.itemsDone = done
         job.counters.itemsSkipped = skipped
         return job
+    }
+
+    /// The engine says where the item of the job is. Something in it can have gone elsewhere.
+    func arrive(at place: VFSPath? = nil) async throws {
+        func item(_ number: JobItemID, _ path: VFSPath, _ result: VFSPath?) -> JobItem {
+            JobItem(
+                id: number, jobID: id, kind: .file, action: .copy, source: self.item,
+                destination: Location(fileSystem: .local, path: path), size: 0, bytesDone: 0, state: .done,
+                lastError: nil, conflict: nil, resultPath: result, resultSnapshot: nil, wasServerSide: false,
+                verification: .notRun, warnings: [], previousAttributes: nil)
+        }
+        let path = try VFSPath(components: [name("target"), name("renamed 2.txt")])
+        let items = [item(1, path, place), item(2, try path.appending(name("x")), try path.appending(name("x 2")))]
+        try await double.next(.jobItems(id, page: 0)).reply(.jobItems(JobItemPage(items: items, hasMore: true)))
     }
 
     /// The engine takes the job, and it runs.
@@ -73,6 +88,7 @@ struct Unit_App_FilePromises {
             ])
         #expect(fixture.transfers.origin(of: fixture.id) == fixture.window?.id)
         try await fixture.transfers.load([fixture.job(.completed)], from: fixture.double)
+        try await fixture.arrive()
         #expect(await fulfilled.value == nil)
     }
 
@@ -96,6 +112,7 @@ struct Unit_App_FilePromises {
         let fulfilled = fixture.fulfil()
         try await fixture.take()
         try await fixture.transfers.load([fixture.job(.completed, done: 3, skipped: 1)], from: fixture.double)
+        try await fixture.arrive()
         #expect(await fulfilled.value == nil)
     }
 
@@ -113,6 +130,7 @@ struct Unit_App_FilePromises {
         try await fixture.double.settle()
         #expect(ends.values.isEmpty)
         try await fixture.transfers.load([fixture.job(.completed, revision: 2)], from: fixture.double)
+        try await fixture.arrive()
         await watch.value
     }
 
@@ -124,6 +142,7 @@ struct Unit_App_FilePromises {
         try await fixture.transfers.load(
             [fixture.job(isDone ? .completed : .failed, done: isDone ? 1 : 0)], from: fixture.double)
         submit.reply(.jobID(fixture.id))
+        if isDone { try await fixture.arrive() }
         #expect(await (fulfilled.value == nil) == isDone)
     }
 
@@ -157,6 +176,49 @@ struct Unit_App_FilePromises {
         // Without one, a question goes to the front window, as it does for a window that has gone.
         #expect(fixture.transfers.origin(of: fixture.id) == (closesBefore ? nil : window))
         try await fixture.transfers.load([fixture.job(.completed)], from: fixture.double)
+        try await fixture.arrive()
         #expect(await fulfilled.value == nil)
+    }
+
+    @Test("An item that Keep Both has given another name is an error, because the other app would take the old one")
+    func keptBoth() async throws {
+        let fixture = try PromisedItem()
+        let fulfilled = fixture.fulfil()
+        try await fixture.take()
+        try await fixture.transfers.load([fixture.job(.completed)], from: fixture.double)
+        try await fixture.arrive(at: try path("target", "renamed 2 2.txt"))
+        #expect(await fulfilled.value?.code == .fileWriteFileExists)
+    }
+
+    @Test("The job goes to the folder itself when the other app names it through a link")
+    func linkedFolder() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (real, link) = (folder.appending(path: "real"), folder.appending(path: "link"))
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        let fixture = try PromisedItem(at: link.appending(path: "b.txt"))
+        let fulfilled = fixture.fulfil()
+        let submit = try await fixture.double.nextSubmit()
+        guard case .copy(let sources, let destination) = fixture.specs.first?.operation else {
+            Issue.record("No copy")
+            return
+        }
+        #expect(sources.map(\.newName) == [name("b.txt")])
+        #expect(destination.path.components.suffix(2) == [name(folder.lastPathComponent), name("real")])
+        submit.fail(.timedOut)
+        _ = await fulfilled.value
+    }
+
+    @Test("When the engine takes none of the items of a drag, the user is told once")
+    func oneAlert() async throws {
+        let fixture = try PromisedItem()
+        let fulfilled = (0..<3).map { _ in fixture.fulfil() }
+        for _ in fulfilled { try await fixture.double.nextSubmit().fail(.insufficientSpace) }
+        for task in fulfilled { #expect(await task.value?.code == .fileWriteUnknown) }
+        let prompt = try #require(fixture.commands.prompt)
+        #expect(prompt.kind == .failed(.copy, .insufficientSpace))
+        fixture.commands.dismiss(prompt.id)
+        #expect(fixture.commands.prompt == nil)
     }
 }

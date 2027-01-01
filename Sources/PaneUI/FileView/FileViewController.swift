@@ -77,6 +77,8 @@ public class FileViewController: NSViewController, FileView {
     var dropTarget: DropTarget?
     /// What the writers of a drag that is about to begin have been made for, by row.
     var offered: [Int: Location] = [:]
+    /// Of the items that are being dragged out. Spring-loading can show another folder here meanwhile.
+    var draggedFileSystem: FileSystemID?
     /// This controller itself, while a drag that began in its view goes on.
     var dragSource: FileViewController?
     /// Replaced by tests, which must not open a menu.

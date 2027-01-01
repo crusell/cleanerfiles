@@ -127,4 +127,28 @@ struct Unit_App_PromisedItem {
         try await app.wait { app.fileView.folder.location.fileSystem == server }
         #expect(try mask(.outsideApplication) == .copy)
     }
+
+    @Test(
+        "A drag keeps what it allows when its own tab opens another folder under the pointer",
+        arguments: [true, false])
+    func maskOfTheDrag(isRemote: Bool) async throws {
+        let app = try await remoteApp()
+        defer { app.close() }
+        let (remote, local) = (Location(fileSystem: server, path: path("left")), app.location("left"))
+        func show(_ location: Location) async throws {
+            app.left.navigate(to: location)
+            try await app.wait {
+                app.fileView.folder.location == location && app.fileView.dragWriter(forRow: 0) != nil
+            }
+        }
+        try await show(isRemote ? remote : local)
+        let (view, session) = (app.fileView, SessionDouble.make(TestPasteboard()))
+        let mask: NSDragOperation = isRemote ? .copy : [.copy, .move, .link]
+        #expect(view.dragOperations(for: .outsideApplication) == mask)
+        view.dragBegan(session, rows: [0])
+        try await show(isRemote ? local : remote)
+        #expect(view.dragOperations(for: .outsideApplication) == mask)
+        view.dragEnded(session)
+        #expect(view.dragOperations(for: .outsideApplication) != mask)
+    }
 }
