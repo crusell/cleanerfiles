@@ -25,6 +25,9 @@ import VFS
     let window: WindowModel
     private let obstacle = Recorder<UndoObstacle?>()
     private let gone = Recorder<Set<VFSPath>>()
+    private let away = Recorder<Set<VFSPath>>()
+    /// The disk answers after this.
+    let onLook = Recorder<@Sendable (UndoNeeds) async -> Void>()
 
     var undo: UndoModel { window.undo }
 
@@ -40,10 +43,14 @@ import VFS
             first: PaneModel(tab: TabModel(location: root)), second: PaneModel(tab: TabModel(location: root)),
             transfers: transfers)
         link.bench = self
-        undo.look = { [obstacle, gone] needs in
-            UndoFinding(
-                gone: (gone.values.last ?? []).intersection(needs.items.map(\.path)),
-                obstacle: obstacle.values.last ?? nil)
+        undo.look = { [obstacle, gone, away, onLook] needs in
+            await onLook.values.last?(needs)
+            let items = Set(needs.items.map(\.path))
+            let gone = items.intersection(gone.values.last ?? [])
+            let missing = gone.union(items.intersection(away.values.last ?? []))
+            return UndoFinding(
+                missing: missing, gone: gone,
+                obstacle: missing == items ? .itemsAreMissing : obstacle.values.last ?? nil)
         }
     }
 
@@ -52,6 +59,9 @@ import VFS
 
     /// These items do not exist from now on.
     func setGone(_ paths: [String]...) throws { gone.append(Set(try paths.map { try place($0) })) }
+
+    /// These items are not there now, and can come back.
+    func setAway(_ paths: [String]...) throws { away.append(Set(try paths.map { try place($0) })) }
 
     private func answer(_ request: Request) async throws -> Reply {
         switch request {
@@ -619,6 +629,74 @@ struct Unit_App_Undo {
         #expect(bench.window.fileCommands.prompt?.kind == .cannotUndo(.redo, .itemsAreMissing))
     }
 
+    /// Another item can be in the place of one that is away.
+    @Test func whatIsNotThereStaysInTheStepAndNotInTheJob() async throws {
+        let bench = try Bench()
+        try await bench.run(
+            try move("x", "y"), try ["x", "y"].map { try item(.moveByRename, ["a", $0], ["b", $0]) })
+        try bench.setAway(["b", "x"])
+        let job = try await bench.press(.undo)
+        #expect(bench.specs.last == (try back([SourceRef(location: location("b", "y"))], to: "a")))
+        bench.end(job, [try item(.moveByRename, ["b", "y"], ["a", "y"])])
+        try await bench.settle()
+        #expect(
+            bench.window.fileCommands.prompt?.kind
+                == .undoFailed(.undo, names: ["x"], .notFound(try place(["b", "x"]))))
+        #expect(bench.undo.undo == UndoOffer(kind: .move, count: 1, obstacle: .itemsAreMissing))
+        try bench.setAway()
+        bench.undo.checkObstacles()
+        try await bench.settle()
+        _ = try await bench.press(.undo)
+        #expect(bench.specs.last == (try back([SourceRef(location: location("b", "x"))], to: "a")))
+    }
+
+    @Test func aPausedJobDoesNotStopTheRestFromGoingBack() async throws {
+        let bench = try Bench()
+        try await bench.run(
+            try move("x", "y"), try ["x", "y"].map { try item(.moveByRename, ["a", $0], ["b", $0]) })
+        _ = try await bench.transfers.submit(JobSpec(operation: try move("z")), from: bench.window.id)
+        await bench.transfers.listed()
+        try bench.setGone(["b", "x"])
+        let job = try await bench.press(.undo)
+        #expect(bench.specs.last == (try back([SourceRef(location: location("b", "y"))], to: "a")))
+        bench.end(job, [try item(.moveByRename, ["b", "y"], ["a", "y"])])
+        try await bench.settle()
+        // The paused job can still have it.
+        #expect(bench.undo.undo?.count == 1)
+    }
+
+    /// The engine has the job, and its row is still to come.
+    @Test func nothingIsDroppedBeforeTheRowOfAJobIsThere() async throws {
+        let bench = try Bench()
+        try await bench.run(try move("x"), [item(.moveByRename, ["a", "x"], ["b", "x"])])
+        bench.listError = .connectionLost
+        let second = try await bench.transfers.submit(JobSpec(operation: try move("x")), from: bench.window.id)
+        try await bench.settle()
+        #expect(bench.transfers.job(second) == nil)
+        try bench.setGone(["b", "x"])
+        bench.undo.checkObstacles()
+        try await bench.settle()
+        #expect(bench.undo.undo?.count == 1)
+    }
+
+    /// The volume of the next step takes its time, and the menu must not name the one that was dropped.
+    @Test func theNextStepIsOfferedAtOnce() async throws {
+        let bench = try Bench()
+        try await bench.run(try move("x"), [item(.moveByRename, ["a", "x"], ["b", "x"])])
+        try await bench.run(.trash(targets: [try location("a", "y")]), [item(.trash, ["a", "y"], result: ["T", "y"])])
+        let x = try place(["b", "x"])
+        bench.onLook.append { needs in
+            guard needs.items.contains(where: { $0.path == x }) else { return }
+            try? await Task.sleep(for: .seconds(60))
+        }
+        try bench.setGone(["T", "y"])
+        bench.undo.checkObstacles()
+        try await bench.settle()
+        #expect(bench.undo.undo?.kind == .move)
+        bench.onLook.append { _ in }
+        bench.undo.checkObstacles()
+    }
+
     /// The second job has moved on what the first one moved. Undoing the second brings it back for the first.
     @Test func nothingIsDroppedWhileAJobOfTheWindowMovesItems() async throws {
         let bench = try Bench()
@@ -729,8 +807,10 @@ struct Unit_App_Undo {
         let gone = try root.appending("to").appending("gone")
         #expect(try await look(["x"], to: from) == UndoFinding())
         // One that is left is enough.
-        #expect(try await look(["gone", "x"], to: from) == UndoFinding(gone: [gone]))
-        #expect(try await look(["gone"], to: from) == UndoFinding(gone: [gone], obstacle: .itemsAreMissing))
+        #expect(try await look(["gone", "x"], to: from) == UndoFinding(missing: [gone], gone: [gone]))
+        #expect(
+            try await look(["gone"], to: from)
+                == UndoFinding(missing: [gone], gone: [gone], obstacle: .itemsAreMissing))
         #expect(try await look(["x"], to: root.appending("gone")).obstacle == .folderIsMissing)
         #expect(try await look(["x"], to: DiskFileSystem.path("/dev")).obstacle == .needsOneVolume)
     }
@@ -753,23 +833,26 @@ struct Unit_App_Undo {
         let number = try #require(numbers[x])
         #expect(await look(x, number) == UndoFinding())
         #expect(await look(link, numbers[link]) == UndoFinding())
+        // exFAT, for example, gives an empty file another number when it changes. So the numbers of such a volume are not used.
+        let device = try DiskFileSystem.path("/dev/null")
+        #expect(await FileNumber.read([device]).isEmpty)
         // What could not be read does not count against it.
         #expect(await look(x, nil) == UndoFinding())
 
         // The volume came back with another device number, or another volume is in its place.
         let elsewhere = FileNumber(device: number.device + 1, inode: number.inode)
         #expect(await look(x, elsewhere) == UndoFinding())
-        #expect(await look(link, elsewhere) == UndoFinding(obstacle: .itemsAreMissing))
+        #expect(await look(link, elsewhere) == UndoFinding(missing: [link], obstacle: .itemsAreMissing))
 
         #expect(rename(DiskFileSystem.filePath(x), DiskFileSystem.filePath(try root.appending("old"))) == 0)
-        #expect(await look(x, number) == UndoFinding(gone: [x], obstacle: .itemsAreMissing))
-        #expect(await look(x, elsewhere) == UndoFinding(obstacle: .itemsAreMissing))
+        #expect(await look(x, number) == UndoFinding(missing: [x], gone: [x], obstacle: .itemsAreMissing))
+        #expect(await look(x, elsewhere) == UndoFinding(missing: [x], obstacle: .itemsAreMissing))
         try await disk.writeFile(x, Data())
-        #expect(await look(x, number) == UndoFinding(gone: [x], obstacle: .itemsAreMissing))
+        #expect(await look(x, number) == UndoFinding(missing: [x], gone: [x], obstacle: .itemsAreMissing))
 
         // Without the folder it can come back.
         #expect(
             rename(DiskFileSystem.filePath(folder), DiskFileSystem.filePath(try root.appending("away"))) == 0)
-        #expect(await look(x, number) == UndoFinding(obstacle: .itemsAreMissing))
+        #expect(await look(x, number) == UndoFinding(missing: [x], obstacle: .itemsAreMissing))
     }
 }

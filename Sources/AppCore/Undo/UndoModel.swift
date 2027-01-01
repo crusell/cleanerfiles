@@ -39,8 +39,8 @@ import VFS
         var hadRow: Set<JobID> = []
         /// Of the jobs that have ended.
         var items: [JobItem] = []
-        /// Those that were gone before it began.
-        var gone: [VFSPath] = []
+        /// Those that were missing before it began.
+        var missing: Set<VFSPath> = []
         /// Why one of them was not accepted, or could do nothing.
         var error: VFSError?
         /// Nobody knows what one of them has done.
@@ -84,21 +84,21 @@ import VFS
         run = Run(step: step, direction: direction)
         Task {
             var finding = await look(step.needs(direction))
-            // Something else can have their paths, so they must not be in the jobs.
-            while !finding.gone.isEmpty, !isMovingItems {
+            run?.missing = finding.missing
+            while !finding.gone.isEmpty, !isMovingItems, !step.isEmpty(direction) {
                 step.forget(finding.gone, direction)
-                run?.gone += finding.gone
-                if step.isEmpty(direction) { break }
                 finding = await look(step.needs(direction))
+                run?.missing.formUnion(finding.missing)
             }
-            if let obstacle = finding.gone.isEmpty ? finding.obstacle : .itemsAreMissing {
+            if let obstacle = step.isEmpty(direction) ? .itemsAreMissing : finding.obstacle {
                 step.obstacle = obstacle
                 run = nil
                 settle(step)
                 update()
                 onPrompt?(.cannotUndo(direction, obstacle))
             } else {
-                for spec in step.specs(direction) {
+                // Something else can have the path of an item that is missing.
+                for spec in step.specs(direction, without: finding.missing) {
                     do {
                         let job = try await transfers.submit(spec, from: window)
                         if direction == .undo { reverses[job] = Reverse(step: step, original: step.job) }
@@ -248,9 +248,9 @@ import VFS
     private func finish(_ run: Run, _ numbers: [VFSPath: FileNumber]) {
         let step = run.step
         let failed = run.items.filter { $0.state == .failed }
-        let error = failed.first?.lastError ?? run.error ?? run.gone.first.map { .notFound($0) }
+        let error = failed.first?.lastError ?? run.error ?? run.missing.first.map { .notFound($0) }
         if let error, error != .cancelled {
-            let names = run.gone.map(\.name) + failed.compactMap { $0.source?.path.name }
+            let names = run.missing.map(\.name).sorted() + failed.compactMap { $0.source?.path.name }
             onPrompt?(.undoFailed(run.direction, names: names, error))
         }
         if run.isLost {
@@ -288,10 +288,7 @@ import VFS
     private var isMovingItems: Bool {
         guard let transfers else { return false }
         return !waiting.isEmpty || transfers.isSubmitting
-            || transfers.order.contains { id in
-                guard transfers.origin(of: id) == window, let job = transfers.job(id)?.job else { return false }
-                return !job.state.isTerminal && UndoStep.kind(of: job.spec.operation) != nil
-            }
+            || transfers.hasUnfinishedJob(of: window) { UndoStep.kind(of: $0) != nil }
     }
 
     // MARK: - Steps
@@ -350,6 +347,8 @@ import VFS
                     }
                     step.forget(finding.gone, direction)
                     settle(step)
+                    // The look at the next one can take long.
+                    show()
                 }
             }
             if !Task.isCancelled { show() }

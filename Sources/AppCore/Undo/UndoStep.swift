@@ -126,15 +126,17 @@ public enum UndoObstacle: Hashable, Sendable {
         }
     }
 
-    func specs(_ direction: UndoDirection) -> [JobSpec] {
+    /// Without the items that are missing.
+    func specs(_ direction: UndoDirection, without missing: Set<VFSPath>) -> [JobSpec] {
         switch direction {
         case .undo:
-            groups.now.map { group in
-                JobSpec(
-                    operation: reverse(group.changes, in: Location(fileSystem: .local, path: group.folder)),
-                    origin: .undo)
+            groups.now.compactMap { group in
+                let changes = group.changes.filter { !missing.contains($0.to) }
+                guard !changes.isEmpty else { return nil }
+                return JobSpec(
+                    operation: reverse(changes, in: Location(fileSystem: .local, path: group.folder)), origin: .undo)
             }
-        case .redo: [again]
+        case .redo: [again(undone.filter { !missing.contains($0.from) })]
         }
     }
 
@@ -158,7 +160,7 @@ public enum UndoObstacle: Hashable, Sendable {
     }
 
     /// The original job, without the items that were not undone: something else can have their names by now.
-    private var again: JobSpec {
+    private func again(_ undone: [Change]) -> JobSpec {
         let paths = Set(undone.map(\.from))
         var spec = spec
         switch spec.operation {
@@ -216,7 +218,8 @@ extension JobItem {
     var place: VFSPath? { resultPath ?? destination?.path }
 }
 
-/// Tells a file from another that has its path later.
+/// Tells a file from another that has its path later. Only of a volume whose numbers stay: exFAT, for example, gives an
+/// empty file another number whenever it changes.
 struct FileNumber: Hashable, Sendable {
     let device: dev_t
     let inode: ino_t
@@ -225,11 +228,23 @@ struct FileNumber: Hashable, Sendable {
     static func read(_ paths: [VFSPath]) async -> [VFSPath: FileNumber] {
         await offMain {
             var numbers: [VFSPath: FileNumber] = [:]
+            var areLasting: [dev_t: Bool] = [:]
             for path in paths {
-                if case .success(let number?) = find(path, followsLink: false) { numbers[path] = number }
+                guard case .success(let number?) = find(path, followsLink: false) else { continue }
+                let isLasting = areLasting[number.device] ?? isNamedByNumbers(path)
+                areLasting[number.device] = isLasting
+                if isLasting { numbers[path] = number }
             }
             return numbers
         }
+    }
+
+    /// Whether the volume lets an item be named by its numbers.
+    private static func isNamedByNumbers(_ path: VFSPath) -> Bool {
+        var volume = statfs()
+        // The path itself can be a link to another volume.
+        let result = path.parent.flatMap(fileURL)?.withUnsafeFileSystemRepresentation { $0.map { statfs($0, &volume) } }
+        return result == 0 && Int32(bitPattern: volume.f_flags) & MNT_DOVOLFS != 0
     }
 
     struct Missing: Error {}
@@ -258,7 +273,9 @@ struct FileNumber: Hashable, Sendable {
 
 /// What the disk says about the needs of a step.
 struct UndoFinding: Equatable, Sendable {
-    /// These items will not come back.
+    /// These items are not there. Another one can have the path.
+    var missing: Set<VFSPath> = []
+    /// Those of them that will not come back.
     var gone: Set<VFSPath> = []
     var obstacle: UndoObstacle?
 }
@@ -282,16 +299,14 @@ struct UndoNeeds: Equatable, Sendable {
     func look() async -> UndoFinding { await FileNumber.offMain { find() } }
 
     private func find() -> UndoFinding {
-        var gone: Set<VFSPath> = []
-        var isThere = false
+        var finding = UndoFinding()
         for item in items {
-            switch Self.state(of: item) {
-            case .there: isThere = true
-            case .gone: gone.insert(item.path)
-            case .away: break
-            }
+            let state = Self.state(of: item)
+            if state != .there { finding.missing.insert(item.path) }
+            if state == .gone { finding.gone.insert(item.path) }
         }
-        return UndoFinding(gone: gone, obstacle: obstacle(isThere: isThere))
+        finding.obstacle = obstacle(isThere: items.contains { !finding.missing.contains($0.path) })
+        return finding
     }
 
     private func obstacle(isThere: Bool) -> UndoObstacle? {
