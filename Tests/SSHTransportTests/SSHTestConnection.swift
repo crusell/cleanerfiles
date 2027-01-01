@@ -252,12 +252,17 @@ private func failToLogIn(as user: String, at endpoint: String?) async throws {
     }
 }
 
-func expectRefusedLogin(on test: SSHTestConnection, _ spec: ConnectionSpec, prompts: ScriptedPrompts) async {
+/// Returns the reason.
+@discardableResult
+func expectRefusedLogin(
+    on test: SSHTestConnection, _ spec: ConnectionSpec, prompts: ScriptedPrompts
+) async -> String? {
     let error = await #expect(throws: VFSError.self) { try await test.transport.connect(spec, prompts: prompts) }
-    guard case .authenticationFailed = error else {
+    guard case .authenticationFailed(let reason) = error else {
         Issue.record("\(String(describing: error))")
-        return
+        return nil
     }
+    return reason
 }
 
 /// Whether no process is left in the group.

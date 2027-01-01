@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import VFS
 
 #if canImport(Darwin)
@@ -23,14 +24,29 @@ enum SSHAgentSocket {
         return path == "" ? nil : path
     }
 
-    /// Connects and hangs up. Returns the error when nobody answers. On a thread of its own, because the system may ask
-    /// the user for access to the folder of another app first.
-    static func failure(at path: String) async -> VFSError? {
-        let code: Int32 = await withCheckedContinuation { continuation in
-            Thread.detachNewThread { continuation.resume(returning: connectionError(path)) }
+    static let unreachable = "The SSH agent cannot be reached"
+
+    /// Connects and hangs up. Returns the error when nobody answers within `limit`, and at once when the task is
+    /// cancelled. `connect` returns an `errno`. It has a thread of its own, which may outlive the call: the system may
+    /// first ask the user for access to the folder of another app.
+    static func failure(
+        at path: String, within limit: Duration, connect: @escaping @Sendable (String) -> Int32 = connectionError
+    ) async -> VFSError? {
+        let answer = FirstAnswer()
+        let timer = Task {
+            try await Task.sleep(for: limit)
+            answer.give(ETIMEDOUT)
         }
-        guard code != 0 else { return nil }
-        return .other(domain: "ssh-agent", code: Int(code), message: "The SSH agent cannot be reached")
+        defer { timer.cancel() }
+        let code = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                answer.wait(continuation)
+                Thread.detachNewThread { answer.give(connect(path)) }
+            }
+        } onCancel: {
+            answer.give(ECANCELED)
+        }
+        return code == 0 ? nil : .other(domain: "ssh-agent", code: Int(code), message: unreachable)
     }
 
     private static func connectionError(_ path: String) -> Int32 {
@@ -40,5 +56,32 @@ enum SSHAgentSocket {
             return ENAMETOOLONG
         }
         return result == 0 ? 0 : errno
+    }
+}
+
+/// Takes the first of several answers, also one that comes before anybody waits.
+private final class FirstAnswer: Sendable {
+    private struct State {
+        var code: Int32?
+        var continuation: CheckedContinuation<Int32, Never>?
+    }
+
+    private let state = Mutex(State())
+
+    func give(_ code: Int32) {
+        let waiting = state.withLock { state -> CheckedContinuation<Int32, Never>? in
+            guard state.code == nil else { return nil }
+            state.code = code
+            return state.continuation
+        }
+        waiting?.resume(returning: code)
+    }
+
+    func wait(_ continuation: CheckedContinuation<Int32, Never>) {
+        let code = state.withLock { state in
+            state.continuation = continuation
+            return state.code
+        }
+        if let code { continuation.resume(returning: code) }
     }
 }

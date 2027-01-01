@@ -34,7 +34,10 @@ struct Integration_SSH_Agent {
     func anUnreachableAgentIsTheReasonWhenNothingElseLogsIn(source: Source) async throws {
         try await withAgent("/nonexistent/agent", from: source) { test, spec in
             let rejected = answering("wrong")
-            await #expect(throws: unreachable) { try await test.transport.connect(spec, prompts: rejected) }
+            let reason = await expectRefusedLogin(on: test, spec, prompts: rejected)
+            // With the agent, and with what the server said.
+            #expect(reason?.hasPrefix("The SSH agent cannot be reached. ") == true)
+            #expect(reason?.contains("Permission denied (") == true)
             #expect(rejected.questions == [.password, .password, .password])
 
             try await test.transport.connect(spec, prompts: answering(#require(TestEndpoints.password)))
@@ -55,7 +58,8 @@ struct Integration_SSH_Agent {
     @Test func anAgentWithAKeyThatTheServerRefusesIsNoUnreachableAgent() async throws {
         try await withPrivateAgent(key: "id_cert") { socket in
             try await withAgent(socket, from: .option) { test, spec in
-                await expectRefusedLogin(on: test, spec, prompts: answering("wrong"))
+                let reason = await expectRefusedLogin(on: test, spec, prompts: answering("wrong"))
+                #expect(reason?.contains("agent") == false)
             }
         }
     }

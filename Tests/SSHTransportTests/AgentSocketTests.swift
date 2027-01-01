@@ -18,18 +18,39 @@ import VFS
     @Test func onlyAnAgentThatAnswersIsReachable() async throws {
         let folder = try Folder()
         let path = "\(folder.path)/agent"
-        #expect(await SSHAgentSocket.failure(at: path) == unreachable(ENOENT))
+        #expect(await failure(at: path) == unreachable(ENOENT))
 
         let listener = try #require(AskpassSocket.make())
         #expect(AskpassSocket.withAddress(path) { bind(listener.descriptor, $0, $1) } == 0)
         #expect(listen(listener.descriptor, 1) == 0)
-        #expect(await SSHAgentSocket.failure(at: path) == nil)
+        #expect(await failure(at: path) == nil)
 
         // An agent that was killed leaves its socket.
         close(listener.descriptor)
-        #expect(await SSHAgentSocket.failure(at: path) == unreachable(ECONNREFUSED))
+        #expect(await failure(at: path) == unreachable(ECONNREFUSED))
         #expect(
-            await SSHAgentSocket.failure(at: "/\(String(repeating: "a", count: 200))") == unreachable(ENAMETOOLONG))
+            await failure(at: "/\(String(repeating: "a", count: 200))") == unreachable(ENAMETOOLONG))
+    }
+
+    /// As while the system asks the user for access.
+    @Test(.timeLimit(.minutes(1))) func aCallThatHangsEndsWithTheLimitAndWithTheTask() async {
+        let hang = DispatchSemaphore(value: 0)
+        defer { for _ in 0..<2 { hang.signal() } }
+        let connect: @Sendable (String) -> Int32 = { _ in
+            hang.wait()
+            return 0
+        }
+        #expect(
+            await SSHAgentSocket.failure(at: "/a", within: .milliseconds(20), connect: connect)
+                == unreachable(ETIMEDOUT))
+
+        let task = Task { await SSHAgentSocket.failure(at: "/a", within: .seconds(600), connect: connect) }
+        task.cancel()
+        #expect(await task.value == unreachable(ECANCELED))
+    }
+
+    private func failure(at path: String) async -> VFSError? {
+        await SSHAgentSocket.failure(at: path, within: .seconds(30))
     }
 
     private func unreachable(_ code: Int32) -> VFSError {

@@ -210,6 +210,8 @@ public actor SSHProcessTransport: SSHChannelProvider {
                     hosts = resolved
                     await hostKeys.setHops(resolved)
                     agentFailure = await failureOfAgent(of: resolved.target, options)
+                    // A newer attempt may already use the files of this one.
+                    if Task.isCancelled { throw .cancelled }
                     // The connection names this agent. Another one may be a leftover, and `ssh` can do without it.
                     if let agentFailure, !options.agentSocketPath.isEmpty { throw agentFailure }
                 }
@@ -219,7 +221,12 @@ public actor SSHProcessTransport: SSHChannelProvider {
                 await hostKeys.finishLogin()
                 return connection
             } catch {
-                if case .authenticationFailed = error { failure = agentFailure ?? error } else { failure = error }
+                if agentFailure != nil, case .authenticationFailed(let reason) = error {
+                    // Still a refused login, which may not be repeated, and perhaps one of a jump host.
+                    failure = .authenticationFailed(reason: "\(SSHAgentSocket.unreachable). \(reason)")
+                } else {
+                    failure = error
+                }
             }
             await hostKeys.settle()
             paths.removeFiles()
@@ -233,7 +240,7 @@ public actor SSHProcessTransport: SSHChannelProvider {
         guard options.authentication == .agent,
             let path = SSHAgentSocket.path(identityAgent: target.identityAgent, authSocket: settings.authSocket)
         else { return nil }
-        return await SSHAgentSocket.failure(at: path)
+        return await SSHAgentSocket.failure(at: path, within: loginTimeLimit)
     }
 
     private func startMaster(
