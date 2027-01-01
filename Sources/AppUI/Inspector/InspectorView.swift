@@ -44,7 +44,7 @@ struct InspectorView: View {
             if let entry = item.entry {
                 row("inspector.kind", InspectorTexts.kind(of: entry))
                 SizeRow(inspector: inspector)
-                row("inspector.where", item.location.path.parent?.typed ?? "/")
+                row("inspector.where", InspectorTexts.place(of: item))
                 row("inspector.created", InspectorTexts.list.text(for: .created, of: entry))
                 row("inspector.modified", InspectorTexts.list.text(for: .modified, of: entry))
             } else if let error = inspector.detailsError {
@@ -250,6 +250,11 @@ enum InspectorTexts {
 
     static func name(of item: InspectorItem) -> String {
         VisibleName.isolated(item.location.path.components.last?.display ?? "/")
+    }
+
+    /// The folder that it is in.
+    static func place(of item: InspectorItem) -> String {
+        VisibleName.isolated((item.location.path.parent ?? .root).typed)
     }
 
     static func octal(_ mode: UInt16) -> String {

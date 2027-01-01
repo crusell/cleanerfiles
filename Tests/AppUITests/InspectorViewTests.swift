@@ -46,6 +46,15 @@ struct Unit_App_InspectorViews {
         #expect(InspectorTexts.size(size)?.hasSuffix(", 3 items") == true)
     }
 
+    @Test func nothingInAPathIsHidden() throws {
+        let path = try VFSPath(components: ["in\u{202E}voice\nold", "file"].map { FileName(raw: Data($0.utf8)) })
+        let item = InspectorItem(location: Location(fileSystem: .local, path: path), entry: nil)
+        #expect(InspectorTexts.place(of: item) == "\u{2068}/in\\u{202E}voice\\u{0A}old\u{2069}")
+        #expect(
+            InspectorTexts.place(of: InspectorItem(location: Location(fileSystem: .local, path: .root), entry: nil))
+                == "\u{2068}/\u{2069}")
+    }
+
     @Test func tagsAreSeparatedByCommas() {
         #expect(InspectorTexts.tags(from: " Red, Green tag ,,Red, ") == ["Red", "Green tag"])
         #expect(InspectorTexts.tags(from: " ").isEmpty)
