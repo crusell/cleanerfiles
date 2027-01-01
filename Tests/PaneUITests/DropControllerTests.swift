@@ -171,7 +171,7 @@ struct Unit_App_DropController {
         let (a, right, drops) = (app.location("left", "a"), app.location("right"), app.pane.drops)
         let info = app.beganDrag([a])
         #expect(drops.update(info, over: target(right)) == .copy)
-        #expect(status(app) == "Copy 1 item to “right”")
+        #expect(status(app) == "Copy 1 item to “\u{2068}right\u{2069}”")
         drops.modifierFlags = { .command }
         #expect(drops.update(info, over: target(right)) == .move, "Taken, so that the alert can say why not")
         #expect(status(app) == "Items can’t be moved to another volume yet")
@@ -299,10 +299,10 @@ struct Unit_App_DropController {
         let (a, folder) = (app.location("left", "a"), app.location("left", "folder"))
         let info = app.beganDrag([a])
         #expect(drops.update(info, over: target(folder)) == .move)
-        #expect(status(app) == "Move 1 item to “folder”")
+        #expect(status(app) == "Move 1 item to “\u{2068}folder\u{2069}”")
         drops.modifierFlags = { .option }
         #expect(drops.update(info, over: target(folder)) == .copy)
-        #expect(status(app) == "Copy 1 item to “folder”")
+        #expect(status(app) == "Copy 1 item to “\u{2068}folder\u{2069}”")
         // No target, as over results.
         #expect(drops.update(info, over: nil) == [])
         #expect(status(app) == summary)
@@ -330,15 +330,17 @@ struct Unit_App_DropController {
 
     @Test("The texts are whole sentences in the singular and the plural, and each refusal has its own")
     func texts() {
-        func text(_ operation: FileOperation, _ count: Int) -> String {
-            DropFeedback.accepted(operation, count: count, folder: "assets").text(locale: Locale(identifier: "en_GB"))
+        func text(_ operation: FileOperation, _ count: Int, _ folder: String = "assets") -> String {
+            DropFeedback.accepted(operation, count: count, folder: folder).text(locale: Locale(identifier: "en_GB"))
         }
-        #expect(text(.copy, 1) == "Copy 1 item to “assets”")
-        #expect(text(.copy, 3) == "Copy 3 items to “assets”")
-        #expect(text(.move, 1) == "Move 1 item to “assets”")
-        #expect(text(.move, 3) == "Move 3 items to “assets”")
-        #expect(text(.link, 1) == "Make 1 link in “assets”")
-        #expect(text(.link, 3) == "Make 3 links in “assets”")
+        #expect(text(.copy, 1) == "Copy 1 item to “\u{2068}assets\u{2069}”")
+        #expect(text(.copy, 3) == "Copy 3 items to “\u{2068}assets\u{2069}”")
+        #expect(text(.move, 1) == "Move 1 item to “\u{2068}assets\u{2069}”")
+        #expect(text(.move, 3) == "Move 3 items to “\u{2068}assets\u{2069}”")
+        #expect(text(.link, 1) == "Make 1 link in “\u{2068}assets\u{2069}”")
+        #expect(text(.link, 3) == "Make 3 links in “\u{2068}assets\u{2069}”")
+        // What a server calls its folder neither breaks the sentence nor reorders it.
+        #expect(text(.copy, 1, "a\u{202E}\nb") == "Copy 1 item to “\u{2068}a\\u{202E}\\u{0A}b\u{2069}”")
         let refusals: [DropRefusal] = [
             .readOnly, .notConnected, .alreadyThere, .intoItself, .notAllowedBySource, .notAvailable,
         ]
@@ -374,7 +376,7 @@ struct Unit_App_DropController {
         view.draggingExited(info)
         #expect(ring(app) == nil && app.pane.statusBar.drop == nil)
         #expect(view.draggingUpdated(info) == .move)
-        #expect(status(app) == "Move 1 item to “left”")
+        #expect(status(app) == "Move 1 item to “\u{2068}left\u{2069}”")
         #expect(view.performDragOperation(info))
         view.draggingEnded(info)
         #expect(ring(app) == nil && app.pane.statusBar.drop == nil)

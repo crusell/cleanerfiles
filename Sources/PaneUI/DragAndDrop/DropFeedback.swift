@@ -14,11 +14,11 @@ enum DropFeedback: Equatable {
         }
         return switch self {
         case .accepted(.copy, let count, let folder):
-            text("pane.status.drop.copy", "Copy \(count) items to “\(folder)”")
+            text("pane.status.drop.copy", "Copy \(count) items to “\(VisibleName.isolated(folder))”")
         case .accepted(.move, let count, let folder):
-            text("pane.status.drop.move", "Move \(count) items to “\(folder)”")
+            text("pane.status.drop.move", "Move \(count) items to “\(VisibleName.isolated(folder))”")
         case .accepted(.link, let count, let folder):
-            text("pane.status.drop.link", "Make \(count) links in “\(folder)”")
+            text("pane.status.drop.link", "Make \(count) links in “\(VisibleName.isolated(folder))”")
         case .moveNeedsOneVolume:
             text("pane.status.drop.moveNeedsOneVolume", "Items can’t be moved to another volume yet")
         case .refused(.readOnly): text("pane.status.drop.readOnly", "This folder is read-only")

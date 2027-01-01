@@ -65,7 +65,7 @@ Some volumes have no Trash. There the command is called Delete…, and it asks b
 
 Choose **Edit › Undo**, or press ⌘Z, to take back the last move, rename or Move to Trash on this Mac. The menu says what it is, for example "Undo Move of 3 Items". **Edit › Redo**, or ⇧⌘Z, does it again. Click in a pane first if the focus is elsewhere: in a text field the same commands undo what you have typed.
 
-Each window remembers its own last 20 steps until you close it. Copies, new folders, new files and anything that was deleted for good cannot be undone.
+Each window remembers its own last 20 steps until you close it. Copies, new folders, new files, anything that was deleted for good, and files that an app such as Mail or Photos makes only when you drop them cannot be undone.
 
 Undo is dimmed while the last undo is still running, when the folder that the items came from no longer exists, when the disk that the items are on is not connected, and when the items would have to move to another volume.
 

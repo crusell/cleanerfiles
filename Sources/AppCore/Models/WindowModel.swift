@@ -119,7 +119,7 @@ public final class WindowModel {
         self.staging = staging
         self.springLoading = springLoading
         fileCommands = FileCommandsModel(transfers: transfers)
-        undo = UndoModel(window: id, transfers: transfers)
+        undo = UndoModel(window: id, transfers: transfers, staging: staging)
         fileCommands.window = self
         undo.onPrompt = { [weak fileCommands] in fileCommands?.show($0) }
     }

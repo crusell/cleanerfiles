@@ -38,6 +38,12 @@ public final class DropStaging: Sendable {
         self.directory = directory
     }
 
+    /// Whether the item is in Drops, as far as its path tells.
+    func holds(_ item: Location) -> Bool {
+        guard item.fileSystem == .local, let drops = VFSPath(directory) else { return false }
+        return item.path.components.starts(with: drops.components)
+    }
+
     // MARK: - Before the job
 
     /// Throws when Drops is a link, because nothing may be created elsewhere.

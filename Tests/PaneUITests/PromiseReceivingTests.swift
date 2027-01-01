@@ -70,7 +70,7 @@ struct Unit_App_PromiseStaging {
         defer { drag.close() }
         try await drag.hover()
         #expect(!one.isAsked && !several.isAsked)
-        #expect(drag.app.pane.statusBar.label.stringValue == "Copy 3 items to “folder”")
+        #expect(drag.app.pane.statusBar.label.stringValue == "Copy 3 items to “\u{2068}folder\u{2069}”")
 
         #expect(drag.drops.perform(drag.info, on: drag.target))
         // Before anything else could run: macOS 27 ends the app otherwise.
