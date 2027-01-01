@@ -39,7 +39,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | Copying local files and Move to Trash | Done |
 | Watching local folders for changes, and the list of mounted volumes with eject | Done |
 | FTP and FTPS: signing in to a server, TLS, reading server replies and folder listings, data connections in passive and active mode, encrypted for FTPS with the TLS session of the sign-in, and browsing, uploading, downloading with resume, renaming and deleting (not yet usable in the app) | Done |
-| SSH: logging in through the system's `ssh`, also through a jump host, checking and remembering host keys, and opening channels (not connected to the app yet) | Done |
+| SSH: logging in through the system's `ssh` with a password, a key, a certificate, an agent or a one-time code, also through a jump host, checking and remembering host keys, and opening channels (not connected to the app yet) | Done |
 | Legacy SCP: reading the folder listings of servers without SFTP, the file transfer protocol and the shell commands (no connection yet) | Done |
 | SFTP: the protocol's packets, including the OpenSSH extensions, opening a session on a server, reading and writing files with resume, listing folders, renaming, deleting, copying on the server and setting dates and permissions, all through the background engine (not yet usable in the app) | Done |
 | S3 and WebDAV: the shared HTTP client, the file operations of S3 with uploads that can be resumed, and those of WebDAV, with large uploads to Nextcloud in chunks, and waiting as long as a busy server asks (not yet usable in the app) | Done |
