@@ -39,7 +39,7 @@ private actor Channel {
     }
 
     func requireFree() throws {
-        if pending != nil { throw VFSError.serverBusy }
+        if pending != nil { throw VFSError.serverBusy() }
     }
 }
 

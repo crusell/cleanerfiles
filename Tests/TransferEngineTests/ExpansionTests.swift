@@ -828,7 +828,7 @@ struct Unit_Transfer_Expansion {
     // MARK: Interrupted and continued
 
     @Test(arguments: [
-        VFSError.connectionLost, .timedOut, .serverBusy, .authenticationFailed(reason: ""), .hostKeyRejected,
+        VFSError.connectionLost, .timedOut, .serverBusy(), .authenticationFailed(reason: ""), .hostKeyRejected,
         .certificateRejected(reason: ""), .hostNotFound("host"), .connectionRefused, .cancelled,
     ])
     func anErrorOfTheConnectionLosesNothing(error: VFSError) async throws {

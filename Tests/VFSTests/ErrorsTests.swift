@@ -46,7 +46,7 @@ private func allCases() throws -> [VFSError] {
         .isADirectory(path), .directoryNotEmpty(path), .insufficientSpace, .quotaExceeded,
         .nameInvalid("name"), .readOnly, .unsupported(operation: "trash"),
         .authenticationFailed(reason: "no"), .hostKeyRejected, .certificateRejected(reason: "expired"),
-        .connectionLost, .timedOut, .serverBusy, .hostNotFound("example.org"), .connectionRefused, .cancelled,
+        .connectionLost, .timedOut, .serverBusy(), .hostNotFound("example.org"), .connectionRefused, .cancelled,
         .protocolViolation(detail: "bad"), .other(domain: "ftp", code: -550, message: "failed"),
     ]
 }
@@ -106,6 +106,33 @@ struct Unit_VFS_Errors {
                 #expect(decoded == error, "\(caseName(error))")
             }
         }
+    }
+
+    /// The journal and the other process can hold anything. A wait that makes no sense must not cost the error.
+    @Test(
+        arguments: [
+            ("{}", nil), (#"{"retryAfter":null}"#, nil), (#"{"retryAfter":0}"#, 0), (#"{"retryAfter":2}"#, 2),
+            (#"{"retryAfter":300}"#, 300), (#"{"retryAfter":301}"#, 300), (#"{"retryAfter":-1}"#, nil),
+            (#"{"retryAfter":2.5}"#, nil), (#"{"retryAfter":99999999999999999999}"#, nil),
+            (#"{"retryAfter":"2"}"#, nil),
+            (#"{"retryAfter":{"a":1}}"#, nil), (#"{"retryAfter":[2]}"#, nil), (#"{"later":2}"#, nil),
+        ] as [(String, Int?)])
+    func aDamagedWaitIsReadAsNone(form: String, expected: Int?) throws {
+        let decoded = try JSONDecoder().decode(VFSError.self, from: Data(#"{"serverBusy":\#(form)}"#.utf8))
+        #expect(decoded == .serverBusy(retryAfter: expected))
+    }
+
+    @Test(arguments: [(nil, nil), (0, 0), (2, 2), (301, 300), (.max, 300), (-1, nil)] as [(Int?, Int?)])
+    func theWaitOfABusyServerIsWrittenWithItsLimit(seconds: Int?, expected: Int?) throws {
+        for decoded in try roundTrips(VFSError.serverBusy(retryAfter: seconds)) {
+            #expect(decoded == .serverBusy(retryAfter: expected))
+        }
+    }
+
+    /// As a journal of an earlier build has it.
+    @Test func withoutAWaitTheFormIsTheOldOne() throws {
+        #expect(
+            String(decoding: try JSONEncoder().encode(VFSError.serverBusy()), as: UTF8.self) == #"{"serverBusy":{}}"#)
     }
 
     @Test(arguments: [

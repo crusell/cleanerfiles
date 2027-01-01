@@ -7,9 +7,9 @@ import VFS
 
 @testable import S3Backend
 
-private let mebibyte = 1 << 20
+let mebibyte = 1 << 20
 /// The smallest part that a store takes, except for the last one.
-private let smallParts = PartSizes(part: 5 << 20)
+let smallParts = PartSizes(part: 5 << 20)
 
 /// Against `seaweedfs`, and against `garage` in the nightly profile.
 @Suite(.serialized, .timeLimit(.minutes(10)))

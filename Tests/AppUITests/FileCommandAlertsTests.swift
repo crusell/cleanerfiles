@@ -367,7 +367,7 @@ struct Unit_App_FileCommandAlerts {
             .notFound(path), .alreadyExists(path), .permissionDenied(path), .notADirectory(path), .isADirectory(path),
             .directoryNotEmpty(path), .insufficientSpace, .quotaExceeded, .nameInvalid(raw), .readOnly,
             .unsupported(operation: raw), .authenticationFailed(reason: raw), .hostKeyRejected,
-            .certificateRejected(reason: raw), .connectionLost, .timedOut, .serverBusy, .hostNotFound("host"),
+            .certificateRejected(reason: raw), .connectionLost, .timedOut, .serverBusy(), .hostNotFound("host"),
             .connectionRefused, .cancelled, .protocolViolation(detail: raw), .other(domain: raw, code: 7, message: raw),
         ]
         for error in errors {

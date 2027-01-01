@@ -749,8 +749,9 @@ Capabilities: section 10. `maxConcurrentOperations` is 4 per session. The shared
 | `404`, `NoSuchKey`, `NoSuchBucket` | `notFound` |
 | `403`, `AccessDenied` | `permissionDenied` |
 | `InvalidAccessKeyId`, `SignatureDoesNotMatch`, `ExpiredToken`, `InvalidToken` | `authenticationFailed(reason: <code>)` |
-| `429`, `503`, `SlowDown`, `ServiceUnavailable`, `500`, `InternalError`, `502` and `504` (from a proxy) | `serverBusy` |
+| `429`, `503`, `SlowDown`, `ServiceUnavailable`, `500`, `InternalError`, `502` and `504` (from a proxy) | `serverBusy`, with the time of `Retry-After` if there is one (below) |
 | `408`, `RequestTimeout` | `timedOut` |
+| `507` | `insufficientSpace` |
 | `InvalidBucketName`, `KeyTooLongError` | `nameInvalid` |
 | `405`, `501`, `NotImplemented` | `unsupported(operation:)` |
 | `NoSuchUpload` for a part or the end of an upload | `unsupported(operation: "resume")` if it continues an earlier one, so that the engine starts over; otherwise `serverBusy`, so that it is tried again |
@@ -758,6 +759,8 @@ Capabilities: section 10. `maxConcurrentOperations` is 4 per session. The shared
 | response body that is not the expected XML | `protocolViolation` |
 | `URLError`: timed out / connection lost, not connected / cannot find host / cannot connect to host / certificate errors / cancelled | `timedOut` / `connectionLost` / `hostNotFound` / `connectionRefused` / `certificateRejected` / `cancelled` |
 | anything else | `other(domain: "s3", code: <HTTP status>, message: <code>)` |
+
+`Retry-After` (RFC 9110 section 10.2.3) is a number of seconds or an HTTP date. A date counts from the `Date` header of the same response, because the clock of the Mac can differ; without that header it is ignored. So are a date that has passed and any other text, a sign or a fraction included. What the engine does with the time: [transfers.md](transfers.md) section 8.
 
 A failed HeadObject has no body and therefore no code: a `403` is always `permissionDenied`, even when the key is wrong. Garage answers `AccessDenied` for a wrong secret and for an unknown key id. The message for `permissionDenied` while connecting to S3 therefore names the access key and secret key as a possible cause.
 
@@ -841,7 +844,7 @@ Capabilities: section 10. `freeSpace` is true only if the connect probe returned
 | `405`, `501` otherwise | `unsupported(operation: <method>)` |
 | `409` | `notFound`, on `MOVE` and `COPY` with the target (a parent collection is missing; nginx and Apache can answer `500` instead, and rclone, hacdias and SFTPGo `403` on `MOVE`, which keep their own mapping) |
 | `412` | `alreadyExists`, on `MOVE` and `COPY` with the target |
-| `429`, `502`, `503`, `504` | `serverBusy` |
+| `429`, `502`, `503`, `504` | `serverBusy`, with the time of `Retry-After` as in section 7.5 |
 | `507` | `quotaExceeded` on the Nextcloud and ownCloud profiles, `insufficientSpace` otherwise |
 | `207` on `DELETE`, `MOVE`, `COPY` | the mapping of the first failing status directly in a `response`; none is a success. The same in the `response` of the requested file on `PROPFIND` |
 | malformed or truncated multistatus XML | `protocolViolation` |

@@ -338,7 +338,7 @@ struct Transcript_S3_Operations {
             Exchange("HEAD /b/f", status(200)), Exchange("PUT /c/g", answer),
         ]) { files async throws in
             // The source stays.
-            await #expect(throws: VFSError.serverBusy) {
+            await #expect(throws: VFSError.serverBusy()) {
                 try await files.rename(path("b/f"), to: path("c/g"), overwrite: true)
             }
         }
@@ -370,7 +370,7 @@ struct Transcript_S3_Operations {
                 Exchange("DELETE /b/f", status(code)), Exchange("HEAD /b/f", status(200)),
             ] + (isUndone ? [Exchange("DELETE /b/g", status(204))] : [])
         ) { files async throws in
-            await #expect(throws: code == 403 ? VFSError.permissionDenied(path("b/f")) : .serverBusy) {
+            await #expect(throws: code == 403 ? VFSError.permissionDenied(path("b/f")) : .serverBusy()) {
                 try await files.rename(path("b/f"), to: path("b/g"), overwrite: false)
             }
         }
@@ -506,7 +506,7 @@ struct Transcript_S3_Operations {
         }
         try await play([Exchange("POST /b?delete=", refusal(503, "SlowDown"))]) { files async throws in
             let paths = [path("b/f"), path("b/g")]
-            #expect(try await files.removeMany(paths) == [paths[0]: .serverBusy, paths[1]: .serverBusy])
+            #expect(try await files.removeMany(paths) == [paths[0]: .serverBusy(), paths[1]: .serverBusy()])
         }
     }
 
@@ -643,6 +643,16 @@ struct Transcript_S3_Operations {
         }
     }
 
+    /// The time belongs to the answer that gives the reason.
+    @Test func aStoreThatIsBusyWhenItIsAskedForTheReasonSaysWhen() async throws {
+        let busy = refusal(503, "SlowDown").replacing("S: Content-Type", with: "S: Retry-After: 120\nS: Content-Type")
+        try await play([Exchange("HEAD /b/f", status(400)), Exchange("GET /b?location=", busy)]) { files async throws in
+            await #expect(throws: VFSError.serverBusy(retryAfter: 120)) {
+                try await files.stat(path("b/f"), followSymlinks: true)
+            }
+        }
+    }
+
     @Test func aRefusalInTheRightRegionKeepsTheRegion() async throws {
         try await play([
             Exchange(
@@ -700,18 +710,24 @@ struct Transcript_S3_Operations {
         (403, "SignatureDoesNotMatch", .authenticationFailed(reason: "SignatureDoesNotMatch")),
         (400, "ExpiredToken", .authenticationFailed(reason: "ExpiredToken")),
         (400, "InvalidToken", .authenticationFailed(reason: "InvalidToken")),
-        (429, nil, .serverBusy), (503, "SlowDown", .serverBusy), (503, "ServiceUnavailable", .serverBusy),
-        (500, "InternalError", .serverBusy), (500, nil, .serverBusy), (400, "RequestTimeout", .timedOut),
+        (429, nil, .serverBusy()), (503, "SlowDown", .serverBusy()), (503, "ServiceUnavailable", .serverBusy()),
+        (500, "InternalError", .serverBusy()), (500, nil, .serverBusy()), (400, "RequestTimeout", .timedOut),
         (400, "InvalidBucketName", .nameInvalid("")), (400, "KeyTooLongError", .nameInvalid("")),
         (405, nil, .unsupported(operation: "x")), (501, "NotImplemented", .unsupported(operation: "x")),
         (403, "QuotaExceeded", .quotaExceeded), (400, "Odd", .other(domain: "s3", code: 400, message: "Odd")),
-        (502, nil, .serverBusy), (504, nil, .serverBusy), (408, nil, .timedOut),
+        (507, nil, .insufficientSpace), (502, nil, .serverBusy()), (504, nil, .serverBusy()), (408, nil, .timedOut),
         (418, nil, .other(domain: "s3", code: 418, message: "")),
     ]
 
     @Test(arguments: errors)
     func eachRefusalHasItsError(status: Int, code: String?, expected: VFSError) {
         #expect(vfsError(S3Refusal(status: status, code: code), at: .root, "x") == expected)
+    }
+
+    @Test(arguments: [(429, nil), (500, "InternalError"), (503, nil), (503, "SlowDown")] as [(Int, String?)])
+    func aBusyServerKeepsItsStatedWait(status: Int, code: String?) {
+        let refusal = S3Refusal(status: status, code: code, retryAfter: 7)
+        #expect(vfsError(refusal, at: .root, "x") == .serverBusy(retryAfter: 7))
     }
 
     @Test func anAnswerThatIsNoXMLIsAProtocolViolation() async throws {
