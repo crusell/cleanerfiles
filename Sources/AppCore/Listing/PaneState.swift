@@ -37,8 +37,8 @@ public struct PaneCondition: Sendable {
         case .idle:
             if case .connection = fileSystem {
                 switch connection {
-                case nil, .disconnected: return .notConnected
-                case .connecting, .connected, .reconnecting: break
+                case nil, .disconnected(.requested), .disconnected(.idle): return .notConnected
+                case .some(let connection): return connection.paneState ?? .loading
                 }
             }
             return .loading
@@ -64,23 +64,34 @@ public struct PaneCondition: Sendable {
             }
             return .error(error)
         case .disconnected(let listingReason):
-            switch connection {
-            case .reconnecting(let attempt): return .reconnecting(attempt: attempt)
-            case .connecting: return .connecting
-            case .disconnected(let reason): return Self.state(after: reason)
-            case .connected, nil: return Self.state(after: listingReason)
-            }
+            return connection?.paneState ?? listingReason.paneState
         }
     }
+}
 
-    private static func state(after reason: DisconnectReason) -> PaneState {
-        switch reason {
+extension ConnectionState {
+    /// What a pane, the badge, the sidebar and the banner say of this connection. nil when it is connected. The only
+    /// place that tells Offline, Disconnected and an error apart.
+    public var paneState: PaneState? {
+        switch self {
+        case .connecting: .connecting
+        case .connected: nil
+        case .reconnecting(let attempt): .reconnecting(attempt: attempt)
+        case .disconnected(let reason): reason.paneState
+        }
+    }
+}
+
+extension DisconnectReason {
+    fileprivate var paneState: PaneState {
+        switch self {
         case .engineRestarted: .reconnecting(attempt: nil)
         case .failed(.connectionLost), .failed(.timedOut), .failed(.serverBusy), .failed(.hostNotFound),
             .failed(.connectionRefused):
             .offline
+        // The user has cancelled the attempt or its question for a secret.
+        case .requested, .idle, .failed(.cancelled): .disconnected
         case .failed(let error): .error(error)
-        case .requested, .idle: .disconnected
         }
     }
 }

@@ -53,7 +53,7 @@ let askpassInfoPlist = LinkerSetting.unsafeFlags(
     let sqlite: [Target.Dependency] = []
 #endif
 
-// Used by FTPBackend only (ADR 0007).
+// In shipped code used by FTPBackend only (ADR 0007). The engine tests use it for their in-process FTP server.
 let nio: [Target.Dependency] = [
     .product(name: "NIOCore", package: "swift-nio"),
     .product(name: "NIOPosix", package: "swift-nio"),
@@ -96,6 +96,8 @@ var targets: [Target] = [
                 "S3Backend", "WebDAVBackend", "ArchiveBackend", "LocalFS",
                 "InMemoryFS", "SSHTransport",
             ],
+            // nio for an in-process FTP server, AppCore for a real PromptCoordinator.
+            tests: nio + ["AppCore"],
             settings: peerSettings
         ),
         module("EngineClient", ["EngineProtocol"], settings: peerSettings),

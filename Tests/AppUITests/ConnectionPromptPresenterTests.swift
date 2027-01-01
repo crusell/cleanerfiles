@@ -166,7 +166,6 @@ struct Unit_App_ConnectionPromptPresenter {
 
     @Test("A certificate question of the test shows in the window, behind the input guard, and its answer is sent")
     func certificate() async throws {
-        // No protocol with a form asks yet (M5-T13).
         let fixture = try await Fixture.running(.ftpsExplicit)
         let screen = fixture.screen
         let certificate = CertificateSummary(

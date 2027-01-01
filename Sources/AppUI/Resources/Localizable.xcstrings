@@ -8,6 +8,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ needs your attention" } }
       }
     },
+    "banner.engineRestarted" : {
+      "comment" : "Banner of a pane on a server after the background service has ended.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The background service was restarted. The listing shown may be out of date." } }
+      }
+    },
     "banner.hostKeyNotSaved %@ %@" : {
       "comment" : "Banner of a pane on a connection. The user chose Trust and Connect, but the key could not be written to the file. The arguments are the host and the port.",
       "extractionState" : "manual",
@@ -29,11 +36,67 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Message from the connection: “%@”" } }
       }
     },
+    "banner.offline.busy %@" : {
+      "comment" : "Banner of a pane on a server. The argument is the host.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ is offline: the server is busy." } }
+      }
+    },
+    "banner.offline.hostNotFound %@" : {
+      "comment" : "Banner of a pane on a server. The argument is the host.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ is offline: the server name could not be found." } }
+      }
+    },
+    "banner.offline.lost %@" : {
+      "comment" : "Banner of a pane on a server. The argument is the host.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ is offline: the connection was lost." } }
+      }
+    },
+    "banner.offline.refused %@" : {
+      "comment" : "Banner of a pane on a server. The argument is the host.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ is offline: the server refused the connection." } }
+      }
+    },
+    "banner.offline.timedOut %@" : {
+      "comment" : "Banner of a pane on a server. The argument is the host.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ is offline: the server did not answer in time." } }
+      }
+    },
+    "banner.reconnecting %@ %lld" : {
+      "comment" : "Banner of a pane on a server. The arguments are the host and the number of the attempt.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reconnecting to %1$@… Attempt %2$lld. Listing shown may be out of date." } }
+      }
+    },
+    "banner.retryNow" : {
+      "comment" : "Button of the banner while reconnecting.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Retry Now" } }
+      }
+    },
     "banner.review" : {
       "comment" : "Button of the banner. It shows the question that waits, or connects again.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Review" } }
+      }
+    },
+    "banner.stopped" : {
+      "comment" : "Banner of a pane on a server.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The background service has stopped." } }
       }
     },
     "certificate.address %@ %@" : {
@@ -1526,6 +1589,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "SCP can’t list folders on its own. Browsing uses the SSH shell; resume is unavailable." } }
       }
     },
+    "connections.editor.banner.unencrypted" : {
+      "comment" : "Warning banner at the top of the editor of a plain FTP connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Plain FTP sends passwords unencrypted." } }
+      }
+    },
     "connections.editor.cancel" : {
       "comment" : "Connection editor.",
       "extractionState" : "manual",
@@ -1589,11 +1659,25 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Agent socket" } }
       }
     },
+    "connections.editor.field.anonymous" : {
+      "comment" : "A field of the connection editor: log in to FTP without a user name and password.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Anonymous" } }
+      }
+    },
     "connections.editor.field.authentication" : {
       "comment" : "A field of the connection editor.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Authentication" } }
+      }
+    },
+    "connections.editor.field.encoding" : {
+      "comment" : "A field of the connection editor: the character encoding of file names.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Encoding" } }
       }
     },
     "connections.editor.field.fallBackToSCP" : {
@@ -1638,6 +1722,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Jump host" } }
       }
     },
+    "connections.editor.field.keepAliveDuringTransfers" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Keep-alive during transfers" } }
+      }
+    },
+    "connections.editor.field.listCommand" : {
+      "comment" : "A field of the connection editor: the FTP command that lists a folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "List command" } }
+      }
+    },
     "connections.editor.field.localFolder" : {
       "comment" : "A field of the connection editor.",
       "extractionState" : "manual",
@@ -1650,6 +1748,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Transfer sessions" } }
+      }
+    },
+    "connections.editor.field.mode" : {
+      "comment" : "A field of the connection editor: how FTP opens its data connections.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Mode" } }
       }
     },
     "connections.editor.field.name" : {
@@ -1699,6 +1804,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reconnect automatically" } }
+      }
+    },
+    "connections.editor.field.serverTimeZone" : {
+      "comment" : "A field of the connection editor: the time zone of the times that the server lists.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server time zone" } }
       }
     },
     "connections.editor.field.useUserConfig" : {
@@ -1775,7 +1887,7 @@
       "comment" : "Help of the disabled Test Connection and Connect buttons, when a field is missing or not valid.",
       "extractionState" : "manual",
       "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Fill in Server and correct the fields that are marked." } }
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Fill in the missing fields and correct those that are marked." } }
       }
     },
     "connections.editor.invalid.agentSocketPath" : {
@@ -1841,6 +1953,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Private Key must be a path that begins with “/” or “~/”" } }
       }
     },
+    "connections.editor.invalid.serverTimeZone" : {
+      "comment" : "Below the field Server time zone.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server time zone must be the identifier of a time zone, such as Europe/Stockholm or UTC" } }
+      }
+    },
     "connections.editor.invalid.user" : {
       "comment" : "Connection editor: message below a field whose value is not valid.",
       "extractionState" : "manual",
@@ -1853,6 +1972,27 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This value is not allowed" } }
+      }
+    },
+    "connections.editor.listCommand.automatic" : {
+      "comment" : "List command: the app chooses.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Automatic" } }
+      }
+    },
+    "connections.editor.mode.active" : {
+      "comment" : "FTP mode: the server opens the data connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Active" } }
+      }
+    },
+    "connections.editor.mode.passive" : {
+      "comment" : "FTP mode: the app opens the data connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Passive" } }
       }
     },
     "connections.editor.placeholder.agentSocketPath" : {
@@ -1881,6 +2021,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "From ~/.ssh/config or your user name" } }
+      }
+    },
+    "connections.editor.placeholder.userNeeded" : {
+      "comment" : "Placeholder of the empty field User of an FTP connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Needed unless Anonymous is on" } }
       }
     },
     "connections.editor.protocol.ftpsExplicit" : {
@@ -2093,6 +2240,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Testing…" } }
       }
     },
+    "connections.editor.unencrypted" : {
+      "comment" : "Beside the protocol, for one whose traffic is not protected. An open lock stands before it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not encrypted" } }
+      }
+    },
     "connections.empty.add" : {
       "comment" : "In the Connections window.",
       "extractionState" : "manual",
@@ -2230,7 +2384,7 @@
       "comment" : "In the Connections window.",
       "extractionState" : "manual",
       "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles cannot read the hosts of ~/.ssh/config yet." } }
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The background service did not answer, so the hosts of ~/.ssh/config could not be read." } }
       }
     },
     "connections.import.failure.newerVersion" : {
@@ -2238,6 +2392,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The file comes from a newer version of CleanerFiles." } }
+      }
+    },
+    "connections.import.failure.noHosts" : {
+      "comment" : "In the Connections window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No hosts were found in ~/.ssh/config." } }
       }
     },
     "connections.import.failure.notAnExport" : {
@@ -2381,7 +2542,7 @@
       }
     },
     "connections.row.detail %@ %@" : {
-      "comment" : "Second line of a connection in the list and in the import sheet. The arguments are the protocol and the user or host.",
+      "comment" : "Second line of a connection in the list, in the import sheet and in Connect to Server. The arguments are the protocol and the user or host, or the host and such a line.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ · %2$@" } }
@@ -2395,14 +2556,14 @@
       }
     },
     "connections.status.connected" : {
-      "comment" : "In the Connections window.",
+      "comment" : "In the Connections window, and as the state of a server in the sidebar.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connected" } }
       }
     },
     "connections.status.connecting" : {
-      "comment" : "In the Connections window.",
+      "comment" : "In the Connections window, and as the state of a server in the sidebar.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connecting" } }
@@ -2416,14 +2577,14 @@
       }
     },
     "connections.status.none" : {
-      "comment" : "In the Connections window.",
+      "comment" : "In the Connections window, and as the state of a server in the sidebar.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not connected" } }
       }
     },
     "connections.status.reconnecting" : {
-      "comment" : "In the Connections window.",
+      "comment" : "In the Connections window, and as the state of a server in the sidebar.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reconnecting" } }
@@ -3780,6 +3941,69 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "to %@" } }
       }
     },
+    "quickConnect.cancel" : {
+      "comment" : "Button of the Connect to Server sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "quickConnect.connect" : {
+      "comment" : "Default button of the Connect to Server sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect" } }
+      }
+    },
+    "quickConnect.field" : {
+      "comment" : "VoiceOver label of the field of the Connect to Server sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server or address" } }
+      }
+    },
+    "quickConnect.invalidURL" : {
+      "comment" : "Connect to Server sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This address is not complete or not valid." } }
+      }
+    },
+    "quickConnect.list" : {
+      "comment" : "VoiceOver label of the list of the Connect to Server sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Saved connections" } }
+      }
+    },
+    "quickConnect.placeholder" : {
+      "comment" : "Placeholder of the field of the Connect to Server sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Search connections or type sftp://user@host" } }
+      }
+    },
+    "quickConnect.save" : {
+      "comment" : "Check box of the Connect to Server sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Save to Connections" } }
+      }
+    },
+    "quickConnect.title" : {
+      "comment" : "Title of a sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect to Server" } }
+      }
+    },
+    "quickConnect.unsupportedScheme" : {
+      "comment" : "Connect to Server sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This kind of address is not supported." } }
+      }
+    },
     "quit.cancel" : {
       "comment" : "Button of the question at quit.",
       "extractionState" : "manual",
@@ -3906,6 +4130,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Add “%@” to Favourites" } }
       }
     },
+    "sidebar.connect" : {
+      "comment" : "Item of the context menu of a server in the sidebar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect" } }
+      }
+    },
+    "sidebar.disconnect" : {
+      "comment" : "Item of the context menu of a server in the sidebar.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Disconnect" } }
+      }
+    },
     "sidebar.eject" : {
       "comment" : "Item of the context menu of a volume in the sidebar.",
       "extractionState" : "manual",
@@ -3955,6 +4193,27 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Remove from Favourites" } }
       }
     },
+    "sidebar.servers" : {
+      "comment" : "Title of the sidebar section with the favourite servers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Servers" } }
+      }
+    },
+    "sidebar.status.disconnected" : {
+      "comment" : "State of a server in the sidebar, after a disconnect. Tooltip and VoiceOver value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Disconnected" } }
+      }
+    },
+    "sidebar.status.offline" : {
+      "comment" : "State of a server in the sidebar whose connection has failed or is lost. Tooltip and VoiceOver value.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Offline" } }
+      }
+    },
     "sidebar.tags" : {
       "comment" : "Title of the sidebar section with the tags of Finder.",
       "extractionState" : "manual",
@@ -3983,6 +4242,27 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles Needs Access to “%@”" } }
       }
     },
+    "state.connecting.cancel" : {
+      "comment" : "Button of a pane that is connecting.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "state.connecting.title" : {
+      "comment" : "Pane that is connecting to a server without a name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connecting…" } }
+      }
+    },
+    "state.connecting.titleNamed %@" : {
+      "comment" : "Pane that is connecting. The argument is the name of the connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connecting to %@…" } }
+      }
+    },
     "state.empty.title" : {
       "comment" : "Shown in place of the file list when the folder has no items to show.",
       "extractionState" : "manual",
@@ -3990,11 +4270,32 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Folder Is Empty" } }
       }
     },
+    "state.error.authentication" : {
+      "comment" : "Pane of a server.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server did not accept the sign-in. Check the user name and the password or key." } }
+      }
+    },
+    "state.error.certificate" : {
+      "comment" : "Pane of a server.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The certificate of the server was not accepted, so CleanerFiles did not connect." } }
+      }
+    },
     "state.error.goBack" : {
       "comment" : "Button that returns to the previous folder.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Go Back" } }
+      }
+    },
+    "state.error.hostKey" : {
+      "comment" : "Pane of a server.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The key of the server was not accepted, so CleanerFiles did not connect." } }
       }
     },
     "state.error.notFound" : {
@@ -4032,6 +4333,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Try Again" } }
       }
     },
+    "state.error.unsupported" : {
+      "comment" : "Pane of a server.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles cannot open this kind of connection yet." } }
+      }
+    },
     "state.noResults.searchSubfolders" : {
       "comment" : "Button in a pane where nothing matches.",
       "extractionState" : "manual",
@@ -4051,6 +4359,69 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No Results for “%@”" } }
+      }
+    },
+    "state.notConnected.cancelled %@" : {
+      "comment" : "Pane of a server. The argument is the name of the connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connecting to %@ was cancelled." } }
+      }
+    },
+    "state.notConnected.connect" : {
+      "comment" : "Default button of a pane of a server that is not connected.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect" } }
+      }
+    },
+    "state.notConnected.hint %@" : {
+      "comment" : "Pane of a server that is not connected. The argument is a keyboard shortcut.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Press %@ to choose another server." } }
+      }
+    },
+    "state.notConnected.idle %@" : {
+      "comment" : "Pane of a server. The argument is the name of the connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%@ was disconnected after being idle." } }
+      }
+    },
+    "state.notConnected.requested %@" : {
+      "comment" : "Pane of a server. The argument is the name of the connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "You disconnected from %@." } }
+      }
+    },
+    "state.notConnected.restored %@" : {
+      "comment" : "Pane of a server, for instance of a restored tab. The argument is the name of the connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles is not connected to %@." } }
+      }
+    },
+    "state.notConnected.title" : {
+      "comment" : "Title of a pane of a server.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not Connected" } }
+      }
+    },
+    "state.notConnected.unnamed" : {
+      "comment" : "Pane of a server whose connection is not known.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles is not connected to this server." } }
+      }
+    },
+    "state.notConnected.unsaved" : {
+      "comment" : "Pane of a server whose connection is not in Connections.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This connection is not saved, so it cannot be connected again." } }
       }
     },
     "toolbar.connect" : {
@@ -4485,6 +4856,62 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "there is a problem with the transfer queue" } }
+      }
+    },
+    "unencrypted.address %@ %@" : {
+      "comment" : "Warning before an unencrypted password: host and port",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@, port %2$@" } }
+      }
+    },
+    "unencrypted.body" : {
+      "comment" : "Warning before an unencrypted password: text",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The password and all files of this connection travel unencrypted. Anyone on the way between this Mac and the server can read them." } }
+      }
+    },
+    "unencrypted.cancel" : {
+      "comment" : "Warning before an unencrypted password: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "unencrypted.connect" : {
+      "comment" : "Warning before an unencrypted password: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect Anyway" } }
+      }
+    },
+    "unencrypted.label.address" : {
+      "comment" : "Warning before an unencrypted password: field label",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Address" } }
+      }
+    },
+    "unencrypted.note" : {
+      "comment" : "Warning before an unencrypted password: what Connect Anyway does for a saved connection",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "If you connect anyway, CleanerFiles won’t ask again on this Mac for this server." } }
+      }
+    },
+    "unencrypted.title %@" : {
+      "comment" : "Warning before an unencrypted password: title; the name of the connection",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect to “%@” Without Encryption?" } }
+      }
+    },
+    "unencrypted.warning" : {
+      "comment" : "Warning before an unencrypted password: VoiceOver name of the warning symbol",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Warning" } }
       }
     },
     "window.subtitle %@ %@" : {

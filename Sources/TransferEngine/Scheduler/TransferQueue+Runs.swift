@@ -42,6 +42,9 @@ final class Run {
     let lane: Lane
     /// All items are files and links that one call of `removeMany` deletes.
     let removesMany: Bool
+    /// The transfer slots that it holds on each of its connections. Two if it has a second session, which was decided
+    /// when it started.
+    let slots: Int
     let control: RunControl
     var task: Task<Void, Never>?
     /// Cancels `task` if the performer does not react to a pause.
@@ -63,7 +66,7 @@ final class Run {
 
     init(
         id: ID, job: ActiveJob, items: [TransferItem], phase: ItemWork.Phase, lane: Lane, removesMany: Bool,
-        control: RunControl
+        slots: Int, control: RunControl
     ) {
         self.id = id
         self.job = job
@@ -71,10 +74,16 @@ final class Run {
         self.phase = phase
         self.lane = lane
         self.removesMany = removesMany
+        self.slots = slots
         self.control = control
     }
 
     var priority: JobPriorityClass { job.job.job.priorityClass }
+
+    /// What it holds of the transfer slots of a connection with `limit`. Two count as one where there is only one.
+    func slots(on fileSystem: FileSystemID, limit: Int) -> Int {
+        lane.transferFileSystems.contains(fileSystem) ? SlotLedger.need(slots, limit: limit) : 0
+    }
 }
 
 /// A name that only one item may write to at a time. Two spellings of one name count as one, although some file systems
@@ -164,9 +173,16 @@ extension TransferQueue {
     private func isOpen(_ lane: Lane, reserved: [FileSystemID: Int]) -> Bool {
         isConnected(lane.fileSystems)
             && lane.transferFileSystems.allSatisfy { id in
-                let limit = sessions.status(of: id).transferSlots.map { $0 - reserved[id, default: 0] }
-                return ledger.hasTransferSlot(on: id, limit: limit)
+                ledger.hasTransferSlots(
+                    slots(for: lane), on: id, limit: sessions.status(of: id).transferSlots,
+                    reserved: reserved[id, default: 0])
             }
+    }
+
+    /// The transfer slots that a run takes on each of its connections: two if it needs a second session.
+    private func slots(for lane: Lane) -> Int {
+        guard lane.copiesWithin, let id = lane.source else { return 1 }
+        return sessions.status(of: id).doesOneThingAtATime ? 2 : 1
     }
 
     private func canRemoveMany(_ lane: Lane) -> Bool {
@@ -206,28 +222,46 @@ extension TransferQueue {
         for lane in records.flatMap(\.ready.lanes) where isConnected(lane.fileSystems) {
             // Without those that make way already.
             let staying = runs.filter { !$0.isHeld && $0.control.stop == nil }.sorted { $0.id > $1.id }
-            let free = lane.transferFileSystems.reduce(into: [FileSystemID: Int]()) { free, id in
-                guard let slots = sessions.status(of: id).transferSlots else { return }
-                let used = staying.count { $0.lane.transferFileSystems.contains(id) }
-                free[id] = slots - reserved[id, default: 0] - used
+            let limits = lane.transferFileSystems.reduce(into: [FileSystemID: Int]()) { limits, id in
+                limits[id] = sessions.status(of: id).transferSlots
+            }
+            let needed = limits.mapValues { SlotLedger.need(slots(for: lane), limit: $0) }
+            let free = limits.reduce(into: [FileSystemID: Int]()) { free, entry in
+                let (id, limit) = entry
+                let used = staying.reduce(0) { $0 + $1.slots(on: id, limit: limit) }
+                free[id] = limit - reserved[id, default: 0] - used
             }
             // Below zero after the limit of a connection was lowered: one stop would not free a slot.
             guard free.values.allSatisfy({ $0 >= 0 }) else { continue }
-            let full = Set(free.filter { $0.value == 0 }.keys)
-            if !full.isEmpty {
+            let missing = needed.merging(free, uniquingKeysWith: -).filter { $0.value > 0 }
+            if !missing.isEmpty {
                 let candidates = staying.filter { $0.priority != .interactive && canResume($0) }
-                let stopped: [Run]
-                if let one = candidates.first(where: { full.isSubset(of: $0.lane.transferFileSystems) }) {
-                    stopped = [one]
-                } else {
-                    stopped = full.compactMap { id in candidates.first { $0.lane.transferFileSystems.contains(id) } }
-                    guard stopped.count == full.count else { continue }
-                }
+                guard let stopped = runs(among: candidates, thatFree: missing, limits) else { continue }
                 for run in stopped { pause(run) }
             }
-            for id in free.keys { reserved[id, default: 0] += 1 }
+            reserved.merge(needed, uniquingKeysWith: +)
         }
         return reserved
+    }
+
+    /// The first that frees all of `missing`, or else the first ones that do it together. Nil if they cannot.
+    private func runs(
+        among candidates: [Run], thatFree missing: [FileSystemID: Int], _ limits: [FileSystemID: Int]
+    ) -> [Run]? {
+        func freed(by run: Run, _ id: FileSystemID) -> Int { run.slots(on: id, limit: limits[id] ?? 0) }
+        if let one = candidates.first(where: { run in missing.allSatisfy { freed(by: run, $0.key) >= $0.value } }) {
+            return [one]
+        }
+        var chosen: [Run] = []
+        for (id, count) in missing {
+            var left = count
+            for run in candidates where left > 0 && freed(by: run, id) > 0 {
+                chosen.append(run)
+                left -= freed(by: run, id)
+            }
+            if left > 0 { return nil }
+        }
+        return chosen
     }
 
     private func canResume(_ run: Run) -> Bool {
@@ -258,8 +292,8 @@ extension TransferQueue {
             speedLimit: isLocal ? nil : speedLimit, now: clock.now, onHold: isLocal ? onHold : nil)
         let run = Run(
             id: id, job: record, items: items, phase: isFinish ? .finish : .start, lane: lane,
-            removesMany: batch.removesMany, control: control)
-        ledger.take(run.priority, on: lane.transferFileSystems)
+            removesMany: batch.removesMany, slots: slots(for: lane), control: control)
+        ledger.take(run.priority, on: lane.transferFileSystems, slots: run.slots)
         record.runs.append(run)
         for id in ids { runOfItem[id] = run }
         run.task = Task { await self.work(on: run) }
@@ -287,6 +321,11 @@ extension TransferQueue {
             }
             let source = run.lane.source.flatMap { fileSystems[$0] }
             var destination = run.lane.destination.flatMap { fileSystems[$0] }
+            if run.slots > 1, let id = run.lane.destination, run.control.stop == nil {
+                let second = try await sessions.openSecondTransferSession(id)
+                opened.append(second)
+                destination = second.fileSystem
+            }
             if let held = Self.heldPlace(of: run.job.job.job.spec) {
                 destination = destination?.withAccessHeld(at: held)
             }
@@ -310,6 +349,7 @@ extension TransferQueue {
                     hasFailedChildren: run.phase == .finish && run.job.hasFailedChildren(id),
                     quarantinesDownloads: quarantinesDownloads,
                     resumesAutomatically: resumesAutomatically || run.job.stoppedInOrder.contains(id),
+                    hasTwoSessions: run.slots > 1,
                     renameTurn: run.job.renames?.turn(of: id, among: run.job.items) ?? RenameTurn())
                 do {
                     let details = try await performer.perform(work)
@@ -444,7 +484,7 @@ extension TransferQueue {
         run.watchdog?.cancel()
         measure(run)
         run.job.runs.removeAll { $0 === run }
-        if !run.isHeld { ledger.release(run.priority, on: run.lane.transferFileSystems) }
+        if !run.isHeld { ledger.release(run.priority, on: run.lane.transferFileSystems, slots: run.slots) }
         save(run, leaving: run.items)
         // A directory of the run can be to list.
         startLister(of: run.job)
@@ -514,7 +554,7 @@ extension TransferQueue {
         }
         run.pauseLimit?.cancel()
         run.isHeld = true
-        ledger.release(run.priority, on: run.lane.transferFileSystems)
+        ledger.release(run.priority, on: run.lane.transferFileSystems, slots: run.slots)
         run.results[current.item.id] = Run.Result(
             state: Self.unperformed(run.phase), error: nil, bytesDone: run.control.bytesDone, isInterrupted: true)
         save(run, leaving: run.items.filter { $0.item.id != current.item.id })
@@ -530,7 +570,7 @@ extension TransferQueue {
             if run.phase == .start { try change.update(run.items[0].item.id) { $0.state = .running } }
         }
         guard isSaved else { return false }
-        ledger.take(run.priority, on: run.lane.transferFileSystems)
+        ledger.take(run.priority, on: run.lane.transferFileSystems, slots: run.slots)
         run.isHeld = false
         run.control.resume()
         return true

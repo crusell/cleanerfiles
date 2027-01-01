@@ -64,11 +64,12 @@ struct Unit_Engine_SFTPLink {
 
     // MARK: The factory
 
-    @Test func onlySFTPHasAFactory() throws {
+    @Test func onlySFTPAndFTPHaveAFactory() throws {
         let registry = BackendRegistry()
         let context = BackendContext(ssh: SSHPoolHarness.settings("/nowhere", knownHosts: "known_hosts"))
         #expect(try registry.makeLink(for: ConnectionSpec(protocol: .sftp, host: "h"), context) is SSHLink)
-        for other in ConnectionProtocol.allCases where other != .sftp {
+        let ftp: Set<ConnectionProtocol> = [.ftp, .ftpsExplicit, .ftpsImplicit]
+        for other in ConnectionProtocol.allCases where other != .sftp && !ftp.contains(other) {
             #expect(throws: VFSError.unsupported(operation: "connect")) {
                 try registry.makeLink(for: ConnectionSpec(protocol: other, host: "h"), context)
             }

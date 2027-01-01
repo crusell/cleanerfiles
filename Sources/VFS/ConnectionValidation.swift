@@ -3,6 +3,7 @@ import Foundation
 public enum ConnectionField: String, CaseIterable, Sendable {
     case name, host, port, user, initialPath, maxTransferSessions, options, localFolder
     case authentication, privateKeyPath, agentSocketPath, jumpHost, share
+    case serverTimeZone
 }
 
 extension ConnectionSpec {
@@ -42,8 +43,8 @@ extension ConnectionSpec {
         case .options:
             switch (`protocol`, options) {
             case (.sftp, .sftp), (.scp, .scp), (.smb, .smb): true
-            case (.sftp, _), (.scp, _), (.smb, _): false
-            case (_, .none): true
+            case (.ftp, .ftp), (.ftpsExplicit, .ftp), (.ftpsImplicit, .ftp): true
+            case (.s3, .none), (.webdav, .none): true
             default: false
             }
         case .localFolder:
@@ -58,6 +59,8 @@ extension ConnectionSpec {
             options.ssh.map { $0.jumpHost.isEmpty || $0.jumpHost.isJumpHost } ?? true
         case .share:
             if case .smb(let smb) = options { smb.share.isEmpty || smb.share.isShareName } else { true }
+        case .serverTimeZone:
+            options.ftp.map { TimeZone(identifier: $0.serverTimeZone) != nil } ?? true
         }
     }
 }

@@ -12,7 +12,7 @@ import VFS
 
 /// The editor on a library in a temporary folder, with the engine and the Keychain of `CoordinatorFixture`.
 @MainActor
-private final class EditorFixture {
+final class EditorFixture {
     let base = CoordinatorFixture()
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cfm-editor-\(UUID().uuidString)")
     let library: ConnectionLibrary
@@ -65,13 +65,13 @@ private final class EditorFixture {
 
 extension ConnectionEditorModel {
     /// Types and commits, as one step for the undo manager.
-    fileprivate func enter(_ text: String, in field: ConnectionEditorField) {
+    func enter(_ text: String, in field: ConnectionEditorField) {
         type(text, in: field)
         step { commit(field) }
     }
 
     /// One pass of the event loop.
-    fileprivate func step(_ body: () -> Void) {
+    func step(_ body: () -> Void) {
         undoManager?.beginUndoGrouping()
         body()
         undoManager?.endUndoGrouping()
@@ -80,7 +80,7 @@ extension ConnectionEditorModel {
     fileprivate var ssh: SSHOptions? { draft.options.ssh }
 }
 
-@MainActor private func undoManager() -> UndoManager {
+@MainActor func editorUndoManager() -> UndoManager {
     let manager = UndoManager()
     manager.groupsByEvent = false
     return manager
@@ -93,8 +93,8 @@ private func host(_ pattern: String) -> KnownHost {
 @MainActor
 @Suite(.tags(.unit, .app), .timeLimit(.minutes(1)))
 struct Unit_App_ConnectionEditor {
-    private typealias Field = ConnectionEditorField
-    private let fixture: EditorFixture
+    typealias Field = ConnectionEditorField
+    let fixture: EditorFixture
 
     init() throws { fixture = try EditorFixture() }
 
@@ -126,19 +126,25 @@ struct Unit_App_ConnectionEditor {
         ] {
             #expect(field.control == .popUp && field.section == section, "\(field)")
         }
-        #expect(texts.count + toggles.count + 3 == Field.allCases.count)
+        // Those of FTP are in ConnectionEditorFTPTests.
+        #expect(texts.count + toggles.count + 3 + Self.ftpFields.count == Field.allCases.count)
         #expect(model.draft.protocol == .sftp && model.draft.groupID == nil && model.ssh?.authentication == .agent)
         #expect(model.invalid.isEmpty)
     }
 
-    @Test("Every stored value of an SFTP connection has a field, apart from identity, place, star and sync")
+    @Test("Every stored value of an SFTP or FTP connection has a field, apart from identity, place, star and sync")
     func everyOption() throws {
-        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(ConnectionSpec.populated()))
-        var keys = Set(try #require(encoded as? [String: Any]).keys)
-        keys.formUnion(try #require((encoded as? [String: Any])?["options"] as? [String: Any]).keys)
-        keys.subtract(["id", "sortIndex", "isFavourite", "syncWithICloud", "options"])
-        let names = keys.map { $0 == "groupID" ? "group" : String($0.split(separator: ".").last ?? "") }
-        #expect(Set(names) == Set(Field.allCases.map(\.rawValue)).subtracting(["password", "passphrase"]))
+        var ftp = ConnectionSpec.populated()
+        (ftp.protocol, ftp.options) = (.ftp, .ftp(FTPOptions()))
+        var names: Set<String> = []
+        for spec in [ConnectionSpec.populated(), ftp] {
+            let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(spec))
+            var keys = Set(try #require(encoded as? [String: Any]).keys)
+            keys.formUnion(try #require((encoded as? [String: Any])?["options"] as? [String: Any]).keys)
+            keys.subtract(["id", "sortIndex", "isFavourite", "syncWithICloud", "options"])
+            names.formUnion(keys.map { $0 == "groupID" ? "group" : String($0.split(separator: ".").last ?? "") })
+        }
+        #expect(names == Set(Field.allCases.map(\.rawValue)).subtracting(["password", "passphrase"]))
     }
 
     @Test("The fields follow the protocol and the authentication")
@@ -158,7 +164,7 @@ struct Unit_App_ConnectionEditor {
             spec.options = .scp(options.ssh)
             #expect(Field.fields(of: spec) == common + [.authentication] + extra + folders + ssh)
         }
-        for other in ConnectionProtocol.allCases where other != .sftp && other != .scp {
+        for other in [ConnectionProtocol.s3, .webdav, .smb] {
             #expect(Field.fields(of: ConnectionSpec(protocol: other, host: "h")) == common + folders, "\(other)")
         }
     }
@@ -245,7 +251,7 @@ struct Unit_App_ConnectionEditor {
 
     @Test("A new connection is stored once it is complete, under the name of its host")
     func newConnection() async throws {
-        let undo = undoManager()
+        let undo = editorUndoManager()
         let model = fixture.model(ConnectionSpec(protocol: .sftp, host: ""), isSaved: false, undo: undo)
         model.enter("deploy", in: .user)
         await model.finish()
@@ -294,7 +300,7 @@ struct Unit_App_ConnectionEditor {
         expected.ssh = ssh
         #expect(model.draft.options == .sftp(expected))
         model.choose(ConnectionProtocol.ftp)
-        #expect(model.draft.options == .none && model.draft.host == spec.host)
+        #expect(model.draft.options == .ftp(FTPOptions()) && model.draft.host == spec.host)
         await model.finish()
         #expect(await fixture.stored(spec.id) == model.draft)
     }
@@ -393,7 +399,7 @@ struct Unit_App_ConnectionEditor {
     @Test("A typed password goes to Credentials and nowhere else")
     func marker() async throws {
         let marker = "cfm-marker-5e1f"
-        let undo = undoManager()
+        let undo = editorUndoManager()
         let model = try await fixture.saved(sftp(), undo: undo)
         model.type(marker, in: .password)
         model.commit(.password)
@@ -498,7 +504,7 @@ struct Unit_App_ConnectionEditor {
 
     @Test("A change of host, port, user or protocol takes the password along, and so do undo and redo")
     func rebind() async throws {
-        let undo = undoManager()
+        let undo = editorUndoManager()
         let model = try await fixture.saved(sftp(), undo: undo)
         let original = model.draft
         try await fixture.base.keep("kept", for: original)
@@ -593,7 +599,7 @@ struct Unit_App_ConnectionEditor {
 
     @Test("Undo and redo take back one change each, and are saved")
     func undo() async throws {
-        let undo = undoManager()
+        let undo = editorUndoManager()
         let model = try await fixture.saved(sftp(), undo: undo)
         let original = model.draft
         model.enter("Web", in: .name)
@@ -616,7 +622,7 @@ struct Unit_App_ConnectionEditor {
 
     @Test("Undo of SFTP to SCP brings back what SCP does not have")
     func undoProtocol() async throws {
-        let undo = undoManager()
+        let undo = editorUndoManager()
         var spec = sftp(.askEachTime)
         var options = SFTPOptions()
         options.ssh.authentication = .askEachTime
@@ -634,7 +640,7 @@ struct Unit_App_ConnectionEditor {
         let (first, second) = (ConnectionGroup(name: "1"), ConnectionGroup(name: "2"))
         try await fixture.library.save(first)
         try await fixture.library.save(second)
-        let undo = undoManager()
+        let undo = editorUndoManager()
         let model = try await fixture.saved(sftp(), undo: undo)
         let id = model.draft.id
         model.step { model.choose(group: first.id) }
@@ -661,7 +667,7 @@ struct Unit_App_ConnectionEditor {
 
     @Test("The steps of a connection go when the editor is left, and those of others stay")
     func undoAfterwards() async throws {
-        let undo = undoManager()
+        let undo = editorUndoManager()
         let first = try await fixture.saved(sftp(), undo: undo)
         let second = try await fixture.saved(sftp(), undo: undo)
         second.enter("Second", in: .name)

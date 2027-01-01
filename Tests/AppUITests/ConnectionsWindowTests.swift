@@ -228,20 +228,26 @@ struct Unit_App_ConnectionsWindow {
     @Test("Import of a file that is no export says why, and every failure has a text")
     func failures() async throws {
         let failures: [ConnectionImportChoice.Failure] = [
-            .tooLarge, .notAnExport, .newerVersion, .unreadable, .hostsUnavailable,
+            .tooLarge, .notAnExport, .newerVersion, .unreadable, .hostsUnavailable, .noHosts,
         ]
         let texts = failures.map(ConnectionListTexts.failure)
         #expect(Set(texts).count == failures.count)
         #expect(!texts.contains { $0.hasPrefix("connections.") })
         #expect(
             ConnectionListTexts.failure(.hostsUnavailable)
-                == "CleanerFiles cannot read the hosts of ~/.ssh/config yet.")
+                == "The background service did not answer, so the hosts of ~/.ssh/config could not be read.")
+        #expect(ConnectionListTexts.failure(.noHosts) == "No hosts were found in ~/.ssh/config.")
 
         let fixture = try await ConnectionsFixture()
         fixture.engine.answer = { _ in throw VFSError.connectionLost }
         let actions = ConnectionListActions(model: fixture.model)
         await actions.importSSHHosts()
         #expect(actions.problem == ConnectionListTexts.failure(.hostsUnavailable))
+        #expect(actions.importing == nil)
+        actions.problem = nil
+        fixture.engine.answer = { _ in .sshConfigHosts([]) }
+        await actions.importSSHHosts()
+        #expect(actions.problem == ConnectionListTexts.failure(.noHosts))
         #expect(actions.importing == nil)
         actions.problem = nil
         await actions.importFile(fixture.folder.appendingPathComponent("absent.cfmconnections"))

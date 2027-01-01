@@ -4,28 +4,35 @@ import NIOSSL
 import VFS
 
 /// The limits of protocols.md section 2.4 and the keep-alive interval of section 6.6.
-struct FTPTimeLimits: Sendable {
+package struct FTPTimeLimits: Sendable {
     /// From the start to the greeting, without the time in which the certificate is judged.
-    var connect: Duration = .seconds(20)
+    package var connect: Duration
     /// From the greeting to the end of the login, without the time in which the certificate is judged or the user is
     /// asked.
-    var login: Duration = .seconds(30)
+    package var login: Duration
     /// Of one command.
-    var reply: Duration = .seconds(30)
-    var keepAlive: Duration = .seconds(30)
+    package var reply: Duration
+    package var keepAlive: Duration
     /// Of each wait for the server on a data connection.
-    var dataStall: Duration = .seconds(60)
+    package var dataStall: Duration
     /// Of the final reply to a transfer that was given up.
-    var abort: Duration = .seconds(10)
+    package var abort: Duration
+
+    package init(
+        connect: Duration = .seconds(20), login: Duration = .seconds(30), reply: Duration = .seconds(30),
+        keepAlive: Duration = .seconds(30), dataStall: Duration = .seconds(60), abort: Duration = .seconds(10)
+    ) {
+        self.connect = connect
+        self.login = login
+        self.reply = reply
+        self.keepAlive = keepAlive
+        self.dataStall = dataStall
+        self.abort = abort
+    }
 }
 
-/// Who opens a data connection: the option `ftp.mode` of protocols.md section 6.9.
-enum FTPDataMode: Sendable {
-    /// The client.
-    case passive
-    /// The server.
-    case active
-}
+/// Who opens a data connection: the client if `passive`, the server if `active`.
+typealias FTPDataMode = FTPOptions.Mode
 
 /// One control connection that has logged in (protocols.md section 6.2). It sends one command at a time and `NOOP`
 /// when it is idle. A command that runs out of time or is cancelled ends the connection, because its reply could no
@@ -74,6 +81,8 @@ actor FTPSession {
     /// The commands that wait for their turn.
     private var queue: [(id: Int, turn: CheckedContinuation<Void, any Error>)] = []
     private var keepAlive: Task<Void, Never>?
+    /// The keep-alives of the present control connection that the server has answered. A test hook.
+    private(set) var answeredKeepAlives = 0
 
     private init(
         connection: ControlConnection, established: Established, login: Login, mode: FTPDataMode,
@@ -215,7 +224,7 @@ actor FTPSession {
         guard !Task.isCancelled else { return }
         // Or the command below would cancel its own task.
         keepAlive = nil
-        _ = try? await command(CommandLine("NOOP"))
+        if (try? await command(CommandLine("NOOP"))) != nil { answeredKeepAlives += 1 }
     }
 }
 
@@ -302,6 +311,7 @@ extension FTPSession {
         refusesEPRT = false
         // At once: a server that limits the connections of a user would still count this one at the new login.
         connection.end(.connectionLost)
+        answeredKeepAlives = 0
         // In place before the login, so that `disconnect` ends it.
         let connection = ControlConnection()
         self.connection = connection
@@ -348,8 +358,8 @@ extension FTPSession {
         var tls: TLSSession?
         var connectTime = limits.connect
         try await connection.limited(to: &connectTime, by: clock) {
-            let port: UInt16 = spec.protocol == .ftpsImplicit ? 990 : 21
-            try await connection.open(host: spec.host, port: spec.port ?? port)
+            // Every FTP protocol has a default port.
+            try await connection.open(host: spec.host, port: spec.port ?? spec.protocol.defaultPort ?? 21)
             if spec.protocol == .ftpsImplicit { tls = try await startTLS() }
         }
         try await connection.certificateAccepted()

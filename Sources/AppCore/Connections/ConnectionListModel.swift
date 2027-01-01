@@ -54,17 +54,10 @@ public final class ConnectionListModel {
     public var sections: [Section] {
         let groups: [ConnectionGroup?] = [nil] + contents.sortedGroups
         return groups.compactMap { group in
-            let connections = contents.connections(in: group?.id).filter(matchesFilter)
+            let connections = contents.connections(in: group?.id).filter { $0.matches(filter: filter) }
             guard !connections.isEmpty || (group != nil && filter.isEmpty) else { return nil }
             return Section(group: group, connections: connections)
         }
-    }
-
-    private func matchesFilter(_ connection: ConnectionSpec) -> Bool {
-        filter.isEmpty
-            || [connection.name, connection.host, connection.user ?? ""].contains {
-                $0.localizedStandardContains(filter)
-            }
     }
 
     public func connection(_ id: ConnectionID) -> ConnectionSpec? {
@@ -160,6 +153,13 @@ public final class ConnectionListModel {
         couldNotStore = value == nil
         show(await library.contents)
         return value
+    }
+}
+
+extension ConnectionSpec {
+    /// Whether the name, the host or the user holds `filter`. An empty one matches all.
+    func matches(filter: String) -> Bool {
+        filter.isEmpty || [name, host, user ?? ""].contains { $0.localizedStandardContains(filter) }
     }
 }
 

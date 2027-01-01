@@ -34,12 +34,12 @@ extension WindowModel {
         case .sameFolderInOtherPane: go(to: tab.location, in: activePane.other)
         case .focusNextRegion: moveFocus(by: 1)
         case .focusPreviousRegion: moveFocus(by: -1)
-        case .reload: for listing in tab.listings { listing.reload() }
+        case .reload: if !reconnectToReload() { for listing in tab.listings { listing.reload() } }
         case .cancel:
             if let inspector, inspector.isCalculating {
                 inspector.cancelMeasuring()
-            } else if tab.canCancel {
-                tab.cancel()
+            } else if tab.canCancel || isConnecting {
+                cancel()
             } else {
                 pasteboard.clearCut()
             }
@@ -75,6 +75,7 @@ extension WindowModel {
         case .saveTransferList: transferListSheet = .save
         case .openTransferList(let name): openTransferList(name)
         case .manageTransferLists: transferListSheet = .manage
+        case .connectToServer, .connect, .disconnect, .reconnect: performOnServer(command)
         case .undo: undo.perform(.undo)
         case .redo: undo.perform(.redo)
         case .openContextMenu: onOpenContextMenu?()
@@ -214,7 +215,7 @@ extension WindowModel {
         case .enclosingFolder:
             return tab.location.path.parent == nil ? .disabled(.topFolder) : .enabled
         case .cancel:
-            return tab.canCancel || inspector?.isCalculating == true || !pasteboard.cut.isEmpty
+            return tab.canCancel || isConnecting || inspector?.isCalculating == true || !pasteboard.cut.isEmpty
                 ? .enabled : .disabled(.nothingToCancel)
         case .quickLook:
             // Previews of files on servers are M3-T23.
@@ -241,6 +242,7 @@ extension WindowModel {
             let state = stateForItems()
             return state.isEnabled && tab.selection.names.count < 2 ? .disabled(.oneSelected) : state
         case .newFolder, .newFile: return stateForFolder()
+        case .connectToServer, .connect, .disconnect, .reconnect: return stateOnServer(command)
         case .copy, .cut, .paste, .moveItemHere, .copyPath: return stateForPasteboard(command)
         case .startPreparedTransfers: return stateForPrepared
         case .saveTransferList, .openTransferList, .manageTransferLists: return stateForLists(command)
@@ -256,13 +258,13 @@ extension WindowModel {
 
     /// Of a command that changes the selected items.
     private func stateForItems() -> CommandState {
-        if let reason = reasonAgainstChanges { return .disabled(reason) }
+        if let reason = reasonAgainstChanges ?? reasonOfServer { return .disabled(reason) }
         return tab.selection.names.isEmpty ? .disabled(.nothingSelected) : .enabled
     }
 
     /// Of a command that puts an item into the folder.
     private func stateForFolder() -> CommandState {
-        if let reason = reasonAgainstChanges { return .disabled(reason) }
+        if let reason = reasonAgainstChanges ?? reasonOfServer { return .disabled(reason) }
         return tab.showsResults ? .disabled(.resultsAreShown) : .enabled
     }
 

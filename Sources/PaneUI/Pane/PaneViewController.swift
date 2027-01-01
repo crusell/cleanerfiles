@@ -1,5 +1,6 @@
 import AppCore
 import AppKit
+import EngineProtocol
 import Observation
 import VFS
 
@@ -62,6 +63,7 @@ public final class PaneViewController: NSViewController {
         pathBar = PathBarViewController(window: folder.window, side: folder.side) {
             try await folder.path(typed: $0)
         }
+        pathBar.commandTitle = { chrome.contextMenuTitle(for: $0, hasTrash: false) }
         stack = NSStackView(views: [tabStrip, pathBar.view, filterBar, container, statusBar])
         super.init(nibName: nil, bundle: nil)
         filterBar.isHidden = true
@@ -168,10 +170,16 @@ public final class PaneViewController: NSViewController {
     // MARK: - Following the folder
 
     private func observe() {
-        let (tab, location, summary, rootName) = withObservationTracking {
+        let (tab, location, summary, rootName, connection, isUnencrypted) = withObservationTracking {
             // What the bars show, and the view mode.
             _ = (folder.tab.filter, folder.tab.search, folder.tab.viewMode)
-            return (folder.tab, folder.tab.location, folder.summary, folder.volumeNames[.root])
+            let connection = folder.connection.map { _ in
+                PathBarConnection(server: folder.serverName, state: folder.connectionState)
+            }
+            return (
+                folder.tab, folder.tab.location, folder.summary, folder.volumeNames[.root], connection,
+                chrome.isUnencrypted(folder.tab.location.fileSystem)
+            )
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 // The folder follows a change of the window in a task of its own, which is queued by now. After it, the
@@ -181,9 +189,12 @@ public final class PaneViewController: NSViewController {
             }
         }
         // Only a local folder is on the volume of the Mac.
-        pathBar.rootName = location.fileSystem == .local ? rootName ?? "/" : "/"
+        pathBar.rootName = (location.fileSystem == .local ? rootName : connection?.server) ?? "/"
+        pathBar.connection = connection
+        pathBar.isUnencrypted = isUnencrypted
         statusBar.summary = summary
         showFileView(of: tab)
+        dimFileView(for: summary.state)
         showBars()
         askForChrome(summary, of: tab, at: location)
     }
@@ -216,6 +227,26 @@ public final class PaneViewController: NSViewController {
         if hadFocus { focusFileView() }
     }
 
+    /// The last listing of a server that is away for now.
+    private func dimFileView(for state: PaneState) {
+        let isAway =
+            switch state {
+            case .reconnecting, .offline: true
+            default: false
+            }
+        fileViewController?.view.alphaValue = isAway ? 0.5 : 1
+    }
+
+    /// The state of the connection itself, and so of no single column.
+    private func isOfWholePane(_ state: PaneState) -> Bool {
+        switch state {
+        case .notConnected, .connecting, .disconnected: true
+        case .offline: folder.isOfflineWithoutRows
+        case .error: folder.connectionState?.paneState == state
+        default: false
+        }
+    }
+
     private func askForChrome(_ summary: PaneSummary, of tab: TabModel, at location: Location) {
         var comparable = summary.state
         if case .loadingMore = comparable { comparable = .loadingMore(count: 0) }
@@ -231,7 +262,7 @@ public final class PaneViewController: NSViewController {
 
         switch summary.state {
         // Each column shows its own state, and the others stay usable.
-        case _ where tab.shownViewMode == .columns:
+        case _ where tab.shownViewMode == .columns && !isOfWholePane(summary.state):
             shown = nil
             showStateView(nil)
         // A folder without rows would be left blank for the time of the refresh.

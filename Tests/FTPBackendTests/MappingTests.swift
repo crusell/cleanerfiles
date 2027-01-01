@@ -138,7 +138,7 @@ struct Unit_FTP_Mapping {
 
     @Test func theTimeZoneOfTheServer() async throws {
         var options = FTPOptions()
-        options.serverTimeZone = try #require(TimeZone(secondsFromGMT: 3600))
+        options.serverTimeZone = "GMT+0100"
         try await play(old, listing("d", "LIST -a", ["-rw-r--r-- 1 u g 5 Jan  1  2020 a"]), options: options) {
             files async throws in
             #expect(try await files.entries(path("d")).first?.modified?.seconds == 1_577_836_800 - 3600)
@@ -661,10 +661,11 @@ struct Unit_FTP_Mapping {
 
     @Test func setAttributes() async throws {
         let time = Timestamp(seconds: 951_827_696, nanoseconds: 0, precision: .second, zoneKnown: true)
+        let look = listing("d", "LIST -a", [line("a b", 5)])
         try await play(
             ["MFMT"],
-            "C: MFMT 20000229123456 /d/a b\nS: 213 OK\nC: SITE CHMOD 4755 /d/a b\nS: 200 OK\n"
-                + "C: SITE CHMOD 7 /d/a b\nS: 500 Disabled"
+            look + "C: MFMT 20000229123456 /d/a b\nS: 213 OK\nC: SITE CHMOD 4755 /d/a b\nS: 200 OK\n"
+                + look + "C: SITE CHMOD 7 /d/a b\nS: 500 Disabled"
         ) { files in
             try await files.setAttributes(file, AttributeChanges(modified: time, permissions: 0o4755))
             await expect(.unsupported(operation: "permissions")) {
@@ -685,6 +686,38 @@ struct Unit_FTP_Mapping {
             }
             await expect(.unsupported(operation: "permissions")) {
                 try await files.setAttributes(file, AttributeChanges(permissions: 7))
+            }
+        }
+    }
+
+    /// The server would change the target, which is another file. Neither command is sent.
+    @Test(arguments: [true, false])
+    func setAttributesOfALink(hasMLST: Bool) async throws {
+        let time = Timestamp(seconds: 0, nanoseconds: 0, precision: .second, zoneKnown: true)
+        let look =
+            hasMLST
+            ? "C: MLST /d/a b\nS: 250-Listing\nS:  type=OS.unix=slink:x; a b\nS: 250 End\n"
+            : listing("d", "LIST -a", ["lrwxrwxrwx 1 u g 1 Jan  1  2020 a b -> x"])
+        try await play(
+            hasMLST ? [facts, "MFMT"] : ["MFMT"], look + look + look, facts: hasMLST ? "UNIX.mode*;" : ""
+        ) { files in
+            await expect(.unsupported(operation: "modified")) {
+                try await files.setAttributes(file, AttributeChanges(modified: time))
+            }
+            await expect(.unsupported(operation: "modified")) {
+                try await files.setAttributes(file, AttributeChanges(modified: time, permissions: 0o600))
+            }
+            await expect(.unsupported(operation: "permissions")) {
+                try await files.setAttributes(file, AttributeChanges(permissions: 0o600))
+            }
+        }
+    }
+
+    @Test func setAttributesOfNothing() async throws {
+        try await play([facts, "MFMT"], "C: MLST /d/a b\nS: 550 No such file") { files in
+            let time = Timestamp(seconds: 0, nanoseconds: 0, precision: .second, zoneKnown: true)
+            await expect(.notFound(file)) {
+                try await files.setAttributes(file, AttributeChanges(modified: time))
             }
         }
     }

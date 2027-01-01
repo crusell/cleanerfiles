@@ -138,6 +138,36 @@ struct SidebarView: View {
             link(item) {
                 Image(systemName: "circle.fill").foregroundStyle(Self.tagColor(index))
             }
+        case .server(let id):
+            serverRow(item, id)
+        }
+    }
+
+    private func serverRow(_ item: SidebarItem, _ id: ConnectionID) -> some View {
+        let status = ServerStatusMark.Status(window.remote?.state(of: id))
+        return HStack {
+            // A name can come from an imported file.
+            link(item, title: VisibleName.isolated(item.name)) { Image(systemName: "server.rack") }
+                .accessibilityValue(status.text)
+            ServerStatusMark(status: status)
+        }
+        .contextMenu {
+            if let remote = window.remote {
+                if remote.isOpen(id) {
+                    Button {
+                        remote.disconnect(id)
+                    } label: {
+                        Text("sidebar.disconnect", bundle: .module)
+                    }
+                } else {
+                    Button {
+                        remote.reconnect(id, in: model.id)
+                    } label: {
+                        Text("sidebar.connect", bundle: .module)
+                    }
+                }
+            }
+            addButton
         }
     }
 
@@ -145,9 +175,9 @@ struct SidebarView: View {
         link(item) { Image(systemName: symbol) }
     }
 
-    private func link(_ item: SidebarItem, @ViewBuilder icon: () -> some View) -> some View {
+    private func link(_ item: SidebarItem, title: String? = nil, @ViewBuilder icon: () -> some View) -> some View {
         Label {
-            Text(item.name)
+            Text(title ?? item.name)
         } icon: {
             icon()
         }
@@ -251,6 +281,7 @@ extension SidebarSection.Kind {
         switch self {
         case .favourites: String(localized: "sidebar.favourites", bundle: .module)
         case .locations: String(localized: "sidebar.locations", bundle: .module)
+        case .servers: String(localized: "sidebar.servers", bundle: .module)
         case .tags: String(localized: "sidebar.tags", bundle: .module)
         }
     }

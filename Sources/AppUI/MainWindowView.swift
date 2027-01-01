@@ -50,6 +50,7 @@ struct MainWindowView: View {
         .focusedSceneValue(\.mainWindow, window.model)
         .modifier(EjectAlerts(window: window))
         .modifier(TransferListSheets(window: window.model))
+        .modifier(ConnectToServerSheets(window: window))
         .modifier(BatchRenameSheets(window: window.model))
         .onAppear {
             for id in others() { openWindow(id: Self.sceneID, value: id) }
@@ -180,9 +181,9 @@ private struct ContentAreaRepresentable: NSViewControllerRepresentable {
 }
 
 extension PaneFolder {
-    /// The name of the folder, or that of the volume at its root.
+    /// The name of the folder, or that of the volume or server at its root.
     var title: String {
-        tab.location.path.components.last?.display ?? volumeName ?? "/"
+        tab.location.path.components.last?.display ?? volumeName ?? serverName.map { VisibleName.isolated($0) } ?? "/"
     }
 
     var subtitle: String {

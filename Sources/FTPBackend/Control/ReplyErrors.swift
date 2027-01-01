@@ -27,10 +27,27 @@ extension Reply {
     func loginRefusal(of command: String) -> VFSError {
         switch code {
         case 332, 532: .authenticationFailed(reason: "account required")
+        // Not a wrong password: the server would take it once another session has ended.
+        case 530 where Self.saysTooManyConnections(text): .serverBusy()
         case 430, 530: .authenticationFailed(reason: text)
         default: refusal(of: command)
         }
     }
+
+    /// In the words of ProFTPD, Pure-FTPd, vsftpd, FileZilla Server and IIS. Failed logins are not meant, which a server
+    /// may also call too many.
+    private static func saysTooManyConnections(_ text: String) -> Bool {
+        let text = text.lowercased()
+        return busyPhrases.contains { text.contains($0) }
+    }
+
+    private static let busyPhrases =
+        ["connections", "users", "clients", "sessions"].flatMap { what in
+            [
+                "too many \(what)", "too many concurrent \(what)", "too many simultaneous \(what)",
+                "maximum number of \(what)", "maximum number of allowed \(what)",
+            ]
+        } + ["connection limit", "already connected"]
 
     /// The folder in a `257` reply (RFC 959): in quotation marks, and one inside the name is doubled.
     func quotedPath() -> [UInt8]? {

@@ -15,6 +15,8 @@ public final class MainWindow {
     public let prompts: PromptQueue?
     public let conflicts: ConflictModel?
     public let coordinator: PromptCoordinator?
+    /// The same one in all windows. nil where nothing connects.
+    public let remote: RemoteConnections?
     let services: FolderServices
     private let openFile: @MainActor (URL) -> Void
     private let store: WindowStore?
@@ -25,13 +27,13 @@ public final class MainWindow {
     init(
         model: WindowModel, services: FolderServices, sidebar: SidebarModel, eject: EjectModel, store: WindowStore?,
         prompts: PromptQueue?, conflicts: ConflictModel?, coordinator: PromptCoordinator?,
-        openFile: @escaping @MainActor (URL) -> Void
+        remote: RemoteConnections?, openFile: @escaping @MainActor (URL) -> Void
     ) {
         self.model = model
         self.store = store
         folders = (
-            PaneFolder(window: model, side: .first, services: services),
-            PaneFolder(window: model, side: .second, services: services)
+            PaneFolder(window: model, side: .first, services: services, remote: remote),
+            PaneFolder(window: model, side: .second, services: services, remote: remote)
         )
         self.services = services
         self.sidebar = sidebar
@@ -39,9 +41,15 @@ public final class MainWindow {
         self.prompts = prompts
         self.conflicts = conflicts
         self.coordinator = coordinator
+        self.remote = remote
         searchField = SearchFieldModel(window: model)
         self.openFile = openFile
         model.onOpen = { [weak self] in self?.openSelection() }
+        model.remote = remote
+        model.onConnect = { [weak self] id in
+            guard let self, let connection = self.remote?.connection(id) else { return }
+            Task { await self.open(connection, isSaved: true) }
+        }
         model.fileCommands.fileSystem = services.fileSystem
         model.fileCommands.mountPoints = { [weak folder = folders.first] in
             folder.map { Set($0.volumeNames.keys) } ?? []
@@ -95,6 +103,18 @@ public final class MainWindow {
             if let tag = sidebar.tag(index) { show(tag, in: pane, newTab: target == .newTab) }
             return
         }
+        if case .server(let id) = item {
+            guard let connection = sidebar.server(id) else { return }
+            let tab = pane.currentTab
+            // A connected server that the active tab shows already keeps its folder.
+            if target == .activePane, tab.location.fileSystem == .connection(id), remote?.state(of: id) == .connected {
+                tab.open(tab.location)
+                model.onFocusFileView?()
+            } else {
+                await open(connection, isSaved: true, in: target)
+            }
+            return
+        }
         let (tab, visit) = (pane.currentTab, pane.currentTab.visit)
         guard let location = await sidebar.locate(item), pane.currentTab === tab, tab.visit == visit else { return }
         if target == .newTab {
@@ -130,7 +150,9 @@ public final class MainWindow {
     private func openSelection() {
         let tab = model.pane(model.activePane).currentTab
         let (location, visit, entries) = (tab.location, tab.visit, tab.selectedEntries)
-        guard let fileSystem = services.fileSystem(location.fileSystem) else { return }
+        guard location.fileSystem.isReachable(through: remote),
+            let fileSystem = services.fileSystem(location.fileSystem)
+        else { return }
         // Now, because the tab can show something else by the time the task runs.
         let items = entries.filter { !$0.isFolder }.compactMap { entry in tab.path(of: entry).map { (entry, $0) } }
         Task {
@@ -171,6 +193,7 @@ public final class MainWindows {
     private let prompts: PromptQueue?
     private let conflicts: ConflictModel?
     private let coordinator: PromptCoordinator?
+    private let remote: RemoteConnections?
     private let pasteboard: PasteboardModel
     private let staging: DropStaging?
     private let springClock: any Clock<Duration>
@@ -216,7 +239,9 @@ public final class MainWindows {
         store = launchFolders == nil ? defaults.map { WindowStore($0) } : nil
         toRestore = store?.storedWindows() ?? []
         settings = SettingsModel(defaults)
-        sidebar = SidebarModel(services: services, tags: tags)
+        let sidebar = SidebarModel(services: services, tags: tags)
+        self.sidebar = sidebar
+        remote = coordinator.map { RemoteConnections(coordinator: $0, library: sidebar.library) }
         self.services = services
         self.transfers = transfers
         self.prompts = prompts
@@ -228,6 +253,7 @@ public final class MainWindows {
         self.openFile = openFile
         // The sidebar has the app's one connection library open.
         coordinator?.certificatePins = sidebar
+        coordinator?.acknowledgements = sidebar
     }
 
     /// For a window that nobody has asked for: the first of the last run, or a new one. SwiftUI can ask more than once
@@ -251,8 +277,11 @@ public final class MainWindows {
         if let window = windows[id]?.window { return window }
         let window = MainWindow(
             model: model(id), services: services, sidebar: sidebar, eject: eject, store: store,
-            prompts: prompts, conflicts: conflicts, coordinator: coordinator, openFile: openFile)
+            prompts: prompts, conflicts: conflicts, coordinator: coordinator, remote: remote, openFile: openFile)
         window.model.prepared = prepared
+        window.model.isInOpenTab = { [weak self] id in
+            self?.openTabs.contains { $0.location.fileSystem.connectionID == id } ?? false
+        }
         window.model.folderSizes = folderSizes
         window.onOpened = { [weak self] in self?.opened($0) }
         windows = windows.filter { $0.value.window != nil }

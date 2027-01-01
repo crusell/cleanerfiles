@@ -78,6 +78,10 @@ public final class WindowModel {
     @ObservationIgnored public var onOpenContextMenu: (() -> Void)?
     /// Opens the selection of the active pane when it is not one folder.
     @ObservationIgnored var onOpen: (() -> Void)?
+    /// Opens a connection in the active pane.
+    @ObservationIgnored var onConnect: ((ConnectionID) -> Void)?
+    /// Whether a tab of any window is on this connection.
+    @ObservationIgnored var isInOpenTab: (ConnectionID) -> Bool = { _ in false }
 
     let homeFolder: VFSPath
     public let recentFolders: RecentFolders
@@ -90,6 +94,10 @@ public final class WindowModel {
     public var preparedListHasFocus = false
     /// To be shown over the window.
     public var transferListSheet: TransferListSheet?
+    /// Those of the app. nil where nothing connects.
+    public internal(set) var remote: RemoteConnections?
+    /// The Connect to Server sheet, to be shown over the window.
+    public var connectSheet: QuickConnectModel?
     /// Rename Items…, while its sheet is open.
     public internal(set) var batchRename: BatchRenameModel?
     public let fileCommands: FileCommandsModel

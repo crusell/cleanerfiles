@@ -52,6 +52,7 @@ struct ConnectionEditorView: View {
 
     private var form: some View {
         Form {
+            unencryptedWarning
             banners
             section(.identity, "connections.editor.section.identity")
             Section(ConnectionEditorTexts.text("connections.editor.section.server")) {
@@ -71,6 +72,24 @@ struct ConnectionEditorView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    /// First in the form, and nothing closes it (design-spec.md section 10.2).
+    @ViewBuilder private var unencryptedWarning: some View {
+        if editor.draft.isUnencrypted {
+            Section {
+                Label {
+                    Text(verbatim: ConnectionEditorTexts.text("connections.editor.banner.unencrypted"))
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.orange.opacity(0.18))
+                .clipShape(.rect(cornerRadius: 6))
+            }
+        }
     }
 
     @ViewBuilder private var banners: some View {

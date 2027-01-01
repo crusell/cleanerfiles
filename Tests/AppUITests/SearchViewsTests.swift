@@ -1,4 +1,5 @@
 import AppKit
+import EngineProtocol
 import PaneUI
 import SwiftUI
 import TestSupport
@@ -273,5 +274,48 @@ struct Unit_App_SearchViews {
         let requests = shell.requests
         try await waitUntil { !requests.values.isEmpty }
         #expect(requests.values == [SearchRequest(.tag("Red"), includesHidden: false)])
+    }
+}
+
+// MARK: - Servers in the sidebar
+
+@MainActor
+@Suite(.tags(.unit, .app), .timeLimit(.minutes(1)))
+struct Unit_App_SidebarServers {
+    @Test("Each state of a server has its mark and its words, and no two differ by colour alone")
+    func marks() {
+        let states: [ConnectionState?] = [
+            nil, .connecting, .connected, .reconnecting(attempt: 2), .disconnected(.engineRestarted),
+            .disconnected(.failed(.connectionLost)), .disconnected(.failed(.hostKeyRejected)),
+            .disconnected(.requested), .disconnected(.idle), .disconnected(.failed(.cancelled)),
+        ]
+        let statuses = states.map(ServerStatusMark.Status.init)
+        #expect(
+            statuses == [
+                .notConnected, .connecting, .connected, .reconnecting, .reconnecting, .lost, .lost, .disconnected,
+                .disconnected, .disconnected,
+            ])
+        #expect(
+            ServerStatusMark.Status.allCases.map(\.text) == [
+                "Not connected", "Connecting", "Connected", "Reconnecting", "Offline", "Disconnected",
+            ])
+        #expect(
+            ServerStatusMark.Status.allCases.map(\.colour) == [.secondary, .orange, .green, .orange, .red, .secondary])
+        #expect(
+            ServerStatusMark.Status.allCases.map { $0.symbol(withoutColour: false) } == [
+                "circle", "circle.fill", "circle.fill", "circle.fill", "circle.fill", "circle",
+            ])
+        #expect(
+            ServerStatusMark.Status.allCases.map { $0.symbol(withoutColour: true) } == [
+                "circle", "circle.dotted", "circle.fill", "circle.dotted", "exclamationmark.circle.fill", "circle",
+            ])
+        #expect(ServerStatusMark.Status.allCases.filter(\.isBusy) == [.connecting, .reconnecting])
+    }
+
+    @Test("Command opens in a new tab and Option in the other pane")
+    func targets() {
+        #expect(SidebarView.target(false, false) == .activePane)
+        #expect(SidebarView.target(true, false) == .newTab)
+        #expect(SidebarView.target(false, true) == .otherPane)
     }
 }

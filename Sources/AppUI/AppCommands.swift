@@ -106,6 +106,10 @@ struct MenuItems: View {
 
     /// File must not say Move to Trash where the command deletes for good.
     private func title(of command: Command) -> String {
+        // A favourite server is named by its connection.
+        if case .connect(let id) = command, let connection = window?.remote?.connection(id) {
+            return VisibleName.isolated(connection.name)
+        }
         guard command == .trashOrDelete else { return command.title }
         let tab = window.map { $0.pane($0.activePane).currentTab }
         return Command.title(for: command.id, hasTrash: tab?.movesToTrash != false)

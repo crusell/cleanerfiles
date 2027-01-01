@@ -5,6 +5,7 @@ import VFS
 
 /// Shows no state views, which would lie over the rows.
 final class NoChrome: PaneChromeProvider {
+    func isUnencrypted(_ fileSystem: FileSystemID) -> Bool { false }
     func banner(for state: PaneState, in folder: PaneFolder, current: NSViewController?) -> NSViewController? { nil }
     func stateView(for state: PaneState, in folder: PaneFolder) -> NSViewController? { nil }
 }

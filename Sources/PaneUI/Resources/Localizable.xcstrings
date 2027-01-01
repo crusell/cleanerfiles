@@ -78,6 +78,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Tags" } }
       }
     },
+    "pane.connection.accessibility" : {
+      "comment" : "VoiceOver label of the connection badge of a pane: the name of the server, then the state of the connection, such as Connected.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@, %2$@" } }
+      }
+    },
+    "pane.connection.connected" : {
+      "comment" : "Text of the connection badge of a pane while the server is connected.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connected" } }
+      }
+    },
     "pane.date.today" : {
       "comment" : "A date in a list column: the current day, when the time of day is not known.",
       "extractionState" : "manual",
@@ -139,6 +153,20 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Path" } }
+      }
+    },
+    "pane.path.unencrypted" : {
+      "comment" : "Indicator in the path bar of a connection without encryption, and its accessibility label. Beside an open lock.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not encrypted" } }
+      }
+    },
+    "pane.path.unencrypted.help" : {
+      "comment" : "Help tag of the indicator in the path bar of a connection without encryption.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Passwords and files of this connection travel unencrypted." } }
       }
     },
     "pane.preview.created" : {
