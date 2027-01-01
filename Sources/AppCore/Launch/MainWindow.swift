@@ -174,6 +174,7 @@ public final class MainWindows {
     private var newWindow = WindowID()
     /// The folder that the next window which opens goes to.
     private var folderForNextWindow: Location?
+    private lazy var folderSizes = transfers.map { FolderSizes(measureTree: $0.measureTree) }
     private lazy var eject = EjectModel(
         transfers: transfers, leave: { [weak self] in self?.leave(volume: $0) }, eject: services.eject)
 
@@ -223,6 +224,7 @@ public final class MainWindows {
             model: model(id), services: services, sidebar: sidebar, eject: eject, store: store,
             prompts: prompts, conflicts: conflicts, coordinator: coordinator, openFile: openFile)
         window.model.prepared = prepared
+        window.model.folderSizes = folderSizes
         window.onOpened = { [weak self] in self?.opened($0) }
         windows = windows.filter { $0.value.window != nil }
         windows[id] = Weak(window: window)
@@ -278,6 +280,7 @@ public final class MainWindows {
     /// Reads these folders again in every pane that shows one of them.
     public func directoriesChanged(_ directories: [Location]) {
         let directories = Set(directories)
+        for directory in directories { folderSizes?.drop(around: directory) }
         for window in open {
             window.folders.first.directoriesChanged(directories)
             window.folders.second.directoriesChanged(directories)

@@ -1,23 +1,18 @@
 import EngineProtocol
-import LocalFS
 import VFS
 
 /// One item, or the folder of the tab, whose entry is nil until it has been read.
 public struct InspectorItem: Equatable, Sendable {
     public let location: Location
     public let entry: Entry?
-}
-
-/// What a listing leaves out of a local item.
-public struct FinderDetails: Equatable, Sendable {
-    public let tags: [String]
-
-    package init(tags: [String]) { self.tags = tags }
+    /// The path names a symlink, also when `entry` is that of the folder it leads to.
+    public var isLink = false
 }
 
 /// Several items together.
 public struct InspectorSummary: Equatable, Sendable {
-    public let count: Int
+    public var count: Int { locations.count }
+    let locations: [Location]
     /// nil when no file has a known size.
     let fileBytes: UInt64?
     /// Those whose sizes have to be calculated.
@@ -26,28 +21,37 @@ public struct InspectorSummary: Equatable, Sendable {
     let mode: UInt16?
     public let hasPermissions: Bool
     let isLocked: Bool?
+    let hasLinks: Bool
 
+    /// nil when none of them is listed: names can be selected before their rows are there.
     @concurrent static func of(
         _ rows: ListingRows, _ names: Set<FileName>, in folder: Location, areResults: Bool
-    ) async -> InspectorSummary {
+    ) async -> InspectorSummary? {
         let selected = Set(names.compactMap { rows.indexByName[$0] })
-        let entries = rows.order.filter(selected.contains).map { rows.entries[Int($0)] }
         var bytes: UInt64?
-        var folders: [Location] = []
-        for entry in entries {
+        var (locations, folders): ([Location], [Location]) = ([], [])
+        var modes: Set<UInt16?> = []
+        var locks: Set<Bool> = []
+        var hasLinks = false
+        for index in rows.order where selected.contains(index) {
+            if Task.isCancelled { return nil }
+            let entry = rows.entries[Int(index)]
+            guard let path = folder.path.item(entry.name, isResult: areResults) else { continue }
+            let location = Location(fileSystem: folder.fileSystem, path: path)
+            locations.append(location)
             if entry.kind == .directory {
-                let path = areResults ? entry.name.resultPath : try? folder.path.appending(entry.name)
-                if let path { folders.append(Location(fileSystem: folder.fileSystem, path: path)) }
+                folders.append(location)
             } else if let size = entry.size {
                 bytes = (bytes ?? 0).addingClamped(size)
             }
+            modes.insert(entry.permissions?.mode)
+            locks.insert(entry.isLocked)
+            if entry.kind == .symlink { hasLinks = true }
         }
-        let modes = Set(entries.map { $0.permissions?.mode })
-        let locks = Set(entries.map(\.isLocked))
+        guard !locations.isEmpty else { return nil }
         return InspectorSummary(
-            count: entries.count, fileBytes: bytes, folders: folders,
-            mode: modes.count == 1 ? modes.first ?? nil : nil, hasPermissions: modes != [nil],
-            isLocked: locks.count == 1 ? locks.first : nil)
+            locations: locations, fileBytes: bytes, folders: folders, mode: modes.count == 1 ? modes.first ?? nil : nil,
+            hasPermissions: modes != [nil], isLocked: locks.count == 1 ? locks.first : nil, hasLinks: hasLinks)
     }
 }
 

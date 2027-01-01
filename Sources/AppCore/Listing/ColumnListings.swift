@@ -10,6 +10,8 @@ final class ColumnListings {
     private let services: FolderServices
     private let now: () -> Duration
     private let sleep: @Sendable (Duration) async throws -> Void
+    /// The folder of a column is read again.
+    private let onRefresh: (Location) -> Void
     private struct Followed {
         let column: FolderColumn
         let refresh: FolderRefresh
@@ -19,11 +21,12 @@ final class ColumnListings {
 
     init(
         services: FolderServices, now: @escaping () -> Duration,
-        sleep: @escaping @Sendable (Duration) async throws -> Void
+        sleep: @escaping @Sendable (Duration) async throws -> Void, onRefresh: @escaping (Location) -> Void
     ) {
         self.services = services
         self.now = now
         self.sleep = sleep
+        self.onRefresh = onRefresh
     }
 
     deinit {
@@ -50,8 +53,11 @@ final class ColumnListings {
         guard let fileSystem = services.fileSystem(column.location.fileSystem) else {
             return Followed(column: column, refresh: refresh, tasks: [])
         }
-        let following = Task { [updates = column.listing.changes] in
-            for await update in updates { refresh.follow(update) }
+        let following = Task { [updates = column.listing.changes, onRefresh, location = column.location] in
+            for await update in updates {
+                refresh.follow(update)
+                if update.isRefreshing { onRefresh(location) }
+            }
         }
         let watching = Task { [services, sleep, location = column.location, weak column] in
             if column?.listing.state == .idle {

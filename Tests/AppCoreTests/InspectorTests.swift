@@ -70,9 +70,10 @@ private final class Desk {
         }
         transfers = TransferQueueModel(engine: engine)
         var services = testServices(files)
-        services.finderDetails = { _ in
+        services.realPath = { $0 == place("link") ? place("left", "folder") : $0 }
+        services.tags = { _ in
             guard let desk = await holder.desk else { throw NotMet() }
-            return try await desk.finderDetails()
+            return try await desk.readTags()
         }
         window = WindowModel(
             first: PaneModel(tab: TabModel(location: try location("left", in: fileSystem))),
@@ -86,6 +87,7 @@ private final class Desk {
             if isConnected { _ = connections.change(connection, to: .connected) }
         }
         window.inspectorVisible = isVisible
+        window.folderSizes = FolderSizes(measureTree: transfers.measureTree)
         inspector = InspectorModel(window: window, services: services, connections: connections, pause: .zero)
         window.inspector = inspector
         holder.desk = self
@@ -95,9 +97,9 @@ private final class Desk {
         try await until { left.listing.state == .loaded && left.capabilities != nil }
     }
 
-    private func finderDetails() async throws -> FinderDetails {
+    private func readTags() async throws -> [String] {
         try await until { finderAnswers }
-        return FinderDetails(tags: tags)
+        return tags
     }
 
     func at(_ names: String...) throws -> Location {
@@ -358,7 +360,126 @@ struct Unit_App_Inspector {
         #expect(desk.inspector.failure(.locked) == nil)
     }
 
+    @Test func aRunningChangeIsStillThereWhenTheItemIsShownAgain() async throws {
+        let desk = try await Desk()
+        try await desk.show("a")
+        desk.inspector.setAccess(.none, for: .everyone)
+        let job = try await desk.accept()
+        try await desk.show("b")
+        #expect(desk.inspector.mode == 0o644 && desk.inspector.canChange(.permissions))
+        try await desk.show("a")
+        #expect(desk.inspector.mode == 0o640 && !desk.inspector.canChange(.permissions))
+        try await desk.show("a", "b")
+        #expect(!desk.inspector.canChange(.permissions), "One of them still changes")
+        try await desk.show("a")
+        desk.finish(job, .failed, .timedOut)
+        try await until { desk.inspector.failure(.permissions)?.error == .timedOut }
+        #expect(desk.inspector.mode == 0o644)
+    }
+
+    /// The engine has the job, but the queue could not be read.
+    @Test func aJobWithoutARowIsFollowedUntilTheQueueIsRead() async throws {
+        let desk = try await Desk()
+        try await desk.show("a")
+        desk.inspector.setLocked(true)
+        let call = try await desk.double.nextSubmit()
+        let id = UUID()
+        call.reply(.jobID(id))
+        try await desk.double.next(.listJobs).fail(.connectionLost)
+        try await desk.double.settle()
+        #expect(desk.inspector.isChanging(.locked) && desk.inspector.isLocked == true)
+        async let loaded: Void = desk.transfers.load()
+        try await desk.double.next(.listJobs).reply(.jobs([transferJob(id, .running, .delete(targets: []))]))
+        await loaded
+        desk.finish(id, .failed, .timedOut)
+        try await until { desk.inspector.failure(.locked)?.error == .timedOut }
+    }
+
+    /// The rows still have the old mode when the job ends.
+    @Test func aChangeOfSeveralShowsUntilTheFolderHasBeenReadAgain() async throws {
+        let desk = try await Desk()
+        try await desk.show("a", "b")
+        desk.inspector.setAccess(.none, for: .everyone)
+        let job = try await desk.accept()
+        for name in ["a", "b"] {
+            try await desk.files.setAttributes(place("left", name), AttributeChanges(permissions: 0o640))
+        }
+        var modes: Set<UInt16?> = []
+        desk.window.perform(.reload)
+        desk.finish(job)
+        for _ in 0..<200 {
+            modes.insert(desk.inspector.mode)
+            await Task.yield()
+        }
+        try await until { desk.summary?.mode == 0o640 }
+        modes.insert(desk.inspector.mode)
+        #expect(modes == [0o640])
+    }
+
+    // MARK: - Links
+
+    /// As /tmp on a Mac. The link itself is what its folder lists.
+    @Test func aFolderOpenedThroughALinkIsTheFolderItself() async throws {
+        let desk = try await Desk()
+        try await desk.files.createSymlink(at: place("link"), target: "/left/folder")
+        desk.left.navigate(to: try desk.at("link"))
+        let folder = try desk.at("left", "folder")
+        try await until { desk.item?.location == folder }
+        #expect(desk.item?.entry?.kind == .directory)
+        desk.window.perform(.calculateSize)
+        _ = try await desk.walk("left", "folder")
+    }
+
+    /// The server would change the mode of the target.
+    @Test(arguments: [FileSystemID.local, server])
+    func theModeOfALinkOnAServerStays(_ fileSystem: FileSystemID) async throws {
+        let desk = try await Desk(in: fileSystem)
+        try await desk.files.createSymlink(at: place("left", "link"), target: "a")
+        desk.window.perform(.reload)
+        try await until { desk.left.listing.rows.names.contains("link") }
+        try await desk.show("link")
+        #expect(desk.inspector.canChange(.permissions) == (fileSystem == .local && desk.inspector.mode != nil))
+        try await desk.show("a", "link")
+        if fileSystem != .local { #expect(!desk.inspector.canChange(.permissions)) }
+    }
+
+    // MARK: - What is not there
+
+    @Test func selectedNamesWithoutRowsShowNothing() async throws {
+        let desk = try await Desk()
+        desk.left.selection = Selection(names: [name("gone"), name("gone too")])
+        try await desk.double.settle()
+        #expect(desk.inspector.content == nil)
+    }
+
+    @Test func withoutRoomItReadsNothingAndItsCommandsAreOff() async throws {
+        let desk = try await Desk()
+        try await desk.show("folder")
+        desk.window.hasRoomForInspector = false
+        try await until { desk.inspector.content == nil }
+        for command in [Command.getInfo, .calculateSize, .showInspector] {
+            #expect(desk.window.state(of: command) == .disabled(.noRoomForInspector))
+        }
+        #expect(desk.window.inspectorVisible, "It comes back")
+        desk.window.hasRoomForInspector = true
+        try await until { desk.item != nil }
+    }
+
     // MARK: - Folder sizes
+
+    @Test func aSizeGoesWhenTheColumnOfTheFolderIsReadAgain() async throws {
+        let desk = try await Desk()
+        desk.window.perform(.setViewMode(.columns))
+        try await desk.show("folder")
+        desk.window.perform(.calculateSize)
+        let walk = try await desk.walk("left", "folder")
+        walk.yield(size(30))
+        walk.finish()
+        try await until { desk.inspector.size?.bytes == 30 && desk.inspector.size?.isCalculating == false }
+        try await until { desk.left.folderColumns.count > 1 && desk.left.folderColumns[1].listing.state == .loaded }
+        desk.left.folderColumns[1].listing.refresh()
+        try await until { desk.inspector.size?.bytes == nil }
+    }
 
     @Test func aFolderIsMeasuredOnRequest() async throws {
         let desk = try await Desk()
@@ -378,7 +499,7 @@ struct Unit_App_Inspector {
         #expect(desk.inspector.size?.isAtLeast == true && desk.inspector.size?.canCalculate == false)
 
         try await desk.show("a")
-        #expect(desk.window.state(of: .calculateSize) == .disabled(.noFolderSelected))
+        desk.window.perform(.calculateSize)
         try await desk.show("folder")
         #expect(desk.inspector.size?.bytes == 30, "Kept for the session")
         desk.window.perform(.calculateSize)
@@ -425,6 +546,55 @@ struct Unit_App_Inspector {
         last.finish()
         try await until { desk.inspector.size?.isCalculating == false }
         #expect(desk.inspector.size?.bytes == 1305 && desk.inspector.size?.items == 3)
+    }
+
+    /// The sizes are those of all windows.
+    @Test func aWalkThatAnotherWindowWaitsForGoesOn() async throws {
+        let desk = try await Desk()
+        let sizes = try #require(desk.window.folderSizes)
+        let folder = try desk.at("left", "folder")
+        let other = NSObject()
+        try await desk.show("folder")
+        desk.window.perform(.calculateSize)
+        let walk = try await desk.walk("left", "folder")
+        sizes.calculate([folder], for: ObjectIdentifier(other))
+        desk.window.perform(.cancel)
+        #expect(!desk.inspector.isCalculating && sizes.isCalculating(for: ObjectIdentifier(other)))
+        walk.yield(size(10))
+        walk.finish()
+        try await until { sizes.sizes[folder] == .known(size(10)) }
+        #expect(desk.measured == [folder] && desk.cancelled.isEmpty)
+        #expect(!sizes.isCalculating(for: ObjectIdentifier(other)))
+    }
+
+    @Test func connectionsDoNotWaitForEachOther() async throws {
+        let desk = try await Desk()
+        let sizes = try #require(desk.window.folderSizes)
+        func folders(_ fileSystem: FileSystemID) throws -> [Location] {
+            try ["1", "2", "3"].map { try location($0, in: fileSystem) }
+        }
+        let (here, there) = (try folders(.local), try folders(server))
+        sizes.calculate(here, for: ObjectIdentifier(desk))
+        sizes.calculate(there, for: ObjectIdentifier(desk))
+        try await until { desk.measured.count == 4 }
+        try await desk.double.settle()
+        #expect(Set(desk.measured) == Set(here.prefix(2) + there.prefix(2)))
+    }
+
+    @Test(arguments: [
+        (["left"], true), (["left", "folder"], true), (["left", "folder", "deep"], true), (["right"], false),
+    ])
+    func aChangeAroundAFolderDropsItsSize(_ changed: [String], _ isDropped: Bool) async throws {
+        let desk = try await Desk()
+        let sizes = try #require(desk.window.folderSizes)
+        let folder = try desk.at("left", "folder")
+        sizes.calculate([folder], for: ObjectIdentifier(desk))
+        let walk = try await desk.walk("left", "folder")
+        walk.yield(size(10))
+        walk.finish()
+        try await until { sizes.sizes[folder] == .known(size(10)) }
+        sizes.drop(around: Location(fileSystem: .local, path: try VFSPath(components: changed.map(name))))
+        #expect((sizes.sizes[folder] == nil) == isDropped)
     }
 
     @Test func aWalkThatFailsSaysWhy() async throws {

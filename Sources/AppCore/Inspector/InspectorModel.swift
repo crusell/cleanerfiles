@@ -10,32 +10,22 @@ public final class InspectorModel {
     public enum Content: Equatable, Sendable {
         case item(InspectorItem)
         case several(InspectorSummary)
-
-        fileprivate var isKnown: Bool {
-            switch self {
-            case .item(let item): item.entry != nil
-            case .several: true
-            }
-        }
     }
 
     /// The shown value is the one asked for until the job has ended.
     private struct Edit {
-        enum State {
+        enum State: Equatable {
             case running, done
             case failed(VFSError?)
         }
 
         let id = UUID()
-        let changes: AttributeChanges
-        var state = State.running
-    }
-
-    private struct Followed {
         let field: InspectorField
-        let edit: UUID
-        /// Without this a job whose row is still to come would count as removed.
-        var hadRow = false
+        let targets: Set<Location>
+        let changes: AttributeChanges
+        /// nil until the queue has been read with it.
+        var job: JobID?
+        var state = State.running
     }
 
     /// What is shown, and whether it is still the same.
@@ -45,20 +35,18 @@ public final class InspectorModel {
         let names: Set<FileName>
     }
 
-    /// As many walks at a time for each connection (ui.md section 17, decision 12).
-    private static let walks = 2
-
     public private(set) var content: Content?
-    /// Only of a local item, and nil until it has been read.
-    public private(set) var finder: FinderDetails?
+    /// Several items are being added up, so `content` is still nil.
+    public private(set) var isSummarising = false
     /// When the values were last read. They stay without a connection.
     public private(set) var readAt: Date?
     /// Why the values that are not in the listing are missing.
     public private(set) var detailsError: VFSError?
-    private var edits: [InspectorField: Edit] = [:]
-    /// Only of results, which can lie on another volume than the folder of their tab.
+    private var readTags: [String]?
+    /// Those that run stay when something else is shown.
+    private var edits: [Edit] = []
+    /// Only of a single result, which can lie on another volume than the folder of its tab.
     private var itemCapabilities: Capabilities?
-    private var sizes: [Location: FolderSize] = [:]
 
     @ObservationIgnored private weak var window: WindowModel?
     @ObservationIgnored private let services: FolderServices
@@ -69,13 +57,11 @@ public final class InspectorModel {
     @ObservationIgnored private var wasConnected = true
     /// The entry of the shown item as the listing has it.
     @ObservationIgnored private var listed: Entry?
+    /// Where the folder of the tab is, when the tab went there through a symlink.
+    @ObservationIgnored private var realFolder: Location?
     /// The sizes were asked for before it was known what is shown.
     @ObservationIgnored private var wantsSize = false
     @ObservationIgnored private var reading: Task<Void, Never>?
-    @ObservationIgnored private var followingListings: [ObjectIdentifier: Task<Void, Never>] = [:]
-    @ObservationIgnored private var followed: [JobID: Followed] = [:]
-    @ObservationIgnored private var waiting: [Location] = []
-    @ObservationIgnored private var measuring: [Location: Task<Void, Never>] = [:]
 
     init(
         window: WindowModel, services: FolderServices, connections: ConnectionStates?,
@@ -91,8 +77,7 @@ public final class InspectorModel {
 
     isolated deinit {
         reading?.cancel()
-        for task in followingListings.values { task.cancel() }
-        for task in measuring.values { task.cancel() }
+        window?.folderSizes?.cancel(for: ObjectIdentifier(self))
     }
 
     private var tab: TabModel? { window.map { $0.pane($0.activePane).currentTab } }
@@ -102,41 +87,27 @@ public final class InspectorModel {
     private func follow() {
         track(for: self) {
             guard let window, let tab else { return }
-            _ = (window.inspectorVisible, tab.visit, tab.selection.names, isConnected)
-            for pane in [window.panes.first, window.panes.second] { _ = pane.currentTab.listing }
+            _ = (window.showsInspector, tab.visit, tab.selection.names, isConnected)
         } onChange: { model in
             Task { [weak model] in model?.follow() }
         }
-        followListings()
         update()
     }
 
-    /// Of both panes: a size goes when its folder is read again, whichever pane is active. Listings are not observable.
-    private func followListings() {
-        guard let window else { return }
-        let tabs = [window.panes.first.currentTab, window.panes.second.currentTab]
-        let shown = Set(tabs.map { ObjectIdentifier($0.listing) })
-        for (id, task) in followingListings where !shown.contains(id) {
-            task.cancel()
-            followingListings[id] = nil
-        }
-        for tab in tabs where followingListings[ObjectIdentifier(tab.listing)] == nil {
-            let changes = tab.listing.changes
-            followingListings[ObjectIdentifier(tab.listing)] = Task { [weak self, weak tab] in
-                for await update in changes {
-                    guard !Task.isCancelled, let self, let tab else { return }
-                    if update.isRefreshing { dropSizes(around: tab.location) }
-                    if tab === self.tab { self.update(rowsChanged: true) }
-                }
-            }
-        }
+    /// The rows of a tab's folder have changed, or are about to.
+    func listingChanged(in tab: TabModel) {
+        guard tab === self.tab else { return }
+        if tab.listing.isRefreshing, let realFolder { window?.folderSizes?.drop(around: realFolder) }
+        update(rowsChanged: true)
     }
 
     private func update(rowsChanged: Bool = false) {
-        guard let window, let tab, window.inspectorVisible else {
+        guard let window, let tab, window.showsInspector else {
+            guard subject != nil else { return }
             subject = nil
             content = nil
             reading?.cancel()
+            isSummarising = false
             cancelMeasuring()
             return
         }
@@ -150,17 +121,22 @@ public final class InspectorModel {
             subject = new
             content = nil
             listed = nil
-            finder = nil
+            readTags = nil
             readAt = nil
             detailsError = nil
             itemCapabilities = nil
-            edits = [:]
+            realFolder = nil
+            edits.removeAll { $0.state != .running }
             cancelMeasuring()
-        } else if !rowsChanged, !isBack, content != nil {
+        } else if content != nil, !isBack, !rowsChanged {
             return
         }
+        isSummarising = false
         if new.names.count > 1 { summarise(tab) } else { showItem(of: tab) }
     }
+
+    /// Each batch of a long listing would start the reading anew, which then waits for the end.
+    private func isSettled(_ tab: TabModel) -> Bool { tab.listing.state == .loaded && !tab.listing.isRefreshing }
 
     private func showItem(of tab: TabModel) {
         let folder = tab.location
@@ -168,9 +144,11 @@ public final class InspectorModel {
             let item = InspectorItem(location: folder, entry: nil)
             // Its values stay until they have been read again.
             if content == nil { content = .item(item) } else if !isSettled(tab) { return }
-            read(item)
+            read(item, isFolderOfTab: true)
         } else if let entry = tab.selectedEntry, let path = tab.path(of: entry) {
-            let item = InspectorItem(location: Location(fileSystem: folder.fileSystem, path: path), entry: entry)
+            let item = InspectorItem(
+                location: Location(fileSystem: folder.fileSystem, path: path), entry: entry,
+                isLink: entry.kind == .symlink)
             if entry != listed {
                 listed = entry
                 content = .item(item)
@@ -182,35 +160,41 @@ public final class InspectorModel {
             read(item)
         } else {
             // Not listed yet, hidden by the filter or gone.
+            reading?.cancel()
             content = nil
             listed = nil
         }
     }
 
-    /// Each batch of a long listing would start the reading anew, which then waits for the end.
-    private func isSettled(_ tab: TabModel) -> Bool { tab.listing.state == .loaded && !tab.listing.isRefreshing }
-
     /// The values that the listing does not have, and those of the folder itself.
-    private func read(_ item: InspectorItem, after pause: Duration? = nil) {
+    private func read(_ item: InspectorItem, isFolderOfTab: Bool = false, after pause: Duration? = nil) {
         reading?.cancel()
-        let location = item.location
-        guard isConnected(location.fileSystem), let fileSystem = services.fileSystem(location.fileSystem) else {
-            return
-        }
+        guard isConnected, let fileSystem = services.fileSystem(item.location.fileSystem) else { return }
         let needsCapabilities = tab?.showsResults == true && itemCapabilities == nil
         let wait = pause ?? self.pause
         reading = Task { [weak self, services] in
             try? await Task.sleep(for: wait)
             guard !Task.isCancelled else { return }
             do {
-                let entry = try await fileSystem.stat(location.path, followSymlinks: false)
-                let finder = location.fileSystem == .local ? try? await services.finderDetails(location.path) : nil
-                let capabilities =
-                    needsCapabilities ? try? await fileSystem.capabilities(at: location.path) : nil
+                var location = item.location
+                var entry = try await fileSystem.stat(location.path, followSymlinks: false)
+                var isLink = entry.kind == .symlink
+                // A tab shows where a link leads to. On a server only its values are known, and not its place.
+                if isLink, isFolderOfTab {
+                    if location.fileSystem == .local {
+                        location = Location(fileSystem: .local, path: await services.realPath(location.path))
+                        isLink = false
+                    }
+                    entry = try await fileSystem.stat(location.path, followSymlinks: true)
+                }
+                let tags = location.fileSystem == .local ? try? await services.tags(location.path) : nil
+                let capabilities = needsCapabilities ? try? await fileSystem.capabilities(at: location.path) : nil
                 guard !Task.isCancelled, let self else { return }
                 // The name of the listing stays: that of a result has the way to it in it.
-                content = .item(InspectorItem(location: location, entry: entry.named(item.entry?.name)))
-                self.finder = finder
+                if let name = item.entry?.name { entry = entry.named(name) }
+                content = .item(InspectorItem(location: location, entry: entry, isLink: isLink))
+                if isFolderOfTab { realFolder = location }
+                readTags = tags
                 readAt = .now
                 detailsError = nil
                 if let capabilities { itemCapabilities = capabilities }
@@ -226,14 +210,19 @@ public final class InspectorModel {
 
     /// Off the main actor, because 100,000 items can be selected.
     private func summarise(_ tab: TabModel) {
+        let isSettled = isSettled(tab)
+        if content != nil, !isSettled { return }
         reading?.cancel()
         let (rows, names, location) = (tab.listing.rows, tab.selection.names, tab.location)
         let results = tab.showsResults
+        isSummarising = content == nil
         reading = Task { [weak self] in
             let summary = await InspectorSummary.of(rows, names, in: location, areResults: results)
             guard !Task.isCancelled, let self else { return }
-            content = .several(summary)
-            dropEndedEdits()
+            isSummarising = false
+            content = summary.map(Content.several)
+            readAt = .now
+            if isSettled { dropEndedEdits() }
             calculateIfWanted()
         }
     }
@@ -241,14 +230,16 @@ public final class InspectorModel {
     // MARK: - Values
 
     /// The engine or the server answers. Without that the last values stay, and nothing can be changed.
-    public var isConnected: Bool { tab.map { isConnected($0.location.fileSystem) } ?? false }
-
-    private func isConnected(_ fileSystem: FileSystemID) -> Bool {
-        guard let connection = fileSystem.connectionID else { return true }
-        return connections?.states[connection] == .connected
+    public var isConnected: Bool {
+        guard let fileSystem = tab?.location.fileSystem else { return false }
+        return fileSystem.connectionID == nil || connections?.isConnected(fileSystem) == true
     }
 
-    private var capabilities: Capabilities? { tab?.showsResults == true ? itemCapabilities : tab?.capabilities }
+    /// For several results those of the folder that was searched: each could be on a volume of its own, and the job says
+    /// what it cannot do.
+    private var capabilities: Capabilities? { itemCapabilities ?? tab?.capabilities }
+
+    private var isLocal: Bool { tab?.location.fileSystem == .local }
 
     /// nil while it is not known, where there is none, and for items that have different ones.
     public var mode: UInt16? {
@@ -261,11 +252,18 @@ public final class InspectorModel {
     }
 
     /// Whether the flag exists, although the values can differ.
-    public var canLock: Bool { tab?.location.fileSystem == .local && (content.map(\.isKnown) ?? false) }
+    public var canLock: Bool {
+        guard isLocal else { return false }
+        return switch content {
+        case .item(let item): item.entry != nil
+        case .several: true
+        case nil: false
+        }
+    }
 
     /// nil where there is no such flag, and for items of which only some are locked.
     public var isLocked: Bool? {
-        guard tab?.location.fileSystem == .local else { return nil }
+        guard isLocal else { return nil }
         if let isLocked = shownChanges(.locked)?.locked { return isLocked }
         return switch content {
         case .item(let item): item.entry?.isLocked
@@ -275,35 +273,60 @@ public final class InspectorModel {
     }
 
     /// nil while they are not known, and for anything but one local item.
-    public var tags: [String]? { shownChanges(.tags)?.tags ?? finder?.tags }
+    public var tags: [String]? { shownChanges(.tags)?.tags ?? readTags }
 
     private func shownChanges(_ field: InspectorField) -> AttributeChanges? {
-        guard let edit = edits[field] else { return nil }
+        guard let edit = edit(field) else { return nil }
         if case .failed = edit.state { return nil }
         return edit.changes
     }
 
-    public func isChanging(_ field: InspectorField) -> Bool {
-        if case .running = edits[field]?.state { true } else { false }
+    /// What is changed when a control is used.
+    private var targets: [Location] {
+        switch content {
+        case .item(let item): [item.location]
+        case .several(let summary): summary.locations
+        case nil: []
+        }
     }
+
+    /// The last change of everything that is shown.
+    private func edit(_ field: InspectorField) -> Edit? {
+        guard !edits.isEmpty, content != nil else { return nil }
+        return edits.last { $0.field == field && targets.allSatisfy($0.targets.contains) }
+    }
+
+    public func isChanging(_ field: InspectorField) -> Bool { edit(field)?.state == .running }
 
     /// Whether the last change of this field has failed, and why if that is known.
     public func failure(_ field: InspectorField) -> InspectorFailure? {
-        if case .failed(let error) = edits[field]?.state { InspectorFailure(error: error) } else { nil }
+        if case .failed(let error) = edit(field)?.state { InspectorFailure(error: error) } else { nil }
     }
 
     public func canChange(_ field: InspectorField) -> Bool {
-        // One change at a time: two jobs for the same field could end in the wrong order.
-        guard window?.transfers != nil, isConnected, capabilities?.readOnly == false, !isChanging(field) else {
-            return false
+        guard window?.transfers != nil, isConnected, capabilities?.readOnly == false else { return false }
+        // One change at a time: two jobs for the same field of an item could end in the wrong order.
+        let isBusy = edits.contains { edit in
+            edit.field == field && edit.state == .running && targets.contains(where: edit.targets.contains)
         }
+        if isBusy { return false }
         switch field {
         // A mode is set as a whole, so with different ones a change of one part would change the others too.
-        case .permissions: return capabilities?.posixPermissions == true && mode != nil
+        case .permissions: return capabilities?.posixPermissions == true && mode != nil && !hasLinksOnServer
         case .locked: return canLock
         case .tags:
             guard case .item(let item) = content else { return false }
-            return tags != nil && item.entry?.kind != .symlink
+            return tags != nil && !item.isLink
+        }
+    }
+
+    /// A server can change the mode of the item that a symlink leads to.
+    private var hasLinksOnServer: Bool {
+        guard !isLocal else { return false }
+        return switch content {
+        case .item(let item): item.isLink
+        case .several(let summary): summary.hasLinks
+        case nil: false
         }
     }
 
@@ -322,43 +345,33 @@ public final class InspectorModel {
 
     private func change(_ field: InspectorField, _ changes: AttributeChanges) {
         guard canChange(field), let window, let transfers = window.transfers else { return }
-        let targets: [Location]
-        switch content {
-        case .item(let item): targets = [item.location]
-        case .several: targets = tab?.selectedLocations ?? []
-        case nil: return
-        }
-        guard !targets.isEmpty else { return }
-        let edit = Edit(changes: changes)
-        edits[field] = edit
+        let targets = targets
+        let edit = Edit(field: field, targets: Set(targets), changes: changes)
+        edits.removeAll { $0.field == field && $0.state != .running }
+        edits.append(edit)
         Task {
             do {
                 let job = try await transfers.submit(
                     JobSpec(operation: .setAttributes(targets: targets, changes: changes)), from: window.id)
-                followed[job] = Followed(field: field, edit: edit.id)
-                queueChanged()
-                // A job that has left the queue by now gets no row, and without one nobody knows how it ended.
+                // From then on a job without a row has left the queue.
                 await transfers.listed()
-                if transfers.job(job) == nil, followed.removeValue(forKey: job) != nil { end(field, edit.id, .done) }
+                if let index = edits.firstIndex(where: { $0.id == edit.id }) { edits[index].job = job }
+                queueChanged()
             } catch {
-                end(field, edit.id, .failed(TransferQueueModel.vfsError(error)))
+                end(edit.id, .failed(TransferQueueModel.vfsError(error)))
             }
         }
     }
 
     private func queueChanged() {
         guard let transfers = window?.transfers else { return }
-        for (id, job) in followed {
-            if let row = transfers.job(id)?.job {
-                if row.state.isTerminal {
-                    followed[id] = nil
-                    end(job.field, job.edit, row.state == .completed ? .done : .failed(Self.error(of: row)))
-                } else {
-                    followed[id]?.hadRow = true
-                }
-            } else if job.hadRow {
-                followed[id] = nil
-                end(job.field, job.edit, .done)
+        for edit in edits where edit.state == .running {
+            guard let id = edit.job else { continue }
+            if let job = transfers.job(id)?.job {
+                if job.state.isTerminal { end(edit.id, job.state == .completed ? .done : .failed(Self.error(of: job))) }
+            } else if transfers.isListRead {
+                // Nobody knows how it ended. The values that are read next say it.
+                end(edit.id, .done)
             }
         }
     }
@@ -368,35 +381,39 @@ public final class InspectorModel {
     }
 
     /// Reads the item again in each case: a change that failed can have been made in part. Several items come with the
-    /// listing, which the engine has read again after a job.
-    private func end(_ field: InspectorField, _ id: UUID, _ state: Edit.State) {
-        // The user looks at something else by now. The transfer panel has the job.
-        guard edits[field]?.id == id else { return }
-        if case .failed(.cancelled) = state { edits[field] = nil } else { edits[field]?.state = state }
-        if case .item(let item) = content { read(item, after: .zero) }
+    /// listing, which is read again after a job.
+    private func end(_ id: UUID, _ state: Edit.State) {
+        guard let index = edits.firstIndex(where: { $0.id == id }) else { return }
+        edits[index].state = state
+        let isShown = content != nil && targets.allSatisfy(edits[index].targets.contains)
+        // When the user looks at something else by now, the transfer panel has the job.
+        if state == .failed(.cancelled) || !isShown { edits.remove(at: index) }
+        if isShown, case .item(let item) = content {
+            read(item, isFolderOfTab: subject?.names.isEmpty == true, after: .zero)
+        }
     }
 
     /// Their values are now those that have been read.
-    private func dropEndedEdits() {
-        for (field, edit) in edits {
-            if case .done = edit.state { edits[field] = nil }
-        }
-    }
+    private func dropEndedEdits() { edits.removeAll { $0.state == .done } }
 
     // MARK: - Folder sizes
 
-    /// Of what is shown. nil while that is not known.
-    public var size: InspectorSize? {
-        let (files, folders): (UInt64?, [Location])
+    /// The sizes that are known, and the folders whose sizes have to be calculated. nil while that is not known.
+    private var measurable: (files: UInt64?, folders: [Location])? {
         switch content {
         case .item(let item):
-            guard let entry = item.entry else { return nil }
-            (files, folders) = entry.kind == .directory ? (nil, [item.location]) : (entry.size, [])
-        case .several(let summary): (files, folders) = (summary.fileBytes, summary.folders)
-        case nil: return nil
+            item.entry.map { $0.kind == .directory ? (nil, [item.location]) : ($0.size, []) }
+        case .several(let summary): (summary.fileBytes, summary.folders)
+        case nil: nil
         }
+    }
+
+    /// Of what is shown. nil while that is not known.
+    public var size: InspectorSize? {
+        guard let (files, folders) = measurable else { return nil }
         var size = InspectorSize(bytes: files, canCalculate: false)
         guard !folders.isEmpty else { return size }
+        let sizes = window?.folderSizes?.sizes ?? [:]
         for folder in folders {
             switch sizes[folder] {
             case .measuring(let soFar):
@@ -413,9 +430,9 @@ public final class InspectorModel {
         return size
     }
 
-    var canMeasure: Bool { window?.transfers != nil && isConnected }
+    private var canMeasure: Bool { window?.folderSizes != nil && isConnected }
 
-    public var isCalculating: Bool { !measuring.isEmpty || !waiting.isEmpty }
+    public var isCalculating: Bool { window?.folderSizes?.isCalculating(for: ObjectIdentifier(self)) == true }
 
     /// Of the folders that are shown, as far as their sizes are not known. Also right after the inspector has been opened.
     public func calculateSize() {
@@ -425,76 +442,10 @@ public final class InspectorModel {
     }
 
     private func calculateIfWanted() {
-        guard wantsSize, canMeasure else { return }
-        let folders: [Location]
-        switch content {
-        case .item(let item):
-            guard let entry = item.entry else { return }
-            folders = entry.kind == .directory ? [item.location] : []
-        case .several(let summary): folders = summary.folders
-        case nil: return
-        }
+        guard wantsSize, canMeasure, let measurable else { return }
         wantsSize = false
-        for folder in folders {
-            switch sizes[folder] {
-            case .known, .measuring: continue
-            case .failed, nil: break
-            }
-            sizes[folder] = .measuring(nil)
-            waiting.append(folder)
-        }
-        measureNext()
+        window?.folderSizes?.calculate(measurable.folders, for: ObjectIdentifier(self))
     }
 
-    /// Stops the walks. The sizes that are known stay.
-    public func cancelMeasuring() {
-        waiting = []
-        for task in measuring.values { task.cancel() }
-        measuring = [:]
-        let unfinished = sizes.filter { if case .measuring = $0.value { true } else { false } }
-        for folder in unfinished.keys { sizes[folder] = nil }
-    }
-
-    /// All the folders that are shown are on one connection.
-    private func measureNext() {
-        guard let transfers = window?.transfers else { return }
-        while measuring.count < Self.walks, !waiting.isEmpty {
-            let folder = waiting.removeFirst()
-            measuring[folder] = Task { [weak self] in
-                var last: TreeSize?
-                var end: FolderSize?
-                do {
-                    for try await size in transfers.measureTree(folder) {
-                        guard !Task.isCancelled else { return }
-                        last = size
-                        self?.sizes[folder] = .measuring(size)
-                    }
-                    end = last.map(FolderSize.known)
-                } catch {
-                    end = .failed(TransferQueueModel.vfsError(error))
-                }
-                guard !Task.isCancelled, let self else { return }
-                sizes[folder] = end
-                measuring[folder] = nil
-                measureNext()
-            }
-        }
-    }
-
-    /// Of everything that is in the folder, and of the folders that it is in. A walk that is under way goes on.
-    private func dropSizes(around folder: Location) {
-        for (location, size) in sizes where location.isWithin(folder) || folder.isWithin(location) {
-            if case .measuring = size { continue }
-            sizes[location] = nil
-        }
-    }
-}
-
-extension Entry {
-    fileprivate func named(_ name: FileName?) -> Entry {
-        Entry(
-            name: name ?? self.name, kind: kind, size: size, modified: modified, created: created,
-            permissions: permissions, symlinkTarget: symlinkTarget, isHidden: isHidden,
-            backendSpecific: backendSpecific)
-    }
+    func cancelMeasuring() { window?.folderSizes?.cancel(for: ObjectIdentifier(self)) }
 }

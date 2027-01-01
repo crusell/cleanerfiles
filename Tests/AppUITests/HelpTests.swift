@@ -47,6 +47,7 @@ struct Unit_App_Help {
             first: PaneModel(tab: TabModel(location: root)), second: PaneModel(tab: TabModel(location: root)),
             transfers: transfers)
         window.prepared = PreparedTransfersModel(transfers: transfers, store: nil)
+        window.folderSizes = FolderSizes(measureTree: transfers.measureTree)
         window.inspector = InspectorModel(window: window, services: .system, connections: nil)
         var paths: Set<String> = []
         for menu in MenuBar.Menu.allCases {

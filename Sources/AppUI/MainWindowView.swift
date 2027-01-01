@@ -12,7 +12,9 @@ struct MainWindowView: View {
     /// While it shows.
     @State private var sidebarWidth: CGFloat = 0
     /// Before it has shown, its ideal width.
-    @State private var inspectorWidth: CGFloat = 252
+    @State private var inspectorWidth = Self.idealInspectorWidth
+    private static let minimumInspectorWidth: CGFloat = 220
+    private static let idealInspectorWidth: CGFloat = 252
 
     @Environment(\.openWindow) private var openWindow
     /// The windows to open beside this one.
@@ -35,9 +37,12 @@ struct MainWindowView: View {
                 .inspector(isPresented: inspector) {
                     if let model = window.model.inspector {
                         InspectorView(inspector: model)
-                            .inspectorColumnWidth(min: 220, ideal: 252, max: 360)
+                            .inspectorColumnWidth(
+                                min: Self.minimumInspectorWidth, ideal: Self.idealInspectorWidth, max: 360
+                            )
                             .onGeometryChange(for: CGFloat.self, of: \.size.width) {
-                                if hasRoomForInspector, $0 >= 220 { inspectorWidth = $0 }
+                                // Narrower while it opens or closes.
+                                if hasRoomForInspector, $0 >= Self.minimumInspectorWidth { inspectorWidth = $0 }
                             }
                     }
                 }
@@ -50,6 +55,7 @@ struct MainWindowView: View {
         .frame(minWidth: 760, minHeight: 480)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
         .onChange(of: hasRoomForSidebar, initial: true) { window.model.hasRoomForSidebar = $1 }
+        .onChange(of: hasRoomForInspector, initial: true) { window.model.hasRoomForInspector = $1 }
         .focusedSceneValue(\.mainWindow, window.model)
         .modifier(EjectAlerts(window: window))
         .modifier(TransferListSheets(window: window.model))

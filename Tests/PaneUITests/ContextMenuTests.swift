@@ -70,7 +70,7 @@ struct Unit_App_ContextMenu {
         #expect(
             enabled(items) == [
                 "file.open", "file.quickLook", "file.copyToOtherPane", "file.moveToOtherPane", "file.rename",
-                "file.duplicate", "file.getInfo", "file.trashOrDelete",
+                "file.duplicate", "file.getInfo", "file.calculateSize", "file.trashOrDelete",
             ])
         #expect(items.items.allSatisfy { $0.keyEquivalent.isEmpty })
 

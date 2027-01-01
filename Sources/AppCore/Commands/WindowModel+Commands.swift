@@ -1,16 +1,6 @@
 import VFS
 
 extension WindowModel {
-    private var stateOfCalculateSize: CommandState {
-        guard let inspector, transfers != nil else { return .disabled(.notAvailableYet) }
-        guard inspector.isConnected else { return .disabled(.notConnected) }
-        // Several can have a folder among them, which takes too long to find out for a menu.
-        if let entry = pane(activePane).currentTab.selectedEntry, entry.kind != .directory {
-            return .disabled(.noFolderSelected)
-        }
-        return .enabled
-    }
-
     private var tab: TabModel { pane(activePane).currentTab }
 
     /// Does nothing for a disabled command.
@@ -199,12 +189,15 @@ extension WindowModel {
             return CommandState(isChecked: settings.showsParentFolderRow)
         case .showSidebar:
             return CommandState(isChecked: sidebarVisible)
-        case .showInspector:
-            return inspector == nil ? .disabled(.notAvailableYet) : CommandState(isChecked: inspectorVisible)
-        case .getInfo:
-            return inspector == nil ? .disabled(.notAvailableYet) : .enabled
+        case .showInspector, .getInfo:
+            guard inspector != nil else { return .disabled(.notAvailableYet) }
+            guard hasRoomForInspector else { return .disabled(.noRoomForInspector) }
+            return CommandState(isChecked: command == .showInspector && inspectorVisible)
         case .calculateSize:
-            return stateOfCalculateSize
+            guard let inspector, folderSizes != nil else { return .disabled(.notAvailableYet) }
+            guard hasRoomForInspector else { return .disabled(.noRoomForInspector) }
+            // Not from the kind of the item, as for Open.
+            return inspector.isConnected ? .enabled : .disabled(.notConnected)
         case .showTransfers:
             return CommandState(isChecked: bottomPanel.tab == .transfers)
         case .back:

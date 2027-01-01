@@ -31,6 +31,7 @@ struct InspectorView: View {
                 footnote
             }
             .formStyle(.grouped)
+        case nil where inspector.isSummarising: Color.clear
         case .item, nil:
             ContentUnavailableView {
                 Text("inspector.empty", bundle: .module).font(.title3).foregroundStyle(.secondary)
@@ -117,7 +118,9 @@ private struct InspectorHeading: View {
             }
         }
         .task(id: item.entry?.modified) {
-            guard item.location.fileSystem == .local, item.entry?.kind == .file,
+            // For the picture of a file that is only in iCloud the system would download it.
+            guard item.location.fileSystem == .local, let entry = item.entry, entry.kind == .file,
+                entry.backendSpecific["isDataless"] != "1",
                 let url = fileURL(item.location.path)
             else { return }
             try? await Task.sleep(for: .milliseconds(100))
@@ -135,9 +138,10 @@ private struct SizeRow: View {
     let inspector: InspectorModel
 
     var body: some View {
+        // Once, because thousands of folders can be selected.
+        let size = inspector.size
         LabeledContent {
             HStack(spacing: 6) {
-                let size = inspector.size
                 if let size, size.isCalculating { ProgressView().controlSize(.small) }
                 if let text = size.flatMap(InspectorTexts.size) {
                     Text(text).textSelection(.enabled)
@@ -153,7 +157,7 @@ private struct SizeRow: View {
         } label: {
             Text("inspector.size", bundle: .module)
         }
-        if let error = inspector.size?.error { InspectorProblem(text: InspectorTexts.reason(error)) }
+        if let error = size?.error { InspectorProblem(text: InspectorTexts.reason(error)) }
     }
 }
 

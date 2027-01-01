@@ -38,6 +38,9 @@ public final class WindowModel {
     }
     var showsSidebar: Bool { sidebarVisible && hasRoomForSidebar }
     public var inspectorVisible = false
+    /// As `hasRoomForSidebar`.
+    public var hasRoomForInspector = true
+    var showsInspector: Bool { inspectorVisible && hasRoomForInspector }
     /// Follows the focus, and setting it moves the focus.
     public var sidebarHasFocus = false
     /// Hiding it moves the focus to the active pane.
@@ -91,6 +94,8 @@ public final class WindowModel {
     public let undo: UndoModel
     /// nil until the window has what it needs to read items.
     public internal(set) var inspector: InspectorModel?
+    /// Shared by all windows. nil without an engine.
+    var folderSizes: FolderSizes?
 
     public init(
         id: WindowID = WindowID(), first: PaneModel, second: PaneModel, homeFolder: VFSPath = LocalFS.homeFolder,

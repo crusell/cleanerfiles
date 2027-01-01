@@ -25,7 +25,9 @@ public struct FolderServices: Sendable {
     /// Searches the local volumes until the reader of the stream is cancelled.
     package var search: @Sendable (SearchRequest) -> AsyncStream<SearchEvent>
     /// Asked for local items only.
-    package var finderDetails: @Sendable (VFSPath) async throws -> FinderDetails
+    package var tags: @Sendable (VFSPath) async throws -> [String]
+    /// Where a local folder that was opened through symlinks really is.
+    package var realPath: @Sendable (VFSPath) async -> VFSPath
 
     package init(
         fileSystem: @escaping @Sendable (FileSystemID) -> (any FileSystem)?,
@@ -42,9 +44,10 @@ public struct FolderServices: Sendable {
             throw VFSError.unsupported(operation: "eject")
         },
         search: @escaping @Sendable (SearchRequest) -> AsyncStream<SearchEvent> = { _ in AsyncStream { $0.finish() } },
-        finderDetails: @escaping @Sendable (VFSPath) async throws -> FinderDetails = { _ in
-            throw VFSError.unsupported(operation: "finderDetails")
-        }
+        tags: @escaping @Sendable (VFSPath) async throws -> [String] = { _ in
+            throw VFSError.unsupported(operation: "tags")
+        },
+        realPath: @escaping @Sendable (VFSPath) async -> VFSPath = { $0 }
     ) {
         self.fileSystem = fileSystem
         self.watch = watch
@@ -56,7 +59,8 @@ public struct FolderServices: Sendable {
         self.transferLists = transferLists
         self.eject = eject
         self.search = search
-        self.finderDetails = finderDetails
+        self.tags = tags
+        self.realPath = realPath
     }
 
     public static let system: FolderServices = {
@@ -81,7 +85,8 @@ public struct FolderServices: Sendable {
                 try await list.eject(volume)
             },
             search: { LocalSearch(fileSystem: local).events(for: $0) },
-            finderDetails: { FinderDetails(tags: try await local.lazyAttributes(of: $0).tags) })
+            tags: { try await local.lazyAttributes(of: $0).tags },
+            realPath: { resolved($0) })
     }()
 
     @Sendable private static func mountedVolumes() -> AsyncStream<[VFSPath: MountedVolume]> {
