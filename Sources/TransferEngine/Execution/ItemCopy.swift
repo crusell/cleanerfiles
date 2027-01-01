@@ -61,7 +61,7 @@ package struct ItemCopy: Sendable {
                 try await destination.removeIfPresent(publication.old, isDirectory: false)
             }
         }
-        if let tempName = item.tempName, try await !publication.isOfOther(ItemDetails(item)) {
+        if let tempName = item.tempName, try await publication.ownsTemporary(ItemDetails(item)) {
             try await destination.removeIfPresent(publication.directory.appending(tempName), isDirectory: false)
         }
     }
@@ -119,7 +119,7 @@ private struct Attempt {
     mutating func run() async throws {
         let wasCopied = details.step == .copied
         // Then it is asked about like any other.
-        if try await publication.isOfOther(details) {
+        if details.tempName != nil, try await !publication.ownsTemporary(details) {
             details.tempName = nil
             try await work.save(details)
         }
@@ -889,7 +889,10 @@ private struct Attempt {
     /// Removes the temporary file that this item has made, in this run or an earlier one.
     private mutating func removeOwnTemporary() async throws {
         guard let tempName = details.tempName else { return }
-        try await destination.removeIfPresent(publication.directory.appending(tempName), isDirectory: false)
+        // Asked again: another Mac can have begun to write to an empty one meanwhile.
+        if try await publication.ownsTemporary(details) {
+            try await destination.removeIfPresent(publication.directory.appending(tempName), isDirectory: false)
+        }
         details.tempName = nil
         details.distrustsPartialData = false
         try await work.save(details)

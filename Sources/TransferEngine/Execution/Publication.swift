@@ -41,12 +41,12 @@ struct Publication: Sendable {
     }
 
     /// The item has written nothing under its temporary name (`Snapshot.unwritten`), so what has content there is not its
-    /// own: another Mac uses the same name for the same file.
-    func isOfOther(_ details: ItemDetails) async throws -> Bool {
-        guard let tempName = details.tempName, details.sourceSnapshot == .unwritten,
-            let partial = try await fileSystem.entryIfPresent(at: directory.appending(tempName))
-        else { return false }
-        return partial.kind != .file || partial.size != 0
+    /// own: another Mac uses the same name for the same file. Nor is what comes there later, if there is nothing.
+    func ownsTemporary(_ details: ItemDetails) async throws -> Bool {
+        guard let tempName = details.tempName else { return false }
+        guard details.sourceSnapshot == .unwritten else { return true }
+        let partial = try await fileSystem.entryIfPresent(at: directory.appending(tempName))
+        return partial?.kind == .file && partial?.size == 0
     }
 
     /// Gives the complete temporary file its final name. Returns the details that are then true.

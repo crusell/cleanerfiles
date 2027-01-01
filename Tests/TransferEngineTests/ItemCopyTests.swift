@@ -610,17 +610,43 @@ struct Unit_Transfer_DataPathCopy {
         #expect(try await destination.names(in: "to") == [".file.cfmpart"])
     }
 
-    /// The value that stands for the missing answer is not taken for another version of the source.
-    @Test func aLostCreateDoesNotMakeTheSourceLookChanged() async throws {
+    /// Nothing says any more which version of the source the lister has seen, so what somebody else has put under the
+    /// final name is not continued: its first part can be that of an older version.
+    @Test func aLostCreateContinuesNoFileOfSomebodyElse() async throws {
         let (_, destination, first) = try await afterLostCreate(.connectionLost)
-        try await destination.put(Data("ne".utf8), at: "to/file")
-        let recorded = RecordingFileSystem(destination)
+        try await destination.put(Data("ol".utf8), at: "to/file")
         var second = first.again()
-        second.destination = recorded
+        second.destination = destination
         second.policy = .resume
-        _ = try await second.run()
-        #expect(recorded.calls(.openWrite).map(\.mode) == [.resume(at: 2)])
-        #expect(try await destination.content("to/file") == Data("new".utf8))
+        let question = try await raised { try await second.run() }
+        #expect(question.askedKind == .fileExists)
+        #expect(try await destination.content("to/file") == Data("ol".utf8))
+    }
+
+    /// The server had not made the file, or it is empty. Another Mac makes one of the same name and writes to it while the
+    /// next run is on its way to the removal.
+    @Test(arguments: [false, true])
+    func aFileThatComesDuringTheNextRunIsNotRemoved(wasMade: Bool) async throws {
+        let (_, destination, first) = try await afterLostCreate(.connectionLost)
+        if !wasMade { try await destination.remove(path("to/.file.cfmpart"), isDirectory: false) }
+        // At the first call for the final name, which comes after the first look at the temporary one.
+        let puts = Recorder<Void>()
+        let final = try path("to/file")
+        var late = RecordingFileSystem(destination)
+        late.before = { call in
+            guard call.operation == .stat, call.paths.first == final, puts.values.isEmpty else { return }
+            puts.append(())
+            try await destination.put(Data("other".utf8), at: "to/.file.cfmpart")
+        }
+        var second = first.again()
+        second.destination = late
+        // The policy `ask` would ask about it anyway.
+        second.policy = .overwrite
+        _ = try? await second.run()
+        #expect(puts.values.count == 1)
+        #expect(try await destination.content("to/.file.cfmpart") == Data("other".utf8))
+        try await second.discard()
+        #expect(try await destination.content("to/.file.cfmpart") == Data("other".utf8))
     }
 
     /// The next run ends before it gets to the file, with an error that is no interruption. It still knows.
