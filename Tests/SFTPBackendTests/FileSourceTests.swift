@@ -28,9 +28,8 @@ extension Unit_SFTP_FileIO {
         let source = try await file.session.openRead(filePath, offset: 0)
         try await waitUntil { file.server.held.count == 4 }
         try await file.settle()
-        // The tasks of the chunks send in any order.
         #expect(
-            file.reads.sorted { $0.offset < $1.offset } == [
+            file.reads == [
                 Read(0, 1000), Read(1000, 1000), Read(2000, 500), Read(2500, 1000),
             ])
         file.server.release(in: 0..<4)
@@ -38,6 +37,19 @@ extension Unit_SFTP_FileIO {
         #expect(file.reads.count == 4)
         await source.close()
         try await file.expectAllClosed()
+    }
+
+    /// A server answers in the order of the requests. On a slow link a chunk that is asked for late would hold up all
+    /// that came before it, and after a break that would be fetched again.
+    @Test func sourceAsksForTheChunksInTheOrderOfTheFile() async throws {
+        for _ in 0..<50 {
+            let file = try await RemoteFile(size: 40_500)
+            let source = try await file.session.openRead(filePath, offset: 0)
+            _ = try await readAll(source, upTo: 1000)
+            await source.close()
+            let offsets = file.reads.map(\.offset)
+            try #require(offsets == offsets.sorted())
+        }
     }
 
     @Test func sourceAtAnOffsetThatNoFileHasIsAtItsEnd() async throws {

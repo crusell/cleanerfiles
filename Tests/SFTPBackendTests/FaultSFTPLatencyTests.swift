@@ -17,12 +17,12 @@ struct Fault_SFTP_Latency {
 
     /// Chunks of one request each: a larger one is split, which costs a window of one request more round trips and
     /// flatters the factor.
-    @Test(.disabled("Part of M3-T22")) func pipeliningIsAtLeast5TimesAsFastAsAWindowOfOneRequest() async throws {
+    @Test func pipeliningIsAtLeast5TimesAsFastAsAWindowOfOneRequest() async throws {
         let toxiproxy = try #require(Toxiproxy.current)
         try await withSFTPChannel(to: .sshMain) { channel in
             let session = try await SFTPSession.open(on: channel)
             let file = try session.loginFolder.appending("scratch").appending("latency-\(UUID().uuidString.prefix(8))")
-            let toxic = Toxic.latency(.milliseconds(300))
+            let toxic = Toxic.latency(.milliseconds(300), jitter: .milliseconds(100))
             do {
                 try await toxiproxy.add(toxic, to: "sshd-main")
                 let pipelined = try await transfer(file, session, window: SFTPPipeline.maximumRequests)

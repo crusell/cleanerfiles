@@ -1,4 +1,5 @@
 import Foundation
+import Testing
 
 /// The compose stack of `Tests/Servers`, for the faults that toxiproxy cannot make (`testing.md` section 8.1).
 ///
@@ -72,6 +73,16 @@ public struct ComposeStack: Sendable {
     public func dropPackets() async throws {
         try await exec(
             Self.netem.service, ["tc", "qdisc", "add", "dev", Self.netem.device, "root", "netem", "loss", "100%"])
+    }
+
+    /// `dropPackets`, or cancels the test if the kernel of the container runtime cannot do it.
+    package func dropPacketsOrSkip() async throws {
+        do {
+            try await dropPackets()
+        } catch  where "\(error)".contains("qdisc kind is unknown") || "\(error)".contains("No such file or directory")
+        {
+            try Test.cancel("the kernel of the container runtime has no sch_netem: \(error)")
+        }
     }
 
     /// Unpauses paused services and removes the rule of `dropPackets`.

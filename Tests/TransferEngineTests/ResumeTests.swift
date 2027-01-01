@@ -139,6 +139,13 @@ private struct Case {
 struct Unit_Transfer_Resume {
     // MARK: Going on
 
+    /// Also if the server gives neither a size nor a date.
+    @Test func theValueOfALostCreateIsNoFile() {
+        let entry = Entry(name: FileName(raw: Data("file".utf8)), kind: .file, isHidden: false, backendSpecific: [:])
+        #expect(Snapshot(size: nil, modified: nil, etag: nil).hasSizeAndDate(of: entry))
+        #expect(!Snapshot.unwritten.hasSizeAndDate(of: entry))
+    }
+
     /// The first run was stopped inside a chunk, so the temporary file is longer than the bytes that were counted, and
     /// the sink that keeps whole parts has less than was sent.
     @Test(arguments: Partial.allCases, [(false, false), (false, true), (true, false), (true, true)])
