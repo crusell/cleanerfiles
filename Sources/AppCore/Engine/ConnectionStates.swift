@@ -10,7 +10,13 @@ public final class ConnectionStates {
     /// Only connections that were added.
     public private(set) var states: [ConnectionID: ConnectionState] = [:]
     /// The latest `connectionNotice`, until the state of its connection changes.
-    public private(set) var notices: [ConnectionID: String] = [:]
+    public private(set) var notices: [ConnectionID: ConnectionNotice] = [:]
+
+    /// Called after each state that the engine reports, also when it is the same again, and when the engine has gone. Not
+    /// for `add`.
+    @ObservationIgnored
+    var onStateChange: ((_ connection: ConnectionID, _ old: ConnectionState, _ new: ConnectionState) -> Void)?
+    @ObservationIgnored var onEngineChange: ((EngineStatus) -> Void)?
 
     /// "Waiting for the background service".
     public var isWaitingForService: Bool { engine == .waiting }
@@ -30,20 +36,22 @@ public final class ConnectionStates {
 
     func engineChanged(to status: EngineStatus) {
         engine = status
+        onEngineChange?(status)
     }
 
     /// False when the connection is not known.
     func change(_ connection: ConnectionID, to state: ConnectionState) -> Bool {
-        guard states[connection] != nil else { return false }
+        guard let old = states[connection] else { return false }
         states[connection] = state
-        notices[connection] = nil
+        if state != old { notices[connection] = nil }
+        onStateChange?(connection, old, state)
         return true
     }
 
     /// False when the connection is not known.
     func show(_ notice: ConnectionNotice) -> Bool {
         guard states[notice.connection] != nil else { return false }
-        notices[notice.connection] = notice.text
+        notices[notice.connection] = notice
         return true
     }
 }

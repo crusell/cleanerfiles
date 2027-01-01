@@ -14,7 +14,7 @@ import VFS
     private(set) var states: [PaneState] = []
     private(set) var searchBars: [NSViewController] = []
 
-    func banner(for state: PaneState, in folder: PaneFolder) -> NSViewController? { nil }
+    func banner(for state: PaneState, in folder: PaneFolder, current: NSViewController?) -> NSViewController? { nil }
 
     func stateView(for state: PaneState, in folder: PaneFolder) -> NSViewController? {
         states.append(state)

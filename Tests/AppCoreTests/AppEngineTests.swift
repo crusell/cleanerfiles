@@ -1,3 +1,6 @@
+import ConnectionStore
+import Credentials
+import Diagnostics
 import EngineClient
 import EngineProtocol
 import Foundation
@@ -21,6 +24,8 @@ struct Unit_App_AppEngine {
     private let updates = AsyncStream.makeStream(of: EngineUpdate.self)
     private let files = InMemoryFileSystem(id: .local)
     private let listed: ListingFileSystem
+    private let keychain = InMemoryKeychain()
+    private let coordinator: PromptCoordinator
     private let engine: AppEngine
     private let holder = Holder()
     private let window: MainWindow
@@ -29,13 +34,16 @@ struct Unit_App_AppEngine {
         for folder in ["left", "right"] { try await files.createDirectory(path(folder)) }
         try await files.writeFile(path("left", "old"), Data())
         listed = ListingFileSystem(files)
+        coordinator = PromptCoordinator(
+            prompts: PromptQueue(), connections: ConnectionStates(), credentials: CredentialStore(keychain: keychain))
         engine = AppEngine(
-            jobs: double.engine, updates: updates.stream, listings: { [holder] in holder.windows?.openListings ?? [] },
+            jobs: double.engine, updates: updates.stream, coordinator: coordinator,
+            listings: { [holder] in holder.windows?.openListings ?? [] },
             directoriesChanged: { [holder] in holder.windows?.directoriesChanged($0) })
         let windows = MainWindows(
             arguments: ["CleanerFiles", "-leftFolder", "/left", "-rightFolder", "/right"],
             services: testServices(listed), transfers: engine.transfers, prompts: engine.prompts,
-            conflicts: engine.conflicts
+            conflicts: engine.conflicts, coordinator: engine.coordinator
         ) { _ in }
         holder.windows = windows
         window = windows.window(UUID())
@@ -107,6 +115,55 @@ struct Unit_App_AppEngine {
         updates.continuation.yield(.event(.conflictRaised(conflict)))
         try await until { window.prompts?.prompt(in: window.model.id)?.content == .conflict(conflict) }
         #expect(window.conflicts === engine.conflicts)
+    }
+
+    @Test("The coordinator of the engine is the one that was given, and hears of its connections")
+    func coordination() async throws {
+        #expect(engine.coordinator === coordinator && window.coordinator === coordinator)
+        #expect(engine.prompts === coordinator.prompts && window.prompts === coordinator.prompts)
+        engine.start()
+        let spec = ConnectionSpec(protocol: .sftp, host: "example.org")
+        let connecting = Task { try await engine.coordinator.connect(spec, isSaved: false, origin: .background) }
+        let call = try await double.next(.connect(spec, certificatePin: nil))
+        #expect(coordinator.connections.states == [spec.id: .connecting])
+        updates.continuation.yield(
+            .event(.connectionStateChanged(ConnectionStateChange(connection: spec.id, state: .connected))))
+        try await until { coordinator.connections.states == [spec.id: .connected] }
+        call.reply(.done)
+        try await connecting.value
+    }
+
+    @Test("The launch notes the schema version and sweeps the Keychain, but not without the connections")
+    func credentials() async throws {
+        let name = "CleanerFilesTests-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = CredentialStore(keychain: keychain)
+        let (kept, orphan) = (UUID(), UUID())
+        for id in [kept, orphan] {
+            let reference = try #require(
+                CredentialReference.connection(id, protocol: .sftp, host: "example.org", port: nil, user: nil))
+            try await store.save(Secret(bytes: [1]), for: reference, name: "Example")
+        }
+        // The library of this window cannot be read.
+        await engine.prepareCredentials(defaults: defaults) { [windows = holder.windows!] in
+            try await windows.savedConnections()
+        }
+        #expect(defaults.integer(forKey: "credentialsSchemaVersion") == 1)
+        #expect(keychain.items.count == 2)
+        await engine.prepareCredentials(defaults: defaults) { [kept] }
+        #expect(keychain.items.count == 1)
+    }
+
+    @Test("The saved connections are those of the library")
+    func savedConnections() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "CleanerFilesTests-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let spec = ConnectionSpec(protocol: .sftp, host: "example.org")
+        try await ConnectionLibrary(directory: folder).save(spec)
+        let services = testServices(listed, library: { _ in try ConnectionLibrary(directory: folder) })
+        let windows = MainWindows(arguments: [], services: services) { _ in }
+        #expect(try await windows.savedConnections() == [spec.id])
     }
 
     @Test("A listing on this Mac goes on while the engine gets a new session")

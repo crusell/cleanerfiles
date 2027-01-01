@@ -5,6 +5,7 @@ import SwiftUI
 struct MainToolbar: CustomizableToolbarContent {
     let window: WindowModel
     let search: SearchFieldModel
+    let coordinator: PromptCoordinator?
 
     var body: some CustomizableToolbarContent {
         // In a ControlGroup they would be to the right of the title.
@@ -48,7 +49,7 @@ struct MainToolbar: CustomizableToolbarContent {
             button(.connectToServer, "network", title: String(localized: "toolbar.connect", bundle: .module))
                 .labelStyle(.titleAndIcon)
         }
-        ToolbarItem(id: "transfers") { TransfersToolbarItem(window: window) }
+        ToolbarItem(id: "transfers") { TransfersToolbarItem(window: window, coordinator: coordinator) }
         ToolbarItem(id: "terminal") { button(.showTerminal, "apple.terminal") }
         ToolbarItem(id: "search") { ToolbarSearchField(model: search, window: window) }
         ToolbarItem(id: "inspector") { button(.showInspector, "sidebar.trailing") }

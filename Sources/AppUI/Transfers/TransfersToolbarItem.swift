@@ -13,10 +13,14 @@ struct TransfersToolbarContent: Equatable {
     /// For VoiceOver and the help tag.
     let value: String
 
-    init(totals: TransferTotals, failed: Int, needsDecision: Bool, hasProblem: Bool) {
+    /// `connectionNeedsAttention`: a question of a connection waits for Review.
+    init(
+        totals: TransferTotals, failed: Int, needsDecision: Bool, hasProblem: Bool,
+        connectionNeedsAttention: Bool = false
+    ) {
         count = totals.activeJobs
         progress = count > 0 ? totals.fraction ?? 0 : nil
-        showsDot = totals.needsAttention || hasProblem
+        showsDot = totals.needsAttention || hasProblem || connectionNeedsAttention
         var parts: [String] = []
         if count > 0 {
             let done = (progress ?? 0).formatted(.percent.precision(.fractionLength(0)).rounded(rule: .down))
@@ -26,6 +30,9 @@ struct TransfersToolbarContent: Equatable {
         if failed > 0 { parts.append(String(localized: "transfers.value.failed \(failed)", bundle: .module)) }
         if needsDecision { parts.append(String(localized: "transfers.value.decision", bundle: .module)) }
         if hasProblem { parts.append(String(localized: "transfers.value.problem", bundle: .module)) }
+        if connectionNeedsAttention {
+            parts.append(String(localized: "transfers.value.connection", bundle: .module))
+        }
         value =
             parts.isEmpty
             ? String(localized: "transfers.value.idle", bundle: .module) : parts.formatted(.list(type: .and))
@@ -35,6 +42,7 @@ struct TransfersToolbarContent: Equatable {
 /// Apart from the toolbar, so that only this follows the progress.
 struct TransfersToolbarItem: View {
     let window: WindowModel
+    let coordinator: PromptCoordinator?
 
     @State private var showsSummary = false
 
@@ -45,10 +53,15 @@ struct TransfersToolbarItem: View {
         }
     }
 
-    private func button(_ transfers: TransferQueueModel) -> some View {
-        let content = TransfersToolbarContent(
+    func content(of transfers: TransferQueueModel) -> TransfersToolbarContent {
+        TransfersToolbarContent(
             totals: transfers.coarseTotals, failed: transfers.count(.failed),
-            needsDecision: transfers.needsDecision, hasProblem: !transfers.problems.isEmpty)
+            needsDecision: transfers.needsDecision, hasProblem: !transfers.problems.isEmpty,
+            connectionNeedsAttention: coordinator?.needsAttention ?? false)
+    }
+
+    private func button(_ transfers: TransferQueueModel) -> some View {
+        let content = content(of: transfers)
         return Button {
             showsSummary.toggle()
         } label: {

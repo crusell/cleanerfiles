@@ -2,12 +2,12 @@ import AppCore
 import AppKit
 import EngineProtocol
 import SwiftUI
+import VFS
 
 /// Puts the prompt that `PromptQueue` has for one main window up as its sheet (ui.md sections 8 and 9.2). It never
 /// answers, never activates the app and never makes a window key or main.
 ///
-/// Only conflicts have a sheet. `PromptCoordinator` refuses every request of credentials and trust, whose sheets come
-/// with M3-T11.
+/// Certificates have no sheet before M5-T10, and `PromptCoordinator` refuses their requests until then.
 @MainActor final class PromptSheetPresenter: NSObject {
     /// The state of the windows, which tests replace.
     struct Surroundings {
@@ -21,6 +21,22 @@ import SwiftUI
             $1.beginSheet($0, completionHandler: nil)
         }
         var end: @MainActor (_ sheet: NSWindow, _ parent: NSWindow) -> Void = { $1.endSheet($0) }
+        /// Puts text on the pasteboard, after a click on a button that says so.
+        var copy: @MainActor (String) -> Void = {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString($0, forType: .string)
+        }
+        /// Times the input guard of the trust sheets.
+        var clock: any Clock<Duration> = ContinuousClock()
+    }
+
+    /// A prompt that has a sheet.
+    private struct Question {
+        let prompt: Prompt
+        /// Only for a conflict: how many others wait.
+        var remaining = 0
+
+        var conflict: Conflict? { if case .conflict(let conflict) = prompt.content { conflict } else { nil } }
     }
 
     private struct Sheet {
@@ -29,22 +45,38 @@ import SwiftUI
         let hosting: NSHostingController<Root>
         /// What had the focus in the parent.
         weak var responder: NSResponder?
-        var conflict: Conflict
-        var remaining: Int
+        /// Only a trust sheet has one.
+        let inputGuard: InputGuard?
+        var question: Question
         /// Changes with the question, so that nothing of an earlier one stays in the view: a tick, the confirmation step
         /// or an answer that was too late.
         var generation = 0
     }
 
     private struct Root: View {
-        let sheet: ConflictSheet
+        enum Content {
+            case conflict(ConflictSheet)
+            case credential(CredentialSheet)
+            case hostKey(HostKeySheet)
+        }
+
+        let content: Content
         let generation: Int
 
-        var body: some View { sheet.id(generation) }
+        var body: some View {
+            Group {
+                switch content {
+                case .conflict(let sheet): sheet
+                case .credential(let sheet): sheet
+                case .hostKey(let sheet): sheet
+                }
+            }
+            .id(generation)
+        }
     }
 
-    /// What the sheet that is up asks.
-    var shown: Conflict? { sheet?.conflict }
+    /// The conflict that the sheet that is up asks about.
+    var shown: Conflict? { sheet?.question.conflict }
 
     private weak var main: MainWindow?
     private let surroundings: Surroundings
@@ -88,24 +120,28 @@ import SwiftUI
         update()
     }
 
-    private func wanted() -> (conflict: Conflict, remaining: Int)? {
-        guard let main, let conflicts = main.conflicts,
-            case .conflict(let conflict) = main.prompts?.prompt(in: main.model.id)?.content
-        else { return nil }
-        return (conflict, conflicts.remaining(besides: conflict))
+    private func wanted() -> Question? {
+        guard let main, let prompt = main.prompts?.prompt(in: main.model.id) else { return nil }
+        switch prompt.content {
+        case .conflict(let conflict):
+            return main.conflicts.map { Question(prompt: prompt, remaining: $0.remaining(besides: conflict)) }
+        case .request(.credential), .request(.hostKey): return Question(prompt: prompt)
+        case .request(.certificate): return nil
+        }
     }
 
     private func update() {
         guard !isDown else { return }
         let wanted = wanted()
         if var open = sheet {
-            if let wanted, wanted.conflict.jobID == open.conflict.jobID, wanted.conflict.itemID == open.conflict.itemID,
-                surroundings.isShown(open.parent)
-            {
-                guard wanted.conflict != open.conflict || wanted.remaining != open.remaining else { return }
-                if wanted.conflict != open.conflict { open.generation += 1 }
-                (open.conflict, open.remaining) = wanted
-                open.hosting.rootView = root(open.conflict, remaining: open.remaining, generation: open.generation)
+            let old = open.question
+            if let wanted, wanted.prompt.id == old.prompt.id, surroundings.isShown(open.parent) {
+                // Only a conflict is replaced under the same identifier. The content of a request never changes.
+                guard wanted.prompt != old.prompt || wanted.remaining != old.remaining else { return }
+                if wanted.prompt != old.prompt { open.generation += 1 }
+                open.question = wanted
+                guard let content = content(for: wanted, inputGuard: open.inputGuard) else { return }
+                open.hosting.rootView = Root(content: content, generation: open.generation)
                 sheet = open
                 return
             }
@@ -115,11 +151,14 @@ import SwiftUI
         guard let wanted, let parent = surroundings.window(), surroundings.isShown(parent),
             !surroundings.hasOtherSheet(parent), surroundings.keyWindow().map({ $0 === parent }) ?? true
         else { return }
-        present(wanted.conflict, remaining: wanted.remaining, on: parent)
+        present(wanted, on: parent)
     }
 
-    private func present(_ conflict: Conflict, remaining: Int, on parent: NSWindow) {
-        let hosting = NSHostingController(rootView: root(conflict, remaining: remaining, generation: 0))
+    private func present(_ question: Question, on parent: NSWindow) {
+        var inputGuard: InputGuard?
+        if case .request(.hostKey) = question.prompt.content { inputGuard = InputGuard(clock: surroundings.clock) }
+        guard let content = content(for: question, inputGuard: inputGuard) else { return }
+        let hosting = NSHostingController(rootView: Root(content: content, generation: 0))
         hosting.sizingOptions = .preferredContentSize
         // A panel cannot be main, so neither the alert of a quit nor the hiding of the windows takes it for a window.
         let panel = NSPanel(contentViewController: hosting)
@@ -130,28 +169,56 @@ import SwiftUI
         // Before it opens: the view reports its size only once it has been laid out, and the sheet would start as a sliver.
         panel.setContentSize(hosting.view.fittingSize)
         sheet = Sheet(
-            panel: panel, parent: parent, hosting: hosting, responder: parent.firstResponder, conflict: conflict,
-            remaining: remaining)
+            panel: panel, parent: parent, hosting: hosting, responder: parent.firstResponder, inputGuard: inputGuard,
+            question: question)
         surroundings.begin(panel, parent)
+        inputGuard?.start()
     }
 
-    private func root(_ conflict: Conflict, remaining: Int, generation: Int) -> Root {
-        let conflicts = main?.conflicts
-        return Root(
-            sheet: ConflictSheet(
-                conflict: conflict, job: conflicts?.job(of: conflict), remaining: remaining,
-                answer: { [weak conflicts] in conflicts?.answer(conflict, with: $0, applyToAll: $1) },
-                later: { [weak conflicts] in conflicts?.putAside(conflict.jobID) }),
-            generation: generation)
+    /// nil for a prompt without a sheet.
+    private func content(for question: Question, inputGuard: InputGuard?) -> Root.Content? {
+        let id = question.prompt.id
+        let answer: (PromptAnswer) -> Void = { [weak prompts = main?.prompts] in prompts?.answer(id, with: $0) }
+        switch question.prompt.content {
+        case .conflict(let conflict):
+            let conflicts = main?.conflicts
+            return .conflict(
+                ConflictSheet(
+                    conflict: conflict, job: conflicts?.job(of: conflict), remaining: question.remaining,
+                    answer: { [weak conflicts] in conflicts?.answer(conflict, with: $0, applyToAll: $1) },
+                    later: { [weak conflicts] in conflicts?.putAside(conflict.jobID) }))
+        case .request(.credential(let question)):
+            return .credential(
+                CredentialSheet(
+                    content: CredentialSheetContent(question),
+                    submit: { answer(.credential($0, remember: $1)) }, cancel: { answer(.cancel) }))
+        case .request(.hostKey(let request)):
+            guard let inputGuard else { return nil }
+            return .hostKey(
+                HostKeySheet(
+                    request: request, inputGuard: inputGuard, copy: surroundings.copy,
+                    answer: { answer($0 == .cancel ? .cancel : .hostKey($0)) }))
+        case .request(.certificate): return nil
+        }
     }
 
     private func close() {
         guard let open = sheet else { return }
         sheet = nil
         surroundings.end(open.panel, open.parent)
+        if case .request(.credential(let question)) = open.question.prompt.content { empty(open, of: question) }
         if let view = open.responder as? NSView, view.window === open.parent, open.parent.firstResponder !== view {
             open.parent.makeFirstResponder(view)
         }
+    }
+
+    /// AppKit can keep the panel for a while, so what was typed goes now. The same sheet without it takes its place,
+    /// because the panel can still be on its way out, and it answers nothing.
+    private func empty(_ open: Sheet, of question: CredentialQuestion) {
+        open.panel.makeFirstResponder(nil)
+        let sheet = CredentialSheet(content: CredentialSheetContent(question), submit: { _, _ in }, cancel: {})
+        open.hosting.rootView = Root(content: .credential(sheet), generation: open.generation + 1)
+        open.hosting.view.layoutSubtreeIfNeeded()
     }
 }
 

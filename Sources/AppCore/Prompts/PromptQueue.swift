@@ -1,10 +1,11 @@
+import Diagnostics
 import EngineProtocol
 import Observation
 import VFS
 
 /// A question of the engine that must get an answer.
 public enum PromptRequest: Sendable, Equatable {
-    case credential(CredentialRequest)
+    case credential(CredentialQuestion)
     case hostKey(HostKeyRequest)
     case certificate(CertificateRequest)
 
@@ -12,17 +13,19 @@ public enum PromptRequest: Sendable, Equatable {
     /// certificate never counts for another one.
     fileprivate func isIdentical(to other: PromptRequest) -> Bool {
         if case .credential(let own) = self, case .credential(let other) = other {
-            return own.fileSystem == other.fileSystem && own.kind == other.kind
+            return own.request.fileSystem == other.request.fileSystem && own.request.kind == other.request.kind
         }
         return self == other
     }
 }
 
 public enum PromptAnswer: Sendable {
-    case credential(CredentialReply)
+    case credential(Secret, remember: Bool)
     case hostKey(HostKeyDecision)
     case certificate(CertificateDecision)
     case cancel
+    /// Nobody reviewed the background request in time.
+    case timedOut
 }
 
 /// Who caused a request: something the user did in a window, or work in the background.
@@ -114,6 +117,9 @@ public final class PromptQueue {
         }
     }
 
+    /// Every request that has no answer yet, in the order of arrival.
+    var waiting: [Prompt] { requests.map(\.prompt) }
+
     /// Requests of a background origin that wait for Review.
     public var background: [Prompt] { requests.filter { $0.window == nil }.map(\.prompt) }
 
@@ -181,7 +187,7 @@ public final class PromptQueue {
             try? await clock.sleep(for: Self.backgroundLimit)
             // Cancelled is also a limit that ended just before Review.
             if !Task.isCancelled {
-                answer(id, with: .cancel)
+                answer(id, with: .timedOut)
             }
         }
     }

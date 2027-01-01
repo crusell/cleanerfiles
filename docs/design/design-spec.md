@@ -413,7 +413,7 @@ Title: "Verify the Identity of "host"". Body: first time connecting; compare the
 
 ### 11.2 Changed host key
 
-Title: "The Host Key for "host" Has Changed", red warning symbol. Body states that Cleaner did not connect, the two possible causes, and what to do. Shows the trusted key (with the date it was trusted) and the offered key (in red), both selectable. Buttons: **Disconnect** (default, Return and Esc), **Copy Details**, and **Replace Trusted Key…** at the leading edge in destructive style. Replace opens a second confirmation alert: "Replace the trusted key for "host"?", "The old key will be forgotten. You can't undo this.", buttons **Cancel** (default) and **Replace and Connect** (destructive). There is no "Connect Once" for a changed key. Queued transfers to that host stay paused until resolved.
+Title: "The Host Key for "host" Has Changed", red warning symbol. Body states that CleanerFiles did not connect, the two possible causes, and what to do. Shows the trusted key (with the date it was trusted) and the offered key (in red, with its type), both selectable. The type of the trusted key is not shown, because the request does not contain it. Heading, type and fingerprint are separate elements for VoiceOver: a combined element leaves out selectable text. Buttons: **Disconnect** (default, Return and Esc), **Copy Details**, and **Replace Trusted Key…** at the leading edge in destructive style. Replace opens a second confirmation alert: "Replace the trusted key for "host"?", "The old key will be forgotten. You can't undo this.", buttons **Cancel** (default) and **Replace and Connect** (destructive). There is no "Connect Once" for a changed key. Queued transfers to that host stay paused until resolved.
 
 States for 11.1 and 11.2: the sheet appears only once the server's key is known, so it has no loading or empty state; until then the pane shows Connecting (section 9.2). **Error** (the key cannot be read, or the server offers only algorithms Cleaner refuses): no trust sheet; the pane shows the folder error state with the reason. **Offline** (connection drops while the sheet is open): the sheet closes and the pane shows Reconnecting; the prompt returns, with the key fetched again, when the server answers.
 
@@ -434,7 +434,7 @@ One sheet layout with variants:
 
 Subtitle on all: `host · PROTOCOL`. Buttons: Cancel, Connect (default; "Continue" for one-time codes). Server-supplied prompt text is shown as quoted plain text and never rendered as markup.
 
-States: **loading** (after submit: fields disabled, default button shows a spinner and "Connecting…", Cancel stays enabled); **error** (wrong credentials: red inline banner "That password wasn't accepted. 2 attempts left.", field cleared and focused; after the server's limit: sheet closes and the pane shows the error state); **offline** (banner "No network connection" and Connect disabled until it returns). There is no empty state.
+States: **loading** (after submit: fields disabled, default button shows a spinner and "Connecting…", Cancel stays enabled); **error** (wrong credentials: red inline banner "That password wasn't accepted. 2 attempts left.", field cleared and focused; after the server's limit: sheet closes and the pane shows the error state); **offline** (banner "No network connection" and Connect disabled until it returns). There is no empty state. In the first version the sheet closes on submit, so it has no loading or offline state, and it shows no number of attempts. The user name is shown read-only, and a one-time code is always typed into a secure field.
 
 ## 12. Transfer queue and conflict resolution
 
@@ -442,7 +442,7 @@ Mockup: [06-transfers.html](mockups/06-transfers.html).
 
 ### 12.1 Where transfers show up
 
-1. **Toolbar item**: idle shows `arrow.up.arrow.down`; active shows a determinate ring of overall progress and the active count; a failed or waiting-for-decision transfer, or a problem of the queue itself, adds an orange dot. Click: popover summary. The Dock icon shows the same overall progress bar.
+1. **Toolbar item**: idle shows `arrow.up.arrow.down`; active shows a determinate ring of overall progress and the active count; a failed or waiting-for-decision transfer, a problem of the queue itself, or a connection that needs your attention, adds an orange dot. Click: popover summary. The Dock icon shows the same overall progress bar.
 2. **Popover summary** (glass, 320 wide): up to five most relevant rows (needs decision first, then active, then failed), each with name, direction, thin progress bar and speed or time left; above them the title of each banner that the panel shows; a "Show All" link opens the panel.
 3. **Bottom panel, Transfers tab**: the full queue.
 4. **Row accessories** in panes (section 8.2).

@@ -103,9 +103,16 @@ struct Unit_App_EventRouter {
 
     @Test func connectionEventsReachOnlyTheConnectionStates() {
         connections.add(Self.id)
-        router.receive(.event(.connectionNotice(ConnectionNotice(connection: Self.id, text: "Touch your key"))))
-        #expect(connections.states == [Self.id: .connecting])
-        #expect(connections.notices == [Self.id: "Touch your key"])
+        for notice in [
+            ConnectionNotice(connection: Self.id, text: "Touch your key"),
+            ConnectionNotice(connection: Self.id, kind: .hostKeyNotSaved(host: "example.org", port: 22)),
+        ] {
+            router.receive(.event(.connectionNotice(notice)))
+            #expect(connections.states == [Self.id: .connecting])
+            #expect(connections.notices == [Self.id: notice])
+            router.receive(change(Self.id, to: .connecting))
+            #expect(connections.notices == [Self.id: notice], "The same state again is no change")
+        }
 
         router.receive(change(Self.id, to: .connected))
         #expect(connections.states == [Self.id: .connected])
@@ -208,6 +215,26 @@ struct Unit_App_EventRouter {
         router.receive(.status(.interrupted))
         #expect(connections.states == [Self.id: .disconnected(reason)])
         #expect(listing.state == .disconnected(reason))
+    }
+
+    /// `EngineClient.renewSession` fails the listings that are under way with `cancelled`.
+    @Test func aRemoteListingThatEndedWithItsSessionStartsAgainWhenConnected() async throws {
+        let id = FileSystemID.connection(Self.id)
+        let (failed, denied) = (ListingModel(), ListingModel())
+        for (listing, error) in [(failed, VFSError.cancelled), (denied, .permissionDenied(.root))] {
+            let fileSystem = ListingFileSystem(InMemoryFileSystem(id: id))
+            fileSystem.fail(error)
+            listing.list(.root, on: fileSystem)
+            tabs.listings.append((id, listing))
+            try await waitUntil { await listing.state == .error(error) }
+        }
+        connections.add(Self.id)
+
+        router.receive(change(Self.id, to: .connecting))
+        #expect(failed.state == .error(.cancelled))
+        router.receive(change(Self.id, to: .connected))
+        #expect(failed.state == .loading)
+        #expect(denied.state == .error(.permissionDenied(.root)))
     }
 
     /// A listing that was under way fails with the engine. Nothing else would start it again.

@@ -4,9 +4,19 @@ import PaneUI
 import SwiftUI
 import VFS
 
-/// The state views of a pane (design-spec.md section 9.2). Those of a connection, and every banner, are M3-T20.
+/// The state views of a pane (design-spec.md section 9.2). Those of a connection, and the banners of its states, are
+/// M3-T20.
 struct PaneChrome: PaneChromeProvider {
-    func banner(for state: PaneState, in folder: PaneFolder) -> NSViewController? { nil }
+    /// Whose questions the banner asks the user to look at. nil: no banner.
+    var coordinator: PromptCoordinator?
+
+    /// Without anything to say it has no height, and it follows the connection by itself.
+    func banner(for state: PaneState, in folder: PaneFolder, current: NSViewController?) -> NSViewController? {
+        guard let coordinator, let connection = folder.tab.location.fileSystem.connectionID else { return nil }
+        if let current = current as? PromptBannerController, current.banner.connection == connection { return current }
+        return PromptBannerController(
+            PromptBanner(connection: connection, window: folder.window.id, coordinator: coordinator))
+    }
 
     func stateView(for state: PaneState, in folder: PaneFolder) -> NSViewController? {
         guard let content = PaneStateView.Content(state, in: folder) else { return nil }
