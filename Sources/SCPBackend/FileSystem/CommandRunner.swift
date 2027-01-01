@@ -80,7 +80,7 @@ struct CommandRunner: Sendable {
 /// end marker. What start-up files of the shell print before the first is dropped, and so is anything after the second.
 struct MarkedOutput {
     /// Far more than start-up files print (protocols.md section 5.4).
-    static let noiseLimit = 64 << 10
+    static let noiseLimit = SCPRecordReader.maximumNoise
 
     private let start: Data
     private let end: Data

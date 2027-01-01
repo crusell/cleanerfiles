@@ -48,7 +48,7 @@ struct Integration_SCP_ShellInjection {
             try await files.remove(folder)
             // A command that ran would have made the file where its shell stands, or in the folder.
             for place in [
-                files.home, folder.parent ?? .root, .root, try VFSPath(components: [FileName(raw: Data("tmp".utf8))]),
+                files.home, folder.parent ?? .root, .root, try DiskFileSystem.path("/tmp"),
             ] {
                 #expect(
                     try await !files.entries(place).map(\.name).contains(FileName(raw: Data("pwned".utf8))),

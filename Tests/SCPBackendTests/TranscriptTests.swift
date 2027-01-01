@@ -10,8 +10,6 @@ import VFS
 struct Transcript_SCP_Replies {
     static let servers: [TestServer] = [.sshNoSFTP, .sshDropbear]
 
-    private let path = try! VFSPath(components: ["a", "b"].map { FileName(raw: Data($0.utf8)) })
-
     @Test(arguments: servers)
     func theProbeOfTheSettledCommandPasses(_ server: TestServer) throws {
         let recording = try SCPRecording.load(server)
@@ -23,6 +21,7 @@ struct Transcript_SCP_Replies {
 
     @Test(arguments: servers)
     func everyFailureHasItsError(_ server: TestServer) throws {
+        let path = try DiskFileSystem.path("/a/b")
         let recording = try SCPRecording.load(server)
         #expect(Set(recording.failures.map(\.label)) == Set(Self.expected.keys))
         for failure in recording.failures {
@@ -37,6 +36,7 @@ struct Transcript_SCP_Replies {
     /// decides.
     @Test(arguments: servers)
     func aFolderThatCannotBeEnteredIsDenied(_ server: TestServer) throws {
+        let path = try DiskFileSystem.path("/a/b")
         let listing = try SCPRecording.load(server).readableButClosed
         #expect(listing.status != 0)
         let error = SCPFailure.error(Data(listing.errorText.utf8), status: listing.status, path: path, command: "ls")

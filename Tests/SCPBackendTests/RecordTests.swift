@@ -77,12 +77,12 @@ struct Integration_SCP_Record {
     private static func recording(_ files: SCPFileSystem, _ runner: CommandRunner) async throws -> SCPRecording {
         let home = files.home
         let folder = try home.appending("scratch").appending("record")
-        try? await files.setAttributes(try folder.appending("closed"), AttributeChanges(permissions: 0o755))
-        try? await files.removeTree(folder)
-        try await files.createDirectory(folder)
         let (file, full, closed) = (
             try folder.appending("file"), try folder.appending("full"), try folder.appending("closed")
         )
+        try? await files.setAttributes(closed, AttributeChanges(permissions: 0o755))
+        try? await files.removeTree(folder)
+        try await files.createDirectory(folder)
         let time = Timestamp(seconds: 981_173_106, nanoseconds: 0, precision: .second, zoneKnown: true)
         try await files.writeFile(file, Data("content".utf8))
         try await files.createDirectory(full)
@@ -112,7 +112,7 @@ struct Integration_SCP_Record {
             (
                 "chmodNotOwned", "chmod",
                 try .setPermissions(
-                    0o644, of: VFSPath(components: ["etc", "passwd"].map { FileName(raw: Data($0.utf8)) }))
+                    0o644, of: DiskFileSystem.path("/etc/passwd"))
             ),
             ("touchMissing", "touch", try .setModified(0, of: missing)),
             (

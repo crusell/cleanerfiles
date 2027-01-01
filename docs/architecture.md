@@ -345,7 +345,7 @@ public struct WriteOptions: Equatable, Codable, Sendable {
         case resume(at: UInt64)
     }
     public var mode: Mode
-    public var expectedSize: UInt64?     // lets S3 choose part size, FTP send ALLO
+    public var expectedSize: UInt64?     // lets S3 choose part size, FTP send ALLO; legacy SCP needs it
     public var modified: Timestamp?      // applied on finish when the backend can
     public var permissions: UInt16?
     public var isDownload: Bool          // LocalFS sets the quarantine attribute

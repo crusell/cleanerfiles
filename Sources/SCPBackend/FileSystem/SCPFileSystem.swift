@@ -22,9 +22,8 @@ package final class SCPFileSystem: FileSystem {
         let runner = CommandRunner(provider: provider)
         var output = Data()
         let ending = try await runner.stream(ShellCommand.probe(), path: .root) { bytes in
-            output += bytes
             // `ServerProbe` refuses what is longer; more is not kept.
-            if output.count > CommandRunner.outputLimit { output = Data(output.prefix(CommandRunner.outputLimit)) }
+            if output.count <= CommandRunner.outputLimit { output += bytes }
         }
         // A shell that did not run the script printed no marker: whatever its status says, it is not `sh`.
         if !ending.hasStarted, !(ending.status == 255 && ending.errorText.isEmpty) {
@@ -62,9 +61,8 @@ package final class SCPFileSystem: FileSystem {
     /// The UTF-8 bytes of the NFC form (protocols.md section 5.3). A control character could not get into a command.
     package func makeName(_ display: String) throws -> FileName {
         let name = FileName(raw: Data(display.precomposedStringWithCanonicalMapping.utf8))
-        guard name.isPathComponent, !name.raw.contains(where: { $0 < 0x20 || $0 == 0x7F }) else {
-            throw VFSError.nameInvalid(display)
-        }
+        guard name.isPathComponent else { throw VFSError.nameInvalid(display) }
+        try ShellOperand.check(name.raw, name: display)
         return name
     }
 
@@ -89,11 +87,11 @@ package final class SCPFileSystem: FileSystem {
         let variant = probe.listing
         var parser = ShellListingParser(variant, now: now())
         var batch: [Entry] = []
-        // Only BusyBox has a second pass, whose names must not repeat those of the first (`Entry.id`).
+        // The names of the second pass (BusyBox) must not repeat those of the first (`Entry.id`).
         var names = Set<FileName>()
         func add(_ entries: [Entry]) {
             for entry in entries {
-                if variant == .busybox { names.insert(entry.name) }
+                names.insert(entry.name)
                 batch.append(entry)
                 if batch.count == 1_000 {
                     yield(batch)
@@ -164,7 +162,7 @@ package final class SCPFileSystem: FileSystem {
         _ = try await runner.run(ShellCommand.createDirectory(path), path: path, name: "mkdir")
     }
 
-    /// A missing path is no error, because of `rm -f`.
+    /// A missing path is `notFound`: the script checks before `rm -f`.
     package func remove(_ path: VFSPath) async throws {
         _ = try await runner.run(ShellCommand.remove(path), path: path, name: "rm")
     }
