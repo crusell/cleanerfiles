@@ -382,6 +382,12 @@ struct Transcript_WebDAV_Operations {
                 #expect(result == error)
             }
         }
+        let busy = Exchange("\(method) /dav/f", ["Destination: /dav/g"], status(503, "Retry-After: 120"))
+        try await play(first + [busy]) { files async throws in
+            await #expect(throws: VFSError.serverBusy(retryAfter: 120)) {
+                try await transfer(method, files, to: path("g"))
+            }
+        }
         // The first request can have been carried out, so the error of the second is not told. The next try tells it.
         try await play(first + [go("/dav/g", 412), Self.isFile("f"), go("/dav/g", 412)]) { files async throws in
             await #expect(throws: VFSError.serverBusy()) { try await transfer(method, files, to: path("g")) }

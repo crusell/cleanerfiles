@@ -325,11 +325,13 @@ final class WebDAVFileSystem: FileSystem {
     /// The server lets everybody read, so nobody has been asked yet, or the login has run out. The folder exists: this
     /// only answers the challenge, and the next upload is let in. Returns the error of this one.
     private func answerChallenge(_ refusal: WebDAVRefusal) async -> any Error {
+        var retryAfter: Int?
         do { try await client.perform(.init(method: "MKCOL", path: .root, isFolder: true)) } catch {
             guard let answer = error as? WebDAVRefusal else { return error }
             if answer.status == 401 { return refusal }
+            retryAfter = answer.retryAfter
         }
-        return client.answers.holdsPassword ? VFSError.serverBusy() : refusal
+        return client.answers.holdsPassword ? VFSError.serverBusy(retryAfter: retryAfter) : refusal
     }
 
     func createDirectory(_ path: VFSPath) async throws {
@@ -392,6 +394,7 @@ final class WebDAVFileSystem: FileSystem {
                         // others can come before a look at it.
                         let others = next.status == 412 ? [] : addresses.filter { $0 != address }
                         destinations.withLock { $0 = [address] + others }
+                        refusal?.retryAfter = next.retryAfter
                         break
                     } else {
                         throw next

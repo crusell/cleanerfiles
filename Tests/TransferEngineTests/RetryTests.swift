@@ -1059,6 +1059,33 @@ struct Unit_Transfer_Retry: SchedulerFixtures {
         }
     }
 
+    /// As the items do.
+    @Test func aListingKeepsWaitingForABusyServerOverAPause() async throws {
+        let calls = Watched(0)
+        let source = HookedFileSystem(
+            wrapped: try await memory([TreeNode("a", .directory([small("x")]))]),
+            beforeBatch: { _, _ in
+                calls.update { $0 += 1 }
+                if calls.value == 1 { throw VFSError.serverBusy(retryAfter: 60) }
+            })
+        try await withQueue(sessions: FakeSessions([source])) { test in
+            let job = try await test.queue.submit(copy("a"))
+            // A run that is paused would have a timer too.
+            try await test.item(of: job, in: .awaitingChildren)
+            await test.time.waitForSleeper()
+            test.time.advance(by: .seconds(20))
+            try await test.queue.pause(job)
+            try await test.queue.resume(job)
+            // Without the wait nothing would sleep.
+            try await withDeadline(.seconds(10)) { await test.time.waitForSleeper() }
+            #expect(calls.value == 1)
+            test.time.advanceToNextSleeper()
+            #expect(try await test.end(of: job).state == .completed)
+            #expect(test.time.engineClock.now() == .seconds(61))
+            await test.isAtRest()
+        }
+    }
+
     /// What was recorded before is no progress when it is found again.
     @Test func aListingThatAlwaysBreaksOffIsBounded() async throws {
         let calls = Watched(0)

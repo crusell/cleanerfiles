@@ -643,6 +643,16 @@ struct Transcript_S3_Operations {
         }
     }
 
+    /// The time belongs to the answer that gives the reason.
+    @Test func aStoreThatIsBusyWhenItIsAskedForTheReasonSaysWhen() async throws {
+        let busy = refusal(503, "SlowDown").replacing("S: Content-Type", with: "S: Retry-After: 120\nS: Content-Type")
+        try await play([Exchange("HEAD /b/f", status(400)), Exchange("GET /b?location=", busy)]) { files async throws in
+            await #expect(throws: VFSError.serverBusy(retryAfter: 120)) {
+                try await files.stat(path("b/f"), followSymlinks: true)
+            }
+        }
+    }
+
     @Test func aRefusalInTheRightRegionKeepsTheRegion() async throws {
         try await play([
             Exchange(
