@@ -132,7 +132,7 @@ The priority class of a job is derived from its operation and is not chosen by t
 | `resultPath` | `VFSPath`, optional | Where the item ended up when that differs from `destination` (keep-both name, Trash location). Needed for undo. |
 | `wasServerSide` | Bool | True when no bytes travelled through the engine (clone, S3 CopyObject, WebDAV COPY, rename). |
 | `verification` | notRun, passed, downgraded(reason), failed | Section 10. |
-| `warnings` | list of short codes | `attributesDropped`, `symlinkSkipped`, `sourceNotRemoved` (section 6.5), `replacedFileNotRemoved` (section 6.3). Collected into the job summary (section 13). |
+| `warnings` | list of short codes | `attributesDropped`, `symlinkSkipped`, `sourceNotRemoved` (section 6.5), `replacedFileNotRemoved` (section 6.3), `keptTemporaryName` (section 20.3). Collected into the job summary (section 13). |
 | `previousAttributes` | `AttributeChanges`, optional | For a `setAttributes` item on the local file system: the old values of the fields being changed, read with `stat` before the change (section 6.7). Needed for undo (section 17). |
 | `resultSnapshot` | `Snapshot`, optional | For an `uploadEditedFile` item: the remote file after the upload, which is the app's next baseline (section 19). |
 
@@ -667,7 +667,7 @@ Steps 1 and 2 are written in the transaction of the opening, also after an order
 | Copy of a folder, `step` = `madeFolder` | `stat` the path | A folder there is its own; if there is none it is made. |
 | Copy of a symbolic link | The link under the final name | The same target: done. A move asks. |
 | Rename, same-file-system move | `stat` both names; the snapshot of the source is saved before the first rename, usually by the expansion | Source gone and destination present with the saved kind, size and date: done. Where the destination can set no date (S3, whose rename is a copy), the same size and a date that is not older are enough for a file or link, but nothing is removed because of that: a `.cfmold` stays, with the warning `replacedFileNotRemoved`. If the server gives no size or date the item fails with `notFound`, although the rename may have succeeded. Source present and destination absent: run it. Both present: conflict check as for a new item. |
-| Rename batch, `step` = `renamedToTemp` | `stat` the temporary name | Continue to the final name (section 20.3); if that is gone and the final name has the saved size and date: done, otherwise it fails and nothing is deleted |
+| Rename batch, `step` = `renamedToTemp` | `stat` the temporary name and, unless another item of the cycle can have it by now, the old name | The file has its temporary name: it goes on to the final name as soon as the rest of its cycle has ended (section 20.3). Only the old name is there: the rename had not happened, and the item starts again. Neither, and the final name has the saved size and date: done. Otherwise it fails and nothing is deleted |
 | Delete | `stat` the target | `notFound`: done. Otherwise run it. |
 | Trash | `stat` the source | `notFound`: done, with unknown `resultPath` (such an item cannot be undone). Otherwise run it. |
 | Make directory | `stat` the path | Exists as a directory: done. Otherwise run it. |
@@ -928,21 +928,20 @@ Items whose name does not change are left out of the job.
 
 ### 20.2 Execution
 
-The app submits one job: `renameBatch(directory:renames:)`. Each pair becomes a `rename` item executed with `rename(from, to, overwrite: false)`. The engine never overwrites in a batch rename: if a target name is taken at execution time, by a file that appeared after the preview, the item fails with `alreadyExists`.
+The app submits one job: `renameBatch(directory:renames:)`. Each pair becomes a `rename` item executed with `rename(from, to, overwrite: false)`. The engine never overwrites in a batch rename: if a target name is taken at execution time, by a file that appeared after the preview, the item fails with `alreadyExists`. Two pairs with the same new name, also if only the Unicode form differs, are refused with `alreadyExists` when the job is submitted. If new names differ only in case and the file system says that case does not count, every item fails (`TransferEngine` 12) before anything is renamed.
 
 ### 20.3 Swaps and chains: two phases
 
-Until `M4-T06`, the pairs of a `renameBatch` are independent items that can run side by side, each one rename with `overwrite` false. A swap fails with `alreadyExists`, and a chain can fail or be applied in part. Nothing is overwritten. The rest of this section describes the finished behaviour.
-
 New names may be names that other items of the batch hold now (`a → b` together with `b → a`, or `1 → 2, 2 → 3`).
 
-1. The engine builds a graph with an edge from each item to the item that currently holds its target name.
+1. The engine builds a graph with an edge from each item to the item that currently holds its target name: the same bytes, or else a name that differs only in case or Unicode form. An item waits until that one has ended or has its temporary name. Items without an edge run side by side.
 2. Chains (`1 → 2 → 3`, where the last target is free) are executed from the free end backwards: first `2 → 3`, then `1 → 2`. No temporary name is needed.
-3. Each cycle is broken with one temporary name. **Phase one**: one member is renamed to `.cfm-rename-<first 8 hex digits of the job id>-<n>` and its `step` is set to `renamedToTemp`. The rest of the cycle is then a chain and is executed as in 2. **Phase two**: the parked member is renamed from the temporary name to its target.
-4. A rename that changes only the case of a name on a case-insensitive file system is done directly on the local file system ([local-files.md](local-files.md) section 5.5) and through a temporary name on remote ones.
-5. If phase two fails, the engine renames the parked item back to its original name; if that also fails, the item is `failed` and the error names the temporary name so the user can find the file.
+3. Each cycle is broken with one temporary name. **Phase one**: one member is renamed to `.cfm-rename-<first 8 hex digits of the job id>-<item id>` (with `-2`, `-3` and so on added if that is taken). The name and the `step` `renamedToTemp` are saved before the rename. The item is then `pending` until the rest of its cycle has ended. The rest of the cycle is then a chain and is executed as in 2. **Phase two**: the parked member is renamed from the temporary name to its target.
+4. A rename that changes only the case of a name is tried directly ([local-files.md](local-files.md) section 5.5), and goes through a temporary name if the file system answers `alreadyExists`. One that changes only the Unicode form always goes through a temporary name, because case-sensitive APFS reports success for the direct one and changes nothing.
+5. If phase two fails, the engine renames the parked item back to its original name; if that also fails, the item is `failed` with the warning `keptTemporaryName`, whose text gives the beginning of the temporary name, and Retry goes on from there. After a lost connection or another interruption the engine does not go back, because the rename may have been done.
+6. If the job is cancelled while a file has its temporary name, the clean-up (section 14.3) takes the cycle back: each item that was renamed and still has its saved size and date gets its old name, the last one first, and then the parked file. If the old name stays taken, the parked file gets its new name if that is free. Otherwise it keeps the temporary name with the warning `keptTemporaryName`, and the next start of the queue tries again. Items that were renamed before the cancel keep the state `done` in the journal.
 
-A failed item does not stop the batch, except that items of the same chain behind it fail with the reason "blocked by an earlier failure". Items already renamed stay renamed. The sheet offers "Retry N Failed" (section 13).
+A failed item does not stop the batch, except that items of the same chain behind it fail with the reason "blocked by an earlier failure" (`TransferEngine` 11), unless their new name is free by then. Items already renamed stay renamed. The sheet offers "Retry N Failed" (section 13).
 
 ### 20.4 Undo
 
