@@ -247,10 +247,19 @@ import VFS
 
     private func finish(_ run: Run, _ numbers: [VFSPath: FileNumber]) {
         let step = run.step
+        var goesOn = false
+        if run.direction == .undo, !run.isLost {
+            let laterCount = step.laterCount
+            takeBack(run.items, step, numbers)
+            // Their folder is there now.
+            goesOn = laterCount > 0 && step.changes.count { !run.missing.contains($0.to) } == laterCount
+        }
         let failed = run.items.filter { $0.state == .failed }
-        let error = failed.first?.lastError ?? run.error ?? run.missing.first.map { .notFound($0) }
+        // The second round looks again for what is missing.
+        let missing = goesOn ? [] : run.missing
+        let error = failed.first?.lastError ?? run.error ?? missing.first.map { .notFound($0) }
         if let error, error != .cancelled {
-            let names = run.missing.map(\.name).sorted() + failed.compactMap { $0.source?.path.name }
+            let names = missing.map(\.name).sorted() + failed.compactMap { $0.source?.path.name }
             onPrompt?(.undoFailed(run.direction, names: names, error))
         }
         if run.isLost {
@@ -258,11 +267,7 @@ import VFS
             return
         }
         switch run.direction {
-        case .undo:
-            let laterCount = step.laterCount
-            takeBack(run.items, step, numbers)
-            // Their folder is there now.
-            if laterCount > 0, step.changes.count == laterCount { perform(.undo) }
+        case .undo: if goesOn { perform(.undo) }
         case .redo:
             let done = run.items.filter { $0.state == .done }
             guard let job = done.first?.jobID else { return }

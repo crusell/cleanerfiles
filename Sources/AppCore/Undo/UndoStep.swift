@@ -218,11 +218,11 @@ extension JobItem {
     var place: VFSPath? { resultPath ?? destination?.path }
 }
 
-/// Tells a file from another that has its path later. Only of a volume whose numbers stay: exFAT, for example, gives an
-/// empty file another number whenever it changes.
+/// Tells a file from another that has its path later.
 struct FileNumber: Hashable, Sendable {
     let device: dev_t
-    let inode: ino_t
+    /// nil on a volume whose numbers do not last: exFAT, for example, gives an empty file another whenever it changes.
+    let inode: ino_t?
 
     /// Those of these items that can be read. Does not follow links.
     static func read(_ paths: [VFSPath]) async -> [VFSPath: FileNumber] {
@@ -233,7 +233,7 @@ struct FileNumber: Hashable, Sendable {
                 guard case .success(let number?) = find(path, followsLink: false) else { continue }
                 let isLasting = areLasting[number.device] ?? isNamedByNumbers(path)
                 areLasting[number.device] = isLasting
-                if isLasting { numbers[path] = number }
+                numbers[path] = isLasting ? number : FileNumber(device: number.device, inode: nil)
             }
             return numbers
         }
@@ -331,7 +331,9 @@ struct UndoNeeds: Equatable, Sendable {
     private static func state(of item: Item) -> State {
         switch FileNumber.find(item.path, followsLink: false) {
         case .success(let found):
-            guard let found, let number = item.number, found.inode != number.inode else { return .there }
+            guard let found, let number = item.number, let inode = number.inode, found.inode != inode else {
+                return .there
+            }
             // A volume can have another device number when it comes back, and another volume can be in its place.
             return found.device == number.device ? .gone : .away
         case .failure:

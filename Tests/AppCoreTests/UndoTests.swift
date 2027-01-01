@@ -679,6 +679,56 @@ struct Unit_App_Undo {
         #expect(bench.undo.undo?.count == 1)
     }
 
+    /// By Clear Completed before the reply to its submit, or with the journal of an engine that crashed.
+    @Test(arguments: [false, true])
+    func aJobThatNeverGetsARowKeepsNoStep(isRemovedBeforeTheReply: Bool) async throws {
+        let bench = try Bench()
+        try await bench.run(try move("x"), [item(.moveByRename, ["a", "x"], ["b", "x"])])
+        if isRemovedBeforeTheReply {
+            bench.onSubmit = { [unowned bench] id in
+                bench.end(id, [], .cancelled)
+                try await bench.settle()
+                bench.forget(id)
+                await bench.transfers.load()
+            }
+        } else {
+            bench.listError = .connectionLost
+        }
+        let second = try await bench.transfers.submit(JobSpec(operation: try move("y")), from: bench.window.id)
+        try await bench.settle()
+        if !isRemovedBeforeTheReply {
+            bench.forget(second)
+            bench.listError = nil
+            await bench.transfers.load()
+        }
+        try bench.setGone(["b", "x"])
+        bench.undo.checkObstacles()
+        try await bench.settle()
+        #expect(bench.undo.undo == nil)
+    }
+
+    @Test func theSecondRoundDoesNotWaitForWhatIsMissing() async throws {
+        let bench = try Bench()
+        try await bench.run(
+            .trash(targets: [try location("a", "d", "y"), try location("a", "d"), try location("a", "z")]),
+            [
+                item(.trash, ["a", "d", "y"], result: ["T", "y"]),
+                item(.trash, ["a", "d"], result: ["T", "d"], kind: .directory),
+                item(.trash, ["a", "z"], result: ["T", "z"]),
+            ])
+        try bench.setAway(["T", "z"])
+        let folder = try await bench.press(.undo)
+        bench.end(folder, [try item(.moveByRename, ["T", "d"], ["a", "d"])])
+        try await bench.settle()
+        #expect(bench.ids.count == 3 && bench.window.fileCommands.prompt == nil)
+        bench.end(bench.ids.last!, [try item(.moveByRename, ["T", "y"], ["a", "d", "y"])])
+        try await bench.settle()
+        #expect(bench.undo.undo?.count == 1)
+        #expect(
+            bench.window.fileCommands.prompt?.kind
+                == .undoFailed(.undo, names: ["z"], .notFound(try place(["T", "z"]))))
+    }
+
     /// The volume of the next step takes its time, and the menu must not name the one that was dropped.
     @Test func theNextStepIsOfferedAtOnce() async throws {
         let bench = try Bench()
@@ -835,7 +885,13 @@ struct Unit_App_Undo {
         #expect(await look(link, numbers[link]) == UndoFinding())
         // exFAT, for example, gives an empty file another number when it changes. So the numbers of such a volume are not used.
         let device = try DiskFileSystem.path("/dev/null")
-        #expect(await FileNumber.read([device]).isEmpty)
+        let unstable = try #require(await FileNumber.read([device])[device])
+        #expect(unstable.inode == nil)
+        #expect(await look(x, FileNumber(device: number.device, inode: nil)) == UndoFinding())
+        // The volume is still known by it.
+        let absent = try folder.appending("absent")
+        #expect(
+            await look(absent, unstable) == UndoFinding(missing: [absent], obstacle: .itemsAreMissing))
         // What could not be read does not count against it.
         #expect(await look(x, nil) == UndoFinding())
 
