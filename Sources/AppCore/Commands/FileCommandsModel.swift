@@ -46,7 +46,7 @@ import VFS
         var hadRow = false
         /// The queue could not be read when its row was to come.
         var isMissed = false
-        let onEnd: (@MainActor (JobState?) -> Void)?
+        let onEnd: (@MainActor (Job?) -> Void)?
     }
     @ObservationIgnored var followed: [JobID: Followed] = [:]
 
@@ -121,17 +121,19 @@ import VFS
     /// The only way of a command to the engine. The transfer panel says more about why it does not take a job.
     ///
     /// A failure has already been shown, unless there is no engine. After some of them the engine has the job all the same.
-    /// `onEnd` is called once for a job that the engine has taken: with its state at the end, or with nil when nobody
+    /// `onEnd` is called once for a job that the engine has taken: as it is at the end, or with nil when nobody
     /// knows how it ended.
     @discardableResult func submit(
         _ operation: JobSpec.Operation, _ policy: ConflictPolicy = .ask, origin: JobSpec.Origin = .user,
-        for failure: FileCommandFailure, change: UUID? = nil, onEnd: (@MainActor (JobState?) -> Void)? = nil
+        for failure: FileCommandFailure, change: UUID? = nil, destinationIsHeld: Bool? = nil,
+        onEnd: (@MainActor (Job?) -> Void)? = nil
     ) -> Task<Result<JobID, VFSError>, Never> {
         let id = window?.id
         return Task {
             guard let transfers else { return .failure(.unsupported(operation: "submit")) }
             do {
-                let spec = JobSpec(operation: operation, conflictPolicy: policy, origin: origin)
+                let spec = JobSpec(
+                    operation: operation, conflictPolicy: policy, origin: origin, destinationIsHeld: destinationIsHeld)
                 let job = try await transfers.submit(spec, from: id)
                 followed[job] = Followed(operation: operation, failure: failure, change: change, onEnd: onEnd)
                 queueChanged()
@@ -376,7 +378,7 @@ import VFS
     }
 
     private func ended(_ followed: Followed, _ job: Job) {
-        defer { followed.onEnd?(job.state) }
+        defer { followed.onEnd?(job) }
         let hasFailed = job.state == .failed || job.state == .completedWithErrors
         if case .trash(let targets) = followed.operation, hasFailed {
             Task { await askToDelete(targets, notTrashedBy: job.id) }

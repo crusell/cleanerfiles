@@ -131,8 +131,11 @@ import VFS
 
     // MARK: - For the views that a drag starts in
 
-    func writer(for location: Location) -> DraggedItemWriter {
-        DraggedItemWriter(DraggedLocation(location: location, window: window.id))
+    func writer(for location: Location, isFolder: Bool) -> any NSPasteboardWriting {
+        let item = DraggedLocation(location: location, window: window.id)
+        return location.fileSystem == .local
+            ? DraggedItemWriter(item)
+            : PromisedItemWriter(item, isFolder: isFolder, commands: window.fileCommands)
     }
 
     /// Hands the items over in the process, so that no pane of any window has to read them from the pasteboard.

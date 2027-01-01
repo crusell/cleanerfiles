@@ -547,7 +547,7 @@ struct Unit_App_DropToJob {
     private func submit(
         _ fixture: DropFixture, _ ends: Recorder<JobState?>
     ) -> Task<Result<JobID, VFSError>, Never> {
-        fixture.commands.submit(copyOf([a], to: folder), for: .copy, onEnd: { ends.append($0) })
+        fixture.commands.submit(copyOf([a], to: folder), for: .copy, onEnd: { ends.append($0?.state) })
     }
 
     @Test("The end of a job is told once, whatever it was", arguments: [JobState.completed, .failed])

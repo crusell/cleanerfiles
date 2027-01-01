@@ -558,19 +558,23 @@ One `NSPasteboardItem` (or writer) per dragged entry:
 |---|---|
 | Any entry | Private type `org.crusell.cleanerfiles.location`: the Codable `Location`, plus the drag's source `WindowID`. |
 | Local file or folder | Also `public.file-url`. |
-| Remote entry or archive member | Also an `NSFilePromiseProvider` whose `fileType` is the content type from the file extension, or `public.folder` for a directory, with the `Location` in `userInfo`. |
+| Remote entry or archive member | Also an `NSFilePromiseProvider` whose `fileType` is the content type from the file extension, or `public.folder` for a directory. An extension whose type is not data gives `public.data`. |
 
-Source operation masks: local entries allow copy, move and link; remote entries allow copy only when dragged to another application, so a remote source is never deleted by an external drop. Dropping on the Dock's Trash is not supported.
+Source operation masks: local entries allow copy, move and link; remote entries allow copy only when dragged to another application, so a remote source is never deleted by an external drop. The mask is asked for at each drag, from the folder that the view then shows. Dropping on the Dock's Trash is not supported.
 
 ### 4.2 Dragging remote files out: `NSFilePromiseProvider`
 
-`AppCore` supplies the provider's delegate:
+`PromisedItemWriter` in `PaneUI` is the provider and its own delegate; `AppCore` runs the job (`FileCommandsModel.fulfilPromise`):
 
 - `filePromiseProvider(_:fileNameForType:)` returns the entry's display name.
-- `filePromiseProvider(_:writePromiseTo:completionHandler:)` submits a copy `JobSpec` whose source is the entry's `Location` and whose destination is the local folder and file name of the URL the system passed. The engine fetches the file; the promise is fulfilled when `jobStateChanged` reports the job finished, and the completion handler is called then, with nil on success or an error on failure or cancellation. A folder promise copies the whole tree.
-- `operationQueue(for:)` returns a dedicated background `OperationQueue`, never the main queue, so the receiving application is not blocked on our main thread.
+- `filePromiseProvider(_:writePromiseTo:)` submits a copy `JobSpec` whose source is the entry's `Location` and whose destination is the local folder and file name of the URL the system passed. Its conflict policy is Ask, its origin is the window of the drag, and it has `destinationIsHeld` (local-files.md section 5.1). The engine fetches the file, and the promise ends with the job. A folder promise copies the whole tree.
+- `operationQueue(for:)` returns a dedicated background `OperationQueue`, never the main queue, so the receiving application is not blocked on our main thread. A running job does not hold the queue.
+
+The other application is told that the file is there only when the job has completed and the item was not skipped. A job that was cancelled, or whose item was skipped in a question, ends the promise with `CocoaError.userCancelled`; every other end with `CocoaError.fileWriteUnknown`, without the text of a server. What a folder that failed halfway has written stays, as for any other copy.
 
 There is one job per promised top-level item. The jobs appear in the Transfers panel like any other transfer.
+
+The system writes a promise for every item when the drag begins: about 0.08 s for 1,000 items and 8 s for 100,000 (Apple M3, 2027-01-01), against 0.7 s for 100,000 local ones.
 
 ### 4.3 Receiving drops, including promises: `NSFilePromiseReceiver`
 
@@ -601,7 +605,7 @@ While a drag hovers over the same folder row, crumb, tab or sidebar item for the
 
 ### 4.6 Copy and paste of files
 
-- Copy writes the same representations as a drag, except that remote entries write the private type and their names as plain text, and no promise. Remote files can therefore be pasted between Cleaner panes and windows but not into Finder; dragging is the way out to other apps.
+- Copy works on servers too; Cut, Paste and Move Item Here there come with the commands that change files on servers. Copy writes the same representations as a drag, except that remote entries write the private type and their names as plain text, and no promise. Remote files can therefore be pasted between Cleaner panes and windows but not into Finder; dragging is the way out to other apps.
 - Cut writes the same as Copy and records the pasteboard's `changeCount`. Cut rows are dimmed (DS 8.2). Esc, or any other change to the pasteboard, clears the cut.
 - Paste into the active pane's current folder submits a copy `JobSpec`, or a move `JobSpec` if the pasteboard still has the recorded cut `changeCount`. Move Item Here always moves. Copy Path puts the paths of the selected items on the pasteboard as text, one on each line.
 - Paste accepts the private type and file URLs. Other pasteboard content (text, image data) leaves Paste disabled.

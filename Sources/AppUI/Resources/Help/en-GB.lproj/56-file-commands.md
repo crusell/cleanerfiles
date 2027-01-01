@@ -19,6 +19,8 @@ Drag the selected items onto a folder, onto an empty place or a file in a pane, 
 - Hold Command to move. Between two volumes CleanerFiles refuses this and changes nothing.
 - Hold Control and Option to make symbolic links, where the folder allows links. Elsewhere the two keys change nothing.
 
+Items on a server can be dragged to another app, such as the Finder. They are always copied, and each item is one transfer in the Transfers panel. They cannot be dragged to the Trash in the Dock.
+
 Hold the items over a folder, a tab, a folder in the path bar or a favourite, and it opens. When the drag ends, a pane that opened a folder in this way goes back to where it was.
 
 Items that you drop where they already are stay as they are, and a folder cannot be dropped into itself.
@@ -28,6 +30,7 @@ Items that you drop where they already are stay as they are, and a folder cannot
 Select items and choose **Edit › Copy** or **Edit › Cut**. Show the folder that they go into and choose **Edit › Paste**.
 
 - After Copy, Paste copies. After Cut, Paste moves. The rows of cut items are dimmed.
+- Items that you copy on a server can be pasted in CleanerFiles, but not in the Finder. Drag them there instead.
 - **Edit › Move Item Here** always moves what is on the pasteboard.
 - **Edit › Copy Path** puts the paths of the selected items on the pasteboard as text.
 - Press Esc to end a cut. Anything else that is copied, in any app, ends it too.
