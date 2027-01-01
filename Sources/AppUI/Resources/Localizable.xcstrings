@@ -400,6 +400,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Rename Items…" } }
       }
     },
+    "command.file.calculateSize" : {
+      "comment" : "Title of a menu item.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Calculate Size" } }
+      }
+    },
     "command.file.closeTab" : {
       "comment" : "Title of a menu item, also used as the tooltip and label of its toolbar button.",
       "extractionState" : "manual",
@@ -3036,6 +3043,237 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Warning" } }
+      }
+    },
+    "inspector.access.none" : {
+      "comment" : "Pop-up item for the owner, group or everyone.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No access" } }
+      }
+    },
+    "inspector.access.readAndWrite" : {
+      "comment" : "Pop-up item for the owner, group or everyone.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Read & Write" } }
+      }
+    },
+    "inspector.access.readOnly" : {
+      "comment" : "Pop-up item for the owner, group or everyone.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Read only" } }
+      }
+    },
+    "inspector.access.writeOnly" : {
+      "comment" : "Pop-up item for the owner, group or everyone.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Write only" } }
+      }
+    },
+    "inspector.calculate" : {
+      "comment" : "Link that calculates the size of a folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Calculate" } }
+      }
+    },
+    "inspector.changing" : {
+      "comment" : "Under a control while the change is made.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Changing…" } }
+      }
+    },
+    "inspector.created" : {
+      "comment" : "Label of the date in the inspector.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Created" } }
+      }
+    },
+    "inspector.empty" : {
+      "comment" : "The inspector without anything to show.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "No Selection" } }
+      }
+    },
+    "inspector.everyone" : {
+      "comment" : "Label of a pop-up with permissions.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Everyone" } }
+      }
+    },
+    "inspector.failed" : {
+      "comment" : "Under a control whose change failed without a known reason.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The change could not be made." } }
+      }
+    },
+    "inspector.general" : {
+      "comment" : "Heading in the inspector.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "General" } }
+      }
+    },
+    "inspector.group" : {
+      "comment" : "Label of a pop-up with permissions.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Group" } }
+      }
+    },
+    "inspector.group %@" : {
+      "comment" : "Label of a pop-up with permissions. The name of the group.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Group (%@)" } }
+      }
+    },
+    "inspector.kind" : {
+      "comment" : "Label in the inspector.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Kind" } }
+      }
+    },
+    "inspector.locked" : {
+      "comment" : "Checkbox in the inspector.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Locked" } }
+      }
+    },
+    "inspector.missing" : {
+      "comment" : "In place of a value that is not known.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "—" } }
+      }
+    },
+    "inspector.modified" : {
+      "comment" : "Label of the date in the inspector.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Modified" } }
+      }
+    },
+    "inspector.octal" : {
+      "comment" : "Label of the permissions as a number.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Octal" } }
+      }
+    },
+    "inspector.offline" : {
+      "comment" : "Footnote in the inspector without a connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Offline." } }
+      }
+    },
+    "inspector.offline %@" : {
+      "comment" : "Footnote in the inspector without a connection. The time of the last reading.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Offline. Showing details from %@." } }
+      }
+    },
+    "inspector.owner" : {
+      "comment" : "Label of a pop-up with permissions.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Owner" } }
+      }
+    },
+    "inspector.owner %@" : {
+      "comment" : "Label of a pop-up with permissions. The name of the owner.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Owner (%@)" } }
+      }
+    },
+    "inspector.permissions" : {
+      "comment" : "Heading in the inspector.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Permissions" } }
+      }
+    },
+    "inspector.permissions.mixed" : {
+      "comment" : "In place of the permissions of several items.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The items have different permissions." } }
+      }
+    },
+    "inspector.several %lld" : {
+      "comment" : "Heading for several selected items.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld items" } }
+            }
+          }
+        }
+      }
+    },
+    "inspector.size" : {
+      "comment" : "Label in the inspector.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Size" } }
+      }
+    },
+    "inspector.size.atLeast %@" : {
+      "comment" : "The size of a folder of which a part could not be read.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "At least %@" } }
+      }
+    },
+    "inspector.size.items %@ %lld" : {
+      "comment" : "The size of a folder and the number of items in it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "%1$@, %2$lld item" } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%1$@, %2$lld items" } }
+            }
+          }
+        }
+      }
+    },
+    "inspector.tags" : {
+      "comment" : "Label of a text field.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Tags" } }
+      }
+    },
+    "inspector.tags.help" : {
+      "comment" : "Tooltip of the text field for tags.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Separate tags with commas and press Return." } }
+      }
+    },
+    "inspector.where" : {
+      "comment" : "Label of the folder that the item is in.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Where" } }
       }
     },
     "key.escape" : {

@@ -31,7 +31,7 @@ struct Unit_App_Help {
         #expect(
             topics.map(\.id) == [
                 "two-panes", "browsing", "file-list", "column-view", "icon-view", "search-and-filter", "tabs",
-                "quick-look", "sidebar", "transfers", "connections", "file-commands",
+                "quick-look", "inspector", "sidebar", "transfers", "connections", "file-commands",
                 "existing-items", "passwords-and-host-keys", "hidden-files",
                 "full-disk-access",
                 "keyboard-shortcuts",
@@ -47,6 +47,8 @@ struct Unit_App_Help {
             first: PaneModel(tab: TabModel(location: root)), second: PaneModel(tab: TabModel(location: root)),
             transfers: transfers)
         window.prepared = PreparedTransfersModel(transfers: transfers, store: nil)
+        window.folderSizes = FolderSizes(measureTree: transfers.measureTree)
+        window.inspector = InspectorModel(window: window, services: .system, connections: nil)
         var paths: Set<String> = []
         for menu in MenuBar.Menu.allCases {
             let menuTitle = MenuBar.title(for: "\(menu)")

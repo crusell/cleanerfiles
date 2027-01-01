@@ -9,7 +9,7 @@ import VFS
 
 @testable import AppCore
 
-private struct Disk: SessionProvider {
+struct Disk: SessionProvider {
     func status(of fileSystem: FileSystemID) -> SessionStatus {
         SessionStatus(
             isConnected: true, transferSlots: nil, canResumeRead: true, canResumeWrite: true, canRemoveMany: false)

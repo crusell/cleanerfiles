@@ -23,6 +23,9 @@ public struct CommandState: Equatable, Sendable {
         /// The last undo or redo has not ended.
         case undoIsUnderWay
         case cannotUndo(UndoObstacle)
+        case notConnected
+        /// The window is too narrow.
+        case noRoomForInspector
         case notAvailableYet
     }
 

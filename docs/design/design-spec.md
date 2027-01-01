@@ -338,7 +338,7 @@ Mockups: [03-pane-states.html](mockups/03-pane-states.html), views in [02-views-
 
 All modes share selection, drag and drop, context menu, type-to-select, rename, Quick Look and the states below.
 
-Context menu (same items as the File and Edit menus, in this order): Open, Open With ▸, Edit in External Editor (remote), Quick Look; Copy to Other Pane, Move to Other Pane; Rename, Compress or Extract, Duplicate; Copy, Copy Path, Copy URL (remote); Get Info, Tags…; Share…; Move to Trash (local) or Delete… (remote). On empty space: New Folder, New File, Paste, View options, Open Terminal Here.
+Context menu (same items as the File and Edit menus, in this order): Open, Open With ▸, Edit in External Editor (remote), Quick Look; Copy to Other Pane, Move to Other Pane; Rename, Compress or Extract, Duplicate; Copy, Copy Path, Copy URL (remote); Get Info, Calculate Size, Tags…; Share…; Move to Trash (local) or Delete… (remote). On empty space: New Folder, New File, Paste, View options, Open Terminal Here.
 
 Search (⌘F) focuses the toolbar field and searches the active pane's folder recursively; results replace the listing with a "Searching 'x' in Folder" scope bar (banner slot) offering This Folder / Subfolders / This Mac (local) and a Done button. Filter in Pane (⌥⌘F) shows a small field in the banner slot that filters the current listing by name as you type; Esc clears and closes.
 
@@ -683,7 +683,7 @@ Menus: **Cleaner**, **File**, **Edit**, **View**, **Go**, **Server**, **Window**
 | Menu | Items (default shortcut) |
 |---|---|
 | Cleaner | About Cleaner · Settings… (⌘,) · Services ▸ · Hide Cleaner (⌘H) · Hide Others (⌥⌘H) · Show All · Quit Cleaner (⌘Q) |
-| File | New Window (⌘N) · New Tab (⌘T) · New Folder (⇧⌘N) · New File (⌃⌘N) — Open (⌘↓) · Open With ▸ · Edit in External Editor (F4) · Quick Look (Space, ⌘Y) — Copy to Other Pane (F5) · Move to Other Pane (F6) · Prepare Copy to Other Pane (⇧F5) · Prepare Move to Other Pane (⇧F6) · Rename (↩) · Rename Items… (⌃⌘R) · Duplicate (⌘D) · Compress · Extract Here · Extract to Other Pane — Get Info (⌘I) · Share… · Move to Trash / Delete… (⌘⌫) — Close Tab (⌘W) · Close Window (⇧⌘W) |
+| File | New Window (⌘N) · New Tab (⌘T) · New Folder (⇧⌘N) · New File (⌃⌘N) — Open (⌘↓) · Open With ▸ · Edit in External Editor (F4) · Quick Look (Space, ⌘Y) — Copy to Other Pane (F5) · Move to Other Pane (F6) · Prepare Copy to Other Pane (⇧F5) · Prepare Move to Other Pane (⇧F6) · Rename (↩) · Rename Items… (⌃⌘R) · Duplicate (⌘D) · Compress · Extract Here · Extract to Other Pane — Get Info (⌘I) · Calculate Size · Share… · Move to Trash / Delete… (⌘⌫) — Close Tab (⌘W) · Close Window (⇧⌘W) |
 | Edit | Undo (⌘Z) · Redo (⇧⌘Z) — Cut (⌘X) · Copy (⌘C) · Paste (⌘V) · Move Item Here (⌥⌘V) · Copy Path (⌥⌘C) · Copy URL — Select All (⌘A) · Select by Pattern… (⌃⌘A) · Invert Selection (⇧⌘I) · Deselect All (⌥⌘A) — Find (⌘F) · Filter in Pane (⌥⌘F) |
 | View | as Icons (⌘1) · as List (⌘2) · as Columns (⌘3) — Sort By ▸ · Show Hidden Files (⇧⌘.) · Show Parent Folder Row · Density ▸ · Bigger (⌘+) · Smaller (⌘−) — Show Sidebar (⌃⌘S) · Show Inspector (⌥⌘I) · Show Transfers (⇧⌘J) · Show Terminal (⌃`) · Show Tab Bar (⇧⌘T) — Single Pane (⌃⌘D) · Swap Panes (⌘U) · Equalise Panes — Command Palette… (⇧⌘P) · Customise Toolbar… · Enter Full Screen (fn F) |
 | Go | Back (⌘[) · Forward (⌘]) · Enclosing Folder (⌘↑) · Switch Pane (⇥) · Same Folder in Other Pane (⌥⌘O) — Home (⇧⌘H) · Desktop (⇧⌘D) · Documents (⇧⌘O) · Downloads (⌥⌘L) · Go to Folder… (⇧⌘G) · Recent Folders ▸ — Reload (⌘R) |

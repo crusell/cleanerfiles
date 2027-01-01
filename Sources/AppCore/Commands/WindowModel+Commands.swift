@@ -35,7 +35,8 @@ extension WindowModel {
         case .focusNextRegion: moveFocus(by: 1)
         case .focusPreviousRegion: moveFocus(by: -1)
         case .reload: for listing in tab.listings { listing.reload() }
-        case .cancel: tab.cancel()
+        case .cancel:
+            if let inspector, inspector.isCalculating { inspector.cancelMeasuring() } else { tab.cancel() }
         case .selectAll: tab.selection.selectAll(in: tab.listing.rows.orderedNames)
         case .moveFocusRowUp: moveFocusRow(.up)
         case .moveFocusRowDown: moveFocusRow(.down)
@@ -52,6 +53,11 @@ extension WindowModel {
         case .showTabBar: showsTabBar.toggle()
         case .showParentFolderRow: settings.showsParentFolderRow.toggle()
         case .showSidebar: sidebarVisible.toggle()
+        case .showInspector: inspectorVisible.toggle()
+        case .getInfo: inspectorVisible = true
+        case .calculateSize:
+            inspectorVisible = true
+            inspector?.calculateSize()
         case .showTransfers: bottomPanel.tab = bottomPanel.tab == .transfers ? nil : .transfers
         case .newFolder, .newFile, .copyToOtherPane, .moveToOtherPane, .rename, .duplicate, .trashOrDelete,
             .deleteImmediately:
@@ -183,6 +189,15 @@ extension WindowModel {
             return CommandState(isChecked: settings.showsParentFolderRow)
         case .showSidebar:
             return CommandState(isChecked: sidebarVisible)
+        case .showInspector, .getInfo:
+            guard inspector != nil else { return .disabled(.notAvailableYet) }
+            guard hasRoomForInspector else { return .disabled(.noRoomForInspector) }
+            return CommandState(isChecked: command == .showInspector && inspectorVisible)
+        case .calculateSize:
+            guard let inspector, folderSizes != nil else { return .disabled(.notAvailableYet) }
+            guard hasRoomForInspector else { return .disabled(.noRoomForInspector) }
+            // Not from the kind of the item, as for Open.
+            return inspector.isConnected ? .enabled : .disabled(.notConnected)
         case .showTransfers:
             return CommandState(isChecked: bottomPanel.tab == .transfers)
         case .back:
@@ -192,7 +207,7 @@ extension WindowModel {
         case .enclosingFolder:
             return tab.location.path.parent == nil ? .disabled(.topFolder) : .enabled
         case .cancel:
-            return tab.canCancel ? .enabled : .disabled(.nothingToCancel)
+            return tab.canCancel || inspector?.isCalculating == true ? .enabled : .disabled(.nothingToCancel)
         case .quickLook:
             // Previews of files on servers are M3-T23.
             return tab.location.fileSystem == .local ? .enabled : .disabled(.notAvailableYet)
