@@ -10,9 +10,9 @@ import VFS
 @testable import SFTPBackend
 @testable import SSHTransport
 
-/// What the engine makes for an SFTP connection to `sshd-main`, and for one to another server if a test asks for it: the
-/// links of the registry, the pool, the transfer queue and the local file system. The login is with the generated key,
-/// and the key of each server is known from the start, so `ssh` asks nothing (see `Unit_Engine_SFTPLink`).
+/// What the engine makes for SFTP connections, one to `sshd-main` if a test asks for nothing else: the links of
+/// the registry, the pool, the transfer queue and the local file system. The login is with the generated key, and the
+/// key of each server is known from the start, so `ssh` asks nothing (see `Unit_Engine_SFTPLink`).
 ///
 /// No `ssh` of it tries an agent or a key of the real `~/.ssh`: `ssh` takes that folder from the password database and
 /// not from `HOME`, so the config of the test's home names the key of the test.
@@ -30,7 +30,7 @@ final class SFTPPoolHarness: Sendable {
         /// In the order of their operations.
         let jobs: [Job]
         let duration: Duration
-        /// Of `sshd-main`, and then of the other server.
+        /// In the order of the servers.
         let uses: [Use]
 
         var job: Job { jobs[0] }
@@ -48,7 +48,7 @@ final class SFTPPoolHarness: Sendable {
 
     private final class SessionKey: Sendable {}
 
-    /// `sshd-main`, and then the other server if there is one.
+    /// In the order of the servers.
     private let connections: [Connection]
     let local: any FileSystem
     /// Two empty folders on this Mac.
@@ -70,7 +70,7 @@ final class SFTPPoolHarness: Sendable {
 
     /// `wrapping`: what the transfers use instead of the local file system.
     fileprivate init(
-        other: TestServer?, wrapping: @escaping @Sendable (any FileSystem) -> any FileSystem
+        servers: [TestServer], wrapping: @escaping @Sendable (any FileSystem) -> any FileSystem
     ) async throws {
         let root = "/tmp/cfm-\(UUID().uuidString.prefix(8))"
         self.root = root
@@ -84,8 +84,7 @@ final class SFTPPoolHarness: Sendable {
                 try FileManager.default.createDirectory(
                     at: data.appending(path: folder), withIntermediateDirectories: true)
             }
-            let connections = try await Self.logIn(root, to: [.sshMain] + (other.map { [$0] } ?? [])).map(
-                Connection.init)
+            let connections = try await Self.logIn(root, to: servers).map(Connection.init)
             self.connections = connections
 
             let registry = BackendRegistry()
@@ -137,14 +136,7 @@ final class SFTPPoolHarness: Sendable {
             let endpoint = try #require(TestEndpoints.current.value(for: server.key)).split(separator: ":")
             let host = String(try #require(endpoint.first))
             let port = try #require(endpoint.last.flatMap { UInt16($0) })
-            if server.key == TestServer.sshMain.key {
-                let pki = try #require(TestEndpoints.current.value(for: "CFM_TEST_PKI_DIR"))
-                let hostKey = try String(contentsOfFile: "\(pki)/hostkeys/main.pub", encoding: .utf8)
-                known += "[\(host)]:\(port) \(hostKey)"
-            } else {
-                // It makes its key itself.
-                known += try await output(of: "/usr/bin/ssh-keyscan", ["-T", "10", "-p", "\(port)", host])
-            }
+            known += try await hostKeys(of: host, port)
 
             var spec = ConnectionSpec(name: "n", protocol: .sftp, host: host)
             spec.port = port
@@ -159,19 +151,19 @@ final class SFTPPoolHarness: Sendable {
         return specs
     }
 
-    private static func output(of program: String, _ arguments: [String]) async throws -> String {
+    private static func hostKeys(of host: String, _ port: UInt16) async throws -> String {
         try await onDedicatedThread {
             let (process, output) = (Process(), Pipe())
-            process.executableURL = URL(filePath: program)
-            process.arguments = arguments
+            process.executableURL = URL(filePath: "/usr/bin/ssh-keyscan")
+            process.arguments = ["-T", "10", "-p", "\(port)", host]
             process.standardOutput = output
             // Comments with the version of the server.
             process.standardError = FileHandle.nullDevice
-            try process.run()
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            try #require(process.terminationStatus == 0 && !data.isEmpty, "\(program)")
-            return String(decoding: data, as: UTF8.self)
+            let ended = try startAndWatch(process)
+            let keys = output.fileHandleForReading.readDataToEndOfFile()
+            ended.wait()
+            try #require(process.terminationStatus == 0 && !keys.isEmpty)
+            return String(decoding: keys, as: UTF8.self)
         }
     }
 
@@ -179,10 +171,9 @@ final class SFTPPoolHarness: Sendable {
 
     var spec: ConnectionSpec { connections[0].spec }
     var remoteID: FileSystemID { connections[0].id }
-    /// Only with another server.
-    var otherID: FileSystemID { connections[1].id }
+    var remoteIDs: [FileSystemID] { connections.map(\.id) }
 
-    /// The browse session, of `sshd-main` if nothing else is said.
+    /// The browse session, of the first server if nothing else is said.
     func remote(_ id: FileSystemID? = nil) async throws -> any FileSystem {
         try await pools.fileSystem(connection(id).spec.id)
     }
@@ -282,11 +273,11 @@ final class SFTPPoolHarness: Sendable {
 
 /// Connects, makes the folder of the test on each server, and removes everything also when `body` throws.
 func withSFTPPool(
-    alsoTo other: TestServer? = nil,
+    to servers: [TestServer] = [.sshMain],
     wrapping: @escaping @Sendable (any FileSystem) -> any FileSystem = { $0 },
     _ body: (SFTPPoolHarness) async throws -> Void
 ) async throws {
-    let test = try await SFTPPoolHarness(other: other, wrapping: wrapping)
+    let test = try await SFTPPoolHarness(servers: servers, wrapping: wrapping)
     try await withCleanup {
         try await test.connect()
         try await test.makeRemoteFolders()

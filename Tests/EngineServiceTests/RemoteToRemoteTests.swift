@@ -12,35 +12,35 @@ import VFS
     .serverEvidence("sshd-main", "sftpgo"))
 struct Integration_Transfer_RemoteToRemote {
     @Test func aTreeIsTheSameAfterTheWayThereAndBack() async throws {
-        try await withSFTPPool(alsoTo: .sshSFTPGo) { test in
-            let (main, other) = (test.remoteID, test.otherID)
+        try await withSFTPPool(to: [.sshMain, .sshSFTPGo]) { test in
+            let (main, other) = (test.remoteIDs[0], test.remoteIDs[1])
             let source = try await makeTree("tree", on: main, test)
             let original = try await snapshot(source, test)
             #expect(original.count == 22)
 
-            let there = try await test.run(copy(source, to: other, test), within: .seconds(60))
-            expectFullUse(there, items: original.count + 1, "there")
+            let there = try await test.run(Self.copy([source], to: other, test), within: .seconds(60))
+            expectFullUse(there, limit: test.spec.maxTransferSessions, items: original.count + 1, "there")
             let copied = Location(fileSystem: other, path: try test.remoteFolder(other).appending("tree"))
             #expect(try await snapshot(copied, test) == original)
 
             try await test.remote().removeTree(source.path)
-            let back = try await test.run(copy(copied, to: main, test), within: .seconds(60))
-            expectFullUse(back, items: original.count + 1, "back")
+            let back = try await test.run(Self.copy([copied], to: main, test), within: .seconds(60))
+            expectFullUse(back, limit: test.spec.maxTransferSessions, items: original.count + 1, "back")
             #expect(try await snapshot(source, test) == original)
         }
     }
 
     /// Each job needs a session of the connection that the other one reads from, and both connections are full.
     @Test func twoJobsInOppositeDirectionsDoNotWaitForEachOther() async throws {
-        try await withSFTPPool(alsoTo: .sshSFTPGo) { test in
-            let (main, other) = (test.remoteID, test.otherID)
+        try await withSFTPPool(to: [.sshMain, .sshSFTPGo]) { test in
+            let (main, other) = (test.remoteIDs[0], test.remoteIDs[1])
             let first = try await makeTree("first", on: main, test)
             let second = try await makeTree("second", on: other, test)
             let originals = [try await snapshot(first, test), try await snapshot(second, test)]
 
             let result = try await test.run(
-                copy(first, to: other, test), copy(second, to: main, test), within: .seconds(60))
-            expectFullUse(result, items: originals[0].count + 1, "both")
+                Self.copy([first], to: other, test), Self.copy([second], to: main, test), within: .seconds(60))
+            expectFullUse(result, limit: test.spec.maxTransferSessions, items: originals[0].count + 1, "both")
             for (original, (place, name)) in zip(originals, [(other, "first"), (main, "second")]) {
                 let copied = Location(fileSystem: place, path: try test.remoteFolder(place).appending(name))
                 #expect(try await snapshot(copied, test) == original, "\(name)")
@@ -54,21 +54,16 @@ struct Integration_Transfer_RemoteToRemote {
         .enabled(if: ProcessInfo.processInfo.environment["CFM_TEST_NIGHTLY"] == "1"), .faultReset)
     func aSlowDestinationDoesNotFillTheMemory() async throws {
         let result = await #expect(processExitsWith: .success, observing: [\.standardOutputContent]) {
-            try await withSFTPPool(alsoTo: .sshSFTPGo) { test in
+            try await withSFTPPool(to: [.sshMain, .sshSFTPGo]) { test in
+                let (main, other) = (test.remoteIDs[0], test.remoteIDs[1])
                 let (files, folder) = (try await test.remote(), try test.remoteFolder())
                 try await TreeBuilder.build(
                     (0..<4).map { TreeNode("\($0)", .file(size: 64 << 20, seed: 1)) }, in: folder, on: files)
                 let toxiproxy = try #require(Toxiproxy.current)
                 try await toxiproxy.add(.bandwidth(kilobytesPerSecond: 512, .upstream), to: "sftpgo")
 
-                let id = try await test.submit(
-                    .copy(
-                        sources: try (0..<4).map {
-                            SourceRef(
-                                location: Location(fileSystem: test.remoteID, path: try folder.appending("\($0)")))
-                        },
-                        destinationDirectory: Location(
-                            fileSystem: test.otherID, path: try test.remoteFolder(test.otherID))))
+                let sources = try (0..<4).map { Location(fileSystem: main, path: try folder.appending("\($0)")) }
+                let id = try await test.submit(Self.copy(sources, to: other, test))
                 let baseline = residentMemory()
                 var peak = baseline
                 let end = ContinuousClock.now + .seconds(60)
@@ -77,7 +72,7 @@ struct Integration_Transfer_RemoteToRemote {
                     peak = max(peak, residentMemory())
                 }
                 let job = try await test.job(id)
-                let partial = try await test.remote(test.otherID).entries(test.remoteFolder(test.otherID))
+                let partial = try await test.remote(other).entries(test.remoteFolder(other))
                 let arrived = partial.reduce(0) { $0 + ($1.size ?? 0) }
                 // For the clean-up.
                 try await toxiproxy.reset()
@@ -94,11 +89,11 @@ struct Integration_Transfer_RemoteToRemote {
         if let result { print(String(decoding: result.standardOutputContent, as: UTF8.self), terminator: "") }
     }
 
-    private func copy(
-        _ source: Location, to target: FileSystemID, _ test: SFTPPoolHarness
+    private static func copy(
+        _ sources: [Location], to target: FileSystemID, _ test: SFTPPoolHarness
     ) throws -> JobSpec.Operation {
         .copy(
-            sources: [SourceRef(location: source)],
+            sources: sources.map { SourceRef(location: $0) },
             destinationDirectory: Location(fileSystem: target, path: try test.remoteFolder(target)))
     }
 
@@ -117,25 +112,26 @@ struct Integration_Transfer_RemoteToRemote {
 
     private func snapshot(_ tree: Location, _ test: SFTPPoolHarness) async throws -> [String: Item] {
         let files = try await test.remote(tree.fileSystem)
-        let contents = try await files.contents(below: tree.path)
-        return try await files.entries(below: tree.path).reduce(into: [:]) { result, found in
-            result[found.key] = Item(
-                kind: found.value.entry.kind, modifiedSecond: found.value.entry.modified?.seconds,
-                digest: contents[found.key]?.map { content in
-                    var digest = Digest(.sha256)
-                    digest.update(content)
-                    return digest.finalize()
-                })
+        var items: [String: Item] = [:]
+        for (name, found) in try await files.entries(below: tree.path) {
+            var item = Item(kind: found.entry.kind, modifiedSecond: found.entry.modified?.seconds)
+            if item.kind != .directory {
+                var digest = Digest(.sha256)
+                digest.update(try await files.readAll(found.path))
+                item.digest = digest.finalize()
+            }
+            items[name] = item
         }
+        return items
     }
 
     private struct Item: Equatable {
         let kind: Entry.Kind
         let modifiedSecond: Int64?
-        let digest: Data?
+        var digest: Data?
     }
 
-    private func expectFullUse(_ result: SFTPPoolHarness.Result, items: Int, _ name: String) {
+    private func expectFullUse(_ result: SFTPPoolHarness.Result, limit: Int, items: Int, _ name: String) {
         print(
             "Integration_Transfer_RemoteToRemote: \(name): \(result.duration), at most \(result.uses.map(\.peak)) "
                 + "transfer sessions")
@@ -145,7 +141,6 @@ struct Integration_Transfer_RemoteToRemote {
             #expect(job.counters.itemsFailed == 0, "\(name)")
             #expect(job.summary == JobSummary(warned: 0, frequentErrors: [], warnings: []), "\(name)")
         }
-        let limit = ConnectionSpec(protocol: .sftp, host: "").maxTransferSessions
         for use in result.uses {
             #expect(use.peak == limit, "\(name)")
             // The server has refused none, and no connection was lost.
