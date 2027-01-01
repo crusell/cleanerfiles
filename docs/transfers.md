@@ -682,7 +682,7 @@ Two cases stay undecided, and in both of them both files stay: a moved symbolic 
 5. Items in `needsDecision` raise `conflictRaised` again once the app is connected. In a paused job they do so when the job is resumed: its items in `needsDecision` and `waitingForConnection` then become `pending` like the others.
 6. Remote jobs wait in `waitingForConnection` until the pool has a session; the pool obtains credentials through the app as usual.
 
-`Unit_Transfer_Recovery` cuts the engine off before and after every journal write and every call that changes something, and `LocalDisk_Transfer_CrashRecovery` kills a real process.
+`Unit_Transfer_Recovery` cuts the engine off before and after every journal write and every call that changes something, and `LocalDisk_Transfer_CrashRecovery` and `Integration_Transfer_CrashRecovery` (an upload to a server) kill a real process.
 
 ## 15. Cache directory
 

@@ -9,6 +9,21 @@ struct Unit_VFS_ConnectionSpec {
         try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any])
     }
 
+    /// Not the `Any` of `object`: on Linux its Booleans do not equal those of Swift as `AnyHashable`.
+    private enum Value: Decodable, Equatable {
+        case flag(Bool)
+        case text(String)
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let flag = try? container.decode(Bool.self) {
+                self = .flag(flag)
+            } else {
+                self = .text(try container.decode(String.self))
+            }
+        }
+    }
+
     static func decode(_ json: String) throws -> ConnectionSpec {
         try JSONDecoder().decode(ConnectionSpec.self, from: Data(json.utf8))
     }
@@ -62,12 +77,13 @@ struct Unit_VFS_ConnectionSpec {
 
     @Test("The FTP options have the names and defaults of protocols.md section 6.9")
     func ftpDefaults() throws {
-        let options = try Self.object(FTPOptions())
-        let expected: [String: AnyHashable] = [
-            "ftp.anonymous": false, "ftp.mode": "passive", "ftp.encoding": "utf8", "ftp.serverTimeZone": "UTC",
-            "ftp.listCommand": "automatic", "ftp.keepAliveDuringTransfers": true,
-        ]
-        #expect(options as? [String: AnyHashable] == expected)
+        let options = try JSONDecoder().decode([String: Value].self, from: JSONEncoder().encode(FTPOptions()))
+        #expect(
+            options == [
+                "ftp.anonymous": .flag(false), "ftp.mode": .text("passive"), "ftp.encoding": .text("utf8"),
+                "ftp.serverTimeZone": .text("UTC"), "ftp.listCommand": .text("automatic"),
+                "ftp.keepAliveDuringTransfers": .flag(true),
+            ])
         #expect(
             FTPOptions.Encoding.allCases.map(\.rawValue) == [
                 "utf8", "windows1252", "iso8859_1", "cp437", "windows1251", "shiftJIS", "gbk", "big5", "eucKR",

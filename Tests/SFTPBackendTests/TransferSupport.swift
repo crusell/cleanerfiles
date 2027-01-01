@@ -44,11 +44,12 @@ struct SFTPSide: Sendable {
     let connection: SFTPTestConnection
     let files: SFTPFileSystem
 
-    static func open() async throws -> SFTPSide {
-        let connection = try await SFTPTestConnection.open(to: .sshMain)
+    /// With `root`, the connection writes its files there, so that they can be found if its process is killed.
+    static func open(id: FileSystemID = .connection(UUID()), root: String? = nil) async throws -> SFTPSide {
+        let connection = try await SFTPTestConnection.open(to: .sshMain, root: root)
         do {
             return SFTPSide(
-                connection: connection, files: try await connection.openFileSystem(id: .connection(UUID())))
+                connection: connection, files: try await connection.openFileSystem(id: id))
         } catch {
             try? await connection.close()
             throw error
@@ -168,6 +169,7 @@ struct Transfers {
     /// Submits the job and does not wait for it.
     func submit(_ spec: JobSpec, id: JobID) async throws { try await queue.submit(spec, id: id) }
 
+    func jobs() async throws -> [Job] { try await queue.jobs() }
     func pause(_ id: JobID) async throws { try await queue.pause(id) }
     func resume(_ id: JobID) async throws { try await queue.resume(id) }
     func cancel(_ id: JobID) async throws { try await queue.cancel(id) }

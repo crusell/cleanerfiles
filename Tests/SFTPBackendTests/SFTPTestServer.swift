@@ -27,22 +27,23 @@ final class SFTPTestConnection: Sendable {
 
     /// `atHostKey` runs when the server has shown its key, so before the authentication.
     static func open(
-        to server: TestServer, loginTimeLimit: Duration = .seconds(50),
+        to server: TestServer, root: String? = nil, loginTimeLimit: Duration = .seconds(50),
         atHostKey: @escaping @Sendable () async throws -> Void = {}
     ) async throws -> SFTPTestConnection {
         let endpoint = try #require(TestEndpoints.current.value(for: server.key)).split(separator: ":")
         let host = String(try #require(endpoint.first))
         let port = try #require(endpoint.last.flatMap { UInt16($0) })
-        return try await open(host: host, port: port, loginTimeLimit: loginTimeLimit, atHostKey: atHostKey)
+        return try await open(
+            host: host, port: port, root: root, loginTimeLimit: loginTimeLimit, atHostKey: atHostKey)
     }
 
     /// Any address, for the connect errors of C46. Leaves nothing behind when it throws.
     static func open(
-        host: String, port: UInt16, loginTimeLimit: Duration = .seconds(50),
+        host: String, port: UInt16, root: String? = nil, loginTimeLimit: Duration = .seconds(50),
         atHostKey: @escaping @Sendable () async throws -> Void = {}
     ) async throws -> SFTPTestConnection {
         // Short, because the limit for the path of a socket is 104 bytes.
-        let root = "/tmp/cfm-\(UUID().uuidString.prefix(8))"
+        let root = root ?? "/tmp/cfm-\(UUID().uuidString.prefix(8))"
         let files = FileManager.default
         do {
             for folder in ["", "/home", "/home/.ssh", "/run"] {
