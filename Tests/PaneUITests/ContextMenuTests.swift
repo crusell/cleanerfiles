@@ -12,7 +12,8 @@ private let modes: [ViewMode] = [.list, .columns, .icons]
 /// The order of design-spec.md section 9.1, for files on this Mac.
 private let itemIDs = [
     "file.open", "file.openWith", "file.quickLook", "-", "file.copyToOtherPane", "file.moveToOtherPane", "-",
-    "file.rename", "file.extractHere", "file.duplicate", "-", "edit.copy", "edit.copyPath", "-", "file.getInfo", "-",
+    "file.rename", "file.extractHere", "file.duplicate", "-", "edit.copy", "edit.copyPath", "-", "file.getInfo",
+    "file.calculateSize", "-",
     "file.share", "-", "file.trashOrDelete",
 ]
 private let emptySpaceIDs = [
@@ -69,7 +70,7 @@ struct Unit_App_ContextMenu {
         #expect(
             enabled(items) == [
                 "file.open", "file.quickLook", "file.copyToOtherPane", "file.moveToOtherPane", "file.rename",
-                "file.duplicate", "file.trashOrDelete",
+                "file.duplicate", "file.getInfo", "file.trashOrDelete",
             ])
         #expect(items.items.allSatisfy { $0.keyEquivalent.isEmpty })
 

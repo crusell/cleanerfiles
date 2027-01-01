@@ -1619,6 +1619,9 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] `swift test --filter 'Unit_App_Inspector'` passes with a fake engine: no selection shows the current folder, one item its details, several a summary; values in the `Entry` show at once and `stat` values fill in later; permission controls are enabled only when `Capabilities.posixPermissions` is true and the connection is connected; a change submits one `setAttributes` job and the control reverts with an inline reason when the job fails; Calculate Size sends `measureTree`, shows the total, keeps it for the session and drops it on refresh.
   - [ ] `swift test --filter 'LocalDisk_Transfer_SetAttributes'` passes: mode bits, the locked flag and tags change on disk through a job; `owner` yields `unsupported`.
   - [ ] Manual check: ⌥⌘I opens the inspector; changing "Others: Read" on an SFTP file changes the mode shown by `ls -l` on the server.
+- **Differs from the text above**: Calculate Size opens the inspector, which shows the total. The Size column (`ui.md` section 2.4) does not show it yet.
+- **What is left**: changing the Modified date (`ui.md` section 9.8); undo of attribute changes, because `previousAttributes` does not record the locked flag and tags (`transfers.md` section 6.7).
+- **More manual steps**: change a tag and the locked flag of a local file, expected: Finder shows the same; make the window narrower, expected: first the inspector goes, then the sidebar, and both come back; choose File › Calculate Size for a large folder and press Esc, expected: the count stops.
 - **Note from `M2-T22`**: Move to Other Pane refuses a move between two volumes, because a folder would lose its extended attributes, ACL, tags and creation date. When the contract has an operation for them, remove the check in `FileCommandsModel`.
 - **Out of scope**: Editing ACLs, owner or group, and applying to enclosed items (deferred).
 

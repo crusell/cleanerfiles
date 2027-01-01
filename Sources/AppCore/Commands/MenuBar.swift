@@ -22,7 +22,7 @@ public enum MenuBar {
                 commands(
                     .copyToOtherPane, .moveToOtherPane, .prepareCopyToOtherPane, .prepareMoveToOtherPane, .rename,
                     .batchRename, .duplicate, .extractHere, .extractToOtherPane),
-                commands(.getInfo, .share, .trashOrDelete, .deleteImmediately),
+                commands(.getInfo, .calculateSize, .share, .trashOrDelete, .deleteImmediately),
                 commands(.closeTab, .closeWindow),
             ]
         case .edit:
@@ -87,7 +87,7 @@ public enum MenuBar {
                 commands(.copyToOtherPane, .moveToOtherPane),
                 commands(.rename, .extractHere, .duplicate),
                 commands(.copy, .copyPath) + (isLocal ? [] : commands(.copyURL)),
-                commands(.getInfo),
+                commands(.getInfo, .calculateSize),
                 commands(.share),
                 commands(.trashOrDelete),
             ]

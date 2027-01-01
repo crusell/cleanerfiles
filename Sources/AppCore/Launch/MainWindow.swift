@@ -43,6 +43,8 @@ public final class MainWindow {
         self.openFile = openFile
         model.onOpen = { [weak self] in self?.openSelection() }
         model.fileCommands.fileSystem = services.fileSystem
+        model.inspector = InspectorModel(
+            window: model, services: services, connections: coordinator?.connections)
     }
 
     public func folder(_ side: PaneSide) -> PaneFolder {

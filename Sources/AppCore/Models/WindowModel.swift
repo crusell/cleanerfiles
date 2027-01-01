@@ -37,6 +37,7 @@ public final class WindowModel {
         didSet { leaveHiddenSidebar() }
     }
     var showsSidebar: Bool { sidebarVisible && hasRoomForSidebar }
+    public var inspectorVisible = false
     /// Follows the focus, and setting it moves the focus.
     public var sidebarHasFocus = false
     /// Hiding it moves the focus to the active pane.
@@ -88,6 +89,8 @@ public final class WindowModel {
     public var transferListSheet: TransferListSheet?
     public let fileCommands: FileCommandsModel
     public let undo: UndoModel
+    /// nil until the window has what it needs to read items.
+    public internal(set) var inspector: InspectorModel?
 
     public init(
         id: WindowID = WindowID(), first: PaneModel, second: PaneModel, homeFolder: VFSPath = LocalFS.homeFolder,

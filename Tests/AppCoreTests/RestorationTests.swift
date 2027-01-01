@@ -69,6 +69,7 @@ final class Unit_App_Restoration {
         window.showsTabBar = true
         window.showsHiddenFiles = true
         window.sidebarVisible = false
+        window.inspectorVisible = true
         window.panes.first.addTab(TabModel(location: try location("home")))
         window.panes.first.addTab(TabModel(location: try location("a", "b")))
         window.panes.first.selectTab(at: 1)
@@ -87,6 +88,7 @@ final class Unit_App_Restoration {
         #expect(again.showsHiddenFiles)
         #expect(again.panes.first.tabs.allSatisfy { $0.listing.arrangement.showsHiddenFiles })
         #expect(!again.sidebarVisible)
+        #expect(again.inspectorVisible)
         #expect(again.panes.first.tabs.map(\.location) == window.panes.first.tabs.map(\.location))
         #expect(again.panes.first.selectedTab == 1)
         #expect(again.panes.second.tabs.map(\.location) == [try location("c")])

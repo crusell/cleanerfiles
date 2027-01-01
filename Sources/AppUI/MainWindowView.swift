@@ -11,6 +11,8 @@ struct MainWindowView: View {
     @State private var width: CGFloat = 0
     /// While it shows.
     @State private var sidebarWidth: CGFloat = 0
+    /// Before it has shown, its ideal width.
+    @State private var inspectorWidth: CGFloat = 252
 
     @Environment(\.openWindow) private var openWindow
     /// The windows to open beside this one.
@@ -30,6 +32,15 @@ struct MainWindowView: View {
         } detail: {
             ContentAreaRepresentable(window: window)
                 .ignoresSafeArea(edges: .bottom)
+                .inspector(isPresented: inspector) {
+                    if let model = window.model.inspector {
+                        InspectorView(inspector: model)
+                            .inspectorColumnWidth(min: 220, ideal: 252, max: 360)
+                            .onGeometryChange(for: CGFloat.self, of: \.size.width) {
+                                if hasRoomForInspector, $0 >= 220 { inspectorWidth = $0 }
+                            }
+                    }
+                }
                 .modifier(WindowTitle(window: window))
                 // On the split view itself, a second window would get the sidebar button twice, which ends the app.
                 .toolbar(id: "main") {
@@ -51,6 +62,21 @@ struct MainWindowView: View {
     /// when there is room again.
     private var hasRoomForSidebar: Bool {
         width == 0 || width >= sidebarWidth + ContentSplitViewController.minimumWidth(for: window.model.layout)
+    }
+
+    /// It makes way before the sidebar does.
+    private var hasRoomForInspector: Bool {
+        let sidebar = window.model.sidebarVisible && hasRoomForSidebar ? sidebarWidth : 0
+        return width == 0
+            || width >= sidebar + inspectorWidth + ContentSplitViewController.minimumWidth(for: window.model.layout)
+    }
+
+    private var inspector: Binding<Bool> {
+        Binding {
+            window.model.inspectorVisible && hasRoomForInspector
+        } set: {
+            if hasRoomForInspector { window.model.inspectorVisible = $0 }
+        }
     }
 
     private var sidebar: Binding<NavigationSplitViewVisibility> {

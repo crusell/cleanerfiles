@@ -23,6 +23,9 @@ public struct CommandState: Equatable, Sendable {
         /// The last undo or redo has not ended.
         case undoIsUnderWay
         case cannotUndo(UndoObstacle)
+        /// Of files the size is known.
+        case noFolderSelected
+        case notConnected
         case notAvailableYet
     }
 

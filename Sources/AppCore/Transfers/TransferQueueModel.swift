@@ -637,6 +637,9 @@ import VFS
 
     // MARK: - Commands
 
+    /// Running totals and, as the last element, the total. No job, and no row of the queue.
+    func measureTree(_ root: Location) -> AsyncThrowingStream<TreeSize, any Error> { engine.measureTree(root) }
+
     /// The row comes with the first event of the job or with the next reply. After `cancelled` the engine may have
     /// accepted the job all the same.
     @discardableResult public func submit(_ spec: JobSpec, from window: WindowID? = nil) async throws -> JobID {

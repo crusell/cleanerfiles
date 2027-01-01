@@ -24,6 +24,8 @@ public struct FolderServices: Sendable {
     package var eject: @Sendable (VFSPath) async throws -> Void
     /// Searches the local volumes until the reader of the stream is cancelled.
     package var search: @Sendable (SearchRequest) -> AsyncStream<SearchEvent>
+    /// Asked for local items only.
+    package var finderDetails: @Sendable (VFSPath) async throws -> FinderDetails
 
     package init(
         fileSystem: @escaping @Sendable (FileSystemID) -> (any FileSystem)?,
@@ -39,7 +41,10 @@ public struct FolderServices: Sendable {
         eject: @escaping @Sendable (VFSPath) async throws -> Void = { _ in
             throw VFSError.unsupported(operation: "eject")
         },
-        search: @escaping @Sendable (SearchRequest) -> AsyncStream<SearchEvent> = { _ in AsyncStream { $0.finish() } }
+        search: @escaping @Sendable (SearchRequest) -> AsyncStream<SearchEvent> = { _ in AsyncStream { $0.finish() } },
+        finderDetails: @escaping @Sendable (VFSPath) async throws -> FinderDetails = { _ in
+            throw VFSError.unsupported(operation: "finderDetails")
+        }
     ) {
         self.fileSystem = fileSystem
         self.watch = watch
@@ -51,6 +56,7 @@ public struct FolderServices: Sendable {
         self.transferLists = transferLists
         self.eject = eject
         self.search = search
+        self.finderDetails = finderDetails
     }
 
     public static let system: FolderServices = {
@@ -74,7 +80,8 @@ public struct FolderServices: Sendable {
                 }
                 try await list.eject(volume)
             },
-            search: { LocalSearch(fileSystem: local).events(for: $0) })
+            search: { LocalSearch(fileSystem: local).events(for: $0) },
+            finderDetails: { FinderDetails(tags: try await local.lazyAttributes(of: $0).tags) })
     }()
 
     @Sendable private static func mountedVolumes() -> AsyncStream<[VFSPath: MountedVolume]> {
