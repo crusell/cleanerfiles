@@ -423,12 +423,12 @@ extension AppDouble {
 }
 
 /// Says what the test wants, at first that the system trusts everything.
-private final class FakeEvaluation: Sendable {
+final class FakeEvaluation: Sendable {
     private struct State {
         var result: Set<CertificateFailure> = []
         var error: VFSError?
         var gate: Gate?
-        var count = 0
+        var chains: [[Data]] = []
         var finished = 0
     }
 
@@ -447,11 +447,13 @@ private final class FakeEvaluation: Sendable {
         get { state.withLock { $0.gate } }
         set { state.withLock { $0.gate = newValue } }
     }
-    var count: Int { state.withLock { $0.count } }
+    /// Every chain that was to be evaluated.
+    var chains: [[Data]] { state.withLock { $0.chains } }
+    var count: Int { chains.count }
     var finished: Int { state.withLock { $0.finished } }
 
     func evaluate(_ chain: [Data], host: String) async throws -> CertificateEvaluation {
-        state.withLock { $0.count += 1 }
+        state.withLock { $0.chains.append(chain) }
         await gate?.waitDeaf()
         defer { state.withLock { $0.finished += 1 } }
         if let error { throw error }

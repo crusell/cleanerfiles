@@ -32,9 +32,10 @@ struct SystemTrust: Sendable {
         // Without this check the next certificate would be taken for the leaf.
         guard let first = chain.first, let leaf = certificates.first, SecCertificateCopyData(leaf) as Data == first
         else { throw VFSError.certificateRejected(reason: "The server sent no certificate that can be read.") }
-        return CertificateEvaluation(
-            failures: try failures(of: certificates, host: host),
-            chain: certificates.prefix(Self.summaryLimit).map(Self.summary))
+        let failures = try failures(of: certificates, host: host)
+        // Only a question shows them.
+        let shown = failures.isEmpty ? [] : certificates.prefix(Self.summaryLimit)
+        return CertificateEvaluation(failures: failures, chain: shown.map(Self.summary))
     }
 
     // MARK: Failures

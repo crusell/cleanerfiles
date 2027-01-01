@@ -29,8 +29,6 @@ struct CertificateSheetContent: Equatable {
     let leaf: [Row]
     /// Every certificate that the server sent, its own first.
     let chain: [Certificate]
-    /// Says that there is no certificate to show; nil if there is one.
-    let missing: String?
     /// What an exception covers; nil for a changed certificate, whose confirmation says it.
     let note: String?
     let leafLabel: String
@@ -44,9 +42,7 @@ struct CertificateSheetContent: Equatable {
     let continueTitle: String
     let confirmation: Confirmation?
 
-    /// An exception is for the server's certificate, so there is none without one.
-    var canContinue: Bool { !chain.isEmpty }
-
+    /// `PromptCoordinator` refuses a request without a certificate.
     init(_ request: CertificateRequest, locale: Locale = .current, timeZone: TimeZone = .current) {
         func text(_ key: String.LocalizationValue) -> String {
             String(localized: key, bundle: .module, locale: locale)
@@ -75,7 +71,6 @@ struct CertificateSheetContent: Equatable {
             Certificate(
                 heading: text("certificate.position \(index + 1) \(request.chain.count)"), rows: rows(certificate))
         }
-        missing = request.chain.isEmpty ? text("certificate.missing") : nil
         leafLabel = text("certificate.leaf")
         detailsLabel = text("certificate.chain")
         warningLabel = text("certificate.warning")

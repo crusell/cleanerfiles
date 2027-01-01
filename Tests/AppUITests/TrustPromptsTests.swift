@@ -402,7 +402,6 @@ struct Unit_App_TrustPrompts {
             ])
         #expect(content.leaf.count == 6)
         #expect(content.leaf[4].value.contains("2026") && content.leaf[5].value.contains("2027"))
-        #expect(content.canContinue)
         #expect((content.confirmation != nil) == (problem == .pinChanged))
         #expect((content.note?.contains("this connection only") == true) == (problem != .pinChanged))
     }
@@ -526,18 +525,6 @@ struct Unit_App_TrustPrompts {
         try await fixture.pass()
         fixture.panel.pressReturn()
         try await wait("Cancelled") { !fixture.decisions.isEmpty }
-        #expect(fixture.decisions == [.cancel])
-    }
-
-    @Test("A request with no certificate has no Continue", arguments: problems, [false, true])
-    func certificateEmptyChain(problem: CertificateProblem, confirming: Bool) async throws {
-        let request = certificate(problem, chain: [])
-        #expect(!content(request).canContinue)
-        let fixture = CertificateFixture(request, confirming: confirming)
-        for title in ["Continue", "Continue…", "Show Certificate"] { #expect(!fixture.elements.hasButton(title)) }
-        try await fixture.open()
-        fixture.panel.pressReturn()
-        try await wait("An answer") { !fixture.decisions.isEmpty }
         #expect(fixture.decisions == [.cancel])
     }
 

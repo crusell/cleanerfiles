@@ -183,13 +183,6 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server certificate" } }
       }
     },
-    "certificate.missing" : {
-      "comment" : "Certificate sheet: the request had no certificate",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server’s certificate can’t be shown, so you can’t accept it." } }
-      }
-    },
     "certificate.note" : {
       "comment" : "Certificate sheet: what Continue covers",
       "extractionState" : "manual",

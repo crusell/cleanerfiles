@@ -2,7 +2,6 @@ import CryptoKit
 import EngineProtocol
 import FTPBackend
 import Foundation
-import Synchronization
 import Testing
 import VFS
 
@@ -59,7 +58,7 @@ extension Unit_Engine_CertificateTrust {
         let ftp = FTPTrust()
         let verify = ftp.trust.ftpVerifier(prompts: ftp.prompts())
         try await ftp.show(made.selfSigned, .control, to: verify)
-        ftp.evaluation.failures = [.untrustedIssuer]
+        ftp.evaluation.result = [.untrustedIssuer]
         await expectFTPRefusal { try await ftp.show(made.otherSelfSigned, .reconnection, to: verify) }
         #expect(ftp.app.log.values.isEmpty)
     }
@@ -106,37 +105,16 @@ extension Unit_Engine_CertificateTrust {
 
 /// One link, its app and what the system says about certificates.
 private struct FTPTrust {
-    final class Evaluation: Sendable {
-        private let state: Mutex<(failures: Set<CertificateFailure>, chains: [[Data]])>
-
-        init(_ failures: Set<CertificateFailure>) { state = Mutex((failures, [])) }
-
-        var failures: Set<CertificateFailure> {
-            get { state.withLock { $0.failures } }
-            set { state.withLock { $0.failures = newValue } }
-        }
-        /// Every chain that was evaluated.
-        var chains: [[Data]] { state.withLock { $0.chains } }
-
-        func evaluate(_ chain: [Data]) -> CertificateEvaluation {
-            state.withLock {
-                $0.chains.append(chain)
-                return CertificateEvaluation(failures: $0.failures, chain: [])
-            }
-        }
-    }
-
     private let connection = ConnectionID()
     let app = AppDouble()
-    let evaluation: Evaluation
+    let evaluation = FakeEvaluation()
     let trust: CertificateTrust
 
     init(_ failures: Set<CertificateFailure> = [], pin: Data? = nil) {
-        let evaluation = Evaluation(failures)
-        self.evaluation = evaluation
+        evaluation.result = failures
         trust = CertificateTrust(
             connection: connection, host: TestCertificates.host, port: 21, pin: pin,
-            evaluate: { chain, _ in evaluation.evaluate(chain) })
+            evaluate: { [evaluation] in try await evaluation.evaluate($0, host: $1) })
     }
 
     init(_ way: Unit_Engine_CertificateTrust.Way, _ leaf: Data) {

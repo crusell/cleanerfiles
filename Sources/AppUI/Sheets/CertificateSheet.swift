@@ -30,8 +30,11 @@ struct CertificateSheet: View {
 
     var body: some View {
         Group {
-            if confirming, content.canContinue, let confirmation = content.confirmation {
-                confirmationStep(confirmation)
+            if confirming, let confirmation = content.confirmation {
+                SheetConfirmation(
+                    title: confirmation.title, text: confirmation.text, backTitle: confirmation.backTitle,
+                    confirmTitle: confirmation.button, back: { move(toConfirmation: false) },
+                    confirm: { send(.accept) })
             } else {
                 certificateStep
             }
@@ -43,20 +46,18 @@ struct CertificateSheet: View {
 
     private var certificateStep: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if content.confirmation != nil {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.title2).foregroundStyle(.red)
-                        .accessibilityLabel(content.warningLabel)
-                }
+            if content.confirmation != nil {
+                SheetWarningHeading(label: content.warningLabel, title: content.title)
+            } else {
                 SheetHeading(content.title)
             }
-            paragraph(content.body)
+            SheetParagraph(content.body)
             ScrollView {
                 details.frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: Self.detailsHeight)
             .fixedSize(horizontal: false, vertical: true)
-            if content.canContinue, let note = content.note { paragraph(note) }
+            if let note = content.note { SheetParagraph(note) }
             buttons
         }
         .onEscape(content.cancelTitle) { send(.cancel) }
@@ -65,7 +66,6 @@ struct CertificateSheet: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 12) {
             group(content.leafLabel, content.leaf)
-            if let missing = content.missing { paragraph(missing) }
             if showingChain {
                 Divider()
                 Text(verbatim: content.detailsLabel).font(.subheadline).fontWeight(.semibold)
@@ -83,47 +83,23 @@ struct CertificateSheet: View {
     private var buttons: some View {
         HStack(spacing: 8) {
             // A changed certificate has the way on at the leading edge, as a changed host key has.
-            if content.canContinue, content.confirmation != nil {
+            if content.confirmation != nil {
                 Button(content.continueTitle, role: .destructive) { move(toConfirmation: true) }
             }
-            if content.canContinue {
-                Button(showingChain ? content.hideTitle : content.showTitle) { showingChain.toggle() }
-                    .accessibilityValue(showingChain ? content.shownState : content.hiddenState)
-            }
+            Button(showingChain ? content.hideTitle : content.showTitle) { showingChain.toggle() }
+                .accessibilityValue(showingChain ? content.shownState : content.hiddenState)
             Spacer(minLength: 12)
             Button(content.cancelTitle) { send(.cancel) }.keyboardShortcut(.defaultAction)
-            if content.canContinue, content.confirmation == nil {
+            if content.confirmation == nil {
                 Button(content.continueTitle) { send(.accept) }
             }
         }
     }
 
-    private func confirmationStep(_ confirmation: CertificateSheetContent.Confirmation) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SheetHeading(confirmation.title)
-            paragraph(confirmation.text)
-            HStack(spacing: 8) {
-                Spacer()
-                Button(confirmation.backTitle) { move(toConfirmation: false) }.keyboardShortcut(.defaultAction)
-                Button(confirmation.button, role: .destructive) { send(.accept) }
-            }
-        }
-        .onEscape(confirmation.backTitle) { move(toConfirmation: false) }
-    }
-
-    private func paragraph(_ text: String) -> some View {
-        Text(verbatim: text).fixedSize(horizontal: false, vertical: true)
-    }
-
-    /// The texts stay elements of their own: a combined one leaves out a text that can be selected.
     private func group(_ label: String, _ rows: [CertificateSheetContent.Row]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(rows, id: \.self) { row in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(verbatim: row.label).foregroundStyle(.secondary).frame(width: 80, alignment: .trailing)
-                    Text(verbatim: row.value).monospaced(row.isMonospaced).textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                SheetRow(label: row.label, value: row.value, isMonospaced: row.isMonospaced)
             }
         }
         .accessibilityElement(children: .contain)
