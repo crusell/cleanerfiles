@@ -93,7 +93,7 @@ struct Integration_Transfer_LocalToSFTP {
 /// `tree` with 20 folders, `smallFiles` files of up to 6 KB in them, one of which is empty, and a large file. Returns the
 /// number of folders, `tree` included.
 private func makeLargeTree(in parent: VFSPath) async throws -> Int {
-    let tree = parent.localPath + "/tree"
+    let tree = DiskFileSystem.filePath(parent) + "/tree"
     let folders = (0..<20).map { $0 < 10 ? "\(tree)/folder \($0)" : "\(tree)/folder \($0 - 10)/inner" }
     for folder in folders {
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
@@ -151,7 +151,7 @@ private func snapshot(
         result[name] = Item(
             kind: found.entry.kind, size: isFile ? found.entry.size : nil,
             modifiedSecond: found.entry.modified?.seconds,
-            digest: isFile && hashing ? try digest(ofFile: found.path.localPath) : nil)
+            digest: isFile && hashing ? try digest(ofFile: DiskFileSystem.filePath(found.path)) : nil)
     }
     return result
 }

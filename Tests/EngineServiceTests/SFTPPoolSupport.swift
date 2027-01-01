@@ -56,13 +56,10 @@ final class SFTPPoolHarness: Sendable {
         self.root = root
         let data = FileManager.default.temporaryDirectory.appending(path: name)
         self.data = data
-        source = try Self.path(data.path).appending("source")
-        back = try Self.path(data.path).appending("back")
+        source = try DiskFileSystem.path(data.path).appending("source")
+        back = try DiskFileSystem.path(data.path).appending("back")
         do {
-            for folder in ["", "/home", "/home/.ssh", "/run"] {
-                try FileManager.default.createDirectory(
-                    atPath: root + folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-            }
+            try makeClientFolder(root)
             for folder in ["source", "back"] {
                 try FileManager.default.createDirectory(
                     at: data.appending(path: folder), withIntermediateDirectories: true)
@@ -111,13 +108,7 @@ final class SFTPPoolHarness: Sendable {
         try FileManager.default.copyItem(
             atPath: "\(try #require(TestEndpoints.keyDirectory))/id_ed25519", toPath: key)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: key)
-        try """
-        Host *
-          IdentityAgent none
-          IdentitiesOnly yes
-          IdentityFile \(key)
-
-        """.write(toFile: "\(root)/home/.ssh/config", atomically: true, encoding: .utf8)
+        try writeClientConfig(root, identityFile: key)
         let pki = try #require(TestEndpoints.current.value(for: "CFM_TEST_PKI_DIR"))
         let hostKey = try String(contentsOfFile: "\(pki)/hostkeys/main.pub", encoding: .utf8)
         try "[\(host)]:\(port) \(hostKey)".write(toFile: "\(root)/known_hosts", atomically: true, encoding: .utf8)
@@ -130,11 +121,6 @@ final class SFTPPoolHarness: Sendable {
         options.ssh.privateKeyPath = key
         spec.options = .sftp(options)
         return spec
-    }
-
-    /// The path of a local file or folder as the file system of the engine has it.
-    static func path(_ path: String) throws -> VFSPath {
-        try path.split(separator: "/").reduce(.root) { try $0.appending(String($1)) }
     }
 
     // MARK: The connection
@@ -217,11 +203,6 @@ func withSFTPPool(_ body: (SFTPPoolHarness) async throws -> Void) async throws {
     }
 }
 
-extension VFSPath {
-    /// For Foundation, which is not what the engine reads and writes with.
-    var localPath: String { "/" + components.map(\.display).joined(separator: "/") }
-}
-
 /// Counts the sessions of transfers from the begin of the opening to the end of the closing.
 private final class SessionCounter: Sendable {
     private struct State {
@@ -281,11 +262,7 @@ private final class CountingLink: BackendLink {
         if isBrowseSession {
             let session = try await link.openSession()
             let files = try #require(session.fileSystem as? SFTPFileSystem)
-            sessions.found(
-                try VFSPath(
-                    components: files.session.home.split(separator: UInt8(ascii: "/")).map {
-                        FileName(raw: Data($0))
-                    }))
+            sessions.found(try DiskFileSystem.path(String(decoding: files.session.home, as: UTF8.self)))
             return session
         }
         sessions.began()
