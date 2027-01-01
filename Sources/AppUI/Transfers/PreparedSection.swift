@@ -66,6 +66,7 @@ struct PreparedSection: View {
                 Text("prepared.policy", bundle: .module)
             }
             .fixedSize()
+            .disabled(prepared.isStarting)
             // Return belongs to the panes and to the table below, so it is not the key of this button.
             Button(Self.go, action: start).buttonStyle(.borderedProminent).disabled(prepared.isStarting)
         }
@@ -135,7 +136,7 @@ struct PreparedSection: View {
         case .connectionWasDeleted: String(localized: "prepared.reason.connection", bundle: .module)
         case .needsOneVolume: String(localized: "fileCommand.move.title", bundle: .module)
         case .nameIsTaken: String(localized: "prepared.reason.name", bundle: .module)
-        case .isUsedByAnother: String(localized: "prepared.reason.used", bundle: .module)
+        case .waitsForAnother: String(localized: "prepared.reason.waits", bundle: .module)
         case .notAccepted(let error):
             error.transferReason ?? String(localized: "prepared.reason.notAccepted", bundle: .module)
         }

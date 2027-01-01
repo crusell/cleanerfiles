@@ -2080,11 +2080,11 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not found" } }
       }
     },
-    "prepared.reason.used" : {
-      "comment" : "Prepared section: why a move was not started; another item of the list still needs the file",
+    "prepared.reason.waits" : {
+      "comment" : "Prepared section: why an item was not started; it would take or replace what another item of the list needs, and can start after that one",
       "extractionState" : "manual",
       "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Another item needs this one first" } }
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Waits for another item here" } }
       }
     },
     "prepared.title" : {

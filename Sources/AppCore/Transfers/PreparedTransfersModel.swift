@@ -15,8 +15,8 @@ import VFS
         case needsOneVolume
         /// Another entry for the folder has the name, and one would replace the other.
         case nameIsTaken
-        /// A move, and another entry still needs the item, something in it, or a folder that it is in.
-        case isUsedByAnother
+        /// It would take or replace what another entry needs, and can start after that one.
+        case waitsForAnother
         case notAccepted(VFSError)
     }
 
@@ -154,9 +154,11 @@ import VFS
         reasons = [:]
         let policy = policy.conflictPolicy
 
-        let found = await obstacles(among: entries, policy)
+        // What is added from here on is for the next Go.
+        let asked = entries
+        let found = await obstacles(among: asked, policy)
         addReasons(found)
-        let ready = entries.filter { found[$0] == nil }
+        let ready = asked.filter { found[$0] == nil }
         var hasFailed = false
         for group in Self.groups(of: ready) {
             // The user can have removed some meanwhile.
@@ -209,52 +211,101 @@ import VFS
             }
         }
         let left = entries.filter { found[$0] == nil }
-        return found.merging(Self.clashes(among: left, policy)) { old, _ in old }
+        let staying = entries.filter { found[$0] != nil && found[$0] != .sourceIsMissing }
+        return found.merging(Self.clashes(among: left, staying: staying, policy)) { old, _ in old }
     }
 
-    /// What would get into the way of another entry, as the jobs run at the same time.
+    /// What would get into the way of another entry, as the jobs run at the same time. `staying` are entries that cannot
+    /// start now, and whose items have to be there when they can.
     private static func clashes(
-        among entries: [PreparedTransfer], _ policy: ConflictPolicy
+        among entries: [PreparedTransfer], staying: [PreparedTransfer], _ policy: ConflictPolicy
     ) -> [PreparedTransfer: Reason] {
         var found: [PreparedTransfer: Reason] = [:]
-        if policy == .overwrite || policy == .overwriteIfNewer {
-            // The second would replace the first without a question. Case and form of the letters may not matter there.
-            let byTarget = Dictionary(grouping: entries) {
-                Target(folder: $0.destination, name: $0.source.path.name.lowercased())
+        let all = entries + staying
+        var (copied, moved) = (Places(), Places())
+        for entry in all {
+            if entry.operation == .copy {
+                copied.insert(Place(entry.source))
+            } else {
+                moved.insert(Place(entry.source))
             }
-            for same in byTarget.values where same.count > 1 { for entry in same { found[entry] = .nameIsTaken } }
         }
-        var used = Used()
-        for entry in entries where entry.operation == .copy && found[entry] == nil { used.insert(entry.source) }
+
+        if policy == .overwrite || policy == .overwriteIfNewer {
+            // Nobody is asked, so nothing may replace what another entry brings or still has to read.
+            let targets = Dictionary(grouping: entries, by: Place.init(targetOf:))
+            for (target, same) in targets {
+                let isInAnother = target.folders.contains { targets[$0] != nil }
+                let isReadByAnother = copied.touches(target) || moved.hasSomethingIn(target)
+                for entry in same {
+                    if same.count > 1 {
+                        found[entry] = .nameIsTaken
+                    } else if isInAnother || isReadByAnother && !Place(entry.source).touches(target) {
+                        found[entry] = .waitsForAnother
+                    }
+                }
+            }
+        }
+
+        var destinations = Places()
+        for entry in all { destinations.insert(Place(entry.destination)) }
+        var started = Places()
         for entry in entries where entry.operation == .move && found[entry] == nil {
-            if used.overlaps(entry.source) { found[entry] = .isUsedByAnother } else { used.insert(entry.source) }
+            let source = Place(entry.source)
+            let isDestination =
+                destinations.hasSomethingIn(source) && !Place(entry.destination).isIn(source)
+            if copied.touches(source) || started.touches(source) || isDestination {
+                found[entry] = .waitsForAnother
+            } else {
+                started.insert(source)
+            }
         }
         return found
     }
 
-    private struct Target: Hashable {
-        var folder: Location
-        var name: String
-    }
+    /// A path for which the case and the form of the letters do not matter, as they need not on the disk.
+    private struct Place: Hashable {
+        private var fileSystem: FileSystemID
+        private var names: [String]
 
-    private struct Used {
-        private var items: Set<Location> = []
-        private var folders: Set<Location> = []
-
-        mutating func insert(_ item: Location) {
-            items.insert(item)
-            folders.formUnion(Self.folders(of: item))
+        init(_ location: Location) {
+            fileSystem = location.fileSystem
+            names = location.path.components.map { $0.display.folding(options: .caseInsensitive, locale: nil) }
         }
 
-        func overlaps(_ item: Location) -> Bool {
-            items.contains(item) || folders.contains(item) || Self.folders(of: item).contains(where: items.contains)
+        init(targetOf entry: PreparedTransfer) {
+            self.init(entry.destination)
+            names.append(entry.source.path.name.folding(options: .caseInsensitive, locale: nil))
         }
 
-        private static func folders(of item: Location) -> [Location] {
-            sequence(first: item.path, next: \.parent).dropFirst().map {
-                Location(fileSystem: item.fileSystem, path: $0)
+        /// The folders that it is in.
+        var folders: some Sequence<Place> {
+            (0..<names.count).lazy.map { count in
+                var folder = self
+                folder.names.removeSubrange(count...)
+                return folder
             }
         }
+
+        func isIn(_ other: Place) -> Bool { fileSystem == other.fileSystem && names.starts(with: other.names) }
+
+        func touches(_ other: Place) -> Bool { isIn(other) || other.isIn(self) }
+    }
+
+    private struct Places {
+        private var items: Set<Place> = []
+        private var folders: Set<Place> = []
+
+        mutating func insert(_ place: Place) {
+            items.insert(place)
+            folders.formUnion(place.folders)
+        }
+
+        /// Or the place itself.
+        func hasSomethingIn(_ place: Place) -> Bool { items.contains(place) || folders.contains(place) }
+
+        /// Or the place is in one of them.
+        func touches(_ place: Place) -> Bool { hasSomethingIn(place) || place.folders.contains(where: items.contains) }
     }
 
     /// Several at a time, as each can take a round trip.

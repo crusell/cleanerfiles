@@ -261,11 +261,89 @@ struct Unit_App_PreparedTransfers {
                     .copy(sources: try sources("a"), destinationDirectory: try location("third")),
                 ])
             #expect(prepared.entries.map(\.source) == [a, left])
-            #expect(prepared.reasons.values.allSatisfy { $0 == .isUsedByAnother } && prepared.reasons.count == 2)
+            #expect(prepared.reasons.values.allSatisfy { $0 == .waitsForAnother } && prepared.reasons.count == 2)
             // The last one is free now, and then it is the folder that holds the other one.
             prepared.remove([try entry(.move, "a", to: "right")])
             try await journey.go(nil)
             #expect(prepared.entries.isEmpty)
+        }
+    }
+
+    /// Also a copy that stays keeps its file, and a folder stays while something is on its way into it.
+    @Test func aMoveWaitsForACopyThatStaysAndForWhatGoesIntoIt() async throws {
+        try await withJourney { journey in
+            let prepared = journey.prepared
+            let other = try location("third", "a")
+            try await journey.files.writeFile(other.path, Data())
+            prepared.add(.copy, [try location("left", "a"), other], to: try location("right"))
+            prepared.add(.move, [try location("left", "a")], to: try location("third"))
+            prepared.policy = .overwrite
+            try await journey.go()
+            let held = try entry(.move, "a", to: "third")
+            #expect(prepared.entries.count == 3 && prepared.reasons[held] == .waitsForAnother)
+
+            prepared.remove(Set(prepared.entries))
+            prepared.add(.move, [try location("left")], to: try location("third"))
+            prepared.add(.copy, [other], to: try location("left"))
+            try await journey.go(nil)
+            #expect(prepared.entries.map(\.operation) == [.move])
+            #expect(Array(prepared.reasons.values) == [.waitsForAnother])
+        }
+    }
+
+    /// With Replace, the file that another entry still has to read would be lost.
+    @Test(arguments: [PreparedTransfer.Operation.move, .copy])
+    func nothingReplacesWhatAnotherOneReads(operation: PreparedTransfer.Operation) async throws {
+        try await withJourney { journey in
+            let prepared = journey.prepared
+            let other = try location("third", "A")
+            try await journey.files.writeFile(other.path, Data())
+            prepared.add(.copy, [other], to: try location("left"))
+            prepared.add(operation, [try location("left", "a")], to: try location("right"))
+            prepared.policy = .overwrite
+            try await journey.go(nil)
+            let (first, right) = (try sources("a"), try location("right"))
+            #expect(
+                journey.specs.map(\.operation) == [
+                    operation == .copy
+                        ? .copy(sources: first, destinationDirectory: right)
+                        : .move(sources: first, destinationDirectory: right)
+                ])
+            #expect(prepared.entries.map(\.source) == [other])
+            #expect(Array(prepared.reasons.values) == [.waitsForAnother])
+            try await journey.go(nil)
+            #expect(prepared.entries.isEmpty)
+        }
+    }
+
+    /// Both would write what the folder has under that name.
+    @Test func aFolderGoesBeforeWhatGoesIntoIt() async throws {
+        try await withJourney { journey in
+            let prepared = journey.prepared
+            let folder = try location("left", "D")
+            try await journey.files.createDirectory(folder.path)
+            prepared.add(.copy, [try location("left", "a")], to: try location("right", "D"))
+            prepared.add(.copy, [folder], to: try location("right"))
+            prepared.policy = .overwriteIfNewer
+            try await journey.go(nil)
+            #expect(prepared.entries.map(\.source) == [try location("left", "a")])
+            #expect(Array(prepared.reasons.values) == [.waitsForAnother])
+        }
+    }
+
+    @Test func whatIsAddedDuringTheLookIsForTheNextGo() async throws {
+        try await withJourney { journey in
+            let prepared = journey.prepared
+            let (a, b) = (try location("left", "a"), try location("left", "b"))
+            let (right, third) = (try location("right"), try location("third"))
+            prepared.add(.move, [a], to: right)
+            prepared.isOneVolume = { _, _ in
+                await MainActor.run { prepared.add(.copy, [b], to: third) }
+                return true
+            }
+            try await journey.go(nil)
+            #expect(journey.specs.count == 1)
+            #expect(prepared.entries == [try entry(.copy, "b", to: "third")])
         }
     }
 
@@ -493,6 +571,9 @@ struct Unit_App_PreparedTransfers {
             for command in [Command.trashOrDelete, .deleteImmediately] {
                 #expect(window.menuState(of: command) == .disabled(.keyIsInUse))
             }
+            // The files have the keyboard, whatever the panel last said.
+            window.keyFocus = .fileView
+            #expect(window.menuState(of: .trashOrDelete) == .enabled)
         }
     }
 

@@ -124,7 +124,7 @@ extension WindowModel {
             case .tab where chord.modifiers.contains(.option): keyFocus == .text
             case _ where chord.modifiers.isSubset(of: [.option, .shift]): keyFocus != .fileView
             // Move to Trash is for the files of the pane, and not for what is selected in the list.
-            case .delete: keyFocus == .text || preparedListHasFocus
+            case .delete: keyFocus == .text || preparedListHasFocus && keyFocus != .fileView
             case .up, .down, .left, .right: keyFocus == .text
             default: false
             }

@@ -23,7 +23,9 @@ You can collect files for several folders first and start everything together.
 
 Before you press Go, you can change a group from Copy to Move and back, choose another folder with **Change Destination…**, or select items and press ⌫ to take them off the list. That does not touch the files. **If a file exists** says what to do with an item whose name is taken. It goes back to Ask when the list is empty.
 
-Each file is copied as it is when you press Go. An item that cannot be started stays in the list and says why, for example "Not found". The others start. If you both copy and move the same item, the copy starts first and the move stays in the list. Press Go again when the copy is done. What is prepared is still there after you quit and open CleanerFiles again.
+Each file is copied as it is when you press Go. An item that cannot be started stays in the list and says why, for example "Not found". The others start.
+
+Some items have to wait for another one. If you copy an item and also move it, the copy starts first and the move stays in the list. Press Go again when the copy is done. With Replace and Replace if Newer, two items with the same name for the same folder both stay, because one would replace the other. Remove one of them, or make another choice. What is prepared is still there after you quit and open CleanerFiles again.
 
 For now this works between folders on this Mac, and a move only within one volume. You can undo a move that Go has started, one folder at a time.
 

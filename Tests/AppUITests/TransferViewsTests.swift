@@ -152,7 +152,7 @@ struct Unit_App_TransferViews {
     func preparedTexts() {
         let reasons: [PreparedTransfersModel.Reason] = [
             .sourceIsMissing, .destinationIsMissing, .connectionWasDeleted, .needsOneVolume, .nameIsTaken,
-            .isUsedByAnother,
+            .waitsForAnother,
             .notAccepted(.other(domain: "x", code: 1, message: "")),
         ]
         let problems: [PreparedTransfersModel.Problem] = [
