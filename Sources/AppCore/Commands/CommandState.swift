@@ -27,7 +27,12 @@ public struct CommandState: Equatable, Sendable {
         /// The last undo or redo has not ended.
         case undoIsUnderWay
         case cannotUndo(UndoObstacle)
+        /// Disconnect and Reconnect, in a folder on the Mac.
+        case notOnServer
         case notConnected
+        case alreadyConnected
+        /// It was deleted, or not saved in an earlier run of the app.
+        case connectionUnknown
         /// The window is too narrow.
         case noRoomForInspector
         case notAvailableYet

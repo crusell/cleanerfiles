@@ -57,6 +57,13 @@ package class FileTable: NSTableView, FileContentView {
     /// and can refuse the answer.
     package override func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
 
+    /// Asked for each drag, and not set as a mask beforehand, because it depends on the folder.
+    package override func draggingSession(
+        _ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext
+    ) -> NSDragOperation {
+        actions.dragOperations?(context) ?? super.draggingSession(session, sourceOperationMaskFor: context)
+    }
+
     /// What the data source has said to the movement of a drag that the table is dealing with now.
     private var dropAnswer: NSDragOperation?
 

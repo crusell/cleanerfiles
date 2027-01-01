@@ -81,10 +81,10 @@ final class Unit_App_Sidebar {
 
     // MARK: - Sections
 
-    @Test("Favourites, Locations and Tags come in this order")
+    @Test("Favourites, Locations, Servers and Tags come in this order")
     func sections() async throws {
         let sidebar = SidebarModel(services: services(), tags: ["Red", "Blue"])
-        #expect(sidebar.sections.map(\.kind) == [.favourites, .locations, .tags])
+        #expect(sidebar.sections.map(\.kind) == [.favourites, .locations, .servers, .tags])
         #expect(names(sidebar, .tags) == ["Red", "Blue"])
         #expect(items(.tags, of: sidebar).allSatisfy { $0.location == nil })
     }

@@ -283,7 +283,7 @@ extension IconViewController: NSDraggingSource {
     package func draggingSession(
         _ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext
     ) -> NSDragOperation {
-        Self.dragOperations
+        dragOperations(for: context)
     }
 
     /// See `FileTable`.

@@ -77,6 +77,8 @@ Quick-connect URLs (see [ui.md](ui.md)) map to `protocol` as follows; every othe
 | `https://`, `http://`, `davs://`, `dav://` | `webdav` |
 | `smb://<host>/<share>/<folder>` | `smb`, with `smb.share` and `initialPath` set from the path; both may be missing |
 
+A URL without a host is refused. An FTP or FTPS URL without a user is an anonymous login. Until `M6-T14` adds the options of S3 and WebDAV, the bucket or server is in `host`, the key prefix or path in `initialPath`, and `http://` and `dav://` without a port get port 80. `smb://` is refused until `M3-T27`.
+
 ### 2.3 Pooling, keep-alive, reconnection and back-off
 
 The pool structure is fixed by architecture section 6. This table gives the per-protocol behaviour inside it.

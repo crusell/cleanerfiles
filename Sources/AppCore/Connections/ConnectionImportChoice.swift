@@ -6,7 +6,7 @@ import VFS
 /// What an import found, and what of it the user wants (ui.md section 7).
 public struct ConnectionImportChoice: Identifiable, Sendable {
     public enum Failure: Error, Equatable, Sendable {
-        case tooLarge, notAnExport, newerVersion, unreadable, hostsUnavailable
+        case tooLarge, notAnExport, newerVersion, unreadable, hostsUnavailable, noHosts
     }
 
     public let id = UUID()
@@ -57,6 +57,7 @@ public struct ConnectionImportChoice: Identifiable, Sendable {
     /// The host aliases of `~/.ssh/config`, which only the engine reads.
     public static func sshHosts(from coordinator: PromptCoordinator) async throws(Failure) -> ConnectionImportChoice {
         guard let aliases = await coordinator.sshConfigHosts() else { throw .hostsUnavailable }
+        guard !aliases.isEmpty else { throw .noHosts }
         return ConnectionImportChoice(ConnectionImport(sshAliases: aliases))
     }
 }

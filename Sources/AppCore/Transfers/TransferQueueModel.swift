@@ -604,6 +604,9 @@ import VFS
         return items
     }
 
+    /// The item of the first source. The engine gives the items in the order in which it has found them.
+    func topItem(of job: JobID) async throws -> JobItem? { try await itemPage(0, of: job).items.first }
+
     private func itemPage(_ page: Int, of job: JobID) async throws -> JobItemPage {
         guard case .jobItems(let items) = try await engine.send(.jobItems(job, page: page)) else {
             throw Self.wrongReply

@@ -89,6 +89,7 @@ import VFS
         case .newerVersion: text("connections.import.failure.newerVersion")
         case .unreadable: text("connections.import.failure.unreadable")
         case .hostsUnavailable: text("connections.import.failure.hostsUnavailable")
+        case .noHosts: text("connections.import.failure.noHosts")
         }
     }
 

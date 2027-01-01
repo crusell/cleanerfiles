@@ -794,7 +794,8 @@ extension JobItem.State {
 }
 
 extension SourceRef {
-    fileprivate var finalName: FileName? { newName ?? location.path.components.last }
+    /// In the destination directory.
+    var finalName: FileName? { newName ?? location.path.components.last }
 }
 
 extension Location {

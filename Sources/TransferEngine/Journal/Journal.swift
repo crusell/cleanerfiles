@@ -323,6 +323,12 @@ package final class Journal {
         }
     }
 
+    /// Only for what Retry changes in it.
+    package func replaceSpec(of job: Job) throws {
+        let spec = try encode(job.spec)
+        try write { try database.run("UPDATE job_specs SET spec = ? WHERE job_id = ?", [spec, Value(job.id)]) }
+    }
+
     /// Records where each of `jobs` stands in the queue, and nothing else of them, in one transaction.
     package func reposition(_ jobs: [TransferJob]) throws {
         try write {

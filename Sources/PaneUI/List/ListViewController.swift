@@ -45,7 +45,6 @@ public final class ListViewController: FileViewController {
         if isColumn { table.headerView = nil }
         table.dataSource = self
         table.delegate = self
-        for isLocal in [true, false] { table.setDraggingSourceOperationMask(Self.dragOperations, forLocal: isLocal) }
         let menu = NSMenu()
         menu.delegate = self
         table.headerView?.menu = menu

@@ -588,7 +588,7 @@ Two Info.plist settings matter although they are not entitlements. The engine se
 
 The reason for a compile-time flag is that nothing at run time, such as an environment variable or a preference, can then switch the check off in a shipped app. The risk is limited to a debug bundle on a developer's Mac or a CI runner.
 
-A debug engine has one more difference: if the folder `debug-home` exists in the support directory that `hello` names, the engine uses it instead of the user's home folder for `ssh` (`HOME`, `~/.ssh/config`, `~/.ssh/known_hosts`), so that a test names no file of the user. The system's `/etc/ssh/ssh_config` and `/etc/ssh/ssh_known_hosts` are still used. The code is inside `#if DEBUG`, so a release engine does not contain it.
+A debug engine has one more difference: if the folder `debug-home` exists in the support directory that `hello` names, the engine uses it instead of the user's home folder for `ssh` (`HOME`, `~/.ssh/config`, `~/.ssh/known_hosts`) and for the host aliases of `listSSHConfigHosts`, so that a test names no file of the user. The system's `/etc/ssh/ssh_config` and `/etc/ssh/ssh_known_hosts` are still used. The code is inside `#if DEBUG`, so a release engine does not contain it.
 
 ## 14. Signing, notarization and updates
 

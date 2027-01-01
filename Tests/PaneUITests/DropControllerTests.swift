@@ -58,7 +58,9 @@ struct Unit_App_DropController {
         #expect(written != before && written == pasteboard.changeCount)
         #expect(pasteboard.hasFiles)
         let types = try #require(test.board.pasteboardItems).map(\.types)
-        #expect(types == [[.cleanerLocation, .fileURL], [.cleanerLocation]])
+        // No promise: only a drag takes an item of a server to another app.
+        #expect(types == [[.cleanerLocation, .fileURL], [.cleanerLocation, .string]])
+        #expect(test.board.pasteboardItems?.last?.string(forType: .string) == "b")
         #expect(pasteboard.sources() == [.location(odd), .location(remote)])
         #expect(test.board.pasteboardItems?.first?.string(forType: .fileURL) == "file:///50%25%20%231%20%C3%A5/a%FF")
         #expect(pasteboard.changeCount == written)

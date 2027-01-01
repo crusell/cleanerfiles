@@ -126,6 +126,9 @@ package struct TransferJob: Sendable, Equatable {
         rememberedChoices = [:]
     }
 
+    /// The other app was told of the end, and holds the destination no more.
+    package mutating func releaseDestination() { job.spec.destinationIsHeld = nil }
+
     /// A job as the journal recorded it, with the counters of its items.
     package init(
         journalled job: Job, rememberedChoices: [ConflictKind: ConflictDecision],

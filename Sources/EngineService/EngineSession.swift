@@ -114,7 +114,8 @@ final class EngineSession: Sendable {
                 }
                 return .treeSize(size)
             }
-        case .listSSHConfigHosts: unsupported("listSSHConfigHosts")
+        case .listSSHConfigHosts:
+            run(id, reply) { .sshConfigHosts(try await engine.sshConfigHosts()) }
         case .listJobs:
             run(id, reply) { try await jobs.read { .jobs(try await $0.jobs()) } }
         case .jobItems(let job, let page):

@@ -7,8 +7,13 @@ extension TransferQueue {
     /// again, with all their attempts, and what the lister could not list is listed. Does nothing for any other job.
     package func retryFailed(_ id: JobID) throws {
         if let haltError { throw haltError }
-        guard let job = try journal.job(id) else { throw JournalError.unknownJob(id) }
+        guard var job = try journal.job(id) else { throw JournalError.unknownJob(id) }
         guard job.job.state == .failed || job.job.state == .completedWithErrors else { return }
+        if job.job.spec.destinationIsHeld == true {
+            job.releaseDestination()
+            try journal.replaceSpec(of: job.job)
+            active[id]?.job.releaseDestination()
+        }
 
         let ended = try journal.itemsOfSummary(of: id)
 

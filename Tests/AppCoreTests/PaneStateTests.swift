@@ -1,6 +1,8 @@
 import AppCore
+import EngineClient
 import EngineProtocol
 import Foundation
+import InMemoryFS
 import TestSupport
 import Testing
 import VFS
@@ -14,6 +16,55 @@ private func state(
     var condition = PaneCondition(listing: listing, fileSystem: fileSystem)
     change(&condition)
     return condition.paneState
+}
+
+/// A pane on a connection, whose state changes only by what the engine reports.
+@MainActor private final class RemotePane {
+    let id = ConnectionID()
+    private let connections = ConnectionStates()
+    private let listing = ListingModel()
+    private let router: EngineEventRouter
+
+    init() {
+        let fileSystem = FileSystemID.connection(id)
+        router = EngineEventRouter(connections: connections) { [listing] in [(fileSystem, listing)] }
+    }
+
+    var shown: PaneState {
+        PaneCondition(listing: listing, fileSystem: .connection(id), connections: connections).paneState
+    }
+
+    /// The app has sent `connect`.
+    func connect() { connections.add(id) }
+
+    /// Shows the root, which has one folder.
+    func load() async throws {
+        let fileSystem = InMemoryFileSystem(id: .connection(id))
+        try await fileSystem.createDirectory(VFSPath.root.appending("folder"))
+        listing.list(.root, on: fileSystem)
+        try await waitUntil { [listing] in await listing.state == .loaded }
+    }
+
+    func report(_ states: [ConnectionState]) {
+        for state in states {
+            router.receive(.event(.connectionStateChanged(ConnectionStateChange(connection: id, state: state))))
+        }
+    }
+
+    func report(_ status: EngineStatus) { router.receive(.status(status)) }
+}
+
+/// What the engine reports after `connected`, and what the pane then shows.
+struct RemoteScript: Sendable, CustomTestStringConvertible {
+    let states: [ConnectionState]
+    let shown: PaneState
+
+    init(_ states: ConnectionState..., shows shown: PaneState) {
+        self.states = states
+        self.shown = shown
+    }
+
+    var testDescription: String { "\(states) shows \(shown)" }
 }
 
 /// The designed-state table of ui.md section 2.2: the first 14 tests are its rows, in order.
@@ -168,5 +219,105 @@ struct Unit_App_PaneState {
     @Test("A folder with only hidden files is an empty folder")
     func onlyHiddenFiles() {
         #expect(state(.loaded) { $0.entryCount = 2 } == .emptyFolder)
+    }
+
+    // MARK: - The state of the connection
+
+    @Test(
+        "What each state of a connection is called",
+        arguments: [
+            (ConnectionState.connecting, PaneState.connecting), (.connected, nil),
+            (.reconnecting(attempt: 3), .reconnecting(attempt: 3)),
+            (.disconnected(.requested), .disconnected), (.disconnected(.idle), .disconnected),
+            (.disconnected(.engineRestarted), .reconnecting(attempt: nil)),
+            (.disconnected(.failed(.cancelled)), .disconnected),
+            (.disconnected(.failed(.connectionLost)), .offline), (.disconnected(.failed(.timedOut)), .offline),
+            (.disconnected(.failed(.serverBusy())), .offline),
+            (.disconnected(.failed(.hostNotFound("example.test"))), .offline),
+            (.disconnected(.failed(.connectionRefused)), .offline),
+            // Also what Cancel in the host-key sheet ends with.
+            (.disconnected(.failed(.hostKeyRejected)), .error(.hostKeyRejected)),
+            (
+                .disconnected(.failed(.certificateRejected(reason: "expired"))),
+                .error(.certificateRejected(reason: "expired"))
+            ),
+            (
+                .disconnected(.failed(.authenticationFailed(reason: "no"))),
+                .error(.authenticationFailed(reason: "no"))
+            ),
+            (
+                .disconnected(.failed(.unsupported(operation: "connect"))),
+                .error(.unsupported(operation: "connect"))
+            ),
+        ] as [(ConnectionState, PaneState?)])
+    func connectionState(_ connection: ConnectionState, shown: PaneState?) {
+        #expect(connection.paneState == shown)
+    }
+
+    // MARK: - Remote rows, from the events of the engine
+
+    @Test(
+        "A loaded remote folder follows its connection",
+        arguments: [
+            RemoteScript(shows: .content),
+            RemoteScript(.reconnecting(attempt: 1), shows: .reconnecting(attempt: 1)),
+            RemoteScript(.reconnecting(attempt: 1), .reconnecting(attempt: 2), shows: .reconnecting(attempt: 2)),
+            RemoteScript(.reconnecting(attempt: 1), .connecting, shows: .connecting),
+            RemoteScript(.reconnecting(attempt: 5), .disconnected(.failed(.connectionLost)), shows: .offline),
+            RemoteScript(.disconnected(.failed(.hostNotFound("example.test"))), shows: .offline),
+            RemoteScript(.disconnected(.requested), shows: .disconnected),
+            RemoteScript(.disconnected(.idle), shows: .disconnected),
+            RemoteScript(.disconnected(.idle), .connecting, shows: .connecting),
+            RemoteScript(
+                .disconnected(.idle), .connecting, .disconnected(.failed(.cancelled)), shows: .disconnected),
+            RemoteScript(
+                .disconnected(.idle), .connecting, .disconnected(.failed(.hostKeyRejected)),
+                shows: .error(.hostKeyRejected)),
+        ])
+    @MainActor func loadedFolder(_ script: RemoteScript) async throws {
+        let pane = RemotePane()
+        pane.connect()
+        pane.report([.connected])
+        try await pane.load()
+        pane.report(script.states)
+        #expect(pane.shown == script.shown)
+    }
+
+    @Test(
+        "A remote folder that was never listed follows its connection",
+        arguments: [
+            RemoteScript(shows: .connecting),
+            RemoteScript(.connecting, shows: .connecting),
+            RemoteScript(.connecting, .connected, shows: .loading),
+            RemoteScript(.connected, .reconnecting(attempt: 2), shows: .reconnecting(attempt: 2)),
+            RemoteScript(.connected, .disconnected(.requested), shows: .notConnected),
+            RemoteScript(.connected, .disconnected(.idle), shows: .notConnected),
+            RemoteScript(.connecting, .disconnected(.failed(.timedOut)), shows: .offline),
+            RemoteScript(.connecting, .disconnected(.failed(.cancelled)), shows: .disconnected),
+            RemoteScript(
+                .connecting, .disconnected(.failed(.authenticationFailed(reason: "no"))),
+                shows: .error(.authenticationFailed(reason: "no"))),
+        ])
+    @MainActor func idleFolder(_ script: RemoteScript) {
+        let pane = RemotePane()
+        pane.report(script.states)
+        #expect(pane.shown == .notConnected, "Nobody has connected it")
+        pane.connect()
+        pane.report(script.states)
+        #expect(pane.shown == script.shown)
+    }
+
+    @Test("A crash of the engine shows Reconnecting, and the next connect shows Connecting", arguments: [true, false])
+    @MainActor func crash(isLoaded: Bool) async throws {
+        let pane = RemotePane()
+        pane.connect()
+        pane.report([.connected])
+        if isLoaded { try await pane.load() }
+        pane.report(.interrupted)
+        #expect(pane.shown == .reconnecting(attempt: nil))
+        pane.report(.starting)
+        #expect(pane.shown == .reconnecting(attempt: nil))
+        pane.connect()
+        #expect(pane.shown == .connecting)
     }
 }

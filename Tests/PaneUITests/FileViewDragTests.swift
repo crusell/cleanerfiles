@@ -11,7 +11,7 @@ import VFS
 private let modes = fileViewModes + [.icons]
 
 /// The session of a drag that does not take place. AppKit has none for it, and its own pasteboard is that of real drags.
-private final class SessionDouble: NSDraggingSession {
+final class SessionDouble: NSDraggingSession {
     @MainActor private static var kept: [SessionDouble] = []
     private var pasteboard: NSPasteboard?
     private var formation = NSDraggingFormation.default

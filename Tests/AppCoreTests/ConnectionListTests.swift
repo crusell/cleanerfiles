@@ -354,6 +354,20 @@ final class Unit_App_ConnectionList {
         #expect(await asked.value == .hostsUnavailable)
     }
 
+    @Test func anEmptySSHConfigurationSaysThatThereAreNone() async throws {
+        let asked = Task { [coordinator] () -> ConnectionImportChoice.Failure? in
+            do throws(ConnectionImportChoice.Failure) {
+                _ = try await ConnectionImportChoice.sshHosts(from: coordinator)
+                return nil
+            } catch {
+                return error
+            }
+        }
+        try await engine.next(.listSSHConfigHosts).reply(.sshConfigHosts([]))
+
+        #expect(await asked.value == .noHosts)
+    }
+
     // MARK: - A library that cannot be read
 
     @Test func anUnreadableLibraryIsSaidAndLeftAlone() async throws {

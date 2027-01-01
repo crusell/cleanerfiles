@@ -48,6 +48,7 @@ import VFS
         transfers.onDirectoriesChanged = directoriesChanged
         self.coordinator = coordinator
         coordinator.send = jobs.send
+        coordinator.allowRelaunch = jobs.allowRelaunch
         prompts = coordinator.prompts
         conflicts = ConflictModel(transfers: transfers, prompts: prompts)
         router = EngineEventRouter(connections: coordinator.connections, listings: listings)

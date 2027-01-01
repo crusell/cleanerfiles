@@ -101,7 +101,7 @@ private final class SubmitEngine: Sendable {
         window = MainWindow(
             model: model, services: services, sidebar: SidebarModel(services: services),
             eject: EjectModel(transfers: transfers, leave: { _ in }, eject: services.eject), store: nil,
-            prompts: nil, conflicts: nil, coordinator: nil
+            prompts: nil, conflicts: nil, coordinator: nil, remote: nil
         ) { _ in }
         let usb = try VFSPath(components: [FileName(raw: Data("usb".utf8))])
         model.fileCommands.mountPoints = { [.root, usb] }

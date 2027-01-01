@@ -31,7 +31,14 @@ struct Unit_App_StateViews {
         #expect(PaneStateView.Content(.emptyFolder, in: folder) == .emptyFolder)
         #expect(PaneStateView.Content(.accessNeeded, in: folder) == .accessNeeded(folder: "folder"))
         #expect(PaneStateView.Content(.error(error), in: folder) == .error(folder: "folder", error))
-        for state in [PaneState.content, .loadingMore(count: 1), .refreshing] {
+        #expect(PaneStateView.Content(.notConnected, in: folder) == .notConnected)
+        #expect(PaneStateView.Content(.disconnected, in: folder) == .notConnected)
+        #expect(PaneStateView.Content(.connecting, in: folder) == .connecting)
+        // The banner says these.
+        for state in [
+            PaneState.content, .loadingMore(count: 1), .refreshing, .reconnecting(attempt: 1), .offline,
+            .waitingForService,
+        ] {
             #expect(PaneChrome().stateView(for: state, in: folder) == nil)
         }
     }

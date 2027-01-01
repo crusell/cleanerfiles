@@ -42,6 +42,7 @@ struct JobSpec: Codable, Sendable {
     var preservePermissions: Bool           // default false for remote ends; always true local to local (section 11)
     var origin: Origin                      // .user, .dragAndDrop, .shareExtension, .sync, .remoteEdit, .preview, .undo
     var showInQueue: Bool                   // false only for Quick Look fetches
+    var destinationIsHeld: Bool?            // true only for a promised file (local-files.md section 5.1)
 }
 
 enum Operation: Codable, Sendable {
@@ -90,7 +91,7 @@ The priority class of a job is derived from its operation and is not chosen by t
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | `JobID` (UUID) | Assigned by the engine on `submit` and returned in the reply. |
-| `spec` | `JobSpec` | As submitted. Never changes. |
+| `spec` | `JobSpec` | As submitted. Never changes, except that Retry clears `destinationIsHeld`. |
 | `priorityClass` | interactive, user, sync | Derived (section 2.1). |
 | `queuePosition` | integer | Order within the priority class. New jobs go last. The user can reorder queued jobs. |
 | `groupID` | UUID, optional | Jobs shown as one group in the UI (a sync run is one group). |
