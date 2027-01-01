@@ -36,7 +36,13 @@ extension WindowModel {
         case .focusPreviousRegion: moveFocus(by: -1)
         case .reload: for listing in tab.listings { listing.reload() }
         case .cancel:
-            if let inspector, inspector.isCalculating { inspector.cancelMeasuring() } else { tab.cancel() }
+            if let inspector, inspector.isCalculating {
+                inspector.cancelMeasuring()
+            } else if tab.canCancel {
+                tab.cancel()
+            } else {
+                pasteboard.clearCut()
+            }
         case .selectAll: tab.selection.selectAll(in: tab.listing.rows.orderedNames)
         case .moveFocusRowUp: moveFocusRow(.up)
         case .moveFocusRowDown: moveFocusRow(.down)
@@ -60,7 +66,7 @@ extension WindowModel {
             inspector?.calculateSize()
         case .showTransfers: bottomPanel.tab = bottomPanel.tab == .transfers ? nil : .transfers
         case .newFolder, .newFile, .copyToOtherPane, .moveToOtherPane, .rename, .duplicate, .trashOrDelete,
-            .deleteImmediately:
+            .deleteImmediately, .copy, .cut, .paste, .moveItemHere, .copyPath:
             fileCommands.perform(command)
         case .prepareCopyToOtherPane: prepare(.copy)
         case .prepareMoveToOtherPane: prepare(.move)
@@ -207,7 +213,8 @@ extension WindowModel {
         case .enclosingFolder:
             return tab.location.path.parent == nil ? .disabled(.topFolder) : .enabled
         case .cancel:
-            return tab.canCancel || inspector?.isCalculating == true ? .enabled : .disabled(.nothingToCancel)
+            return tab.canCancel || inspector?.isCalculating == true || !pasteboard.cut.isEmpty
+                ? .enabled : .disabled(.nothingToCancel)
         case .quickLook:
             // Previews of files on servers are M3-T23.
             return tab.location.fileSystem == .local ? .enabled : .disabled(.notAvailableYet)
@@ -228,6 +235,7 @@ extension WindowModel {
             let state = tab.showsResults ? stateForFolder() : stateForItems()
             return state.isEnabled && tab.selection.names.count > 1 ? .disabled(.severalSelected) : state
         case .newFolder, .newFile: return stateForFolder()
+        case .copy, .cut, .paste, .moveItemHere, .copyPath: return stateForPasteboard(command)
         case .startPreparedTransfers: return stateForPrepared
         case .saveTransferList, .openTransferList, .manageTransferLists: return stateForLists(command)
         case .undo: return stateForUndo(.undo)
@@ -250,6 +258,20 @@ extension WindowModel {
     private func stateForFolder() -> CommandState {
         if let reason = reasonAgainstChanges { return .disabled(reason) }
         return tab.showsResults ? .disabled(.resultsAreShown) : .enabled
+    }
+
+    private func stateForPasteboard(_ command: Command) -> CommandState {
+        // Files on servers are M3.
+        guard pasteboard.pasteboard != nil, command == .copyPath || tab.location.fileSystem == .local else {
+            return .disabled(.notAvailableYet)
+        }
+        switch command {
+        case .copy, .copyPath: return tab.selection.names.isEmpty ? .disabled(.nothingSelected) : .enabled
+        case .cut: return stateForItems()
+        default:
+            let state = stateForFolder()
+            return state.isEnabled && !pasteboard.canPaste ? .disabled(.nothingToPaste) : state
+        }
     }
 
     private func stateForUndo(_ direction: UndoDirection) -> CommandState {

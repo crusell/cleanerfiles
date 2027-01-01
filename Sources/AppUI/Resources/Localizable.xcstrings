@@ -2772,6 +2772,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t duplicate" } }
       }
     },
+    "fileCommand.failed.link" : {
+      "comment" : "Alert title. For symbolic links.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t make the link" } }
+      }
+    },
     "fileCommand.failed.move" : {
       "comment" : "Alert title.",
       "extractionState" : "manual",
@@ -2868,6 +2875,34 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The items would have to move to another volume, which CleanerFiles can’t do yet. Nothing was changed." } }
+      }
+    },
+    "fileCommand.promised.none.text" : {
+      "comment" : "Alert text.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The other app didn’t hand over the files. Nothing was changed." } }
+      }
+    },
+    "fileCommand.promised.none.title" : {
+      "comment" : "Alert title. After a drop from another app that writes the files itself.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The files didn’t arrive" } }
+      }
+    },
+    "fileCommand.promised.some.text" : {
+      "comment" : "Alert text.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The other app didn’t hand over all the files. Those that did arrive are being moved." } }
+      }
+    },
+    "fileCommand.promised.some.title" : {
+      "comment" : "Alert title. After a drop from another app that writes the files itself.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Some files didn’t arrive" } }
       }
     },
     "hostKey.address %@ %@" : {
@@ -4134,7 +4169,7 @@
       "comment" : "Empty transfers panel.",
       "extractionState" : "manual",
       "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy files to the other pane with F5." } }
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Copy files to the other pane with F5, or drag them across." } }
       }
     },
     "transfers.empty.title" : {

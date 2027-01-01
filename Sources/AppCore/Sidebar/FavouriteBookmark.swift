@@ -45,7 +45,8 @@ package struct FoundFolder: Equatable, Sendable {
     }
 }
 
-private struct FolderIdentity: Equatable {
+/// Two paths of one folder have the same.
+struct FolderIdentity: Equatable {
     let device: dev_t
     let inode: ino_t
 

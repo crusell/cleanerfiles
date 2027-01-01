@@ -13,6 +13,8 @@ package protocol FileView: NSViewController {
     var content: any FileContentView { get }
     /// Set by the pane.
     var contextMenuHost: ContextMenuHost? { get set }
+    /// Set by the pane: where drags go and come from.
+    var drops: DropController? { get set }
     /// For ⌃↩.
     func openContextMenu() -> Bool
     /// For a click on empty space.
@@ -70,6 +72,13 @@ public class FileViewController: NSViewController, FileView {
     /// The open editor of a row of this view, with the edit that it is for.
     var renameEditor: (id: RenameEdit.ID, view: RenameEditorView)?
     package var contextMenuHost: ContextMenuHost?
+    package var drops: DropController?
+    /// Of the drag that is over the view.
+    var dropTarget: DropTarget?
+    /// What the writers of a drag that is about to begin have been made for, by row.
+    var offered: [Int: Location] = [:]
+    /// This controller itself, while a drag that began in its view goes on.
+    var dragSource: FileViewController?
     /// Replaced by tests, which must not open a menu.
     var popUpMenu: @MainActor (NSMenu, NSPoint, NSView) -> Void = { menu, point, view in
         menu.popUp(positioning: nil, at: point, in: view)
@@ -115,6 +124,7 @@ public class FileViewController: NSViewController, FileView {
             object: scrollView.contentView)
         connectKeyboard()
         connectContextMenu()
+        connectDragAndDrop()
         observeSelection()
         observeActivePane()
         if folder === tab { observeParentRow() }
@@ -147,6 +157,9 @@ public class FileViewController: NSViewController, FileView {
 
     /// For another folder, or another size.
     func forgetIcons() { icons.removeAll() }
+
+    /// nil when a drop is not allowed, or no drag is over the view. To be called for every movement.
+    func showDropPlace(_ place: DropPlace?) {}
 
     /// Returns whether the view has used ← or →, alone or with a modifier.
     func moveSideways(isForward: Bool, _ modifiers: KeyChord.Modifiers) -> Bool { false }

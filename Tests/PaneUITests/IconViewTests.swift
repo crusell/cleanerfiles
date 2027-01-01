@@ -96,6 +96,7 @@ private func files(_ numbers: some Sequence<Int>) -> [Entry] {
         let frame = grid.frame(ofRow: row)
         let place = grid.convert(NSPoint(x: frame.midX, y: frame.midY), to: nil)
         grid.mouseDown(with: mouse(.leftMouseDown, at: place, in: window, clicks: count, flags))
+        grid.mouseUp(with: mouse(.leftMouseUp, at: place, in: window, clicks: count, flags))
     }
 
     /// The selection of the grid, which must be that of the tab.

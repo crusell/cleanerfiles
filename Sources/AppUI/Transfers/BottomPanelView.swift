@@ -280,7 +280,6 @@ struct TransfersBannerView: View {
 
 struct TransfersEmptyState: View {
     static var title: String { String(localized: "transfers.empty.title", bundle: .module) }
-    /// Dragging comes with M2-T23.
     static var text: String { String(localized: "transfers.empty.text", bundle: .module) }
 
     var body: some View {

@@ -41,7 +41,7 @@ import VFS
         let root = Location(fileSystem: .local, path: .root)
         window = WindowModel(
             first: PaneModel(tab: TabModel(location: root)), second: PaneModel(tab: TabModel(location: root)),
-            transfers: transfers)
+            transfers: transfers, staging: DropStaging(directory: URL(filePath: "/Drops")))
         link.bench = self
         undo.look = { [obstacle, gone, away, onLook] needs in
             await onLook.values.last?(needs)
@@ -175,6 +175,19 @@ struct Unit_App_Undo {
         try await bench.settle()
         _ = try await bench.press(.redo)
         #expect(bench.specs.map(\.conflictPolicy) == [.overwrite, .ask, .ask])
+    }
+
+    /// They would go back to a folder that is hidden and no longer there.
+    @Test func promisedFilesAreNoStep() async throws {
+        let bench = try Bench()
+        try await bench.run(try move("x"), [try item(.moveByRename, ["a", "x"], ["b", "x"])])
+        let staged = SourceRef(location: try location("Drops", "ID", "photo"))
+        try await bench.run(
+            .move(sources: [staged], destinationDirectory: try location("b")),
+            [try item(.moveByRename, ["Drops", "ID", "photo"], ["b", "photo"])])
+        #expect(bench.undo.undo == UndoOffer(kind: .move, count: 1))
+        _ = try await bench.press(.undo)
+        #expect(bench.specs.last == (try back([SourceRef(location: location("b", "x"))], to: "a")))
     }
 
     @Test func aMoveGoesBackAndIsDoneAgain() async throws {
