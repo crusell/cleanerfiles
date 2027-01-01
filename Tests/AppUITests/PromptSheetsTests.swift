@@ -366,6 +366,52 @@ struct Unit_App_PromptSheets {
         _ = attention
     }
 
+    @Test("A certificate question appears on its window, closes when it is void and is answered once")
+    func certificate() async throws {
+        let fixture = await PromptFixture()
+        let screen = fixture.screen
+        let certificate = CertificateSummary(
+            subject: "web01.example.com", issuer: "Example CA", notBefore: .distantPast, notAfter: .distantFuture,
+            sha256: Data(repeating: 7, count: 32))
+        let request = CertificateRequest(
+            connection: fixture.spec.id, host: fixture.spec.host, port: 990, chain: [certificate],
+            problem: .untrustedIssuer)
+        func ask() -> Task<String, Never> {
+            let origin = PromptOrigin.window(fixture.window.model.id)
+            return Task.immediate { [prompts = fixture.prompts] in
+                switch await prompts.ask(.certificate(request), origin: origin) {
+                case .certificate(.accept): "accept"
+                case .cancel: "cancel"
+                default: "other"
+                }
+            }
+        }
+
+        let void = ask()
+        try await wait("A sheet") { screen.sheet != nil }
+        #expect(screen.sheet?.frame.width == CertificateSheet.contentWidth + 40)
+        void.cancel()
+        try await wait("No sheet") { screen.sheet == nil }
+        #expect(await void.value == "cancel")
+
+        let cancelled = ask()
+        try await wait("A second sheet") { screen.sheet != nil }
+        try screen.pressReturn()
+        try await fixture.settle()
+        #expect(screen.sheet != nil && !fixture.prompts.waiting.isEmpty)
+        try await fixture.passGuard(thenPress: screen.pressReturn)
+        #expect(await cancelled.value == "cancel")
+
+        let accepted = ask()
+        try await wait("A third sheet") { screen.sheet != nil }
+        try await fixture.passGuard {
+            try #require(screen.sheet).elements.press(button: "Continue")
+        }
+        #expect(await accepted.value == "accept")
+        try await fixture.settle()
+        #expect(screen.begun == 3 && screen.ended == 3 && fixture.prompts.waiting.isEmpty)
+    }
+
     // MARK: - Requests of a connection
 
     private static let changed = HostKeyState.changed(

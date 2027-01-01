@@ -25,6 +25,7 @@ final class FTPSServer: Sendable {
     private let received = Recorder<Line>()
     private let receivedByConnection = Mutex<[[Line]]>([])
     private let ended = Mutex(false)
+    private let channels = Mutex<[any Channel]>([])
     private let hook: Hook
 
     /// Every other command is accepted. After `lastCommand` the server answers nothing, not even the end of TLS.
@@ -47,15 +48,28 @@ final class FTPSServer: Sendable {
     /// The same lines, for each control connection that the server has accepted.
     var linesByConnection: [[Line]] { receivedByConnection.withLock { $0 } }
 
-    /// Runs `body` while this server listens.
+    /// Closes the socket of every control connection, without the end of TLS.
+    func closeConnections() {
+        for channel in channels.withLock({ $0 }) {
+            channel.eventLoop.execute {
+                // From there the close does not pass through the TLS handler.
+                let tls = try? channel.pipeline.syncOperations.context(handlerType: NIOSSLServerHandler.self)
+                if let tls { tls.close(promise: nil) } else { channel.close(promise: nil) }
+            }
+        }
+    }
+
+    /// Runs `body` while this server listens. With `isImplicit` it reads nothing any more once `silence` is set.
     func run(
-        isImplicit: Bool, version: TLSVersion = .tlsv13, certificateNames: String? = nil,
+        isImplicit: Bool, version: TLSVersion = .tlsv13, certificateNames: String? = nil, silence: Flag? = nil,
         _ body: (TLSServer) async throws -> Void
     ) async throws {
         try await TLSServer.with(
             version, certificateNames: certificateNames,
             accept: { channel, context in
                 let pipeline = channel.pipeline.syncOperations
+                self.channels.withLock { $0.append(channel) }
+                if let silence { try pipeline.addHandler(Silence(server: self, when: silence)) }
                 if isImplicit { try pipeline.addHandler(NIOSSLServerHandler(context: context)) }
                 let number = self.receivedByConnection.withLock { connections in
                     connections.append([])
@@ -84,15 +98,22 @@ final class FTPSServer: Sendable {
         }
     }
 
-    /// In front of the TLS handler, which then sees nothing any more.
+    /// In front of the TLS handler, which then sees nothing any more, or nothing once `flag` is set.
     private final class Silence: ChannelInboundHandler {
         typealias InboundIn = ByteBuffer
 
         private let server: FTPSServer
 
-        init(server: FTPSServer) { self.server = server }
+        private let flag: Flag?
 
-        func channelRead(context: ChannelHandlerContext, data: NIOAny) {}
+        init(server: FTPSServer, when flag: Flag? = nil) {
+            self.server = server
+            self.flag = flag
+        }
+
+        func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+            if flag?.isSet == false { context.fireChannelRead(data) }
+        }
 
         func channelInactive(context: ChannelHandlerContext) {
             server.ended.withLock { $0 = true }

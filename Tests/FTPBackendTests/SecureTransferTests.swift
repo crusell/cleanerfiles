@@ -221,16 +221,25 @@ struct SecureWay: Sendable, CustomTestStringConvertible {
     }
 }
 
-/// Logs in to `server` over implicit FTPS, runs `body` and disconnects.
+/// Accepts every certificate and records for which connection it was asked.
+func acceptingVerifier(_ uses: Recorder<CertificateUse> = Recorder()) -> CertificateVerifier {
+    { _, use in uses.append(use) }
+}
+
+/// Logs in to `server` over implicit FTPS, with `verifyCertificate` without any trusted root. Runs `body` and disconnects.
 func withSecureSession(
     _ server: FTPSTransferServer, mode: FTPDataMode = .passive, reusesTLSSession: Bool = true,
-    limits: FTPTimeLimits = FTPTimeLimits(), clock: any Clock<Duration> = SuspendingClock(),
+    verifyCertificate: CertificateVerifier? = nil, limits: FTPTimeLimits = FTPTimeLimits(),
+    clock: any Clock<Duration> = SuspendingClock(),
     _ body: (FTPSession) async throws -> Void
 ) async throws {
     let spec = spec(.ftpsImplicit, port: UInt16(server.port))
-    let configuration = server.clientConfiguration
+    var configuration = server.clientConfiguration
+    // The verifier alone decides.
+    if verifyCertificate != nil { configuration.trustRoots = .certificates([]) }
+    let usedConfiguration = configuration
     let session = try await FTPSession.connect(
-        to: spec, mode: mode, makeTLSConfiguration: { configuration },
+        to: spec, mode: mode, makeTLSConfiguration: { usedConfiguration }, verifyCertificate: verifyCertificate,
         needCredential: { _ in Secret(bytes: "secret".utf8) }, limits: limits, clock: clock,
         reusesTLSSession: reusesTLSSession)
     do {

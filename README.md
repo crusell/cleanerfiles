@@ -45,7 +45,7 @@ It will need macOS 27 and a Mac with Apple silicon.
 | SFTP: the protocol's packets, including the OpenSSH extensions, opening a session on a server, reading and writing files with resume, listing folders, renaming, deleting, copying on the server and setting dates and permissions, all through the background engine (opened from the Connections window) | Done |
 | S3 and WebDAV: the shared HTTP client, the file operations of S3 with uploads that can be resumed, and those of WebDAV, with large uploads to Nextcloud in chunks, and waiting as long as a busy server asks (not yet usable in the app) | Done |
 | Server connections in the background engine: connect and disconnect, one set of sessions per connection, reconnection, and the transfer queue using them (SFTP is the only protocol connected to it so far) | Done |
-| Prompts for passwords, passphrases, one-time codes and host keys | Done |
+| Prompts for passwords, passphrases, one-time codes, host keys and certificates that fail their check (no protocol uses the certificate check yet) | Done |
 | Servers, transfers, sync | Planned, see the [roadmap](docs/roadmap.md) |
 
 ## Build from source

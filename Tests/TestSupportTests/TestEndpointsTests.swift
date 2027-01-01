@@ -50,6 +50,7 @@ struct Unit_VFS_TestEndpoints {
         let script = try String(contentsOf: root.appending(path: "scripts/test-servers"), encoding: .utf8)
         let servers: [TestServer] = [
             .sshMain, .sshBastion, .sshBastionNoForward, .sshTOTP, .sshSwap, .sshNoSFTP, .sshDropbear, .ftpMain,
+            .ftpSelfSigned, .ftpWrongHost, .ftpExpired,
             .s3Main, .s3Second, .davApache, .davApacheDigest, .davApacheTLS, .davNginx, .davHacdias, .davSFTPGo,
             .davNextcloud, .tlsSelfSigned, .tlsWrongHost, .tlsExpired, .tls12Only, .tls13Only,
         ]

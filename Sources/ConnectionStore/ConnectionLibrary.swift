@@ -90,7 +90,7 @@ public actor ConnectionLibrary {
             guard let old = contents.connections.first(where: { $0.id == entry.connectionID }),
                 let edited = new.connections.first(where: { $0.id == entry.connectionID })
             else { return true }
-            return old.protocol == edited.protocol && old.host == edited.host && old.port == edited.port
+            return old.hasAddress(of: edited)
         }
         if stillTrusted != trust {
             try trustFile.save(stillTrusted)
@@ -240,6 +240,20 @@ public actor ConnectionLibrary {
         try updateTrust(of: id, operation: "setCertificatePin") { $0.certificateSHA256 = sha256 }
     }
 
+    /// Does nothing unless the connection is saved and still has the protocol, host and port of `spec`, for which the
+    /// certificate was accepted.
+    public func storeCertificatePin(_ sha256: Data, acceptedFor spec: ConnectionSpec) throws {
+        guard sha256.count == 32 else { throw VFSError.unsupported(operation: "storeCertificatePin") }
+        guard contents.connections.contains(where: { $0.id == spec.id && $0.hasAddress(of: spec) }) else { return }
+        try setCertificatePin(sha256, for: spec.id)
+    }
+
+    /// Only if this pin is still the stored one.
+    public func deleteCertificatePin(_ sha256: Data, for id: ConnectionID) throws {
+        guard certificatePin(for: id) == sha256 else { return }
+        try setCertificatePin(nil, for: id)
+    }
+
     public func hasAcknowledgedUnencrypted(_ id: ConnectionID) -> Bool {
         trust.first { $0.connectionID == id }?.acknowledgedUnencrypted ?? false
     }
@@ -269,6 +283,11 @@ public actor ConnectionLibrary {
 }
 
 extension ConnectionSpec {
+    /// The same protocol, host and port: what is trusted for one is trusted for the other.
+    package func hasAddress(of other: ConnectionSpec) -> Bool {
+        `protocol` == other.protocol && host == other.host && port == other.port
+    }
+
     /// Without its place in the library, which validation does not concern.
     fileprivate var unplaced: ConnectionSpec {
         var copy = self

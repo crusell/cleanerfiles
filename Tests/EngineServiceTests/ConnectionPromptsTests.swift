@@ -78,6 +78,19 @@ struct Unit_Engine_ConnectionPrompts {
         #expect(prompts.trustRefusal == nil)
     }
 
+    /// It is no question, so a reconnection says it too. Nothing overtakes it.
+    @Test(arguments: [false, true])
+    func aStalePinIsReported(isReconnection: Bool) async {
+        let prompts = prompts(isReconnection: isReconnection)
+        prompts.certificatePinIsStale()
+        let task = Task { try await prompts.needCredential(.password, prompt: "Password:") }
+        _ = await app.nextQuestion()
+        #expect(app.log.values.first == .event(.certificatePinIsStale(Self.connection)))
+        #expect(app.log.values.count == 2)
+        #expect(prompts.trustRefusal == nil)
+        task.cancel()
+    }
+
     @Test func noticesAndUnsavedKeys() {
         let prompts = prompts()
         prompts.notice("Touch your security key")

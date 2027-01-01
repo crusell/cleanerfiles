@@ -36,6 +36,202 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Review" } }
       }
     },
+    "certificate.address %@ %@" : {
+      "comment" : "Certificate sheet: host and port",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@, port %2$@" } }
+      }
+    },
+    "certificate.body.hostNameMismatch" : {
+      "comment" : "Certificate sheet: reason",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server’s certificate is for another name than the address you connected to. You may have reached a different server." } }
+      }
+    },
+    "certificate.body.notValidNow" : {
+      "comment" : "Certificate sheet: reason",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The server’s certificate has expired or is not valid yet. Check its dates, and the date and time on this Mac." } }
+      }
+    },
+    "certificate.body.untrustedIssuer" : {
+      "comment" : "Certificate sheet: reason",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This Mac doesn’t trust whoever issued the server’s certificate, or the server signed it itself. CleanerFiles can’t confirm that this is the server you mean." } }
+      }
+    },
+    "certificate.cancel" : {
+      "comment" : "Certificate sheet: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "certificate.chain" : {
+      "comment" : "Certificate sheet: heading of the details",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Certificates sent by the server" } }
+      }
+    },
+    "certificate.changed.body" : {
+      "comment" : "Changed certificate sheet: text",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "CleanerFiles did not connect. This is not the certificate you accepted before. Either the server has a new certificate, or someone may be intercepting your connection. Don’t continue unless the administrator confirms the new certificate." } }
+      }
+    },
+    "certificate.changed.continue" : {
+      "comment" : "Changed certificate sheet: button that asks for confirmation",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Continue…" } }
+      }
+    },
+    "certificate.changed.title %@" : {
+      "comment" : "Changed certificate sheet: title; the host",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The Certificate for “%@” Has Changed" } }
+      }
+    },
+    "certificate.confirm.text" : {
+      "comment" : "Changed certificate sheet: text of the confirmation step",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The new certificate takes the place of the one you accepted before, for this connection only. Continue only if the administrator has confirmed it." } }
+      }
+    },
+    "certificate.confirm.title %@" : {
+      "comment" : "Changed certificate sheet: title of the confirmation step; the host",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Accept the new certificate for “%@”?" } }
+      }
+    },
+    "certificate.continue" : {
+      "comment" : "Certificate sheet: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Continue" } }
+      }
+    },
+    "certificate.hidden" : {
+      "comment" : "Certificate sheet: VoiceOver value of the button that opens the details",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Details hidden" } }
+      }
+    },
+    "certificate.hide" : {
+      "comment" : "Certificate sheet: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Hide Certificate" } }
+      }
+    },
+    "certificate.label.address" : {
+      "comment" : "Certificate sheet: field label",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Address" } }
+      }
+    },
+    "certificate.label.fingerprint" : {
+      "comment" : "Certificate sheet: field label",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "SHA-256" } }
+      }
+    },
+    "certificate.label.issuer" : {
+      "comment" : "Certificate sheet: field label",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Issuer" } }
+      }
+    },
+    "certificate.label.name" : {
+      "comment" : "Certificate sheet: field label",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Name" } }
+      }
+    },
+    "certificate.label.notAfter" : {
+      "comment" : "Certificate sheet: field label",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Valid until" } }
+      }
+    },
+    "certificate.label.notBefore" : {
+      "comment" : "Certificate sheet: field label",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Valid from" } }
+      }
+    },
+    "certificate.leaf" : {
+      "comment" : "Certificate sheet: VoiceOver name of the group of fields",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server certificate" } }
+      }
+    },
+    "certificate.note" : {
+      "comment" : "Certificate sheet: what Continue covers",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "If you continue, CleanerFiles accepts this certificate for this connection only." } }
+      }
+    },
+    "certificate.position %lld %lld" : {
+      "comment" : "Certificate sheet: heading of one certificate; its number and how many there are",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Certificate %1$lld of %2$lld" } }
+      }
+    },
+    "certificate.quoted %@" : {
+      "comment" : "Certificate sheet: a name from a certificate",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "“%@”" } }
+      }
+    },
+    "certificate.show" : {
+      "comment" : "Certificate sheet: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Show Certificate" } }
+      }
+    },
+    "certificate.shown" : {
+      "comment" : "Certificate sheet: VoiceOver value of the button that opens the details",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Details shown" } }
+      }
+    },
+    "certificate.title %@" : {
+      "comment" : "Certificate sheet: title; the host",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Verify the Identity of “%@”" } }
+      }
+    },
+    "certificate.warning" : {
+      "comment" : "Certificate sheet: VoiceOver name of the warning symbol",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Warning" } }
+      }
+    },
     "command.app.hide" : {
       "comment" : "Name of a command in the Keyboard Shortcuts topic of the Help.",
       "extractionState" : "manual",

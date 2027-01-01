@@ -196,6 +196,8 @@ public final class MainWindows {
         self.conflicts = conflicts
         self.coordinator = coordinator
         self.openFile = openFile
+        // The sidebar has the app's one connection library open.
+        coordinator?.certificatePins = sidebar
     }
 
     /// For a window that nobody has asked for: the first of the last run, or a new one. SwiftUI can ask more than once

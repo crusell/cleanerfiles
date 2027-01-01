@@ -52,6 +52,7 @@ import VFS
         conflicts = ConflictModel(transfers: transfers, prompts: prompts)
         router = EngineEventRouter(connections: coordinator.connections, listings: listings)
         router.jobs = transfers
+        router.certificatePins = coordinator
     }
 
     deinit { reading?.cancel() }

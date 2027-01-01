@@ -16,6 +16,7 @@ final class DataHandler: ChannelInboundHandler {
     private let direction: DataConnection.Direction
     private let loop: any EventLoop
     private let tls: TLSSession?
+    private let certificateCheck = CertificateCheck()
     private(set) var error: VFSError?
 
     private var listener: (any Channel)?
@@ -111,8 +112,15 @@ final class DataHandler: ChannelInboundHandler {
         try options?.setOption(.maxMessagesPerRead, value: 1)
         try options?.setOption(.recvAllocator, value: FixedSizeRecvByteBufferAllocator(capacity: Self.pieceSize))
         // In front, so that no byte passes without TLS. In active mode the client is still the TLS client.
-        if let tls { try channel.pipeline.syncOperations.addHandlers(ServerHello(self), tls.dataHandler()) }
+        if let tls {
+            try channel.pipeline.syncOperations.addHandlers(ServerHello(self), tls.dataHandler(certificateCheck))
+        }
         try channel.pipeline.syncOperations.addHandler(self)
+    }
+
+    /// Why the certificate was refused.
+    var certificateError: VFSError? {
+        certificateCheck.refusal ?? (error?.isCertificateRejection == true ? error : nil)
     }
 
     func opened() -> EventLoopFuture<Void> {
@@ -196,9 +204,10 @@ final class DataHandler: ChannelInboundHandler {
     private func fail(_ error: VFSError) -> VFSError {
         if let first = self.error { return first }
         guard !isAtEnd, !isFinished else { return error }
-        // It came before the time ran out.
-        let error = error == .timedOut ? errorAfterHandshake ?? error : error
+        // The refusal of the certificate goes before everything. The other one came before the time ran out.
+        let error = certificateCheck.refusal ?? (error == .timedOut ? errorAfterHandshake ?? error : error)
         self.error = error
+        certificateCheck.end()
         listener?.close(promise: nil)
         listener = nil
         context?.closeWithoutTLS()

@@ -182,6 +182,37 @@ struct Unit_App_AppEngine {
         #expect(try await windows.savedConnections() == [spec.id])
     }
 
+    @Test("A stale pin is deleted in the one library of the windows")
+    func stalePin() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "CleanerFilesTests-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let spec = ConnectionSpec(protocol: .ftp, host: "example.org")
+        let pin = Data(repeating: 7, count: 32)
+        let stored = try ConnectionLibrary(directory: folder)
+        try await stored.save(spec)
+        try await stored.storeCertificatePin(pin, acceptedFor: spec)
+        let services = testServices(listed, library: { _ in try ConnectionLibrary(directory: folder) })
+        // No window is asked for before the connect.
+        _ = MainWindows(arguments: [], services: services, coordinator: coordinator) { _ in }
+        let sidebar = try #require(coordinator.certificatePins)
+        #expect(await sidebar.certificatePin(for: spec.id) == pin)
+
+        engine.start()
+        let connecting = Task {
+            try await coordinator.connect(spec, isSaved: true, certificatePin: pin, origin: .background)
+        }
+        let call = try await double.next(.connect(spec, certificatePin: pin))
+        updates.continuation.yield(.event(.certificatePinIsStale(spec.id)))
+        for _ in 0..<5000 where await sidebar.certificatePin(for: spec.id) != nil {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        #expect(await sidebar.certificatePin(for: spec.id) == nil)
+        try await sidebar.storeCertificatePin(pin, acceptedFor: spec)
+        #expect(try await ConnectionLibrary(directory: folder).certificatePin(for: spec.id) == pin)
+        call.reply(.done)
+        try await connecting.value
+    }
+
     @Test("A listing on this Mac goes on while the engine gets a new session")
     func renewedSession() async throws {
         engine.start()
