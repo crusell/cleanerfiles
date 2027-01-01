@@ -1441,7 +1441,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
   - [ ] Drags between two panes of the app use the private type and create no promise job (unit test on the drop path).
   - [ ] Manual check: drag a remote folder with 50 files from an SFTP pane to the Desktop; one job appears in the transfer panel and the folder appears on the Desktop when it completes; dragging the same folder to the Dock's Trash does nothing.
 - **Note from `M2-T23`**: `FileViewController.dragOperations` offers copy, move and link for every entry, to other apps too. A remote entry writes only the private type now, so no other app can take it; with a promise the mask has to be copy only outside the app (ui.md section 4.1). Copy and Copy Path are not available on servers yet.
-- **Result** (2027-01-01): `PromisedItemWriter` in `PaneUI` is the provider, because `AppCore` has no AppKit, and `FileCommandsModel.fulfilPromise` runs the job. The source mask follows the folder in which the drag began. Copy works on servers. The receiver of a promise holds a coordinated access to the destination, so the `JobSpec` has `destinationIsHeld` (`local-files.md` section 5.1). Limit: a job that goes on after the app was quit, or whose submit got no reply, keeps it, so its last steps are not coordinated. Open: each dragged item is a job, and the journal keeps 1,000 ended jobs, so a drag of more removes older ones from the history; a receiver in a sandbox may name a folder in its container, which the engine may not write to (`local-files.md` section 11.4), not tried. Open, for the check at the screen: the drags to the Desktop and to the Dock's Trash; whether the Finder itself holds the access, which was measured only with the same file coordinator calls; what the Finder does with a promised folder that fails halfway.
+- **Result** (2027-01-01): `PromisedItemWriter` in `PaneUI` is the provider, because `AppCore` has no AppKit, and `FileCommandsModel.fulfilPromise` runs the job. The source mask follows the folder in which the drag began. Copy works on servers. The receiver of a promise holds a coordinated access to the destination, so the `JobSpec` has `destinationIsHeld` (`local-files.md` section 5.1). Limit: a job that goes on after the app was quit, or whose submit got no reply, keeps it, so its last steps are not coordinated. Open: each dragged item is a job, and the journal keeps 1,000 ended jobs, so a drag of more removes older ones from the history, also failed ones that wait for Retry (`M3-T29`); a receiver in a sandbox may name a folder in its container, which the engine may not write to (`local-files.md` section 11.4), not tried. Open, for the check at the screen: the drags to the Desktop, into an app in a sandbox and to the Dock's Trash; whether the Finder itself holds the access, which was measured only with the same file coordinator calls; what the Finder does with a promised folder that fails halfway.
 - **Out of scope**: Promises for archive members (`M7-T05` reuses this code).
 
 #### M3-T25: Remote-to-remote transfers and crash recovery with a server
@@ -1495,6 +1495,17 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Acceptance criteria**:
   - [ ] `swift test --filter 'Unit_Transfer_DirectMode'` passes: the option is off by default and never set by the engine; an item that fails because of the temporary name or the last rename offers "Retry writing directly"; the journal marks the item as a direct partial; after a cancel no incomplete file stays; the user is told before accepting that an existing file can be lost.
 - **Out of scope**: Turning the option on by itself after a failure.
+
+#### M3-T29: Completed jobs leave the history before failed ones
+
+- **Goal**: Many small completed jobs, such as those of a large drag to another app, do not push a failed job with its partial data out of the history.
+- **Modules and files**: `Sources/TransferEngine/Journal/` (`jobsOverLimit`); `Tests/TransferEngineTests/`; `docs/transfers.md` (the retention rule).
+- **Depends on**: M3-T24.
+- **Read first**: `transfers.md` sections 14.2 and 24 (decision 16).
+- **Acceptance criteria**:
+  - [ ] `swift test --filter TransferEngineTests` passes with a test in which a job that failed first is followed by 1,200 completed ones: 1,000 terminal jobs are left, the failed one is among them with its partial data, and Retry resumes it.
+  - [ ] With more than 1,000 jobs that did not complete, the oldest of them leave, so the limit holds.
+- **Out of scope**: Another limit; one job for all items of a drag.
 
 ## Milestone 4: Productivity features
 

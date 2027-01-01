@@ -313,6 +313,7 @@ On macOS 27, access to the data containers and group containers of apps from oth
 
 - Entering such a folder shows the "Access needed" state with the text that macOS protects other apps' data, and the guide of 11.2. There is no automatic retry.
 - Jobs that touch such folders fail item by item with `permissionDenied`; sync comparison lists them as unreadable; search skips them.
+- **Open**: an app in a sandbox that takes a promised file (ui.md section 4.2) may ask for it in its own container. Whether the engine may write there has not been tried.
 - The app's own container and group container are not affected.
 
 ## 12. Volumes and eject
