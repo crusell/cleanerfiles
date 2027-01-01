@@ -14,11 +14,12 @@ final class BackendRegistry: Sendable {
     init() {
         let local = LocalFS()
         let ftp = FTPLinks()
+        let ssh = SFTPLinks()
         state = Mutex(
             State(
                 fileSystems: [local.id: local],
                 factories: [
-                    .sftp: SFTPLinks().makeLink, .ftp: ftp.makeLink, .ftpsExplicit: ftp.makeLink,
+                    .sftp: ssh.makeLink, .scp: ssh.makeLegacyLink, .ftp: ftp.makeLink, .ftpsExplicit: ftp.makeLink,
                     .ftpsImplicit: ftp.makeLink,
                 ]))
     }

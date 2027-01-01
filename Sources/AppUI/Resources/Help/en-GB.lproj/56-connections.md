@@ -21,6 +21,10 @@ SFTP and SCP connections have these choices.
 - **Agent** uses the keys of your SSH agent.
 - **Ask Each Time** asks you whenever you connect, and remembers nothing. Only SFTP has it.
 
+## A server without SFTP
+
+Some servers offer SSH but not SFTP. With **Use SCP when SFTP is not available** on, an SFTP connection to such a server uses SCP instead. The first time, CleanerFiles has to log in twice to find this out, so it may ask for your password or one-time code twice. It then remembers the server until you quit CleanerFiles or change the connection, and logs in once. With the setting off, the connection does not open. To log in once from the start, change the connection's protocol to **SCP**.
+
 ## FTP and FTPS
 
 - **FTP** is the old protocol without protection. Use it only if the server offers nothing else.

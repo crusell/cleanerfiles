@@ -64,12 +64,15 @@ struct Unit_Engine_SFTPLink {
 
     // MARK: The factory
 
-    @Test func onlySFTPAndFTPHaveAFactory() throws {
+    @Test func onlySFTPSCPAndFTPHaveAFactory() throws {
         let registry = BackendRegistry()
         let context = BackendContext(ssh: SSHPoolHarness.settings("/nowhere", knownHosts: "known_hosts"))
-        #expect(try registry.makeLink(for: ConnectionSpec(protocol: .sftp, host: "h"), context) is SSHLink)
-        let ftp: Set<ConnectionProtocol> = [.ftp, .ftpsExplicit, .ftpsImplicit]
-        for other in ConnectionProtocol.allCases where other != .sftp && !ftp.contains(other) {
+        #expect(try registry.makeLink(for: ConnectionSpec(protocol: .sftp, host: "h"), context) is SFTPLink)
+        var legacy = ConnectionSpec(protocol: .scp, host: "h")
+        legacy.options = .scp(SSHOptions())
+        #expect(try registry.makeLink(for: legacy, context) is SSHLink)
+        let others: Set<ConnectionProtocol> = [.sftp, .scp, .ftp, .ftpsExplicit, .ftpsImplicit]
+        for other in ConnectionProtocol.allCases where !others.contains(other) {
             #expect(throws: VFSError.unsupported(operation: "connect")) {
                 try registry.makeLink(for: ConnectionSpec(protocol: other, host: "h"), context)
             }
@@ -193,17 +196,19 @@ struct Unit_Engine_SFTPLink {
 
     // MARK: Helpers
 
-    /// Notes which servers there are when only the master has a channel.
+    /// Notes the server of the master's channel.
     private struct WatchedLink: BackendLink {
-        let link: SSHLink
+        let link: SFTPLink
         let client: Client
         let serversOfMaster: Recorder<Set<pid_t>>
 
         func connect(prompts: ConnectionPrompts) async throws {
             try await link.connect(prompts: prompts)
-            // The channel of the master opens a little after the login.
-            try await waitUntil { (try? await client.sftpServers().count) == 1 }
-            serversOfMaster.append(try await client.sftpServers())
+            // The master's channel and the first session, which the link opened to see that the server has SFTP.
+            // Every channel's server is a child of the same `sshd`, so only the order tells them apart: the master's
+            // came first, and this `sshd` numbers its processes in order.
+            try await waitUntil { (try? await client.sftpServers().count) == 2 }
+            serversOfMaster.append([try #require(try await client.sftpServers().min())])
         }
 
         func openSession() async throws -> BackendSession { try await link.openSession() }
@@ -217,7 +222,7 @@ struct Unit_Engine_SFTPLink {
 
         let spec: ConnectionSpec
         let app = AppDouble()
-        let links = Recorder<SSHLink>()
+        let links = Recorder<SFTPLink>()
         let serversOfMaster = Recorder<Set<pid_t>>()
         private let pools: ConnectionPools
         private let broker: PromptBroker
@@ -229,7 +234,7 @@ struct Unit_Engine_SFTPLink {
             pools = ConnectionPools(
                 localFileSystem: { InMemoryFileSystem() },
                 makeLink: { [links, serversOfMaster] spec, _ in
-                    let link = try #require(try client.registry.makeLink(for: spec, client.context) as? SSHLink)
+                    let link = try #require(try client.registry.makeLink(for: spec, client.context) as? SFTPLink)
                     links.append(link)
                     return WatchedLink(link: link, client: client, serversOfMaster: serversOfMaster)
                 })
