@@ -60,7 +60,7 @@ enum Operation: Codable, Sendable {
                           baseline: Snapshot, ifRemoteChanged: RemoteChangePolicy)  // .ask or .overwrite
 }
 
-struct SourceRef   { var location: Location; var newName: FileName? }   // newName for Duplicate and "copy as"
+struct SourceRef   { var location: Location; var newName: FileName? }   // newName for "copy as"; Duplicate uses keepBoth without it
 struct RenamePair  { var from: FileName; var to: FileName }
 struct SymlinkSpec { var at: Location; var target: String }             // target text is stored as given, never resolved
 struct SyncOverride { var entryIndex: Int; var action: SyncPlanEntry.Action }   // a row the user changed in the preview (section 18.6)
