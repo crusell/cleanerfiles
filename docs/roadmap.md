@@ -1021,7 +1021,7 @@ All spike tasks share these rules: the build under test is Developer ID signed, 
 - **Read first**: `transfers.md` section 5.1; DS 12.2.
 - **Acceptance criteria**:
   - [x] `swift test --filter 'Unit_App_TransferLists'` passes: a saved list returns its entries and conflict policy after a restart; opening it twice adds each entry once; opening it leaves the list unchanged; saving is refused with a reason while a move is prepared; saving under an existing name asks first; rename and delete work.
-  - [ ] Manual step on the debug bundle: save a list with "Replace", start it, change a source file, open the list again and press Go, expected: the destination has the changed file and no question is asked. Look also at the questions before a list is replaced and before one is deleted, and choose Manage Lists while an eject alert is open, expected: the sheet comes when the alert has closed.
+  - [ ] Manual step on the debug bundle: save a list with "Replace", start it, change a source file, open the list again and press Go, expected: the destination has the changed file and no question is asked. Look also at the questions before a list is replaced and before one is deleted, and choose Manage Lists while an eject alert is open, expected: the sheet comes when the alert has closed. With a file selected in the pane, press ⌘⌫ in the field of Save as List and in a password sheet, expected: only the text changes.
 - **Out of scope**: iCloud sync of lists; starting lists at a set time.
 
 #### M2-T27: `TransferEngine`: resume as a choice

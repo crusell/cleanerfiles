@@ -10,14 +10,10 @@ struct TransferListSheets: ViewModifier {
         content.sheet(item: $window.transferListSheet) { sheet in
             if let prepared = window.prepared {
                 let close = { window.transferListSheet = nil }
-                Group {
-                    switch sheet {
-                    case .save: SaveListView(prepared: prepared, save: window.saveTransferList, close: close)
-                    case .manage: ManageListsView(prepared: prepared, close: close)
-                    }
+                switch sheet {
+                case .save: SaveListView(prepared: prepared, save: window.saveTransferList, close: close)
+                case .manage: ManageListsView(prepared: prepared, close: close)
                 }
-                .onAppear { window.transferListSheetIsShown = true }
-                .onDisappear { window.transferListSheetIsShown = false }
             }
         }
     }

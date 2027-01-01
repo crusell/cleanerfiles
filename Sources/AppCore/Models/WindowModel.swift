@@ -55,6 +55,9 @@ public final class WindowModel {
     public var frame: String?
     /// Set by whoever sees the first responder.
     public var keyFocus = KeyFocus.elsewhere
+    /// Whether a sheet or an alert hangs on the window and has its keyboard. `keyFocus` knows nothing of it. Set by
+    /// whoever shows the window.
+    public var hasSheet = false
     /// Asks whoever shows the window to close it, which it may refuse.
     @ObservationIgnored public var onCloseRequest: (() -> Void)?
     /// Moves the focus to the file view of the active pane.
@@ -83,8 +86,6 @@ public final class WindowModel {
     public var preparedListHasFocus = false
     /// To be shown over the window.
     public var transferListSheet: TransferListSheet?
-    /// It can have to wait for another sheet.
-    public var transferListSheetIsShown = false
     public let fileCommands: FileCommandsModel
     public let undo: UndoModel
 

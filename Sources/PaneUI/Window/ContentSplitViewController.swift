@@ -186,6 +186,11 @@ public final class ContentSplitViewController: NSSplitViewController {
             self, selector: #selector(windowDidBecomeKey), name: NSWindow.didBecomeKeyNotification, object: shown)
         center.addObserver(
             self, selector: #selector(windowWillClose), name: NSWindow.willCloseNotification, object: shown)
+        center.addObserver(
+            self, selector: #selector(sheetWillBegin), name: NSWindow.willBeginSheetNotification, object: shown)
+        center.addObserver(
+            self, selector: #selector(sheetDidEnd), name: NSWindow.didEndSheetNotification, object: shown)
+        window.model.hasSheet = shown.attachedSheet != nil
         recordFrame()
         window.didOpen()
         if shown.isKeyWindow { window.didBecomeKey() }
@@ -195,6 +200,15 @@ public final class ContentSplitViewController: NSSplitViewController {
         // Full screen is not where the window goes back to.
         guard let connected, !connected.styleMask.contains(.fullScreen) else { return }
         window.model.frame = connected.frameDescriptor
+    }
+
+    @objc private func sheetWillBegin() { window.model.hasSheet = true }
+
+    @objc private func sheetDidEnd() {
+        // In the next turn, when the next sheet hangs on the window if one has waited.
+        Task { [weak self] in
+            if let self { window.model.hasSheet = connected?.attachedSheet != nil }
+        }
     }
 
     @objc private func windowDidBecomeKey() { window.didBecomeKey() }
