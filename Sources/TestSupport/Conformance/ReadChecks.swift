@@ -136,7 +136,7 @@ extension Conformance {
         for link in [SeedTree.goodLink, SeedTree.danglingLink, SeedTree.loopingLink] {
             let entry = try await fileSystem.stat(context.seed(link.name), followSymlinks: false)
             try context.require(
-                entry.kind == .symlink && entry.symlinkTarget == link.target,
+                entry.kind == .symlink && entry.symlinkTarget == context.subject.seedLinkTarget(link.target),
                 "\(link.name) is a \(entry.kind) to \(entry.symlinkTarget ?? "nothing")")
         }
         let target = try await fileSystem.stat(context.seed(SeedTree.goodLink.name), followSymlinks: true)

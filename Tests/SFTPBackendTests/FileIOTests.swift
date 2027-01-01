@@ -24,7 +24,7 @@ struct Unit_SFTP_FileIO {
         arguments: [
             (.noSuchFile, .notFound(someFile)),
             (.permissionDenied, .permissionDenied(someFile)),
-            (.badMessage, .protocolViolation(detail: "SFTP server calls READ a bad message")),
+            (.badMessage, refused(5)),
             (.noConnection, .connectionLost),
             (.connectionLost, .connectionLost),
             (.unsupported, .unsupported(operation: "READ")),

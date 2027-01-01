@@ -21,6 +21,9 @@ struct ForwardingFileSystem: FileSystem {
     var removeOverride: (@Sendable (_ base: any FileSystem, VFSPath) async throws -> Void)?
     var uploadOffsetOverride: (@Sendable (_ base: any FileSystem, VFSPath, String) async throws -> UInt64?)?
     var renameOverride: (@Sendable (_ base: any FileSystem, VFSPath, VFSPath, Bool) async throws -> Void)?
+    var createSymlinkOverride: (@Sendable (_ base: any FileSystem, VFSPath) async throws -> Void)?
+    /// Applied to the target of every link that `stat` returns.
+    var mapLinkTarget: @Sendable (String) -> String = { $0 }
     var trashOverride: (@Sendable (VFSPath) async throws -> VFSPath?)?
 
     init(_ base: any FileSystem) {
@@ -50,7 +53,12 @@ struct ForwardingFileSystem: FileSystem {
     }
 
     func stat(_ path: VFSPath, followSymlinks: Bool) async throws -> Entry {
-        try await base.stat(mapped(path), followSymlinks: followSymlinks)
+        let entry = try await base.stat(mapped(path), followSymlinks: followSymlinks)
+        guard let target = entry.symlinkTarget else { return entry }
+        return Entry(
+            name: entry.name, kind: entry.kind, size: entry.size, modified: entry.modified,
+            created: entry.created, permissions: entry.permissions, symlinkTarget: mapLinkTarget(target),
+            isHidden: entry.isHidden, backendSpecific: entry.backendSpecific)
     }
 
     func makeName(_ display: String) async throws -> FileName {
@@ -128,6 +136,7 @@ struct ForwardingFileSystem: FileSystem {
     }
 
     func createSymlink(at path: VFSPath, target: String) async throws {
+        if let createSymlinkOverride { return try await createSymlinkOverride(base, mapped(path)) }
         try await base.createSymlink(at: mapped(path), target: target)
     }
 }

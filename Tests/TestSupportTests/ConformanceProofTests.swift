@@ -146,6 +146,43 @@ struct Unit_VFS_ConformanceProof {
         #expect(await (try check(id)).run(subject).isFailed)
     }
 
+    /// As SFTPGo: it shows links with another text for the target, and makes none.
+    @Test func linksThatTheServerShowsButDoesNotMake() async throws {
+        let subject = try await InMemorySubjects.fresh(name: "links", capabilities: .inMemoryDefault)
+        func refusing(_ body: @escaping @Sendable (any FileSystem, VFSPath) async throws -> Void = { _, _ in })
+            -> ConformanceSubject
+        {
+            InMemorySubjects.wrapping(subject) { base in
+                var fileSystem = ForwardingFileSystem(base)
+                fileSystem.mapLinkTarget = { "/seed/\($0)" }
+                fileSystem.createSymlinkOverride = { base, path in
+                    if (try? await base.stat(path, followSymlinks: false)) != nil { throw VFSError.alreadyExists(path) }
+                    try await body(base, path)
+                    throw VFSError.unsupported(operation: "SYMLINK")
+                }
+                return fileSystem
+            }
+        }
+        func declared(_ subject: ConformanceSubject) -> ConformanceSubject {
+            var subject = subject
+            subject.refusesToMakeLinks = true
+            subject.seedLinkTarget = { "/seed/\($0)" }
+            return subject
+        }
+
+        for id in ["C09", "C25", "C42"] {
+            let check = try check(id)
+            #expect(await check.run(subject) == .passed, "\(id)")
+            #expect(await check.run(refusing()).isFailed, "\(id) without the declaration")
+            #expect(await check.run(declared(refusing())) == .passed, "\(id)")
+            #expect(await check.run(declared(subject)).isFailed, "\(id) of a server that makes links")
+        }
+        let leaving = refusing { base, path in try await base.writeFile(path, Data()) }
+        for id in ["C25", "C42"] {
+            #expect(await (try check(id)).run(declared(leaving)).isFailed, "\(id)")
+        }
+    }
+
     // MARK: - Interrupted writes
 
     /// The in-memory file system as it stands passes these checks too, as the s3 subject.
