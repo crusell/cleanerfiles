@@ -151,7 +151,7 @@ struct Unit_App_TestConnection {
         fixture.model.startTest()
         #expect(fixture.model.test.state == .idle)
 
-        let other = ConnectionSpec(protocol: .ftpsExplicit, host: "ftp.example.org")
+        let other = ConnectionSpec(protocol: .s3, host: "s3.example.org")
         _ = try await fixture.select(try await fixture.save(other).id)
         fixture.model.startTest()
         #expect(fixture.model.test.state == .idle)

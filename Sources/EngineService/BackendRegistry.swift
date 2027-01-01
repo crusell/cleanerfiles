@@ -13,7 +13,14 @@ final class BackendRegistry: Sendable {
 
     init() {
         let local = LocalFS()
-        state = Mutex(State(fileSystems: [local.id: local], factories: [.sftp: SFTPLinks().makeLink]))
+        let ftp = FTPLinks()
+        state = Mutex(
+            State(
+                fileSystems: [local.id: local],
+                factories: [
+                    .sftp: SFTPLinks().makeLink, .ftp: ftp.makeLink, .ftpsExplicit: ftp.makeLink,
+                    .ftpsImplicit: ftp.makeLink,
+                ]))
     }
 
     /// Replaces a file system with the same id.

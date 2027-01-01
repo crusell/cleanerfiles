@@ -401,6 +401,22 @@ struct Unit_Engine_Pool {
             harness.states(id) == [.connecting, .connected, .disconnected(.idle), .connecting, .connected])
     }
 
+    /// The app has deleted it, so it must not excuse a certificate after the idle disconnect, and the next `connect`
+    /// without it is the same connection.
+    @Test func aStalePinIsNotUsedAgain() async throws {
+        let harness = PoolHarness()
+        let spec = PoolHarness.spec()
+        harness.server.set { $0.connectSteps = [.pinIsStale] }
+        try await harness.connect(spec, pin: Data([1])).value
+        try await harness.connect(spec).value
+        #expect(harness.server.state.withLock { $0.pins } == [Data([1])])
+        try await harness.clock.waitForSleep(Self.idleTime)
+        harness.clock.advance(by: Self.idleTime)
+        try await harness.waitForState(.disconnected(.idle), spec.id)
+        try await harness.stat(spec.id)
+        #expect(harness.server.state.withLock { $0.pins } == [Data([1]), nil])
+    }
+
     @Test func aRequestStartsThePeriodAnew() async throws {
         let harness = PoolHarness()
         let id = try await harness.connected()

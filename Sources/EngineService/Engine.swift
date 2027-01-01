@@ -38,7 +38,12 @@ final class Engine: Sendable {
             clock: clock, localFileSystem: { try backends.fileSystem(.local) },
             makeLink: { [greeting] spec, certificatePin in
                 let ssh = runtimeDirectory.flatMap { Self.sshSettings(greeting, runtimeDirectory: $0) }
-                return try backends.makeLink(for: spec, BackendContext(certificatePin: certificatePin, ssh: ssh))
+                var context = BackendContext(certificatePin: certificatePin, ssh: ssh)
+                if let hello = greeting.hello.withLock({ $0 }) {
+                    // Zero would send without a pause.
+                    context.keepAlive = .seconds(max(1, hello.settings.keepAliveSeconds))
+                }
+                return try backends.makeLink(for: spec, context)
             })
         jobs = JobHost(
             sessions: pools, clock: clock, activeFileSystemsChanged: { [pools] in pools.jobFileSystemsChanged() })

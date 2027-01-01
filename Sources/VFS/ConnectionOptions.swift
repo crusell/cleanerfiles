@@ -3,6 +3,17 @@ import Foundation
 public enum ConnectionProtocol: String, Codable, CaseIterable, Sendable {
     case sftp, scp, ftp, ftpsExplicit, ftpsImplicit, s3, webdav, smb
 
+    /// nil for a protocol whose port comes from a URL.
+    public var defaultPort: UInt16? {
+        switch self {
+        case .sftp, .scp: SSHOptions.defaultPort
+        case .ftp, .ftpsExplicit: 21
+        case .ftpsImplicit: 990
+        case .s3, .webdav: nil
+        case .smb: 445
+        }
+    }
+
     /// macOS mounts the share, and there is no backend (ADR 0020).
     public var isMountedBySystem: Bool { self == .smb }
 
@@ -102,7 +113,9 @@ public enum ConnectionOptions: Hashable, Sendable {
     case sftp(SFTPOptions)
     case scp(SSHOptions)
     case smb(SMBOptions)
-    /// FTP, FTPS, S3 and WebDAV, until M5-T13 and M6-T14 add their records.
+    /// For `ftp`, `ftpsExplicit` and `ftpsImplicit`.
+    case ftp(FTPOptions)
+    /// S3 and WebDAV, until M6-T14 adds their records.
     case none
 
     public static func defaults(for protocol: ConnectionProtocol) -> ConnectionOptions {
@@ -110,7 +123,8 @@ public enum ConnectionOptions: Hashable, Sendable {
         case .sftp: .sftp(SFTPOptions())
         case .scp: .scp(SSHOptions())
         case .smb: .smb(SMBOptions())
-        case .ftp, .ftpsExplicit, .ftpsImplicit, .s3, .webdav: .none
+        case .ftp, .ftpsExplicit, .ftpsImplicit: .ftp(FTPOptions())
+        case .s3, .webdav: .none
         }
     }
 
@@ -119,7 +133,12 @@ public enum ConnectionOptions: Hashable, Sendable {
         switch self {
         case .sftp(let options): options.ssh
         case .scp(let options): options
-        case .smb, .none: nil
+        case .smb, .ftp, .none: nil
         }
+    }
+
+    /// nil for a protocol that is not FTP.
+    public var ftp: FTPOptions? {
+        if case .ftp(let options) = self { options } else { nil }
     }
 }

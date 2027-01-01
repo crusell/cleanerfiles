@@ -128,7 +128,7 @@ struct Unit_Engine_PoolRouting: JobFixtures {
         #expect(server.opened == 1, "It uses the browse session")
     }
 
-    @Test(arguments: [ConnectionProtocol.smb, .ftp])
+    @Test(arguments: [ConnectionProtocol.smb, .scp])
     func aProtocolWithoutAFactoryIsUnsupported(_ kind: ConnectionProtocol) async throws {
         let client = sayHello()
         let spec = ConnectionSpec(protocol: kind, host: "example.org")

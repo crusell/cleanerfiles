@@ -9,7 +9,7 @@ import VFS
 @testable import AppUI
 
 /// The editor of one connection in a window that is never ordered in.
-@MainActor private struct EditorScreen {
+@MainActor struct EditorScreen {
     let panel: NSPanel
 
     init(_ fixture: ConnectionsFixture, _ editor: ConnectionEditorModel) {
@@ -135,10 +135,11 @@ struct Unit_App_ConnectionEditorView {
         #expect(screen.texts.contains("Encrypted"))
     }
 
-    @Test("Protocol offers SFTP and SCP, and SCP has no Ask Each Time")
+    @Test("Protocol offers SFTP, SCP, FTP and FTPS, and SCP has no Ask Each Time")
     func choices() {
-        #expect(ConnectionFieldView.protocols(with: .sftp) == [.sftp, .scp])
-        #expect(ConnectionFieldView.protocols(with: .ftp) == [.sftp, .scp, .ftp])
+        #expect(ConnectionFieldView.protocols(with: .sftp) == [.sftp, .scp, .ftp, .ftpsExplicit, .ftpsImplicit])
+        #expect(
+            ConnectionFieldView.protocols(with: .s3) == [.sftp, .scp, .ftp, .ftpsExplicit, .ftpsImplicit, .s3])
         #expect(ConnectionFieldView.authentications(of: .sftp).count == 4)
         #expect(!ConnectionFieldView.authentications(of: .scp).contains(.askEachTime))
     }
@@ -300,14 +301,94 @@ struct Unit_App_ConnectionEditorView {
         let scpScreen = EditorScreen(fixture, scp)
         #expect(scpScreen.texts.contains { $0.hasPrefix("SCP can’t list folders on its own.") })
 
-        let other = try await fixture.editor(ConnectionSpec(protocol: .ftp, host: "ftp.example.org"))
+        let other = try await fixture.editor(ConnectionSpec(protocol: .s3, host: "s3.example.org"))
         let screen = EditorScreen(fixture, other)
         #expect(screen.texts.contains("The settings of this protocol cannot be edited yet."))
         #expect(!screen.texts.contains("Encrypted"))
-        #expect(screen.popUps("Protocol") == ["FTP"])
-        // Nothing can be tested without a form, and 22 is not its port.
+        #expect(screen.popUps("Protocol") == ["S3"])
+        // Nothing can be tested without a form, and it has no port of its own.
         #expect(scpScreen.panel.elements.hasButton("Test Connection"))
         #expect(!screen.panel.elements.hasButton("Test Connection"))
-        #expect(ConnectionEditorTexts.placeholder(.port, of: .ftpsExplicit) == nil)
+        #expect(ConnectionEditorTexts.placeholder(.port, of: .s3) == nil)
+    }
+}
+
+private let ftpForms: [(ConnectionProtocol, Bool)] = [
+    (.ftp, false), (.ftp, true), (.ftpsExplicit, false), (.ftpsImplicit, false),
+]
+
+private let unencryptedWarning = "Plain FTP sends passwords unencrypted."
+
+private func ftpConnection(_ protocol: ConnectionProtocol, anonymous: Bool = false) -> ConnectionSpec {
+    var spec = ConnectionSpec(protocol: `protocol`, host: "example.org")
+    spec.user = "demo"
+    var options = FTPOptions()
+    options.anonymous = anonymous
+    spec.options = .ftp(options)
+    return spec
+}
+
+extension Unit_App_ConnectionEditorView {
+    @Test("FTP and FTPS fields have their controls with the documented defaults", arguments: ftpForms)
+    func ftpControls(_ protocol: ConnectionProtocol, _ anonymous: Bool) async throws {
+        let fixture = try await ConnectionsFixture()
+        let spec = ftpConnection(`protocol`, anonymous: anonymous)
+        let screen = EditorScreen(fixture, try await fixture.editor(spec))
+        let popUps = ["Mode": "Passive", "Encoding": "UTF-8", "List command": "Automatic"]
+        for (label, value) in popUps {
+            #expect(screen.popUps(label) == [value], "\(label): \(screen.popUps(label))")
+        }
+        let timeZone = try #require(screen.control("Server time zone") as? NSTextField)
+        #expect(timeZone.stringValue == "UTC" && timeZone.isEditable)
+        let keepAlive = try #require(screen.control("Keep-alive during transfers") as? NSSwitch)
+        #expect(keepAlive.state == .on)
+        let toggle = try #require(screen.control("Anonymous") as? NSSwitch)
+        #expect(toggle.state == (anonymous ? .on : .off))
+        #expect((screen.control("User") == nil) == anonymous)
+        #expect((screen.control("Password") == nil) == anonymous)
+        #expect(screen.control("Use ~/.ssh/config for this host") == nil)
+        let port = try #require(screen.control("Port") as? NSTextField)
+        #expect(
+            (port.placeholderString ?? port.placeholderAttributedString?.string)
+                == (`protocol` == .ftpsImplicit ? "990" : "21"))
+    }
+
+    @Test("Plain FTP has the warning and Not encrypted, FTPS has Encrypted", arguments: ftpForms)
+    func warningBanner(_ protocol: ConnectionProtocol, _ anonymous: Bool) async throws {
+        let fixture = try await ConnectionsFixture()
+        let screen = EditorScreen(
+            fixture, try await fixture.editor(ftpConnection(`protocol`, anonymous: anonymous)))
+        let isPlain = `protocol` == .ftp
+        #expect(screen.texts.contains(unencryptedWarning) == isPlain)
+        #expect(screen.texts.contains("Not encrypted") == isPlain)
+        #expect(screen.texts.contains("Encrypted") == !isPlain)
+    }
+
+    @Test("The warning has no control that closes it")
+    func warningStays() async throws {
+        let fixture = try await ConnectionsFixture()
+        var buttons: [[String]] = []
+        for `protocol` in [ConnectionProtocol.ftp, .ftpsExplicit] {
+            let screen = EditorScreen(fixture, try await fixture.editor(ftpConnection(`protocol`)))
+            buttons.append(screen.panel.elements.filter { $0.role == .button }.map { $0.label ?? "" })
+        }
+        #expect(buttons[0] == buttons[1])
+    }
+
+    @Test("A missing user of FTP is said in its field")
+    func missingUser() {
+        #expect(ConnectionEditorTexts.placeholder(.user, of: .ftp) == "Needed unless Anonymous is on")
+        #expect(ConnectionEditorTexts.placeholder(.user, of: .sftp) == "From ~/.ssh/config or your user name")
+        #expect(ConnectionEditorTexts.placeholder(.user, of: .s3) == nil)
+    }
+
+    @Test("Each option name is readable")
+    func optionNames() {
+        #expect(
+            FTPOptions.Encoding.allCases.map(ConnectionEditorTexts.name) == [
+                "UTF-8", "Windows-1252", "ISO 8859-1", "CP437", "Windows-1251", "Shift JIS", "GBK", "Big5", "EUC-KR",
+            ])
+        #expect(FTPOptions.Mode.allCases.map(ConnectionEditorTexts.name) == ["Passive", "Active"])
+        #expect(FTPOptions.ListCommand.allCases.map(ConnectionEditorTexts.name) == ["Automatic", "LIST -a", "LIST"])
     }
 }

@@ -1,5 +1,6 @@
 import AppCore
 import AppKit
+import VFS
 
 /// The SwiftUI parts of a pane (ui.md section 17, decision 1). AppUI implements it, so that PaneUI stays AppKit-only.
 @MainActor
@@ -13,6 +14,9 @@ public protocol PaneChromeProvider {
     func searchBar(in folder: PaneFolder) -> NSViewController?
     /// The content of the panel below the panes. Asked when the panel is first shown. nil: no panel.
     func bottomPanel(in window: MainWindow) -> NSViewController?
+    /// Whether everything on this file system travels in clear text. Read while the pane observes, so that it follows a
+    /// new connect. Every provider has to answer: none may leave the indicator out by mistake.
+    func isUnencrypted(_ fileSystem: FileSystemID) -> Bool
     /// The title of a command in the context menu. `hasTrash`: whether the folder has a Trash (Move to Trash or Delete…).
     func contextMenuTitle(for id: String, hasTrash: Bool) -> String
 }

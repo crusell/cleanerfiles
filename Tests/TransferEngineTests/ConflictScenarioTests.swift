@@ -557,9 +557,82 @@ struct Unit_Transfer_ConflictsScenarios: SchedulerFixtures {
         #expect(try await folders.sourceTree() == source)
     }
 
-    /// The server has made the file, but nobody has heard of it.
+    /// The server has made the file, but nobody has heard of it. While it is empty it is ours, and nobody is asked. Once
+    /// somebody else, perhaps another Mac with the same file, has written to it, the user is.
     @Test(arguments: WayOut.allCases, [false, true])
-    func aPartialFileOfALostCallIsAskedAbout(_ wayOut: WayOut, isMove: Bool) async throws {
+    func aPartialFileOfALostCallIsAskedAboutIfItHasContent(_ wayOut: WayOut, isMove: Bool) async throws {
+        try await withLostCall(isMove: isMove) { folders, test, job in
+            try await folders.memoryTo.put(Data("other".utf8), at: "to/.X.cfmpart")
+            await test.setConnected(true, far)
+            await test.passBackOff()
+            let question = try await test.conflicts(1)[0]
+            #expect(question.kind == .partialExists)
+            try await test.answer(question, wayOut.decision)
+            #expect(try await test.ended(job).job.state == .completed)
+            #expect(test.conflicts.value.count == 1)
+            #expect(
+                try await folders.destinationTree()
+                    == (wayOut == .skip ? [".X.cfmpart": text("other")] : ["X": text("whole")]))
+            #expect(try await folders.sourceTree() == (isMove && wayOut == .startOver ? [:] : ["X": text("whole")]))
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func anEmptyPartialFileOfALostCallIsTheItems(isMove: Bool) async throws {
+        try await withLostCall(isMove: isMove) { folders, test, job in
+            await test.setConnected(true, far)
+            await test.passBackOff()
+            let ended = try await test.ended(job)
+            #expect(ended.job.state == .completed)
+            #expect(test.conflicts.value.isEmpty)
+            #expect(try await folders.destinationTree() == ["X": text("whole")])
+            #expect(try await folders.sourceTree() == (isMove ? [:] : ["X": text("whole")]))
+        }
+    }
+
+    /// What is known of the file outlives the last attempt and a Retry of the user.
+    @Test func aRetryAfterLostCallsKnowsTheEmptyPartialFile() async throws {
+        var folders = try await Folders(.copyBetween, ["X": text("whole")], [:], far: far)
+        let isBroken = Watched(true)
+        let memory = folders.memoryTo
+        folders.to.before = { call in
+            guard call.operation == .openWrite, isBroken.value else { return }
+            try await memory.writeFile(call.paths[0], Data())
+            throw VFSError.timedOut
+        }
+        try await withDataPath(folders.from, folders.to) { test in
+            let job = try await test.queue.submit(JobSpec(operation: folders.operation("X")))
+            while try await test.queue.jobs().first?.state.isTerminal != true {
+                test.time.advance(by: .seconds(60))
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            #expect(try await folders.destinationTree() == [".X.cfmpart": text("")])
+            isBroken.update { $0 = false }
+            let end = try await test.retry(job)
+            #expect(end.state == .completed)
+            #expect(test.conflicts.value.isEmpty)
+        }
+        #expect(try await folders.destinationTree() == ["X": text("whole")])
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func aCancelRemovesAPartialFileOfALostCallOnlyIfItIsEmpty(isMove: Bool, hasContent: Bool) async throws {
+        try await withLostCall(isMove: isMove) { folders, test, job in
+            if hasContent { try await folders.memoryTo.put(Data("other".utf8), at: "to/.X.cfmpart") }
+            try await test.queue.cancel(job)
+            await test.setConnected(true, far)
+            // Nothing of the item is left to do.
+            try await waitUntil { try await test.queue.items(of: job).allSatisfy { $0.tempName == nil } }
+            #expect(test.conflicts.value.isEmpty)
+            #expect(try await folders.destinationTree() == (hasContent ? [".X.cfmpart": text("other")] : [:]))
+            #expect(try await folders.sourceTree() == ["X": text("whole")])
+        }
+    }
+
+    /// `body` begins when the connection is lost and the job waits for it. The temporary file is there, and empty.
+    private func withLostCall(
+        isMove: Bool, _ body: (Folders, TestQueue, JobID) async throws -> Void
+    ) async throws {
         var folders = try await Folders(
             isMove ? .moveBetween : .copyBetween, ["X": text("whole")], [:], far: far)
         let hasFailed = Watched(false)
@@ -575,21 +648,10 @@ struct Unit_Transfer_ConflictsScenarios: SchedulerFixtures {
         try await withDataPath(folders.from, folders.to) { test in
             sessions.update { $0 = test.sessions }
             let job = try await test.queue.submit(JobSpec(operation: folders.operation("X")))
-            let waiting = try await test.item(of: job, in: .waitingForConnection)
-            #expect(waiting.tempName == nil)
+            _ = try await test.item(of: job, in: .waitingForConnection)
             #expect(try await folders.destinationTree() == [".X.cfmpart": text("")])
-
-            await test.setConnected(true, far)
-            await test.passBackOff()
-            let question = try await test.conflicts(1)[0]
-            #expect(question.kind == .partialExists)
-            try await test.answer(question, wayOut.decision)
-            #expect(try await test.ended(job).job.state == .completed)
-            #expect(test.conflicts.value.count == 1)
+            try await body(folders, test, job)
         }
-        #expect(
-            try await folders.destinationTree() == (wayOut == .skip ? [".X.cfmpart": text("")] : ["X": text("whole")]))
-        #expect(try await folders.sourceTree() == (isMove && wayOut == .startOver ? [:] : ["X": text("whole")]))
     }
 
     // MARK: - A folder into itself by a second route

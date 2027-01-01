@@ -141,6 +141,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Path" } }
       }
     },
+    "pane.path.unencrypted" : {
+      "comment" : "Indicator in the path bar of a connection without encryption, and its accessibility label. Beside an open lock.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not encrypted" } }
+      }
+    },
+    "pane.path.unencrypted.help" : {
+      "comment" : "Help tag of the indicator in the path bar of a connection without encryption.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Passwords and files of this connection travel unencrypted." } }
+      }
+    },
     "pane.preview.created" : {
       "comment" : "Line of the preview column. The argument is a date, already formatted.",
       "extractionState" : "manual",

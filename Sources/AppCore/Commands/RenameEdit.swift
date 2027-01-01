@@ -39,7 +39,11 @@ struct NameComparison {
 
     /// Unknown capabilities count as those of a file system that ignores case.
     init(_ capabilities: Capabilities?) {
-        caseSensitive = capabilities?.caseSensitive == true
+        self.init(caseSensitive: capabilities?.caseSensitive == true)
+    }
+
+    init(caseSensitive: Bool) {
+        self.caseSensitive = caseSensitive
     }
 
     /// Equal for names that cannot be in one folder together. Strings compare by canonical equivalence already.

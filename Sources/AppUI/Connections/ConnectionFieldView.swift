@@ -118,7 +118,9 @@ struct ConnectionFieldView: View {
                     }
                     .labelsHidden().fixedSize()
                     .accessibilityHint(message ?? "")
-                    if editor.draft.options.ssh != nil {
+                    if editor.draft.isUnencrypted {
+                        Label(ConnectionEditorTexts.text("connections.editor.unencrypted"), systemImage: "lock.open")
+                    } else if editor.draft.options.ssh != nil || editor.draft.options.ftp != nil {
                         Label(ConnectionEditorTexts.text("connections.editor.encrypted"), systemImage: "lock.fill")
                             .foregroundStyle(.secondary)
                     }
@@ -145,9 +147,28 @@ struct ConnectionFieldView: View {
             }
             .accessibilityLabel(label)
             .accessibilityHint(message ?? "")
+        case .mode:
+            optionPicker(\.mode) { ConnectionEditorTexts.name($0) }
+        case .encoding:
+            optionPicker(\.encoding) { ConnectionEditorTexts.name($0) }
+        case .listCommand:
+            optionPicker(\.listCommand) { ConnectionEditorTexts.name($0) }
         default:
             EmptyView()
         }
+    }
+
+    private func optionPicker<Value: Hashable & CaseIterable>(
+        _ option: WritableKeyPath<FTPOptions, Value>, name: @escaping (Value) -> String
+    ) -> some View where Value.AllCases: RandomAccessCollection {
+        let selection = Binding(
+            get: { (editor.draft.options.ftp ?? FTPOptions())[keyPath: option] },
+            set: { editor.set(option, to: $0) })
+        return Picker(label, selection: selection) {
+            ForEach(Value.allCases, id: \.self) { Text(verbatim: name($0)).tag($0) }
+        }
+        .accessibilityLabel(label)
+        .accessibilityHint(message ?? "")
     }
 
     /// The protocols that have a form, and the one of an imported record of another kind.

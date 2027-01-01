@@ -20,6 +20,7 @@ final class FakeServer: Sendable {
         case askForPassword
         case askAboutHostKey
         case hostKeyNotSaved
+        case pinIsStale
     }
 
     struct State {
@@ -147,6 +148,7 @@ final class FakeLink: BackendLink {
             // What the backend makes of it is not the error that the pool must report.
             do { _ = try await prompts?.confirmHostKey(request) } catch { throw VFSError.connectionLost }
         case .hostKeyNotSaved: prompts?.hostKeyNotSaved(host: "example.org", port: 22)
+        case .pinIsStale: prompts?.certificatePinIsStale()
         }
     }
 }

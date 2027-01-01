@@ -256,11 +256,19 @@ final class ConnectionPools: SessionProvider {
     }
 
     func openTransferSession(_ fileSystem: FileSystemID) async throws -> TransferSession {
+        try await openTransferSession(fileSystem, isSecond: false)
+    }
+
+    func openSecondTransferSession(_ fileSystem: FileSystemID) async throws -> TransferSession {
+        try await openTransferSession(fileSystem, isSecond: true)
+    }
+
+    private func openTransferSession(_ fileSystem: FileSystemID, isSecond: Bool) async throws -> TransferSession {
         if fileSystem == .local { return TransferSession(fileSystem: try localFileSystem(), close: {}) }
         guard case .connection(let id) = fileSystem, let pool = await registry.pools[id] else {
             throw VFSError.connectionLost
         }
-        return try await forQueue { try await pool.openTransferSession() }
+        return try await forQueue { try await pool.openTransferSession(isSecond: isSecond) }
     }
 
     /// To the queue `cancelled` is a failure of the item. After a disconnect the item must wait for the connection.

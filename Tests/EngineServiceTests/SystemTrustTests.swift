@@ -207,7 +207,7 @@ struct TestCertificates: Sendable {
 
     private struct Failed: Error { let arguments: [String] }
 
-    private static func openssl(_ arguments: [String], in folder: URL) throws {
+    static func openssl(_ arguments: [String], in folder: URL) throws {
         let process = Process()
         process.executableURL = URL(filePath: "/usr/bin/openssl")
         process.arguments = arguments
