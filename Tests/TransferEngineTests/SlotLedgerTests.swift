@@ -73,6 +73,31 @@ struct Unit_Transfer_SchedulerSlots {
         #expect(ledger.hasTransferSlot(on: server, limit: nil))
     }
 
+    /// (limit, used, reserved, slots that a run wants, whether it may start)
+    @Test(arguments: [
+        (4, 0, 0, 2, true), (4, 2, 0, 2, true), (4, 3, 0, 2, false), (4, 3, 0, 1, true), (4, 2, 1, 2, false),
+        (2, 0, 0, 2, true), (2, 0, 1, 2, false), (2, 0, 1, 1, true), (2, 1, 0, 2, false),
+        // A limit of one is enough for a run that wants two, but only alone.
+        (1, 0, 0, 2, true), (1, 1, 0, 2, false), (1, 0, 1, 2, false), (1, 0, 1, 1, false), (1, 2, 0, 1, false),
+        (0, 0, 0, 1, false),
+    ])
+    func aRunThatWantsTwoSlots(limit: Int, used: Int, reserved: Int, slots: Int, mayStart: Bool) {
+        var ledger = SlotLedger(runningItems: 8)
+        for _ in 0..<used { ledger.take(.user, on: [server]) }
+        #expect(ledger.hasTransferSlots(slots, on: server, limit: limit, reserved: reserved) == mayStart)
+        #expect(ledger.hasTransferSlots(slots, on: server, limit: nil, reserved: reserved))
+    }
+
+    @Test func aRunWithTwoSlotsIsOneItem() {
+        var ledger = SlotLedger(runningItems: 2)
+        ledger.take(.user, on: [server], slots: 2)
+        #expect(ledger.hasGlobalSlot(for: .user))
+        #expect(!ledger.hasTransferSlot(on: server, limit: 2))
+        ledger.release(.user, on: [server], slots: 2)
+        #expect(ledger.hasTransferSlots(2, on: server, limit: 2, reserved: 0))
+        #expect(room(for: .user, in: ledger) == 2)
+    }
+
     @Test func releaseGivesBackWhatTakeTook() {
         var ledger = SlotLedger(runningItems: 1)
         ledger.take(.user, on: [server, other])

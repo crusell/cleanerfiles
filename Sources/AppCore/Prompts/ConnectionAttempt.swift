@@ -32,6 +32,8 @@ final class ConnectionAttempt {
     /// The state of the connection has changed since the attempt began.
     var hasReport = false
     var remembered: Remembered?
+    /// The connection whose password may be sent unencrypted in this attempt.
+    var acceptedUnencrypted: ConnectionSpec?
     /// The requests for passwords and passphrases so far. It never goes back.
     private(set) var secretRequests = 0
     private var counts: [Subject: Int] = [:]
@@ -45,6 +47,7 @@ final class ConnectionAttempt {
     /// The engine logs in from the start again.
     func beginAnew() {
         remembered = nil
+        acceptedUnencrypted = nil
         counts = [:]
         answeredByKeychain = []
     }
@@ -89,9 +92,9 @@ extension ConnectionSpec {
         }
     }
 
-    /// nil when the password may not be stored.
+    /// nil when the password may not be stored, and for an anonymous login, which has none.
     var passwordReference: CredentialReference? {
-        guard options.ssh?.authentication != .askEachTime else { return nil }
+        guard options.ssh?.authentication != .askEachTime, options.ftp?.anonymous != true else { return nil }
         return CredentialProtocol(rawValue: `protocol`.rawValue).flatMap {
             .connection(id, protocol: $0, host: host, port: port, user: user)
         }

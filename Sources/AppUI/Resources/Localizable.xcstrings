@@ -1526,6 +1526,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "SCP can’t list folders on its own. Browsing uses the SSH shell; resume is unavailable." } }
       }
     },
+    "connections.editor.banner.unencrypted" : {
+      "comment" : "Warning banner at the top of the editor of a plain FTP connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Plain FTP sends passwords unencrypted." } }
+      }
+    },
     "connections.editor.cancel" : {
       "comment" : "Connection editor.",
       "extractionState" : "manual",
@@ -1589,11 +1596,25 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Agent socket" } }
       }
     },
+    "connections.editor.field.anonymous" : {
+      "comment" : "A field of the connection editor: log in to FTP without a user name and password.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Anonymous" } }
+      }
+    },
     "connections.editor.field.authentication" : {
       "comment" : "A field of the connection editor.",
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Authentication" } }
+      }
+    },
+    "connections.editor.field.encoding" : {
+      "comment" : "A field of the connection editor: the character encoding of file names.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Encoding" } }
       }
     },
     "connections.editor.field.fallBackToSCP" : {
@@ -1638,6 +1659,20 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Jump host" } }
       }
     },
+    "connections.editor.field.keepAliveDuringTransfers" : {
+      "comment" : "A field of the connection editor.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Keep-alive during transfers" } }
+      }
+    },
+    "connections.editor.field.listCommand" : {
+      "comment" : "A field of the connection editor: the FTP command that lists a folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "List command" } }
+      }
+    },
     "connections.editor.field.localFolder" : {
       "comment" : "A field of the connection editor.",
       "extractionState" : "manual",
@@ -1650,6 +1685,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Transfer sessions" } }
+      }
+    },
+    "connections.editor.field.mode" : {
+      "comment" : "A field of the connection editor: how FTP opens its data connections.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Mode" } }
       }
     },
     "connections.editor.field.name" : {
@@ -1699,6 +1741,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Reconnect automatically" } }
+      }
+    },
+    "connections.editor.field.serverTimeZone" : {
+      "comment" : "A field of the connection editor: the time zone of the times that the server lists.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server time zone" } }
       }
     },
     "connections.editor.field.useUserConfig" : {
@@ -1775,7 +1824,7 @@
       "comment" : "Help of the disabled Test Connection and Connect buttons, when a field is missing or not valid.",
       "extractionState" : "manual",
       "localizations" : {
-        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Fill in Server and correct the fields that are marked." } }
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Fill in the missing fields and correct those that are marked." } }
       }
     },
     "connections.editor.invalid.agentSocketPath" : {
@@ -1841,6 +1890,13 @@
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Private Key must be a path that begins with “/” or “~/”" } }
       }
     },
+    "connections.editor.invalid.serverTimeZone" : {
+      "comment" : "Below the field Server time zone.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Server time zone must be the identifier of a time zone, such as Europe/Stockholm or UTC" } }
+      }
+    },
     "connections.editor.invalid.user" : {
       "comment" : "Connection editor: message below a field whose value is not valid.",
       "extractionState" : "manual",
@@ -1853,6 +1909,27 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "This value is not allowed" } }
+      }
+    },
+    "connections.editor.listCommand.automatic" : {
+      "comment" : "List command: the app chooses.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Automatic" } }
+      }
+    },
+    "connections.editor.mode.active" : {
+      "comment" : "FTP mode: the server opens the data connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Active" } }
+      }
+    },
+    "connections.editor.mode.passive" : {
+      "comment" : "FTP mode: the app opens the data connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Passive" } }
       }
     },
     "connections.editor.placeholder.agentSocketPath" : {
@@ -1881,6 +1958,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "From ~/.ssh/config or your user name" } }
+      }
+    },
+    "connections.editor.placeholder.userNeeded" : {
+      "comment" : "Placeholder of the empty field User of an FTP connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Needed unless Anonymous is on" } }
       }
     },
     "connections.editor.protocol.ftpsExplicit" : {
@@ -2091,6 +2175,13 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Testing…" } }
+      }
+    },
+    "connections.editor.unencrypted" : {
+      "comment" : "Beside the protocol, for one whose traffic is not protected. An open lock stands before it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Not encrypted" } }
       }
     },
     "connections.empty.add" : {
@@ -4450,6 +4541,62 @@
       "extractionState" : "manual",
       "localizations" : {
         "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "there is a problem with the transfer queue" } }
+      }
+    },
+    "unencrypted.address %@ %@" : {
+      "comment" : "Warning before an unencrypted password: host and port",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "%1$@, port %2$@" } }
+      }
+    },
+    "unencrypted.body" : {
+      "comment" : "Warning before an unencrypted password: text",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "The password and all files of this connection travel unencrypted. Anyone on the way between this Mac and the server can read them." } }
+      }
+    },
+    "unencrypted.cancel" : {
+      "comment" : "Warning before an unencrypted password: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "unencrypted.connect" : {
+      "comment" : "Warning before an unencrypted password: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect Anyway" } }
+      }
+    },
+    "unencrypted.label.address" : {
+      "comment" : "Warning before an unencrypted password: field label",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Address" } }
+      }
+    },
+    "unencrypted.note" : {
+      "comment" : "Warning before an unencrypted password: what Connect Anyway does for a saved connection",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "If you connect anyway, CleanerFiles won’t ask again on this Mac for this server." } }
+      }
+    },
+    "unencrypted.title %@" : {
+      "comment" : "Warning before an unencrypted password: title; the name of the connection",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Connect to “%@” Without Encryption?" } }
+      }
+    },
+    "unencrypted.warning" : {
+      "comment" : "Warning before an unencrypted password: VoiceOver name of the warning symbol",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-GB" : { "stringUnit" : { "state" : "translated", "value" : "Warning" } }
       }
     },
     "window.subtitle %@ %@" : {

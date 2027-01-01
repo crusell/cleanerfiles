@@ -159,10 +159,13 @@ public final class PaneViewController: NSViewController {
     // MARK: - Following the folder
 
     private func observe() {
-        let (tab, location, summary, rootName) = withObservationTracking {
+        let (tab, location, summary, rootName, isUnencrypted) = withObservationTracking {
             // What the bars show, and the view mode.
             _ = (folder.tab.filter, folder.tab.search, folder.tab.viewMode)
-            return (folder.tab, folder.tab.location, folder.summary, folder.volumeNames[.root])
+            return (
+                folder.tab, folder.tab.location, folder.summary, folder.volumeNames[.root],
+                chrome.isUnencrypted(folder.tab.location.fileSystem)
+            )
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 // The folder follows a change of the window in a task of its own, which is queued by now. After it, the
@@ -173,6 +176,7 @@ public final class PaneViewController: NSViewController {
         }
         // Only a local folder is on the volume of the Mac.
         pathBar.rootName = location.fileSystem == .local ? rootName ?? "/" : "/"
+        pathBar.isUnencrypted = isUnencrypted
         statusBar.summary = summary
         showFileView(of: tab)
         showBars()

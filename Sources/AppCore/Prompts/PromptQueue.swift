@@ -8,6 +8,8 @@ public enum PromptRequest: Sendable, Equatable {
     case credential(CredentialQuestion)
     case hostKey(HostKeyRequest)
     case certificate(CertificateRequest)
+    /// The password of this connection is about to be sent unencrypted.
+    case unencrypted(ConnectionSpec)
 
     /// Whether one answer counts for both. Trust requests must be equal as a whole, so that an answer about one key or
     /// certificate never counts for another one.
@@ -23,6 +25,8 @@ public enum PromptAnswer: Sendable {
     case credential(Secret, remember: Bool)
     case hostKey(HostKeyDecision)
     case certificate(CertificateDecision)
+    /// For `unencrypted`.
+    case connectAnyway
     case cancel
     /// Nobody reviewed the background request in time.
     case timedOut

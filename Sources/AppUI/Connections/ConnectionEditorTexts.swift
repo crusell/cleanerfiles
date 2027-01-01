@@ -31,14 +31,27 @@ enum ConnectionEditorTexts {
         case .jumpHost: text("connections.editor.field.jumpHost")
         case .fallBackToSCP: text("connections.editor.field.fallBackToSCP")
         case .fsyncAfterUpload: text("connections.editor.field.fsyncAfterUpload")
+        case .anonymous: text("connections.editor.field.anonymous")
+        case .mode: text("connections.editor.field.mode")
+        case .encoding: text("connections.editor.field.encoding")
+        case .serverTimeZone: text("connections.editor.field.serverTimeZone")
+        case .listCommand: text("connections.editor.field.listCommand")
+        case .keepAliveDuringTransfers: text("connections.editor.field.keepAliveDuringTransfers")
         }
     }
 
-    /// What an empty field stands for (protocols.md sections 2.1 and 3.7). nil when it stands for nothing.
+    /// What an empty field stands for (protocols.md sections 2.1 and 3.7), or that it is needed. nil when neither.
     static func placeholder(_ field: ConnectionEditorField, of protocol: ConnectionProtocol) -> String? {
         switch field {
-        case .port: `protocol`.runsOverSSH ? String(SSHOptions.defaultPort) : nil
-        case .user: text("connections.editor.placeholder.user")
+        case .port: `protocol`.defaultPort.map { String($0) }
+        case .user:
+            if `protocol`.runsOverSSH {
+                text("connections.editor.placeholder.user")
+            } else if ConnectionOptions.defaults(for: `protocol`).ftp != nil {
+                text("connections.editor.placeholder.userNeeded")
+            } else {
+                nil
+            }
         case .initialPath: text("connections.editor.placeholder.initialPath")
         case .agentSocketPath: text("connections.editor.placeholder.agentSocketPath")
         case .jumpHost: text("connections.editor.placeholder.jumpHost")
@@ -63,8 +76,9 @@ enum ConnectionEditorTexts {
         case .privateKeyPath: text("connections.editor.invalid.privateKeyPath")
         case .agentSocketPath: text("connections.editor.invalid.agentSocketPath")
         case .jumpHost: text("connections.editor.invalid.jumpHost")
+        case .serverTimeZone: text("connections.editor.invalid.serverTimeZone")
         case .protocol, .group, .authentication, .password, .passphrase, .reconnectAutomatically, .useUserConfig,
-            .fallBackToSCP, .fsyncAfterUpload:
+            .fallBackToSCP, .fsyncAfterUpload, .anonymous, .mode, .encoding, .listCommand, .keepAliveDuringTransfers:
             text("connections.editor.invalid.value")
         }
     }

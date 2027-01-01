@@ -80,6 +80,7 @@ actor ConnectionPool {
     private var clock: EngineClock { environment.clock }
 
     private var spec: ConnectionSpec
+    /// Of the last `connect`, until the app hears that it is stale.
     private var certificatePin: Data?
     private var broker: PromptBroker
 
@@ -221,6 +222,7 @@ actor ConnectionPool {
         let prompts = ConnectionPrompts(
             connection: spec.id, broker: broker, isReconnection: isReconnection,
             sendNotice: { [send = environment.send] in send(.connectionNotice($0)) })
+        defer { if prompts.isPinStale, epoch == self.epoch { certificatePin = nil } }
         do {
             try await link.connect(prompts: prompts)
             guard epoch == self.epoch else { throw VFSError.cancelled }
@@ -247,6 +249,7 @@ actor ConnectionPool {
         status.canResumeRead = capabilities.resumeRead
         status.canResumeWrite = capabilities.resumeWrite
         status.canRemoveMany = capabilities.bulkRemove
+        status.doesOneThingAtATime = capabilities.maxConcurrentOperations < 2
         lossWatch = Task { [weak self, epoch] in
             let error = await link.waitForLoss()
             await self?.linkWasLost(error, epoch)
@@ -517,16 +520,25 @@ actor ConnectionPool {
 
     /// Throws `serverBusy` when all are in use. A session no longer counts when its lease was closed or this has
     /// thrown: the queue relies on it, and takes a refusal for a failed attempt.
-    func openTransferSession() async throws -> TransferSession {
+    ///
+    /// `isSecond`: for a run that has one already. It may go one above a limit of one (transfers.md section 4.1).
+    func openTransferSession(isSecond: Bool = false) async throws -> TransferSession {
         guard isConnected, let link else { throw VFSError.connectionLost }
-        // The last one used, so that the others can grow old.
-        if let id = transfers.filter({ !$0.value.isLeased }).max(by: { $0.value.turn < $1.value.turn })?.key {
+        let most = isSecond ? max(limit, 2) : limit
+        // The last one used, so that the others can grow old. After a second session more can be idle than the limit
+        // allows to use.
+        if transfers.values.count(where: \.isLeased) < most,
+            let id = transfers.filter({ !$0.value.isLeased }).max(by: { $0.value.turn < $1.value.turn })?.key
+        {
             return lease(id)
         }
-        guard transfers.count + openings.count < limit else { throw VFSError.serverBusy() }
+        let count = transfers.count + openings.count
+        guard count < most else { throw VFSError.serverBusy() }
         let id = nextID()
         let caller = Promise<TransferSession>()
-        openings[id] = Opening(caller: caller, task: Task { await self.openTransferSession(id, link) })
+        let isExtra = count >= limit
+        openings[id] = Opening(
+            caller: caller, task: Task { await self.openTransferSession(id, link, isExtra: isExtra) })
         return try await withTaskCancellationHandler {
             try await caller.value()
         } onCancel: {
@@ -535,7 +547,8 @@ actor ConnectionPool {
         }
     }
 
-    private func openTransferSession(_ id: Int, _ link: any BackendLink) async {
+    /// `isExtra`: beyond the limit, which stays as it is.
+    private func openTransferSession(_ id: Int, _ link: any BackendLink, isExtra: Bool) async {
         do {
             guard openings[id] != nil else { return }
             await waitForClosings()
@@ -549,7 +562,7 @@ actor ConnectionPool {
                     session.fileSystem, begin: { requests.begin() },
                     failed: report { $0.transferSession(id, failedWith: $1) }))
             // Another opening can have been refused meanwhile.
-            limit = max(limit, transfers.count)
+            if !isExtra { limit = max(limit, transfers.count) }
             updateStatus()
             opening.caller.resolve(.success(lease(id)))
         } catch {

@@ -282,6 +282,8 @@ package struct ItemWork: Sendable {
     package let quarantinesDownloads: Bool
     /// The setting: if not, an interrupted item asks before it goes on (transfers.md section 7.2).
     package let resumesAutomatically: Bool
+    /// `source` and `destination` are one file system, but each has a session of its own.
+    package let hasTwoSessions: Bool
 
     package init(
         item: TransferItem, phase: Phase, spec: JobSpec, source: (any FileSystem)?, destination: (any FileSystem)?,
@@ -293,7 +295,7 @@ package struct ItemWork: Sendable {
         willReplaceFolder: @escaping @Sendable (_ folder: Location) async throws -> Void = { _ in },
         isWrittenByOther: @escaping @Sendable () async throws -> Bool = { false },
         hasSkippedChildren: Bool = false, hasFailedChildren: Bool = false, quarantinesDownloads: Bool = true,
-        resumesAutomatically: Bool = true
+        resumesAutomatically: Bool = true, hasTwoSessions: Bool = false
     ) {
         self.item = item
         self.phase = phase
@@ -312,6 +314,7 @@ package struct ItemWork: Sendable {
         self.hasFailedChildren = hasFailedChildren
         self.quarantinesDownloads = quarantinesDownloads
         self.resumesAutomatically = resumesAutomatically
+        self.hasTwoSessions = hasTwoSessions
     }
 }
 

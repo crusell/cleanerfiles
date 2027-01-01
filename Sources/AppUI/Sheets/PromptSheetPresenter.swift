@@ -43,6 +43,8 @@ import VFS
         let prompt: Prompt
         /// Only for a conflict: how many others wait.
         var remaining = 0
+        /// Only for the warning about a connection without encryption: whether the answer is remembered.
+        var isSaved = false
 
         fileprivate var conflict: Conflict? {
             if case .conflict(let conflict) = prompt.content { conflict } else { nil }
@@ -69,6 +71,7 @@ import VFS
             case conflict(ConflictSheet)
             case credential(CredentialSheet)
             case hostKey(HostKeySheet)
+            case unencrypted(UnencryptedSheet)
         }
 
         let content: Content
@@ -81,6 +84,7 @@ import VFS
                 case .conflict(let sheet): sheet
                 case .credential(let sheet): sheet
                 case .hostKey(let sheet): sheet
+                case .unencrypted(let sheet): sheet
                 }
             }
             .id(generation)
@@ -159,7 +163,8 @@ import VFS
     private func present(_ question: Question, on parent: NSWindow) {
         var inputGuard: InputGuard?
         switch question.prompt.content {
-        case .request(.hostKey), .request(.certificate): inputGuard = InputGuard(clock: surroundings.clock)
+        case .request(.hostKey), .request(.certificate), .request(.unencrypted):
+            inputGuard = InputGuard(clock: surroundings.clock)
         case .request(.credential), .conflict: break
         }
         guard let content = content(for: question, inputGuard: inputGuard) else { return }
@@ -209,6 +214,12 @@ import VFS
                 CertificateSheet(
                     request: request, inputGuard: inputGuard,
                     answer: { answer($0 == .cancel ? .cancel : .certificate($0)) }))
+        case .request(.unencrypted(let connection)):
+            guard let inputGuard else { return nil }
+            return .unencrypted(
+                UnencryptedSheet(
+                    content: UnencryptedSheetContent(connection, isSaved: question.isSaved), inputGuard: inputGuard,
+                    answer: { answer($0 ? .connectAnyway : .cancel) }))
         }
     }
 
@@ -243,6 +254,9 @@ import VFS
                     return main.conflicts.map {
                         PromptSheetPresenter.Question(prompt: prompt, remaining: $0.remaining(besides: conflict))
                     }
+                case .request(.unencrypted(let connection)):
+                    return PromptSheetPresenter.Question(
+                        prompt: prompt, isSaved: main.coordinator?.isSaved(connection.id) ?? false)
                 case .request: return PromptSheetPresenter.Question(prompt: prompt)
                 }
             },

@@ -33,11 +33,18 @@ final class PathBarViewController: NSViewController {
     var rootName = "/" {
         didSet { showCrumbs() }
     }
+    /// Shows the indicator at the trailing edge, and the path and the field end before it.
+    var isUnencrypted = false {
+        didSet { showIndicator() }
+    }
     /// The field has closed while it had the focus.
     var onEndEditing: (() -> Void)?
 
     let pathControl = PathControl()
     let field = NSTextField()
+    let indicator = UnencryptedIndicatorView()
+    private var endsAtBar: [NSLayoutConstraint] = []
+    private var endsAtIndicator: [NSLayoutConstraint] = []
     /// Replaced by tests.
     var beep: () -> Void = { NSSound.beep() }
     var increasesContrast: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast }
@@ -91,6 +98,12 @@ final class PathBarViewController: NSViewController {
 
         bar.translatesAutoresizingMaskIntoConstraints = false
         bar.heightAnchor.constraint(equalToConstant: 30).isActive = true
+        indicator.translatesAutoresizingMaskIntoConstraints = false
+        bar.addSubview(indicator)
+        NSLayoutConstraint.activate([
+            indicator.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -8),
+            indicator.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+        ])
         for control in [pathControl, field] {
             control.translatesAutoresizingMaskIntoConstraints = false
             // A long path must not widen the pane.
@@ -98,11 +111,20 @@ final class PathBarViewController: NSViewController {
             bar.addSubview(control)
             NSLayoutConstraint.activate([
                 control.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 8),
-                control.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -8),
                 control.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
             ])
+            endsAtBar.append(control.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -8))
+            endsAtIndicator.append(control.trailingAnchor.constraint(equalTo: indicator.leadingAnchor, constant: -8))
         }
         view = bar
+        showIndicator()
+    }
+
+    private func showIndicator() {
+        guard isViewLoaded else { return }
+        indicator.isHidden = !isUnencrypted
+        NSLayoutConstraint.deactivate(isUnencrypted ? endsAtBar : endsAtIndicator)
+        NSLayoutConstraint.activate(isUnencrypted ? endsAtIndicator : endsAtBar)
     }
 
     override func viewDidLoad() {

@@ -213,6 +213,21 @@ struct Unit_App_AppEngine {
         try await connecting.value
     }
 
+    @Test("An acknowledgement of an unencrypted connection is in the one library of the windows")
+    func acknowledgement() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "CleanerFilesTests-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let spec = ConnectionSpec(protocol: .ftp, host: "example.org")
+        try await ConnectionLibrary(directory: folder).save(spec)
+        let services = testServices(listed, library: { _ in try ConnectionLibrary(directory: folder) })
+        _ = MainWindows(arguments: [], services: services, coordinator: coordinator) { _ in }
+        let store = try #require(coordinator.acknowledgements)
+        #expect(await store.hasAcknowledgedUnencrypted(spec) == false)
+        try await store.acknowledgeUnencrypted(acceptedFor: spec)
+        #expect(await store.hasAcknowledgedUnencrypted(spec))
+        #expect(try await ConnectionLibrary(directory: folder).hasAcknowledgedUnencrypted(spec))
+    }
+
     @Test("A listing on this Mac goes on while the engine gets a new session")
     func renewedSession() async throws {
         engine.start()
