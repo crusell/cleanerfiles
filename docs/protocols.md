@@ -150,7 +150,7 @@ SOCKS5 and HTTP CONNECT are two ways of asking an intermediate proxy host to ope
 public protocol SSHChannelProvider: Sendable {
     func connect(_ spec: ConnectionSpec, prompts: any SSHPromptHandler) async throws
     func openSubsystem(_ name: String) async throws -> any SSHChannel      // "sftp"
-    func openExec(_ command: String) async throws -> any SSHChannel
+    func openExec(_ command: [UInt8]) async throws -> any SSHChannel      // bytes: a path need not be UTF-8
     func terminalInvocation() async throws -> [String]                     // argv for TerminalUI
     func disconnect() async
 }
@@ -419,7 +419,7 @@ File bytes travel with the old `scp` (rcp) protocol over an exec channel; everyt
 
 ### 5.2 Session establishment
 
-After the ControlMaster is up (section 3.3) the backend runs one probe command on an exec channel:
+After the ControlMaster is up (section 3.3) the backend runs one probe command on an exec channel. Every new session probes again, because the engine cannot tell whether the server changed in between. The command goes to `ssh` as its bytes, one argument, so a path that is not UTF-8 reaches the server unchanged (`Integration_SSH_Auth`):
 
 ```
 sh -c 'LC_ALL=C; export LC_ALL; TZ=UTC0; export TZ; echo CFM-PROBE-1; printf "%s\n" 'CFM \ \\ ! \! '\'' \'\'' quoting'; command -v scp;
@@ -445,6 +445,8 @@ Every later command is sent as `sh -c '<script>'`, where the script starts with 
 
 Every script, the probe included, prints a line holding a random 128-bit marker before the command's output and another after it, and the parser reads only what lies between the two, so text printed by shell start-up files cannot be taken for output ([security.md](security.md) sections 4.2 and 4.5). The first marker is also printed on standard error, so that start-up noise is not taken for the error text, and before `scp -t` and `scp -f`, whose first byte it would otherwise spoil. The command runs in a subshell, so that the second marker follows also when the script calls `exit`, and its exit status is passed on. `scp -t` and `scp -f` have only the first marker, because their output is a protocol that marks its own end. The command lines in this section leave out the `--` and the marker lines. Each operation is one exec channel; a session runs one at a time.
 
+**A server with `MaxSessions 1`** (derived from section 3.6, not tested: neither test server limits sessions). The master's own `sftp` or `cat` channel takes the only session, so the exec channel of the probe is refused with `Session open refused by peer`: `serverBusy`. The user sees the connection fail with the text of `serverBusy`, as for an SFTP server that refuses a second session, and the engine does not retry it, because no session will come free while the master holds its own. Raising `MaxSessions` on the server to 2 or more is the only remedy; gap 15 of [roadmap.md](roadmap.md) section 9 tracks whether the master can do without its channel.
+
 ### 5.3 Operation mapping
 
 | `FileSystem` operation | Commands |
@@ -452,10 +454,10 @@ Every script, the probe included, prints a line holding a random 128-bit marker 
 | `list` | The `ls` command of the variant (section 5.5) on `<dir>/`; emitted in batches of 1,000. |
 | `stat` | The same command with `-d` on `<path>`, with `-L` added when `followSymlinks`. If `-L` still reports a link, the link is dangling (BSD and macOS `ls`): `notFound`. |
 | `openRead` | Exec `scp -f <path>` and speak the source side of the scp protocol (section 5.4). `offset` must be 0. |
-| `openWrite` | Exec `scp -t <path>` (with `-p` only when `permissions` are asked for: with it scp gives an existing file the mode of the `C` record, which would make a private file readable for everybody; `modified` goes into the `T` record, which needs no `-p`). Requires `expectedSize`; without it, `unsupported(operation: "upload of unknown size")`. The script first checks that `<path>` is not a folder (`[ -d <path> ]` gives `isADirectory`), because `scp -t` would write into it and report success. `.create` also runs `[ -e <path> ] || [ -L <path> ]` and throws `alreadyExists` if true. `.resume` is `unsupported(operation: "resume")`. `permissions` go into the `C` record; the server applies its umask to those of a new file, and an existing file keeps its mode unless `permissions` are asked for. An existing link is followed: its target is overwritten. An upload that breaks off leaves a partial file. The guards print `Is a directory` with status 21 and `File exists` with status 17 on standard error, before scp starts. |
+| `openWrite` | Exec `scp -t <path>` (with `-p` only when `permissions` are asked for: with it scp gives an existing file the mode of the `C` record, which would make a private file readable for everybody; `modified` goes into the `T` record, which needs no `-p`). Requires `expectedSize`; without it, `unsupported(operation: "upload of unknown size")`. The script first checks that `<path>` is not a folder (`[ -d <path> ]` gives `isADirectory`), because `scp -t` would write into it and report success. `.create` also runs `[ -e <path> ] || [ -L <path> ]` and throws `alreadyExists` if true. `.resume` is `unsupported(operation: "resume")`. `permissions` go into the `C` record; the server applies its umask to those of a new file, and an existing file keeps its mode unless `permissions` are asked for. An existing link is followed: its target is overwritten. `abort()` removes what the upload wrote, because nothing can continue it and it would stop the next upload with `.create`; `scp -t` writes over a file in place, so nothing whole was left of a file that was there before. An upload whose connection breaks leaves a partial file. The guards print `Is a directory` with status 21 and `File exists` with status 17 on standard error, before scp starts. |
 | `createDirectory` | `mkdir <path>` |
-| `remove` | `if [ -d <path> ] && [ ! -L <path> ]; then rmdir <path>; else rm -f <path>; fi`. A missing path is no error, because of `rm -f`. |
-| `rename` | `if [ -d <to> ]; then echo "File exists" >&2; exit 17; fi; mv -f <from> <to>`. The guard also stops at a link to a folder, because `mv -f` would move the file into that folder. With `overwrite: false` the guard is `[ -e <to> ] || [ -L <to> ]`. |
+| `remove` | `if [ -d <path> ] && [ ! -L <path> ]; then rmdir <path>; elif [ -e <path> ] || [ -L <path> ]; then rm -f <path>; else echo "No such file or directory" >&2; exit 1; fi`. A missing path is `notFound`, as the conformance suite requires; `rm -f` alone would end with 0. |
+| `rename` | `if [ -d <to> ]; then echo "File exists" >&2; exit 17; fi; mv -f <from> <to>`. The guard also stops at a link to a folder, because `mv -f` would move the file into that folder. With `overwrite: false` the guard is `[ -e <to> ] || [ -L <to> ]`. A rename of a path onto itself sends no `mv`, which GNU refuses: it is a `stat` that gives `notFound` for a missing path. |
 | `setAttributes` | `chmod <octal> <path>`; `touch -c -t <CCYYMMDDhhmm.SS> <path>`, after a check that the path exists: plain `touch` would create it. A time outside the years 1 to 9999 is `unsupported`. Only the bits 07777 of the mode are sent. Owner and group are `unsupported`: they are read-only in v1 (architecture section 4.3). |
 | `freeSpace` | `df -Pk <path>`: fourth column of the second line, times 1,024. |
 | `makeName` | Local: UTF-8 bytes of the NFC form, checked as in section 2.6; a name containing a newline is `nameInvalid` (section 5.4). No command. |
@@ -503,6 +505,7 @@ Capabilities: section 10. Errors are classified from the exit status and the fir
 | `No space left on device` | `insufficientSpace` |
 | `Disk quota exceeded`, `Quota exceeded` | `quotaExceeded` |
 | `Read-only file system` | `readOnly` |
+| `Symbolic link loop` (BusyBox, GNU `ls`), `Too many levels of symbolic links` | `notFound`, as an SFTP server reports a loop |
 | nothing in particular, but the exit status is 127 (the text `not found` alone does not count, because it can be about a file) | `unsupported(operation: <command name>)` |
 | scp acknowledgement `0x01` or `0x02` | the same table applied to its text |
 | anything else | `other(domain: "scp", code: <exit status>, message: first line)` |
